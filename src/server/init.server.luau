@@ -1,1 +1,36 @@
-print("Hello world, from server!")
+--!strict
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Net = require(Shared.Net)
+
+-- Create all RemoteEvents before services bind listeners
+Net.initServer()
+
+local ServicesFolder = script:WaitForChild("Services")
+
+local orderedServices = {
+	require(ServicesFolder.DataService),
+	require(ServicesFolder.RodToolService),
+	require(ServicesFolder.InventoryService),
+	require(ServicesFolder.ShopService),
+	require(ServicesFolder.FishingService),
+	require(ServicesFolder.QuestService),
+	require(ServicesFolder.BountyService),
+	require(ServicesFolder.IdleService),
+}
+
+for _, service in ipairs(orderedServices) do
+	if service.Init then
+		service.Init()
+	end
+end
+
+for _, service in ipairs(orderedServices) do
+	if service.Start then
+		service.Start()
+	end
+end
+
+print("[RunAFishingHarbor] Server initialized (" .. tostring(#orderedServices) .. " services)")

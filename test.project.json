@@ -1,0 +1,24 @@
+{
+  "name": "RunAFishingHarbor_Tests",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$ignoreUnknownInstances": true,
+      "Shared": {
+        "$path": "src/shared"
+      }
+    },
+    "ServerScriptService": {
+      "$ignoreUnknownInstances": true,
+      "Server": {
+        "$path": "src/server"
+      }
+    },
+    "ServerStorage": {
+      "$ignoreUnknownInstances": true,
+      "Tests": {
+        "$path": "tests"
+      }
+    }
+  }
+}
