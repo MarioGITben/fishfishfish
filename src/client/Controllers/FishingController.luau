@@ -35,13 +35,28 @@ local phase: Phase = "Idle"
 local activeBiteToken: string? = nil
 local phaseListeners: { (Phase) -> () } = {}
 
--- Big thumb-friendly Bite Timing Bar (shown ONLY while a fish is biting!)
+-- Big thumb-friendly Multi-Tap Rarity Struggle Bar (shown ONLY while a fish is biting!)
 local biteBarGui: ScreenGui
 local biteBarBtn: TextButton
+local biteBarScale: UIScale
+local biteHeaderLabel: TextLabel
+local bitePromptLabel: TextLabel
+local biteProgressFill: Frame
 local biteFill: Frame
 local biteWindowEnd = 0
-local biteWindowDur = 1.4
+local biteWindowDur = 1.9
 local biteConn: RBXScriptConnection? = nil
+
+-- Active multi-tap struggle state
+local biteRarity = "Common"
+local biteTapsRequired = 1
+local biteTapPower = 1
+local biteEffectiveTaps = 1
+local biteProgress = 0
+local biteTapCount = 0
+local biteHoldPct = 100
+local biteSplashPos: Vector3? = nil
+local lastLocalTapAt = 0
 
 local function setPhase(nextPhase: Phase)
 	if phase == nextPhase then
@@ -64,17 +79,53 @@ local function hideBiteBar()
 	end
 end
 
-local function showBiteBar(windowSeconds: number)
+local function refreshBiteBarProgress()
+	if not biteProgressFill or not bitePromptLabel then
+		return
+	end
+	local frac = math.clamp(biteProgress / math.max(0.1, biteTapsRequired), 0, 1)
+	TweenService:Create(biteProgressFill, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = UDim2.fromScale(math.max(0.02, frac), 1),
+	}):Play()
+
+	if biteEffectiveTaps <= 1 then
+		bitePromptLabel.Text = "🎣  TAP REEL NOW!  !"
+	else
+		local remTaps = math.max(0, biteEffectiveTaps - biteTapCount)
+		bitePromptLabel.Text = string.format("🎣  TAP FAST!  (%d / %d)", math.min(biteTapCount, biteEffectiveTaps), biteEffectiveTaps)
+		if remTaps == 1 then
+			bitePromptLabel.Text = "🎣  FINAL PULL!  !"
+		end
+	end
+end
+
+local function showBiteBar(payload: any)
 	hideBiteBar()
 	if not biteBarBtn then
 		return
 	end
-	biteWindowDur = math.max(0.4, windowSeconds)
+	biteWindowDur = math.max(0.5, tonumber(payload.window) or 1.9)
 	biteWindowEnd = os.clock() + biteWindowDur
+	biteRarity = tostring(payload.rarity or "Common")
+	biteTapsRequired = math.max(1, tonumber(payload.tapsRequired) or 1)
+	biteTapPower = math.max(0.5, tonumber(payload.tapPower) or 1)
+	biteEffectiveTaps = math.max(1, tonumber(payload.effectiveTaps) or math.ceil(biteTapsRequired / biteTapPower))
+	biteHoldPct = math.clamp(math.floor(tonumber(payload.holdChancePct) or 100), 1, 100)
+	biteProgress = 0
+	biteTapCount = 0
+	biteSplashPos = payload.splashPos
+
+	local tier = RarityConfig.Tiers[biteRarity] or RarityConfig.Tiers.Common
+	biteProgressFill.BackgroundColor3 = tier.color
+	biteProgressFill.Size = UDim2.fromScale(0.02, 1)
+	local rarIcon = if biteRarity == "Mythic" then "👑" elseif biteRarity == "Legendary" then "🌟" elseif biteRarity == "Epic" then "⚡" elseif biteRarity == "Rare" then "💎" else "🐟"
+	biteHeaderLabel.Text = string.format("%s %s BITE!  •  %d%% HOOK HOLD", rarIcon, string.upper(biteRarity), biteHoldPct)
+	biteHeaderLabel.TextColor3 = tier.color
+	refreshBiteBarProgress()
 
 	biteFill.Size = UDim2.fromScale(1, 1)
 	biteFill.BackgroundColor3 = Palette.Colors.Success
-	biteBarBtn.Position = UDim2.new(0.5, 0, 1, 60)
+	biteBarBtn.Position = UDim2.new(0.5, 0, 1, 70)
 	biteBarBtn.Visible = true
 	TweenService:Create(biteBarBtn, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
 		Position = UDim2.new(0.5, 0, 1, -78),
@@ -84,9 +135,9 @@ local function showBiteBar(windowSeconds: number)
 		local rem = math.max(0, biteWindowEnd - os.clock())
 		local frac = math.clamp(rem / biteWindowDur, 0, 1)
 		biteFill.Size = UDim2.fromScale(frac, 1)
-		if frac < 0.35 then
+		if frac < 0.30 then
 			biteFill.BackgroundColor3 = Palette.Colors.DangerAlert
-		elseif frac < 0.65 then
+		elseif frac < 0.60 then
 			biteFill.BackgroundColor3 = Palette.Colors.Highlight
 		else
 			biteFill.BackgroundColor3 = Palette.Colors.Success
@@ -206,10 +257,32 @@ function FishingController.triggerAction(aimedWorldPos: Vector3?)
 		end
 		Net.get("Cast"):FireServer(check.splashPos)
 	elseif phase == "Biting" and activeBiteToken then
+		local now = os.clock()
+		if now - lastLocalTapAt < 0.055 then
+			return
+		end
+		lastLocalTapAt = now
+
 		local tok = activeBiteToken
-		activeBiteToken = nil
-		hideBiteBar()
+		biteTapCount += 1
+		biteProgress += biteTapPower
+		local frac = math.clamp(biteProgress / math.max(0.1, biteTapsRequired), 0, 1)
+		refreshBiteBarProgress()
+
+		-- Juicy bar punch + character arm yank + bobber reel-in pull!
+		if biteBarScale then
+			biteBarScale.Scale = 1.07
+			TweenService:Create(biteBarScale, TweenInfo.new(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+				Scale = 1.0,
+			}):Play()
+		end
+		EffectsController.onReelTap(frac, biteSplashPos, biteRarity)
 		Net.get("Reel"):FireServer(tok)
+
+		if biteProgress >= (biteTapsRequired - 0.001) then
+			activeBiteToken = nil
+			hideBiteBar()
+		end
 	elseif phase == "Casting" then
 		Net.get("Reel"):FireServer("")
 	end
@@ -232,10 +305,10 @@ function FishingController.Init()
 	biteBarBtn = ChunkyUI.createGlossyButton({
 		name = "BiteTimingBar",
 		text = "",
-		size = UDim2.fromOffset(296, 62),
+		size = UDim2.fromOffset(324, 86),
 		position = UDim2.new(0.5, 0, 1, -78),
 		anchorPoint = Vector2.new(0.5, 1),
-		color = Palette.Colors.PanelDark,
+		color = Palette.Colors.DarkPanelBg,
 		textSize = 20,
 		parent = biteBarGui,
 		zIndex = 12,
@@ -244,17 +317,64 @@ function FishingController.Init()
 		end,
 	})
 	biteBarBtn.Visible = false
+	biteBarScale = biteBarBtn:FindFirstChildOfClass("UIScale") :: UIScale
 
+	-- Top Rarity + Hook Hold % header pill
+	biteHeaderLabel = ChunkyUI.createLabel({
+		name = "RarityHeader",
+		text = "🐟 COMMON BITE! • 100% HOOK HOLD",
+		size = UDim2.new(1, -18, 0, 20),
+		position = UDim2.new(0, 9, 0, 5),
+		textColor = Palette.Colors.Highlight,
+		textSize = 13,
+		font = Palette.Fonts.Heading,
+		parent = biteBarBtn,
+		zIndex = 15,
+		stroke = true,
+	})
+
+	-- Middle Reel Progress Track (fills per tap!)
 	local track = Instance.new("Frame")
-	track.Name = "Track"
-	track.Size = UDim2.new(1, -18, 1, -16)
-	track.Position = UDim2.fromScale(0.5, 0.5)
-	track.AnchorPoint = Vector2.new(0.5, 0.5)
+	track.Name = "ProgressTrack"
+	track.Size = UDim2.new(1, -18, 0, 36)
+	track.Position = UDim2.new(0, 9, 0, 27)
 	track.BackgroundColor3 = Palette.Colors.OutlineDark
 	track.BorderSizePixel = 0
 	track.ZIndex = 13
 	track.Parent = biteBarBtn
-	ChunkyUI.addCorner(track, UDim.new(0, 10))
+	ChunkyUI.addCorner(track, UDim.new(0, 9))
+
+	biteProgressFill = Instance.new("Frame")
+	biteProgressFill.Name = "ProgressFill"
+	biteProgressFill.Size = UDim2.fromScale(0.02, 1)
+	biteProgressFill.BackgroundColor3 = Palette.Colors.Water
+	biteProgressFill.BorderSizePixel = 0
+	biteProgressFill.ZIndex = 14
+	biteProgressFill.Parent = track
+	ChunkyUI.addCorner(biteProgressFill, UDim.new(0, 9))
+
+	bitePromptLabel = ChunkyUI.createLabel({
+		name = "Prompt",
+		text = "🎣  TAP REEL NOW!  !",
+		size = UDim2.fromScale(1, 1),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 20,
+		font = Palette.Fonts.Banner,
+		parent = track,
+		zIndex = 15,
+		stroke = true,
+	})
+
+	-- Bottom Countdown Timer Strip
+	local timerTrack = Instance.new("Frame")
+	timerTrack.Name = "TimerTrack"
+	timerTrack.Size = UDim2.new(1, -18, 0, 10)
+	timerTrack.Position = UDim2.new(0, 9, 1, -16)
+	timerTrack.BackgroundColor3 = Palette.Colors.OutlineDark
+	timerTrack.BorderSizePixel = 0
+	timerTrack.ZIndex = 13
+	timerTrack.Parent = biteBarBtn
+	ChunkyUI.addCorner(timerTrack, UDim.new(1, 0))
 
 	biteFill = Instance.new("Frame")
 	biteFill.Name = "Fill"
@@ -262,20 +382,8 @@ function FishingController.Init()
 	biteFill.BackgroundColor3 = Palette.Colors.Success
 	biteFill.BorderSizePixel = 0
 	biteFill.ZIndex = 14
-	biteFill.Parent = track
-	ChunkyUI.addCorner(biteFill, UDim.new(0, 10))
-
-	ChunkyUI.createLabel({
-		name = "Prompt",
-		text = "🎣  TAP REEL NOW!  !",
-		size = UDim2.fromScale(1, 1),
-		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 22,
-		font = Palette.Fonts.Banner,
-		parent = track,
-		zIndex = 15,
-		stroke = true,
-	})
+	biteFill.Parent = timerTrack
+	ChunkyUI.addCorner(biteFill, UDim.new(1, 0))
 
 	Net.get("CastAccepted").OnClientEvent:Connect(function(payload)
 		if type(payload) ~= "table" then
@@ -302,9 +410,9 @@ function FishingController.Init()
 		end
 		activeBiteToken = payload.token
 		setPhase("Biting")
-		showBiteBar(tonumber(payload.window) or 1.4)
+		showBiteBar(payload)
 		if payload.splashPos then
-			EffectsController.onBite(payload.splashPos)
+			EffectsController.onBite(payload.splashPos, tostring(payload.rarity or "Common"))
 		end
 	end)
 
@@ -378,7 +486,11 @@ function FishingController.Init()
 		elseif reason == "TooFarFromWater" then
 			msg = "Step closer to the water to cast!"
 		elseif reason == "TooSlow" then
-			msg = "Too slow! Tap REEL while the bar is full."
+			msg = "Fish slipped away! Tap faster while the bar is active."
+			col = Palette.Colors.DangerAlert
+		elseif reason == "LineSnapped" then
+			local rar = tostring(if type(payload) == "table" then payload.rarity else "Rare")
+			msg = string.format("💥 Line snapped on a %s fish! Upgrade your rod for higher Hook Hold!", rar)
 			col = Palette.Colors.DangerAlert
 		elseif reason == "TooEarly" then
 			msg = "Pulled early! Wait for the ! bite."

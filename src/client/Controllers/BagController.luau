@@ -18,7 +18,6 @@ local MutationsConfig = require(Shared.Config.Mutations)
 local RodsConfig = require(Shared.Config.Rods)
 local BagsConfig = require(Shared.Config.Bags)
 local BoatsConfig = require(Shared.Config.Boats)
-local BaitConfig = require(Shared.Config.Bait)
 local NetsConfig = require(Shared.Config.Nets)
 local HarborConfig = require(Shared.Config.Harbor)
 local Palette = require(Shared.Config.Palette)
@@ -31,7 +30,7 @@ local UIState = require(script.Parent.Parent.UI.UIState)
 local UiArrowTutorial = require(script.Parent.Parent.UI.UiArrowTutorial)
 local RareSaleGuard = require(script.Parent.Parent.UI.RareSaleGuard)
 
-type InvTab = "Fish" | "Rods" | "Boats" | "Bait" | "Gear"
+type InvTab = "Fish" | "Rods" | "Boats" | "Gear"
 
 local BagController = {}
 
@@ -144,13 +143,15 @@ function BagController.refresh(state: any)
 		return
 	end
 
-	-- Highlight active tab stroke
+	-- Unified sleek Active / Inactive Tab Styling across Fish | Rods | Boats | Gear
+	local tabAccentById: { [string]: Color3 } = {
+		Fish = Palette.Colors.HeaderSky,
+		Rods = Palette.Colors.DockWood,
+		Boats = Palette.Colors.Success,
+		Gear = Palette.Colors.HeaderPurple,
+	}
 	for tId, btn in pairs(tabButtons) do
-		local st = btn:FindFirstChildOfClass("UIStroke")
-		if st then
-			st.Color = if tId == activeTab then Color3.fromRGB(255, 255, 255) else Palette.Colors.OutlineDark
-			st.Thickness = if tId == activeTab then 3.0 else 2.2
-		end
+		ChunkyUI.styleTabButton(btn, tId == activeTab, tabAccentById[tId] or Palette.Colors.HeaderSky, "Bottom")
 	end
 
 	local cap = math.max(1, tonumber(state.bagCapacity) or 5)
@@ -399,6 +400,10 @@ function BagController.refresh(state: any)
 			if state.rods and state.rods[rod.id] then
 				order += 1
 				local eq = state.equippedRod == rod.id
+				local rodLevels = state.rodLevels or {}
+				local rLvl = math.clamp(math.floor(tonumber(rodLevels[rod.id]) or 1), 1, RodsConfig.MaxUpgradeLevel)
+				local rStats = RodsConfig.getRodStats(rod.id, rLvl)
+				local lvlBadge = if rLvl >= RodsConfig.MaxUpgradeLevel then " ★MAX" elseif rLvl > 1 then string.format(" Lv.%d", rLvl) else ""
 				local autoInfo = HarborConfig.AutoRod.byRodId[rod.id]
 				local alreadyOnSpot = spotPlanted and (curSpotRodId == rod.id)
 				local upgPrice = if autoInfo then autoInfo.price else 0
@@ -418,10 +423,10 @@ function BagController.refresh(state: any)
 
 				ChunkyUI.createLabel({
 					name = "Title",
-					text = "🎣 " .. rod.displayName,
+					text = "🎣 " .. rod.displayName .. lvlBadge,
 					size = UDim2.new(1, -186, 0, 22),
 					position = UDim2.new(0, 10, 0, 7),
-					textColor = Color3.fromRGB(255, 255, 255),
+					textColor = if rLvl >= RodsConfig.MaxUpgradeLevel then Palette.Colors.HeaderGold else Color3.fromRGB(255, 255, 255),
 					textSize = 14,
 					xAlign = Enum.TextXAlignment.Left,
 					parent = row,
@@ -429,9 +434,10 @@ function BagController.refresh(state: any)
 					stroke = true,
 				})
 
+				local effAutoInterval = if autoInfo then math.max(1.2, math.floor(autoInfo.interval * rStats.biteSpeedMult * 10 + 0.5) / 10) else 0
 				local autoSub = if autoInfo
-					then string.format("Hand x%.2f • Auto #%d: %.1fs", rod.luck, selectedAutoSpot, autoInfo.interval)
-					else string.format("Luck x%.2f • Bite %.1f-%.1fs", rod.luck, rod.biteMin, rod.biteMax)
+					then string.format("Luck x%.2f • Mut %.2fx • Auto #%d: %.1fs", rStats.luck, rStats.mutationMultiplier, selectedAutoSpot, effAutoInterval)
+					else string.format("Luck x%.2f • Mut %.2fx • Bite %.1f-%.1fs", rStats.luck, rStats.mutationMultiplier, rStats.biteMin, rStats.biteMax)
 				ChunkyUI.createLabel({
 					name = "Sub",
 					text = autoSub,
@@ -516,29 +522,6 @@ function BagController.refresh(state: any)
 		end
 		emptyLbl.Visible = (order == 0)
 		emptyLbl.Text = "No boats owned yet!\nVisit the Harbor Shop to buy your first Rowboat."
-	elseif activeTab == "Bait" then
-		local order = 0
-		local ownedBait = state.bait or {}
-		for _, bait in ipairs(BaitConfig.List) do
-			local qty = tonumber(ownedBait[bait.id]) or 0
-			if qty > 0 then
-				order += 1
-				local eq = state.equippedBait == bait.id
-				makeActionRow(
-					order,
-					string.format("🪱 %s (x%d)", bait.displayName, qty),
-					bait.description,
-					if eq then "UNEQUIP" else "EQUIP",
-					if eq then Palette.Colors.DangerAlert else Palette.Colors.Success,
-					if eq then bait.color else nil,
-					function()
-						Net.get("EquipBait"):FireServer(if eq then "" else bait.id)
-					end
-				)
-			end
-		end
-		emptyLbl.Visible = (order == 0)
-		emptyLbl.Text = "No bait in your tackle box!\nBuy Bait packs at the physical Harbor Shop."
 	elseif activeTab == "Gear" then
 		emptyLbl.Visible = false
 		local order = 0
@@ -602,7 +585,7 @@ function BagController.mount(menusGui: ScreenGui)
 		maxWidth = 436,
 	})
 
-	-- Top 5-Tab Bar (Fish | Rods | Boats | Bait | Gear)
+	-- Top 4-Tab Bar (Fish | Rods | Boats | Gear — Bait replaced by Rod Upgrades!)
 	local tabBar = Instance.new("Frame")
 	tabBar.Name = "InventoryTabs"
 	tabBar.Size = UDim2.new(1, 0, 0, 36)
@@ -613,7 +596,7 @@ function BagController.mount(menusGui: ScreenGui)
 
 	local tabLayout = Instance.new("UIListLayout")
 	tabLayout.FillDirection = Enum.FillDirection.Horizontal
-	tabLayout.Padding = UDim.new(0, 4)
+	tabLayout.Padding = UDim.new(0, 6)
 	tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	tabLayout.Parent = tabBar
 
@@ -621,14 +604,13 @@ function BagController.mount(menusGui: ScreenGui)
 		{ id = "Fish", label = "🐟 Fish", color = Palette.Colors.HeaderSky },
 		{ id = "Rods", label = "🎣 Rods", color = Palette.Colors.DockWood },
 		{ id = "Boats", label = "⛵ Boats", color = Palette.Colors.Success },
-		{ id = "Bait", label = "🪱 Bait", color = Color3.fromRGB(224, 96, 152) },
 		{ id = "Gear", label = "🎒 Gear", color = Palette.Colors.HeaderPurple },
 	}
 	for _, t in ipairs(tabDefs) do
 		local b = ChunkyUI.createGlossyButton({
 			name = "InvTab_" .. t.id,
 			text = t.label,
-			size = UDim2.new(0.19, 0, 0, 34),
+			size = UDim2.new(0.235, 0, 0, 34),
 			color = t.color,
 			textSize = 11,
 			parent = tabBar,
@@ -643,6 +625,7 @@ function BagController.mount(menusGui: ScreenGui)
 
 	scroll = Instance.new("ScrollingFrame")
 	scroll.Name = "InventoryList"
+	ChunkyUI.styleScrollFrame(scroll)
 	scroll.Size = UDim2.new(1, 0, 1, -126)
 	scroll.Position = UDim2.new(0, 0, 0, 42)
 	scroll.BackgroundTransparency = 1

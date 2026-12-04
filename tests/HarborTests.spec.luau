@@ -21,6 +21,8 @@ local MutationsConfig = require(Shared.Config.Mutations)
 local RarityConfig = require(Shared.Config.Rarity)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
 local GreatWhiteShark = require(Shared.Util.FishModels.GreatWhiteShark)
+local RodModelBuilder = require(Shared.Util.RodModelBuilder)
+local HarborPropBuilder = require(Shared.Util.HarborPropBuilder)
 
 local Services = ServerScriptService:WaitForChild("Server"):WaitForChild("Services")
 local DataService = require(Services.DataService)
@@ -422,6 +424,66 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			end
 		end
 		oceanShark:Destroy()
+	end)
+
+	test("All 6 MagicaVoxel rods (held + Auto-Rod) & Permanent Per-Rod Upgrades Lv.1->Lv.5 work cleanly", function()
+		for _, rod in ipairs(RodsConfig.List) do
+			-- Check Lv.1..Lv.5 stat progression and upgrade costs
+			local s1 = RodsConfig.getRodStats(rod.id, 1)
+			local s5 = RodsConfig.getRodStats(rod.id, 5)
+			assert(s5.luck > s1.luck, rod.id .. " Lv.5 must boost Luck")
+			assert(s5.biteMin < s1.biteMin and s5.biteMax < s1.biteMax, rod.id .. " Lv.5 must speed up bite delay")
+			assert(s5.mutationMultiplier > 1.8, rod.id .. " Lv.5 must boost Mutation multiplier")
+			assert(s5.pearlChanceBonus >= 0.12, rod.id .. " Lv.5 must boost Pearl drop chance")
+			assert(RodsConfig.getUpgradeCost(rod.id, 1) ~= nil, rod.id .. " Lv.1 must be upgradable")
+			assert(RodsConfig.getUpgradeCost(rod.id, 5) == nil, rod.id .. " Lv.5 must be MAX")
+
+			-- Build held Tool at Lv.1 and Lv.5 MAX
+			for _, lvl in ipairs({ 1, 5 }) do
+				local tool = RodModelBuilder.buildRodTool(rod.id, lvl)
+				assert(tool:FindFirstChild("Handle") ~= nil, rod.id .. " missing Handle")
+				local tip = tool:FindFirstChild("Tip", true)
+				assert(tip ~= nil and tip:FindFirstChild("RodTip") ~= nil, rod.id .. " missing Tip.RodTip attachment")
+				if lvl == 5 then
+					assert(tip:FindFirstChild("RodMasterySparkles") ~= nil, rod.id .. " Lv.5 missing mastery sparkles")
+				end
+				local parts, studs = 0, 0
+				for _, d in ipairs(tool:GetDescendants()) do
+					if d:IsA("BasePart") then
+						parts += 1
+						assert(d.Massless == true, rod.id .. " held part must be Massless")
+						if d.TopSurface == Enum.SurfaceType.Studs then studs += 1 end
+					end
+				end
+				assert(parts >= 25 and parts <= 90, rod.id .. " unexpected part count: " .. tostring(parts))
+				assert(studs == 0, rod.id .. " leaked Studs surfaces: " .. tostring(studs))
+				tool:Destroy()
+			end
+
+			-- Build planted MagicaVoxel Spring Auto-Rod at Lv.5
+			local auto = HarborPropBuilder.buildSpringAutoRod(CFrame.new(0, 0, 0), 0, rod.id, 5)
+			assert(auto.model.PrimaryPart ~= nil and auto.tipPart ~= nil)
+			auto.model:Destroy()
+		end
+
+		-- Verify DataService Auto-Rod spot speed inheritance from rodLevels
+		local d = DataService.createDefaultData()
+		d.rodLevels.StarterRod = 1
+		local info1 = DataService.getAutoRodSpotInfo(d, 1)
+		d.rodLevels.StarterRod = 5
+		local info5 = DataService.getAutoRodSpotInfo(d, 1)
+		assert(info5.interval < info1.interval, "Lv.5 Auto-Rod must catch faster than Lv.1")
+
+		-- Verify tiered multi-tap catching challenge & Rod Power / Hook Hold % scaling!
+		local cCommon = RodsConfig.getCatchChallenge("Common", "StarterRod", 1, false)
+		local cRareStarter = RodsConfig.getCatchChallenge("Rare", "StarterRod", 1, false)
+		local cMythicStarter = RodsConfig.getCatchChallenge("Mythic", "StarterRod", 1, false)
+		local cMythicMax = RodsConfig.getCatchChallenge("Mythic", "PrismaticIndexRod", 5, false)
+		assert(cCommon.tapsRequired == 1 and cCommon.holdChancePct == 100, "Common must be 1 tap & 100% hold")
+		assert(cRareStarter.tapsRequired == 3 and cMythicStarter.tapsRequired == 10, "Higher rarities must require more taps")
+		assert(cMythicMax.effectiveTaps < cMythicStarter.effectiveTaps, "Upgraded Prismatic Rod must need fewer taps than Starter")
+		assert(cMythicMax.holdChancePct == 100 and cMythicMax.holdChancePct > cMythicStarter.holdChancePct, "Better rod must raise Hook Hold % to 100%")
+		assert(cMythicMax.windowSeconds > cMythicStarter.windowSeconds, "Better rod must grant a wider catch window")
 	end)
 
 	return {

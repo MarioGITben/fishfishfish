@@ -21,6 +21,7 @@ local currentState: any = {
 	xpNeeded = 60,
 	level = 1,
 	rods = { StarterRod = true },
+	rodLevels = { StarterRod = 1 },
 	equippedRod = "StarterRod",
 	boats = {},
 	equippedBoat = nil,

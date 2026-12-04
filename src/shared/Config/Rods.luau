@@ -24,11 +24,11 @@ local List: { RodInfo } = {
 		luck = 1.0,
 		biteMin = 2.0,
 		biteMax = 4.0,
-		color = Color3.fromRGB(206, 128, 62),
-		accentColor = Color3.fromRGB(255, 222, 112),
+		color = Color3.fromRGB(142, 102, 68),
+		accentColor = Color3.fromRGB(204, 146, 72),
 		length = 5.5,
 		order = 1,
-		description = "Chunky starter brick rod ready for the pier.",
+		description = "Handcrafted natural oak pier rod with brass fittings and seafoam wraps.",
 	},
 	{
 		id = "TealSpinner",
@@ -89,12 +89,12 @@ local List: { RodInfo } = {
 		luck = 2.85,
 		biteMin = 0.85,
 		biteMax = 1.85,
-		color = Color3.fromRGB(255, 96, 206),
-		accentColor = Color3.fromRGB(72, 238, 255),
+		color = Color3.fromRGB(122, 236, 255),
+		accentColor = Color3.fromRGB(204, 152, 255),
 		length = 8.4,
 		order = 6,
 		indexRewardOnly = true,
-		description = "Exclusive Fish Index Master rod — cannot be bought with cash!",
+		description = "Refractive prismatic composite rod earned exclusively from the Fish Index!",
 	},
 }
 
@@ -103,8 +103,166 @@ for _, rod in ipairs(List) do
 	ById[rod.id] = rod
 end
 
+export type RodUpgradeTier = {
+	level: number,
+	label: string,
+	luckBonus: number,
+	biteSpeedMult: number, -- multiplier applied to bite delay (lower = faster!)
+	mutationMultiplier: number,
+	pearlChanceBonus: number,
+	costMult: number,
+	pearlCost: number,
+}
+
+-- Permanent Per-Rod Upgrade Curve (Lv.1 Base -> Lv.5 MAX), replacing consumable Bait!
+local UpgradeTiers: { RodUpgradeTier } = {
+	{ level = 1, label = "Base", luckBonus = 0.00, biteSpeedMult = 1.00, mutationMultiplier = 1.00, pearlChanceBonus = 0.00, costMult = 0, pearlCost = 0 },
+	{ level = 2, label = "Tuned", luckBonus = 0.15, biteSpeedMult = 0.92, mutationMultiplier = 1.15, pearlChanceBonus = 0.02, costMult = 1.0, pearlCost = 0 },
+	{ level = 3, label = "Reinforced", luckBonus = 0.35, biteSpeedMult = 0.84, mutationMultiplier = 1.35, pearlChanceBonus = 0.05, costMult = 2.2, pearlCost = 0 },
+	{ level = 4, label = "Masterwork", luckBonus = 0.60, biteSpeedMult = 0.76, mutationMultiplier = 1.65, pearlChanceBonus = 0.09, costMult = 4.5, pearlCost = 1 },
+	{ level = 5, label = "MAX", luckBonus = 0.95, biteSpeedMult = 0.68, mutationMultiplier = 2.05, pearlChanceBonus = 0.14, costMult = 8.5, pearlCost = 2 },
+}
+
+local MAX_UPGRADE_LEVEL = #UpgradeTiers
+
+local function getRodStats(rodId: string, level: number?): {
+	level: number,
+	label: string,
+	luck: number,
+	luckBonus: number,
+	biteMin: number,
+	biteMax: number,
+	biteSpeedMult: number,
+	mutationMultiplier: number,
+	pearlChanceBonus: number,
+}
+	local rod = ById[rodId] or List[1]
+	local lvl = math.clamp(math.floor(tonumber(level) or 1), 1, MAX_UPGRADE_LEVEL)
+	local tier = UpgradeTiers[lvl] or UpgradeTiers[1]
+	return {
+		level = lvl,
+		label = tier.label,
+		luck = rod.luck + tier.luckBonus,
+		luckBonus = tier.luckBonus,
+		biteMin = math.max(0.45, rod.biteMin * tier.biteSpeedMult),
+		biteMax = math.max(0.95, rod.biteMax * tier.biteSpeedMult),
+		biteSpeedMult = tier.biteSpeedMult,
+		mutationMultiplier = tier.mutationMultiplier,
+		pearlChanceBonus = tier.pearlChanceBonus,
+	}
+end
+
+local function getUpgradeCost(rodId: string, currentLevel: number?): { coins: number, pearls: number, nextLevel: number, nextLabel: string }?
+	local rod = ById[rodId]
+	if not rod then
+		return nil
+	end
+	local lvl = math.clamp(math.floor(tonumber(currentLevel) or 1), 1, MAX_UPGRADE_LEVEL)
+	if lvl >= MAX_UPGRADE_LEVEL then
+		return nil
+	end
+	local nextTier = UpgradeTiers[lvl + 1]
+	local baseCost = if rod.indexRewardOnly then 1800 else math.max(85, math.floor(rod.price * 0.45 + 0.5))
+	local coins = math.max(50, math.floor((baseCost * nextTier.costMult) / 5 + 0.5) * 5)
+	local pearls = 0
+	if nextTier.pearlCost > 0 then
+		-- StarterRod stays coin-only so new players can max it early; higher tiers use Pearls at Lv.4-5!
+		if rod.order >= 3 then
+			pearls = nextTier.pearlCost
+		elseif rod.order == 2 and nextTier.level >= 5 then
+			pearls = 1
+		end
+	end
+	return {
+		coins = coins,
+		pearls = pearls,
+		nextLevel = nextTier.level,
+		nextLabel = nextTier.label,
+	}
+end
+
+local BASE_TAPS_BY_RARITY: { [string]: number } = {
+	Common = 1,
+	Uncommon = 2,
+	Rare = 3,
+	Epic = 5,
+	Legendary = 7,
+	Mythic = 10,
+}
+
+local BASE_WINDOW_BY_RARITY: { [string]: number } = {
+	Common = 1.9,
+	Uncommon = 2.4,
+	Rare = 3.0,
+	Epic = 3.7,
+	Legendary = 4.5,
+	Mythic = 5.5,
+}
+
+local BASE_HOLD_BY_RARITY: { [string]: number } = {
+	Common = 1.00,
+	Uncommon = 1.00,
+	Rare = 0.88,
+	Epic = 0.78,
+	Legendary = 0.68,
+	Mythic = 0.55,
+}
+
+-- Tiered Multi-Tap Catching & Rod Power / Catch Chance Resolver:
+-- Higher rarity -> more taps needed; better & higher-level rods deal more progress per tap,
+-- extend the struggle window, and raise Hook Hold % up to 100%!
+local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number?, isFirstCatch: boolean?): {
+	tapsRequired: number,
+	tapPower: number,
+	effectiveTaps: number,
+	windowSeconds: number,
+	holdChance: number,
+	holdChancePct: number,
+}
+	if isFirstCatch then
+		return {
+			tapsRequired = 1,
+			tapPower = 1,
+			effectiveTaps = 1,
+			windowSeconds = 3.0,
+			holdChance = 1.0,
+			holdChancePct = 100,
+		}
+	end
+
+	local rod = ById[rodId] or List[1]
+	local lvl = math.clamp(math.floor(tonumber(rodLevel) or 1), 1, MAX_UPGRADE_LEVEL)
+	local baseTaps = BASE_TAPS_BY_RARITY[rarity] or 1
+	local baseWin = BASE_WINDOW_BY_RARITY[rarity] or 2.0
+	local baseHold = BASE_HOLD_BY_RARITY[rarity] or 1.0
+
+	-- Rod Power scales smoothly with Rod Tier (1..6) AND Upgrade Level (1..5): 1.0 -> 7.8
+	local rodPower = rod.order + (lvl - 1) * 0.45
+	local tapPower = math.floor((1.0 + (rodPower - 1.0) * 0.14) * 100 + 0.5) / 100
+	local effectiveTaps = math.max(1, math.ceil(baseTaps / tapPower))
+	local windowSeconds = math.floor((baseWin + (rodPower - 1.0) * 0.12) * 100 + 0.5) / 100
+
+	-- Better rods & higher upgrade levels raise Hook Hold % cleanly to 100%!
+	local holdBonus = (rod.order - 1) * 0.06 + (lvl - 1) * 0.04
+	local holdChance = math.clamp(baseHold + holdBonus, 0.45, 1.0)
+
+	return {
+		tapsRequired = baseTaps,
+		tapPower = tapPower,
+		effectiveTaps = effectiveTaps,
+		windowSeconds = windowSeconds,
+		holdChance = holdChance,
+		holdChancePct = math.floor(holdChance * 100 + 0.5),
+	}
+end
+
 return {
 	List = List,
 	ById = ById,
-	MaxLuckCap = 3.0, -- Hard cap so Mythic stays exciting
+	MaxLuckCap = 3.8, -- Raised cleanly so upgraded end-game rods feel genuinely stronger (outside Mythic stays 0.0001%)
+	MaxUpgradeLevel = MAX_UPGRADE_LEVEL,
+	UpgradeTiers = UpgradeTiers,
+	getRodStats = getRodStats,
+	getUpgradeCost = getUpgradeCost,
+	getCatchChallenge = getCatchChallenge,
 }

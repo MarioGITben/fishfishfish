@@ -74,13 +74,16 @@ local goalCollapsed = false
 local lastBagWarnFull = false
 local lastGoalAffordable = false
 
--- Center Harbor Shop Modal (physical Harbor Shop ONLY!)
+-- Center Harbor Shop Modal (supports Full 6-Tab Harbor Shop OR Bags-Only Bag Merchant view!)
 local shopPanel: SidePanel.SidePanelHandle
+local shopTabCol: Frame
 local shopScroll: ScrollingFrame
 local shopConfirmBox: Frame
 local shopConfirmLabel: TextLabel
 local shopTabButtons: { [string]: TextButton } = {}
+local shopTabColors: { [string]: Color3 } = {}
 local activeShopTab = "Rods"
+local shopBagsOnly = false
 local pendingShopBuy: { category: string, itemId: string }? = nil
 
 -- Center Missions & Market Modal (5-Step Tutorial Checklist + 3 Repeatable Missions + Bounty + In-Demand!)
@@ -326,22 +329,55 @@ local function rebuildShopItems()
 
 	local state = State.get()
 	local money = tonumber(state.money) or 0
+	local pearls = tonumber(state.pearls) or 0
 	local order = 0
 	local disabledCol = Color3.fromRGB(74, 82, 98)
 
+	-- Unified Active/Inactive Tab Polish + Actionable Notification Dots!
+	local eqRodId = tostring(state.equippedRod or "StarterRod")
+	local eqRodLvl = math.clamp(math.floor(tonumber((state.rodLevels or {})[eqRodId]) or 1), 1, RodsConfig.MaxUpgradeLevel)
+	local eqUpgCost = RodsConfig.getUpgradeCost(eqRodId, eqRodLvl)
+	local canAffordUpg = (eqUpgCost ~= nil) and (money >= eqUpgCost.coins) and (pearls >= eqUpgCost.pearls)
+
+	local curBagInfo = BagsConfig.ById[state.bag]
+	local curBagOrd = if curBagInfo then curBagInfo.order else 1
+	local canAffordBag = false
+	for _, b in ipairs(BagsConfig.List) do
+		if b.order == curBagOrd + 1 and money >= b.price then
+			canAffordBag = true
+			break
+		end
+	end
+
+	for tId, btn in pairs(shopTabButtons) do
+		local accent = shopTabColors[tId] or Palette.Colors.HeaderSky
+		ChunkyUI.styleTabButton(btn, tId == activeShopTab, accent, "Left")
+		if tId == "Upgrades" then
+			ChunkyUI.setTabDot(btn, canAffordUpg, Palette.Colors.Success)
+		elseif tId == "Bags" then
+			ChunkyUI.setTabDot(btn, canAffordBag, Palette.Colors.Highlight)
+		else
+			ChunkyUI.setTabDot(btn, false)
+		end
+	end
+
 	if activeShopTab == "Rods" then
+		local rodLevels = state.rodLevels or {}
 		for _, rod in ipairs(RodsConfig.List) do
 			order += 1
 			local owned = state.rods and state.rods[rod.id]
 			local equipped = state.equippedRod == rod.id
-			local sub = string.format("Luck x%.2f • %s", rod.luck, rod.description)
+			local rLvl = math.clamp(math.floor(tonumber(rodLevels[rod.id]) or 1), 1, RodsConfig.MaxUpgradeLevel)
+			local rStats = RodsConfig.getRodStats(rod.id, rLvl)
+			local lvlTag = if owned and rLvl >= RodsConfig.MaxUpgradeLevel then " [★MAX]" elseif owned and rLvl > 1 then string.format(" [Lv.%d]", rLvl) else ""
+			local sub = string.format("Luck x%.2f • %s", if owned then rStats.luck else rod.luck, rod.description)
 
 			if equipped then
-				createShopRow(shopScroll, order, rod.displayName, sub, "EQUIPPED", disabledCol, function()
-					showClientError(rod.displayName .. " is already equipped!")
+				createShopRow(shopScroll, order, rod.displayName .. lvlTag, sub, "EQUIPPED", disabledCol, function()
+					showClientError(rod.displayName .. " is already equipped! Open ⚡ Upgrades to level it up.")
 				end)
 			elseif owned then
-				createShopRow(shopScroll, order, rod.displayName, sub, "EQUIP", Palette.Colors.HeaderSky, function()
+				createShopRow(shopScroll, order, rod.displayName .. lvlTag, sub, "EQUIP", Palette.Colors.HeaderSky, function()
 					Net.get("EquipRod"):FireServer(rod.id)
 				end)
 			elseif (rod :: any).indexRewardOnly then
@@ -444,25 +480,81 @@ local function rebuildShopItems()
 				)
 			end
 		end
-	elseif activeShopTab == "Bait" then
-		local ownedBait = state.bait or {}
-		for _, bait in ipairs(BaitConfig.List) do
+	elseif activeShopTab == "Upgrades" then
+		-- Permanent Per-Rod Upgrades (Lv.1 -> Lv.5 MAX), replacing consumable Bait!
+		-- Pin currently equipped rod to the very top for instant access!
+		local rodLevels = state.rodLevels or {}
+		local pearls = tonumber(state.pearls) or 0
+		local orderedRods = {}
+		for _, rod in ipairs(RodsConfig.List) do
+			if state.rods and state.rods[rod.id] then
+				table.insert(orderedRods, rod)
+			end
+		end
+		table.sort(orderedRods, function(a, b)
+			local aEq = (state.equippedRod == a.id)
+			local bEq = (state.equippedRod == b.id)
+			if aEq ~= bEq then
+				return aEq
+			end
+			return a.order < b.order
+		end)
+
+		for _, rod in ipairs(orderedRods) do
 			order += 1
-			local qty = tonumber(ownedBait[bait.id]) or 0
-			local isEq = state.equippedBait == bait.id
-			local title = string.format("%s [x%d]%s", bait.displayName, qty, if isEq then " ★" else "")
-			local canAfford = money >= bait.packPrice
-			createShopRow(
-				shopScroll,
-				order,
-				title,
-				bait.description,
-				Format.money(bait.packPrice),
-				if canAfford then Palette.Colors.HeaderGold else disabledCol,
-				function()
-					requestShopBuy("Bait", bait.id, bait.displayName, bait.packPrice)
-				end
-			)
+			local curLvl = math.clamp(math.floor(tonumber(rodLevels[rod.id]) or 1), 1, RodsConfig.MaxUpgradeLevel)
+			local curStats = RodsConfig.getRodStats(rod.id, curLvl)
+			local cost = RodsConfig.getUpgradeCost(rod.id, curLvl)
+			local eqTag = if state.equippedRod == rod.id then " [EQUIPPED]" else ""
+
+			if not cost then
+				local maxSub = string.format(
+					"Luck x%.2f • +%d%% Speed • %.2fx Mut • +%d%% Pearl",
+					curStats.luck,
+					math.floor((1 - curStats.biteSpeedMult) * 100 + 0.5),
+					curStats.mutationMultiplier,
+					math.floor(curStats.pearlChanceBonus * 100 + 0.5)
+				)
+				createShopRow(
+					shopScroll,
+					order,
+					string.format("★ %s (MAX)%s", rod.displayName, eqTag),
+					maxSub,
+					"★ MAX",
+					Palette.Colors.HeaderGold,
+					function()
+						showClientError(rod.displayName .. " is already MAX Level!")
+					end
+				)
+			else
+				local nextStats = RodsConfig.getRodStats(rod.id, cost.nextLevel)
+				local title = string.format("%s  Lv.%d → Lv.%d%s", rod.displayName, curLvl, cost.nextLevel, eqTag)
+				local sub = string.format(
+					"Luck %.2f→%.2f • Speed +%d%% • Mut %.2fx • Pearl +%d%%",
+					curStats.luck,
+					nextStats.luck,
+					math.floor((1 - nextStats.biteSpeedMult) * 100 + 0.5),
+					nextStats.mutationMultiplier,
+					math.floor(nextStats.pearlChanceBonus * 100 + 0.5)
+				)
+				local canAfford = (money >= cost.coins) and (pearls >= cost.pearls)
+				local btnTxt = Format.money(cost.coins) .. (if cost.pearls > 0 then ("\n+" .. tostring(cost.pearls) .. "🦪") else "")
+				createShopRow(
+					shopScroll,
+					order,
+					title,
+					sub,
+					btnTxt,
+					if canAfford then Palette.Colors.Success else disabledCol,
+					function()
+						if pearls < cost.pearls then
+							showClientError(string.format("Need %d Pearls (%d/%d) to upgrade %s to Lv.%d!", cost.pearls, pearls, cost.pearls, rod.displayName, cost.nextLevel))
+							return
+						end
+						requestShopBuy("RodUpgrade", rod.id, string.format("%s Lv.%d", rod.displayName, cost.nextLevel), cost.coins)
+					end
+				)
+			end
 		end
 	elseif activeShopTab == "Nets" then
 		for _, netInfo in ipairs(NetsConfig.List) do
@@ -523,44 +615,13 @@ local function rebuildShopItems()
 		createShopRow(
 			shopScroll,
 			order,
-			"⭐ Call VIP Buyer (Cash)",
-			"Guaranteed VIP (+25% tip on best stocked fish!)" .. cdTxt,
+			"⭐ Call VIP Buyer",
+			"Summon a guaranteed VIP Buyer (+25% tip on your best stocked fish!)" .. cdTxt,
 			if cdRem > 0 then (tostring(cdRem) .. "s") else Format.money(vipPrice),
 			if canVipCash then Palette.Colors.HeaderGold else disabledCol,
 			function()
 				Net.get("CallVipCash"):FireServer()
 			end
-		)
-
-		order += 1
-		createShopRow(
-			shopScroll,
-			order,
-			"⭐ Call VIP Buyer (Robux)",
-			"Summon 1 guaranteed VIP (+25% best-fish tip, shared cooldown)" .. cdTxt,
-			if cdRem > 0 then (tostring(cdRem) .. "s") else "ROBUX",
-			if cdRem == 0 then Palette.Colors.Success else disabledCol,
-			function()
-				Net.get("RequestCallVipRobux"):FireServer()
-			end
-		)
-
-		order += 1
-		local ownsPass = state.hasExtraCounterSlot == true
-		createShopRow(
-			shopScroll,
-			order,
-			"👥 Extra Counter Slot",
-			"Adds a 4th non-overlapping customer spot at your Market Stall!",
-			if ownsPass then "OWNED" else "GAME PASS",
-			if ownsPass then disabledCol else Palette.Colors.HeaderSky,
-			if ownsPass
-				then function()
-					showClientError("You already own the Extra Counter Slot pass!")
-				end
-				else function()
-					Net.get("RequestExtraCounterPass"):FireServer()
-				end
 		)
 	end
 
@@ -580,26 +641,26 @@ local function buildShopSidePanel()
 		maxHeight = 470,
 	})
 
-	-- Left vertical category rail
-	local tabCol = Instance.new("Frame")
-	tabCol.Name = "LeftShopTabs"
-	tabCol.Size = UDim2.new(0, 92, 1, 0)
-	tabCol.Position = UDim2.new(0, 0, 0, 0)
-	tabCol.BackgroundTransparency = 1
-	tabCol.ZIndex = 26
-	tabCol.Parent = shopPanel.body
+	-- Left vertical category rail (hidden automatically when opened at the plot's Bag Merchant NPC!)
+	shopTabCol = Instance.new("Frame")
+	shopTabCol.Name = "LeftShopTabs"
+	shopTabCol.Size = UDim2.new(0, 96, 1, 0)
+	shopTabCol.Position = UDim2.new(0, 0, 0, 0)
+	shopTabCol.BackgroundTransparency = 1
+	shopTabCol.ZIndex = 26
+	shopTabCol.Parent = shopPanel.body
 
 	local tabLayout = Instance.new("UIListLayout")
 	tabLayout.FillDirection = Enum.FillDirection.Vertical
 	tabLayout.Padding = UDim.new(0, 6)
 	tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	tabLayout.Parent = tabCol
+	tabLayout.Parent = shopTabCol
 
 	local tabs = {
 		{ id = "Rods", label = "🎣 Rods", color = Palette.Colors.HeaderSky },
+		{ id = "Upgrades", label = "⚡ Upgrades", color = Color3.fromRGB(238, 134, 48) },
 		{ id = "Bags", label = "🎒 Bags", color = Palette.Colors.DockWood },
 		{ id = "Boats", label = "⛵ Boats", color = Palette.Colors.Success },
-		{ id = "Bait", label = "🪱 Bait", color = Color3.fromRGB(238, 102, 158) },
 		{ id = "Nets", label = "🕸 Nets", color = Palette.Colors.HeaderGold },
 		{ id = "VIP", label = "⭐ VIP", color = Palette.Colors.HeaderPurple },
 	}
@@ -610,7 +671,7 @@ local function buildShopSidePanel()
 			size = UDim2.new(1, 0, 0, 44),
 			color = tab.color,
 			textSize = 13,
-			parent = tabCol,
+			parent = shopTabCol,
 			zIndex = 27,
 			onClick = function()
 				activeShopTab = tab.id
@@ -619,21 +680,22 @@ local function buildShopSidePanel()
 			end,
 		})
 		shopTabButtons[tab.id] = btn
+		shopTabColors[tab.id] = tab.color
 		if tab.id == "Bags" then
 			UiArrowTutorial.registerTarget("ShopTab_Bags", btn, "Right", "BAGS!")
 		end
 	end
 
 	shopScroll = Instance.new("ScrollingFrame")
-	shopScroll.Size = UDim2.new(1, -100, 1, 0)
-	shopScroll.Position = UDim2.new(0, 100, 0, 0)
+	shopScroll.Size = UDim2.new(1, -104, 1, 0)
+	shopScroll.Position = UDim2.new(0, 104, 0, 0)
 	shopScroll.BackgroundTransparency = 1
 	shopScroll.BorderSizePixel = 0
-	shopScroll.ScrollBarThickness = 5
 	shopScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	shopScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 	shopScroll.ZIndex = 26
 	shopScroll.Parent = shopPanel.body
+	ChunkyUI.styleScrollFrame(shopScroll)
 
 	local listLayout = Instance.new("UIListLayout")
 	listLayout.Padding = UDim.new(0, 8)
@@ -1285,10 +1347,38 @@ local function updateHud(state: any)
 	refreshUiTutorialArrow()
 end
 
-function HudController.openShop(initialTab: string?)
-	if type(initialTab) == "string" and shopTabButtons[initialTab] then
-		activeShopTab = initialTab
+function HudController.openShop(initialTab: string?, bagsOnly: boolean?)
+	shopBagsOnly = (bagsOnly == true)
+	if shopBagsOnly then
+		activeShopTab = "Bags"
+		if shopTabCol then
+			shopTabCol.Visible = false
+		end
+		if shopScroll then
+			shopScroll.Position = UDim2.new(0, 0, 0, 0)
+			shopScroll.Size = UDim2.new(1, 0, 1, 0)
+		end
+		if shopPanel then
+			shopPanel.titleLabel.Text = "🎒 Bag Merchant"
+			shopPanel.setHeaderColor(Palette.Colors.DockWood)
+		end
+	else
+		if type(initialTab) == "string" and shopTabButtons[initialTab] then
+			activeShopTab = initialTab
+		end
+		if shopTabCol then
+			shopTabCol.Visible = true
+		end
+		if shopScroll then
+			shopScroll.Position = UDim2.new(0, 104, 0, 0)
+			shopScroll.Size = UDim2.new(1, -104, 1, 0)
+		end
+		if shopPanel then
+			shopPanel.titleLabel.Text = "⚓ Harbor Shop"
+			shopPanel.setHeaderColor(Palette.Colors.HeaderGold)
+		end
 	end
+	shopConfirmBox.Visible = false
 	UIState.openMenu("Shop")
 	rebuildShopItems()
 end
@@ -1301,11 +1391,11 @@ local function wirePrompt(prompt: ProximityPrompt)
 
 	if prompt.Name == "OpenShopPrompt" then
 		prompt.Triggered:Connect(function()
-			HudController.openShop()
+			HudController.openShop(nil, false)
 		end)
 	elseif prompt.Name == "BagMerchantPrompt" then
 		prompt.Triggered:Connect(function()
-			HudController.openShop("Bags")
+			HudController.openShop("Bags", true)
 		end)
 	elseif prompt.Name == "AquariumPrompt" then
 		prompt.Triggered:Connect(function()
@@ -1637,6 +1727,20 @@ function HudController.Init()
 
 	local function applyInputLayout()
 		local snap = UIState.get()
+		if snap.activeMenu ~= "Shop" and shopBagsOnly then
+			shopBagsOnly = false
+			if shopTabCol then
+				shopTabCol.Visible = true
+			end
+			if shopScroll then
+				shopScroll.Position = UDim2.new(0, 104, 0, 0)
+				shopScroll.Size = UDim2.new(1, -104, 1, 0)
+			end
+			if shopPanel then
+				shopPanel.titleLabel.Text = "⚓ Harbor Shop"
+				shopPanel.setHeaderColor(Palette.Colors.HeaderGold)
+			end
+		end
 		local isPC = InputMode.isPC()
 		hudRoot.Visible = not snap.hudDimmed
 		menuBtn.Visible = (not isPC) and not snap.hudDimmed

@@ -111,6 +111,17 @@ function ChunkyUI.createPanel(props: {
 	ChunkyUI.addCorner(frame, Palette.UI.CornerRadius)
 	ChunkyUI.addStroke(frame, Palette.UI.ThickStroke, Palette.Colors.OutlineDark)
 
+	-- Subtle modern top inner highlight rim for dimensional polish
+	local topRim = Instance.new("Frame")
+	topRim.Name = "TopRim"
+	topRim.Size = UDim2.new(1, -14, 0, 2)
+	topRim.Position = UDim2.new(0, 7, 0, 1)
+	topRim.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	topRim.BackgroundTransparency = 0.88
+	topRim.BorderSizePixel = 0
+	topRim.ZIndex = frame.ZIndex + 1
+	topRim.Parent = frame
+
 	return frame
 end
 
@@ -175,15 +186,21 @@ function ChunkyUI.createGlossyButton(props: {
 
 	local bounceDown = TweenInfo.new(0.07, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	local bounceUp = TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	local hoverTween = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
+	btn.MouseEnter:Connect(function()
+		TweenService:Create(uiScale, hoverTween, { Scale = 1.03 }):Play()
+		TweenService:Create(gloss, hoverTween, { BackgroundTransparency = 0.66 }):Play()
+	end)
 	btn.MouseButton1Down:Connect(function()
 		TweenService:Create(uiScale, bounceDown, { Scale = 0.93 }):Play()
 	end)
 	btn.MouseButton1Up:Connect(function()
-		TweenService:Create(uiScale, bounceUp, { Scale = 1.0 }):Play()
+		TweenService:Create(uiScale, bounceUp, { Scale = 1.02 }):Play()
 	end)
 	btn.MouseLeave:Connect(function()
 		TweenService:Create(uiScale, bounceUp, { Scale = 1.0 }):Play()
+		TweenService:Create(gloss, hoverTween, { BackgroundTransparency = 0.78 }):Play()
 	end)
 
 	if props.onClick then
@@ -540,6 +557,73 @@ function ChunkyUI.addRainbowGradient(inst: GuiObject): UIGradient
 	})
 	grad.Parent = inst
 	return grad
+end
+
+-- Unified sleek Active / Inactive Tab Styling across Shop, Bag, Aquarium, and Fish Index!
+function ChunkyUI.styleTabButton(btn: TextButton, isActive: boolean, accentColor: Color3, edge: ("Bottom" | "Left")?)
+	local inactiveBg = Color3.fromRGB(34, 39, 52)
+	btn.BackgroundColor3 = if isActive then accentColor else inactiveBg
+	btn.TextColor3 = if isActive then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(174, 184, 206)
+
+	for _, child in ipairs(btn:GetChildren()) do
+		if child:IsA("UIStroke") and child.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
+			child.Color = if isActive then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(18, 22, 32)
+			child.Thickness = if isActive then 2.6 else 2.0
+		end
+	end
+
+	local gloss = btn:FindFirstChild("Gloss")
+	if gloss and gloss:IsA("Frame") then
+		gloss.BackgroundTransparency = if isActive then 0.72 else 0.90
+	end
+
+	local indicator = btn:FindFirstChild("ActiveTabBar") :: Frame?
+	if not indicator then
+		indicator = Instance.new("Frame")
+		indicator.Name = "ActiveTabBar"
+		indicator.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		indicator.BorderSizePixel = 0
+		indicator.ZIndex = btn.ZIndex + 2
+		indicator.Parent = btn
+		ChunkyUI.addCorner(indicator, UDim.new(1, 0))
+	end
+	if edge == "Left" then
+		indicator.Size = UDim2.new(0, 4, 0.62, 0)
+		indicator.Position = UDim2.new(0, 3, 0.5, 0)
+		indicator.AnchorPoint = Vector2.new(0, 0.5)
+	else
+		indicator.Size = UDim2.new(0.62, 0, 0, 3)
+		indicator.Position = UDim2.new(0.5, 0, 1, -3)
+		indicator.AnchorPoint = Vector2.new(0.5, 1)
+	end
+	indicator.Visible = isActive
+end
+
+-- Crisp top-right notification dot for actionable Shop/Inventory tabs!
+function ChunkyUI.setTabDot(btn: TextButton, visible: boolean, dotColor: Color3?)
+	local dot = btn:FindFirstChild("TabNotifyDot") :: Frame?
+	if not dot then
+		dot = Instance.new("Frame")
+		dot.Name = "TabNotifyDot"
+		dot.Size = UDim2.fromOffset(10, 10)
+		dot.Position = UDim2.new(1, -4, 0, 4)
+		dot.AnchorPoint = Vector2.new(1, 0)
+		dot.BorderSizePixel = 0
+		dot.ZIndex = btn.ZIndex + 3
+		dot.Parent = btn
+		ChunkyUI.addCorner(dot, UDim.new(1, 0))
+		ChunkyUI.addStroke(dot, 1.8, Palette.Colors.OutlineDark)
+	end
+	dot.BackgroundColor3 = dotColor or Palette.Colors.Success
+	dot.Visible = visible
+end
+
+-- Sleek modern scrollbar treatment across every ScrollingFrame
+function ChunkyUI.styleScrollFrame(scroll: ScrollingFrame)
+	scroll.ScrollBarThickness = 5
+	scroll.ScrollBarImageColor3 = Color3.fromRGB(118, 198, 255)
+	scroll.ScrollBarImageTransparency = 0.28
+	scroll.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
 end
 
 return ChunkyUI

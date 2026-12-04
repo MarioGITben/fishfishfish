@@ -63,6 +63,7 @@ export type PlayerData = {
 	xp: number,
 	level: number,
 	rods: { [string]: boolean },
+	rodLevels: { [string]: number }, -- Permanent upgrade level (1..5) per owned rod!
 	equippedRod: string,
 	boats: { [string]: boolean },
 	equippedBoat: string?,
@@ -144,6 +145,7 @@ function DataService.createDefaultData(): PlayerData
 		xp = 0,
 		level = 1,
 		rods = { StarterRod = true },
+		rodLevels = { StarterRod = 1 },
 		equippedRod = "StarterRod",
 		boats = {},
 		equippedBoat = nil,
@@ -246,6 +248,7 @@ function DataService.reconcile(saved: any): PlayerData
 					or key == "processedReceipts"
 					or key == "missions"
 					or key == "autoRodRods"
+					or key == "rodLevels"
 				then
 					merged[key] = deepCopy(value)
 				else
@@ -310,9 +313,19 @@ function DataService.reconcile(saved: any): PlayerData
 	end
 	merged.lastVipCall = math.max(0, math.floor(tonumber(merged.lastVipCall) or 0))
 	merged.pearls = math.max(0, math.floor(tonumber(merged.pearls) or 0))
-	if merged.equippedBait and (not BaitConfig.ById[merged.equippedBait] or (tonumber(merged.bait[merged.equippedBait]) or 0) <= 0) then
-		merged.equippedBait = nil
+	-- Legacy consumable Bait replaced by permanent Per-Rod Upgrades (clear equippedBait cleanly)
+	merged.equippedBait = nil
+	local rawRodLevels = if type(merged.rodLevels) == "table" then merged.rodLevels else {}
+	local cleanRodLevels: { [string]: number } = {}
+	for rodId, owned in pairs(merged.rods) do
+		if owned then
+			cleanRodLevels[rodId] = math.clamp(math.floor(tonumber(rawRodLevels[rodId]) or 1), 1, RodsConfig.MaxUpgradeLevel)
+		end
 	end
+	if not cleanRodLevels.StarterRod then
+		cleanRodLevels.StarterRod = 1
+	end
+	merged.rodLevels = cleanRodLevels
 	merged.autoRods = math.clamp(math.floor(tonumber(merged.autoRods) or 0), 0, HarborConfig.AutoRod.maxSpots)
 	merged.autoRodTier = math.clamp(math.floor(tonumber(merged.autoRodTier) or 1), 1, #HarborConfig.AutoRod.tiers)
 	local legacyTier = HarborConfig.AutoRod.tiers[merged.autoRodTier]
@@ -604,12 +617,30 @@ function DataService.getMarketStockCapacity(data: PlayerData): number
 	return lvl.stockCapacity or HarborConfig.Market.stockCapacity
 end
 
+function DataService.getRodLevel(data: PlayerData, rodId: string): number
+	if type(data.rodLevels) == "table" then
+		return math.clamp(math.floor(tonumber(data.rodLevels[rodId]) or 1), 1, RodsConfig.MaxUpgradeLevel)
+	end
+	return 1
+end
+
 function DataService.getAutoRodSpotInfo(data: PlayerData, spotIndex: number): any
 	local rodId = if type(data.autoRodRods) == "table" then data.autoRodRods[spotIndex] else nil
-	if type(rodId) == "string" and HarborConfig.AutoRod.byRodId[rodId] then
-		return HarborConfig.AutoRod.byRodId[rodId]
-	end
-	return HarborConfig.AutoRod.byRodId.StarterRod
+	local base = if type(rodId) == "string" and HarborConfig.AutoRod.byRodId[rodId]
+		then HarborConfig.AutoRod.byRodId[rodId]
+		else HarborConfig.AutoRod.byRodId.StarterRod
+	local lvl = DataService.getRodLevel(data, base.rodId)
+	local stats = RodsConfig.getRodStats(base.rodId, lvl)
+	-- Auto-Rods inherit your permanent Rod Upgrade speed & visual level!
+	return {
+		tier = base.tier,
+		rodId = base.rodId,
+		rodLevel = lvl,
+		label = base.label,
+		interval = math.max(1.2, math.floor(base.interval * stats.biteSpeedMult * 10 + 0.5) / 10),
+		shaftColor = base.shaftColor,
+		accentColor = base.accentColor,
+	}
 end
 
 function DataService.get(player: Player): PlayerData?
@@ -755,6 +786,7 @@ function DataService.syncClient(player: Player)
 		xpNeeded = DataService.getXpForNextLevel(data.level),
 		level = data.level,
 		rods = data.rods,
+		rodLevels = data.rodLevels,
 		equippedRod = data.equippedRod,
 		boats = data.boats,
 		equippedBoat = data.equippedBoat,

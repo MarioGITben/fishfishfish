@@ -22,6 +22,7 @@ export type SidePanelHandle = {
 	titleLabel: TextLabel,
 	body: Frame,
 	setVisible: (visible: boolean) -> (),
+	setHeaderColor: (color: Color3) -> (),
 }
 
 local SidePanel = {}
@@ -151,6 +152,10 @@ function SidePanel.create(props: {
 		setVisible(snap.activeMenu == props.menuId)
 	end)
 
+	local function setHeaderColor(color: Color3)
+		header.BackgroundColor3 = color
+	end
+
 	return {
 		menuId = props.menuId,
 		backdrop = backdrop,
@@ -159,6 +164,7 @@ function SidePanel.create(props: {
 		titleLabel = titleLabel,
 		body = body,
 		setVisible = setVisible,
+		setHeaderColor = setHeaderColor,
 	}
 end
 

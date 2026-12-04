@@ -44,6 +44,8 @@ local SFX = {
 	LegendaryBell = { id = "rbxassetid://4612375233", pitch = 1.88, volume = 0.68, jitter = 0.01 },
 	MythicChord = { id = "rbxassetid://4612375233", pitch = 2.15, volume = 0.74, jitter = 0.01 },
 	VortexSurge = { id = "rbxasset://sounds/impact_water.mp3", pitch = 0.72, volume = 0.72, jitter = 0.04, waterOnly = true },
+	ReelClick = { id = "rbxasset://sounds/button.wav", pitch = 1.25, volume = 0.36, jitter = 0.03 },
+	LineSnap = { id = "rbxasset://sounds/swordslash.wav", pitch = 2.1, volume = 0.52, jitter = 0.04 },
 	-- Non-Water Gameplay & UI SFX
 	UiClick = { id = "rbxasset://sounds/button.wav", pitch = 1.18, volume = 0.24, jitter = 0.04 },
 	UiError = { id = "rbxasset://sounds/electronicpingshort.wav", pitch = 0.52, volume = 0.48, jitter = 0.03 },
@@ -64,9 +66,24 @@ local flashFrame: Frame
 local announceBanner: Frame
 local announceLabel: TextLabel
 
-local activeBobber: Part? = nil
+local activeBobber: Model? = nil
+local activeBobberRoot: Part? = nil
 local activeLine: Beam? = nil
 local activeBiteGui: BillboardGui? = nil
+local activeBobberConn: RBXScriptConnection? = nil
+local bobberLandPos: Vector3 = Vector3.zero
+local bobberPullFrac = 0
+local bobberIsBiting = false
+local bobberBiteRarity = "Common"
+local bobberLastRipple = 0
+
+-- Procedural R15/R6 Fishing Arm Animation State (zero external animation IDs, always restores cleanly!)
+local armAnimConn: RBXScriptConnection? = nil
+local armMotor: Motor6D? = nil
+local armBaseC0: CFrame? = nil
+local armPhase: "None" | "Cast" | "Hold" | "Biting" | "Land" = "None"
+local armPhaseStart = 0
+local armYankImpulse = 0
 local isMuted = false
 local isMusicMuted = false
 local shakeEnabled = true
@@ -192,7 +209,118 @@ function EffectsController.spawnFloatingText(position: Vector3, text: string, co
 	end)
 end
 
+local function restoreFishingArm()
+	if armAnimConn then
+		armAnimConn:Disconnect()
+		armAnimConn = nil
+	end
+	if armMotor and armMotor.Parent and armBaseC0 then
+		armMotor.C0 = armBaseC0
+	end
+	armMotor = nil
+	armBaseC0 = nil
+	armPhase = "None"
+	armYankImpulse = 0
+end
+
+local function findRightShoulderMotor(): Motor6D?
+	local char = localPlayer.Character
+	if not char then
+		return nil
+	end
+	local rua = char:FindFirstChild("RightUpperArm")
+	if rua then
+		local m = rua:FindFirstChild("RightShoulder")
+		if m and m:IsA("Motor6D") then
+			return m
+		end
+	end
+	local torso = char:FindFirstChild("Torso")
+	if torso then
+		local m = torso:FindFirstChild("Right Shoulder")
+		if m and m:IsA("Motor6D") then
+			return m
+		end
+	end
+	return nil
+end
+
+local function setFishingArmPhase(nextPhase: "None" | "Cast" | "Hold" | "Biting" | "Land")
+	if nextPhase == "None" then
+		restoreFishingArm()
+		return
+	end
+	local m = findRightShoulderMotor()
+	if not m then
+		return
+	end
+	if armMotor ~= m then
+		restoreFishingArm()
+		armMotor = m
+		armBaseC0 = m.C0
+	end
+	armPhase = nextPhase
+	armPhaseStart = os.clock()
+
+	if not armAnimConn then
+		armAnimConn = RunService.RenderStepped:Connect(function(dt)
+			if not armMotor or not armMotor.Parent or not armBaseC0 then
+				restoreFishingArm()
+				return
+			end
+			local elapsed = os.clock() - armPhaseStart
+			armYankImpulse = math.max(0, armYankImpulse - dt * 5.2)
+
+			local pitchRad = 0
+			local rollRad = 0
+			if armPhase == "Cast" then
+				if elapsed < 0.11 then
+					-- Crisp windup backward
+					local f = elapsed / 0.11
+					pitchRad = math.rad(56 * f)
+				elseif elapsed < 0.28 then
+					-- Whip forward!
+					local f = (elapsed - 0.11) / 0.17
+					pitchRad = math.rad(56 - 92 * (1 - (1 - f) ^ 2))
+				elseif elapsed < 0.48 then
+					-- Settle smoothly into waiting hold
+					local f = (elapsed - 0.28) / 0.20
+					pitchRad = math.rad(-36 + 52 * f)
+				else
+					armPhase = "Hold"
+					armPhaseStart = os.clock()
+					pitchRad = math.rad(16)
+				end
+			elseif armPhase == "Hold" then
+				pitchRad = math.rad(16 + math.sin(os.clock() * 2.4) * 3.5)
+			elseif armPhase == "Biting" then
+				-- Tense struggle shake + upward yank pulse per tap!
+				local struggle = math.sin(os.clock() * 22) * 4.5
+				pitchRad = math.rad(18 + struggle + armYankImpulse * 36)
+				rollRad = math.rad(math.cos(os.clock() * 19) * 3.5)
+			elseif armPhase == "Land" then
+				if elapsed < 0.16 then
+					local f = elapsed / 0.16
+					pitchRad = math.rad(18 + 46 * f)
+				elseif elapsed < 0.42 then
+					local f = (elapsed - 0.16) / 0.26
+					pitchRad = math.rad(64 * (1 - f))
+				else
+					restoreFishingArm()
+					return
+				end
+			end
+
+			armMotor.C0 = armBaseC0 * CFrame.Angles(pitchRad, 0, rollRad)
+		end)
+	end
+end
+
 local function clearBobber()
+	if activeBobberConn then
+		activeBobberConn:Disconnect()
+		activeBobberConn = nil
+	end
 	if activeLine then
 		activeLine:Destroy()
 		activeLine = nil
@@ -205,6 +333,65 @@ local function clearBobber()
 		activeBobber:Destroy()
 		activeBobber = nil
 	end
+	activeBobberRoot = nil
+	bobberIsBiting = false
+	bobberPullFrac = 0
+end
+
+-- Handcrafted MagicaVoxel Red/White Float Bobber + Brass Antenna + Submerged Metallic J-Hook!
+local function buildMagicaVoxelBobber(startCF: CFrame): (Model, Part, Attachment)
+	local rig = Instance.new("Model")
+	rig.Name = "MagicaVoxelBobber"
+
+	local function part(name: string, size: Vector3, color: Color3, mat: Enum.Material, relCF: CFrame): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Color = color
+		p.Material = mat
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.FrontSurface = Enum.SurfaceType.Smooth
+		p.BackSurface = Enum.SurfaceType.Smooth
+		p.LeftSurface = Enum.SurfaceType.Smooth
+		p.RightSurface = Enum.SurfaceType.Smooth
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.CFrame = startCF * relCF
+		p.Parent = rig
+		return p
+	end
+
+	-- Core center float (invisible pivot anchor)
+	local root = part("BobberCore", Vector3.new(0.2, 0.2, 0.2), Color3.new(1, 1, 1), Enum.Material.SmoothPlastic, CFrame.new())
+	root.Transparency = 1
+	rig.PrimaryPart = root
+
+	-- Classic two-tone red-top / cloud-white-bottom stepped voxel float!
+	part("FloatRedTop", Vector3.new(0.56, 0.36, 0.56), Color3.fromRGB(234, 52, 48), Enum.Material.SmoothPlastic, CFrame.new(0, 0.20, 0))
+	part("FloatRedCap", Vector3.new(0.38, 0.14, 0.38), Color3.fromRGB(246, 76, 68), Enum.Material.SmoothPlastic, CFrame.new(0, 0.44, 0))
+	part("FloatWhiteBot", Vector3.new(0.56, 0.34, 0.56), Color3.fromRGB(244, 248, 255), Enum.Material.SmoothPlastic, CFrame.new(0, -0.15, 0))
+	part("FloatWhiteBase", Vector3.new(0.36, 0.12, 0.36), Color3.fromRGB(224, 232, 244), Enum.Material.SmoothPlastic, CFrame.new(0, -0.37, 0))
+	-- Brass antenna mast & luminous tip bead
+	part("AntennaStem", Vector3.new(0.10, 0.44, 0.10), Color3.fromRGB(218, 172, 72), Enum.Material.Metal, CFrame.new(0, 0.68, 0))
+	local tipBead = part("AntennaTip", Vector3.new(0.18, 0.18, 0.18), Color3.fromRGB(255, 236, 118), Enum.Material.Neon, CFrame.new(0, 0.94, 0))
+
+	-- Underwater leader line + lead sinker bead + curved metallic MagicaVoxel J-Hook!
+	part("LeaderLine", Vector3.new(0.05, 0.64, 0.05), Color3.fromRGB(212, 234, 248), Enum.Material.SmoothPlastic, CFrame.new(0, -0.74, 0))
+	part("SinkerBead", Vector3.new(0.18, 0.18, 0.18), Color3.fromRGB(96, 104, 118), Enum.Material.Metal, CFrame.new(0, -0.66, 0))
+	part("HookShank", Vector3.new(0.08, 0.34, 0.08), Color3.fromRGB(204, 214, 228), Enum.Material.Metal, CFrame.new(0, -1.18, 0))
+	part("HookBend", Vector3.new(0.08, 0.08, 0.24), Color3.fromRGB(204, 214, 228), Enum.Material.Metal, CFrame.new(0, -1.35, -0.10))
+	part("HookPoint", Vector3.new(0.08, 0.22, 0.08), Color3.fromRGB(232, 242, 255), Enum.Material.Metal, CFrame.new(0, -1.24, -0.22))
+
+	local att = Instance.new("Attachment")
+	att.Name = "LineAttach"
+	att.Parent = tipBead
+
+	rig.Parent = effectsFolder
+	return rig, root, att
 end
 
 local function getRodTipAttachment(): Attachment?
@@ -815,67 +1002,153 @@ end
 function EffectsController.onCastAccepted(splashPos: Vector3)
 	clearBobber()
 	playSound("Cast")
-	task.delay(0.18, function()
-		playSound("Splash")
-		spawnSplash(splashPos, 1.0)
-	end)
-
-	local bobber = Instance.new("Part")
-	bobber.Name = "FishingBobber"
-	bobber.Shape = Enum.PartType.Ball
-	bobber.Size = Vector3.new(1.1, 1.1, 1.1)
-	bobber.Color = Palette.Colors.DangerAlert
-	bobber.Material = Enum.Material.SmoothPlastic
-	bobber.Anchored = true
-	bobber.CanCollide = false
-	bobber.CFrame = CFrame.new(splashPos + Vector3.new(0, 0.2, 0))
-	bobber.Parent = effectsFolder
-	activeBobber = bobber
-
-	local bobberAtt = Instance.new("Attachment")
-	bobberAtt.Parent = bobber
+	setFishingArmPhase("Cast")
 
 	local tipAtt = getRodTipAttachment()
+	local startPos = if tipAtt then tipAtt.WorldPosition else (splashPos + Vector3.new(0, 6, 0))
+	local rig, root, bobberAtt = buildMagicaVoxelBobber(CFrame.new(startPos))
+	activeBobber = rig
+	activeBobberRoot = root
+	bobberLandPos = splashPos
+	bobberPullFrac = 0
+	bobberIsBiting = false
+	bobberBiteRarity = "Common"
+	bobberLastRipple = 0
+
 	if tipAtt then
 		local line = Instance.new("Beam")
 		line.Attachment0 = tipAtt
 		line.Attachment1 = bobberAtt
-		line.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255))
-		line.Width0 = 0.08
-		line.Width1 = 0.08
+		line.Color = ColorSequence.new(Color3.fromRGB(238, 248, 255))
+		line.Width0 = 0.075
+		line.Width1 = 0.065
 		line.FaceCamera = true
-		line.CurveSize0 = -1.5
-		line.CurveSize1 = 1.5
-		line.Parent = bobber
+		line.CurveSize0 = -1.2
+		line.CurveSize1 = 1.2
+		line.Parent = root
 		activeLine = line
 	end
+
+	-- Parabolic cast flight arc (0.30s) -> water splash -> continuous living wave bobbing & struggle thrash!
+	local castStart = os.clock()
+	local flightDur = 0.30
+	local landed = false
+	local dist = (splashPos - startPos).Magnitude
+	local arcH = math.clamp(3.2 + dist * 0.14, 3.5, 9.5)
+
+	activeBobberConn = RunService.RenderStepped:Connect(function()
+		if not activeBobber or not activeBobber.Parent or not activeBobberRoot then
+			clearBobber()
+			return
+		end
+		local now = os.clock()
+		local elapsed = now - castStart
+
+		if elapsed < flightDur then
+			local f = elapsed / flightDur
+			local p = startPos:Lerp(splashPos + Vector3.new(0, 0.25, 0), f)
+			p += Vector3.new(0, math.sin(f * math.pi) * arcH, 0)
+			activeBobber:PivotTo(CFrame.new(p) * CFrame.Angles(f * math.rad(160), 0, 0))
+			if activeLine then
+				activeLine.CurveSize0 = -0.6
+				activeLine.CurveSize1 = 0.6
+			end
+			return
+		end
+
+		if not landed then
+			landed = true
+			playSound("Splash")
+			spawnSplash(splashPos, 1.05)
+			spawnBurstParticles(
+				splashPos + Vector3.new(0, 0.25, 0),
+				ColorSequence.new(Color3.fromRGB(214, 246, 255), Color3.fromRGB(255, 255, 255)),
+				12,
+				0.32
+			)
+		end
+
+		-- Compute bobber water center (progressively reeled closer toward angler as player taps!)
+		local targetWater = bobberLandPos
+		if bobberPullFrac > 0.01 then
+			local char = localPlayer.Character
+			local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+			if hrp then
+				local towardPlayer = Vector3.new(hrp.Position.X, bobberLandPos.Y, hrp.Position.Z)
+				targetWater = bobberLandPos:Lerp(towardPlayer, math.clamp(bobberPullFrac * 0.62, 0, 0.62))
+			end
+		end
+
+		if bobberIsBiting then
+			-- Intense bite plunge + side-to-side thrashing struggle + vibrating taut line!
+			local thrashX = math.sin(now * 26) * 0.52
+			local thrashZ = math.cos(now * 21) * 0.42
+			local plungeY = -0.32 + math.sin(now * 18) * 0.22
+			local pos = targetWater + Vector3.new(thrashX, plungeY, thrashZ)
+			activeBobber:PivotTo(CFrame.new(pos) * CFrame.Angles(math.sin(now * 24) * math.rad(28), now * 3.5, math.cos(now * 22) * math.rad(24)))
+			if activeLine then
+				local vib = math.sin(now * 44) * 0.35
+				activeLine.CurveSize0 = vib
+				activeLine.CurveSize1 = -vib
+			end
+			-- Periodic rarity-colored splash ripples while struggling!
+			if now - bobberLastRipple >= 0.32 then
+				bobberLastRipple = now
+				spawnSplash(targetWater, if RarityConfig.RareOrBetter[bobberBiteRarity] then 1.35 else 0.95)
+			end
+		else
+			-- Calm living ocean wave bobbing & gentle tilt
+			local heave = math.sin(now * 3.4) * 0.14
+			local tiltX = math.sin(now * 2.3) * math.rad(8)
+			local tiltZ = math.cos(now * 1.9) * math.rad(7)
+			activeBobber:PivotTo(CFrame.new(targetWater + Vector3.new(0, 0.16 + heave, 0)) * CFrame.Angles(tiltX, math.sin(now * 0.9) * 0.3, tiltZ))
+			if activeLine then
+				activeLine.CurveSize0 = -1.35 + math.sin(now * 3.4) * 0.15
+				activeLine.CurveSize1 = 1.35 - math.sin(now * 3.4) * 0.15
+			end
+		end
+	end)
 end
 
-function EffectsController.onBite(splashPos: Vector3)
+function EffectsController.onBite(splashPos: Vector3, rarity: string?)
+	local rar = rarity or "Common"
+	local tier = RarityConfig.Tiers[rar] or RarityConfig.Tiers.Common
+	local isHigh = RarityConfig.RareOrBetter[rar] == true
+
+	bobberIsBiting = true
+	bobberBiteRarity = rar
+	bobberLastRipple = os.clock()
+	setFishingArmPhase("Biting")
+
 	playSound("Bite")
 	playSound("BiteSplash")
-	shakeCamera(0.45, 0.25)
-	spawnSplash(splashPos, 1.4)
+	shakeCamera(if isHigh then 0.62 else 0.40, 0.28)
+	spawnSplash(splashPos, if isHigh then 1.75 else 1.35)
 
-	if activeBobber then
-		-- Dip bobber into water
-		TweenService:Create(activeBobber, TweenInfo.new(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
-			Position = splashPos - Vector3.new(0, 0.45, 0),
-		}):Play()
+	-- Rarity-colored water telegraph ring & tinted taut line for Rare/Epic/Legendary/Mythic bites!
+	if isHigh then
+		spawnShockwaveRing(splashPos + Vector3.new(0, 0.2, 0), tier.color, 1.4, if rar == "Mythic" then 11 else 8, 0.48)
+		if activeLine then
+			activeLine.Color = ColorSequence.new(tier.color, Color3.fromRGB(255, 255, 255))
+			activeLine.Width0 = 0.12
+			activeLine.Width1 = 0.10
+		end
+	end
 
+	if activeBobberRoot then
 		local bb = Instance.new("BillboardGui")
-		bb.Size = UDim2.fromOffset(90, 90)
+		bb.Size = UDim2.fromOffset(104, 104)
 		bb.StudsOffset = Vector3.new(0, 3.2, 0)
 		bb.AlwaysOnTop = true
-		bb.Parent = activeBobber
+		bb.Parent = activeBobberRoot
 		activeBiteGui = bb
 
 		local excl = ChunkyUI.createLabel({
 			name = "Exclamation",
-			text = "!",
+			text = if isHigh then "!!" else "!",
 			size = UDim2.fromScale(1, 1),
-			textColor = Palette.Colors.Highlight,
-			textSize = 72,
+			textColor = if isHigh then tier.color else Palette.Colors.Highlight,
+			textSize = 74,
 			font = Palette.Fonts.Banner,
 			parent = bb,
 			stroke = true,
@@ -884,9 +1157,39 @@ function EffectsController.onBite(splashPos: Vector3)
 	end
 end
 
+-- Called on every tap during a multi-tap struggle: yanks rod arm, pulls bobber closer & plays escalating ratchet click!
+function EffectsController.onReelTap(progressFrac: number, splashPos: Vector3?, rarity: string?)
+	bobberPullFrac = math.clamp(progressFrac, 0, 1)
+	armYankImpulse = 1.0
+
+	-- Escalating reel click pitch so rapid tapping builds real tension!
+	if not isMuted then
+		pcall(function()
+			local s = Instance.new("Sound")
+			s.SoundId = "rbxasset://sounds/button.wav"
+			s.Volume = 0.34
+			s.PlaybackSpeed = 1.05 + bobberPullFrac * 0.68
+			s.Parent = SoundService
+			s:Play()
+			task.delay(0.5, function()
+				if s.Parent then s:Destroy() end
+			end)
+		end)
+	end
+
+	shakeCamera(0.16, 0.09)
+	local pos = if activeBobberRoot then activeBobberRoot.Position else splashPos
+	if pos then
+		local tier = if rarity then RarityConfig.Tiers[rarity] else nil
+		local col = if tier and RarityConfig.RareOrBetter[rarity or ""] then tier.color else Color3.fromRGB(204, 244, 255)
+		spawnBurstParticles(pos + Vector3.new(0, 0.3, 0), ColorSequence.new(col, Color3.fromRGB(255, 255, 255)), 10, 0.28)
+	end
+end
+
 function EffectsController.onCatch(result: any)
 	if result.source == "Rod" then
 		clearBobber()
+		setFishingArmPhase("Land")
 	end
 
 	local char = localPlayer.Character
@@ -1021,6 +1324,7 @@ end
 
 function EffectsController.onEscape(wasInWater: boolean?)
 	clearBobber()
+	setFishingArmPhase("None")
 	if wasInWater then
 		playSound("Escape")
 		playSound("BiteSplash")

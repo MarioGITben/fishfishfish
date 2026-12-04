@@ -175,27 +175,39 @@ function FusionController.mount(menusGui: ScreenGui)
 		maxWidth = 540,
 	})
 
-	ChunkyUI.createLabel({
-		name = "Subtitle",
-		text = "Combine 3 identical fish from your bag! 18% chance to add or stack up to 2 mutations (additive bonus!).",
-		size = UDim2.new(1, -6, 0, 38),
-		position = UDim2.new(0, 3, 0, 0),
-		textColor = Palette.Colors.DarkMutedText,
-		textSize = 13,
+	-- Polished "How Fusion Works" Explainer Banner Card
+	local infoCard = ChunkyUI.createPanel({
+		name = "FusionInfoBanner",
+		size = UDim2.new(1, -4, 0, 48),
+		position = UDim2.new(0, 2, 0, 0),
+		bgColor = Color3.fromRGB(38, 28, 56),
 		parent = panelHandle.body,
 		zIndex = 27,
 	})
+	ChunkyUI.addStroke(infoCard, 2.0, Color3.fromRGB(168, 102, 248))
+
+	ChunkyUI.createLabel({
+		name = "Subtitle",
+		text = "⚗ Combine 3 identical fish → 1 stronger fish!\n≥70% avg weight floor  •  Keeps best mutations  •  18% chance to add or stack up to 2!",
+		size = UDim2.new(1, -14, 1, -4),
+		position = UDim2.new(0, 7, 0, 2),
+		textColor = Color3.fromRGB(234, 224, 255),
+		textSize = 12,
+		parent = infoCard,
+		zIndex = 28,
+		stroke = true,
+	})
 
 	listScroll = Instance.new("ScrollingFrame")
-	listScroll.Size = UDim2.new(1, 0, 1, -46)
-	listScroll.Position = UDim2.new(0, 0, 0, 44)
+	listScroll.Size = UDim2.new(1, 0, 1, -56)
+	listScroll.Position = UDim2.new(0, 0, 0, 54)
 	listScroll.BackgroundTransparency = 1
 	listScroll.BorderSizePixel = 0
-	listScroll.ScrollBarThickness = 5
 	listScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	listScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 	listScroll.ZIndex = 26
 	listScroll.Parent = panelHandle.body
+	ChunkyUI.styleScrollFrame(listScroll)
 
 	local listLayout = Instance.new("UIListLayout")
 	listLayout.Padding = UDim.new(0, 8)

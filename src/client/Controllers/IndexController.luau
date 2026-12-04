@@ -485,11 +485,11 @@ function IndexController.mount(menusGui: ScreenGui)
 	gridScroll.Position = UDim2.new(0, 96, 0, 6)
 	gridScroll.BackgroundTransparency = 1
 	gridScroll.BorderSizePixel = 0
-	gridScroll.ScrollBarThickness = 5
 	gridScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	gridScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 	gridScroll.ZIndex = 27
 	gridScroll.Parent = leftMain
+	ChunkyUI.styleScrollFrame(gridScroll)
 
 	local gridLayout = Instance.new("UIGridLayout")
 	gridLayout.CellSize = UDim2.fromOffset(82, 82)

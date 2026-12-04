@@ -15,7 +15,6 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
-local BaitConfig = require(Shared.Config.Bait)
 local QuestConfig = require(Shared.Config.Quest)
 
 local State = require(script.Parent.Parent.State)
@@ -42,23 +41,6 @@ local missionTileBtn: TextButton
 local missionBadge: TextLabel
 local plotTileBtn: TextButton
 local plotTileLabel: TextLabel
-
-local function cycleBait()
-	local st = State.get()
-	local owned = st.bait or {}
-	local available = {}
-	for _, b in ipairs(BaitConfig.List) do
-		if (tonumber(owned[b.id]) or 0) > 0 then
-			table.insert(available, b.id)
-		end
-	end
-	if #available == 0 then
-		return
-	end
-	local curIdx = table.find(available, st.equippedBait)
-	local nextBait = if not curIdx then available[1] elseif curIdx < #available then available[curIdx + 1] else ""
-	Net.get("EquipBait"):FireServer(nextBait)
-end
 
 local function refreshVisibility()
 	if not pcGui then
@@ -245,8 +227,6 @@ function PcHotbarController.Init()
 			Net.get("TeleportHome"):FireServer()
 		elseif kc == Enum.KeyCode.G and not UIState.get().hudDimmed then
 			QuestController.showShopGuide()
-		elseif kc == Enum.KeyCode.X and not UIState.get().hudDimmed then
-			cycleBait()
 		elseif kc == Enum.KeyCode.E and not UIState.get().hudDimmed then
 			local cur = ContextActionController.getCurrentAction()
 			if cur and (cur.key == "SailBay" or cur.key == "SailHome" or cur.key == "BoardBoat") then

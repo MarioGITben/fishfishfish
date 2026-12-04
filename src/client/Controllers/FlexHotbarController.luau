@@ -86,16 +86,27 @@ local function refreshSlots(state: any)
 		return
 	end
 
-	-- Slot 1: Equipped Fishing Rod
+	-- Slot 1: Equipped Fishing Rod + Compact Rod Upgrade Level Chip!
 	local rodInfo = RodsConfig.ById[state.equippedRod] or RodsConfig.List[1]
+	local rodLevels = state.rodLevels or {}
+	local rodLvl = math.clamp(math.floor(tonumber(rodLevels[rodInfo.id]) or 1), 1, RodsConfig.MaxUpgradeLevel)
 	local s1 = slots[1]
 	s1.btn.BackgroundColor3 = Palette.Colors.DarkCardBg
 	s1.iconLbl.Visible = true
 	s1.iconLbl.Text = "🎣"
 	s1.iconLbl.TextColor3 = rodInfo.color
 	s1.vp.Visible = false
-	s1.subLbl.Text = (rodInfo.displayName:match("^%S+") or "Rod")
-	s1.subLbl.TextColor3 = rodInfo.accentColor
+	local rodShort = rodInfo.displayName:match("^%S+") or "Rod"
+	if rodLvl >= RodsConfig.MaxUpgradeLevel then
+		s1.subLbl.Text = rodShort .. " ★MAX"
+		s1.subLbl.TextColor3 = Palette.Colors.HeaderGold
+	elseif rodLvl > 1 then
+		s1.subLbl.Text = string.format("%s Lv.%d", rodShort, rodLvl)
+		s1.subLbl.TextColor3 = Color3.fromRGB(118, 246, 224)
+	else
+		s1.subLbl.Text = rodShort
+		s1.subLbl.TextColor3 = rodInfo.accentColor
+	end
 	s1.lockLbl.Visible = false
 
 	-- Slots 2..5: Top 4 highest-value fish in Bag!

@@ -15,7 +15,6 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
-local BaitConfig = require(Shared.Config.Bait)
 local HarborConfig = require(Shared.Config.Harbor)
 local RetentionConfig = require(Shared.Config.Retention)
 local Format = require(Shared.Util.Format)
@@ -44,7 +43,6 @@ local ContextActionController = {}
 local actionGui: ScreenGui
 local actionBtn: TextButton
 local actionScale: UIScale
-local baitPillBtn: TextButton
 local currentSpec: ActionSpec? = nil
 local actionListeners: { (ActionSpec?) -> () } = {}
 local boatState = { seated = false, isDriver = false, location = "Home" }
@@ -312,34 +310,6 @@ local function evaluateContext(): ActionSpec?
 	return nil
 end
 
-local function refreshBaitPill()
-	if not baitPillBtn then
-		return
-	end
-	local st = State.get()
-	local owned = st.bait or {}
-	local eq = st.equippedBait
-	local hasAny = false
-	for _, b in ipairs(BaitConfig.List) do
-		if (tonumber(owned[b.id]) or 0) > 0 then
-			hasAny = true
-			break
-		end
-	end
-	local show = (currentSpec ~= nil and currentSpec.showBait == true and hasAny)
-	baitPillBtn.Visible = show
-	if not show then
-		return
-	end
-	if eq and BaitConfig.ById[eq] and (tonumber(owned[eq]) or 0) > 0 then
-		baitPillBtn.Text = string.format("🪱 %s (%d)", BaitConfig.ById[eq].displayName:match("^%S+") or "Bait", tonumber(owned[eq]) or 0)
-		baitPillBtn.BackgroundColor3 = BaitConfig.ById[eq].color
-	else
-		baitPillBtn.Text = "🪱 BAIT: OFF"
-		baitPillBtn.BackgroundColor3 = Palette.Colors.PanelDark
-	end
-end
-
 local function applySpec(spec: ActionSpec?)
 	local prevKey = if currentSpec then currentSpec.key else nil
 	local nextKey = if spec then spec.key else nil
@@ -356,7 +326,6 @@ local function applySpec(spec: ActionSpec?)
 	-- On PC/Laptop, hide the big round mobile touch button (PcHotbarController displays crisp keyboard hints!)
 	if InputMode.isPC() or not spec then
 		actionBtn.Visible = false
-		baitPillBtn.Visible = false
 		return
 	end
 
@@ -369,7 +338,6 @@ local function applySpec(spec: ActionSpec?)
 			Scale = 1.0,
 		}):Play()
 	end
-	refreshBaitPill()
 end
 
 function ContextActionController.Init()
@@ -405,36 +373,6 @@ function ContextActionController.Init()
 	actionScale.Scale = 1
 	actionScale.Parent = actionBtn
 
-	-- Compact Bait quick-cycler pill (visible ONLY beside CAST when player owns bait!)
-	baitPillBtn = ChunkyUI.createGlossyButton({
-		name = "ContextualBaitPill",
-		text = "🪱 BAIT",
-		size = UDim2.fromOffset(96, 36),
-		position = UDim2.new(1, -104, 1, -142),
-		anchorPoint = Vector2.new(1, 1),
-		color = Palette.Colors.PanelDark,
-		textSize = 12,
-		parent = actionGui,
-		zIndex = 11,
-		onClick = function()
-			local st = State.get()
-			local owned = st.bait or {}
-			local available = {}
-			for _, b in ipairs(BaitConfig.List) do
-				if (tonumber(owned[b.id]) or 0) > 0 then
-					table.insert(available, b.id)
-				end
-			end
-			if #available == 0 then
-				return
-			end
-			local curIdx = table.find(available, st.equippedBait)
-			local nextBait = if not curIdx then available[1] elseif curIdx < #available then available[curIdx + 1] else ""
-			Net.get("EquipBait"):FireServer(nextBait)
-		end,
-	})
-	baitPillBtn.Visible = false
-
 	Net.get("BoatStateSync").OnClientEvent:Connect(function(payload)
 		if type(payload) ~= "table" or not payload.seated then
 			boatState.seated = false
@@ -460,10 +398,6 @@ function ContextActionController.Init()
 
 	InputMode.onChanged(function()
 		applySpec(evaluateContext())
-	end)
-
-	State.onChanged(function()
-		refreshBaitPill()
 	end)
 
 	-- Controller A / PC E quick-trigger when context button is active

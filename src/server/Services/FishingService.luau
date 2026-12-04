@@ -29,11 +29,17 @@ type CastState = {
 	isFirstCatch: boolean,
 	waterPoint: Vector3,
 	generation: number,
+	hookedRoll: any?,
+	tapsRequired: number,
+	tapPower: number,
+	progress: number,
+	holdChance: number,
+	extraPearlChance: number,
 }
 
-local BITE_WINDOW_NORMAL = 1.4
+local BITE_WINDOW_NORMAL = 1.9
 local BITE_WINDOW_FIRST_CATCH = 4.0 -- Generous window so first catch in 10s is guaranteed
-local LATENCY_TOLERANCE = 0.35
+local LATENCY_TOLERANCE = 0.45
 
 local FishingService = {}
 
@@ -127,12 +133,13 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 		return
 	end
 
-	local rod = RodsConfig.ById[data.equippedRod] or RodsConfig.List[1]
+	local rodLevel = DataService.getRodLevel(data, data.equippedRod)
+	local rodStats = RodsConfig.getRodStats(data.equippedRod, rodLevel)
 	local isFirstCatch = (data.stats.totalCatches == 0)
 
 	local gen = nextGeneration(player)
 	local token = HttpService:GenerateGUID(false)
-	local biteDelay = if isFirstCatch then 1.5 else rng:NextNumber(rod.biteMin, rod.biteMax)
+	local biteDelay = if isFirstCatch then 1.5 else rng:NextNumber(rodStats.biteMin, rodStats.biteMax)
 	local biteWindow = if isFirstCatch then BITE_WINDOW_FIRST_CATCH else BITE_WINDOW_NORMAL
 
 	local state: CastState = {
@@ -144,6 +151,12 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 		isFirstCatch = isFirstCatch,
 		waterPoint = splashPos,
 		generation = gen,
+		hookedRoll = nil,
+		tapsRequired = 1,
+		tapPower = 1,
+		progress = 0,
+		holdChance = 1.0,
+		extraPearlChance = 0,
 	}
 	states[player] = state
 
@@ -153,36 +166,83 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 		isFirstCatch = isFirstCatch,
 	})
 
-	-- Wait for bite on server
+	-- Wait for bite on server, then pre-roll the hooked fish so rarity drives multi-tap struggle & Rod Power!
 	task.delay(biteDelay, function()
 		local current = states[player]
 		if not current or current.generation ~= gen or not player.Parent then
 			return
 		end
+		local liveData = DataService.get(player)
+		if not liveData then
+			clearState(player)
+			return
+		end
 
+		local liveLvl = DataService.getRodLevel(liveData, liveData.equippedRod)
+		local liveStats = RodsConfig.getRodStats(liveData.equippedRod, liveLvl)
+		local effectiveLuck = liveStats.luck
+		local mutMult = liveStats.mutationMultiplier
+		local extraPearlChance = liveStats.pearlChanceBonus
+		local valueMult = 1.0
+
+		if current.zoneId == "CoralBay" and coralBonusProvider then
+			local char = player.Character
+			local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+			local pos = if hrp then hrp.Position else current.waterPoint
+			local extraLuck, extraValMult = coralBonusProvider(player, pos)
+			effectiveLuck += extraLuck
+			valueMult = extraValMult
+		end
+
+		local isNight = workspace:GetAttribute("IsNightTide") == true
+		local roll = RollService.rollCatch(current.zoneId, effectiveLuck, rng, {
+			guaranteedFirstCatch = current.isFirstCatch,
+			eventActive = false,
+			isNight = isNight,
+			mutationChanceMultiplier = mutMult,
+		})
+		if valueMult > 1.0 then
+			roll.value = math.max(1, math.floor(roll.value * valueMult + 0.5))
+		end
+
+		local challenge = RodsConfig.getCatchChallenge(roll.rarity, liveData.equippedRod, liveLvl, current.isFirstCatch)
 		current.phase = "Biting"
 		current.biteStartTime = os.clock()
+		current.biteWindow = challenge.windowSeconds
+		current.hookedRoll = roll
+		current.tapsRequired = challenge.tapsRequired
+		current.tapPower = challenge.tapPower
+		current.progress = 0
+		current.holdChance = challenge.holdChance
+		current.extraPearlChance = extraPearlChance
 
+		-- Send only rarity + struggle parameters to client (never leaks exact fish species before catch!)
 		Net.get("Bite"):FireClient(player, {
 			token = current.token,
 			window = current.biteWindow,
 			splashPos = current.waterPoint,
 			isFirstCatch = current.isFirstCatch,
+			rarity = roll.rarity,
+			tapsRequired = challenge.tapsRequired,
+			tapPower = challenge.tapPower,
+			effectiveTaps = challenge.effectiveTaps,
+			holdChancePct = challenge.holdChancePct,
 		})
 
-		-- Timeout if player doesn't reel in time
+		-- Timeout if player doesn't finish reeling in time
 		task.delay(current.biteWindow + LATENCY_TOLERANCE, function()
 			local stillBiting = states[player]
 			if stillBiting and stillBiting.generation == gen and stillBiting.phase == "Biting" then
 				clearState(player)
-				Net.get("FishEscaped"):FireClient(player, { reason = "TooSlow" })
+				Net.get("FishEscaped"):FireClient(player, { reason = "TooSlow", rarity = roll.rarity })
 			end
 		end)
 	end)
 end
 
 function FishingService.handleReel(player: Player, token: any)
-	if not RateLimiter.allow(player, "Reel", 0.2) then
+	-- Fast cadence (0.055s) supports responsive multi-tap struggles while blocking impossible macros
+	if not RateLimiter.allow(player, "Reel", 0.055) then
 		return
 	end
 
@@ -204,61 +264,38 @@ function FishingService.handleReel(player: Player, token: any)
 
 	local elapsed = os.clock() - current.biteStartTime
 	if elapsed > (current.biteWindow + LATENCY_TOLERANCE) then
+		local r = if current.hookedRoll then current.hookedRoll.rarity else "Common"
 		clearState(player)
-		Net.get("FishEscaped"):FireClient(player, { reason = "TooSlow" })
+		Net.get("FishEscaped"):FireClient(player, { reason = "TooSlow", rarity = r })
 		return
 	end
 
-	local zoneId = current.zoneId
+	-- Accumulate multi-tap progress scaled by Rod Power!
+	current.progress += current.tapPower
+	if current.progress < (current.tapsRequired - 0.001) then
+		return
+	end
+
+	local roll = current.hookedRoll
 	local splashPos = current.waterPoint
 	local isFirstCatch = current.isFirstCatch
+	local holdChance = current.holdChance
+	local extraPearlChance = current.extraPearlChance
 	clearState(player)
 
 	local data = DataService.get(player)
-	if not data then
+	if not data or not roll then
 		return
 	end
 
-	local rod = RodsConfig.ById[data.equippedRod] or RodsConfig.List[1]
-	local effectiveLuck = rod.luck
-	local mutMult = 1.0
-	local extraPearlChance = 0
-	local valueMult = 1.0
-
-	-- Consume 1 unit of equipped Bait (if any) to boost rarity, mutation & Pearl drop!
-	if data.equippedBait then
-		local qty = data.bait[data.equippedBait] or 0
-		local baitInfo = BaitConfig.ById[data.equippedBait]
-		if baitInfo and qty > 0 then
-			data.bait[data.equippedBait] = qty - 1
-			if data.bait[data.equippedBait] <= 0 then
-				data.bait[data.equippedBait] = 0
-				data.equippedBait = nil
-			end
-			effectiveLuck += baitInfo.luckBonus
-			mutMult = baitInfo.mutationMultiplier
-			extraPearlChance = baitInfo.pearlChanceBonus
-		end
-	end
-
-	if zoneId == "CoralBay" and coralBonusProvider then
-		local char = player.Character
-		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-		local pos = if hrp then hrp.Position else splashPos
-		local extraLuck, extraValMult = coralBonusProvider(player, pos)
-		effectiveLuck += extraLuck
-		valueMult = extraValMult
-	end
-
-	local isNight = workspace:GetAttribute("IsNightTide") == true
-	local roll = RollService.rollCatch(zoneId, effectiveLuck, rng, {
-		guaranteedFirstCatch = isFirstCatch,
-		eventActive = false,
-		isNight = isNight,
-		mutationChanceMultiplier = mutMult,
-	})
-	if valueMult > 1.0 then
-		roll.value = math.max(1, math.floor(roll.value * valueMult + 0.5))
+	-- Hook Hold % check: under-geared rods can snap on Rare+/Mythic; better/upgraded rods climb to 100%!
+	if holdChance < 0.999 and rng:NextNumber() > holdChance then
+		Net.get("FishEscaped"):FireClient(player, {
+			reason = "LineSnapped",
+			rarity = roll.rarity,
+			holdChancePct = math.floor(holdChance * 100 + 0.5),
+		})
+		return
 	end
 
 	local added, _, isNewIndex, leveledUp = InventoryService.addCatch(player, roll, "Rod")

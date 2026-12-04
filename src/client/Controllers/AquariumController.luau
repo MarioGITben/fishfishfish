@@ -222,18 +222,13 @@ local function refresh()
 		upgradeBtn.BackgroundColor3 = Palette.Colors.HeaderGold
 	end
 
-	-- Segmented Tab Highlights
+	-- Unified sleek Active / Inactive Segmented Tab Highlights
 	tabInTankBtn.Text = string.format("🐠 In Tank (%d/%d)", #aqList, cap)
 	tabFromBagBtn.Text = string.format("🎒 Put From Bag (%d)", #bagList)
 
 	local inTankActive = (activeTab == "InTank")
-	tabInTankBtn.BackgroundColor3 = if inTankActive then Palette.Colors.HeaderSky else Palette.Colors.DarkCardBg
-	tabInTankStroke.Color = if inTankActive then Color3.fromRGB(255, 255, 255) else Palette.Colors.OutlineDark
-	tabInTankStroke.Thickness = if inTankActive then 2.6 else 1.8
-
-	tabFromBagBtn.BackgroundColor3 = if not inTankActive then Palette.Colors.Success else Palette.Colors.DarkCardBg
-	tabFromBagStroke.Color = if not inTankActive then Color3.fromRGB(255, 255, 255) else Palette.Colors.OutlineDark
-	tabFromBagStroke.Thickness = if not inTankActive then 2.6 else 1.8
+	ChunkyUI.styleTabButton(tabInTankBtn, inTankActive, Palette.Colors.HeaderSky, "Bottom")
+	ChunkyUI.styleTabButton(tabFromBagBtn, not inTankActive, Palette.Colors.Success, "Bottom")
 
 	storeRareBtn.Visible = not inTankActive
 
@@ -552,11 +547,11 @@ function AquariumController.Init()
 	scroll.Position = UDim2.new(0, 0, 0, 180)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
-	scroll.ScrollBarThickness = 5
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 	scroll.ZIndex = 26
 	scroll.Parent = panel.body
+	ChunkyUI.styleScrollFrame(scroll)
 
 	local lay = Instance.new("UIListLayout")
 	lay.Padding = UDim.new(0, 8)

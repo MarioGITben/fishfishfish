@@ -16,6 +16,7 @@ local localPlayer = Players.LocalPlayer
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local HarborConfig = require(Shared.Config.Harbor)
+local RodsConfig = require(Shared.Config.Rods)
 local CustomersConfig = require(Shared.Config.Customers)
 local RarityConfig = require(Shared.Config.Rarity)
 local Palette = require(Shared.Config.Palette)
@@ -208,15 +209,17 @@ local function clearPlotDynamicProps(pv: PlotVisuals)
 	table.clear(pv.usedSlots)
 end
 
-local function syncRods(pv: PlotVisuals, rodCount: number, spotRodIds: { [number]: string }, isOwner: boolean)
+local function syncRods(pv: PlotVisuals, rodCount: number, spotRodIds: { [number]: string }, spotRodLevels: { [number]: number }, isOwner: boolean)
 	local waterPart = getPart(pv.plotModel, "PlotWater")
 	local waterY = if waterPart then (waterPart.Position.Y + waterPart.Size.Y * 0.5) else 0.3
 
 	for i = 1, HarborConfig.AutoRod.maxSpots do
 		local shouldExist = i <= rodCount
 		local desiredRodId = spotRodIds[i] or "StarterRod"
+		local desiredLvl = math.clamp(math.floor(tonumber(spotRodLevels[i]) or 1), 1, RodsConfig.MaxUpgradeLevel)
+		local desiredKey = desiredRodId .. "::" .. tostring(desiredLvl)
 		local existing = pv.rods[i]
-		local changedRod = (pv.autoRodIds[i] ~= desiredRodId)
+		local changedRod = (pv.autoRodIds[i] ~= desiredKey)
 
 		if existing and (not shouldExist or changedRod) then
 			if existing.model.Parent then
@@ -230,17 +233,19 @@ local function syncRods(pv: PlotVisuals, rodCount: number, spotRodIds: { [number
 			if spot then
 				local spotCF = CFrame.new(spot.Position + Vector3.new(0, spot.Size.Y * 0.5, 0))
 					* (spot.CFrame - spot.CFrame.Position)
-				local built = HarborPropBuilder.buildSpringAutoRod(spotCF, waterY, desiredRodId)
+				local built = HarborPropBuilder.buildSpringAutoRod(spotCF, waterY, desiredRodId, desiredLvl)
 				built.model.Parent = pv.folder
 				pv.rods[i] = built
-				pv.autoRodIds[i] = desiredRodId
+				pv.autoRodIds[i] = desiredKey
 			end
 		end
 
-		-- Per-spot [E] Upgrade Auto Rod prompt (owner only, shows exact current rod & speed!)
+		-- Per-spot [E] Upgrade Auto Rod prompt (owner only, shows exact current rod, level & upgraded speed!)
 		local spotPart = getPart(pv.plotModel, "RodSpot" .. tostring(i))
 		if shouldExist and isOwner and spotPart then
 			local rodInfo = HarborConfig.AutoRod.byRodId[desiredRodId] or HarborConfig.AutoRod.byRodId.StarterRod
+			local rodStats = RodsConfig.getRodStats(desiredRodId, desiredLvl)
+			local effInterval = math.max(1.2, math.floor(rodInfo.interval * rodStats.biteSpeedMult * 10 + 0.5) / 10)
 			local pr = pv.autoRodPrompts[i]
 			if not pr or pr.Parent ~= spotPart then
 				if pr then
@@ -256,8 +261,10 @@ local function syncRods(pv: PlotVisuals, rodCount: number, spotRodIds: { [number
 				pr.Parent = spotPart
 				pv.autoRodPrompts[i] = pr
 			end
-			pr.ObjectText = string.format("Auto Rod #%d • %s (%.1fs)", i, rodInfo.label:gsub(" Auto Rod", ""), rodInfo.interval)
-			pr.ActionText = "Upgrade Rod"
+			local lvlTag = if desiredLvl >= RodsConfig.MaxUpgradeLevel then "★MAX" elseif desiredLvl > 1 then ("Lv." .. tostring(desiredLvl)) else ""
+			local labelCore = rodInfo.label:gsub(" Auto Rod", "")
+			pr.ObjectText = string.format("Auto Rod #%d • %s%s (%.1fs)", i, labelCore, if lvlTag ~= "" then (" " .. lvlTag) else "", effInterval)
+			pr.ActionText = "Assign Rod"
 			pr.Enabled = true
 		elseif pv.autoRodPrompts[i] then
 			pv.autoRodPrompts[i]:Destroy()
@@ -820,6 +827,11 @@ local function refreshPlotVisuals(pv: PlotVisuals)
 		[2] = tostring(pv.plotModel:GetAttribute("AutoRod2Id") or "StarterRod"),
 		[3] = tostring(pv.plotModel:GetAttribute("AutoRod3Id") or "StarterRod"),
 	}
+	local spotRodLevels = {
+		[1] = tonumber(pv.plotModel:GetAttribute("AutoRod1Level")) or 1,
+		[2] = tonumber(pv.plotModel:GetAttribute("AutoRod2Level")) or 1,
+		[3] = tonumber(pv.plotModel:GetAttribute("AutoRod3Level")) or 1,
+	}
 	local bucketLevel = tonumber(pv.plotModel:GetAttribute("BucketLevel")) or 1
 	local bucketCount = tonumber(pv.plotModel:GetAttribute("BucketCount")) or 0
 	local bucketCap = tonumber(pv.plotModel:GetAttribute("BucketCapacity")) or HarborConfig.Bucket.levels[1].capacity
@@ -832,7 +844,7 @@ local function refreshPlotVisuals(pv: PlotVisuals)
 	local aqBonusPct = tonumber(pv.plotModel:GetAttribute("AquariumBonusPct")) or 0
 	local aqFishJson = tostring(pv.plotModel:GetAttribute("AquariumFishJson") or "[]")
 
-	syncRods(pv, autoRods, spotRodIds, isOwner)
+	syncRods(pv, autoRods, spotRodIds, spotRodLevels, isOwner)
 	syncBagMerchant(pv, isOwner)
 	syncAquarium(pv, aqLevel, aqCount, aqCap, aqBonusPct, aqFishJson, isOwner)
 	syncBucket(pv, bucketCount, bucketCap, bucketLevel)

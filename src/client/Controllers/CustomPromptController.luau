@@ -32,6 +32,9 @@ local activeKeyBox: Frame? = nil
 local holdConnBegan: RBXScriptConnection? = nil
 local holdConnEnded: RBXScriptConnection? = nil
 local trigConn: RBXScriptConnection? = nil
+-- Track all currently in-range prompts so closing Aquarium/Shop/Fusion/Bag ALWAYS restores the interaction UI!
+local inRangePrompts: { [ProximityPrompt]: Enum.ProximityPromptInputType } = {}
+local lastKnownInputType: Enum.ProximityPromptInputType = Enum.ProximityPromptInputType.Keyboard
 
 local PROMPT_META: { [string]: { object: string, action: string } } = {
 	OpenShopPrompt = { object = "Harbor Shop", action = "Open Shop" },
@@ -200,12 +203,12 @@ local function showCustomPrompt(prompt: ProximityPrompt, inputType: Enum.Proximi
 	bb.Active = true
 	bb.Parent = promptGui
 
-	-- Sleek dark rounded interaction card (matching Reference Image 1!)
+	-- Sleek dark rounded interaction card with crisp border & subtle inner highlight
 	local card = Instance.new("TextButton")
 	card.Name = "PromptCard"
 	card.Size = UDim2.fromScale(1, 1)
-	card.BackgroundColor3 = Color3.fromRGB(28, 30, 34)
-	card.BackgroundTransparency = 0.06
+	card.BackgroundColor3 = Color3.fromRGB(24, 28, 36)
+	card.BackgroundTransparency = 0.04
 	card.BorderSizePixel = 0
 	card.Text = ""
 	card.AutoButtonColor = false
@@ -217,11 +220,19 @@ local function showCustomPrompt(prompt: ProximityPrompt, inputType: Enum.Proximi
 	cardCorner.Parent = card
 
 	local cardStroke = Instance.new("UIStroke")
-	cardStroke.Thickness = 2
-	cardStroke.Color = Color3.fromRGB(14, 16, 20)
-	cardStroke.Transparency = 0.2
+	cardStroke.Thickness = 2.2
+	cardStroke.Color = Color3.fromRGB(72, 186, 255)
+	cardStroke.Transparency = 0.35
 	cardStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	cardStroke.Parent = card
+
+	local cardGrad = Instance.new("UIGradient")
+	cardGrad.Rotation = 90
+	cardGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(46, 52, 66)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 25, 33)),
+	})
+	cardGrad.Parent = card
 
 	-- Circular dark-gray outer badge on left
 	local circle = Instance.new("Frame")
@@ -361,20 +372,107 @@ function CustomPromptController.Init()
 		end
 	end)
 
+	local function getPromptWorldPos(prompt: ProximityPrompt): Vector3?
+		local p = prompt.Parent
+		if not p then
+			return nil
+		end
+		if p:IsA("BasePart") then
+			return p.Position
+		elseif p:IsA("Attachment") then
+			return p.WorldPosition
+		elseif p:IsA("Model") then
+			local pp = p.PrimaryPart or p:FindFirstChildWhichIsA("BasePart", true)
+			return if pp then pp.Position else nil
+		end
+		return nil
+	end
+
+	local function restoreNearestPrompt()
+		if UIState.get().hudDimmed then
+			return
+		end
+		local char = Players.LocalPlayer.Character
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		local hrpPos = if hrp then hrp.Position else nil
+
+		local bestPrompt: ProximityPrompt? = nil
+		local bestDist = math.huge
+		local bestInput = lastKnownInputType
+
+		-- 1. First check any prompts already tracked in inRangePrompts
+		for p, inp in pairs(inRangePrompts) do
+			if not p.Parent or not p.Enabled then
+				inRangePrompts[p] = nil
+				continue
+			end
+			local pos = getPromptWorldPos(p)
+			if pos and hrpPos then
+				local dist = (hrpPos - pos).Magnitude
+				if dist <= p.MaxActivationDistance + 1.5 and dist < bestDist then
+					bestDist = dist
+					bestPrompt = p
+					bestInput = inp
+				end
+			elseif not bestPrompt then
+				bestPrompt = p
+				bestInput = inp
+			end
+		end
+
+		-- 2. Fallback scan: if ProximityPromptService disabled/re-enabled cleared inRangePrompts, find closest enabled prompt in range!
+		if not bestPrompt and hrpPos then
+			for _, d in ipairs(workspace:GetDescendants()) do
+				if d:IsA("ProximityPrompt") and d.Enabled then
+					local pos = getPromptWorldPos(d)
+					if pos then
+						local dist = (hrpPos - pos).Magnitude
+						if dist <= d.MaxActivationDistance and dist < bestDist then
+							bestDist = dist
+							bestPrompt = d
+						end
+					end
+				end
+			end
+		end
+
+		if bestPrompt and activePrompt ~= bestPrompt then
+			convertPrompt(bestPrompt)
+			inRangePrompts[bestPrompt] = bestInput
+			showCustomPrompt(bestPrompt, bestInput)
+		end
+	end
+
 	ProximityPromptService.PromptShown:Connect(function(prompt, inputType)
 		convertPrompt(prompt)
-		showCustomPrompt(prompt, inputType)
+		lastKnownInputType = inputType
+		inRangePrompts[prompt] = inputType
+		if not UIState.get().hudDimmed then
+			showCustomPrompt(prompt, inputType)
+		end
 	end)
 
 	ProximityPromptService.PromptHidden:Connect(function(prompt)
+		inRangePrompts[prompt] = nil
 		if activePrompt == prompt then
 			clearActivePrompt()
+			if not UIState.get().hudDimmed then
+				restoreNearestPrompt()
+			end
 		end
 	end)
 
 	UIState.onChanged(function(snap)
 		if snap.hudDimmed then
 			clearActivePrompt()
+			-- Prevent [E] from double-triggering behind open Aquarium / Shop / Fusion modals,
+			-- and force Roblox to cleanly re-evaluate nearby prompts when re-enabled!
+			ProximityPromptService.Enabled = false
+		else
+			ProximityPromptService.Enabled = true
+			-- Immediately restore the prompt if player is still standing right in front of Aquarium / Shop / Fusion / etc.!
+			task.defer(restoreNearestPrompt)
+			task.delay(0.12, restoreNearestPrompt)
 		end
 	end)
 

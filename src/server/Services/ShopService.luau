@@ -108,7 +108,7 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		category == "Rod"
 		or category == "Bag"
 		or category == "Boat"
-		or category == "Bait"
+		or category == "RodUpgrade"
 		or category == "Net"
 		or category == "OfflineCap"
 		or category == "Zone"
@@ -170,6 +170,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			return false, "Not enough coins"
 		end
 		data.rods[rod.id] = true
+		if type(data.rodLevels) ~= "table" then
+			data.rodLevels = {}
+		end
+		data.rodLevels[rod.id] = math.max(1, tonumber(data.rodLevels[rod.id]) or 1)
 		data.equippedRod = rod.id
 		RodToolService.giveEquippedRod(player)
 		DataService.syncClient(player)
@@ -392,24 +396,47 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		end
 		notifyPurchase(player, "Boat", boat.id, boat.displayName .. " docked at your pier!")
 		return true, "Purchased " .. boat.displayName
-	elseif category == "Bait" then
+	elseif category == "RodUpgrade" then
 		if type(itemId) ~= "string" then
-			return false, "Invalid bait"
+			return false, "Invalid rod"
 		end
-		local baitInfo = BaitConfig.ById[itemId]
-		if not baitInfo then
-			return false, "Unknown bait"
+		local rod = RodsConfig.ById[itemId]
+		if not rod then
+			return false, "Unknown rod"
 		end
-		if not checkCoins(player, data, baitInfo.packPrice) then
+		if not data.rods[rod.id] then
+			sendError(player, "RodNotOwned", "Buy " .. rod.displayName .. " before upgrading it!")
+			return false, "Rod not owned"
+		end
+		local curLvl = DataService.getRodLevel(data, rod.id)
+		local cost = RodsConfig.getUpgradeCost(rod.id, curLvl)
+		if not cost then
+			sendError(player, "MaxLevel", rod.displayName .. " is already MAX Level!")
+			return false, "Already max level"
+		end
+		if cost.pearls > 0 and (data.pearls or 0) < cost.pearls then
+			sendError(player, "NotEnoughPearls", string.format("Need %d Pearls to upgrade %s to Lv.%d!", cost.pearls, rod.displayName, cost.nextLevel))
+			return false, "Not enough pearls"
+		end
+		if not checkCoins(player, data, cost.coins) then
 			return false, "Not enough coins"
 		end
-		data.bait[baitInfo.id] = (data.bait[baitInfo.id] or 0) + baitInfo.packQuantity
-		if not data.equippedBait then
-			data.equippedBait = baitInfo.id
+		if cost.pearls > 0 then
+			data.pearls -= cost.pearls
 		end
+		if type(data.rodLevels) ~= "table" then
+			data.rodLevels = {}
+		end
+		data.rodLevels[rod.id] = cost.nextLevel
+		if data.equippedRod == rod.id then
+			RodToolService.giveEquippedRod(player, true) -- Rebuild held rod + trigger level-up sparkle burst!
+		end
+		PlotService.updatePlotAttributes(player, data)
 		DataService.syncClient(player)
-		notifyPurchase(player, "Bait", baitInfo.id, "Bought " .. baitInfo.displayName .. "!")
-		return true, "Bought " .. baitInfo.displayName
+		DataService.saveNow(player)
+		local badge = if cost.nextLevel >= RodsConfig.MaxUpgradeLevel then "★ MAX" else ("Lv." .. tostring(cost.nextLevel))
+		notifyPurchase(player, "RodUpgrade", rod.id, string.format("%s upgraded to %s!", rod.displayName, badge))
+		return true, string.format("Upgraded %s to Lv.%d", rod.displayName, cost.nextLevel)
 	elseif category == "Zone" then
 		if type(itemId) ~= "string" then
 			return false, "Invalid zone"

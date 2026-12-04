@@ -12,6 +12,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
 local HarborConfig = require(Shared.Config.Harbor)
 local MagicaVoxelKit = require(Shared.Util.MagicaVoxelKit)
+local RodModelBuilder = require(Shared.Util.RodModelBuilder)
 
 local HarborPropBuilder = {}
 
@@ -45,8 +46,8 @@ local function makePart(props: {
 	return p
 end
 
--- 1. Planted Spring Auto Rod facing spotCFrame.LookVector (visually transforms per assigned rodId OR tier!)
-function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY: number, rodIdOrTier: (string | number)?): {
+-- 1. Planted MagicaVoxel Spring Auto Rod facing spotCFrame.LookVector (matches all 6 blueprint themes + Lv.3/4/5 mastery perks!)
+function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY: number, rodIdOrTier: (string | number)?, rodLevel: number?): {
 	model: Model,
 	tipPivot: Model,
 	tipPivotRestCF: CFrame,
@@ -65,84 +66,64 @@ function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY:
 		tierInfo = HarborConfig.AutoRod.tiers[idx] or tierInfo
 	end
 	local tierIdx = tierInfo.tier or 1
+	local lvl = math.clamp(math.floor(tonumber(rodLevel) or 1), 1, 5)
+	local theme = RodModelBuilder.getTheme(tierInfo.rodId or "StarterRod")
+	local isPrismatic = theme.prismaticBlank == true
 
-	local C_GRIP = Color3.fromRGB(34, 38, 46)
-	local C_METAL = if tierIdx >= 5 then Color3.fromRGB(255, 212, 56) else Color3.fromRGB(168, 176, 188)
-	local C_SHAFT = tierInfo.shaftColor
-	local C_ACCENT = tierInfo.accentColor
-	local C_SPRING = Color3.fromRGB(148, 156, 168)
-	local shaftMat = if tierIdx >= 6 then Enum.Material.Neon elseif tierIdx >= 5 then Enum.Material.Metal else Enum.Material.SmoothPlastic
-
+	local C_SPRING = Color3.fromRGB(164, 174, 188)
 	local baseCF = spotCFrame * CFrame.Angles(math.rad(6), 0, 0)
 
+	-- MagicaVoxel ground spike + sculpted butt pommel & lower cork/themed grip!
 	local spike = makePart({
 		name = "Spike",
-		size = Vector3.new(0.42, 1.4, 0.42),
-		cf = baseCF * CFrame.new(0, 0.3, 0) * CFrame.Angles(0, 0, math.rad(90)),
-		color = C_GRIP,
-		shape = Enum.PartType.Cylinder,
+		size = Vector3.new(0.42, 1.35, 0.42),
+		cf = baseCF * CFrame.new(0, 0.35, 0),
+		color = theme.buttColor,
+		mat = theme.buttMat or Enum.Material.SmoothPlastic,
 		parent = model,
 	})
 	model.PrimaryPart = spike
 
-	for _, y in ipairs({ 1.15, 1.85 }) do
+	-- Alternating sculpted voxel grip bands + decorative wrap collar
+	makePart({ name = "GripBandA", size = Vector3.new(0.44, 0.36, 0.44), cf = baseCF * CFrame.new(0, 0.85, 0), color = theme.gripColorA, parent = model })
+	makePart({ name = "GripBandB", size = Vector3.new(0.42, 0.32, 0.42), cf = baseCF * CFrame.new(0, 1.18, 0), color = theme.gripColorB, parent = model })
+	makePart({ name = "DecorWrap", size = Vector3.new(0.44, 0.22, 0.44), cf = baseCF * CFrame.new(0, 1.44, 0), color = theme.wrapColor, mat = if isPrismatic then Enum.Material.Neon else Enum.Material.SmoothPlastic, parent = model })
+
+	-- Brass / themed alloy reel seat locking collars
+	for _, y in ipairs({ 1.62, 2.22 }) do
 		makePart({
 			name = "SeatRing",
-			size = Vector3.new(0.22, 0.52, 0.52),
-			cf = baseCF * CFrame.new(0, y, 0) * CFrame.Angles(0, 0, math.rad(90)),
-			color = C_METAL,
-			mat = Enum.Material.Metal,
-			shape = Enum.PartType.Cylinder,
+			size = Vector3.new(0.50, 0.16, 0.50),
+			cf = baseCF * CFrame.new(0, y, 0),
+			color = theme.seatColor,
+			mat = theme.seatMat or Enum.Material.Metal,
 			parent = model,
 		})
 	end
-
 	makePart({
-		name = "ReelStem",
-		size = Vector3.new(0.24, 0.3, 0.9),
-		cf = baseCF * CFrame.new(0, 1.5, -0.45),
-		color = C_GRIP,
-		parent = model,
-	})
-	makePart({
-		name = "ReelSpool",
-		size = Vector3.new(0.85, 0.85, 0.95),
-		cf = baseCF * CFrame.new(0, 1.75, -0.95) * CFrame.Angles(math.rad(90), 0, 0),
-		color = Color3.fromRGB(48, 52, 62),
-		shape = Enum.PartType.Cylinder,
-		parent = model,
-	})
-	makePart({
-		name = "ReelLineWrap",
-		size = Vector3.new(0.62, 0.62, 0.45),
-		cf = baseCF * CFrame.new(0, 1.75, -1.05) * CFrame.Angles(math.rad(90), 0, 0),
-		color = C_ACCENT,
-		shape = Enum.PartType.Cylinder,
-		parent = model,
-	})
-	makePart({
-		name = "ReelHandle",
-		size = Vector3.new(0.32, 0.68, 0.32),
-		cf = baseCF * CFrame.new(0.65, 1.45, -0.9) * CFrame.Angles(0, 0, math.rad(-20)),
-		color = C_ACCENT,
+		name = "SeatBarrel",
+		size = Vector3.new(0.38, 0.48, 0.38),
+		cf = baseCF * CFrame.new(0, 1.92, 0),
+		color = theme.seatColor,
+		mat = theme.seatMat or Enum.Material.Metal,
 		parent = model,
 	})
 
-	makePart({
-		name = "LowerShaft",
-		size = Vector3.new(0.28, 2.5, 0.28),
-		cf = baseCF * CFrame.new(0, 3.15, 0),
-		color = C_SHAFT,
-		mat = shaftMat,
-		parent = model,
-	})
-	makePart({
-		name = "TriggerBrace",
-		size = Vector3.new(0.12, 0.12, 2.1),
-		cf = baseCF * CFrame.new(0, 4.45, -0.75) * CFrame.Angles(math.rad(42), 0, 0),
-		color = C_GRIP,
-		parent = model,
-	})
+	-- Handcrafted MagicaVoxel reel mounted cleanly to the seat (flanged spool + line wrap + crank handle!)
+	local reelZ = -0.78
+	makePart({ name = "ReelStem", size = Vector3.new(0.16, 0.22, 0.68), cf = baseCF * CFrame.new(0, 1.92, -0.38), color = theme.reelBody, parent = model })
+	makePart({ name = "ReelBody", size = Vector3.new(0.44, 0.52, 0.52), cf = baseCF * CFrame.new(0, 1.90, reelZ), color = theme.reelBody, parent = model })
+	makePart({ name = "ReelSpoolA", size = Vector3.new(0.52, 0.52, 0.12), cf = baseCF * CFrame.new(0, 2.12, reelZ - 0.16), color = theme.reelMetal, mat = Enum.Material.Metal, parent = model })
+	makePart({ name = "ReelLineWrap", size = Vector3.new(0.42, 0.42, 0.26), cf = baseCF * CFrame.new(0, 2.12, reelZ - 0.34), color = theme.reelLine, mat = if theme.reelLineNeon then Enum.Material.Neon else Enum.Material.SmoothPlastic, parent = model })
+	makePart({ name = "ReelSpoolB", size = Vector3.new(0.50, 0.50, 0.12), cf = baseCF * CFrame.new(0, 2.12, reelZ - 0.50), color = theme.reelMetal, mat = Enum.Material.Metal, parent = model })
+	makePart({ name = "ReelCrankArm", size = Vector3.new(0.10, 0.48, 0.12), cf = baseCF * CFrame.new(0.34, 1.78, reelZ + 0.04) * CFrame.Angles(0, 0, math.rad(-18)), color = theme.reelMetal, mat = Enum.Material.Metal, parent = model })
+	makePart({ name = "ReelCrankKnob", size = Vector3.new(0.24, 0.18, 0.20), cf = baseCF * CFrame.new(0.46, 1.56, reelZ + 0.04), color = theme.buttColor, parent = model })
+
+	-- Lower tapered blank section + brass ferrule collar
+	makePart({ name = "LowerShaftA", size = Vector3.new(0.28, 1.15, 0.28), cf = baseCF * CFrame.new(0, 2.86, 0), color = theme.blankLowerA, parent = model })
+	makePart({ name = "LowerShaftB", size = Vector3.new(0.24, 1.15, 0.24), cf = baseCF * CFrame.new(0, 3.92, 0), color = theme.blankLowerB, parent = model })
+	makePart({ name = "LowerFerrule", size = Vector3.new(0.30, 0.14, 0.30), cf = baseCF * CFrame.new(0, 3.40, 0), color = theme.ferruleColor, mat = theme.ferruleMat, parent = model })
+	makePart({ name = "TriggerBrace", size = Vector3.new(0.12, 0.12, 2.1), cf = baseCF * CFrame.new(0, 4.45, -0.75) * CFrame.Angles(math.rad(42), 0, 0), color = theme.reelBody, parent = model })
 
 	local pivotCF = baseCF * CFrame.new(0, 4.45, 0)
 	local tipPivot = Instance.new("Model")
@@ -151,11 +132,10 @@ function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY:
 
 	local pivotHub = makePart({
 		name = "SpringHub",
-		size = Vector3.new(0.4, 0.4, 0.4),
+		size = Vector3.new(0.38, 0.38, 0.38),
 		cf = pivotCF,
-		color = C_SPRING,
+		color = theme.ferruleColor,
 		mat = Enum.Material.Metal,
-		shape = Enum.PartType.Ball,
 		parent = tipPivot,
 	})
 	tipPivot.PrimaryPart = pivotHub
@@ -166,7 +146,7 @@ function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY:
 		local segCF = pivotCF * CFrame.new(0, math.sin(frac * math.pi * 0.5) * 0.72, -frac * 0.65) * CFrame.Angles(angle, 0, 0)
 		makePart({
 			name = "SpringCoil_" .. i,
-			size = Vector3.new(0.32, 0.42, 0.32),
+			size = Vector3.new(0.28, 0.38, 0.28),
 			cf = segCF,
 			color = C_SPRING,
 			mat = Enum.Material.Metal,
@@ -174,33 +154,65 @@ function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY:
 		})
 	end
 
+	-- 2-stage tapered MagicaVoxel upper blank + 2 stepped line guides!
+	local upperBaseCF = pivotCF * CFrame.new(0, 0.88, -2.75) * CFrame.Angles(math.rad(8), 0, 0)
 	makePart({
-		name = "UpperShaft",
-		size = Vector3.new(0.24, 0.24, 4.2),
-		cf = pivotCF * CFrame.new(0, 0.88, -2.75) * CFrame.Angles(math.rad(8), 0, 0),
-		color = C_SHAFT,
-		mat = shaftMat,
+		name = "UpperShaftA",
+		size = Vector3.new(0.20, 0.20, 2.15),
+		cf = upperBaseCF * CFrame.new(0, 0, 1.02),
+		color = theme.blankUpperA,
+		mat = if isPrismatic then Enum.Material.Neon else Enum.Material.SmoothPlastic,
 		parent = tipPivot,
 	})
+	makePart({
+		name = "UpperShaftB",
+		size = Vector3.new(0.14, 0.14, 2.15),
+		cf = upperBaseCF * CFrame.new(0, 0, -1.06),
+		color = theme.blankUpperB,
+		mat = if isPrismatic then Enum.Material.Neon else Enum.Material.SmoothPlastic,
+		parent = tipPivot,
+	})
+	makePart({
+		name = "UpperFerrule",
+		size = Vector3.new(0.24, 0.24, 0.14),
+		cf = upperBaseCF,
+		color = theme.ferruleColor,
+		mat = theme.ferruleMat,
+		parent = tipPivot,
+	})
+	-- Stepped line guides along upper blank (glowing inner core at Lv.4+!)
+	local guideDir = if theme.guidesOnTop then 1 else -1
+	for gIdx, gz in ipairs({ 0.8, -1.1 }) do
+		makePart({ name = "GuideBind_" .. gIdx, size = Vector3.new(0.24, 0.24, 0.16), cf = upperBaseCF * CFrame.new(0, 0, gz), color = theme.guideBind, parent = tipPivot })
+		makePart({
+			name = "GuideRing_" .. gIdx,
+			size = Vector3.new(0.22, 0.22, 0.08),
+			cf = upperBaseCF * CFrame.new(0, guideDir * 0.24, gz),
+			color = if lvl >= 4 then theme.glowColor else theme.guideFrame,
+			mat = if lvl >= 4 then Enum.Material.Neon else (theme.ferruleMat or Enum.Material.Metal),
+			parent = tipPivot,
+		})
+	end
 
+	local tipGlow = (lvl >= 3) or (tierIdx >= 5)
 	local tipPart = makePart({
 		name = "RodTip",
-		size = Vector3.new(0.40, 0.40, 0.40),
+		size = Vector3.new(0.28, 0.28, 0.28),
 		cf = pivotCF * CFrame.new(0, 1.18, -4.85),
-		color = C_ACCENT,
-		mat = Enum.Material.Neon,
-		shape = Enum.PartType.Ball,
+		color = if tipGlow then theme.glowColor else theme.tipColor,
+		mat = if tipGlow then Enum.Material.Neon else Enum.Material.Metal,
 		parent = tipPivot,
 	})
 
-	if tierIdx >= 5 then
+	if tierIdx >= 5 or lvl >= 5 then
 		local sp = Instance.new("ParticleEmitter")
-		sp.Color = ColorSequence.new(C_SHAFT, C_ACCENT)
-		sp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.26), NumberSequenceKeypoint.new(1, 0) })
+		sp.Color = ColorSequence.new(theme.glowColor, theme.sparkleColorB or Color3.fromRGB(255, 250, 224))
+		sp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.24), NumberSequenceKeypoint.new(1, 0) })
 		sp.Lifetime = NumberRange.new(0.45, 0.85)
-		sp.Rate = if tierIdx >= 6 then 14 else 7
+		sp.Rate = if tierIdx >= 6 then 14 elseif lvl >= 5 then 10 else 7
 		sp.Speed = NumberRange.new(1.0, 2.2)
 		sp.SpreadAngle = Vector2.new(180, 180)
+		sp.LightEmission = 0.85
 		sp.Parent = tipPart
 	end
 
