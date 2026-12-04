@@ -25,6 +25,7 @@ local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local InputMode = require(script.Parent.Parent.UI.InputMode)
 local UIState = require(script.Parent.Parent.UI.UIState)
+local RareSaleGuard = require(script.Parent.Parent.UI.RareSaleGuard)
 local FishingController = require(script.Parent.FishingController)
 
 export type ActionSpec = {
@@ -206,7 +207,9 @@ local function evaluateContext(): ActionSpec?
 				label = "🐟\nSTOCK",
 				color = Palette.Colors.Success,
 				execute = function()
-					Net.get("StockAll"):FireServer()
+					RareSaleGuard.confirmOrExecute("StockAll", nil, function()
+						Net.get("StockAll"):FireServer()
+					end)
 				end,
 			}
 		end
@@ -248,7 +251,9 @@ local function evaluateContext(): ActionSpec?
 				label = "💰\nSELL 70%",
 				color = Palette.Colors.Highlight,
 				execute = function()
-					Net.get("IslandQuickSell"):FireServer()
+					RareSaleGuard.confirmOrExecute("IslandSell", nil, function()
+						Net.get("IslandQuickSell"):FireServer()
+					end)
 				end,
 			}
 		end

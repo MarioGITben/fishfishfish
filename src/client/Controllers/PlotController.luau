@@ -40,7 +40,10 @@ type PlotVisuals = {
 	plotModel: Model,
 	folder: Folder,
 	rods: { [number]: BuiltRod },
-	autoRodTier: number,
+	autoRodIds: { [number]: string },
+	autoRodPrompts: { [number]: ProximityPrompt },
+	bagMerchantModel: Model?,
+	bagMerchantPrompt: ProximityPrompt?,
 	bucket: {
 		model: Model,
 		level: number,
@@ -130,7 +133,18 @@ local function clearPlotDynamicProps(pv: PlotVisuals)
 		end
 		pv.rods[i] = nil
 	end
-	pv.autoRodTier = 1
+	table.clear(pv.autoRodIds)
+	for i, pr in pairs(pv.autoRodPrompts) do
+		if pr.Parent then
+			pr:Destroy()
+		end
+		pv.autoRodPrompts[i] = nil
+	end
+	if pv.bagMerchantModel then
+		pv.bagMerchantModel:Destroy()
+		pv.bagMerchantModel = nil
+	end
+	pv.bagMerchantPrompt = nil
 	if pv.bucket then
 		pv.bucket.model:Destroy()
 		pv.bucket = nil
@@ -162,16 +176,17 @@ local function clearPlotDynamicProps(pv: PlotVisuals)
 	table.clear(pv.usedSlots)
 end
 
-local function syncRods(pv: PlotVisuals, rodCount: number, rodTier: number)
+local function syncRods(pv: PlotVisuals, rodCount: number, spotRodIds: { [number]: string }, isOwner: boolean)
 	local waterPart = getPart(pv.plotModel, "PlotWater")
 	local waterY = if waterPart then (waterPart.Position.Y + waterPart.Size.Y * 0.5) else 0.3
-	local tierChanged = (pv.autoRodTier ~= rodTier)
-	pv.autoRodTier = rodTier
 
 	for i = 1, HarborConfig.AutoRod.maxSpots do
 		local shouldExist = i <= rodCount
+		local desiredRodId = spotRodIds[i] or "StarterRod"
 		local existing = pv.rods[i]
-		if existing and (not shouldExist or tierChanged) then
+		local changedRod = (pv.autoRodIds[i] ~= desiredRodId)
+
+		if existing and (not shouldExist or changedRod) then
 			if existing.model.Parent then
 				existing.model:Destroy()
 			end
@@ -183,11 +198,115 @@ local function syncRods(pv: PlotVisuals, rodCount: number, rodTier: number)
 			if spot then
 				local spotCF = CFrame.new(spot.Position + Vector3.new(0, spot.Size.Y * 0.5, 0))
 					* (spot.CFrame - spot.CFrame.Position)
-				local built = HarborPropBuilder.buildSpringAutoRod(spotCF, waterY, rodTier)
+				local built = HarborPropBuilder.buildSpringAutoRod(spotCF, waterY, desiredRodId)
 				built.model.Parent = pv.folder
 				pv.rods[i] = built
+				pv.autoRodIds[i] = desiredRodId
 			end
 		end
+
+		-- Per-spot [E] Upgrade Auto Rod prompt (owner only, shows exact current rod & speed!)
+		local spotPart = getPart(pv.plotModel, "RodSpot" .. tostring(i))
+		if shouldExist and isOwner and spotPart then
+			local rodInfo = HarborConfig.AutoRod.byRodId[desiredRodId] or HarborConfig.AutoRod.byRodId.StarterRod
+			local pr = pv.autoRodPrompts[i]
+			if not pr or pr.Parent ~= spotPart then
+				if pr then
+					pr:Destroy()
+				end
+				pr = Instance.new("ProximityPrompt")
+				pr.Name = "UpgradeAutoRodPrompt"
+				pr:SetAttribute("SpotIndex", i)
+				pr.MaxActivationDistance = 10
+				pr.HoldDuration = 0
+				pr.RequiresLineOfSight = false
+				pr.Style = Enum.ProximityPromptStyle.Custom
+				pr.Parent = spotPart
+				pv.autoRodPrompts[i] = pr
+			end
+			pr.ObjectText = string.format("Auto Rod #%d • %s (%.1fs)", i, rodInfo.label:gsub(" Auto Rod", ""), rodInfo.interval)
+			pr.ActionText = "Upgrade Rod"
+			pr.Enabled = true
+		elseif pv.autoRodPrompts[i] then
+			pv.autoRodPrompts[i]:Destroy()
+			pv.autoRodPrompts[i] = nil
+		end
+	end
+end
+
+local function attachBagMerchantRig(container: Model, npcCF: CFrame)
+	if container:FindFirstChild("MerchantRig") then
+		return
+	end
+	local folder = ReplicatedStorage:FindFirstChild("Assets")
+	local rigs = if folder then folder:FindFirstChild("CustomerRigs") else nil
+	local tpl = if rigs then (rigs:FindFirstChild("Rig_3") or rigs:GetChildren()[1]) else nil
+	if not (tpl and tpl:IsA("Model")) then
+		return
+	end
+	local npc = tpl:Clone()
+	npc.Name = "MerchantRig"
+	for _, d in ipairs(npc:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+		end
+	end
+	npc:PivotTo(npcCF * CFrame.new(0, 3.0, 0))
+	-- Colorful brick backpack on the merchant's back!
+	local torso = npc:FindFirstChild("UpperTorso") or npc:FindFirstChild("Torso")
+	if torso and torso:IsA("BasePart") then
+		local pack = Instance.new("Part")
+		pack.Name = "MerchantBackpack"
+		pack.Size = Vector3.new(1.5, 1.8, 0.85)
+		pack.Color = Color3.fromRGB(246, 158, 36)
+		pack.Material = Enum.Material.SmoothPlastic
+		pack.Anchored = true
+		pack.CanCollide = false
+		pack.CanQuery = false
+		pack.CFrame = torso.CFrame * CFrame.new(0, 0.05, 0.8)
+		pack.Parent = npc
+	end
+	npc.Parent = container
+end
+
+local function syncBagMerchant(pv: PlotVisuals, isOwner: boolean)
+	local counter = getPart(pv.plotModel, "MarketCounter")
+	if not counter then
+		return
+	end
+	local npcCF = counter.CFrame * CFrame.new(-12.5, -1.65, 1.2)
+	if not pv.bagMerchantModel or not pv.bagMerchantModel.Parent then
+		-- Place friendly Bag Merchant NPC + sample bag crate cleanly on the left white patio beside MarketCounter!
+		local container = Instance.new("Model")
+		container.Name = "BagMerchantNpc"
+
+		local stand = HarborPropBuilder.buildBagMerchantStand(npcCF)
+		stand.model.Parent = container
+
+		attachBagMerchantRig(container, npcCF)
+
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = "BagMerchantPrompt"
+		prompt.ObjectText = "Bag Merchant"
+		prompt.ActionText = "Buy Bags"
+		prompt.MaxActivationDistance = 15
+		prompt.HoldDuration = 0
+		prompt.RequiresLineOfSight = false
+		prompt.Style = Enum.ProximityPromptStyle.Custom
+		prompt.Enabled = isOwner
+		prompt.Parent = stand.promptPart
+
+		container.Parent = pv.folder
+		pv.bagMerchantModel = container
+		pv.bagMerchantPrompt = prompt
+	else
+		attachBagMerchantRig(pv.bagMerchantModel, npcCF)
+	end
+	if pv.bagMerchantPrompt then
+		pv.bagMerchantPrompt.Enabled = isOwner
 	end
 end
 
@@ -536,7 +655,11 @@ local function refreshPlotVisuals(pv: PlotVisuals)
 	end
 
 	local autoRods = tonumber(pv.plotModel:GetAttribute("AutoRods")) or 0
-	local autoRodTier = tonumber(pv.plotModel:GetAttribute("AutoRodTier")) or 1
+	local spotRodIds = {
+		[1] = tostring(pv.plotModel:GetAttribute("AutoRod1Id") or "StarterRod"),
+		[2] = tostring(pv.plotModel:GetAttribute("AutoRod2Id") or "StarterRod"),
+		[3] = tostring(pv.plotModel:GetAttribute("AutoRod3Id") or "StarterRod"),
+	}
 	local bucketLevel = tonumber(pv.plotModel:GetAttribute("BucketLevel")) or 1
 	local bucketCount = tonumber(pv.plotModel:GetAttribute("BucketCount")) or 0
 	local bucketCap = tonumber(pv.plotModel:GetAttribute("BucketCapacity")) or HarborConfig.Bucket.levels[1].capacity
@@ -544,7 +667,8 @@ local function refreshPlotVisuals(pv: PlotVisuals)
 	local registerCash = tonumber(pv.plotModel:GetAttribute("RegisterCash")) or 0
 	local stockJson = tostring(pv.plotModel:GetAttribute("StockIds") or "[]")
 
-	syncRods(pv, autoRods, autoRodTier)
+	syncRods(pv, autoRods, spotRodIds, isOwner)
+	syncBagMerchant(pv, isOwner)
 	syncBucket(pv, bucketCount, bucketCap, bucketLevel)
 	syncMarketUpgrades(pv, customerLevel)
 	syncCashPile(pv, registerCash)
@@ -1202,7 +1326,10 @@ local function bindPlot(plotModel: Model)
 		plotModel = plotModel,
 		folder = folder,
 		rods = {},
-		autoRodTier = 1,
+		autoRodIds = {},
+		autoRodPrompts = {},
+		bagMerchantModel = nil,
+		bagMerchantPrompt = nil,
 		bucket = nil,
 		marketUpgradeProps = nil,
 		marketUpgradeLevel = 0,
@@ -1303,6 +1430,12 @@ function PlotController.Init()
 		end
 		if not folder then
 			return
+		end
+
+		-- Once CustomerRigs are ready, ensure every plot's Bag Merchant NPC has its R15 rig + backpack attached!
+		for _, pv in pairs(plotsById) do
+			local ownerId = tonumber(pv.plotModel:GetAttribute("OwnerUserId")) or 0
+			syncBagMerchant(pv, ownerId == localPlayer.UserId)
 		end
 
 		local ambientSpecs = {

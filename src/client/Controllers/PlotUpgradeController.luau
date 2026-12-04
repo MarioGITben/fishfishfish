@@ -347,33 +347,6 @@ local function evaluateProximity(): ActiveOffer?
 		end
 	end
 
-	-- Check Rod-Gated Auto Rod Tier Upgrade when standing near RodSpot1 with >= 1 planted rod!
-	if planted >= 1 then
-		local curTier = tonumber(state.autoRodTier) or 1
-		local nextTier = HarborConfig.AutoRod.tiers[curTier + 1]
-		if nextTier then
-			local spot1 = plot:FindFirstChild("RodSpot1", true)
-			if spot1 and spot1:IsA("BasePart") then
-				local dist = (hrp.Position - spot1.Position).Magnitude
-				if dist <= HarborConfig.Interaction.rodSpotClientRadius and dist < bestDist then
-					local ownsRod = state.rods and state.rods[nextTier.rodId] == true
-					bestDist = dist
-					bestOffer = {
-						key = "AutoRodTier_" .. tostring(nextTier.tier),
-						category = "AutoRodTier",
-						itemId = tostring(nextTier.tier),
-						title = "UPGRADE: " .. string.upper(nextTier.label),
-						subtitle = if ownsRod
-							then string.format("Speed %.1fs • Luck x%.2f • New 3D Rod Look!", nextTier.interval, nextTier.luck)
-							else "🔒 Buy the matching Rod at the Harbor Shop first to unlock!",
-						price = nextTier.price,
-						buttonVerb = if ownsRod then "UPGRADE" else "LOCKED",
-					}
-				end
-			end
-		end
-	end
-
 	return bestOffer
 end
 

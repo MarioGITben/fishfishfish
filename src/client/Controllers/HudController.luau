@@ -37,6 +37,7 @@ local UIState = require(script.Parent.Parent.UI.UIState)
 local SidePanel = require(script.Parent.Parent.UI.SidePanel)
 local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
 local UiArrowTutorial = require(script.Parent.Parent.UI.UiArrowTutorial)
+local RareSaleGuard = require(script.Parent.Parent.UI.RareSaleGuard)
 
 local BagController = require(script.Parent.BagController)
 local IndexController = require(script.Parent.IndexController)
@@ -157,6 +158,7 @@ local function showClientError(msg: string)
 		color = Palette.Colors.DangerAlert,
 		duration = 2.4,
 		mergeKey = "ClientShopErr",
+		channel = "Center",
 	})
 end
 
@@ -164,6 +166,10 @@ end
 local function refreshUiTutorialArrow()
 	local st = State.get()
 	local snap = UIState.get()
+	-- Preserve the Inventory Rare Fish Lock Coach Mark while the player is locking their Rare+ fish!
+	if snap.activeMenu == "Bag" and string.sub(UiArrowTutorial.getActiveKey() or "", 1, 12) == "FishLockBtn_" then
+		return
+	end
 	local isPC = InputMode.isPC()
 	local stepIdx = tonumber(st.questStep) or 1
 	local curStep = QuestConfig.Steps[stepIdx]
@@ -1279,8 +1285,12 @@ local function updateHud(state: any)
 	refreshUiTutorialArrow()
 end
 
-function HudController.openShop()
+function HudController.openShop(initialTab: string?)
+	if type(initialTab) == "string" and shopTabButtons[initialTab] then
+		activeShopTab = initialTab
+	end
 	UIState.openMenu("Shop")
+	rebuildShopItems()
 end
 
 local function wirePrompt(prompt: ProximityPrompt)
@@ -1291,7 +1301,16 @@ local function wirePrompt(prompt: ProximityPrompt)
 
 	if prompt.Name == "OpenShopPrompt" then
 		prompt.Triggered:Connect(function()
-			UIState.openMenu("Shop")
+			HudController.openShop()
+		end)
+	elseif prompt.Name == "BagMerchantPrompt" then
+		prompt.Triggered:Connect(function()
+			HudController.openShop("Bags")
+		end)
+	elseif prompt.Name == "UpgradeAutoRodPrompt" then
+		prompt.Triggered:Connect(function()
+			local spotIdx = tonumber(prompt:GetAttribute("SpotIndex")) or 1
+			BagController.openToTab("Rods", spotIdx)
 		end)
 	elseif prompt.Name == "CollectBucketPrompt" then
 		prompt.Triggered:Connect(function()
@@ -1299,7 +1318,9 @@ local function wirePrompt(prompt: ProximityPrompt)
 		end)
 	elseif prompt.Name == "StockMarketPrompt" then
 		prompt.Triggered:Connect(function()
-			Net.get("StockAll"):FireServer()
+			RareSaleGuard.confirmOrExecute("StockAll", nil, function()
+				Net.get("StockAll"):FireServer()
+			end)
 		end)
 	elseif prompt.Name == "CollectCashPrompt" then
 		prompt.Triggered:Connect(function()
@@ -1673,7 +1694,7 @@ function HudController.Init()
 		end
 	end)
 
-	-- Auto-close physical Shop panel if player walks away from ShopStall
+	-- Auto-close physical Shop panel if player walks away from BOTH ShopStall AND their on-plot Bag Merchant!
 	task.spawn(function()
 		while true do
 			task.wait(0.4)
@@ -1689,7 +1710,16 @@ function HudController.Init()
 						ref = stall.PrimaryPart or stall:FindFirstChildWhichIsA("BasePart", true)
 					end
 				end
-				if hrp and ref and (hrp.Position - ref.Position).Magnitude > (HarborConfig.Interaction.harborShopRange + 4) then
+				local nearShop = hrp ~= nil and ref ~= nil and (hrp.Position - ref.Position).Magnitude <= (HarborConfig.Interaction.harborShopRange + 4)
+				local nearBagNpc = false
+				local ownPlot = State.getOwnPlotModel()
+				if hrp and ownPlot then
+					local mc = ownPlot:FindFirstChild("MarketCounter", true)
+					if mc and mc:IsA("BasePart") and (hrp.Position - mc.Position).Magnitude <= 32 then
+						nearBagNpc = true
+					end
+				end
+				if hrp and not nearShop and not nearBagNpc then
 					UIState.closeMenu()
 				end
 			end

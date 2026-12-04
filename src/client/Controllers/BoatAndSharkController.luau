@@ -20,6 +20,7 @@ local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
 local UIState = require(script.Parent.Parent.UI.UIState)
+local RareSaleGuard = require(script.Parent.Parent.UI.RareSaleGuard)
 local EffectsController = require(script.Parent.EffectsController)
 local QuestController = require(script.Parent.QuestController)
 
@@ -37,8 +38,8 @@ local sharkPopupBody: TextLabel
 local boatHud: Frame
 local boatTitle: TextLabel
 local sailBtn: TextButton
+local anchorBtn: TextButton
 local resetBoatBtn: TextButton
-local coralReturnBtn: TextButton
 local currentBoatLocation = "Home"
 
 local hotSpotModel: Model? = nil
@@ -233,16 +234,17 @@ local function wireCoralPrompt(prompt: ProximityPrompt)
 
 	if prompt.Name == "IslandSellPrompt" then
 		prompt.Triggered:Connect(function()
-			Net.get("IslandQuickSell"):FireServer()
+			RareSaleGuard.confirmOrExecute("IslandSell", nil, function()
+				Net.get("IslandQuickSell"):FireServer()
+			end)
 		end)
 	elseif prompt.Name == "TreasureChestPrompt" then
 		prompt.Triggered:Connect(function()
 			Net.get("ClaimTreasure"):FireServer()
 		end)
 	elseif prompt.Name == "ReturnBoatPrompt" then
-		prompt.Triggered:Connect(function()
-			Net.get("TeleportHome"):FireServer()
-		end)
+		-- Return home from Coral Bay is strictly via interacting with your parked Boat!
+		prompt.Enabled = false
 	end
 end
 
@@ -327,11 +329,11 @@ function BoatAndSharkController.Init()
 		end,
 	})
 
-	-- 2. Big Thumb-Friendly Auto-Sail Boat Controls HUD (visible ONLY while seated in a boat!)
+	-- 2. Compact Interactive Boat Controls HUD (WASD to explore + Auto-Sail + ⚓ Anchor & Fish! Bottom Return Home button removed!)
 	boatHud = ChunkyUI.createPanel({
 		name = "BoatControlsHud",
-		size = UDim2.fromOffset(370, 96),
-		position = UDim2.new(0.5, 0, 1, -76),
+		size = UDim2.fromOffset(424, 90),
+		position = UDim2.new(0.5, 0, 1, -122),
 		anchorPoint = Vector2.new(0.5, 1),
 		bgColor = Palette.Colors.DarkPanelBg,
 		parent = overlayGui,
@@ -341,11 +343,11 @@ function BoatAndSharkController.Init()
 
 	boatTitle = ChunkyUI.createLabel({
 		name = "BoatTitle",
-		text = "BRICK ROWBOAT",
-		size = UDim2.new(1, -20, 0, 24),
+		text = "BRICK ROWBOAT  •  WASD to Explore or Auto-Sail!",
+		size = UDim2.new(1, -20, 0, 22),
 		position = UDim2.new(0, 10, 0, 6),
 		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 16,
+		textSize = 14,
 		parent = boatHud,
 		zIndex = 31,
 		stroke = true,
@@ -353,61 +355,52 @@ function BoatAndSharkController.Init()
 
 	sailBtn = ChunkyUI.createGlossyButton({
 		name = "SailBtn",
-		text = "SAIL TO CORAL BAY!",
-		size = UDim2.fromOffset(230, 52),
-		position = UDim2.new(0, 12, 1, -10),
+		text = "SAIL CORAL BAY",
+		size = UDim2.fromOffset(158, 46),
+		position = UDim2.new(0, 10, 1, -10),
 		anchorPoint = Vector2.new(0, 1),
 		color = Palette.Colors.Success,
-		textSize = 17,
+		textSize = 14,
 		parent = boatHud,
 		zIndex = 31,
 		onClick = function()
-			if currentBoatLocation == "Home" then
-				Net.get("SailBoat"):FireServer("CoralBay")
-			elseif currentBoatLocation == "CoralBay" then
+			if currentBoatLocation == "CoralBay" then
 				Net.get("SailBoat"):FireServer("Home")
+			else
+				Net.get("SailBoat"):FireServer("CoralBay")
 			end
+		end,
+	})
+
+	anchorBtn = ChunkyUI.createGlossyButton({
+		name = "AnchorFishBtn",
+		text = "⚓ ANCHOR & FISH",
+		size = UDim2.fromOffset(146, 46),
+		position = UDim2.new(0, 176, 1, -10),
+		anchorPoint = Vector2.new(0, 1),
+		color = Palette.Colors.HeaderSky,
+		textSize = 13,
+		parent = boatHud,
+		zIndex = 31,
+		onClick = function()
+			Net.get("BoatAnchorToggle"):FireServer()
 		end,
 	})
 
 	resetBoatBtn = ChunkyUI.createGlossyButton({
 		name = "ResetBoatBtn",
-		text = "RESET",
-		size = UDim2.fromOffset(106, 52),
-		position = UDim2.new(1, -12, 1, -10),
+		text = "DOCK",
+		size = UDim2.fromOffset(82, 46),
+		position = UDim2.new(1, -10, 1, -10),
 		anchorPoint = Vector2.new(1, 1),
 		color = Palette.Colors.DockWood,
-		textSize = 16,
+		textSize = 13,
 		parent = boatHud,
 		zIndex = 31,
 		onClick = function()
 			Net.get("ResetBoat"):FireServer()
 		end,
 	})
-
-	-- 3. Always-visible "RETURN HOME" button while on Coral Bay Island (design.md §5!)
-	coralReturnBtn = ChunkyUI.createGlossyButton({
-		name = "CoralReturnHomeBtn",
-		text = "🏠 RETURN HOME",
-		size = UDim2.fromOffset(162, 48),
-		position = UDim2.new(0.5, 0, 1, -16),
-		anchorPoint = Vector2.new(0.5, 1),
-		color = Palette.Colors.Highlight,
-		textSize = 16,
-		parent = overlayGui,
-		zIndex = 30,
-		onClick = function()
-			Net.get("TeleportHome"):FireServer()
-		end,
-	})
-	coralReturnBtn.Visible = false
-
-	local function refreshCoralReturn()
-		local st = State.get()
-		coralReturnBtn.Visible = (st.onCoralBay == true) and (not boatHud.Visible) and (not UIState.get().hudDimmed)
-	end
-	State.onChanged(refreshCoralReturn)
-	UIState.onChanged(refreshCoralReturn)
 
 	-- Network Listeners
 	Net.get("SharkWarning").OnClientEvent:Connect(function(payload)
@@ -466,29 +459,32 @@ function BoatAndSharkController.Init()
 	Net.get("BoatStateSync").OnClientEvent:Connect(function(payload)
 		if type(payload) ~= "table" or not payload.seated then
 			boatHud.Visible = false
-			refreshCoralReturn()
 			return
 		end
 		currentBoatLocation = tostring(payload.location or "Home")
-		boatTitle.Text = string.upper(tostring(payload.boatName or "YOUR BOAT"))
+		local isAnchored = payload.anchored == true
+		boatTitle.Text = string.upper(tostring(payload.boatName or "YOUR BOAT")) .. (if isAnchored then "  •  ⚓ ANCHORED (CAST TO FISH!)" else "  •  WASD to Explore or Auto-Sail!")
 		boatHud.Visible = true
-		refreshCoralReturn()
 
 		if not payload.isDriver then
-			sailBtn.Text = "RIDING AS PASSENGER"
+			sailBtn.Text = "PASSENGER"
 			sailBtn.BackgroundColor3 = Palette.Colors.Water
+			anchorBtn.Visible = false
 			resetBoatBtn.Visible = false
 		else
+			anchorBtn.Visible = true
+			anchorBtn.Text = if isAnchored then "⛵ RAISE ANCHOR" else "⚓ ANCHOR & FISH"
+			anchorBtn.BackgroundColor3 = if isAnchored then Palette.Colors.Highlight else Palette.Colors.HeaderSky
 			resetBoatBtn.Visible = true
-			if currentBoatLocation == "Home" then
-				sailBtn.Text = "SAIL TO CORAL BAY!"
-				sailBtn.BackgroundColor3 = Palette.Colors.Success
-			elseif currentBoatLocation == "CoralBay" then
+			if currentBoatLocation == "CoralBay" then
 				sailBtn.Text = "SAIL HOME!"
 				sailBtn.BackgroundColor3 = Palette.Colors.Water
-			else
+			elseif currentBoatLocation == "Sailing" then
 				sailBtn.Text = "SAILING..."
 				sailBtn.BackgroundColor3 = Palette.Colors.Highlight
+			else
+				sailBtn.Text = "SAIL CORAL BAY!"
+				sailBtn.BackgroundColor3 = Palette.Colors.Success
 			end
 		end
 	end)

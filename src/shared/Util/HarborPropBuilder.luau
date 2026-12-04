@@ -44,8 +44,8 @@ local function makePart(props: {
 	return p
 end
 
--- 1. Planted Spring Auto Rod facing spotCFrame.LookVector (visually transforms per upgraded Rod Tier 1..6!)
-function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY: number, rodTier: number?): {
+-- 1. Planted Spring Auto Rod facing spotCFrame.LookVector (visually transforms per assigned rodId OR tier!)
+function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY: number, rodIdOrTier: (string | number)?): {
 	model: Model,
 	tipPivot: Model,
 	tipPivotRestCF: CFrame,
@@ -56,8 +56,14 @@ function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY:
 	local model = Instance.new("Model")
 	model.Name = "PlantedAutoRod"
 
-	local tierIdx = math.clamp(math.floor(rodTier or 1), 1, #HarborConfig.AutoRod.tiers)
-	local tierInfo = HarborConfig.AutoRod.tiers[tierIdx] or HarborConfig.AutoRod.tiers[1]
+	local tierInfo: any = HarborConfig.AutoRod.byRodId.StarterRod
+	if type(rodIdOrTier) == "string" and HarborConfig.AutoRod.byRodId[rodIdOrTier] then
+		tierInfo = HarborConfig.AutoRod.byRodId[rodIdOrTier]
+	elseif type(rodIdOrTier) == "number" then
+		local idx = math.clamp(math.floor(rodIdOrTier), 1, #HarborConfig.AutoRod.tiers)
+		tierInfo = HarborConfig.AutoRod.tiers[idx] or tierInfo
+	end
+	local tierIdx = tierInfo.tier or 1
 
 	local C_GRIP = Color3.fromRGB(34, 38, 46)
 	local C_METAL = if tierIdx >= 5 then Color3.fromRGB(255, 212, 56) else Color3.fromRGB(168, 176, 188)
@@ -868,6 +874,85 @@ function HarborPropBuilder.buildRadiusRing(centerCF: CFrame, radius: number, sho
 		billboard = bb,
 		billboardBg = bg,
 		billboardLabel = lbl,
+	}
+end
+
+-- 6. Bag Merchant NPC Stand (wooden bag crate + colorful sample bags + greeting bubble beside every Market Stall!)
+function HarborPropBuilder.buildBagMerchantStand(anchorCF: CFrame): { model: Model, promptPart: BasePart }
+	local model = Instance.new("Model")
+	model.Name = "BagMerchantStand"
+
+	local crate = makePart({
+		name = "BagCrate",
+		size = Vector3.new(2.8, 2.0, 2.2),
+		cf = anchorCF * CFrame.new(2.2, 1.0, 0.2),
+		color = Color3.fromRGB(204, 128, 62),
+		studs = true,
+		canCollide = true,
+		parent = model,
+	})
+	crate.CanQuery = true
+	model.PrimaryPart = crate
+
+	-- Sample colorful fish bags stacked neatly on the merchant's crate
+	makePart({
+		name = "SampleBag1",
+		size = Vector3.new(1.1, 1.3, 0.8),
+		cf = anchorCF * CFrame.new(1.6, 2.6, 0.2) * CFrame.Angles(0, math.rad(15), 0),
+		color = Color3.fromRGB(46, 198, 226),
+		parent = model,
+	})
+	makePart({
+		name = "SampleBag2",
+		size = Vector3.new(1.0, 1.15, 0.75),
+		cf = anchorCF * CFrame.new(2.8, 2.55, 0.1) * CFrame.Angles(0, math.rad(-18), 0),
+		color = Color3.fromRGB(255, 196, 48),
+		parent = model,
+	})
+
+	-- Small ground mat where the Bag Merchant stands
+	makePart({
+		name = "MerchantMat",
+		size = Vector3.new(3.6, 0.16, 3.2),
+		cf = anchorCF * CFrame.new(0, 0.08, 0),
+		color = Color3.fromRGB(68, 178, 112),
+		parent = model,
+	})
+
+	-- Compact close-range friendly greeting tag
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "BagMerchantGreeting"
+	bb.Size = UDim2.fromOffset(148, 34)
+	bb.StudsOffset = Vector3.new(0, 4.4, 0)
+	bb.MaxDistance = 22
+	bb.AlwaysOnTop = false
+	bb.Parent = crate
+
+	local bg = Instance.new("Frame")
+	bg.Size = UDim2.fromScale(1, 1)
+	bg.BackgroundColor3 = Color3.fromRGB(26, 29, 38)
+	bg.BorderSizePixel = 0
+	bg.Parent = bb
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 8)
+	c.Parent = bg
+	local s = Instance.new("UIStroke")
+	s.Thickness = 2.2
+	s.Color = Color3.fromRGB(255, 204, 48)
+	s.Parent = bg
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundTransparency = 1
+	lbl.FontFace = Palette.Fonts.Heading
+	lbl.Text = "🎒 Need a bigger bag?"
+	lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+	lbl.TextSize = 12
+	lbl.Parent = bg
+
+	return {
+		model = model,
+		promptPart = crate,
 	}
 end
 

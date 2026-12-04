@@ -31,6 +31,8 @@ local REMOTE_NAMES = {
 	"ClaimMission",
 	"ToggleFishLock",
 	"LockAllRare",
+	"EquipFlexItem",
+	"BoatAnchorToggle",
 	"FuseFish",
 	"MarkHintSeen",
 	"ResetHints",

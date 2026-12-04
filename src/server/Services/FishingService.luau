@@ -18,6 +18,7 @@ local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
 local RollService = require(script.Parent.RollService)
 local InventoryService = require(script.Parent.InventoryService)
+local RodToolService = require(script.Parent.RodToolService)
 
 type CastState = {
 	phase: "Casting" | "Biting",
@@ -87,6 +88,12 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 	local root = if character then character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 	if not character or not root then
 		return
+	end
+
+	-- Seamless UX: if player was flexing a 3D fish in hand and taps Cast, auto-swap back to their Fishing Rod!
+	local heldTool = character:FindFirstChildOfClass("Tool")
+	if not heldTool or heldTool:GetAttribute("RodId") == nil then
+		RodToolService.giveEquippedRod(player)
 	end
 
 	-- Strict 6-layer server-authoritative open-water verification (NEVER trust client coords!)

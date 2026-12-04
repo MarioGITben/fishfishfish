@@ -23,9 +23,10 @@ type BoatRecord = {
 	plotId: number,
 	boatId: string,
 	model: Model,
-	driverSeat: Seat,
-	allSeats: { Seat },
-	location: "Home" | "CoralBay" | "Sailing",
+	driverSeat: VehicleSeat,
+	allSeats: { BasePart },
+	location: "Home" | "CoralBay" | "Sailing" | "Exploring",
+	anchored: boolean,
 	sailToken: number,
 }
 
@@ -72,6 +73,7 @@ local function syncRiderUI(player: Player, rec: BoatRecord?, isSeated: boolean)
 		boatId = rec.boatId,
 		boatName = if boatInfo then boatInfo.displayName else rec.boatId,
 		location = rec.location,
+		anchored = rec.anchored,
 	})
 end
 
@@ -144,10 +146,10 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 	model:SetAttribute("BoatId", boatId)
 	model.Parent = boatsFolder
 
-	local driverSeat = model:FindFirstChild("DriverSeat") :: Seat
-	local allSeats: { Seat } = {}
+	local driverSeat = model:FindFirstChild("DriverSeat") :: VehicleSeat
+	local allSeats: { BasePart } = {}
 	for _, d in ipairs(model:GetDescendants()) do
-		if d:IsA("Seat") then
+		if d:IsA("Seat") or d:IsA("VehicleSeat") then
 			table.insert(allSeats, d)
 		end
 	end
@@ -160,6 +162,7 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 		driverSeat = driverSeat,
 		allSeats = allSeats,
 		location = "Home",
+		anchored = false,
 		sailToken = 0,
 	}
 	boatByOwner[owner] = rec
@@ -293,6 +296,7 @@ function BoatService.sailBoat(player: Player, destination: any)
 	if rec.location == "Sailing" or rec.location == destination then
 		return
 	end
+	rec.anchored = false
 
 	-- Must be seated in driver seat to launch
 	local occ = rec.driverSeat.Occupant
@@ -307,7 +311,57 @@ function BoatService.sailBoat(player: Player, destination: any)
 
 	local boatInfo = BoatsConfig.ById[rec.boatId] or BoatsConfig.List[1]
 	local speed = boatInfo.speed
-	local waypoints = buildRoute(rec.plotId, destination)
+	local waypoints: { Vector3 }
+	if rec.location == "Exploring" and rec.model.PrimaryPart then
+		local curPos = Vector3.new(rec.model.PrimaryPart.Position.X, WATER_Y, rec.model.PrimaryPart.Position.Z)
+		local berthPos = getBerthCFrame(rec.plotId).Position
+		local islandPos = getIslandParkingCFrame(rec.plotId).Position
+		if destination == "CoralBay" then
+			if curPos.Z >= 55 then
+				waypoints = { curPos, Vector3.new(islandPos.X, WATER_Y, math.max(curPos.Z, 130)), islandPos }
+			else
+				waypoints = {
+					curPos,
+					Vector3.new(curPos.X, WATER_Y, -98),
+					Vector3.new(76, WATER_Y, -98),
+					Vector3.new(76, WATER_Y, 130),
+					Vector3.new(islandPos.X, WATER_Y, 130),
+					islandPos,
+				}
+			end
+		else
+			-- Returning Home smoothly from any open-ocean exploration spot
+			if rec.plotId >= 5 and curPos.Z >= 55 then
+				waypoints = { curPos, berthPos }
+			elseif rec.plotId <= 4 and curPos.Z < 55 then
+				waypoints = {
+					curPos,
+					Vector3.new(curPos.X, WATER_Y, -98),
+					Vector3.new(berthPos.X, WATER_Y, -98),
+					berthPos,
+				}
+			elseif rec.plotId >= 5 then
+				waypoints = {
+					curPos,
+					Vector3.new(curPos.X, WATER_Y, -98),
+					Vector3.new(76, WATER_Y, -98),
+					Vector3.new(76, WATER_Y, 130),
+					berthPos,
+				}
+			else
+				waypoints = {
+					curPos,
+					Vector3.new(curPos.X, WATER_Y, 130),
+					Vector3.new(76, WATER_Y, 130),
+					Vector3.new(76, WATER_Y, -98),
+					Vector3.new(berthPos.X, WATER_Y, -98),
+					berthPos,
+				}
+			end
+		end
+	else
+		waypoints = buildRoute(rec.plotId, destination)
+	end
 
 	rec.location = "Sailing"
 	rec.sailToken += 1
@@ -445,6 +499,30 @@ function BoatService.Init()
 		BoatService.sailBoat(player, destination)
 	end)
 
+	Net.get("BoatAnchorToggle").OnServerEvent:Connect(function(player)
+		if not RateLimiter.allow(player, "BoatAnchorToggle", 0.35) then
+			return
+		end
+		local rec = boatByOwner[player]
+		if not rec or not rec.model.Parent then
+			return
+		end
+		-- Cancel active Auto-Sail if anchoring mid-ocean so player can stop and fish anywhere!
+		if rec.location == "Sailing" then
+			rec.sailToken += 1
+			rec.location = "Exploring"
+		end
+		rec.anchored = not rec.anchored
+		for _, rider in ipairs(getSeatedPlayers(rec)) do
+			syncRiderUI(rider, rec, true)
+		end
+		Net.get("UpgradeFeedback"):FireClient(player, {
+			category = "Boat",
+			itemId = "Anchor",
+			displayName = if rec.anchored then "⚓ Boat Anchored! Cast your rod to fish from the boat!" else "⛵ Anchor raised — WASD to explore!",
+		})
+	end)
+
 	Net.get("ResetBoat").OnServerEvent:Connect(function(player)
 		if not RateLimiter.allow(player, "ResetBoat", BoatsConfig.ResetBoatCooldown) then
 			return
@@ -463,6 +541,105 @@ function BoatService.Init()
 	end)
 end
 
-function BoatService.Start() end
+-- Checks if a prospective boat position (x, z) is clear of solid land/piers/islands
+local function isBoatWaterClear(boatModel: Model, nextPos: Vector3): boolean
+	if nextPos.X < -405 or nextPos.X > 145 or nextPos.Z < -125 or nextPos.Z > 315 then
+		return false
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore: { Instance } = { boatModel }
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.Character then
+			table.insert(ignore, p.Character)
+		end
+	end
+	params.FilterDescendantsInstances = ignore
+	params.IgnoreWater = true
+
+	-- Downward probe at prospective bow/center: solid land/pier above Y=1.8 blocks boat movement!
+	local hit = workspace:Raycast(Vector3.new(nextPos.X, 12, nextPos.Z), Vector3.new(0, -11.2, 0), params)
+	if hit and hit.Instance:IsA("BasePart") and hit.Instance.CanCollide and hit.Instance.Transparency < 0.95 then
+		return false
+	end
+	return true
+end
+
+function BoatService.Start()
+	-- Free-drive open-water steering + deck-standing Shark protection loop!
+	RunService.Heartbeat:Connect(function(dt)
+		for owner, rec in pairs(boatByOwner) do
+			if not rec.model.Parent or not rec.model.PrimaryPart then
+				continue
+			end
+			local hull = rec.model.PrimaryPart
+
+			-- 1. Manual WASD / Thumbstick exploration steering when driver is seated and not anchored/auto-sailing!
+			local movingNow = (rec.location == "Sailing")
+			if rec.location ~= "Sailing" and not rec.anchored then
+				local seat = rec.driverSeat
+				local occ = seat and seat.Occupant
+				if occ and occ.Parent and Players:GetPlayerFromCharacter(occ.Parent) == owner then
+					local throttle = seat.ThrottleFloat
+					local steer = seat.SteerFloat
+					if math.abs(throttle) > 0.05 or math.abs(steer) > 0.05 then
+						local boatInfo = BoatsConfig.ById[rec.boatId] or BoatsConfig.List[1]
+						local curCF = hull.CFrame
+						local turnRate = 1.65
+						local nextCF = curCF * CFrame.Angles(0, -steer * turnRate * dt, 0)
+						local stepDist = throttle * (boatInfo.speed * 0.85) * dt
+						local candidatePos = nextCF.Position + nextCF.LookVector * stepDist
+						candidatePos = Vector3.new(candidatePos.X, WATER_Y, candidatePos.Z)
+
+						if math.abs(stepDist) < 0.01 or isBoatWaterClear(rec.model, candidatePos) then
+							rec.model:PivotTo(CFrame.new(candidatePos) * (nextCF - nextCF.Position))
+							movingNow = math.abs(throttle) > 0.08
+							-- Auto-update Coral Bay arrival/departure state as player explores!
+							local inBay = candidatePos.Z >= 146
+							if inBay and rec.location ~= "CoralBay" then
+								rec.location = "CoralBay"
+								for _, r in ipairs(getSeatedPlayers(rec)) do
+									CoralBayService.onArriveCoralBay(r)
+									syncRiderUI(r, rec, true)
+								end
+							elseif not inBay and rec.location == "CoralBay" then
+								rec.location = "Exploring"
+								for _, r in ipairs(getSeatedPlayers(rec)) do
+									CoralBayService.onReturnHome(r)
+									syncRiderUI(r, rec, true)
+								end
+							elseif rec.location == "Home" and math.abs(stepDist) > 0.05 then
+								rec.location = "Exploring"
+								for _, r in ipairs(getSeatedPlayers(rec)) do
+									syncRiderUI(r, rec, true)
+								end
+							end
+						end
+					end
+				end
+			end
+
+			-- 2. Keep OnBoat=true while standing on the boat deck (so players can stand, fish, & stay 100% Shark-safe!)
+			local char = owner.Character
+			local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+			if char and hrp then
+				local seatedHere = (boatByRider[owner] == rec)
+				local rel = hull.CFrame:PointToObjectSpace(hrp.Position)
+				local half = hull.Size * 0.5
+				local onDeck = math.abs(rel.X) <= (half.X + 2.2)
+					and math.abs(rel.Z) <= (half.Z + 2.5)
+					and rel.Y >= -1.0
+					and rel.Y <= 9.5
+				local isOnBoatNow = seatedHere or onDeck
+				if char:GetAttribute("OnBoat") ~= isOnBoatNow then
+					char:SetAttribute("OnBoat", isOnBoatNow)
+				end
+				if char:GetAttribute("BoatMoving") ~= (isOnBoatNow and movingNow) then
+					char:SetAttribute("BoatMoving", isOnBoatNow and movingNow)
+				end
+			end
+		end
+	end)
+end
 
 return BoatService

@@ -118,7 +118,15 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			sendError(player, "TutorialGate", gateMsg or "Complete the current tutorial step first!")
 			return false, gateMsg or "Tutorial step required"
 		end
-		if not isNearHarborShop(player) then
+		if category == "Bag" then
+			-- Bags can be bought at the Harbor Shop OR right beside your stall from your Bag Merchant NPC!
+			local nearShop = isNearHarborShop(player)
+			local nearPlotBagNpc = PlotService.isNear(player, "MarketCounter", 30)
+			if not nearShop and not nearPlotBagNpc then
+				sendError(player, "GoToShop", "Walk to your Bag Merchant NPC beside your stall (or the Harbor Shop) to buy Bags!")
+				return false, "Must be at Bag Merchant or Harbor Shop"
+			end
+		elseif not isNearHarborShop(player) then
 			sendError(player, "GoToShop", "Walk to the physical Harbor Shop to buy!")
 			return false, "Must be at Harbor Shop"
 		end
@@ -191,6 +199,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			return false, "Not enough coins"
 		end
 		data.autoRods = nextSpot
+		if type(data.autoRodRods) ~= "table" then
+			data.autoRodRods = { [1] = "StarterRod", [2] = "StarterRod", [3] = "StarterRod" }
+		end
+		data.autoRodRods[nextSpot] = "StarterRod"
 		DataService.syncClient(player)
 		notifyPurchase(
 			player,
@@ -199,35 +211,49 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			string.format("Planted Spring Auto Rod #%d!", nextSpot)
 		)
 		return true, "Planted Auto Rod #" .. tostring(nextSpot)
-	elseif category == "AutoRodTier" then
-		-- Rod-gated Auto Rod upgrade: can ONLY upgrade to the next rod tier once you OWN that Fishing Rod!
-		if data.autoRods < 1 then
-			sendError(player, "NeedAutoRod", "Plant your first Spring Auto Rod on your shore before upgrading it!")
-			return false, "Need at least 1 planted Auto Rod"
+	elseif category == "AutoRodSpotUpgrade" then
+		-- Per-spot independent Auto Rod upgrade: choose ANY owned rod for a single spot (no forced order!)
+		if type(itemId) ~= "table" then
+			return false, "Invalid upgrade request"
 		end
-		local nextTierIdx = (data.autoRodTier or 1) + 1
-		local nextTier = HarborConfig.AutoRod.tiers[nextTierIdx]
-		if not nextTier then
-			sendError(player, "Maxed", "Your Auto Rods are already at max tier!")
-			return false, "Auto Rod tier maxed"
+		local spotIndex = math.floor(tonumber(itemId.spotIndex) or 0)
+		local targetRodId = itemId.rodId
+		if spotIndex < 1 or spotIndex > HarborConfig.AutoRod.maxSpots or type(targetRodId) ~= "string" then
+			return false, "Invalid Auto Rod spot or rod"
 		end
-		if not data.rods[nextTier.rodId] then
-			local reqRod = RodsConfig.ById[nextTier.rodId]
-			local reqName = if reqRod then reqRod.displayName else nextTier.rodId
-			sendError(
-				player,
-				"NeedRodOwned",
-				string.format("Own the %s first to upgrade your Auto Rods!", reqName)
-			)
-			return false, "Must own " .. reqName .. " first"
+		if spotIndex > data.autoRods then
+			sendError(player, "SpotNotPlanted", string.format("Plant Auto Rod #%d on your shore first!", spotIndex))
+			return false, "Auto Rod spot not planted yet"
 		end
-		if not checkCoins(player, data, nextTier.price) then
+		local targetInfo = HarborConfig.AutoRod.byRodId[targetRodId]
+		if not targetInfo then
+			return false, "Unknown Auto Rod upgrade"
+		end
+		if not data.rods[targetRodId] then
+			local reqRod = RodsConfig.ById[targetRodId]
+			local reqName = if reqRod then reqRod.displayName else targetRodId
+			sendError(player, "NeedRodOwned", string.format("Buy the %s at the Harbor Shop first!", reqName))
+			return false, "Must own rod first"
+		end
+		if type(data.autoRodRods) ~= "table" then
+			data.autoRodRods = { [1] = "StarterRod", [2] = "StarterRod", [3] = "StarterRod" }
+		end
+		if data.autoRodRods[spotIndex] == targetRodId then
+			sendError(player, "AlreadyEquipped", string.format("Auto Rod #%d is already using %s!", spotIndex, targetInfo.label))
+			return false, "Already using that rod"
+		end
+		if targetInfo.price > 0 and not checkCoins(player, data, targetInfo.price) then
 			return false, "Not enough coins"
 		end
-		data.autoRodTier = nextTierIdx
+		data.autoRodRods[spotIndex] = targetRodId
 		DataService.syncClient(player)
-		notifyPurchase(player, "AutoRodTier", tostring(nextTierIdx), "Auto Rods upgraded to " .. nextTier.label .. "!")
-		return true, "Upgraded Auto Rods to " .. nextTier.label
+		notifyPurchase(
+			player,
+			"AutoRodSpotUpgrade",
+			tostring(spotIndex) .. ":" .. targetRodId,
+			string.format("Auto Rod #%d upgraded to %s!", spotIndex, targetInfo.label)
+		)
+		return true, "Upgraded Auto Rod #" .. tostring(spotIndex)
 	elseif category == "BucketUpgrade" then
 		local nextLevel = data.bucketLevel + 1
 		local info = HarborConfig.Bucket.levels[nextLevel]

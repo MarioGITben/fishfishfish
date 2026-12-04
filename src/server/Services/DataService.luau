@@ -73,6 +73,7 @@ export type PlayerData = {
 	settings: PlayerSettings,
 	autoRods: number,
 	autoRodTier: number,
+	autoRodRods: { [number]: string }, -- independent rodId per planted Auto Rod spot (1..3)!
 	bucketLevel: number,
 	bucketContents: { CaughtFish },
 	marketStock: { CaughtFish },
@@ -154,6 +155,11 @@ function DataService.createDefaultData(): PlayerData
 		},
 		autoRods = 0,
 		autoRodTier = 1,
+		autoRodRods = {
+			[1] = "StarterRod",
+			[2] = "StarterRod",
+			[3] = "StarterRod",
+		},
 		bucketLevel = 1,
 		bucketContents = {},
 		marketStock = {},
@@ -234,6 +240,7 @@ function DataService.reconcile(saved: any): PlayerData
 					or key == "seenHints"
 					or key == "processedReceipts"
 					or key == "missions"
+					or key == "autoRodRods"
 				then
 					merged[key] = deepCopy(value)
 				else
@@ -303,6 +310,19 @@ function DataService.reconcile(saved: any): PlayerData
 	end
 	merged.autoRods = math.clamp(math.floor(tonumber(merged.autoRods) or 0), 0, HarborConfig.AutoRod.maxSpots)
 	merged.autoRodTier = math.clamp(math.floor(tonumber(merged.autoRodTier) or 1), 1, #HarborConfig.AutoRod.tiers)
+	local legacyTier = HarborConfig.AutoRod.tiers[merged.autoRodTier]
+	local fallbackRodId = if legacyTier then legacyTier.rodId else "StarterRod"
+	local rawSpotRods = if type(merged.autoRodRods) == "table" then merged.autoRodRods else {}
+	local cleanSpotRods: { [number]: string } = {}
+	for i = 1, HarborConfig.AutoRod.maxSpots do
+		local cand = rawSpotRods[i] or rawSpotRods[tostring(i)]
+		if type(cand) == "string" and HarborConfig.AutoRod.byRodId[cand] then
+			cleanSpotRods[i] = cand
+		else
+			cleanSpotRods[i] = fallbackRodId
+		end
+	end
+	merged.autoRodRods = cleanSpotRods
 	merged.bucketLevel = math.clamp(math.floor(tonumber(merged.bucketLevel) or 1), 1, #HarborConfig.Bucket.levels)
 	merged.customerLevel = math.clamp(math.floor(tonumber(merged.customerLevel) or 1), 1, #HarborConfig.Market.customerLevels)
 	merged.registerCash = math.max(0, math.floor(tonumber(merged.registerCash) or 0))
@@ -545,9 +565,12 @@ function DataService.getMarketStockCapacity(data: PlayerData): number
 	return lvl.stockCapacity or HarborConfig.Market.stockCapacity
 end
 
-function DataService.getAutoRodTierInfo(data: PlayerData): any
-	local tierIdx = math.clamp(math.floor(tonumber(data.autoRodTier) or 1), 1, #HarborConfig.AutoRod.tiers)
-	return HarborConfig.AutoRod.tiers[tierIdx] or HarborConfig.AutoRod.tiers[1]
+function DataService.getAutoRodSpotInfo(data: PlayerData, spotIndex: number): any
+	local rodId = if type(data.autoRodRods) == "table" then data.autoRodRods[spotIndex] else nil
+	if type(rodId) == "string" and HarborConfig.AutoRod.byRodId[rodId] then
+		return HarborConfig.AutoRod.byRodId[rodId]
+	end
+	return HarborConfig.AutoRod.byRodId.StarterRod
 end
 
 function DataService.get(player: Player): PlayerData?
@@ -702,6 +725,7 @@ function DataService.syncClient(player: Player)
 		settings = data.settings,
 		autoRods = data.autoRods,
 		autoRodTier = data.autoRodTier,
+		autoRodRods = data.autoRodRods,
 		bucketLevel = data.bucketLevel,
 		bucketCount = #data.bucketContents,
 		bucketCapacity = bucketCap,

@@ -132,7 +132,7 @@ function BucketService.Start()
 				local plotId = PlotService.getPlotId(player)
 				local zoneId = getHighestUnlockedZone(data)
 
-				-- 1. Planted Spring Auto Rods (1..3) using the player's upgraded Auto Rod Tier speed & luck!
+				-- 1. Planted Spring Auto Rods (1..3) — each spot independently uses its own assigned rod's speed & luck (Bucket-only, zero self-inventory!)
 				if data.autoRods > 0 then
 					local timers = rodTimers[player]
 					if not timers then
@@ -140,13 +140,14 @@ function BucketService.Start()
 						rodTimers[player] = timers
 					end
 
-					local autoTier = DataService.getAutoRodTierInfo(data)
-					local effectiveRodInterval = autoTier.interval or rodInterval
-					local autoLuck = autoTier.luck or 1.0
 					for rodIndex = 1, data.autoRods do
 						if InventoryService.isBucketFull(player) then
 							break
 						end
+
+						local spotInfo = DataService.getAutoRodSpotInfo(data, rodIndex)
+						local effectiveRodInterval = spotInfo.interval or rodInterval
+						local autoLuck = spotInfo.luck or 1.0
 
 						local lastTick = timers[rodIndex]
 						if not lastTick then

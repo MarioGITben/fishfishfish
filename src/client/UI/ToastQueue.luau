@@ -1,10 +1,10 @@
 --!strict
 
--- Unified Toast Queue (design.md §6 & §12):
--- Layer DisplayOrder = 20 (DeviceSafeInsets).
--- • Strictly ONE toast visible at a time (2.2s - 2.8s each)
--- • Auto-merges repeat events by mergeKey ("Collected 5 fish" instead of 5 separate toasts)
--- • High-priority events (Rare+ catches, Mutations, Achievements) interrupt low-priority toasts cleanly
+-- Immediate Non-Queuing Dual-Channel Notification System (DisplayOrder = 22, DeviceSafeInsets):
+-- • ZERO QUEUING: every new toast appears IMMEDIATELY and cancels/replaces any prior toast right away!
+-- • Channel "Center" (upper-middle of screen): ALL necessary gameplay notifications
+--     (Rare+/Mutated catches, Sold/Cashed Out, Bucket Collected, Stocked Stall, Upgrades, Missions, Pearls, Action Errors!)
+-- • Channel "Side" (compact top-right): minor feed notices (Common/Uncommon catches, Tide info tips)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -15,10 +15,13 @@ local Palette = require(Shared.Config.Palette)
 
 local ChunkyUI = require(script.Parent.ChunkyUI)
 
+export type ToastChannel = "Center" | "Side"
+
 export type ToastItem = {
 	text: string,
 	color: Color3?,
 	duration: number?,
+	channel: ToastChannel?,
 	mergeKey: string?,
 	count: number?,
 	formatMerged: ((number) -> string)?,
@@ -28,146 +31,97 @@ export type ToastItem = {
 local ToastQueue = {}
 
 local toastGui: ScreenGui
-local toastPanel: Frame
-local toastLabel: TextLabel
-local toastStroke: UIStroke?
 
-local queue: { ToastItem } = {}
-local currentToast: ToastItem? = nil
-local displayToken = 0
-local isRunning = false
+-- Center Channel (Necessary Gameplay Messages)
+local centerCard: Frame
+local centerStroke: UIStroke
+local centerScale: UIScale
+local centerLabel: TextLabel
+local centerToken = 0
 
--- Pure testable buffer enqueue with repeat-merging & High priority front-insertion
-function ToastQueue.enqueueToBuffer(
-	buffer: { ToastItem },
-	active: ToastItem?,
+-- Side Channel (Minor Info / Common Catches)
+local sideCard: Frame
+local sideStroke: UIStroke
+local sideScale: UIScale
+local sideLabel: TextLabel
+local sideToken = 0
+
+local function showOnChannel(
+	card: Frame?,
+	stroke: UIStroke?,
+	scale: UIScale?,
+	label: TextLabel?,
+	isCenter: boolean,
 	item: ToastItem
-): ("MergedActive" | "MergedQueued" | "Interrupt" | "Queued")
-	local addCount = item.count or 1
-	local isHigh = item.priority == "High"
-
-	-- 1. Merge into currently active toast if mergeKey matches
-	if active and item.mergeKey and active.mergeKey == item.mergeKey then
-		local total = (active.count or 1) + addCount
-		active.count = total
-		if item.formatMerged then
-			active.text = item.formatMerged(total)
-		elseif active.formatMerged then
-			active.text = active.formatMerged(total)
-		else
-			active.text = item.text
-		end
-		return "MergedActive"
-	end
-
-	-- 2. Merge into an already queued item with same mergeKey
-	if item.mergeKey then
-		for _, q in ipairs(buffer) do
-			if q.mergeKey == item.mergeKey then
-				local total = (q.count or 1) + addCount
-				q.count = total
-				if item.formatMerged then
-					q.text = item.formatMerged(total)
-				elseif q.formatMerged then
-					q.text = q.formatMerged(total)
-				else
-					q.text = item.text
-				end
-				return "MergedQueued"
-			end
-		end
-	end
-
-	-- 3. High priority interrupts normal active toast immediately
-	if isHigh and active and active.priority ~= "High" then
-		table.insert(buffer, 1, item)
-		return "Interrupt"
-	end
-
-	if isHigh then
-		table.insert(buffer, 1, item)
-	else
-		-- Cap queue to prevent unbounded backlog on bursty events
-		if #buffer >= 6 then
-			table.remove(buffer, 1)
-		end
-		table.insert(buffer, item)
-	end
-	return "Queued"
-end
-
-local function hideToastImmediate()
-	if toastPanel then
-		toastPanel.Visible = false
-	end
-end
-
-local function pumpQueue()
-	if isRunning then
+)
+	if not card or not label or not scale then
 		return
 	end
-	isRunning = true
 
-	task.spawn(function()
-		while #queue > 0 do
-			local nextItem = table.remove(queue, 1)
-			if not nextItem then
-				break
-			end
-			currentToast = nextItem
-			displayToken += 1
-			local myToken = displayToken
+	local token: number
+	if isCenter then
+		centerToken += 1
+		token = centerToken
+	else
+		sideToken += 1
+		token = sideToken
+	end
 
-			if toastPanel and toastLabel then
-				toastPanel.BackgroundColor3 = nextItem.color or Palette.Colors.PanelDark
-				toastLabel.Text = nextItem.text
-				toastPanel.Position = UDim2.new(1, 20, 0, 62)
-				toastPanel.Visible = true
-				TweenService:Create(toastPanel, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-					Position = UDim2.new(1, -12, 0, 62),
-				}):Play()
-			end
+	local accent = item.color or Palette.Colors.HeaderSky
+	card.BackgroundColor3 = Palette.Colors.DarkPanelBg
+	if stroke then
+		stroke.Color = accent
+	end
+	label.Text = item.text
+	label.TextColor3 = if accent == Palette.Colors.DangerAlert
+		then Color3.fromRGB(255, 198, 194)
+		elseif accent == Palette.Colors.Highlight or accent == Palette.Colors.HeaderGold then Color3.fromRGB(255, 240, 174)
+		elseif accent == Palette.Colors.Success then Color3.fromRGB(186, 255, 198)
+		else Color3.fromRGB(255, 255, 255)
 
-			local dur = nextItem.duration or 2.4
-			local startT = os.clock()
-			while (os.clock() - startT) < dur do
-				if displayToken ~= myToken then
-					break -- interrupted by High priority toast
-				end
-				-- Live text refresh if merged into active toast
-				if toastLabel and currentToast then
-					toastLabel.Text = currentToast.text
-				end
-				task.wait(0.08)
-			end
+	card.Visible = true
+	scale.Scale = 0.84
+	TweenService:Create(scale, TweenInfo.new(0.13, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Scale = 1.0,
+	}):Play()
 
-			if displayToken == myToken and toastPanel then
-				local outTween = TweenService:Create(toastPanel, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-					Position = UDim2.new(1, 320, 0, 62),
-				})
-				outTween:Play()
-				task.wait(0.2)
-			end
-
-			currentToast = nil
+	local dur = item.duration or (if isCenter then 2.3 else 1.8)
+	task.delay(dur, function()
+		local stillMine = if isCenter then (centerToken == token) else (sideToken == token)
+		if not stillMine then
+			return
 		end
-
-		hideToastImmediate()
-		isRunning = false
+		local out = TweenService:Create(scale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			Scale = 0.82,
+		})
+		out:Play()
+		out.Completed:Connect(function()
+			local checkAgain = if isCenter then (centerToken == token) else (sideToken == token)
+			if checkAgain then
+				card.Visible = false
+			end
+		end)
 	end)
 end
 
+-- Kept for unit test compatibility: returns "Interrupt" to reflect immediate zero-queue behavior
+function ToastQueue.enqueueToBuffer(
+	buffer: { ToastItem },
+	_active: ToastItem?,
+	item: ToastItem
+): ("MergedActive" | "MergedQueued" | "Interrupt" | "Queued")
+	table.clear(buffer)
+	table.insert(buffer, item)
+	return "Interrupt"
+end
+
 function ToastQueue.push(item: ToastItem)
-	local result = ToastQueue.enqueueToBuffer(queue, currentToast, item)
-	if result == "MergedActive" then
-		if toastLabel and currentToast then
-			toastLabel.Text = currentToast.text
-		end
-		return
-	elseif result == "Interrupt" then
-		displayToken += 1 -- break current active wait loop so High priority shows right away
+	local chan: ToastChannel = item.channel or (if item.priority == "High" then "Center" else "Center")
+	if chan == "Side" then
+		showOnChannel(sideCard, sideStroke, sideScale, sideLabel, false, item)
+	else
+		showOnChannel(centerCard, centerStroke, centerScale, centerLabel, true, item)
 	end
-	pumpQueue()
 end
 
 function ToastQueue.Init()
@@ -177,38 +131,73 @@ function ToastQueue.Init()
 	toastGui.Name = "HarborToastGui"
 	toastGui.ResetOnSpawn = false
 	toastGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-	toastGui.DisplayOrder = 20
+	toastGui.DisplayOrder = 22
 	toastGui.Parent = playerGui
 
-	toastPanel = ChunkyUI.createPanel({
-		name = "ToastCard",
-		size = UDim2.fromOffset(296, 48),
-		position = UDim2.new(1, -12, 0, 62),
-		anchorPoint = Vector2.new(1, 0),
-		bgColor = Palette.Colors.PanelDark,
-		parent = toastGui,
-		zIndex = 20,
-	})
-	toastPanel.Visible = false
+	-- 1. CENTER-SCREEN NECESSARY TOAST BANNER (Sold, Collected, Stocked, Higher Fish, Upgrades, Errors!)
+	centerCard = Instance.new("Frame")
+	centerCard.Name = "CenterToastCard"
+	centerCard.Size = UDim2.fromOffset(370, 50)
+	centerCard.Position = UDim2.new(0.5, 0, 0.19, 0)
+	centerCard.AnchorPoint = Vector2.new(0.5, 0.5)
+	centerCard.BackgroundColor3 = Palette.Colors.DarkPanelBg
+	centerCard.BackgroundTransparency = 0.06
+	centerCard.BorderSizePixel = 0
+	centerCard.Visible = false
+	centerCard.ZIndex = 24
+	centerCard.Parent = toastGui
+	ChunkyUI.addCorner(centerCard, UDim.new(0, 12))
+	centerStroke = ChunkyUI.addStroke(centerCard, 3.0, Palette.Colors.HeaderSky)
 
-	local constraint = Instance.new("UISizeConstraint")
-	constraint.MaxSize = Vector2.new(310, 56)
-	constraint.MinSize = Vector2.new(210, 44)
-	constraint.Parent = toastPanel
+	centerScale = Instance.new("UIScale")
+	centerScale.Scale = 1
+	centerScale.Parent = centerCard
 
-	toastLabel = ChunkyUI.createLabel({
-		name = "ToastText",
+	centerLabel = ChunkyUI.createLabel({
+		name = "CenterToastText",
 		text = "",
-		size = UDim2.new(1, -20, 1, -6),
-		position = UDim2.new(0, 10, 0, 3),
+		size = UDim2.new(1, -24, 1, -8),
+		position = UDim2.new(0, 12, 0, 4),
 		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 15,
-		xAlign = Enum.TextXAlignment.Left,
-		parent = toastPanel,
-		zIndex = 21,
+		textSize = 16,
+		parent = centerCard,
+		zIndex = 25,
 		stroke = true,
 	})
-	toastLabel.TextWrapped = true
+	centerLabel.TextWrapped = true
+
+	-- 2. COMPACT SIDE TOAST (Minor Common Catches / Tips)
+	sideCard = Instance.new("Frame")
+	sideCard.Name = "SideToastCard"
+	sideCard.Size = UDim2.fromOffset(250, 40)
+	sideCard.Position = UDim2.new(1, -12, 0, 88)
+	sideCard.AnchorPoint = Vector2.new(1, 0)
+	sideCard.BackgroundColor3 = Palette.Colors.DarkPanelBg
+	sideCard.BackgroundTransparency = 0.12
+	sideCard.BorderSizePixel = 0
+	sideCard.Visible = false
+	sideCard.ZIndex = 22
+	sideCard.Parent = toastGui
+	ChunkyUI.addCorner(sideCard, UDim.new(0, 10))
+	sideStroke = ChunkyUI.addStroke(sideCard, 2.2, Palette.Colors.Water)
+
+	sideScale = Instance.new("UIScale")
+	sideScale.Scale = 1
+	sideScale.Parent = sideCard
+
+	sideLabel = ChunkyUI.createLabel({
+		name = "SideToastText",
+		text = "",
+		size = UDim2.new(1, -16, 1, -6),
+		position = UDim2.new(0, 8, 0, 3),
+		textColor = Color3.fromRGB(240, 246, 255),
+		textSize = 13,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = sideCard,
+		zIndex = 23,
+		stroke = true,
+	})
+	sideLabel.TextWrapped = true
 end
 
 return ToastQueue

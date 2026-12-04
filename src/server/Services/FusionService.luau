@@ -187,19 +187,25 @@ function FusionService.handleFuse(player: Player, fishId: any): (boolean, string
 		return false, "Not enough coins for fusion fee"
 	end
 
-	-- Find matching fish in bag, preferring lowest value (non-mutated first) so trophies aren't burned unintentionally
+	-- Find matching UNLOCKED fish in bag, preferring lowest value so trophies aren't burned unintentionally
 	local matches: { { idx: number, value: number, fish: DataService.CaughtFish } } = {}
+	local lockedCount = 0
 	for i, item in ipairs(data.bagContents) do
-		if item.fishId == fishId then
-			table.insert(matches, { idx = i, value = item.value or 0, fish = item })
+		if type(item) == "table" and item.fishId == fishId then
+			if item.locked == true then
+				lockedCount += 1
+			else
+				table.insert(matches, { idx = i, value = item.value or 0, fish = item })
+			end
 		end
 	end
 	if #matches < RetentionConfig.Fusion.requiredCount then
+		local lockHint = if lockedCount > 0 then string.format(" (%d locked in Inventory)", lockedCount) else ""
 		Net.get("ActionError"):FireClient(player, {
 			code = "NeedMoreFish",
-			message = string.format("Need 3x %s in your Bag to fuse! (Have %d/3)", fishInfo.displayName, #matches),
+			message = string.format("Need 3 unlocked %s in your Bag to fuse! (%d/3%s)", fishInfo.displayName, #matches, lockHint),
 		})
-		return false, "Need 3 of the same fish in your bag"
+		return false, "Need 3 unlocked fish of the same species"
 	end
 
 	table.sort(matches, function(a, b)
@@ -213,13 +219,17 @@ function FusionService.handleFuse(player: Player, fishId: any): (boolean, string
 		table.insert(removeIndices, matches[i].idx)
 	end
 
-	-- Atomic single-step execution under per-player lock
+	-- Atomic single-step execution under per-player lock (unpack ALL 5 return values from pcall!)
 	fusingLock[player] = true
-	local ok, fused, rolledNewMut, errMsg = pcall(function()
+	local pcallOk, fuseOk, fused, rolledNewMut, errMsg = pcall(function()
 		return FusionService.fuseThreeFish(chosenInputs, rng)
 	end)
-	if not ok or not fused then
+	if not pcallOk or not fuseOk or type(fused) ~= "table" then
 		fusingLock[player] = nil
+		Net.get("ActionError"):FireClient(player, {
+			code = "FusionFailed",
+			message = tostring(errMsg or "Fusion failed — please try again!"),
+		})
 		return false, tostring(errMsg or "Fusion error")
 	end
 

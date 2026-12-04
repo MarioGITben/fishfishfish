@@ -35,8 +35,8 @@ local function makePart(props: {
 	return p
 end
 
-local function makeSeat(name: string, cf: CFrame, color: Color3, parent: Instance): Seat
-	local seat = Instance.new("Seat")
+local function makeSeat(name: string, cf: CFrame, color: Color3, parent: Instance, isDriver: boolean?): Seat | VehicleSeat
+	local seat: any = Instance.new(if isDriver then "VehicleSeat" else "Seat")
 	seat.Name = name
 	seat.Size = Vector3.new(2.2, 0.7, 2.2)
 	seat.CFrame = cf
@@ -47,6 +47,11 @@ local function makeSeat(name: string, cf: CFrame, color: Color3, parent: Instanc
 	seat.Anchored = true
 	seat.CanCollide = true
 	seat.Disabled = false
+	if isDriver then
+		seat.HeadsUpDisplay = false
+		seat.MaxSpeed = 0
+		seat.Torque = 0
+	end
 	seat.Parent = parent
 	return seat
 end
@@ -93,7 +98,7 @@ function BoatBuilder.build(boatId: string, originCF: CFrame): Model
 			})
 		end
 
-		makeSeat("DriverSeat", originCF * CFrame.new(0, 1.25, 0.4), C_WOOD_DARK, model)
+		makeSeat("DriverSeat", originCF * CFrame.new(0, 1.25, 0.4), C_WOOD_DARK, model, true)
 	elseif info.id == "Motorboat" then
 		-- Sleek Bright Cyan/White Motorboat (2 seats + windshield + outboard motor)
 		local hull = makePart({
@@ -114,7 +119,7 @@ function BoatBuilder.build(boatId: string, originCF: CFrame): Model
 		makePart({ name = "MotorBody", size = Vector3.new(2.0, 2.8, 2.2), cf = originCF * CFrame.new(0, 1.4, 7.2), color = C_DARK, parent = model })
 		makePart({ name = "MotorCap", size = Vector3.new(2.2, 0.7, 2.4), cf = originCF * CFrame.new(0, 2.9, 7.2), color = C_YELLOW, parent = model })
 
-		makeSeat("DriverSeat", originCF * CFrame.new(-1.5, 1.35, -0.2), C_DARK, model)
+		makeSeat("DriverSeat", originCF * CFrame.new(-1.5, 1.35, -0.2), C_DARK, model, true)
 		makeSeat("PassengerSeat1", originCF * CFrame.new(1.5, 1.35, -0.2), C_DARK, model)
 	else
 		-- Captain's Trawler (4 seats + chunky wheelhouse + red trim + smokestack)
@@ -140,19 +145,21 @@ function BoatBuilder.build(boatId: string, originCF: CFrame): Model
 		makePart({ name = "Smokestack", size = Vector3.new(1.6, 3.2, 1.6), cf = originCF * CFrame.new(0, 8.4, -2.5), color = info.accentColor, parent = model })
 
 		-- 4 Seats on the open rear deck
-		makeSeat("DriverSeat", originCF * CFrame.new(-2.0, 1.55, 1.8), C_YELLOW, model)
+		makeSeat("DriverSeat", originCF * CFrame.new(-2.0, 1.55, 1.8), C_YELLOW, model, true)
 		makeSeat("PassengerSeat1", originCF * CFrame.new(2.0, 1.55, 1.8), C_DARK, model)
 		makeSeat("PassengerSeat2", originCF * CFrame.new(-2.0, 1.55, 5.0), C_DARK, model)
 		makeSeat("PassengerSeat3", originCF * CFrame.new(2.0, 1.55, 5.0), C_DARK, model)
 	end
 
-	-- Add Board Boat ProximityPrompt on PrimaryPart
+	-- Add Board Boat ProximityPrompt on PrimaryPart (styled by CustomPromptController!)
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "BoardBoatPrompt"
 	prompt.ActionText = "Board " .. info.displayName
 	prompt.ObjectText = "Your Boat"
-	prompt.MaxActivationDistance = 16
+	prompt.MaxActivationDistance = 18
 	prompt.HoldDuration = 0
+	prompt.RequiresLineOfSight = false
+	prompt.Style = Enum.ProximityPromptStyle.Custom
 	prompt.Parent = model.PrimaryPart
 
 	return model

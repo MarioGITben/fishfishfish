@@ -645,14 +645,11 @@ function EffectsController.Init()
 			local amt = math.floor(tonumber(payload.earned) or 0)
 			if amt > 0 then
 				ToastQueue.push({
-					text = "Cashed out " .. Format.money(amt) .. "!",
+					text = "💵 Cashed out " .. Format.money(amt) .. "!",
 					color = Palette.Colors.Success,
-					duration = 2.3,
-					mergeKey = "Cashout",
-					count = amt,
-					formatMerged = function(total)
-						return "Cashed out " .. Format.money(total) .. "!"
-					end,
+					duration = 2.4,
+					channel = "Center",
+					priority = "High",
 				})
 			end
 		end
@@ -666,9 +663,9 @@ function EffectsController.Init()
 			ToastQueue.push({
 				text = tostring(payload.displayName),
 				color = if cat == "Bucket" then Palette.Colors.Water else Palette.Colors.Success,
-				duration = 2.5,
-				mergeKey = "Feedback_" .. cat,
-				priority = if cat == "IndexMilestone" then "High" else "Normal",
+				duration = 2.4,
+				channel = "Center",
+				priority = "High",
 			})
 		end
 	end)
@@ -720,8 +717,9 @@ function EffectsController.Init()
 		ToastQueue.push({
 			text = "⚠ " .. payload.message,
 			color = Palette.Colors.DangerAlert,
-			duration = 2.7,
-			mergeKey = "Err_" .. tostring(payload.code or "General"),
+			duration = 2.5,
+			channel = "Center",
+			priority = "High",
 		})
 	end)
 

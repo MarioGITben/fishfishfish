@@ -333,18 +333,16 @@ function FishingController.Init()
 				ToastQueue.push({
 					text = string.format("★ %s (%s • %s)", tostring(payload.displayName), Format.weight(payload.weight or 1), Format.money(payload.value or 1)),
 					color = tier.color,
-					duration = 2.8,
+					duration = 2.6,
+					channel = "Center",
 					priority = "High",
 				})
 			else
 				ToastQueue.push({
 					text = string.format("Caught %s (%s • %s)", tostring(payload.displayName), Format.weight(payload.weight or 1), Format.money(payload.value or 1)),
 					color = Palette.Colors.Water,
-					duration = 2.1,
-					mergeKey = "Catch_" .. tostring(payload.fishId),
-					formatMerged = function(n)
-						return string.format("Caught %dx %s!", n, tostring(payload.displayName))
-					end,
+					duration = 1.9,
+					channel = "Side",
 				})
 			end
 		end
@@ -444,7 +442,7 @@ function FishingController.Init()
 			local tool = if char then char:FindFirstChildOfClass("Tool") else nil
 			if phase == "Biting" then
 				FishingController.triggerAction()
-			elseif tool and tool:GetAttribute("RodId") ~= nil then
+			elseif tool and (tool:GetAttribute("RodId") ~= nil or tool:GetAttribute("FlexFishUid") ~= nil) then
 				local aimed = raycastMouseToWorld()
 				FishingController.triggerAction(aimed)
 			end

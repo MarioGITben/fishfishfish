@@ -35,14 +35,15 @@ local trigConn: RBXScriptConnection? = nil
 
 local PROMPT_META: { [string]: { object: string, action: string } } = {
 	OpenShopPrompt = { object = "Harbor Shop", action = "Open Shop" },
+	BagMerchantPrompt = { object = "Bag Merchant", action = "Buy Bags" },
 	FusionPrompt = { object = "Fish Fusion", action = "Fuse Fish" },
 	CollectBucketPrompt = { object = "Harbor Bucket", action = "Collect Fish" },
 	StockMarketPrompt = { object = "Market Stall", action = "Stock Fish" },
 	CollectCashPrompt = { object = "Cash Register", action = "Collect Cash" },
 	IslandSellPrompt = { object = "Island Buyer", action = "Sell All (70%)" },
 	TreasureChestPrompt = { object = "Treasure Cove", action = "Open Chest" },
-	ReturnBoatPrompt = { object = "Landing Dock", action = "Return Home" },
 	PlantAutoRodPrompt = { object = "Spring Auto Rod", action = "Plant Rod" },
+	UpgradeAutoRodPrompt = { object = "Spring Auto Rod", action = "Upgrade Rod" },
 	BoardBoatPrompt = { object = "Fishing Boat", action = "Board Boat" },
 }
 
@@ -90,6 +91,15 @@ local function resolveDynamicLabels(prompt: ProximityPrompt): (string, string)
 	return obj, act
 end
 
+local WIDE_RANGE_PROMPTS = {
+	OpenShopPrompt = 18,
+	FusionPrompt = 16,
+	BagMerchantPrompt = 15,
+	BoardBoatPrompt = 18,
+	IslandSellPrompt = 15,
+	TreasureChestPrompt = 15,
+}
+
 local function convertPrompt(prompt: ProximityPrompt)
 	if prompt:GetAttribute("_ModernPromptStyled") then
 		return
@@ -97,8 +107,12 @@ local function convertPrompt(prompt: ProximityPrompt)
 	prompt:SetAttribute("_ModernPromptStyled", true)
 	prompt.Style = Enum.ProximityPromptStyle.Custom
 	prompt.RequiresLineOfSight = false
-	if prompt.MaxActivationDistance > 13 then
-		prompt.MaxActivationDistance = 13
+	prompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
+	local maxAllowed = WIDE_RANGE_PROMPTS[prompt.Name] or 13
+	if prompt.MaxActivationDistance > maxAllowed then
+		prompt.MaxActivationDistance = maxAllowed
+	elseif WIDE_RANGE_PROMPTS[prompt.Name] and prompt.MaxActivationDistance < maxAllowed then
+		prompt.MaxActivationDistance = maxAllowed
 	end
 end
 

@@ -17,6 +17,7 @@ local PlotUpgradeController = require(Controllers.PlotUpgradeController)
 local BoatAndSharkController = require(Controllers.BoatAndSharkController)
 local HudController = require(Controllers.HudController)
 local PcHotbarController = require(Controllers.PcHotbarController)
+local FlexHotbarController = require(Controllers.FlexHotbarController)
 
 ToastQueue.Init()
 UiArrowTutorial.Init()
@@ -31,6 +32,7 @@ PlotUpgradeController.Init()
 BoatAndSharkController.Init()
 HudController.Init()
 PcHotbarController.Init()
+FlexHotbarController.Init()
 
 -- Request initial state & plot assignment from server after all controllers are mounted
 State.init()
