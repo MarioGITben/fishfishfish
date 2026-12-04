@@ -11,7 +11,7 @@ export type ZoneInfo = {
 	spawnPosition: Vector3,
 }
 
--- 2 MVP zones from Part 2 §4 & Checklist
+-- 2 MVP zones positioned east of the Harbor Shop Plaza
 local List: { ZoneInfo } = {
 	{
 		id = "ShallowDock",
@@ -21,7 +21,7 @@ local List: { ZoneInfo } = {
 		theme = "Sunny wooden pier",
 		color = Color3.fromRGB(214, 128, 62),
 		waterColor = Color3.fromRGB(78, 206, 238),
-		spawnPosition = Vector3.new(0, 6, 12),
+		spawnPosition = Vector3.new(95, 6, -6),
 	},
 	{
 		id = "CoralBay",
@@ -31,7 +31,7 @@ local List: { ZoneInfo } = {
 		theme = "Tropical reef with colorful coral bricks",
 		color = Color3.fromRGB(255, 112, 166),
 		waterColor = Color3.fromRGB(40, 204, 196),
-		spawnPosition = Vector3.new(112, 6, 12),
+		spawnPosition = Vector3.new(215, 6, -6),
 	},
 }
 

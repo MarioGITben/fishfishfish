@@ -39,10 +39,13 @@ type PlotVisuals = {
 	rods: { [number]: BuiltRod },
 	bucket: {
 		model: Model,
+		level: number,
 		fishLayers: { BasePart },
 		billboardBg: Frame,
 		billboardLabel: TextLabel,
 	}?,
+	marketUpgradeProps: Model?,
+	marketUpgradeLevel: number,
 	cashPile: {
 		model: Model,
 		stacks: { BasePart },
@@ -124,6 +127,11 @@ local function clearPlotDynamicProps(pv: PlotVisuals)
 		pv.bucket.model:Destroy()
 		pv.bucket = nil
 	end
+	if pv.marketUpgradeProps then
+		pv.marketUpgradeProps:Destroy()
+		pv.marketUpgradeProps = nil
+	end
+	pv.marketUpgradeLevel = 1
 	if pv.cashPile then
 		pv.cashPile.model:Destroy()
 		pv.cashPile = nil
@@ -162,14 +170,19 @@ local function syncRods(pv: PlotVisuals, rodCount: number)
 	end
 end
 
-local function syncBucket(pv: PlotVisuals, count: number, capacity: number)
+local function syncBucket(pv: PlotVisuals, count: number, capacity: number, bucketLevel: number)
+	if pv.bucket and pv.bucket.level ~= bucketLevel then
+		pv.bucket.model:Destroy()
+		pv.bucket = nil
+	end
+
 	if not pv.bucket then
 		local pad = getPart(pv.plotModel, "BucketPad")
 		if not pad then
 			return
 		end
-		local padCF = CFrame.new(pad.Position + Vector3.new(0, pad.Size.Y * 0.5, 0))
-		local built = HarborPropBuilder.buildBucket(padCF)
+		local padCF = pad.CFrame * CFrame.new(0, pad.Size.Y * 0.5, 0)
+		local built = HarborPropBuilder.buildBucket(padCF, bucketLevel)
 		built.model.Parent = pv.folder
 		pv.bucket = built
 	end
@@ -196,13 +209,35 @@ local function syncBucket(pv: PlotVisuals, count: number, capacity: number)
 	end
 end
 
+local function syncMarketUpgrades(pv: PlotVisuals, customerLevel: number)
+	if pv.marketUpgradeLevel == customerLevel then
+		return
+	end
+	if pv.marketUpgradeProps then
+		pv.marketUpgradeProps:Destroy()
+		pv.marketUpgradeProps = nil
+	end
+	pv.marketUpgradeLevel = customerLevel
+
+	if customerLevel > 1 then
+		local counter = getPart(pv.plotModel, "MarketCounter")
+		if counter then
+			local built = HarborPropBuilder.buildMarketUpgrades(counter.CFrame, customerLevel)
+			if built then
+				built.Parent = pv.folder
+				pv.marketUpgradeProps = built
+			end
+		end
+	end
+end
+
 local function syncCashPile(pv: PlotVisuals, cash: number)
 	if not pv.cashPile then
 		local reg = getPart(pv.plotModel, "CashRegister")
 		if not reg then
 			return
 		end
-		local regCF = CFrame.new(reg.Position + Vector3.new(0, reg.Size.Y * 0.5, 0))
+		local regCF = reg.CFrame * CFrame.new(0, reg.Size.Y * 0.5, 0)
 		local built = HarborPropBuilder.buildCashPile(regCF)
 		built.model.Parent = pv.folder
 		pv.cashPile = built
@@ -272,8 +307,7 @@ local function syncStockDisplay(pv: PlotVisuals, stockJson: string)
 			local slotPart = getPart(pv.plotModel, "DisplaySlot_" .. tostring(freeSlot))
 			local targetCF: CFrame
 			if slotPart then
-				targetCF = CFrame.new(slotPart.Position + Vector3.new(0, 0.55, 0))
-					* CFrame.Angles(0, math.rad(90), 0)
+				targetCF = slotPart.CFrame * CFrame.new(0, 0.55, 0) * CFrame.Angles(0, math.rad(90), 0)
 			else
 				local col = (freeSlot - 1) % 6
 				local row = math.floor((freeSlot - 1) / 6)
@@ -312,13 +346,16 @@ local function refreshPlotVisuals(pv: PlotVisuals)
 	end
 
 	local autoRods = tonumber(pv.plotModel:GetAttribute("AutoRods")) or 0
+	local bucketLevel = tonumber(pv.plotModel:GetAttribute("BucketLevel")) or 1
 	local bucketCount = tonumber(pv.plotModel:GetAttribute("BucketCount")) or 0
 	local bucketCap = tonumber(pv.plotModel:GetAttribute("BucketCapacity")) or HarborConfig.Bucket.levels[1].capacity
+	local customerLevel = tonumber(pv.plotModel:GetAttribute("CustomerLevel")) or 1
 	local registerCash = tonumber(pv.plotModel:GetAttribute("RegisterCash")) or 0
 	local stockJson = tostring(pv.plotModel:GetAttribute("StockIds") or "[]")
 
 	syncRods(pv, autoRods)
-	syncBucket(pv, bucketCount, bucketCap)
+	syncBucket(pv, bucketCount, bucketCap, bucketLevel)
+	syncMarketUpgrades(pv, customerLevel)
 	syncCashPile(pv, registerCash)
 	syncStockDisplay(pv, stockJson)
 end
@@ -832,6 +869,8 @@ local function bindPlot(plotModel: Model)
 		folder = folder,
 		rods = {},
 		bucket = nil,
+		marketUpgradeProps = nil,
+		marketUpgradeLevel = 1,
 		cashPile = nil,
 		displayFishByUid = {},
 		usedSlots = {},

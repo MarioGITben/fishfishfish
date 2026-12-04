@@ -155,6 +155,10 @@ function FishingController.Init()
 			showStatus("Market display full! Wait for customers to buy!", Palette.Colors.Highlight, 2.5)
 		elseif reason == "RegisterEmpty" then
 			showStatus("No cash yet — stock fish for customers!", Palette.Colors.Water, 2.0)
+		elseif reason == "GoToShop" then
+			showStatus("Walk down the street to the Harbor Shop!", Palette.Colors.Highlight, 2.5)
+		elseif reason == "GoToRodSpot" then
+			showStatus("Step on your orange Rod Spot to plant!", Palette.Colors.Highlight, 2.5)
 		end
 	end)
 

@@ -4,6 +4,8 @@
 
 return {
 	MaxPlots = 8,
+	-- Assign closest plots to the Harbor Shop first, directly facing each other across the boulevard
+	AssignmentOrder = { 4, 8, 3, 7, 2, 6, 1, 5 },
 
 	AutoRod = {
 		intervalSeconds = 8, -- each planted rod rolls one catch every 8s
@@ -16,8 +18,8 @@ return {
 	Bucket = {
 		levels = {
 			{ level = 1, capacity = 10, price = 0, label = "Small Harbor Bucket (10)" },
-			{ level = 2, capacity = 20, price = 250, label = "Big Bait Bucket (20)" },
-			{ level = 3, capacity = 40, price = 900, label = "Mega Fish Tub (40)" },
+			{ level = 2, capacity = 20, price = 250, label = "Striped Bait Tub (20)" },
+			{ level = 3, capacity = 40, price = 900, label = "Golden Mega Fish Tub (40)" },
 		},
 	},
 
@@ -31,8 +33,8 @@ return {
 		multiBuyThreshold = 10, -- with 10+ stocked, customer may buy 2-3 fish at once
 		customerLevels = {
 			{ level = 1, interval = 5.0, price = 0, label = "Normal Foot Traffic (5.0s)" },
-			{ level = 2, interval = 3.5, price = 350, label = "Busy Harbor Sign (3.5s)" },
-			{ level = 3, interval = 2.5, price = 1200, label = "Famous Fish Market (2.5s)" },
+			{ level = 2, interval = 3.5, price = 350, label = "Busy Neon Sign (3.5s)" },
+			{ level = 3, interval = 2.5, price = 1200, label = "Golden Lantern Market (2.5s)" },
 		},
 	},
 
@@ -40,5 +42,15 @@ return {
 		bucketRange = 16,
 		marketRange = 20,
 		cashRange = 16,
+		-- Client visual trigger radii (slightly tighter than server validation for smooth UX)
+		rodSpotClientRadius = 7.5,
+		bucketClientRadius = 8.5,
+		marketClientRadius = 10.5,
+		-- Server validation radii
+		rodSpotUpgradeRange = 12,
+		bucketUpgradeRange = 13,
+		marketUpgradeRange = 16,
+		harborShopRange = 26,
+		teleportHomeCooldown = 3.0,
 	},
 }

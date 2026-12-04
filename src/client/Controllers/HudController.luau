@@ -190,93 +190,8 @@ local function rebuildShopItems()
 				)
 			end
 		end
-	elseif activeShopTab == "Idle" then
-		-- 1. Spring Auto Rods (1..3 planted shore spots)
-		order += 1
-		local planted = tonumber(state.autoRods) or 0
-		local nextSpot = planted + 1
-		local nextRodPrice = HarborConfig.AutoRod.spotPrices[nextSpot]
-		if nextRodPrice then
-			createShopRow(
-				shopScroll,
-				order,
-				string.format("Spring Auto Rod #%d (%d/%d)", nextSpot, planted, HarborConfig.AutoRod.maxSpots),
-				HarborConfig.AutoRod.description,
-				Format.money(nextRodPrice),
-				if money >= nextRodPrice then Palette.Colors.Highlight else Palette.Colors.NeutralLight,
-				function()
-					Net.get("BuyItem"):FireServer("AutoRod", "Spot_" .. tostring(nextSpot))
-				end
-			)
-		else
-			createShopRow(
-				shopScroll,
-				order,
-				"Spring Auto Rods (3/3 PLANTED)",
-				"All 3 shore rods are fishing into your Harbor Bucket!",
-				"MAXED",
-				Palette.Colors.PanelDark,
-				nil
-			)
-		end
-
-		-- 2. Harbor Bucket Capacity Upgrade (10 -> 20 -> 40)
-		order += 1
-		local bLevel = tonumber(state.bucketLevel) or 1
-		local nextBucket = HarborConfig.Bucket.levels[bLevel + 1]
-		if nextBucket then
-			createShopRow(
-				shopScroll,
-				order,
-				"Bucket: " .. nextBucket.label,
-				"Store more Auto Rod & Net catches before collecting!",
-				Format.money(nextBucket.price),
-				if money >= nextBucket.price then Palette.Colors.Water else Palette.Colors.NeutralLight,
-				function()
-					Net.get("BuyItem"):FireServer("BucketUpgrade", tostring(nextBucket.level))
-				end
-			)
-		else
-			createShopRow(
-				shopScroll,
-				order,
-				"Harbor Bucket (MAX 40 Fish)",
-				"Your shore bucket capacity is maxed out!",
-				"MAXED",
-				Palette.Colors.PanelDark,
-				nil
-			)
-		end
-
-		-- 3. Customer Foot Traffic Upgrade (5.0s -> 3.5s -> 2.5s)
-		order += 1
-		local cLevel = tonumber(state.customerLevel) or 1
-		local nextCust = HarborConfig.Market.customerLevels[cLevel + 1]
-		if nextCust then
-			createShopRow(
-				shopScroll,
-				order,
-				"Market: " .. nextCust.label,
-				"NPC customers visit your Market Stall faster!",
-				Format.money(nextCust.price),
-				if money >= nextCust.price then Palette.Colors.Success else Palette.Colors.NeutralLight,
-				function()
-					Net.get("BuyItem"):FireServer("CustomerUpgrade", tostring(nextCust.level))
-				end
-			)
-		else
-			createShopRow(
-				shopScroll,
-				order,
-				"Market Customers (MAX SPEED)",
-				"Your Fish Market is the busiest spot in the harbor!",
-				"MAXED",
-				Palette.Colors.PanelDark,
-				nil
-			)
-		end
-
-		-- 4. 2 Common-only Nets (drop into Bucket)
+	elseif activeShopTab == "Nets" then
+		-- 2 Common-only Nets (drop into Bucket)
 		for _, netInfo in ipairs(NetsConfig.List) do
 			order += 1
 			local owned = state.nets and state.nets[netInfo.id]
@@ -297,7 +212,7 @@ local function rebuildShopItems()
 			end
 		end
 
-		-- 5. Offline Cap Upgrade (2h -> 3h -> 4h)
+		-- Offline Cap Upgrade (2h -> 3h -> 4h)
 		order += 1
 		local currentCap = tonumber(state.offlineCapHours) or 2
 		local nextCap = nil
@@ -422,7 +337,7 @@ local function buildShopModal()
 	local tabs = {
 		{ id = "Rods", label = "Rods", color = Palette.Colors.Water },
 		{ id = "Bags", label = "Bags", color = Palette.Colors.DockWood },
-		{ id = "Idle", label = "Harbor", color = Palette.Colors.Highlight },
+		{ id = "Nets", label = "Nets & Cap", color = Palette.Colors.Highlight },
 		{ id = "Zones", label = "Zones", color = Palette.Colors.Success },
 	}
 	for _, tab in ipairs(tabs) do
@@ -813,20 +728,16 @@ function HudController.Init()
 	leftLayout.Parent = leftStack
 
 	ChunkyUI.createGlossyButton({
-		name = "ShopBtn",
-		text = "SHOP",
+		name = "MyHarborBtn",
+		text = "MY HARBOR",
 		size = UDim2.fromOffset(98, 52),
-		color = Palette.Colors.DockWood,
-		textSize = 19,
+		color = Palette.Colors.Success,
+		textSize = 15,
 		parent = leftStack,
 		zIndex = 6,
 		onClick = function()
-			local wasOpen = shopModal.Visible
 			closeAllModals()
-			if not wasOpen then
-				rebuildShopItems()
-				shopModal.Visible = true
-			end
+			Net.get("TeleportHome"):FireServer()
 		end,
 	})
 
@@ -1006,6 +917,29 @@ function HudController.Init()
 	workspace.DescendantAdded:Connect(function(desc)
 		if desc:IsA("ProximityPrompt") then
 			wirePrompt(desc)
+		end
+	end)
+
+	-- Auto-close physical Harbor Shop modal if player walks away from ShopStall
+	task.spawn(function()
+		while true do
+			task.wait(0.4)
+			if shopModal and shopModal.Visible then
+				local char = Players.LocalPlayer.Character
+				local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+				local stall = workspace:FindFirstChild("ShopStall", true)
+				local ref: BasePart? = nil
+				if stall then
+					if stall:IsA("BasePart") then
+						ref = stall
+					elseif stall:IsA("Model") then
+						ref = stall.PrimaryPart or stall:FindFirstChildWhichIsA("BasePart", true)
+					end
+				end
+				if hrp and ref and (hrp.Position - ref.Position).Magnitude > (HarborConfig.Interaction.harborShopRange + 4) then
+					shopModal.Visible = false
+				end
+			end
 		end
 	end)
 

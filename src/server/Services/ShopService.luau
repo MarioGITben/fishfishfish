@@ -1,5 +1,9 @@
 --!strict
 
+-- Server-authoritative Shop & On-Plot Upgrade purchases with proximity enforcement:
+-- Physical Harbor Shop (ShopStall): Rods, Bags, Nets, OfflineCap, Zones.
+-- On-Plot Radius Upgrades: AutoRod (RodSpot1..3), BucketUpgrade (BucketPad), CustomerUpgrade (MarketCounter).
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -13,6 +17,7 @@ local HarborConfig = require(Shared.Config.Harbor)
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
 local RodToolService = require(script.Parent.RodToolService)
+local PlotService = require(script.Parent.PlotService)
 
 type PurchaseCallback = (Player, string, string) -> ()
 
@@ -22,6 +27,30 @@ local onPurchaseCallbacks: { PurchaseCallback } = {}
 
 function ShopService.onPurchase(cb: PurchaseCallback)
 	table.insert(onPurchaseCallbacks, cb)
+end
+
+local function isNearHarborShop(player: Player): boolean
+	local char = player.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	if not hrp then
+		return false
+	end
+
+	local stall = workspace:FindFirstChild("ShopStall", true)
+	if not stall then
+		return true -- graceful fallback if ShopStall hasn't been placed
+	end
+	local ref: BasePart? = nil
+	if stall:IsA("BasePart") then
+		ref = stall
+	elseif stall:IsA("Model") then
+		ref = stall.PrimaryPart or stall:FindFirstChildWhichIsA("BasePart", true)
+	end
+	if not ref then
+		return true
+	end
+
+	return (hrp.Position - ref.Position).Magnitude <= HarborConfig.Interaction.harborShopRange
 end
 
 local function notifyPurchase(player: Player, category: string, itemId: string, displayName: string)
@@ -43,6 +72,14 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 	local data = DataService.get(player)
 	if not data then
 		return false, "Profile not loaded"
+	end
+
+	-- Physical Harbor Shop categories
+	if category == "Rod" or category == "Bag" or category == "Net" or category == "OfflineCap" or category == "Zone" then
+		if not isNearHarborShop(player) then
+			Net.get("FishEscaped"):FireClient(player, { reason = "GoToShop" })
+			return false, "Must be at Harbor Shop"
+		end
 	end
 
 	if category == "Rod" then
@@ -90,6 +127,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		if not price or nextSpot > HarborConfig.AutoRod.maxSpots then
 			return false, "All 3 Spring Auto Rod spots planted!"
 		end
+		if not PlotService.isNear(player, "RodSpot" .. tostring(nextSpot), HarborConfig.Interaction.rodSpotUpgradeRange) then
+			Net.get("FishEscaped"):FireClient(player, { reason = "GoToRodSpot" })
+			return false, "Stand on your orange Rod Spot to plant!"
+		end
 		if not DataService.spendMoney(player, price) then
 			return false, "Not enough coins"
 		end
@@ -108,6 +149,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		if not info then
 			return false, "Bucket already maxed!"
 		end
+		if not PlotService.isNear(player, "BucketPad", HarborConfig.Interaction.bucketUpgradeRange) then
+			Net.get("FishEscaped"):FireClient(player, { reason = "GoToBucket" })
+			return false, "Stand near your Harbor Bucket to upgrade!"
+		end
 		if not DataService.spendMoney(player, info.price) then
 			return false, "Not enough coins"
 		end
@@ -120,6 +165,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		local info = HarborConfig.Market.customerLevels[nextLevel]
 		if not info then
 			return false, "Customer rate already maxed!"
+		end
+		if not PlotService.isNear(player, "MarketCounter", HarborConfig.Interaction.marketUpgradeRange) then
+			Net.get("FishEscaped"):FireClient(player, { reason = "GoToMarket" })
+			return false, "Stand near your Market Stall to upgrade!"
 		end
 		if not DataService.spendMoney(player, info.price) then
 			return false, "Not enough coins"

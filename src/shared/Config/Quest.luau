@@ -8,8 +8,8 @@ export type QuestStep = {
 	rewardMoney: number,
 }
 
--- Guided first-3-minutes quest (adapted for per-player Harbor Plots & NPC Market):
--- Catch 3 fish -> Stock your Market -> Buy Bag Upgrade -> Buy Spring Auto Rod.
+-- Guided first-3-minutes quest (adapted for 2x4 Harbor Boulevard, Physical Harbor Shop & On-Plot Radius Upgrades):
+-- Catch 3 fish -> Stock your Market -> Visit Harbor Shop for Bag Upgrade -> Step on Rod Spot for Spring Auto Rod.
 local Steps: { QuestStep } = {
 	{
 		id = "Catch3",
@@ -27,16 +27,16 @@ local Steps: { QuestStep } = {
 	},
 	{
 		id = "BuyBag",
-		prompt = "Open Shop and buy a Bag Upgrade!",
+		prompt = "Walk to the Harbor Shop & buy a Bag Upgrade!",
 		target = 1,
 		arrowTarget = "ShopStall",
 		rewardMoney = 25,
 	},
 	{
 		id = "BuyAutoRod",
-		prompt = "Buy a Spring Auto Rod in the Shop!",
+		prompt = "Step on your orange Rod Spot to plant an Auto Rod!",
 		target = 1,
-		arrowTarget = "ShopStall",
+		arrowTarget = "Plot:RodSpot1",
 		rewardMoney = 50,
 	},
 }

@@ -17,6 +17,7 @@ local REMOTE_NAMES = {
 	"EquipRod",
 	"ClaimOffline",
 	"RequestState",
+	"TeleportHome",
 
 	-- Server -> Client
 	"CastAccepted",

@@ -1,0 +1,373 @@
+--!strict
+
+-- On-Plot Radius Upgrade Controller:
+-- 1. Draws color-coded glowing radius rings on the player's own plot pads
+--    (Green = affordable, Soft Yellow/Grey = saving up).
+-- 2. When the player stands inside a pad's radius (RodSpot, BucketPad, MarketCounter),
+--    bounces in a thumb-friendly Contextual Upgrade Card right above the bottom bar.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Net = require(Shared.Net)
+local HarborConfig = require(Shared.Config.Harbor)
+local Palette = require(Shared.Config.Palette)
+local Format = require(Shared.Util.Format)
+local HarborPropBuilder = require(Shared.Util.HarborPropBuilder)
+
+local State = require(script.Parent.Parent.State)
+local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
+
+type ActiveOffer = {
+	key: string,
+	category: string,
+	itemId: string,
+	title: string,
+	subtitle: string,
+	price: number,
+	buttonVerb: string,
+}
+
+local localPlayer = Players.LocalPlayer
+
+local PlotUpgradeController = {}
+
+local ringsFolder: Folder
+local rodRing: any = nil
+local rodRingSpotIndex = 0
+local bucketRing: any = nil
+local marketRing: any = nil
+
+local cardFrame: Frame
+local cardScale: UIScale
+local titleLabel: TextLabel
+local subLabel: TextLabel
+local buyBtn: TextButton
+local currentOffer: ActiveOffer? = nil
+
+local C_AFFORD = Color3.fromRGB(68, 224, 96)
+local C_SAVING = Color3.fromRGB(238, 198, 72)
+
+local function clearRings()
+	if rodRing then
+		rodRing.model:Destroy()
+		rodRing = nil
+		rodRingSpotIndex = 0
+	end
+	if bucketRing then
+		bucketRing.model:Destroy()
+		bucketRing = nil
+	end
+	if marketRing then
+		marketRing.model:Destroy()
+		marketRing = nil
+	end
+end
+
+local function styleRing(ringObj: any, affordable: boolean, tagText: string?)
+	if not ringObj then
+		return
+	end
+	local col = if affordable then C_AFFORD else C_SAVING
+	ringObj.ringPart.Color = col
+	ringObj.ringPart.Transparency = if affordable then 0.45 else 0.72
+	if ringObj.billboardBg then
+		ringObj.billboardBg.BackgroundColor3 = if affordable then Palette.Colors.Success else Palette.Colors.HighlightDark
+	end
+	if ringObj.billboardLabel and tagText then
+		ringObj.billboardLabel.Text = tagText
+	end
+end
+
+local function refreshRings()
+	local plot = State.getOwnPlotModel()
+	if not plot then
+		clearRings()
+		return
+	end
+
+	local state = State.get()
+	local money = tonumber(state.money) or 0
+
+	-- 1. Next empty Spring Auto Rod spot ring (RodSpot1..3)
+	local planted = tonumber(state.autoRods) or 0
+	local nextSpot = planted + 1
+	local rodPrice = HarborConfig.AutoRod.spotPrices[nextSpot]
+	if rodPrice and nextSpot <= HarborConfig.AutoRod.maxSpots then
+		local spotPart = plot:FindFirstChild("RodSpot" .. tostring(nextSpot), true)
+		if spotPart and spotPart:IsA("BasePart") then
+			if not rodRing or rodRingSpotIndex ~= nextSpot then
+				if rodRing then
+					rodRing.model:Destroy()
+				end
+				rodRing = HarborPropBuilder.buildRadiusRing(
+					CFrame.new(spotPart.Position + Vector3.new(0, spotPart.Size.Y * 0.5, 0)),
+					4.0,
+					true
+				)
+				rodRing.model.Parent = ringsFolder
+				rodRingSpotIndex = nextSpot
+			end
+			styleRing(
+				rodRing,
+				money >= rodPrice,
+				string.format("AUTO ROD #%d\n%s", nextSpot, Format.money(rodPrice))
+			)
+		end
+	elseif rodRing then
+		rodRing.model:Destroy()
+		rodRing = nil
+		rodRingSpotIndex = 0
+	end
+
+	-- 2. Bucket upgrade ring (while bucketLevel < 3)
+	local bLvl = tonumber(state.bucketLevel) or 1
+	local nextBucket = HarborConfig.Bucket.levels[bLvl + 1]
+	if nextBucket then
+		local pad = plot:FindFirstChild("BucketPad", true)
+		if pad and pad:IsA("BasePart") then
+			if not bucketRing then
+				bucketRing = HarborPropBuilder.buildRadiusRing(
+					CFrame.new(pad.Position + Vector3.new(0, pad.Size.Y * 0.5, 0)),
+					5.0,
+					false
+				)
+				bucketRing.model.Parent = ringsFolder
+			end
+			styleRing(bucketRing, money >= nextBucket.price, nil)
+		end
+	elseif bucketRing then
+		bucketRing.model:Destroy()
+		bucketRing = nil
+	end
+
+	-- 3. Market Customer upgrade ring (while customerLevel < 3)
+	local cLvl = tonumber(state.customerLevel) or 1
+	local nextCust = HarborConfig.Market.customerLevels[cLvl + 1]
+	if nextCust then
+		local npcSpot = plot:FindFirstChild("NpcCounter", true)
+		if npcSpot and npcSpot:IsA("BasePart") then
+			if not marketRing then
+				marketRing = HarborPropBuilder.buildRadiusRing(
+					CFrame.new(npcSpot.Position),
+					5.5,
+					false
+				)
+				marketRing.model.Parent = ringsFolder
+			end
+			styleRing(marketRing, money >= nextCust.price, nil)
+		end
+	elseif marketRing then
+		marketRing.model:Destroy()
+		marketRing = nil
+	end
+end
+
+local function updateCard(offer: ActiveOffer?)
+	local prevKey = if currentOffer then currentOffer.key else nil
+	local nextKey = if offer then offer.key else nil
+	currentOffer = offer
+
+	if not offer then
+		if cardFrame.Visible then
+			cardFrame.Visible = false
+		end
+		return
+	end
+
+	local money = tonumber(State.get().money) or 0
+	local canAfford = money >= offer.price
+
+	titleLabel.Text = offer.title
+	subLabel.Text = offer.subtitle
+	buyBtn.Text = string.format("%s %s", offer.buttonVerb, Format.money(offer.price))
+	buyBtn.BackgroundColor3 = if canAfford then Palette.Colors.Success else Palette.Colors.PanelDark
+
+	if not cardFrame.Visible or prevKey ~= nextKey then
+		cardFrame.Visible = true
+		cardScale.Scale = 0.78
+		TweenService:Create(cardScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Scale = 1.0,
+		}):Play()
+	end
+end
+
+local function evaluateProximity(): ActiveOffer?
+	local plot = State.getOwnPlotModel()
+	if not plot then
+		return nil
+	end
+
+	local char = localPlayer.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	if not hrp then
+		return nil
+	end
+
+	local state = State.get()
+	local bestDist = math.huge
+	local bestOffer: ActiveOffer? = nil
+
+	-- Check next empty Spring Auto Rod spot
+	local planted = tonumber(state.autoRods) or 0
+	local nextSpot = planted + 1
+	local rodPrice = HarborConfig.AutoRod.spotPrices[nextSpot]
+	if rodPrice and nextSpot <= HarborConfig.AutoRod.maxSpots then
+		local spotPart = plot:FindFirstChild("RodSpot" .. tostring(nextSpot), true)
+		if spotPart and spotPart:IsA("BasePart") then
+			local dist = (hrp.Position - spotPart.Position).Magnitude
+			if dist <= HarborConfig.Interaction.rodSpotClientRadius and dist < bestDist then
+				bestDist = dist
+				bestOffer = {
+					key = "AutoRod_" .. tostring(nextSpot),
+					category = "AutoRod",
+					itemId = "Spot_" .. tostring(nextSpot),
+					title = string.format("SPRING AUTO ROD #%d", nextSpot),
+					subtitle = "Fishes automatically into your Harbor Bucket!",
+					price = rodPrice,
+					buttonVerb = "PLANT",
+				}
+			end
+		end
+	end
+
+	-- Check Bucket Upgrade
+	local bLvl = tonumber(state.bucketLevel) or 1
+	local nextBucket = HarborConfig.Bucket.levels[bLvl + 1]
+	if nextBucket then
+		local pad = plot:FindFirstChild("BucketPad", true)
+		if pad and pad:IsA("BasePart") then
+			local dist = (hrp.Position - pad.Position).Magnitude
+			if dist <= HarborConfig.Interaction.bucketClientRadius and dist < bestDist then
+				bestDist = dist
+				bestOffer = {
+					key = "Bucket_" .. tostring(nextBucket.level),
+					category = "BucketUpgrade",
+					itemId = tostring(nextBucket.level),
+					title = string.upper(nextBucket.label),
+					subtitle = string.format("Upgrade Bucket capacity to %d fish!", nextBucket.capacity),
+					price = nextBucket.price,
+					buttonVerb = "UPGRADE",
+				}
+			end
+		end
+	end
+
+	-- Check Market Customer Traffic Upgrade
+	local cLvl = tonumber(state.customerLevel) or 1
+	local nextCust = HarborConfig.Market.customerLevels[cLvl + 1]
+	if nextCust then
+		local counter = plot:FindFirstChild("MarketCounter", true)
+		if counter and counter:IsA("BasePart") then
+			local dist = (hrp.Position - counter.Position).Magnitude
+			if dist <= HarborConfig.Interaction.marketClientRadius and dist < bestDist then
+				bestDist = dist
+				bestOffer = {
+					key = "Market_" .. tostring(nextCust.level),
+					category = "CustomerUpgrade",
+					itemId = tostring(nextCust.level),
+					title = string.upper(nextCust.label),
+					subtitle = string.format("NPC customers arrive every %.1fs + stall decor!", nextCust.interval),
+					price = nextCust.price,
+					buttonVerb = "UPGRADE",
+				}
+			end
+		end
+	end
+
+	return bestOffer
+end
+
+function PlotUpgradeController.Init()
+	ringsFolder = Instance.new("Folder")
+	ringsFolder.Name = "ClientUpgradeRings"
+	ringsFolder.Parent = workspace
+
+	local playerGui = localPlayer:WaitForChild("PlayerGui")
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "HarborRadiusUpgradeGui"
+	gui.ResetOnSpawn = false
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	gui.DisplayOrder = 12
+	gui.Parent = playerGui
+
+	cardFrame = ChunkyUI.createPanel({
+		name = "RadiusUpgradeCard",
+		size = UDim2.fromOffset(380, 82),
+		position = UDim2.new(0.5, 0, 1, -156),
+		anchorPoint = Vector2.new(0.5, 1),
+		bgColor = Palette.Colors.PanelBg,
+		parent = gui,
+		zIndex = 12,
+	})
+	cardFrame.Visible = false
+
+	cardScale = Instance.new("UIScale")
+	cardScale.Scale = 1
+	cardScale.Parent = cardFrame
+
+	titleLabel = ChunkyUI.createLabel({
+		name = "Title",
+		text = "SPRING AUTO ROD #1",
+		size = UDim2.new(1, -162, 0, 30),
+		position = UDim2.new(0, 14, 0, 10),
+		textColor = Palette.Colors.OutlineDark,
+		textSize = 19,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = cardFrame,
+		zIndex = 13,
+	})
+
+	subLabel = ChunkyUI.createLabel({
+		name = "Subtitle",
+		text = "Fishes automatically into your Bucket!",
+		size = UDim2.new(1, -162, 0, 32),
+		position = UDim2.new(0, 14, 0, 40),
+		textColor = Palette.Colors.PanelDark,
+		textSize = 13,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = cardFrame,
+		zIndex = 13,
+	})
+
+	buyBtn = ChunkyUI.createGlossyButton({
+		name = "BuyBtn",
+		text = "PLANT $75",
+		size = UDim2.fromOffset(138, 52),
+		position = UDim2.new(1, -12, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
+		color = Palette.Colors.Success,
+		textSize = 17,
+		parent = cardFrame,
+		zIndex = 14,
+		onClick = function()
+			if currentOffer then
+				Net.get("BuyItem"):FireServer(currentOffer.category, currentOffer.itemId)
+			end
+		end,
+	})
+
+	State.onChanged(function()
+		refreshRings()
+		if currentOffer then
+			updateCard(evaluateProximity())
+		end
+	end)
+
+	State.onPlotAssigned(function()
+		clearRings()
+		task.defer(refreshRings)
+	end)
+
+	-- Lightweight proximity polling loop (every 0.15s)
+	task.spawn(function()
+		while true do
+			task.wait(0.15)
+			updateCard(evaluateProximity())
+		end
+	end)
+end
+
+return PlotUpgradeController

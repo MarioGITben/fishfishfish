@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local HarborConfig = require(Shared.Config.Harbor)
 
+local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
 
 local PlotService = {}
@@ -35,8 +36,10 @@ local function resetPlotAttributes(plotModel: Model)
 	plotModel:SetAttribute("OwnerUserId", 0)
 	plotModel:SetAttribute("OwnerName", "")
 	plotModel:SetAttribute("AutoRods", 0)
+	plotModel:SetAttribute("BucketLevel", 1)
 	plotModel:SetAttribute("BucketCount", 0)
 	plotModel:SetAttribute("BucketCapacity", HarborConfig.Bucket.levels[1].capacity)
+	plotModel:SetAttribute("CustomerLevel", 1)
 	plotModel:SetAttribute("StockCount", 0)
 	plotModel:SetAttribute("StockIds", "[]")
 	plotModel:SetAttribute("RegisterCash", 0)
@@ -135,8 +138,10 @@ function PlotService.updatePlotAttributes(player: Player, data: DataService.Play
 	end
 
 	plot:SetAttribute("AutoRods", data.autoRods)
+	plot:SetAttribute("BucketLevel", data.bucketLevel)
 	plot:SetAttribute("BucketCount", #data.bucketContents)
 	plot:SetAttribute("BucketCapacity", DataService.getBucketCapacity(data))
+	plot:SetAttribute("CustomerLevel", data.customerLevel)
 	plot:SetAttribute("StockCount", #data.marketStock)
 	plot:SetAttribute("RegisterCash", data.registerCash)
 
@@ -168,10 +173,19 @@ local function assignPlot(player: Player, data: DataService.PlayerData)
 	end
 
 	local chosenId: number? = nil
-	for i = 1, HarborConfig.MaxPlots do
-		if plotsById[i] and not ownerByPlotId[i] then
-			chosenId = i
+	local order = HarborConfig.AssignmentOrder
+	for _, id in ipairs(order) do
+		if plotsById[id] and not ownerByPlotId[id] then
+			chosenId = id
 			break
+		end
+	end
+	if not chosenId then
+		for i = 1, HarborConfig.MaxPlots do
+			if plotsById[i] and not ownerByPlotId[i] then
+				chosenId = i
+				break
+			end
 		end
 	end
 
@@ -235,6 +249,15 @@ function PlotService.Init()
 				plotId = plotId,
 				plotName = plotsById[plotId].Name,
 			})
+		end
+	end)
+
+	Net.get("TeleportHome").OnServerEvent:Connect(function(player)
+		if not RateLimiter.allow(player, "TeleportHome", HarborConfig.Interaction.teleportHomeCooldown) then
+			return
+		end
+		if plotIdByPlayer[player] then
+			PlotService.teleportToPlot(player)
 		end
 	end)
 
