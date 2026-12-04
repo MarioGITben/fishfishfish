@@ -33,7 +33,7 @@ function BrickFishBuilder.build(fishId: string, mutationId: string?): Model
 
 	local bodyColor = info.bodyColor
 	local accentColor = info.accentColor
-	local bodyMat = Enum.Material.SmoothPlastic
+	local bodyMat = if (info :: any).nightOnly then Enum.Material.Neon else Enum.Material.SmoothPlastic
 	local scale = 1.0
 
 	if mutation then
@@ -142,9 +142,9 @@ function BrickFishBuilder.build(fishId: string, mutationId: string?): Model
 	mouth.CFrame = CFrame.new(0, -bodySize.Y * 0.18, -bodySize.Z * 0.52)
 	mouth.Parent = model
 
-	-- Rare+ glow and sparkles (doc Part 2 §6: "Rarer fish get glow, particles, or special shapes")
-	if rarity.hasGlow or mutation ~= nil then
-		local glowColor = if mutation then mutation.color else rarity.color
+	-- Rare+, Night Glow, or Mutated fish get glow and sparkles
+	if rarity.hasGlow or mutation ~= nil or (info :: any).nightOnly then
+		local glowColor = if mutation then mutation.color elseif (info :: any).nightOnly then info.bodyColor else rarity.color
 
 		local light = Instance.new("PointLight")
 		light.Color = glowColor

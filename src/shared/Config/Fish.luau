@@ -11,9 +11,10 @@ export type FishInfo = {
 	accentColor: Color3,
 	shape: "Round" | "Long" | "Flat" | "Shark" | "Puffer" | "Eel",
 	description: string,
+	nightOnly: boolean?,
 }
 
--- 20 fish across the 2 MVP zones (10 Shallow Dock, 10 Coral Bay)
+-- 26 fish: 10 Shallow Dock, 13 Coral Bay, and 3 Night Tide Glow Fish
 local List: { FishInfo } = {
 	-- Shallow Dock (10 fish)
 	{
@@ -294,6 +295,47 @@ local List: { FishInfo } = {
 		accentColor = Color3.fromRGB(86, 246, 255),
 		shape = "Eel",
 		description = "Glowing reef jewel found around Coral Bay's lagoon.",
+	},
+
+	-- 3 Night Tide Glow Fish (only catchable during the 3-minute glowing Night Tide!)
+	{
+		id = "LanternTetra",
+		displayName = "Lantern Tetra",
+		zone = "NightTide",
+		rarity = "Uncommon",
+		baseValue = 48,
+		weightRange = { 1.0, 2.8 },
+		bodyColor = Color3.fromRGB(64, 246, 255),
+		accentColor = Color3.fromRGB(220, 255, 255),
+		shape = "Round",
+		description = "Neon cyan night swimmer that glows like a harbor lantern.",
+		nightOnly = true,
+	},
+	{
+		id = "MoonlightJelly",
+		displayName = "Moonlight Jelly",
+		zone = "NightTide",
+		rarity = "Rare",
+		baseValue = 145,
+		weightRange = { 1.8, 4.6 },
+		bodyColor = Color3.fromRGB(196, 108, 255),
+		accentColor = Color3.fromRGB(255, 136, 224),
+		shape = "Puffer",
+		description = "Bouncy violet jellyfish that drifts into shallow water at night.",
+		nightOnly = true,
+	},
+	{
+		id = "AbyssalStarfin",
+		displayName = "Abyssal Starfin",
+		zone = "NightTide",
+		rarity = "Epic",
+		baseValue = 390,
+		weightRange = { 7.5, 17.5 },
+		bodyColor = Color3.fromRGB(48, 238, 198),
+		accentColor = Color3.fromRGB(255, 232, 92),
+		shape = "Eel",
+		description = "Star-speckled nocturnal legend drawn out by the Night Tide.",
+		nightOnly = true,
 	},
 }
 

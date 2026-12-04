@@ -80,6 +80,7 @@ function InventoryService.addCatch(
 		fishId = roll.fishId,
 		rarity = roll.rarity,
 		mutation = roll.mutation,
+		mutations = roll.mutations,
 		weight = roll.weight,
 		value = roll.value,
 		source = source,
@@ -104,7 +105,11 @@ function InventoryService.addCatch(
 	if roll.weight > idxEntry.bestWeight then
 		idxEntry.bestWeight = roll.weight
 	end
-	if roll.mutation then
+	if roll.mutations then
+		for _, m in ipairs(roll.mutations) do
+			idxEntry.mutations[m] = true
+		end
+	elseif roll.mutation then
 		idxEntry.mutations[roll.mutation] = true
 	end
 

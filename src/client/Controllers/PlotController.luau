@@ -21,6 +21,7 @@ local Format = require(Shared.Util.Format)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
 local HarborPropBuilder = require(Shared.Util.HarborPropBuilder)
 
+local State = require(script.Parent.Parent.State)
 local EffectsController = require(script.Parent.EffectsController)
 
 type BuiltRod = {
@@ -52,6 +53,9 @@ type PlotVisuals = {
 		billboard: BillboardGui,
 		billboardLabel: TextLabel,
 	}?,
+	berthRing: Part?,
+	ownGlowBar: Part?,
+	dockTier: number,
 	displayFishByUid: { [string]: { model: Model, slotIndex: number } },
 	usedSlots: { [number]: string },
 }
@@ -136,6 +140,15 @@ local function clearPlotDynamicProps(pv: PlotVisuals)
 		pv.cashPile.model:Destroy()
 		pv.cashPile = nil
 	end
+	if pv.berthRing then
+		pv.berthRing:Destroy()
+		pv.berthRing = nil
+	end
+	if pv.ownGlowBar then
+		pv.ownGlowBar:Destroy()
+		pv.ownGlowBar = nil
+	end
+	pv.dockTier = 0
 	for uid, info in pairs(pv.displayFishByUid) do
 		if info.model.Parent then
 			info.model:Destroy()
@@ -329,19 +342,128 @@ local function syncStockDisplay(pv: PlotVisuals, stockJson: string)
 	end
 end
 
+local function syncDockVisualTier(pv: PlotVisuals, autoRods: number, bucketLevel: number)
+	-- Evolve pier planks & caps visually as harbor progresses: Tier 1 Wood -> Tier 2 Stone -> Tier 3 Golden Brick!
+	local tier = 1
+	if autoRods >= 3 and bucketLevel >= 3 then
+		tier = 3
+	elseif autoRods >= 2 or bucketLevel >= 2 then
+		tier = 2
+	end
+	if pv.dockTier == tier then
+		return
+	end
+	pv.dockTier = tier
+
+	local plankColor = if tier == 3 then Color3.fromRGB(246, 206, 86) elseif tier == 2 then Color3.fromRGB(192, 198, 208) else Color3.fromRGB(204, 134, 72)
+	local capColor = if tier == 3 then Color3.fromRGB(255, 224, 72) elseif tier == 2 then Color3.fromRGB(118, 134, 158) else Color3.fromRGB(154, 96, 48)
+	local plankMat = if tier == 3 then Enum.Material.Metal else Enum.Material.SmoothPlastic
+
+	for _, child in ipairs(pv.plotModel:GetChildren()) do
+		if child:IsA("BasePart") then
+			if string.sub(child.Name, 1, 10) == "PierPlank_" then
+				child.Color = plankColor
+				child.Material = plankMat
+			elseif string.sub(child.Name, 1, 8) == "PierCap_" then
+				child.Color = capColor
+				child.Material = if tier == 3 then Enum.Material.Neon else Enum.Material.SmoothPlastic
+			end
+		end
+	end
+end
+
+local function syncOwnerMarkers(pv: PlotVisuals, isOwner: boolean)
+	-- Owner-only glowing entrance strip on PlotNumberTile
+	if isOwner then
+		local tile = getPart(pv.plotModel, "PlotNumberTile")
+		if tile then
+			tile.Color = Color3.fromRGB(56, 204, 104)
+			if not pv.ownGlowBar then
+				local bar = Instance.new("Part")
+				bar.Name = "OwnPlotGlow"
+				bar.Size = Vector3.new(6.4, 0.14, 4.8)
+				bar.CFrame = tile.CFrame * CFrame.new(0, -0.04, 0)
+				bar.Color = Color3.fromRGB(82, 246, 138)
+				bar.Material = Enum.Material.Neon
+				bar.Transparency = 0.35
+				bar.Anchored = true
+				bar.CanCollide = false
+				bar.CanQuery = false
+				bar.Parent = pv.folder
+				pv.ownGlowBar = bar
+			end
+		end
+	else
+		local tile = getPart(pv.plotModel, "PlotNumberTile")
+		if tile then
+			tile.Color = Color3.fromRGB(52, 138, 224)
+		end
+		if pv.ownGlowBar then
+			pv.ownGlowBar:Destroy()
+			pv.ownGlowBar = nil
+		end
+	end
+
+	-- Owner-only floating Boat Berth ring on the water (only shown once player owns a boat!)
+	local st = State.get()
+	local hasBoat = st and st.equippedBoat ~= nil
+	if isOwner and hasBoat then
+		local berth = getPart(pv.plotModel, "BoatBerth")
+		if berth and not pv.berthRing then
+			local ring = Instance.new("Part")
+			ring.Name = "OwnerBoatBerthRing"
+			ring.Shape = Enum.PartType.Cylinder
+			ring.Size = Vector3.new(0.22, 13.5, 13.5)
+			ring.CFrame = CFrame.new(berth.Position.X, 0.36, berth.Position.Z) * CFrame.Angles(0, 0, math.rad(90))
+			ring.Color = Color3.fromRGB(82, 238, 255)
+			ring.Material = Enum.Material.Neon
+			ring.Transparency = 0.45
+			ring.Anchored = true
+			ring.CanCollide = false
+			ring.CanQuery = false
+			ring.Parent = pv.folder
+			pv.berthRing = ring
+		end
+	elseif pv.berthRing then
+		pv.berthRing:Destroy()
+		pv.berthRing = nil
+	end
+end
+
 local function refreshPlotVisuals(pv: PlotVisuals)
 	local ownerId = tonumber(pv.plotModel:GetAttribute("OwnerUserId")) or 0
 	local isOwner = (ownerId ~= 0 and ownerId == localPlayer.UserId)
 
-	-- Only enable owner interaction prompts on the local player's own plot
+	-- Only enable owner interaction prompts & interior billboards on the local player's own plot
 	for _, desc in ipairs(pv.plotModel:GetDescendants()) do
 		if desc:IsA("ProximityPrompt") then
 			desc.Enabled = isOwner
 		end
 	end
 
+	-- Nameplate billboard: hidden when unclaimed, compact close-range owner tag when claimed
+	local nameplate = getPart(pv.plotModel, "Nameplate")
+	if nameplate then
+		local npGui = nameplate:FindFirstChild("SignGui")
+		if npGui and npGui:IsA("BillboardGui") then
+			npGui.Enabled = (ownerId ~= 0)
+			npGui.MaxDistance = 30
+		end
+	end
+
+	-- MarketCounter sign: only visible on own plot when close (hides clutter on other players' plots!)
+	local counter = getPart(pv.plotModel, "MarketCounter")
+	if counter then
+		local mcGui = counter:FindFirstChild("SignGui")
+		if mcGui and mcGui:IsA("BillboardGui") then
+			mcGui.Enabled = isOwner
+			mcGui.MaxDistance = 26
+		end
+	end
+
 	if ownerId == 0 then
 		clearPlotDynamicProps(pv)
+		syncOwnerMarkers(pv, false)
 		return
 	end
 
@@ -358,6 +480,19 @@ local function refreshPlotVisuals(pv: PlotVisuals)
 	syncMarketUpgrades(pv, customerLevel)
 	syncCashPile(pv, registerCash)
 	syncStockDisplay(pv, stockJson)
+	syncDockVisualTier(pv, autoRods, bucketLevel)
+	syncOwnerMarkers(pv, isOwner)
+
+	-- Hide interior bucket/cash billboards on OTHER players' plots to keep harbor uncluttered
+	if pv.bucket then
+		local bb = pv.bucket.billboardBg.Parent
+		if bb and bb:IsA("BillboardGui") then
+			bb.Enabled = isOwner
+		end
+	end
+	if pv.cashPile then
+		pv.cashPile.billboard.Enabled = isOwner and (registerCash > 0)
+	end
 end
 
 -- ============================================================================
@@ -872,6 +1007,9 @@ local function bindPlot(plotModel: Model)
 		marketUpgradeProps = nil,
 		marketUpgradeLevel = 1,
 		cashPile = nil,
+		berthRing = nil,
+		ownGlowBar = nil,
+		dockTier = 0,
 		displayFishByUid = {},
 		usedSlots = {},
 	}
@@ -929,6 +1067,14 @@ function PlotController.Init()
 	Net.get("AutoRodCatch").OnClientEvent:Connect(handleAutoRodCatch)
 	Net.get("CustomerSpawn").OnClientEvent:Connect(handleCustomerSpawn)
 	Net.get("CustomerPurchase").OnClientEvent:Connect(handleCustomerPurchase)
+
+	-- Refresh owner-only boat berth ring when player buys/equips a boat
+	State.onChanged(function()
+		local ownId = State.getPlotId()
+		if ownId > 0 and plotsById[ownId] then
+			syncOwnerMarkers(plotsById[ownId], true)
+		end
+	end)
 end
 
 return PlotController

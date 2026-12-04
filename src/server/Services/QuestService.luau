@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local QuestConfig = require(Shared.Config.Quest)
+local RetentionConfig = require(Shared.Config.Retention)
 local Net = require(Shared.Net)
 
 local DataService = require(script.Parent.DataService)
@@ -35,10 +36,19 @@ local function advance(player: Player, expectedStepId: string, delta: number)
 		if reward > 0 then
 			DataService.addMoney(player, reward)
 		end
+		local extraMsg = ""
+		if step.id == "BuyAutoRod" then
+			local pearlGain = RetentionConfig.Pearls.questAutoRodPearlReward
+			if pearlGain > 0 then
+				DataService.addPearls(player, pearlGain)
+				Net.get("PearlDropped"):FireClient(player, { amount = pearlGain, source = "StarterQuest" })
+				extraMsg = " + " .. tostring(pearlGain) .. " Pearl!"
+			end
+		end
 		Net.get("UpgradeFeedback"):FireClient(player, {
 			category = "Quest",
 			itemId = step.id,
-			displayName = "Quest Step Complete! +" .. tostring(reward) .. " Coins",
+			displayName = "Quest Step Complete! +" .. tostring(reward) .. " Coins" .. extraMsg,
 		})
 	end
 

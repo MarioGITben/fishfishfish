@@ -6,6 +6,8 @@ export type BoatInfo = {
 	id: string,
 	displayName: string,
 	price: number,
+	pearlCost: number,
+	indexRequired: number,
 	speed: number, -- studs/sec for server-controlled Auto-Sail
 	seats: number,
 	coolerBonus: number, -- bonus fish capacity while on Coral Bay
@@ -20,7 +22,9 @@ local List: { BoatInfo } = {
 	{
 		id = "Rowboat",
 		displayName = "Brick Rowboat",
-		price = 600,
+		price = 4500,
+		pearlCost = 2,
+		indexRequired = 0,
 		speed = 24,
 		seats = 1,
 		coolerBonus = 5,
@@ -33,7 +37,9 @@ local List: { BoatInfo } = {
 	{
 		id = "Motorboat",
 		displayName = "Harbor Motorboat",
-		price = 2000,
+		price = 18000,
+		pearlCost = 5,
+		indexRequired = 0,
 		speed = 38,
 		seats = 2,
 		coolerBonus = 12,
@@ -46,7 +52,9 @@ local List: { BoatInfo } = {
 	{
 		id = "Trawler",
 		displayName = "Captain's Trawler",
-		price = 5500,
+		price = 65000,
+		pearlCost = 12,
+		indexRequired = 12,
 		speed = 52,
 		seats = 4,
 		coolerBonus = 25,

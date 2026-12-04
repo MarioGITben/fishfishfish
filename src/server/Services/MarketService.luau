@@ -10,6 +10,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local HarborConfig = require(Shared.Config.Harbor)
+local RetentionConfig = require(Shared.Config.Retention)
+local FishConfig = require(Shared.Config.Fish)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -25,6 +27,58 @@ local rng = Random.new()
 local onStockCallbacks: { StockCallback } = {}
 local activeCustomersByPlot: { [number]: number } = {}
 local nextSpawnTimeByPlot: { [number]: number } = {}
+local inDemandFishId: string = FishConfig.List[1].id
+
+function MarketService.getInDemandFishId(): string
+	return inDemandFishId
+end
+
+-- Pure testable Market Pressure + In-Demand multiplier:
+-- Mild -5% per repeated sale of the same species (floored at -25%), recovering 1 stack per 60s.
+-- Current rotating In-Demand fish pays +50%!
+function MarketService.getEffectiveSaleMultiplier(
+	data: DataService.PlayerData,
+	fishId: string,
+	demandFishId: string?,
+	now: number?
+): number
+	local cfg = RetentionConfig.MarketDemand
+	local tNow = now or os.time()
+	local rec = data.marketPressure and data.marketPressure[fishId]
+	local activeStacks = 0
+	if type(rec) == "table" and (rec.stacks or 0) > 0 then
+		local elapsed = math.max(0, tNow - (rec.lastSale or tNow))
+		local recovered = math.floor(elapsed / cfg.pressureRecoverySeconds)
+		activeStacks = math.max(0, (rec.stacks or 0) - recovered)
+	end
+
+	local drop = math.min(cfg.pressureMaxDrop, activeStacks * cfg.pressureDropPerSale)
+	local mult = 1.0 - drop
+	if demandFishId and fishId == demandFishId then
+		mult *= cfg.inDemandMultiplier
+	end
+	return mult
+end
+
+function MarketService.recordSpeciesSale(data: DataService.PlayerData, fishId: string, now: number?)
+	local cfg = RetentionConfig.MarketDemand
+	local tNow = now or os.time()
+	if not data.marketPressure then
+		data.marketPressure = {}
+	end
+	local rec = data.marketPressure[fishId]
+	local activeStacks = 0
+	if type(rec) == "table" and (rec.stacks or 0) > 0 then
+		local elapsed = math.max(0, tNow - (rec.lastSale or tNow))
+		local recovered = math.floor(elapsed / cfg.pressureRecoverySeconds)
+		activeStacks = math.max(0, (rec.stacks or 0) - recovered)
+	end
+	local maxStacks = math.floor(cfg.pressureMaxDrop / cfg.pressureDropPerSale + 0.5)
+	data.marketPressure[fishId] = {
+		stacks = math.min(maxStacks, activeStacks + 1),
+		lastSale = tNow,
+	}
+end
 
 function MarketService.onStock(cb: StockCallback)
 	table.insert(onStockCallbacks, cb)
@@ -71,10 +125,13 @@ function MarketService.stockFishFromBag(
 	return moved
 end
 
--- Pure helper (unit-testable): NPC buys 1 fish (or 2-3 when stock >= multiBuyThreshold), adds value to registerCash.
+-- Pure helper (unit-testable): NPC buys 1 fish (or 2-3 when stock >= multiBuyThreshold),
+-- applying Market Pressure (-5%..max -25%) and rotating In-Demand (+50%) bonus.
 function MarketService.executeCustomerPurchase(
 	data: DataService.PlayerData,
-	customRng: Random?
+	customRng: Random?,
+	overrideDemandId: string?,
+	overrideNow: number?
 ): ({ DataService.CaughtFish }, number)
 	local r = customRng or rng
 	if #data.marketStock == 0 then
@@ -88,6 +145,8 @@ function MarketService.executeCustomerPurchase(
 
 	local purchased: { DataService.CaughtFish } = {}
 	local totalValue = 0
+	local activeDemand = if overrideDemandId ~= nil then overrideDemandId else inDemandFishId
+	local nowTs = overrideNow or os.time()
 
 	for _ = 1, buyCount do
 		if #data.marketStock == 0 then
@@ -98,7 +157,9 @@ function MarketService.executeCustomerPurchase(
 		local pickIdx = r:NextInteger(1, visibleMax)
 		local fish = table.remove(data.marketStock, pickIdx)
 		if fish then
-			local val = math.max(1, math.floor(fish.value))
+			local mult = MarketService.getEffectiveSaleMultiplier(data, fish.fishId, activeDemand, nowTs)
+			local val = math.max(1, math.floor(fish.value * mult + 0.5))
+			MarketService.recordSpeciesSale(data, fish.fishId, nowTs)
 			totalValue += val
 			table.insert(purchased, fish)
 		end
@@ -284,6 +345,36 @@ function MarketService.Init()
 end
 
 function MarketService.Start()
+	-- Rotating In-Demand Fish (+50% market value) every 15 minutes
+	local function pickNextInDemand()
+		local candidates = {}
+		for _, f in ipairs(FishConfig.List) do
+			if not (f :: any).nightOnly then
+				table.insert(candidates, f)
+			end
+		end
+		local chosen = candidates[rng:NextInteger(1, #candidates)]
+		inDemandFishId = chosen.id
+		workspace:SetAttribute("InDemandFishId", inDemandFishId)
+		workspace:SetAttribute("InDemandEndsAt", os.time() + RetentionConfig.MarketDemand.inDemandIntervalSeconds)
+		local board = workspace:FindFirstChild("MarketDemandBoard", true)
+		if board then
+			for _, desc in ipairs(board:GetDescendants()) do
+				if desc.Name == "DemandBoardText" and desc:IsA("TextLabel") then
+					desc.Text = string.format("MARKET DEMAND (+50%%)\n%s", string.upper(chosen.displayName))
+				end
+			end
+		end
+	end
+	pickNextInDemand()
+
+	task.spawn(function()
+		while true do
+			task.wait(RetentionConfig.MarketDemand.inDemandIntervalSeconds)
+			pickNextInDemand()
+		end
+	end)
+
 	task.spawn(function()
 		while true do
 			task.wait(0.5)

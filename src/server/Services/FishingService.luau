@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local RodsConfig = require(Shared.Config.Rods)
 local RarityConfig = require(Shared.Config.Rarity)
+local BaitConfig = require(Shared.Config.Bait)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -234,7 +235,26 @@ function FishingService.handleReel(player: Player, token: any)
 
 	local rod = RodsConfig.ById[data.equippedRod] or RodsConfig.List[1]
 	local effectiveLuck = rod.luck
+	local mutMult = 1.0
+	local extraPearlChance = 0
 	local valueMult = 1.0
+
+	-- Consume 1 unit of equipped Bait (if any) to boost rarity, mutation & Pearl drop!
+	if data.equippedBait then
+		local qty = data.bait[data.equippedBait] or 0
+		local baitInfo = BaitConfig.ById[data.equippedBait]
+		if baitInfo and qty > 0 then
+			data.bait[data.equippedBait] = qty - 1
+			if data.bait[data.equippedBait] <= 0 then
+				data.bait[data.equippedBait] = 0
+				data.equippedBait = nil
+			end
+			effectiveLuck += baitInfo.luckBonus
+			mutMult = baitInfo.mutationMultiplier
+			extraPearlChance = baitInfo.pearlChanceBonus
+		end
+	end
+
 	if zoneId == "CoralBay" and coralBonusProvider then
 		local char = player.Character
 		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
@@ -244,9 +264,12 @@ function FishingService.handleReel(player: Player, token: any)
 		valueMult = extraValMult
 	end
 
+	local isNight = workspace:GetAttribute("IsNightTide") == true
 	local roll = RollService.rollCatch(zoneId, effectiveLuck, rng, {
 		guaranteedFirstCatch = isFirstCatch,
 		eventActive = false,
+		isNight = isNight,
+		mutationChanceMultiplier = mutMult,
 	})
 	if valueMult > 1.0 then
 		roll.value = math.max(1, math.floor(roll.value * valueMult + 0.5))
@@ -258,11 +281,27 @@ function FishingService.handleReel(player: Player, token: any)
 		return
 	end
 
+	-- Roll Pearl drop on Rare+ catches (guarantees 1 Pearl on very first Rare+ catch!)
+	local isFirstRare = RarityConfig.RareOrBetter[roll.rarity] == true and not data.firstRarePearlGranted
+	local pearlsWon = RollService.rollPearlDrop(roll.rarity, extraPearlChance, isFirstRare, rng)
+	if pearlsWon > 0 then
+		if isFirstRare then
+			data.firstRarePearlGranted = true
+		end
+		DataService.addPearls(player, pearlsWon)
+		Net.get("PearlDropped"):FireClient(player, {
+			amount = pearlsWon,
+			source = roll.rarity,
+			guaranteed = isFirstRare,
+		})
+	end
+
 	Net.get("CatchResult"):FireClient(player, {
 		fishId = roll.fishId,
 		displayName = roll.displayName,
 		rarity = roll.rarity,
 		mutation = roll.mutation,
+		mutations = roll.mutations,
 		weight = roll.weight,
 		value = roll.value,
 		isFirstCatch = isFirstCatch,

@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FishConfig = require(Shared.Config.Fish)
 local RarityConfig = require(Shared.Config.Rarity)
+local RetentionConfig = require(Shared.Config.Retention)
 local Net = require(Shared.Net)
 
 local DataService = require(script.Parent.DataService)
@@ -77,10 +78,16 @@ function BountyService.Init()
 			data.bounty = BountyService.rollBountyForData(data)
 
 			DataService.addMoney(player, reward)
+			local pearlReward = RetentionConfig.Pearls.bountyPearlReward
+			if pearlReward > 0 then
+				DataService.addPearls(player, pearlReward)
+				Net.get("PearlDropped"):FireClient(player, { amount = pearlReward, source = "Bounty" })
+			end
 
 			Net.get("BountyCompleted"):FireClient(player, {
 				fishId = completedFishId,
 				reward = reward,
+				pearls = pearlReward,
 				nextBounty = data.bounty,
 			})
 		end

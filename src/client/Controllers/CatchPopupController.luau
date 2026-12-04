@@ -29,8 +29,8 @@ local statsLabel: TextLabel
 local activeToken = 0
 
 function CatchPopupController.show(result: any)
-	-- Only show full center modal for manual catches (Auto Rod / Net use compact floating text)
-	if result.source ~= "Rod" then
+	-- Show full center modal for manual Rod catches and Fish Fusion results
+	if result.source ~= "Rod" and result.source ~= "Fusion" then
 		return
 	end
 
@@ -38,9 +38,23 @@ function CatchPopupController.show(result: any)
 	local myToken = activeToken
 
 	local tier = RarityConfig.Tiers[result.rarity] or RarityConfig.Tiers.Common
-	local mutInfo = if result.mutation then MutationsConfig.ById[result.mutation] else nil
 
-	if result.isFirstCatch then
+	-- Support both single mutation and stacked 2-mutation arrays (additive multiplier!)
+	local mutList: { string } = {}
+	if type(result.mutations) == "table" and #result.mutations > 0 then
+		for _, m in ipairs(result.mutations) do
+			if type(m) == "string" and MutationsConfig.ById[m] then
+				table.insert(mutList, m)
+			end
+		end
+	elseif type(result.mutation) == "string" and MutationsConfig.ById[result.mutation] then
+		table.insert(mutList, result.mutation)
+	end
+
+	if result.source == "Fusion" then
+		bannerLabel.Text = if result.rolledNewMutation then "⚡ MUTATED FUSION! ⚡" else "⚡ FUSION COMPLETE!"
+		bannerLabel.TextColor3 = Color3.fromRGB(196, 108, 255)
+	elseif result.isFirstCatch then
 		bannerLabel.Text = "FIRST CATCH!"
 		bannerLabel.TextColor3 = Palette.Colors.Highlight
 	elseif result.isNewIndex then
@@ -64,10 +78,24 @@ function CatchPopupController.show(result: any)
 		ChunkyUI.addRainbowGradient(rarityBadge)
 	end
 
-	if mutInfo then
+	if #mutList > 0 then
+		local names = {}
+		local bonus = 0
+		local primaryColor = Palette.Colors.Highlight
+		for i, mId in ipairs(mutList) do
+			local info = MutationsConfig.ById[mId]
+			if info then
+				table.insert(names, string.upper(info.displayName))
+				bonus += (info.multiplier - 1)
+				if i == 1 then
+					primaryColor = info.color
+				end
+			end
+		end
+		local totalMult = 1 + bonus
 		mutationLabel.Visible = true
-		mutationLabel.Text = string.format("★ %s (x%d VALUE!) ★", string.upper(mutInfo.displayName), mutInfo.multiplier)
-		mutationLabel.TextColor3 = mutInfo.color
+		mutationLabel.Text = string.format("★ %s (x%d VALUE!) ★", table.concat(names, " + "), totalMult)
+		mutationLabel.TextColor3 = if #mutList >= 2 then Color3.fromRGB(255, 224, 72) else primaryColor
 	else
 		mutationLabel.Visible = false
 	end
@@ -103,8 +131,8 @@ function CatchPopupController.Init()
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "HarborCatchPopup"
 	gui.ResetOnSpawn = false
-	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
-	gui.DisplayOrder = 15
+	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	gui.DisplayOrder = 35
 	gui.Parent = playerGui
 
 	popupFrame = ChunkyUI.createPanel({

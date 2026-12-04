@@ -9,6 +9,12 @@ local State = {}
 
 local currentState: any = {
 	money = 0,
+	pearls = 0,
+	bait = {},
+	equippedBait = nil,
+	claimedIndexMilestones = {},
+	seenHints = {},
+	nextGoal = "Next: Canvas Sack ($120 at Harbor Shop)",
 	xp = 0,
 	xpNeeded = 60,
 	level = 1,

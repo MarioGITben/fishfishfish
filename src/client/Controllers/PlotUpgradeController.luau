@@ -19,6 +19,7 @@ local HarborPropBuilder = require(Shared.Util.HarborPropBuilder)
 
 local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
+local UIState = require(script.Parent.Parent.UI.UIState)
 
 type ActiveOffer = {
 	key: string,
@@ -195,6 +196,9 @@ local function updateCard(offer: ActiveOffer?)
 end
 
 local function evaluateProximity(): ActiveOffer?
+	if UIState.get().hudDimmed then
+		return nil
+	end
 	local plot = State.getOwnPlotModel()
 	if not plot then
 		return nil
@@ -289,14 +293,14 @@ function PlotUpgradeController.Init()
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "HarborRadiusUpgradeGui"
 	gui.ResetOnSpawn = false
-	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
-	gui.DisplayOrder = 12
+	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	gui.DisplayOrder = 14
 	gui.Parent = playerGui
 
 	cardFrame = ChunkyUI.createPanel({
 		name = "RadiusUpgradeCard",
-		size = UDim2.fromOffset(380, 82),
-		position = UDim2.new(0.5, 0, 1, -156),
+		size = UDim2.fromOffset(356, 78),
+		position = UDim2.new(0.5, 0, 1, -74),
 		anchorPoint = Vector2.new(0.5, 1),
 		bgColor = Palette.Colors.PanelBg,
 		parent = gui,

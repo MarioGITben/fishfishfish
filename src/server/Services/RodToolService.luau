@@ -52,13 +52,16 @@ function RodToolService.buildRodTool(rodId: string): Tool
 	local handle = createPart("Handle", Vector3.new(0.45, 0.45, 1.6), Color3.fromRGB(62, 54, 48))
 	handle.Parent = tool
 
-	local reelMat = if info.id == "GoldenBrickRod" then Enum.Material.Metal else Enum.Material.SmoothPlastic
+	local isGold = info.id == "GoldenBrickRod"
+	local isPrismatic = info.id == "PrismaticIndexRod"
+
+	local reelMat = if isPrismatic then Enum.Material.Neon elseif isGold then Enum.Material.Metal else Enum.Material.SmoothPlastic
 	local reel = createPart("Reel", Vector3.new(0.75, 0.75, 0.75), info.accentColor, reelMat)
 	reel.Shape = Enum.PartType.Cylinder
 	reel.Parent = tool
 	weld(handle, reel, CFrame.new(0, -0.45, -0.55) * CFrame.Angles(0, 0, math.rad(90)))
 
-	local shaftMat = if info.id == "GoldenBrickRod" then Enum.Material.Metal else Enum.Material.SmoothPlastic
+	local shaftMat = if isPrismatic then Enum.Material.Neon elseif isGold then Enum.Material.Metal else Enum.Material.SmoothPlastic
 	local shaft = createPart("Shaft", Vector3.new(0.28, 0.28, info.length), info.color, shaftMat)
 	shaft.Parent = tool
 	weld(handle, shaft, CFrame.new(0, 0.08, -(0.8 + info.length * 0.5)) * CFrame.Angles(math.rad(10), 0, 0))
@@ -74,11 +77,30 @@ function RodToolService.buildRodTool(rodId: string): Tool
 
 	-- Distinct visual flair per higher tier
 	if info.order >= 3 then
-		local ring = createPart("TrimRing", Vector3.new(0.55, 0.55, 0.35), info.accentColor)
+		local ring = createPart("TrimRing", Vector3.new(0.55, 0.55, 0.35), info.accentColor, if isPrismatic then Enum.Material.Neon else Enum.Material.SmoothPlastic)
 		ring.Parent = tool
 		weld(shaft, ring, CFrame.new(0, 0, info.length * 0.25))
 	end
-	if info.order >= 5 then
+	if isPrismatic then
+		-- Exclusive Fish Index Prismatic Rod: twin rainbow neon rings + prismatic sparkle aura!
+		local ring2 = createPart("PrismaticRing", Vector3.new(0.52, 0.52, 0.32), Color3.fromRGB(255, 226, 72), Enum.Material.Neon)
+		ring2.Parent = tool
+		weld(shaft, ring2, CFrame.new(0, 0, -info.length * 0.12))
+
+		local sparkles = Instance.new("ParticleEmitter")
+		sparkles.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 92, 224)),
+			ColorSequenceKeypoint.new(0.33, Color3.fromRGB(82, 248, 255)),
+			ColorSequenceKeypoint.new(0.66, Color3.fromRGB(255, 228, 72)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(142, 255, 136)),
+		})
+		sparkles.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.34), NumberSequenceKeypoint.new(1, 0) })
+		sparkles.Lifetime = NumberRange.new(0.45, 0.95)
+		sparkles.Rate = 20
+		sparkles.Speed = NumberRange.new(1.2, 3.2)
+		sparkles.SpreadAngle = Vector2.new(180, 180)
+		sparkles.Parent = tip
+	elseif info.order >= 5 then
 		local sparkles = Instance.new("ParticleEmitter")
 		sparkles.Color = ColorSequence.new(Color3.fromRGB(255, 224, 68), Color3.fromRGB(255, 255, 255))
 		sparkles.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(1, 0) })

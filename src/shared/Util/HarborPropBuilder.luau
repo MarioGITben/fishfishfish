@@ -348,7 +348,7 @@ function HarborPropBuilder.buildBucket(padCFrame: CFrame, level: number?): {
 	bb.Name = "BucketStatus"
 	bb.Size = UDim2.fromScale(6.2, 2.5)
 	bb.StudsOffset = Vector3.new(0, bodySize.Y + 1.4, 0)
-	bb.MaxDistance = 85
+	bb.MaxDistance = 30
 	bb.AlwaysOnTop = false
 	bb.LightInfluence = 0
 	bb.Parent = base
@@ -517,7 +517,7 @@ function HarborPropBuilder.buildCashPile(registerCFrame: CFrame): {
 	bb.Name = "CashStatus"
 	bb.Size = UDim2.fromScale(6.0, 2.4)
 	bb.StudsOffset = Vector3.new(0, 3.8, 0)
-	bb.MaxDistance = 85
+	bb.MaxDistance = 30
 	bb.AlwaysOnTop = false
 	bb.LightInfluence = 0
 	bb.Enabled = false
@@ -594,7 +594,7 @@ function HarborPropBuilder.buildRadiusRing(centerCF: CFrame, radius: number, sho
 		gui.Name = "UpgradeTag"
 		gui.Size = UDim2.fromScale(6.6, 2.5)
 		gui.StudsOffset = Vector3.new(0, 3.2, 0)
-		gui.MaxDistance = 75
+		gui.MaxDistance = 32
 		gui.AlwaysOnTop = false
 		gui.LightInfluence = 0
 		gui.Parent = ringPart

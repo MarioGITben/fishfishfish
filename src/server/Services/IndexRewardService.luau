@@ -1,0 +1,146 @@
+--!strict
+
+-- Fish Index Milestone Payouts & Exclusive Prismatic Index Rod (Retention Plan §3 & §6):
+-- Completing rows or unique counts rewards Coins, Pearls, and the unbuyable PrismaticIndexRod.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Net = require(Shared.Net)
+local FishConfig = require(Shared.Config.Fish)
+local RetentionConfig = require(Shared.Config.Retention)
+local RodsConfig = require(Shared.Config.Rods)
+
+local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
+local DataService = require(script.Parent.DataService)
+local RodToolService = require(script.Parent.RodToolService)
+
+export type MilestoneProgress = {
+	id: string,
+	current: number,
+	target: number,
+	complete: boolean,
+	claimed: boolean,
+}
+
+local IndexRewardService = {}
+
+-- Pure testable evaluator for any Index Milestone
+function IndexRewardService.evaluateMilestone(data: DataService.PlayerData, milestone: any): MilestoneProgress
+	local index = data.index or {}
+	local current = 0
+	local target = 1
+
+	if milestone.kind == "Count" then
+		target = milestone.target or 10
+		current = DataService.getIndexCount(data)
+	elseif milestone.kind == "Zone" then
+		local list = FishConfig.ByZone[milestone.zone] or {}
+		target = #list
+		for _, f in ipairs(list) do
+			if index[f.id] and (index[f.id].caught or 0) > 0 then
+				current += 1
+			end
+		end
+	elseif milestone.kind == "Night" then
+		target = 0
+		for _, f in ipairs(FishConfig.List) do
+			if (f :: any).nightOnly then
+				target += 1
+				if index[f.id] and (index[f.id].caught or 0) > 0 then
+					current += 1
+				end
+			end
+		end
+		target = math.max(1, target)
+	end
+
+	local claimed = data.claimedIndexMilestones and data.claimedIndexMilestones[milestone.id] == true
+	return {
+		id = milestone.id,
+		current = math.min(current, target),
+		target = target,
+		complete = current >= target,
+		claimed = claimed,
+	}
+end
+
+function IndexRewardService.claimMilestone(player: Player, milestoneId: any): (boolean, string)
+	if type(milestoneId) ~= "string" then
+		return false, "Invalid milestone"
+	end
+
+	local data = DataService.get(player)
+	if not data then
+		return false, "Profile not loaded"
+	end
+
+	local targetMs = nil
+	for _, ms in ipairs(RetentionConfig.IndexMilestones) do
+		if ms.id == milestoneId then
+			targetMs = ms
+			break
+		end
+	end
+	if not targetMs then
+		return false, "Unknown milestone"
+	end
+
+	local progress = IndexRewardService.evaluateMilestone(data, targetMs)
+	if progress.claimed then
+		return false, "Already claimed"
+	end
+	if not progress.complete then
+		return false, "Milestone not complete yet"
+	end
+
+	-- Atomic claim step
+	data.claimedIndexMilestones[targetMs.id] = true
+	if (targetMs.rewardMoney or 0) > 0 then
+		data.money += math.floor(targetMs.rewardMoney)
+		data.stats.totalEarned += math.floor(targetMs.rewardMoney)
+	end
+	if (targetMs.rewardPearls or 0) > 0 then
+		data.pearls += math.floor(targetMs.rewardPearls)
+		Net.get("PearlDropped"):FireClient(player, {
+			amount = targetMs.rewardPearls,
+			source = "IndexMilestone",
+		})
+	end
+
+	local rodMsg = ""
+	if targetMs.rewardRodId and RodsConfig.ById[targetMs.rewardRodId] then
+		data.rods[targetMs.rewardRodId] = true
+		data.equippedRod = targetMs.rewardRodId
+		RodToolService.giveEquippedRod(player)
+		rodMsg = " + " .. RodsConfig.ById[targetMs.rewardRodId].displayName .. "!"
+	end
+
+	DataService.syncClient(player)
+	DataService.saveNow(player)
+
+	Net.get("UpgradeFeedback"):FireClient(player, {
+		category = "IndexMilestone",
+		itemId = targetMs.id,
+		displayName = string.format(
+			"INDEX REWARD! +$%d + %d Pearls%s",
+			targetMs.rewardMoney or 0,
+			targetMs.rewardPearls or 0,
+			rodMsg
+		),
+	})
+	return true, "Claimed " .. targetMs.id
+end
+
+function IndexRewardService.Init()
+	Net.get("ClaimIndexReward").OnServerEvent:Connect(function(player, milestoneId)
+		if not RateLimiter.allow(player, "ClaimIndexReward", 0.5) then
+			return
+		end
+		IndexRewardService.claimMilestone(player, milestoneId)
+	end)
+end
+
+function IndexRewardService.Start() end
+
+return IndexRewardService

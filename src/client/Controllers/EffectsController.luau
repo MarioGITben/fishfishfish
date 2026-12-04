@@ -21,6 +21,7 @@ local Format = require(Shared.Util.Format)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
 
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
+local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
 
 local localPlayer = Players.LocalPlayer
 
@@ -559,8 +560,8 @@ function EffectsController.Init()
 	fxGui = Instance.new("ScreenGui")
 	fxGui.Name = "HarborEffectsGui"
 	fxGui.ResetOnSpawn = false
-	fxGui.IgnoreGuiInset = true
-	fxGui.DisplayOrder = 25
+	fxGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	fxGui.DisplayOrder = 30
 	fxGui.Parent = playerGui
 
 	flashFrame = Instance.new("Frame")
@@ -597,12 +598,33 @@ function EffectsController.Init()
 	Net.get("SellFeedback").OnClientEvent:Connect(function(payload)
 		if type(payload) == "table" and payload.earned then
 			EffectsController.onSell(payload.earned)
+			local amt = math.floor(tonumber(payload.earned) or 0)
+			if amt > 0 then
+				ToastQueue.push({
+					text = "Cashed out " .. Format.money(amt) .. "!",
+					color = Palette.Colors.Success,
+					duration = 2.3,
+					mergeKey = "Cashout",
+					count = amt,
+					formatMerged = function(total)
+						return "Cashed out " .. Format.money(total) .. "!"
+					end,
+				})
+			end
 		end
 	end)
 
 	Net.get("UpgradeFeedback").OnClientEvent:Connect(function(payload)
 		if type(payload) == "table" and payload.displayName then
 			EffectsController.onUpgrade(payload.displayName)
+			local cat = tostring(payload.category or "Upgrade")
+			ToastQueue.push({
+				text = tostring(payload.displayName),
+				color = if cat == "Bucket" then Palette.Colors.Water else Palette.Colors.Success,
+				duration = 2.5,
+				mergeKey = "Feedback_" .. cat,
+				priority = if cat == "IndexMilestone" then "High" else "Normal",
+			})
 		end
 	end)
 
@@ -614,7 +636,33 @@ function EffectsController.Init()
 
 	Net.get("BountyCompleted").OnClientEvent:Connect(function(payload)
 		if type(payload) == "table" then
-			EffectsController.onUpgrade("BOUNTY COMPLETE! +" .. Format.money(payload.reward or 0))
+			local pTxt = if (payload.pearls or 0) > 0 then (" +" .. tostring(payload.pearls) .. "🦪") else ""
+			local msg = "🏆 BOUNTY! +" .. Format.money(payload.reward or 0) .. pTxt
+			EffectsController.onUpgrade(msg)
+			ToastQueue.push({
+				text = msg,
+				color = Palette.Colors.Highlight,
+				duration = 3.0,
+				priority = "High",
+			})
+		end
+	end)
+
+	Net.get("PearlDropped").OnClientEvent:Connect(function(payload)
+		if type(payload) == "table" then
+			local amt = tonumber(payload.amount) or 1
+			EffectsController.onUpgrade(string.format("+%d PEARL!", amt))
+			ToastQueue.push({
+				text = string.format("🦪 +%d Pearl!", amt),
+				color = Color3.fromRGB(168, 92, 248),
+				duration = 2.5,
+				mergeKey = "PearlDrop",
+				count = amt,
+				formatMerged = function(total)
+					return string.format("🦪 +%d Pearls!", total)
+				end,
+				priority = "High",
+			})
 		end
 	end)
 end

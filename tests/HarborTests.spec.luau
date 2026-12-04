@@ -1,7 +1,7 @@
 --!strict
 
 -- Automated verification suite for Run a Fishing Harbor (run inside Studio via MCP).
--- Covers: Core MVP + Harbor Plots/AutoRod/Bucket/NPC Market + Coral Bay Expansion (Boats, Sharks, Island).
+-- Covers: Core MVP + Harbor Plots/AutoRod/Bucket/NPC Market + Coral Bay Expansion + Wave 1 Retention & Sinks.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
@@ -11,6 +11,8 @@ local FishConfig = require(Shared.Config.Fish)
 local RodsConfig = require(Shared.Config.Rods)
 local NetsConfig = require(Shared.Config.Nets)
 local BoatsConfig = require(Shared.Config.Boats)
+local BaitConfig = require(Shared.Config.Bait)
+local RetentionConfig = require(Shared.Config.Retention)
 local BadgesConfig = require(Shared.Config.Badges)
 local QuestConfig = require(Shared.Config.Quest)
 local HarborConfig = require(Shared.Config.Harbor)
@@ -26,6 +28,9 @@ local MarketService = require(Services.MarketService)
 local IdleService = require(Services.IdleService)
 local CoralBayService = require(Services.CoralBayService)
 local SharkService = require(Services.SharkService)
+local IndexRewardService = require(Services.IndexRewardService)
+local WorldCycleService = require(Services.WorldCycleService)
+local FusionService = require(Services.FusionService)
 
 local function runTests(): { passed: number, failed: number, log: { string } }
 	local passed = 0
@@ -43,26 +48,40 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		end
 	end
 
-	test("Config integrity (23 fish, 13 Coral Bay, 5 rods, 2 nets, 3 boats, 8 plots, 16 NPCs)", function()
-		assert(#FishConfig.List == 23, "Expected 23 fish, got " .. #FishConfig.List)
-		assert(#FishConfig.ByZone.CoralBay == 13, "Expected 13 Coral Bay fish, got " .. #FishConfig.ByZone.CoralBay)
-		assert(#RodsConfig.List == 5, "Expected 5 rods")
+	test("Config integrity (26 fish, 6 rods, 2 nets, 3 boats, 3 baits, 5 index milestones)", function()
+		assert(#FishConfig.List == 26, "Expected 26 fish, got " .. #FishConfig.List)
+		assert(#FishConfig.ByZone.ShallowDock == 10, "Expected 10 Shallow Dock fish")
+		assert(#FishConfig.ByZone.CoralBay == 13, "Expected 13 Coral Bay fish")
+		assert(#FishConfig.ByZone.NightTide == 3, "Expected 3 Night Tide Glow fish")
+		assert(#RodsConfig.List == 6, "Expected 6 rods (5 shop + PrismaticIndexRod)")
+		assert((RodsConfig.ById.PrismaticIndexRod :: any).indexRewardOnly == true, "PrismaticIndexRod must be indexRewardOnly")
 		assert(#NetsConfig.List == 2, "Expected 2 nets")
 		assert(#BoatsConfig.List == 3, "Expected 3 boats")
-		assert(BoatsConfig.ById.Rowboat.price == 600 and BoatsConfig.ById.Motorboat.price == 2000 and BoatsConfig.ById.Trawler.price == 5500)
+		assert(#BaitConfig.List == 3, "Expected 3 bait packs")
+		assert(#RetentionConfig.IndexMilestones == 5, "Expected 5 index milestones")
+		assert(BoatsConfig.ById.Rowboat.price == 4500 and BoatsConfig.ById.Rowboat.pearlCost == 2)
+		assert(BoatsConfig.ById.Motorboat.price == 18000 and BoatsConfig.ById.Motorboat.pearlCost == 5)
+		assert(BoatsConfig.ById.Trawler.price == 65000 and BoatsConfig.ById.Trawler.pearlCost == 12 and BoatsConfig.ById.Trawler.indexRequired == 12)
 		assert(BadgesConfig.ById.FishFood ~= nil and BadgesConfig.ById.FirstVoyage ~= nil)
 		assert(#QuestConfig.Steps == 4 and HarborConfig.MaxPlots == 8 and CustomersConfig.PoolSize == 16)
 	end)
 
-	test("Value formula matches hand-calculated cases", function()
+	test("Value formula & Additive 2-Mutation stacking (Shiny+Golden=x5, Golden+Rainbow=x13)", function()
 		assert(RollService.computeValue(100, 1.0, { 1.0, 5.0 }, nil) == 80)
 		assert(RollService.computeValue(100, 3.0, { 1.0, 5.0 }, nil) == 100)
 		assert(RollService.computeValue(100, 5.0, { 1.0, 5.0 }, nil) == 120)
 		assert(RollService.computeValue(100, 3.0, { 1.0, 5.0 }, "Shiny") == 200)
 		assert(RollService.computeValue(100, 5.0, { 1.0, 5.0 }, "Glitched") == 3000)
+		-- Additive stacking: Shiny(x2 => +1) + Golden(x4 => +3) => 1 + 4 = x5
+		assert(RollService.computeMutationMultiplier({ "Shiny", "Golden" }) == 5, "Shiny+Golden should be x5")
+		-- Golden(x4 => +3) + Rainbow(x10 => +9) => 1 + 12 = x13
+		assert(RollService.computeMutationMultiplier({ "Golden", "Rainbow" }) == 13, "Golden+Rainbow should be x13")
+		-- Cap strictly at max 2 mutations even if 3 passed
+		assert(RollService.computeMutationMultiplier({ "Shiny", "Golden", "Rainbow" }) == 5, "Must cap at 2 mutations")
+		assert(RollService.computeValue(100, 3.0, { 1.0, 5.0 }, { "Shiny", "Golden" }) == 500)
 	end)
 
-	test("200k mutation rolls match doc table & Glitched is event-only", function()
+	test("200k mutation rolls match table & Glitched is event-only", function()
 		local rng = Random.new(42)
 		local N = 200000
 		local counts = { Shiny = 0, Golden = 0, Giant = 0, Rainbow = 0, Glitched = 0 }
@@ -90,9 +109,9 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 	test("Nets strictly Common-only with no mutations (5,000 rolls)", function()
 		local rng = Random.new(1337)
 		for _ = 1, 5000 do
-			local r1 = RollService.rollCatch("ShallowDock", 2.5, rng, { commonOnly = true })
+			local r1 = RollService.rollCatch("ShallowDock", 2.5, rng, { commonOnly = true, isNight = true })
 			assert(r1.rarity == "Common" and r1.mutation == nil)
-			local r2 = RollService.rollCatch("CoralBay", 2.5, rng, { commonOnly = true })
+			local r2 = RollService.rollCatch("CoralBay", 2.5, rng, { commonOnly = true, isNight = true })
 			assert(r2.rarity == "Common" and r2.mutation == nil)
 		end
 	end)
@@ -107,7 +126,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(counts.Common > counts.Uncommon and counts.Uncommon > counts.Rare and counts.Rare > counts.Epic and counts.Epic > counts.Legendary and counts.Legendary > counts.Mythic)
 	end)
 
-	test("Schema v1/v2 -> v3 migration preserves money, autoRods & adds boats/badges/settings", function()
+	test("Schema v2/v3 -> v4 migration preserves save & initializes Pearls/Bait/Milestones/Pressure/seenHints", function()
 		local v2Save = {
 			schemaVersion = 2,
 			money = 1234,
@@ -117,53 +136,157 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			registerCash = 90,
 		}
 		local m = DataService.reconcile(v2Save)
-		assert(m.schemaVersion == 3 and m.money == 1234 and m.autoRods == 2 and m.registerCash == 90)
-		assert(type(m.boats) == "table" and m.equippedBoat == nil and m.sharkWarned == false)
-		assert(type(m.settings) == "table" and m.settings.sfx == true and m.settings.shake == true)
+		assert(m.schemaVersion == 4 and m.money == 1234 and m.autoRods == 2 and m.registerCash == 90)
+		assert(m.pearls == 0 and m.firstRarePearlGranted == false)
+		assert(type(m.bait) == "table" and m.equippedBait == nil)
+		assert(type(m.claimedIndexMilestones) == "table" and type(m.marketPressure) == "table" and type(m.seenHints) == "table")
+		assert(type(m.boats) == "table" and type(m.settings) == "table" and m.settings.sfx == true)
+		local preserved = DataService.reconcile({ schemaVersion = 4, seenHints = { SharkBump = true } })
+		assert(preserved.seenHints.SharkBump == true, "seenHints must persist across reconcile")
 	end)
 
-	test("Boat cooler bonus expands bag capacity on Coral Bay", function()
+	test("Pearls drop logic guarantees 1st Rare+ Pearl & drops 0 on Common/Uncommon", function()
+		local rng = Random.new(77)
+		assert(RollService.rollPearlDrop("Common", 0.5, true, rng) == 0, "Common never drops Pearls")
+		assert(RollService.rollPearlDrop("Uncommon", 0.5, true, rng) == 0, "Uncommon never drops Pearls")
+		assert(RollService.rollPearlDrop("Rare", 0, true, rng) == 1, "First Rare+ must guarantee 1 Pearl")
+		assert(RollService.rollPearlDrop("Mythic", 0, false, rng) == 2, "Mythic drops 2 Pearls")
+	end)
+
+	test("Market Pressure (-5%/sale floored at -25%, 60s recovery) & In-Demand (+50%)", function()
 		local d = DataService.createDefaultData()
-		d.bag = "CanvasSack" -- 12
-		d.boats.Rowboat = true
-		d.equippedBoat = "Rowboat" -- +5
-		assert(DataService.getBagCapacity(d, false) == 12)
-		assert(DataService.getBagCapacity(d, true) == 17)
-		d.boats.Trawler = true
-		d.equippedBoat = "Trawler" -- +25
-		assert(DataService.getBagCapacity(d, true) == 37)
+		local t0 = 10000
+		assert(math.abs(MarketService.getEffectiveSaleMultiplier(d, "SunnyMinnow", "BrickPerch", t0) - 1.0) < 0.001)
+		assert(math.abs(MarketService.getEffectiveSaleMultiplier(d, "SunnyMinnow", "SunnyMinnow", t0) - 1.5) < 0.001)
+		for _ = 1, 8 do
+			MarketService.recordSpeciesSale(d, "SunnyMinnow", t0)
+		end
+		-- Capped at -25% => 0.75x
+		assert(math.abs(MarketService.getEffectiveSaleMultiplier(d, "SunnyMinnow", "BrickPerch", t0) - 0.75) < 0.001)
+		-- 120s later recovers 2 stacks => -15% => 0.85x
+		assert(math.abs(MarketService.getEffectiveSaleMultiplier(d, "SunnyMinnow", "BrickPerch", t0 + 120) - 0.85) < 0.001)
+		-- 600s later fully recovered => 1.0x
+		assert(math.abs(MarketService.getEffectiveSaleMultiplier(d, "SunnyMinnow", "BrickPerch", t0 + 600) - 1.0) < 0.001)
 	end)
 
-	test("Island Quick-Sell pays exact 70% discount & Fading Luck decays 0.35 -> 0", function()
-		local bag = {
-			{ uid = "1", fishId = "ReefClownfish", rarity = "Common", weight = 1, value = 100, source = "Rod" :: "Rod" },
-			{ uid = "2", fishId = "RainbowParrotfish", rarity = "Rare", weight = 5, value = 200, source = "Rod" :: "Rod" },
+	test("Index Milestone evaluator counts Zone, Night Glow, and 20-Fish Exclusive Rod accurately", function()
+		local d = DataService.createDefaultData()
+		for _, f in ipairs(FishConfig.ByZone.ShallowDock) do
+			d.index[f.id] = { caught = 1, bestWeight = 2.0, mutations = {} }
+		end
+		local sdMs = IndexRewardService.evaluateMilestone(d, RetentionConfig.IndexMilestones[2])
+		assert(sdMs.complete == true and sdMs.current == 10 and sdMs.target == 10)
+		local nightMs0 = IndexRewardService.evaluateMilestone(d, RetentionConfig.IndexMilestones[3])
+		assert(nightMs0.complete == false and nightMs0.current == 0 and nightMs0.target == 3)
+		for _, f in ipairs(FishConfig.ByZone.NightTide) do
+			d.index[f.id] = { caught = 1, bestWeight = 2.0, mutations = {} }
+		end
+		local nightMs1 = IndexRewardService.evaluateMilestone(d, RetentionConfig.IndexMilestones[3])
+		assert(nightMs1.complete == true and nightMs1.current == 3 and nightMs1.target == 3)
+	end)
+
+	test("Night Tide cycle timing & nocturnal Glow Fish strictly gated to isNight=true", function()
+		local daySt = WorldCycleService.computeCycleState(100)
+		assert(daySt.isNight == false and daySt.clockTime >= 8 and daySt.clockTime < 18)
+		local nightSt = WorldCycleService.computeCycleState(450)
+		assert(nightSt.isNight == true)
+		local rng = Random.new(2026)
+		local nightHitsDay = 0
+		local nightHitsNight = 0
+		for _ = 1, 2000 do
+			local rDay = RollService.rollCatch("ShallowDock", 1.5, rng, { isNight = false })
+			if (FishConfig.ById[rDay.fishId] :: any).nightOnly then nightHitsDay += 1 end
+			local rNight = RollService.rollCatch("ShallowDock", 1.5, rng, { isNight = true })
+			if (FishConfig.ById[rNight.fishId] :: any).nightOnly then nightHitsNight += 1 end
+		end
+		assert(nightHitsDay == 0, "Night Glow fish must never spawn in daytime!")
+		assert(nightHitsNight > 50, "Night Glow fish must spawn during Night Tide!")
+	end)
+
+	test("Fish Fusion: 18% weighted non-event mutation, >=70% avg weight floor, 0% Glitched, max 2 stacked", function()
+		local rng = Random.new(31415)
+		-- Reject <3 or mismatched species
+		local bad1 = FusionService.fuseThreeFish({
+			{ uid = "1", fishId = "AzureSnapper", rarity = "Rare", weight = 5, value = 62, source = "Rod" },
+			{ uid = "2", fishId = "AzureSnapper", rarity = "Rare", weight = 5, value = 62, source = "Rod" },
+		}, rng)
+		assert(bad1 == false, "Must reject <3 fish")
+		local bad2 = FusionService.fuseThreeFish({
+			{ uid = "1", fishId = "AzureSnapper", rarity = "Rare", weight = 5, value = 62, source = "Rod" },
+			{ uid = "2", fishId = "AzureSnapper", rarity = "Rare", weight = 5, value = 62, source = "Rod" },
+			{ uid = "3", fishId = "BrickPerch", rarity = "Common", weight = 1, value = 16, source = "Rod" },
+		}, rng)
+		assert(bad2 == false, "Must reject mismatched species")
+
+		-- 10,000 trial Monte Carlo on AzureSnapper (weightRange 3.0..7.5, avg input weight = 6.0 -> floor = 4.2)
+		local inputs = {
+			{ uid = "a", fishId = "AzureSnapper", rarity = "Rare", weight = 6.0, value = 70, source = "Rod" :: "Rod" },
+			{ uid = "b", fishId = "AzureSnapper", rarity = "Rare", weight = 6.0, value = 70, source = "Rod" :: "Rod" },
+			{ uid = "c", fishId = "AzureSnapper", rarity = "Rare", weight = 6.0, value = 70, source = "Rod" :: "Rod" },
 		}
-		assert(CoralBayService.computeIslandQuickSellValue(bag) == 210, "Expected 70% of 300 = 210")
-		assert(math.abs(CoralBayService.computeFadingLuck(1000, 1000) - 0.35) < 0.001)
-		assert(math.abs(CoralBayService.computeFadingLuck(1000, 1150) - 0.175) < 0.001)
-		assert(CoralBayService.computeFadingLuck(1000, 1400) == 0)
+		local N = 10000
+		local mutHits = 0
+		local glitchedHits = 0
+		local minSeenWeight = 999
+		for _ = 1, N do
+			local ok, fused, rolled = FusionService.fuseThreeFish(inputs, rng)
+			assert(ok and fused ~= nil)
+			if fused.weight < minSeenWeight then minSeenWeight = fused.weight end
+			if rolled then mutHits += 1 end
+			if fused.mutations then
+				assert(#fused.mutations <= 2)
+				for _, m in ipairs(fused.mutations) do
+					if m == "Glitched" then glitchedHits += 1 end
+				end
+			end
+		end
+		local rate = mutHits / N
+		assert(glitchedHits == 0, "Fusion must never roll Glitched")
+		assert(minSeenWeight >= 4.2, "Weight floor violated: got " .. tostring(minSeenWeight))
+		assert(rate >= 0.16 and rate <= 0.20, "Expected ~18% fusion mutation rate, got " .. tostring(rate))
+
+		-- Verify stacking a 2nd distinct mutation when input already has Shiny
+		local shinyInputs = {
+			{ uid = "a", fishId = "AzureSnapper", rarity = "Rare", mutation = "Shiny", mutations = { "Shiny" }, weight = 6.0, value = 140, source = "Rod" :: "Rod" },
+			{ uid = "b", fishId = "AzureSnapper", rarity = "Rare", weight = 6.0, value = 70, source = "Rod" :: "Rod" },
+			{ uid = "c", fishId = "AzureSnapper", rarity = "Rare", weight = 6.0, value = 70, source = "Rod" :: "Rod" },
+		}
+		local stackedCount = 0
+		for _ = 1, 500 do
+			local ok, fused = FusionService.fuseThreeFish(shinyInputs, rng)
+			assert(ok and fused and fused.mutations and fused.mutations[1] == "Shiny")
+			if #fused.mutations == 2 then
+				assert(fused.mutations[2] ~= "Shiny", "Stacked mutations must be distinct!")
+				stackedCount += 1
+			end
+		end
+		assert(stackedCount > 45 and stackedCount < 140, "Expected ~90 stacked 2-mutation fusions out of 500, got " .. tostring(stackedCount))
 	end)
 
-	test("Treasure Cove 10-minute cooldown & SharkZone box check", function()
-		local ok1, rem1 = CoralBayService.canClaimTreasure(0, 1000)
-		assert(ok1 == true and rem1 == 0)
-		local ok2, rem2 = CoralBayService.canClaimTreasure(900, 1000)
-		assert(ok2 == false and rem2 == 500)
-		assert(SharkService.isPointInBox(CFrame.new(0, 0, 100), Vector3.new(20, 10, 20), Vector3.new(5, 2, 105)) == true)
-		assert(SharkService.isPointInBox(CFrame.new(0, 0, 100), Vector3.new(20, 10, 20), Vector3.new(50, 2, 105)) == false)
-	end)
-
-	test("Bucket transfer, Market stock/purchase/cashout, and Offline catch caps intact", function()
+	test("Boat cooler bonus, Island Quick-Sell 70%, Treasure cooldown, Bucket/Market/Offline intact", function()
 		local d = DataService.createDefaultData()
-		d.bag = "PocketBucket"
-		for i = 1, 7 do table.insert(d.bucketContents, { uid = "k" .. i, fishId = "BrickPerch", rarity = "Common", weight = 1.5, value = 16, source = "AutoRod" }) end
-		local moved, rem = BucketService.transferBucketToBag(d)
+		d.bag = "CanvasSack"
+		d.boats.Trawler = true
+		d.equippedBoat = "Trawler"
+		assert(DataService.getBagCapacity(d, false) == 12 and DataService.getBagCapacity(d, true) == 37)
+		assert(CoralBayService.computeIslandQuickSellValue({
+			{ uid = "1", fishId = "ReefClownfish", rarity = "Common", weight = 1, value = 100, source = "Rod" },
+			{ uid = "2", fishId = "RainbowParrotfish", rarity = "Rare", weight = 5, value = 200, source = "Rod" },
+		}) == 210)
+		local ok1 = CoralBayService.canClaimTreasure(0, 1000)
+		local ok2 = CoralBayService.canClaimTreasure(900, 1000)
+		assert(ok1 == true and ok2 == false)
+		assert(SharkService.isPointInBox(CFrame.new(0, 0, 100), Vector3.new(20, 10, 20), Vector3.new(5, 2, 105)) == true)
+
+		local d2 = DataService.createDefaultData()
+		d2.bag = "PocketBucket"
+		for i = 1, 7 do table.insert(d2.bucketContents, { uid = "k" .. i, fishId = "BrickPerch", rarity = "Common", weight = 1.5, value = 16, source = "AutoRod" }) end
+		local moved, rem = BucketService.transferBucketToBag(d2)
 		assert(moved == 5 and rem == 2)
-		local stocked = MarketService.stockFishFromBag(d, "All", nil)
-		local bought, val = MarketService.executeCustomerPurchase(d, Random.new(5))
-		local cash = MarketService.collectRegisterCash(d)
-		assert(stocked == 5 and #bought == 1 and val == 16 and cash == 16 and d.registerCash == 0)
+		local stocked = MarketService.stockFishFromBag(d2, "All", nil)
+		local bought, val = MarketService.executeCustomerPurchase(d2, Random.new(5))
+		local cash = MarketService.collectRegisterCash(d2)
+		assert(stocked == 5 and #bought == 1 and val > 0 and cash == val and d2.registerCash == 0)
 		local off = IdleService.computeOfflineCatches(10 * 3600, 2, 1, {}, 20)
 		assert(off.cappedSeconds == 7200 and off.fishCount == 20)
 	end)

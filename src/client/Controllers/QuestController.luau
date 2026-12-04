@@ -1,7 +1,9 @@
 --!strict
 
--- Guided first-3-minutes Quest Banner + Glowing 3D Arrow (doc Part 1 §1):
--- Supports "Plot:<PartName>" targets resolved inside the player's own harbor plot.
+-- World-First Glowing 3D Guide Beam Controller (design.md §2, §8 & User Locked-In Decision):
+-- • Guides starter players through the 4 onboarding steps using a quiet 3D beam (no permanent top banner!)
+-- • Powers "Where's the Shop?" — shows a glowing 3D path/arrow to the physical Harbor Shop and auto-clears on arrival (NEVER teleports!)
+-- • Powers "Find My Plot" — shows a subtle guide beam to your assigned Harbor Plot!
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,17 +13,17 @@ local QuestConfig = require(Shared.Config.Quest)
 local Palette = require(Shared.Config.Palette)
 
 local State = require(script.Parent.Parent.State)
-local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
+local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
 
 local localPlayer = Players.LocalPlayer
 
 local QuestController = {}
 
-local bannerFrame: Frame
-local promptLabel: TextLabel
 local guideBeam: Beam? = nil
 local playerAttachment: Attachment? = nil
 local targetAttachment: Attachment? = nil
+local manualGuideTarget: string? = nil
+local lastAnnouncedStep = 0
 
 local function clearArrow()
 	if guideBeam then
@@ -52,7 +54,6 @@ local function findTargetPart(targetName: string): BasePart?
 				end
 			end
 		end
-		-- Fallback to hub ShallowDockWater if player has no plot (server full)
 		if partName == "PlotWater" then
 			local fallback = workspace:FindFirstChild("ShallowDockWater", true)
 			if fallback and fallback:IsA("BasePart") then
@@ -73,7 +74,7 @@ local function findTargetPart(targetName: string): BasePart?
 	return nil
 end
 
-local function updateArrow(targetName: string?)
+local function updateArrow(targetName: string?, beamColor: Color3?)
 	clearArrow()
 	if not targetName then
 		return
@@ -87,89 +88,119 @@ local function updateArrow(targetName: string?)
 	end
 
 	local att0 = Instance.new("Attachment")
-	att0.Name = "QuestArrowStart"
+	att0.Name = "GuideArrowStart"
 	att0.Position = Vector3.new(0, 0.5, 0)
 	att0.Parent = hrp
 	playerAttachment = att0
 
 	local att1 = Instance.new("Attachment")
-	att1.Name = "QuestArrowEnd"
+	att1.Name = "GuideArrowEnd"
 	att1.Position = Vector3.new(0, 2.5, 0)
 	att1.Parent = targetPart
 	targetAttachment = att1
 
+	local c = beamColor or Palette.Colors.Highlight
 	local beam = Instance.new("Beam")
-	beam.Name = "QuestGuideArrow"
+	beam.Name = "HarborGuideArrow"
 	beam.Attachment0 = att0
 	beam.Attachment1 = att1
-	beam.Color = ColorSequence.new(Palette.Colors.Highlight, Color3.fromRGB(255, 248, 172))
+	beam.Color = ColorSequence.new(c, Color3.fromRGB(255, 255, 224))
 	beam.LightEmission = 1
 	beam.LightInfluence = 0
-	beam.Width0 = 0.75
-	beam.Width1 = 1.65
+	beam.Width0 = 0.7
+	beam.Width1 = 1.6
 	beam.FaceCamera = true
 	beam.Texture = "rbxassetid://446111271"
-	beam.TextureSpeed = 2.2
+	beam.TextureSpeed = 2.4
 	beam.TextureLength = 3.5
 	beam.Transparency = NumberSequence.new(0.1)
 	beam.Parent = hrp
 	guideBeam = beam
 end
 
-local function refreshQuest(state: any)
-	if not bannerFrame then
+local function refreshGuide(state: any)
+	if manualGuideTarget then
+		local col = if manualGuideTarget == "ShopStall" then Palette.Colors.Success else Palette.Colors.Water
+		updateArrow(manualGuideTarget, col)
 		return
 	end
+
 	local stepIndex = tonumber(state.questStep) or 1
 	local step = QuestConfig.Steps[stepIndex]
 	if not step then
-		bannerFrame.Visible = false
 		clearArrow()
 		return
 	end
 
-	bannerFrame.Visible = true
-	local progress = math.min(step.target, tonumber(state.questProgress) or 0)
-	if step.target > 1 then
-		promptLabel.Text = string.format("★ %s  (%d/%d)", step.prompt, progress, step.target)
-	else
-		promptLabel.Text = "★ " .. step.prompt
+	-- Announce new starter quest step quietly ONCE via ToastQueue (no permanent banner clutter!)
+	if stepIndex ~= lastAnnouncedStep then
+		lastAnnouncedStep = stepIndex
+		ToastQueue.push({
+			text = "★ " .. step.prompt,
+			color = Palette.Colors.Highlight,
+			duration = 2.8,
+			mergeKey = "QuestStep_" .. tostring(stepIndex),
+		})
 	end
 
-	updateArrow(step.arrowTarget)
+	updateArrow(step.arrowTarget, Palette.Colors.Highlight)
 end
 
-function QuestController.mount(parentGui: ScreenGui)
-	bannerFrame = ChunkyUI.createPanel({
-		name = "QuestBanner",
-		size = UDim2.fromOffset(390, 40),
-		position = UDim2.new(0.5, 0, 0, 96),
-		anchorPoint = Vector2.new(0.5, 0),
-		bgColor = Palette.Colors.Highlight,
-		parent = parentGui,
-		zIndex = 8,
+-- "Where's the Shop?" — strictly shows a glowing path/arrow to the physical Harbor Shop (NO teleport!)
+function QuestController.showShopGuide()
+	manualGuideTarget = "ShopStall"
+	updateArrow("ShopStall", Palette.Colors.Success)
+	ToastQueue.push({
+		text = "🧭 Follow the green arrow to the Harbor Shop!",
+		color = Palette.Colors.Success,
+		duration = 2.6,
+		mergeKey = "ShopGuide",
 	})
+end
 
-	promptLabel = ChunkyUI.createLabel({
-		name = "Prompt",
-		text = "★ Walk to your pier and catch 3 fish! (0/3)",
-		size = UDim2.new(1, -18, 1, 0),
-		position = UDim2.new(0, 9, 0, 0),
-		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 17,
-		parent = bannerFrame,
-		zIndex = 9,
-		stroke = true,
+function QuestController.showPlotGuide()
+	manualGuideTarget = "Plot:MarketCounter"
+	updateArrow("Plot:MarketCounter", Palette.Colors.Water)
+	ToastQueue.push({
+		text = "🧭 Follow the blue arrow to your Harbor Plot!",
+		color = Palette.Colors.Water,
+		duration = 2.4,
+		mergeKey = "PlotGuide",
 	})
+end
 
-	State.onChanged(refreshQuest)
+function QuestController.clearManualGuide()
+	if manualGuideTarget then
+		manualGuideTarget = nil
+		refreshGuide(State.get())
+	end
+end
+
+function QuestController.mount(_parentGui: ScreenGui?)
+	State.onChanged(refreshGuide)
 	State.onPlotAssigned(function()
-		task.defer(refreshQuest, State.get())
+		task.defer(refreshGuide, State.get())
 	end)
 
 	localPlayer.CharacterAdded:Connect(function()
 		task.wait(0.6)
-		refreshQuest(State.get())
+		refreshGuide(State.get())
+	end)
+
+	-- Auto-clear "Where's the Shop?" / "Find My Plot" arrow once player walks to destination!
+	task.spawn(function()
+		while true do
+			task.wait(0.5)
+			if manualGuideTarget then
+				local char = localPlayer.Character
+				local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+				local tgt = findTargetPart(manualGuideTarget)
+				if hrp and tgt and (hrp.Position - tgt.Position).Magnitude <= 18 then
+					manualGuideTarget = nil
+					refreshGuide(State.get())
+				end
+			end
+		end
 	end)
 end
 

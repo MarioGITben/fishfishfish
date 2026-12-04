@@ -11,6 +11,7 @@ export type RodInfo = {
 	accentColor: Color3,
 	length: number,
 	order: number,
+	indexRewardOnly: boolean?,
 	description: string,
 }
 
@@ -79,7 +80,21 @@ local List: { RodInfo } = {
 		accentColor = Color3.fromRGB(255, 248, 174),
 		length = 8.0,
 		order = 5,
-		description = "Legendary gleaming rod with maximum luck.",
+		description = "Legendary gleaming rod with maximum shop luck.",
+	},
+	{
+		id = "PrismaticIndexRod",
+		displayName = "Prismatic Index Rod",
+		price = 0,
+		luck = 2.85,
+		biteMin = 0.85,
+		biteMax = 1.85,
+		color = Color3.fromRGB(255, 96, 206),
+		accentColor = Color3.fromRGB(72, 238, 255),
+		length = 8.4,
+		order = 6,
+		indexRewardOnly = true,
+		description = "Exclusive Fish Index Master rod — cannot be bought with cash!",
 	},
 }
 

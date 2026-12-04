@@ -1,59 +1,106 @@
 --!strict
 
--- Client fishing state, ContextActionService input, and thumb-friendly action button state.
+-- Client Fishing Controller (design.md §5 & User Locked-In Decision):
+-- • Keeps fast, server-validated 1-tap CAST -> wait -> 1-tap REEL
+-- • Shows a BIG, thumb-friendly Bite Timing Bar at bottom-center ONLY during the active bite window
+-- • Routes common catches & feedback to ToastQueue (Rare+ / Mutated / First catches get full celebration!)
 
 local ContextActionService = game:GetService("ContextActionService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
+local RarityConfig = require(Shared.Config.Rarity)
+local MutationsConfig = require(Shared.Config.Mutations)
+local Format = require(Shared.Util.Format)
 
+local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
+local UIState = require(script.Parent.Parent.UI.UIState)
+local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
 local EffectsController = require(script.Parent.EffectsController)
 local CatchPopupController = require(script.Parent.CatchPopupController)
 
-export type FishingPhase = "Idle" | "Casting" | "Biting"
+export type Phase = "Idle" | "Casting" | "Biting"
 
 local FishingController = {}
 
-local phase: FishingPhase = "Idle"
+local phase: Phase = "Idle"
 local activeBiteToken: string? = nil
-local actionButton: TextButton? = nil
-local statusLabel: TextLabel? = nil
-local statusClearToken = 0
+local phaseListeners: { (Phase) -> () } = {}
 
-local function showStatus(msg: string, color: Color3, duration: number?)
-	if not statusLabel then
+-- Big thumb-friendly Bite Timing Bar (shown ONLY while a fish is biting!)
+local biteBarGui: ScreenGui
+local biteBarBtn: TextButton
+local biteFill: Frame
+local biteWindowEnd = 0
+local biteWindowDur = 1.4
+local biteConn: RBXScriptConnection? = nil
+
+local function setPhase(nextPhase: Phase)
+	if phase == nextPhase then
 		return
 	end
-	statusClearToken += 1
-	local token = statusClearToken
-	statusLabel.Text = msg
-	statusLabel.TextColor3 = color
-	statusLabel.Visible = true
-	if duration and duration > 0 then
-		task.delay(duration, function()
-			if statusClearToken == token and statusLabel then
-				statusLabel.Visible = false
-			end
-		end)
+	phase = nextPhase
+	UIState.setFishing(phase ~= "Idle")
+	for _, cb in ipairs(phaseListeners) do
+		task.spawn(cb, phase)
 	end
 end
 
-local function refreshButton()
-	if not actionButton then
+local function hideBiteBar()
+	if biteConn then
+		biteConn:Disconnect()
+		biteConn = nil
+	end
+	if biteBarBtn then
+		biteBarBtn.Visible = false
+	end
+end
+
+local function showBiteBar(windowSeconds: number)
+	hideBiteBar()
+	if not biteBarBtn then
 		return
 	end
-	if phase == "Idle" then
-		actionButton.Text = "CAST ROD"
-		actionButton.BackgroundColor3 = Palette.Colors.Water
-	elseif phase == "Casting" then
-		actionButton.Text = "WAITING..."
-		actionButton.BackgroundColor3 = Palette.Colors.DockWood
-	elseif phase == "Biting" then
-		actionButton.Text = "REEL NOW! (!)"
-		actionButton.BackgroundColor3 = Palette.Colors.Highlight
-	end
+	biteWindowDur = math.max(0.4, windowSeconds)
+	biteWindowEnd = os.clock() + biteWindowDur
+
+	biteFill.Size = UDim2.fromScale(1, 1)
+	biteFill.BackgroundColor3 = Palette.Colors.Success
+	biteBarBtn.Position = UDim2.new(0.5, 0, 1, 60)
+	biteBarBtn.Visible = true
+	TweenService:Create(biteBarBtn, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Position = UDim2.new(0.5, 0, 1, -78),
+	}):Play()
+
+	biteConn = RunService.RenderStepped:Connect(function()
+		local rem = math.max(0, biteWindowEnd - os.clock())
+		local frac = math.clamp(rem / biteWindowDur, 0, 1)
+		biteFill.Size = UDim2.fromScale(frac, 1)
+		if frac < 0.35 then
+			biteFill.BackgroundColor3 = Palette.Colors.DangerAlert
+		elseif frac < 0.65 then
+			biteFill.BackgroundColor3 = Palette.Colors.Highlight
+		else
+			biteFill.BackgroundColor3 = Palette.Colors.Success
+		end
+		if rem <= 0 then
+			hideBiteBar()
+		end
+	end)
+end
+
+function FishingController.getPhase(): Phase
+	return phase
+end
+
+function FishingController.onPhaseChanged(cb: (Phase) -> ())
+	table.insert(phaseListeners, cb)
+	task.defer(cb, phase)
 end
 
 function FishingController.triggerAction()
@@ -62,39 +109,91 @@ function FishingController.triggerAction()
 	elseif phase == "Biting" and activeBiteToken then
 		local tok = activeBiteToken
 		activeBiteToken = nil
-		phase = "Idle"
-		refreshButton()
+		hideBiteBar()
 		Net.get("Reel"):FireServer(tok)
 	elseif phase == "Casting" then
-		phase = "Idle"
-		activeBiteToken = nil
-		refreshButton()
 		Net.get("Reel"):FireServer("")
 	end
 end
 
-function FishingController.bindUI(button: TextButton, statusLbl: TextLabel)
-	actionButton = button
-	statusLabel = statusLbl
-	button.Activated:Connect(function()
-		FishingController.triggerAction()
-	end)
-	refreshButton()
-end
+-- Legacy no-op bindUI kept for safe compatibility
+function FishingController.bindUI(_button: TextButton?, _statusLbl: TextLabel?) end
 
 function FishingController.Init()
+	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+
+	-- Bite Timing Bar lives on HUD layer (DisplayOrder = 12, DeviceSafeInsets)
+	biteBarGui = Instance.new("ScreenGui")
+	biteBarGui.Name = "HarborBiteBarGui"
+	biteBarGui.ResetOnSpawn = false
+	biteBarGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	biteBarGui.DisplayOrder = 12
+	biteBarGui.Parent = playerGui
+
+	biteBarBtn = ChunkyUI.createGlossyButton({
+		name = "BiteTimingBar",
+		text = "",
+		size = UDim2.fromOffset(296, 62),
+		position = UDim2.new(0.5, 0, 1, -78),
+		anchorPoint = Vector2.new(0.5, 1),
+		color = Palette.Colors.PanelDark,
+		textSize = 20,
+		parent = biteBarGui,
+		zIndex = 12,
+		onClick = function()
+			FishingController.triggerAction()
+		end,
+	})
+	biteBarBtn.Visible = false
+
+	local track = Instance.new("Frame")
+	track.Name = "Track"
+	track.Size = UDim2.new(1, -18, 1, -16)
+	track.Position = UDim2.fromScale(0.5, 0.5)
+	track.AnchorPoint = Vector2.new(0.5, 0.5)
+	track.BackgroundColor3 = Palette.Colors.OutlineDark
+	track.BorderSizePixel = 0
+	track.ZIndex = 13
+	track.Parent = biteBarBtn
+	ChunkyUI.addCorner(track, UDim.new(0, 10))
+
+	biteFill = Instance.new("Frame")
+	biteFill.Name = "Fill"
+	biteFill.Size = UDim2.fromScale(1, 1)
+	biteFill.BackgroundColor3 = Palette.Colors.Success
+	biteFill.BorderSizePixel = 0
+	biteFill.ZIndex = 14
+	biteFill.Parent = track
+	ChunkyUI.addCorner(biteFill, UDim.new(0, 10))
+
+	ChunkyUI.createLabel({
+		name = "Prompt",
+		text = "🎣  TAP REEL NOW!  !",
+		size = UDim2.fromScale(1, 1),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 22,
+		font = Palette.Fonts.Banner,
+		parent = track,
+		zIndex = 15,
+		stroke = true,
+	})
+
 	Net.get("CastAccepted").OnClientEvent:Connect(function(payload)
 		if type(payload) ~= "table" then
 			return
 		end
-		phase = "Casting"
 		activeBiteToken = nil
-		refreshButton()
+		setPhase("Casting")
 		if payload.splashPos then
 			EffectsController.onCastAccepted(payload.splashPos)
 		end
 		if payload.isFirstCatch then
-			showStatus("Wait for the ! then tap REEL!", Palette.Colors.Highlight, 2.5)
+			ToastQueue.push({
+				text = "Wait for the ! then tap REEL!",
+				color = Palette.Colors.Highlight,
+				duration = 2.4,
+				mergeKey = "FirstCatchHint",
+			})
 		end
 	end)
 
@@ -102,13 +201,12 @@ function FishingController.Init()
 		if type(payload) ~= "table" or type(payload.token) ~= "string" then
 			return
 		end
-		phase = "Biting"
 		activeBiteToken = payload.token
-		refreshButton()
+		setPhase("Biting")
+		showBiteBar(tonumber(payload.window) or 1.4)
 		if payload.splashPos then
 			EffectsController.onBite(payload.splashPos)
 		end
-		showStatus("BITE! TAP REEL NOW!", Palette.Colors.Highlight, 1.5)
 	end)
 
 	Net.get("CatchResult").OnClientEvent:Connect(function(payload)
@@ -116,63 +214,117 @@ function FishingController.Init()
 			return
 		end
 		if payload.source == "Rod" then
-			phase = "Idle"
 			activeBiteToken = nil
-			refreshButton()
+			hideBiteBar()
+			setPhase("Idle")
 		end
 		EffectsController.onCatch(payload)
-		CatchPopupController.show(payload)
+
+		-- Quiet by default: Common/Uncommon standard catches show a crisp Toast;
+		-- Rare+, Mutated, First Catch, or New Index discovery gets the bigger celebration moment!
+		local isRareOrBetter = RarityConfig.RareOrBetter[payload.rarity] == true
+		local hasMut = (type(payload.mutation) == "string" and MutationsConfig.ById[payload.mutation] ~= nil)
+			or (type(payload.mutations) == "table" and #payload.mutations > 0)
+		local isBigMoment = isRareOrBetter or hasMut or payload.isFirstCatch or payload.isNewIndex
+
+		if payload.source == "Rod" then
+			if isBigMoment then
+				CatchPopupController.show(payload)
+				local tier = RarityConfig.Tiers[payload.rarity] or RarityConfig.Tiers.Rare
+				ToastQueue.push({
+					text = string.format("★ %s (%s • %s)", tostring(payload.displayName), Format.weight(payload.weight or 1), Format.money(payload.value or 1)),
+					color = tier.color,
+					duration = 2.8,
+					priority = "High",
+				})
+			else
+				ToastQueue.push({
+					text = string.format("Caught %s (%s • %s)", tostring(payload.displayName), Format.weight(payload.weight or 1), Format.money(payload.value or 1)),
+					color = Palette.Colors.Water,
+					duration = 2.1,
+					mergeKey = "Catch_" .. tostring(payload.fishId),
+					formatMerged = function(n)
+						return string.format("Caught %dx %s!", n, tostring(payload.displayName))
+					end,
+				})
+			end
+		end
 	end)
 
 	Net.get("FishEscaped").OnClientEvent:Connect(function(payload)
-		phase = "Idle"
 		activeBiteToken = nil
-		refreshButton()
+		hideBiteBar()
+		setPhase("Idle")
 		EffectsController.onEscape()
 
 		local reason = if type(payload) == "table" then payload.reason else ""
+		local msg: string? = nil
+		local col = Palette.Colors.Highlight
+
 		if reason == "BagFull" then
-			showStatus("Bag Full! Stock fish at YOUR Market!", Palette.Colors.DangerAlert, 2.5)
+			msg = "Bag full! Stock fish at your Market Stall."
+			col = Palette.Colors.DangerAlert
 		elseif reason == "TooFarFromWater" then
-			showStatus("Walk closer to the water to cast!", Palette.Colors.Highlight, 2.5)
-		elseif reason == "ZoneLocked" then
-			showStatus("Unlock Coral Bay in the Shop first!", Palette.Colors.DangerAlert, 2.5)
+			msg = "Step closer to the water to cast!"
 		elseif reason == "TooSlow" then
-			showStatus("Too slow! Tap faster on the !", Palette.Colors.DangerAlert, 2.0)
+			msg = "Too slow! Tap REEL while the bar is full."
+			col = Palette.Colors.DangerAlert
 		elseif reason == "TooEarly" then
-			showStatus("Pulled too early! Wait for !", Palette.Colors.Highlight, 1.8)
+			msg = "Pulled early! Wait for the ! bite."
 		elseif reason == "GoToMarket" then
-			showStatus("Walk up to YOUR Market Stall to stock fish!", Palette.Colors.Highlight, 2.5)
+			msg = "Walk up to your Market Stall to stock fish!"
 		elseif reason == "GoToBucket" then
-			showStatus("Walk up to YOUR Harbor Bucket to collect!", Palette.Colors.Highlight, 2.5)
+			msg = "Walk up to your Bucket to collect!"
 		elseif reason == "GoToCash" then
-			showStatus("Walk up to YOUR Cash Register to cash out!", Palette.Colors.Highlight, 2.5)
+			msg = "Walk up to your Cash Register to cash out!"
 		elseif reason == "BucketEmpty" then
-			showStatus("Your Harbor Bucket is empty!", Palette.Colors.Water, 2.0)
+			msg = "Your Bucket is empty right now."
+			col = Palette.Colors.Water
 		elseif reason == "BagEmpty" then
-			showStatus("Your Bag is empty — catch or collect fish first!", Palette.Colors.Water, 2.0)
+			msg = "Your Bag is empty — catch fish first!"
+			col = Palette.Colors.Water
 		elseif reason == "MarketFull" then
-			showStatus("Market display full! Wait for customers to buy!", Palette.Colors.Highlight, 2.5)
+			msg = "Market display full — wait for customers!"
 		elseif reason == "RegisterEmpty" then
-			showStatus("No cash yet — stock fish for customers!", Palette.Colors.Water, 2.0)
+			msg = "No cash yet — stock fish for customers!"
+			col = Palette.Colors.Water
 		elseif reason == "GoToShop" then
-			showStatus("Walk down the street to the Harbor Shop!", Palette.Colors.Highlight, 2.5)
+			msg = "Walk to the physical Harbor Shop to buy!"
 		elseif reason == "GoToRodSpot" then
-			showStatus("Step on your orange Rod Spot to plant!", Palette.Colors.Highlight, 2.5)
+			msg = "Step onto your orange Rod Spot to plant!"
 		elseif reason == "NeedBoat" then
-			showStatus("Buy a Boat at the Harbor Shop to sail to Coral Bay!", Palette.Colors.DangerAlert, 3.0)
+			msg = "Buy a Boat at the Harbor Shop to sail to Coral Bay!"
+			col = Palette.Colors.DangerAlert
 		elseif reason == "IslandFull" then
-			showStatus("Coral Bay is full right now — try again shortly!", Palette.Colors.Highlight, 2.5)
+			msg = "Coral Bay is full right now — try again soon!"
 		elseif reason == "TreasureCooldown" then
-			showStatus("Treasure Chest recharging! Come back in " .. tostring(payload.minutes or 1) .. "m!", Palette.Colors.Highlight, 2.5)
+			msg = "Treasure Chest recharging (" .. tostring(payload.minutes or 1) .. "m left)!"
 		elseif reason == "TooFarFromSellStall" then
-			showStatus("Walk up to the Coral Bay Sell Stall!", Palette.Colors.Highlight, 2.2)
+			msg = "Walk up to the Coral Bay Sell Stall!"
+		elseif reason == "NeedPearls" then
+			msg = "Need " .. tostring(payload.required or 1) .. " Pearls! Catch Rare+ fish or complete Bounties."
+		elseif reason == "NeedIndex" then
+			msg = "Discover " .. tostring(payload.required or 10) .. " unique fish in your Index first!"
+		elseif reason == "GoToFusion" then
+			msg = "Walk up to the Fish Fusion Station on the Shop Plaza!"
+		elseif reason == "NeedCoins" then
+			msg = "Not enough Coins for that!"
+			col = Palette.Colors.DangerAlert
+		end
+
+		if msg then
+			ToastQueue.push({
+				text = msg,
+				color = col,
+				duration = 2.3,
+				mergeKey = "Escape_" .. tostring(reason),
+			})
 		end
 	end)
 
-	-- Keyboard & Gamepad shortcut (Space / E / Gamepad R2)
+	-- PC & Gamepad fishing shortcut (F / Gamepad R2)
 	ContextActionService:BindAction("HarborFishAction", function(_, inputState)
-		if inputState == Enum.UserInputState.Begin then
+		if inputState == Enum.UserInputState.Begin and not UIState.get().hudDimmed then
 			FishingController.triggerAction()
 		end
 		return Enum.ContextActionResult.Pass

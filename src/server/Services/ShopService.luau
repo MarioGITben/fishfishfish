@@ -14,6 +14,7 @@ local NetsConfig = require(Shared.Config.Nets)
 local ZonesConfig = require(Shared.Config.Zones)
 local HarborConfig = require(Shared.Config.Harbor)
 local BoatsConfig = require(Shared.Config.Boats)
+local BaitConfig = require(Shared.Config.Bait)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -85,6 +86,7 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		category == "Rod"
 		or category == "Bag"
 		or category == "Boat"
+		or category == "Bait"
 		or category == "Net"
 		or category == "OfflineCap"
 		or category == "Zone"
@@ -102,6 +104,9 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		local rod = RodsConfig.ById[itemId]
 		if not rod then
 			return false, "Unknown rod"
+		end
+		if (rod :: any).indexRewardOnly then
+			return false, "Earned exclusively from Fish Index milestones!"
 		end
 		if data.rods[rod.id] then
 			return false, "Already owned"
@@ -237,19 +242,50 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		if data.boats[boat.id] then
 			return false, "Already own this boat"
 		end
-		if not DataService.spendMoney(player, boat.price) then
+		local idxCount = DataService.getIndexCount(data)
+		if boat.indexRequired > 0 and idxCount < boat.indexRequired then
+			Net.get("FishEscaped"):FireClient(player, { reason = "NeedIndex", required = boat.indexRequired })
+			return false, "Need " .. tostring(boat.indexRequired) .. " Fish Index entries"
+		end
+		if boat.pearlCost > 0 and data.pearls < boat.pearlCost then
+			Net.get("FishEscaped"):FireClient(player, { reason = "NeedPearls", required = boat.pearlCost })
+			return false, "Need " .. tostring(boat.pearlCost) .. " Pearls"
+		end
+		if data.money < boat.price then
 			return false, "Not enough coins"
 		end
+		-- Atomic purchase step: deduct money + pearls, grant boat, trigger immediate save (§11)
+		data.money -= math.floor(boat.price)
+		data.pearls -= math.floor(boat.pearlCost)
 		local isFirstBoat = (next(data.boats) == nil)
 		data.boats[boat.id] = true
 		data.equippedBoat = boat.id
 		data.zones.CoralBay = true
 		DataService.syncClient(player)
+		DataService.saveNow(player)
 		for _, cb in ipairs(onBoatEquippedCallbacks) do
 			task.spawn(cb, player, boat.id, isFirstBoat)
 		end
 		notifyPurchase(player, "Boat", boat.id, boat.displayName .. " docked at your pier!")
 		return true, "Purchased " .. boat.displayName
+	elseif category == "Bait" then
+		if type(itemId) ~= "string" then
+			return false, "Invalid bait"
+		end
+		local baitInfo = BaitConfig.ById[itemId]
+		if not baitInfo then
+			return false, "Unknown bait"
+		end
+		if not DataService.spendMoney(player, baitInfo.packPrice) then
+			return false, "Not enough coins"
+		end
+		data.bait[baitInfo.id] = (data.bait[baitInfo.id] or 0) + baitInfo.packQuantity
+		if not data.equippedBait then
+			data.equippedBait = baitInfo.id
+		end
+		DataService.syncClient(player)
+		notifyPurchase(player, "Bait", baitInfo.id, "Bought " .. baitInfo.displayName .. "!")
+		return true, "Bought " .. baitInfo.displayName
 	elseif category == "Zone" then
 		if type(itemId) ~= "string" then
 			return false, "Invalid zone"
@@ -323,6 +359,25 @@ function ShopService.Init()
 			return
 		end
 		ShopService.equipBoat(player, boatId)
+	end)
+
+	Net.get("EquipBait").OnServerEvent:Connect(function(player, baitId)
+		if not RateLimiter.allow(player, "EquipBait", 0.25) then
+			return
+		end
+		local data = DataService.get(player)
+		if not data then
+			return
+		end
+		if baitId == nil or baitId == "" then
+			data.equippedBait = nil
+			DataService.syncClient(player)
+			return
+		end
+		if type(baitId) == "string" and BaitConfig.ById[baitId] and (data.bait[baitId] or 0) > 0 then
+			data.equippedBait = baitId
+			DataService.syncClient(player)
+		end
 	end)
 end
 

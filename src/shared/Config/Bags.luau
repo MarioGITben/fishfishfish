@@ -21,7 +21,7 @@ local List: { BagInfo } = {
 	{
 		id = "CanvasSack",
 		displayName = "Canvas Sack",
-		price = 35,
+		price = 120,
 		capacity = 12,
 		order = 2,
 		description = "Holds 12 fish. Great first upgrade!",
@@ -29,7 +29,7 @@ local List: { BagInfo } = {
 	{
 		id = "WoodenCrate",
 		displayName = "Wooden Fish Crate",
-		price = 180,
+		price = 650,
 		capacity = 25,
 		order = 3,
 		description = "Holds 25 fish.",
@@ -37,7 +37,7 @@ local List: { BagInfo } = {
 	{
 		id = "CoolerBox",
 		displayName = "Harbor Cooler Box",
-		price = 650,
+		price = 2600,
 		capacity = 50,
 		order = 4,
 		description = "Holds 50 fish.",
@@ -45,7 +45,7 @@ local List: { BagInfo } = {
 	{
 		id = "CargoContainer",
 		displayName = "Brick Cargo Container",
-		price = 2000,
+		price = 9500,
 		capacity = 100,
 		order = 5,
 		description = "Holds 100 fish.",

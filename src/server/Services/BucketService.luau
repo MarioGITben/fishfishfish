@@ -13,6 +13,7 @@ local NetsConfig = require(Shared.Config.Nets)
 local RodsConfig = require(Shared.Config.Rods)
 local ZonesConfig = require(Shared.Config.Zones)
 local RarityConfig = require(Shared.Config.Rarity)
+local RetentionConfig = require(Shared.Config.Retention)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -119,6 +120,8 @@ function BucketService.Start()
 			task.wait(1)
 			local now = os.clock()
 			local rodInterval = HarborConfig.AutoRod.intervalSeconds
+			local isNight = workspace:GetAttribute("IsNightTide") == true
+			local netSpeedMult = if isNight then RetentionConfig.NightTide.nightNetSpeedMultiplier else 1.0
 
 			for _, player in ipairs(Players:GetPlayers()) do
 				local data = DataService.get(player)
@@ -152,6 +155,7 @@ function BucketService.Start()
 							timers[rodIndex] = now
 							local roll = RollService.rollCatch(zoneId, equippedRod.luck, rng, {
 								eventActive = false,
+								isNight = isNight,
 							})
 							local added = InventoryService.addCatch(player, roll, "AutoRod", "Bucket")
 							if added then
@@ -190,9 +194,10 @@ function BucketService.Start()
 				for _, netInfo in ipairs(NetsConfig.List) do
 					if data.nets[netInfo.id] and not InventoryService.isBucketFull(player) then
 						local lastNet = pNets[netInfo.id]
+						local effectiveNetInterval = netInfo.intervalSeconds / netSpeedMult
 						if not lastNet then
 							pNets[netInfo.id] = now
-						elseif (now - lastNet) >= netInfo.intervalSeconds then
+						elseif (now - lastNet) >= effectiveNetInterval then
 							pNets[netInfo.id] = now
 							for _ = 1, netInfo.catchesPerHaul do
 								if InventoryService.isBucketFull(player) then

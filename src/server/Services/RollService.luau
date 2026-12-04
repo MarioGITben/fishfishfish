@@ -9,12 +9,15 @@ local RarityConfig = require(Shared.Config.Rarity)
 local MutationsConfig = require(Shared.Config.Mutations)
 local FishConfig = require(Shared.Config.Fish)
 local RodsConfig = require(Shared.Config.Rods)
+local RetentionConfig = require(Shared.Config.Retention)
 local WeightedRandom = require(Shared.Util.WeightedRandom)
 
 export type RollOptions = {
 	commonOnly: boolean?,
 	eventActive: boolean?,
 	guaranteedFirstCatch: boolean?,
+	isNight: boolean?,
+	mutationChanceMultiplier: number?,
 }
 
 export type RollResult = {
@@ -23,13 +26,35 @@ export type RollResult = {
 	zone: string,
 	rarity: string,
 	mutation: string?,
+	mutations: { string }?,
 	weight: number,
 	value: number,
 }
 
 local RollService = {}
 
-function RollService.computeValue(baseValue: number, weight: number, weightRange: { number }, mutationId: string?): number
+-- Additive mutation stacking (max 2 mutations) so stacked catches stay exciting without ×480 economy explosion.
+function RollService.computeMutationMultiplier(mutations: { string }?): number
+	if not mutations or #mutations == 0 then
+		return 1
+	end
+	local bonus = 0
+	local count = math.min(#mutations, RetentionConfig.Fusion.maxStackedMutations)
+	for i = 1, count do
+		local m = MutationsConfig.ById[mutations[i]]
+		if m then
+			bonus += (m.multiplier - 1)
+		end
+	end
+	return 1 + bonus
+end
+
+function RollService.computeValue(
+	baseValue: number,
+	weight: number,
+	weightRange: { number },
+	mutationOrList: (string | { string })?
+): number
 	local minW = weightRange[1]
 	local maxW = weightRange[2]
 	local span = math.max(0.0001, maxW - minW)
@@ -37,20 +62,53 @@ function RollService.computeValue(baseValue: number, weight: number, weightRange
 	local sizeMultiplier = 0.8 + 0.4 * t -- ±20% based on fish size
 
 	local mutationMultiplier = 1
-	if mutationId then
-		local m = MutationsConfig.ById[mutationId]
+	if type(mutationOrList) == "string" then
+		local m = MutationsConfig.ById[mutationOrList]
 		if m then
 			mutationMultiplier = m.multiplier
 		end
+	elseif type(mutationOrList) == "table" then
+		mutationMultiplier = RollService.computeMutationMultiplier(mutationOrList)
 	end
 
 	return math.max(1, math.floor(baseValue * sizeMultiplier * mutationMultiplier + 0.5))
 end
 
-function RollService.rollMutation(rng: Random, eventActive: boolean?): string?
+-- Pure testable Pearl drop roll (guarantees 1 Pearl on a player's very first Rare+ catch!)
+function RollService.rollPearlDrop(rarity: string, extraChance: number, isFirstRare: boolean, rng: Random): number
+	local baseChance = RetentionConfig.Pearls.dropChanceByRarity[rarity] or 0
+	if baseChance <= 0 then
+		return 0
+	end
+	if isFirstRare then
+		return math.max(1, RetentionConfig.Pearls.dropAmountByRarity[rarity] or 1)
+	end
+	local totalChance = math.clamp(baseChance + math.max(0, extraChance), 0, 1)
+	if rng:NextNumber() < totalChance then
+		return RetentionConfig.Pearls.dropAmountByRarity[rarity] or 1
+	end
+	return 0
+end
+
+-- Normal weighted non-event mutation roll (used by both Fishing and Fish Fusion)
+function RollService.pickWeightedNonEventMutation(rng: Random, excludeId: string?): string?
+	local entries = {}
+	for _, mut in ipairs(MutationsConfig.List) do
+		if not mut.eventOnly and mut.id ~= excludeId then
+			table.insert(entries, { item = mut.id, weight = mut.chance })
+		end
+	end
+	if #entries == 0 then
+		return nil
+	end
+	return WeightedRandom.pick(entries, rng)
+end
+
+function RollService.rollMutation(rng: Random, eventActive: boolean?, chanceMultiplier: number?): string?
+	local mult = math.max(0.1, chanceMultiplier or 1.0)
 	for _, mutation in ipairs(MutationsConfig.List) do
 		if not mutation.eventOnly or eventActive then
-			if rng:NextNumber() < mutation.chance then
+			if rng:NextNumber() < (mutation.chance * mult) then
 				return mutation.id
 			end
 		end
@@ -94,18 +152,36 @@ function RollService.rollCatch(zoneId: string, luck: number, rng: Random, option
 		rarity = RollService.rollRarity(resolvedZone, luck, rng)
 	end
 
-	local pool = zoneBuckets[rarity] or zoneBuckets.Common
+	local pool = {}
+	local rawPool = zoneBuckets[rarity] or zoneBuckets.Common
+	for _, f in ipairs(rawPool) do
+		if not (f :: any).nightOnly or opts.isNight then
+			table.insert(pool, f)
+		end
+	end
+	-- Include universal Night Glow fish of matching rarity during Night Tide
+	if opts.isNight then
+		for _, f in ipairs(FishConfig.List) do
+			if (f :: any).nightOnly and f.rarity == rarity then
+				table.insert(pool, f)
+			end
+		end
+	end
+	if #pool == 0 then
+		pool = rawPool
+	end
+
 	local fish = WeightedRandom.uniform(pool, rng)
 
-	-- Nets give common fish only; rods & auto rods can roll mutations (and even nets can roll weight)
 	local mutation: string? = nil
 	if not opts.commonOnly then
-		mutation = RollService.rollMutation(rng, opts.eventActive)
+		mutation = RollService.rollMutation(rng, opts.eventActive, opts.mutationChanceMultiplier)
 	end
 
 	local rawWeight = rng:NextNumber(fish.weightRange[1], fish.weightRange[2])
 	local weight = math.floor(rawWeight * 10 + 0.5) / 10
-	local value = RollService.computeValue(fish.baseValue, weight, fish.weightRange, mutation)
+	local mutationsList = if mutation then { mutation } else nil
+	local value = RollService.computeValue(fish.baseValue, weight, fish.weightRange, mutationsList)
 
 	return {
 		fishId = fish.id,
@@ -113,6 +189,7 @@ function RollService.rollCatch(zoneId: string, luck: number, rng: Random, option
 		zone = resolvedZone,
 		rarity = rarity,
 		mutation = mutation,
+		mutations = mutationsList,
 		weight = weight,
 		value = value,
 	}

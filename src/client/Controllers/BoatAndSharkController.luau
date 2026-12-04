@@ -1,32 +1,35 @@
 --!strict
 
--- Client controller for Coral Bay Expansion:
--- 1. Ambient circling shark fins in Shark Water + SharkWarning / SharkBump / SharkChomp effects & tutorial popups
--- 2. Mobile-friendly Boat Controls HUD (SAIL TO CORAL BAY / SAIL HOME / RESET BOAT) + BoatDropped horn/splash
--- 3. Coral Bay Rotating Glowing Hot Spot visual ring & light beam
--- 4. Achievement Unlocked celebration banner ("FISH FOOD!", "ISLAND EXPLORER!")
--- 5. Wires Coral Bay ProximityPrompts (IslandSellPrompt, TreasureChestPrompt, ReturnBoatPrompt)
+-- Client Controller for Coral Bay, Sharks & Boats (updated for design.md):
+-- • Fixes stale $600 Rowboat text -> reads live BoatsConfig.ById.Rowboat prices!
+-- • One-time Shark tutorial popup persisted via seenHints (re-openable in Settings!) with "WHERE'S THE SHOP?" guide path (NO teleport!)
+-- • Big thumb-friendly Auto-Sail controls + Return Home button while on Coral Bay
+-- • Routes Achievements & Shark Warnings cleanly to ToastQueue / Overlays layer (DisplayOrder = 35, DeviceSafeInsets)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
+local BoatsConfig = require(Shared.Config.Boats)
+local Format = require(Shared.Util.Format)
 
+local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
+local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
+local UIState = require(script.Parent.Parent.UI.UIState)
 local EffectsController = require(script.Parent.EffectsController)
+local QuestController = require(script.Parent.QuestController)
 
 local localPlayer = Players.LocalPlayer
 
 local BoatAndSharkController = {}
 
 local fxFolder: Folder
-local uiGui: ScreenGui
+local overlayGui: ScreenGui
 
-local sharkWarningBanner: Frame
 local sharkPopup: Frame
 local sharkPopupTitle: TextLabel
 local sharkPopupBody: TextLabel
@@ -35,11 +38,8 @@ local boatHud: Frame
 local boatTitle: TextLabel
 local sailBtn: TextButton
 local resetBoatBtn: TextButton
+local coralReturnBtn: TextButton
 local currentBoatLocation = "Home"
-
-local badgeBanner: Frame
-local badgeTitle: TextLabel
-local badgeSub: TextLabel
 
 local hotSpotModel: Model? = nil
 local ambientFins: { { part: BasePart, center: Vector3, radius: number, speed: number, angle: number } } = {}
@@ -56,7 +56,6 @@ local function buildSharkFin(name: string, scale: number, parent: Instance): Par
 	fin.CanTouch = false
 	fin.Parent = parent
 
-	-- Wedge-ish dorsal stripe accent
 	local stripe = Instance.new("Part")
 	stripe.Name = "FinTip"
 	stripe.Size = Vector3.new(0.7 * scale, 0.9 * scale, 1.3 * scale)
@@ -78,12 +77,11 @@ local function syncFinAccent(fin: BasePart)
 end
 
 local function spawnAmbientSharks()
-	-- 4 chunky shark fins circling visibly in the Shark Water channel south of the plots
 	local orbits = {
-		{ center = Vector3.new(-225, 0.6, 102), radius = 22, speed = 0.75, angle = 0 },
-		{ center = Vector3.new(-155, 0.6, 98),  radius = 26, speed = -0.65, angle = 1.5 },
-		{ center = Vector3.new(-85,  0.6, 104), radius = 22, speed = 0.8, angle = 3.1 },
-		{ center = Vector3.new(-15,  0.6, 96),  radius = 20, speed = -0.7, angle = 4.6 },
+		{ center = Vector3.new(-225, 0.7, 102), radius = 22, speed = 0.75, angle = 0 },
+		{ center = Vector3.new(-155, 0.7, 98),  radius = 26, speed = -0.65, angle = 1.5 },
+		{ center = Vector3.new(-85,  0.7, 104), radius = 22, speed = 0.8, angle = 3.1 },
+		{ center = Vector3.new(-15,  0.7, 96),  radius = 20, speed = -0.7, angle = 4.6 },
 	}
 	for i, orb in ipairs(orbits) do
 		local fin = buildSharkFin("AmbientSharkFin_" .. i, 1.0, fxFolder)
@@ -114,8 +112,8 @@ end
 
 local function animateSharkCharge(targetPos: Vector3, duration: number)
 	local fin = buildSharkFin("ChargingSharkFin", 1.35, fxFolder)
-	local startPos = Vector3.new(targetPos.X + 20, 0.7, targetPos.Z + 18)
-	local endPos = Vector3.new(targetPos.X, 0.9, targetPos.Z)
+	local startPos = Vector3.new(targetPos.X + 20, 0.8, targetPos.Z + 18)
+	local endPos = Vector3.new(targetPos.X, 1.0, targetPos.Z)
 	local startTime = os.clock()
 
 	local conn: RBXScriptConnection
@@ -135,7 +133,18 @@ local function animateSharkCharge(targetPos: Vector3, duration: number)
 	end)
 end
 
-local function showSharkPopup(title: string, body: string)
+local function showOneTimeSharkPopup(hintId: string, title: string, body: string)
+	local seen = State.get().seenHints or {}
+	if seen[hintId] then
+		ToastQueue.push({
+			text = title,
+			color = Palette.Colors.DangerAlert,
+			duration = 2.5,
+			priority = "High",
+		})
+		return
+	end
+	Net.get("MarkHintSeen"):FireServer(hintId)
 	sharkPopupTitle.Text = title
 	sharkPopupBody.Text = body
 	sharkPopup.Visible = true
@@ -185,9 +194,9 @@ local function updateHotSpotVisual(spotIndex: number)
 	beam.Parent = m
 
 	local bb = Instance.new("BillboardGui")
-	bb.Size = UDim2.fromScale(9.5, 3.2)
+	bb.Size = UDim2.fromScale(9.0, 3.0)
 	bb.StudsOffset = Vector3.new(0, 10, 0)
-	bb.MaxDistance = 160
+	bb.MaxDistance = 60
 	bb.AlwaysOnTop = false
 	bb.LightInfluence = 0
 	bb.Parent = ring
@@ -202,7 +211,7 @@ local function updateHotSpotVisual(spotIndex: number)
 
 	local lbl = ChunkyUI.createLabel({
 		name = "Label",
-		text = "★ HOT SPOT! +50% LUCK ★",
+		text = "★ HOT SPOT +50% ★",
 		size = UDim2.fromScale(1, 1),
 		textColor = Color3.fromRGB(255, 255, 255),
 		textSize = 18,
@@ -213,24 +222,6 @@ local function updateHotSpotVisual(spotIndex: number)
 
 	m.Parent = fxFolder
 	hotSpotModel = m
-end
-
-local function showAchievement(title: string, subtitle: string)
-	badgeTitle.Text = "🏆 " .. title
-	badgeSub.Text = subtitle
-	badgeBanner.Visible = true
-	badgeBanner.Position = UDim2.new(0.5, 0, 0, -90)
-	TweenService:Create(badgeBanner, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Position = UDim2.new(0.5, 0, 0, 140),
-	}):Play()
-
-	EffectsController.playSound("RareJingle")
-
-	task.delay(4.2, function()
-		TweenService:Create(badgeBanner, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-			Position = UDim2.new(0.5, 0, 0, -90),
-		}):Play()
-	end)
 end
 
 local function wireCoralPrompt(prompt: ProximityPrompt)
@@ -260,121 +251,113 @@ function BoatAndSharkController.Init()
 	fxFolder.Parent = workspace
 
 	local playerGui = localPlayer:WaitForChild("PlayerGui")
-	uiGui = Instance.new("ScreenGui")
-	uiGui.Name = "HarborBoatSharkGui"
-	uiGui.ResetOnSpawn = false
-	uiGui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
-	uiGui.DisplayOrder = 18
-	uiGui.Parent = playerGui
+	overlayGui = Instance.new("ScreenGui")
+	overlayGui.Name = "HarborBoatSharkGui"
+	overlayGui.ResetOnSpawn = false
+	overlayGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	overlayGui.DisplayOrder = 35
+	overlayGui.Parent = playerGui
 
-	-- 1. Shark Warning Banner (works visually even with sound muted)
-	sharkWarningBanner = ChunkyUI.createPanel({
-		name = "SharkWarningBanner",
-		size = UDim2.fromOffset(340, 52),
-		position = UDim2.new(0.5, 0, 0.22, 0),
-		anchorPoint = Vector2.new(0.5, 0.5),
-		bgColor = Palette.Colors.DangerAlert,
-		parent = uiGui,
-		zIndex = 20,
-	})
-	sharkWarningBanner.Visible = false
-
-	ChunkyUI.createLabel({
-		name = "WarnText",
-		text = "⚠ SHARK NEARBY! ⚠",
-		size = UDim2.fromScale(1, 1),
-		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 26,
-		font = Palette.Fonts.Banner,
-		parent = sharkWarningBanner,
-		zIndex = 21,
-		stroke = true,
-	})
-
-	-- 2. Shark Tutorial / Respawn Popup
+	-- 1. One-time Shark Tutorial Popup (with "WHERE'S THE SHOP?" glowing path button — no teleport!)
 	sharkPopup = ChunkyUI.createPanel({
 		name = "SharkPopup",
-		size = UDim2.fromOffset(360, 200),
+		size = UDim2.fromOffset(370, 224),
 		position = UDim2.fromScale(0.5, 0.5),
 		anchorPoint = Vector2.new(0.5, 0.5),
 		bgColor = Palette.Colors.PanelBg,
-		parent = uiGui,
-		zIndex = 24,
+		parent = overlayGui,
+		zIndex = 36,
 	})
 	sharkPopup.Visible = false
 
 	sharkPopupTitle = ChunkyUI.createLabel({
 		name = "Title",
-		text = "SHARK WARNING!",
-		size = UDim2.new(1, -20, 0, 36),
+		text = "SHARKS IN DEEP WATER!",
+		size = UDim2.new(1, -20, 0, 34),
 		position = UDim2.new(0, 10, 0, 14),
 		textColor = Palette.Colors.DangerAlert,
-		textSize = 23,
+		textSize = 22,
 		font = Palette.Fonts.Banner,
 		parent = sharkPopup,
-		zIndex = 25,
+		zIndex = 37,
 		stroke = true,
 	})
 
 	sharkPopupBody = ChunkyUI.createLabel({
 		name = "Body",
-		text = "Buy a Boat at the Harbor Shop to cross to Coral Bay safely!",
-		size = UDim2.new(1, -28, 0, 74),
-		position = UDim2.new(0, 14, 0, 56),
+		text = "",
+		size = UDim2.new(1, -28, 0, 86),
+		position = UDim2.new(0, 14, 0, 52),
 		textColor = Palette.Colors.OutlineDark,
+		textSize = 15,
+		parent = sharkPopup,
+		zIndex = 37,
+	})
+
+	ChunkyUI.createGlossyButton({
+		name = "ShopPathBtn",
+		text = "🧭 SHOP PATH",
+		size = UDim2.fromOffset(172, 48),
+		position = UDim2.new(0, 14, 1, -14),
+		anchorPoint = Vector2.new(0, 1),
+		color = Palette.Colors.Success,
 		textSize = 16,
 		parent = sharkPopup,
-		zIndex = 25,
+		zIndex = 37,
+		onClick = function()
+			sharkPopup.Visible = false
+			QuestController.showShopGuide()
+		end,
 	})
 
 	ChunkyUI.createGlossyButton({
 		name = "OkBtn",
-		text = "GOT IT!",
-		size = UDim2.fromOffset(160, 44),
-		position = UDim2.new(0.5, 0, 1, -16),
-		anchorPoint = Vector2.new(0.5, 1),
+		text = "GOT IT",
+		size = UDim2.fromOffset(152, 48),
+		position = UDim2.new(1, -14, 1, -14),
+		anchorPoint = Vector2.new(1, 1),
 		color = Palette.Colors.Water,
-		textSize = 19,
+		textSize = 17,
 		parent = sharkPopup,
-		zIndex = 25,
+		zIndex = 37,
 		onClick = function()
 			sharkPopup.Visible = false
 		end,
 	})
 
-	-- 3. Mobile-Friendly Boat Controls HUD (visible while seated in a boat)
+	-- 2. Big Thumb-Friendly Auto-Sail Boat Controls HUD (visible ONLY while seated in a boat!)
 	boatHud = ChunkyUI.createPanel({
 		name = "BoatControlsHud",
-		size = UDim2.fromOffset(380, 96),
-		position = UDim2.new(0.5, 0, 1, -158),
+		size = UDim2.fromOffset(370, 96),
+		position = UDim2.new(0.5, 0, 1, -76),
 		anchorPoint = Vector2.new(0.5, 1),
 		bgColor = Palette.Colors.PanelBg,
-		parent = uiGui,
-		zIndex = 16,
+		parent = overlayGui,
+		zIndex = 30,
 	})
 	boatHud.Visible = false
 
 	boatTitle = ChunkyUI.createLabel({
 		name = "BoatTitle",
 		text = "BRICK ROWBOAT",
-		size = UDim2.new(1, -20, 0, 26),
+		size = UDim2.new(1, -20, 0, 24),
 		position = UDim2.new(0, 10, 0, 6),
 		textColor = Palette.Colors.OutlineDark,
-		textSize = 18,
+		textSize = 16,
 		parent = boatHud,
-		zIndex = 17,
+		zIndex = 31,
 	})
 
 	sailBtn = ChunkyUI.createGlossyButton({
 		name = "SailBtn",
 		text = "SAIL TO CORAL BAY!",
-		size = UDim2.fromOffset(230, 50),
+		size = UDim2.fromOffset(230, 52),
 		position = UDim2.new(0, 12, 1, -10),
 		anchorPoint = Vector2.new(0, 1),
 		color = Palette.Colors.Success,
-		textSize = 18,
+		textSize = 17,
 		parent = boatHud,
-		zIndex = 17,
+		zIndex = 31,
 		onClick = function()
 			if currentBoatLocation == "Home" then
 				Net.get("SailBoat"):FireServer("CoralBay")
@@ -387,89 +370,85 @@ function BoatAndSharkController.Init()
 	resetBoatBtn = ChunkyUI.createGlossyButton({
 		name = "ResetBoatBtn",
 		text = "RESET",
-		size = UDim2.fromOffset(114, 50),
+		size = UDim2.fromOffset(106, 52),
 		position = UDim2.new(1, -12, 1, -10),
 		anchorPoint = Vector2.new(1, 1),
 		color = Palette.Colors.DockWood,
 		textSize = 16,
 		parent = boatHud,
-		zIndex = 17,
+		zIndex = 31,
 		onClick = function()
 			Net.get("ResetBoat"):FireServer()
 		end,
 	})
 
-	-- 4. Achievement Unlocked Banner
-	badgeBanner = ChunkyUI.createPanel({
-		name = "AchievementBanner",
-		size = UDim2.fromOffset(370, 72),
-		position = UDim2.new(0.5, 0, 0, -90),
-		anchorPoint = Vector2.new(0.5, 0),
-		bgColor = Palette.Colors.Highlight,
-		parent = uiGui,
-		zIndex = 26,
+	-- 3. Always-visible "RETURN HOME" button while on Coral Bay Island (design.md §5!)
+	coralReturnBtn = ChunkyUI.createGlossyButton({
+		name = "CoralReturnHomeBtn",
+		text = "🏠 RETURN HOME",
+		size = UDim2.fromOffset(162, 48),
+		position = UDim2.new(0.5, 0, 1, -16),
+		anchorPoint = Vector2.new(0.5, 1),
+		color = Palette.Colors.Highlight,
+		textSize = 16,
+		parent = overlayGui,
+		zIndex = 30,
+		onClick = function()
+			Net.get("TeleportHome"):FireServer()
+		end,
 	})
-	badgeBanner.Visible = false
+	coralReturnBtn.Visible = false
 
-	badgeTitle = ChunkyUI.createLabel({
-		name = "Title",
-		text = "🏆 FISH FOOD!",
-		size = UDim2.new(1, -20, 0, 30),
-		position = UDim2.new(0, 10, 0, 8),
-		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 21,
-		font = Palette.Fonts.Banner,
-		parent = badgeBanner,
-		zIndex = 27,
-		stroke = true,
-	})
-
-	badgeSub = ChunkyUI.createLabel({
-		name = "Sub",
-		text = "",
-		size = UDim2.new(1, -20, 0, 26),
-		position = UDim2.new(0, 10, 0, 40),
-		textColor = Palette.Colors.OutlineDark,
-		textSize = 14,
-		parent = badgeBanner,
-		zIndex = 27,
-	})
+	local function refreshCoralReturn()
+		local st = State.get()
+		coralReturnBtn.Visible = (st.onCoralBay == true) and (not boatHud.Visible) and (not UIState.get().hudDimmed)
+	end
+	State.onChanged(refreshCoralReturn)
+	UIState.onChanged(refreshCoralReturn)
 
 	-- Network Listeners
 	Net.get("SharkWarning").OnClientEvent:Connect(function(payload)
-		sharkWarningBanner.Visible = true
 		EffectsController.playSound("Bite")
+		ToastQueue.push({
+			text = "⚠ SHARK NEARBY! Step back to safe water!",
+			color = Palette.Colors.DangerAlert,
+			duration = 2.0,
+			priority = "High",
+		})
 		if type(payload) == "table" and payload.pos then
 			animateSharkCharge(payload.pos, if payload.isFirstBump then 0.95 else 1.45)
 		end
-		task.delay(1.8, function()
-			sharkWarningBanner.Visible = false
-		end)
 	end)
 
 	Net.get("SharkBump").OnClientEvent:Connect(function(payload)
-		sharkWarningBanner.Visible = false
 		EffectsController.playSound("Splash")
 		if type(payload) == "table" and payload.pos then
 			EffectsController.spawnSplash(payload.pos, 2.5)
 		end
-		showSharkPopup(
-			"WHOA! SHARKS IN DEEP WATER!",
-			"That shark bumped you back to safety! Walk to the Harbor Shop and buy a Brick Rowboat ($600) to cross to Coral Bay!"
+		local rb = BoatsConfig.ById.Rowboat
+		showOneTimeSharkPopup(
+			"SharkBump",
+			"SHARKS IN DARK WATER!",
+			string.format(
+				"That shark bumped you back to safety! Walk to the Harbor Shop to buy a %s (%s + %d Pearls) to cross to Coral Bay.",
+				rb.displayName,
+				Format.money(rb.price),
+				rb.pearlCost
+			)
 		)
 	end)
 
 	Net.get("SharkChomp").OnClientEvent:Connect(function(payload)
-		sharkWarningBanner.Visible = false
 		EffectsController.playSound("Chomp")
 		EffectsController.triggerShake(1.0, 0.45)
 		if type(payload) == "table" and payload.pos then
 			EffectsController.spawnSplash(payload.pos, 3.0)
 		end
 		task.delay(0.55, function()
-			showSharkPopup(
+			showOneTimeSharkPopup(
+				"SharkChomp",
 				"CHOMP! EATEN BY A SHARK!",
-				"No coins or fish were lost! Buy a Boat at the Harbor Shop to sail across Shark Water safely."
+				"Zero coins or fish lost! Buy a Boat at the Harbor Shop to sail safely across the dark Shark Water."
 			)
 		end)
 	end)
@@ -484,11 +463,13 @@ function BoatAndSharkController.Init()
 	Net.get("BoatStateSync").OnClientEvent:Connect(function(payload)
 		if type(payload) ~= "table" or not payload.seated then
 			boatHud.Visible = false
+			refreshCoralReturn()
 			return
 		end
 		currentBoatLocation = tostring(payload.location or "Home")
 		boatTitle.Text = string.upper(tostring(payload.boatName or "YOUR BOAT"))
 		boatHud.Visible = true
+		refreshCoralReturn()
 
 		if not payload.isDriver then
 			sailBtn.Text = "RIDING AS PASSENGER"
@@ -511,7 +492,13 @@ function BoatAndSharkController.Init()
 
 	Net.get("AchievementUnlocked").OnClientEvent:Connect(function(payload)
 		if type(payload) == "table" then
-			showAchievement(tostring(payload.title or "ACHIEVEMENT!"), tostring(payload.subtitle or ""))
+			EffectsController.playSound("RareJingle")
+			ToastQueue.push({
+				text = string.format("🏆 %s — %s", tostring(payload.title or "BADGE!"), tostring(payload.subtitle or "")),
+				color = Palette.Colors.Highlight,
+				duration = 3.2,
+				priority = "High",
+			})
 		end
 	end)
 
@@ -521,7 +508,6 @@ function BoatAndSharkController.Init()
 		end
 	end)
 
-	-- Sync initial Hot Spot & ambient sharks
 	spawnAmbientSharks()
 	local initSpot = tonumber(workspace:GetAttribute("CoralHotSpotIndex")) or 1
 	task.delay(1.0, function()
@@ -531,7 +517,6 @@ function BoatAndSharkController.Init()
 		updateHotSpotVisual(tonumber(workspace:GetAttribute("CoralHotSpotIndex")) or 1)
 	end)
 
-	-- Wire Coral Bay prompts
 	for _, d in ipairs(workspace:GetDescendants()) do
 		if d:IsA("ProximityPrompt") then
 			wireCoralPrompt(d)

@@ -26,6 +26,9 @@ local orderedServices = {
 	require(ServicesFolder.QuestService),
 	require(ServicesFolder.BountyService),
 	require(ServicesFolder.IdleService),
+	require(ServicesFolder.WorldCycleService),
+	require(ServicesFolder.IndexRewardService),
+	require(ServicesFolder.FusionService),
 }
 
 for _, service in ipairs(orderedServices) do

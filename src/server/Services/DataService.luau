@@ -17,6 +17,9 @@ local BagsConfig = require(Shared.Config.Bags)
 local HarborConfig = require(Shared.Config.Harbor)
 local BoatsConfig = require(Shared.Config.Boats)
 local BadgesConfig = require(Shared.Config.Badges)
+local RodsConfig = require(Shared.Config.Rods)
+local BaitConfig = require(Shared.Config.Bait)
+local Format = require(Shared.Util.Format)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 
@@ -25,6 +28,7 @@ export type CaughtFish = {
 	fishId: string,
 	rarity: string,
 	mutation: string?,
+	mutations: { string }?, -- up to 2 stacked mutations (additive multiplier)
 	weight: number,
 	value: number,
 	source: "Rod" | "AutoRod" | "Net",
@@ -46,6 +50,13 @@ export type PlayerSettings = {
 export type PlayerData = {
 	schemaVersion: number,
 	money: number,
+	pearls: number,
+	firstRarePearlGranted: boolean,
+	bait: { [string]: number },
+	equippedBait: string?,
+	claimedIndexMilestones: { [string]: boolean },
+	marketPressure: { [string]: { stacks: number, lastSale: number } },
+	seenHints: { [string]: boolean },
 	xp: number,
 	level: number,
 	rods: { [string]: boolean },
@@ -81,7 +92,7 @@ export type PlayerData = {
 }
 
 local STORE_NAME = "RunAFishingHarbor_v1"
-local CURRENT_SCHEMA_VERSION = 3
+local CURRENT_SCHEMA_VERSION = 4
 local SESSION_LOCK_TIMEOUT = 180
 local AUTOSAVE_INTERVAL = 60
 
@@ -111,6 +122,13 @@ function DataService.createDefaultData(): PlayerData
 	return {
 		schemaVersion = CURRENT_SCHEMA_VERSION,
 		money = 0,
+		pearls = 0,
+		firstRarePearlGranted = false,
+		bait = {},
+		equippedBait = nil,
+		claimedIndexMilestones = {},
+		marketPressure = {},
+		seenHints = {},
 		xp = 0,
 		level = 1,
 		rods = { StarterRod = true },
@@ -171,6 +189,10 @@ function DataService.reconcile(saved: any): PlayerData
 					or key == "nets"
 					or key == "boats"
 					or key == "badges"
+					or key == "bait"
+					or key == "claimedIndexMilestones"
+					or key == "marketPressure"
+					or key == "seenHints"
 				then
 					merged[key] = deepCopy(value)
 				else
@@ -185,6 +207,8 @@ function DataService.reconcile(saved: any): PlayerData
 			merged.bounty = deepCopy(value)
 		elseif key == "equippedBoat" and type(value) == "string" then
 			merged.equippedBoat = value
+		elseif key == "equippedBait" and type(value) == "string" then
+			merged.equippedBait = value
 		end
 	end
 
@@ -212,7 +236,21 @@ function DataService.reconcile(saved: any): PlayerData
 		end
 	end
 
+	-- Migration v3 -> v4: Pearls, Consumable Bait, Index Milestones, Market Pressure
+	if savedVersion < 4 then
+		merged.pearls = math.max(0, math.floor(tonumber(merged.pearls) or 0))
+		merged.firstRarePearlGranted = merged.firstRarePearlGranted == true
+		merged.bait = if type(merged.bait) == "table" then merged.bait else {}
+		merged.claimedIndexMilestones = if type(merged.claimedIndexMilestones) == "table" then merged.claimedIndexMilestones else {}
+		merged.marketPressure = if type(merged.marketPressure) == "table" then merged.marketPressure else {}
+	end
+
 	merged.schemaVersion = CURRENT_SCHEMA_VERSION
+	merged.seenHints = if type(merged.seenHints) == "table" then merged.seenHints else {}
+	merged.pearls = math.max(0, math.floor(tonumber(merged.pearls) or 0))
+	if merged.equippedBait and (not BaitConfig.ById[merged.equippedBait] or (tonumber(merged.bait[merged.equippedBait]) or 0) <= 0) then
+		merged.equippedBait = nil
+	end
 	merged.autoRods = math.clamp(math.floor(tonumber(merged.autoRods) or 0), 0, HarborConfig.AutoRod.maxSpots)
 	merged.bucketLevel = math.clamp(math.floor(tonumber(merged.bucketLevel) or 1), 1, #HarborConfig.Bucket.levels)
 	merged.customerLevel = math.clamp(math.floor(tonumber(merged.customerLevel) or 1), 1, #HarborConfig.Market.customerLevels)
@@ -441,6 +479,80 @@ function DataService.get(player: Player): PlayerData?
 	return profiles[player]
 end
 
+function DataService.getIndexCount(data: PlayerData): number
+	local n = 0
+	for _, entry in pairs(data.index) do
+		if type(entry) == "table" and (entry.caught or 0) > 0 then
+			n += 1
+		end
+	end
+	return n
+end
+
+-- Dynamically computes Next Goal Tracker directly from live config prices (never drifts out of sync!)
+function DataService.computeNextGoal(data: PlayerData): string
+	if data.bag == "PocketBucket" then
+		local sack = BagsConfig.ById.CanvasSack
+		return string.format("Next: %s (%s at Harbor Shop)", sack.displayName, Format.money(sack.price))
+	end
+	if data.autoRods < 1 then
+		return string.format("Next: Spring Auto Rod #1 (%s on orange pad)", Format.money(HarborConfig.AutoRod.spotPrices[1]))
+	end
+	if not data.boats.Rowboat then
+		local rb = BoatsConfig.ById.Rowboat
+		return string.format("Next: %s (%s + %d Pearls • You: %d)", rb.displayName, Format.money(rb.price), rb.pearlCost, data.pearls)
+	end
+	if data.autoRods < 2 then
+		return string.format("Next: Spring Auto Rod #2 (%s on orange pad)", Format.money(HarborConfig.AutoRod.spotPrices[2]))
+	end
+	if data.bucketLevel < 2 then
+		local b2 = HarborConfig.Bucket.levels[2]
+		return string.format("Next: %s (%s on Bucket pad)", b2.label, Format.money(b2.price))
+	end
+	if not data.boats.Motorboat then
+		local mb = BoatsConfig.ById.Motorboat
+		return string.format("Next: %s (%s + %d Pearls • %d/%d)", mb.displayName, Format.money(mb.price), mb.pearlCost, data.pearls, mb.pearlCost)
+	end
+	if not data.boats.Trawler then
+		local tr = BoatsConfig.ById.Trawler
+		local idx = DataService.getIndexCount(data)
+		return string.format("Next: %s (%s + %d Pearls + %d/%d Index)", tr.displayName, Format.money(tr.price), tr.pearlCost, idx, tr.indexRequired)
+	end
+	if not data.rods.PrismaticIndexRod then
+		local idx = DataService.getIndexCount(data)
+		return string.format("Next: Prismatic Index Rod (%d/20 Unique Fish!)", idx)
+	end
+	return "Harbor Legend! Fuse duplicates at the Fusion Station!"
+end
+
+function DataService.addPearls(player: Player, amount: number): number
+	local data = profiles[player]
+	if not data or amount <= 0 then
+		return 0
+	end
+	local whole = math.floor(amount)
+	data.pearls += whole
+	DataService.syncClient(player)
+	return whole
+end
+
+function DataService.spendPearls(player: Player, amount: number): boolean
+	local data = profiles[player]
+	if not data or amount < 0 or data.pearls < amount then
+		return false
+	end
+	data.pearls -= math.floor(amount)
+	DataService.syncClient(player)
+	return true
+end
+
+function DataService.saveNow(player: Player)
+	local data = profiles[player]
+	if data then
+		task.spawn(saveWithLock, player.UserId, data, false)
+	end
+end
+
 function DataService.awardBadge(player: Player, badgeId: string): boolean
 	local data = profiles[player]
 	local info = BadgesConfig.ById[badgeId]
@@ -494,6 +606,12 @@ function DataService.syncClient(player: Player)
 	local bucketCap = DataService.getBucketCapacity(data)
 	local payload = {
 		money = data.money,
+		pearls = data.pearls,
+		bait = data.bait,
+		equippedBait = data.equippedBait,
+		claimedIndexMilestones = data.claimedIndexMilestones,
+		seenHints = data.seenHints,
+		nextGoal = DataService.computeNextGoal(data),
 		xp = data.xp,
 		xpNeeded = DataService.getXpForNextLevel(data.level),
 		level = data.level,
@@ -624,6 +742,30 @@ function DataService.Init()
 		if type(patch.shake) == "boolean" then
 			data.settings.shake = patch.shake
 		end
+		DataService.syncClient(player)
+	end)
+
+	Net.get("MarkHintSeen").OnServerEvent:Connect(function(player, hintId)
+		if not RateLimiter.allow(player, "MarkHintSeen", 0.2) or type(hintId) ~= "string" or #hintId > 40 then
+			return
+		end
+		local data = profiles[player]
+		if not data then
+			return
+		end
+		data.seenHints[hintId] = true
+		DataService.syncClient(player)
+	end)
+
+	Net.get("ResetHints").OnServerEvent:Connect(function(player)
+		if not RateLimiter.allow(player, "ResetHints", 1.0) then
+			return
+		end
+		local data = profiles[player]
+		if not data then
+			return
+		end
+		data.seenHints = {}
 		DataService.syncClient(player)
 	end)
 end

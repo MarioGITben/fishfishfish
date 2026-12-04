@@ -25,6 +25,11 @@ local REMOTE_NAMES = {
 	"IslandQuickSell",
 	"ClaimTreasure",
 	"UpdateSettings",
+	"EquipBait",
+	"ClaimIndexReward",
+	"FuseFish",
+	"MarkHintSeen",
+	"ResetHints",
 
 	-- Server -> Client
 	"CastAccepted",
@@ -48,6 +53,8 @@ local REMOTE_NAMES = {
 	"BoatStateSync",
 	"AchievementUnlocked",
 	"HotSpotChanged",
+	"PearlDropped",
+	"FusionResult",
 }
 
 local Net = {}
