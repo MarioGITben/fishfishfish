@@ -38,6 +38,11 @@ local FishingService = {}
 local states: { [Player]: CastState } = {}
 local generationByPlayer: { [Player]: number } = {}
 local rng = Random.new()
+local coralBonusProvider: ((Player, Vector3) -> (number, number))? = nil
+
+function FishingService.setCoralBonusProvider(fn: (Player, Vector3) -> (number, number))
+	coralBonusProvider = fn
+end
 
 local function nextGeneration(player: Player): number
 	local gen = (generationByPlayer[player] or 0) + 1
@@ -114,8 +119,13 @@ function FishingService.handleCast(player: Player)
 		return
 	end
 
-	if not data.zones[zoneId] then
+	-- Coral Bay is gated by arriving via boat (or owning a boat), not by an old zone purchase
+	if zoneId ~= "CoralBay" and not data.zones[zoneId] then
 		Net.get("FishEscaped"):FireClient(player, { reason = "ZoneLocked", zoneId = zoneId })
+		return
+	end
+	if zoneId == "CoralBay" and not DataService.isOnCoralBay(player) and not (character:GetAttribute("OnBoat") == true) then
+		Net.get("FishEscaped"):FireClient(player, { reason = "NeedBoat" })
 		return
 	end
 
@@ -223,10 +233,24 @@ function FishingService.handleReel(player: Player, token: any)
 	end
 
 	local rod = RodsConfig.ById[data.equippedRod] or RodsConfig.List[1]
-	local roll = RollService.rollCatch(zoneId, rod.luck, rng, {
+	local effectiveLuck = rod.luck
+	local valueMult = 1.0
+	if zoneId == "CoralBay" and coralBonusProvider then
+		local char = player.Character
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		local pos = if hrp then hrp.Position else splashPos
+		local extraLuck, extraValMult = coralBonusProvider(player, pos)
+		effectiveLuck += extraLuck
+		valueMult = extraValMult
+	end
+
+	local roll = RollService.rollCatch(zoneId, effectiveLuck, rng, {
 		guaranteedFirstCatch = isFirstCatch,
 		eventActive = false,
 	})
+	if valueMult > 1.0 then
+		roll.value = math.max(1, math.floor(roll.value * valueMult + 0.5))
+	end
 
 	local added, _, isNewIndex, leveledUp = InventoryService.addCatch(player, roll, "Rod")
 	if not added then

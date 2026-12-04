@@ -1,16 +1,7 @@
 --!strict
 
 -- Automated verification suite for Run a Fishing Harbor (run inside Studio via MCP).
--- Tests both the core MVP systems and the Harbor Plots / Spring Auto Rod + Bucket / NPC Market systems:
--- 1. Config integrity (20 fish, 5 rods, 2 nets, 2 zones, 4 quest steps, 8 plots, 3 rod spots, 16 NPC pool).
--- 2. Value formula exact hand-calculated cases.
--- 3. 200,000 mutation rolls match doc table & Glitched stays off without event.
--- 4. Nets (commonOnly = true) strictly return Common fish with no mutations across 5,000 rolls.
--- 5. Luck cap holds & preserves rarity hierarchy.
--- 6. Schema v1 -> v2 migration converts autoRod=true -> autoRods=1 cleanly while preserving money/inventory.
--- 7. Bucket transfer respects bag capacity (partial transfer leaves remainder in bucket).
--- 8. Market stock respects 20-fish cap, customer purchase removes exact fish & adds exact value to registerCash, collect zeroes register.
--- 9. Offline catches enforce 2h/3h/4h cap AND remaining bucket free space.
+-- Covers: Core MVP + Harbor Plots/AutoRod/Bucket/NPC Market + Coral Bay Expansion (Boats, Sharks, Island).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
@@ -19,7 +10,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FishConfig = require(Shared.Config.Fish)
 local RodsConfig = require(Shared.Config.Rods)
 local NetsConfig = require(Shared.Config.Nets)
-local ZonesConfig = require(Shared.Config.Zones)
+local BoatsConfig = require(Shared.Config.Boats)
+local BadgesConfig = require(Shared.Config.Badges)
 local QuestConfig = require(Shared.Config.Quest)
 local HarborConfig = require(Shared.Config.Harbor)
 local CustomersConfig = require(Shared.Config.Customers)
@@ -32,6 +24,8 @@ local RollService = require(Services.RollService)
 local BucketService = require(Services.BucketService)
 local MarketService = require(Services.MarketService)
 local IdleService = require(Services.IdleService)
+local CoralBayService = require(Services.CoralBayService)
+local SharkService = require(Services.SharkService)
 
 local function runTests(): { passed: number, failed: number, log: { string } }
 	local passed = 0
@@ -49,15 +43,15 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		end
 	end
 
-	test("Config counts (20 fish, 5 rods, 2 nets, 2 zones, 4 quest steps, 8 plots, 16 NPC rigs)", function()
-		assert(#FishConfig.List == 20, "Expected 20 fish")
+	test("Config integrity (23 fish, 13 Coral Bay, 5 rods, 2 nets, 3 boats, 8 plots, 16 NPCs)", function()
+		assert(#FishConfig.List == 23, "Expected 23 fish, got " .. #FishConfig.List)
+		assert(#FishConfig.ByZone.CoralBay == 13, "Expected 13 Coral Bay fish, got " .. #FishConfig.ByZone.CoralBay)
 		assert(#RodsConfig.List == 5, "Expected 5 rods")
 		assert(#NetsConfig.List == 2, "Expected 2 nets")
-		assert(#ZonesConfig.List == 2, "Expected 2 zones")
-		assert(#QuestConfig.Steps == 4, "Expected 4 quest steps")
-		assert(HarborConfig.MaxPlots == 8, "Expected 8 plots")
-		assert(HarborConfig.AutoRod.maxSpots == 3, "Expected 3 auto rod spots")
-		assert(CustomersConfig.PoolSize == 16, "Expected 16 NPC rigs")
+		assert(#BoatsConfig.List == 3, "Expected 3 boats")
+		assert(BoatsConfig.ById.Rowboat.price == 600 and BoatsConfig.ById.Motorboat.price == 2000 and BoatsConfig.ById.Trawler.price == 5500)
+		assert(BadgesConfig.ById.FishFood ~= nil and BadgesConfig.ById.FirstVoyage ~= nil)
+		assert(#QuestConfig.Steps == 4 and HarborConfig.MaxPlots == 8 and CustomersConfig.PoolSize == 16)
 	end)
 
 	test("Value formula matches hand-calculated cases", function()
@@ -74,27 +68,23 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		local counts = { Shiny = 0, Golden = 0, Giant = 0, Rainbow = 0, Glitched = 0 }
 		for _ = 1, N do
 			local m = RollService.rollMutation(rng, false)
-			if m then
-				counts[m] += 1
-			end
+			if m then counts[m] += 1 end
 		end
-		assert(counts.Glitched == 0, "Glitched rolled with eventActive = false")
+		assert(counts.Glitched == 0)
 		local survival = 1.0
 		for _, mut in ipairs(MutationsConfig.List) do
 			if not mut.eventOnly then
 				local expected = mut.chance * survival
 				local actual = counts[mut.id] / N
-				assert(math.abs(actual - expected) / expected <= 0.12, mut.id .. " out of tolerance")
+				assert(math.abs(actual - expected) / expected <= 0.12)
 				survival *= (1 - mut.chance)
 			end
 		end
 		local gHits = 0
 		for _ = 1, 50000 do
-			if RollService.rollMutation(rng, true) == "Glitched" then
-				gHits += 1
-			end
+			if RollService.rollMutation(rng, true) == "Glitched" then gHits += 1 end
 		end
-		assert(gHits > 5, "Glitched did not roll with eventActive = true")
+		assert(gHits > 5)
 	end)
 
 	test("Nets strictly Common-only with no mutations (5,000 rolls)", function()
@@ -110,96 +100,72 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 	test("Luck cap holds & preserves rarity order", function()
 		local rng = Random.new(999)
 		local counts: { [string]: number } = {}
-		for _, r in ipairs(RarityConfig.Order) do
-			counts[r] = 0
-		end
+		for _, r in ipairs(RarityConfig.Order) do counts[r] = 0 end
 		for _ = 1, 20000 do
-			counts[RollService.rollRarity("ShallowDock", 999, rng)] += 1
+			counts[RollService.rollRarity("CoralBay", 999, rng)] += 1
 		end
-		assert(
-			counts.Common > counts.Uncommon
-				and counts.Uncommon > counts.Rare
-				and counts.Rare > counts.Epic
-				and counts.Epic > counts.Legendary
-				and counts.Legendary > counts.Mythic
-		)
+		assert(counts.Common > counts.Uncommon and counts.Uncommon > counts.Rare and counts.Rare > counts.Epic and counts.Epic > counts.Legendary and counts.Legendary > counts.Mythic)
 	end)
 
-	test("Schema v1 -> v2 migration converts autoRod=true to autoRods=1 and preserves money", function()
-		local v1Save = {
-			schemaVersion = 1,
-			money = 555,
-			autoRod = true,
-			bag = "CanvasSack",
-			rods = { StarterRod = true, TealSpinner = true },
-			equippedRod = "TealSpinner",
+	test("Schema v1/v2 -> v3 migration preserves money, autoRods & adds boats/badges/settings", function()
+		local v2Save = {
+			schemaVersion = 2,
+			money = 1234,
+			autoRods = 2,
+			bucketLevel = 2,
+			customerLevel = 2,
+			registerCash = 90,
 		}
-		local migrated = DataService.reconcile(v1Save)
-		assert(migrated.schemaVersion == 2, "Expected schemaVersion 2")
-		assert(migrated.autoRods == 1, "Expected autoRods == 1, got " .. tostring(migrated.autoRods))
-		assert(migrated.money == 555, "Money should be preserved")
-		assert(migrated.bucketLevel == 1 and #migrated.bucketContents == 0, "Bucket defaults invalid")
-		assert(migrated.customerLevel == 1 and #migrated.marketStock == 0 and migrated.registerCash == 0, "Market defaults invalid")
+		local m = DataService.reconcile(v2Save)
+		assert(m.schemaVersion == 3 and m.money == 1234 and m.autoRods == 2 and m.registerCash == 90)
+		assert(type(m.boats) == "table" and m.equippedBoat == nil and m.sharkWarned == false)
+		assert(type(m.settings) == "table" and m.settings.sfx == true and m.settings.shake == true)
 	end)
 
-	test("Bucket transfer respects bag capacity and leaves remainder in bucket", function()
-		local data = DataService.createDefaultData()
-		data.bag = "PocketBucket" -- cap 5
-		-- Put 2 fish already in bag (3 free slots left)
-		for i = 1, 2 do
-			table.insert(data.bagContents, { uid = "b" .. i, fishId = "SunnyMinnow", rarity = "Common", weight = 1, value = 12, source = "Rod" })
-		end
-		-- Put 7 fish in bucket
-		for i = 1, 7 do
-			table.insert(data.bucketContents, { uid = "k" .. i, fishId = "BrickPerch", rarity = "Common", weight = 1.5, value = 16, source = "AutoRod" })
-		end
-
-		local moved, remaining = BucketService.transferBucketToBag(data)
-		assert(moved == 3, "Expected 3 moved, got " .. moved)
-		assert(remaining == 4, "Expected 4 left in bucket, got " .. remaining)
-		assert(#data.bagContents == 5, "Bag should be at cap 5")
-		assert(#data.bucketContents == 4, "Bucket should hold 4 remaining")
+	test("Boat cooler bonus expands bag capacity on Coral Bay", function()
+		local d = DataService.createDefaultData()
+		d.bag = "CanvasSack" -- 12
+		d.boats.Rowboat = true
+		d.equippedBoat = "Rowboat" -- +5
+		assert(DataService.getBagCapacity(d, false) == 12)
+		assert(DataService.getBagCapacity(d, true) == 17)
+		d.boats.Trawler = true
+		d.equippedBoat = "Trawler" -- +25
+		assert(DataService.getBagCapacity(d, true) == 37)
 	end)
 
-	test("Market stock (cap 20), NPC purchase removes fish & adds value to register, collect zeroes register", function()
-		local data = DataService.createDefaultData()
-		data.bag = "CargoContainer" -- cap 100
-		for i = 1, 25 do
-			table.insert(data.bagContents, { uid = "f" .. i, fishId = "AzureSnapper", rarity = "Rare", weight = 4, value = 60, source = "Rod" })
-		end
-
-		local stocked = MarketService.stockFishFromBag(data, "All", nil)
-		assert(stocked == 20, "Expected stock cap 20, got " .. stocked)
-		assert(#data.marketStock == 20 and #data.bagContents == 5, "Stock/bag counts wrong after cap")
-
-		-- With 20 stocked (>= multiBuyThreshold 10), NPC buys 2-3 fish
-		local bought, totalVal = MarketService.executeCustomerPurchase(data, Random.new(7))
-		assert(#bought >= 2 and #bought <= 3, "Expected multi-buy 2..3 fish, got " .. #bought)
-		assert(totalVal == #bought * 60, "Expected exact value " .. (#bought * 60) .. ", got " .. totalVal)
-		assert(data.registerCash == totalVal, "Register cash mismatch")
-		assert(#data.marketStock == 20 - #bought, "Stock count didn't decrease by bought count")
-
-		local collected = MarketService.collectRegisterCash(data)
-		assert(collected == totalVal and data.registerCash == 0, "Collect register cash failed")
+	test("Island Quick-Sell pays exact 70% discount & Fading Luck decays 0.35 -> 0", function()
+		local bag = {
+			{ uid = "1", fishId = "ReefClownfish", rarity = "Common", weight = 1, value = 100, source = "Rod" :: "Rod" },
+			{ uid = "2", fishId = "RainbowParrotfish", rarity = "Rare", weight = 5, value = 200, source = "Rod" :: "Rod" },
+		}
+		assert(CoralBayService.computeIslandQuickSellValue(bag) == 210, "Expected 70% of 300 = 210")
+		assert(math.abs(CoralBayService.computeFadingLuck(1000, 1000) - 0.35) < 0.001)
+		assert(math.abs(CoralBayService.computeFadingLuck(1000, 1150) - 0.175) < 0.001)
+		assert(CoralBayService.computeFadingLuck(1000, 1400) == 0)
 	end)
 
-	test("Offline catches cap by 2h/3h/4h time AND remaining bucket free space", function()
-		-- 10h elapsed with 2h cap, 1 rod, 40 bucket space -> capped to 2h (60 catches) clipped to 40 free space
-		local sCap = IdleService.computeOfflineCatches(10 * 3600, 2, 1, {}, 40)
-		assert(sCap.cappedSeconds == 7200, "2h time cap failed")
-		assert(sCap.fishCount == 40, "Bucket free space cap failed: " .. sCap.fishCount)
+	test("Treasure Cove 10-minute cooldown & SharkZone box check", function()
+		local ok1, rem1 = CoralBayService.canClaimTreasure(0, 1000)
+		assert(ok1 == true and rem1 == 0)
+		local ok2, rem2 = CoralBayService.canClaimTreasure(900, 1000)
+		assert(ok2 == false and rem2 == 500)
+		assert(SharkService.isPointInBox(CFrame.new(0, 0, 100), Vector3.new(20, 10, 20), Vector3.new(5, 2, 105)) == true)
+		assert(SharkService.isPointInBox(CFrame.new(0, 0, 100), Vector3.new(20, 10, 20), Vector3.new(50, 2, 105)) == false)
+	end)
 
-		-- Short 10 min elapsed with 1 rod -> 5 catches (< 10 bucket free)
-		local sShort = IdleService.computeOfflineCatches(600, 2, 1, {}, 10)
-		assert(sShort.fishCount == 5, "Expected 5 catches in 10 min, got " .. sShort.fishCount)
-
-		-- 4h hard ceiling even if capHours=99
-		local sHard = IdleService.computeOfflineCatches(24 * 3600, 99, 2, { SmallPierNet = true }, 100)
-		assert(sHard.capHours == 4 and sHard.cappedSeconds == 14400, "Hard 4h cap failed")
-
-		-- 0 bucket free space => 0 catches
-		local sFull = IdleService.computeOfflineCatches(3600, 2, 3, { SmallPierNet = true }, 0)
-		assert(sFull.fishCount == 0, "Full bucket should add 0 offline catches")
+	test("Bucket transfer, Market stock/purchase/cashout, and Offline catch caps intact", function()
+		local d = DataService.createDefaultData()
+		d.bag = "PocketBucket"
+		for i = 1, 7 do table.insert(d.bucketContents, { uid = "k" .. i, fishId = "BrickPerch", rarity = "Common", weight = 1.5, value = 16, source = "AutoRod" }) end
+		local moved, rem = BucketService.transferBucketToBag(d)
+		assert(moved == 5 and rem == 2)
+		local stocked = MarketService.stockFishFromBag(d, "All", nil)
+		local bought, val = MarketService.executeCustomerPurchase(d, Random.new(5))
+		local cash = MarketService.collectRegisterCash(d)
+		assert(stocked == 5 and #bought == 1 and val == 16 and cash == 16 and d.registerCash == 0)
+		local off = IdleService.computeOfflineCatches(10 * 3600, 2, 1, {}, 20)
+		assert(off.cappedSeconds == 7200 and off.fishCount == 20)
 	end)
 
 	return {

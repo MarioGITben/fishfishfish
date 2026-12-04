@@ -1,8 +1,10 @@
 --!strict
 
--- Server-authoritative player data with DataStore UpdateAsync session locking (doc Part 1 §7).
--- Schema v2: per-player planted Spring Auto Rods (0..3), Harbor Bucket, Market Stock, Register Cash, Customer Rate.
+-- Server-authoritative player data with DataStore UpdateAsync session locking.
+-- Schema v3: adds Boat ownership & equippedBoat, Shark tutorial/death tracking,
+-- Achievements/Badges, Treasure Cove cooldown, and Comfort Settings (sfx/music/shake).
 
+local BadgeService = game:GetService("BadgeService")
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
@@ -13,6 +15,10 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local BagsConfig = require(Shared.Config.Bags)
 local HarborConfig = require(Shared.Config.Harbor)
+local BoatsConfig = require(Shared.Config.Boats)
+local BadgesConfig = require(Shared.Config.Badges)
+
+local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 
 export type CaughtFish = {
 	uid: string,
@@ -31,6 +37,12 @@ export type BountyData = {
 	completedCount: number,
 }
 
+export type PlayerSettings = {
+	sfx: boolean,
+	music: boolean,
+	shake: boolean,
+}
+
 export type PlayerData = {
 	schemaVersion: number,
 	money: number,
@@ -38,12 +50,19 @@ export type PlayerData = {
 	level: number,
 	rods: { [string]: boolean },
 	equippedRod: string,
-	autoRods: number, -- 0..3 planted Spring Auto Rods
-	bucketLevel: number, -- 1..3
+	boats: { [string]: boolean },
+	equippedBoat: string?,
+	sharkWarned: boolean,
+	sharkDeaths: number,
+	badges: { [string]: boolean },
+	lastTreasureClaim: number,
+	settings: PlayerSettings,
+	autoRods: number,
+	bucketLevel: number,
 	bucketContents: { CaughtFish },
 	marketStock: { CaughtFish },
 	registerCash: number,
-	customerLevel: number, -- 1..3
+	customerLevel: number,
 	hasEverStocked: boolean,
 	nets: { [string]: boolean },
 	bag: string,
@@ -62,7 +81,7 @@ export type PlayerData = {
 }
 
 local STORE_NAME = "RunAFishingHarbor_v1"
-local CURRENT_SCHEMA_VERSION = 2
+local CURRENT_SCHEMA_VERSION = 3
 local SESSION_LOCK_TIMEOUT = 180
 local AUTOSAVE_INTERVAL = 60
 
@@ -73,6 +92,7 @@ local DataService = {}
 local dataStore: DataStore? = nil
 local useMemoryFallback = false
 local profiles: { [Player]: PlayerData } = {}
+local onCoralBayByPlayer: { [Player]: boolean } = {}
 local onProfileLoadedCallbacks: { (Player, PlayerData) -> () } = {}
 local onStateSyncedCallbacks: { (Player, PlayerData) -> () } = {}
 
@@ -95,6 +115,17 @@ function DataService.createDefaultData(): PlayerData
 		level = 1,
 		rods = { StarterRod = true },
 		equippedRod = "StarterRod",
+		boats = {},
+		equippedBoat = nil,
+		sharkWarned = false,
+		sharkDeaths = 0,
+		badges = {},
+		lastTreasureClaim = 0,
+		settings = {
+			sfx = true,
+			music = true,
+			shake = true,
+		},
 		autoRods = 0,
 		bucketLevel = 1,
 		bucketContents = {},
@@ -119,7 +150,7 @@ function DataService.createDefaultData(): PlayerData
 	}
 end
 
--- Public pure reconciler + v1 -> v2 schema migration (also tested by unit tests)
+-- Pure reconciler + v1 -> v2 -> v3 schema migration (unit-tested)
 function DataService.reconcile(saved: any): PlayerData
 	local defaultData = DataService.createDefaultData()
 	if type(saved) ~= "table" then
@@ -138,6 +169,8 @@ function DataService.reconcile(saved: any): PlayerData
 					or key == "marketStock"
 					or key == "index"
 					or key == "nets"
+					or key == "boats"
+					or key == "badges"
 				then
 					merged[key] = deepCopy(value)
 				else
@@ -150,10 +183,12 @@ function DataService.reconcile(saved: any): PlayerData
 			end
 		elseif key == "bounty" and type(value) == "table" then
 			merged.bounty = deepCopy(value)
+		elseif key == "equippedBoat" and type(value) == "string" then
+			merged.equippedBoat = value
 		end
 	end
 
-	-- Migration v1 -> v2: convert boolean autoRod to numeric autoRods (0..3)
+	-- Migration v1 -> v2
 	if savedVersion < 2 then
 		if saved.autoRod == true and (tonumber(merged.autoRods) or 0) == 0 then
 			merged.autoRods = 1
@@ -165,12 +200,27 @@ function DataService.reconcile(saved: any): PlayerData
 		merged.registerCash = math.max(0, math.floor(tonumber(merged.registerCash) or 0))
 	end
 
+	-- Migration v2 -> v3: boats, shark tutorial, badges, settings
+	if savedVersion < 3 then
+		merged.boats = if type(merged.boats) == "table" then merged.boats else {}
+		merged.badges = if type(merged.badges) == "table" then merged.badges else {}
+		merged.sharkWarned = merged.sharkWarned == true
+		merged.sharkDeaths = math.max(0, math.floor(tonumber(merged.sharkDeaths) or 0))
+		merged.lastTreasureClaim = math.max(0, math.floor(tonumber(merged.lastTreasureClaim) or 0))
+		if type(merged.settings) ~= "table" then
+			merged.settings = { sfx = true, music = true, shake = true }
+		end
+	end
+
 	merged.schemaVersion = CURRENT_SCHEMA_VERSION
 	merged.autoRods = math.clamp(math.floor(tonumber(merged.autoRods) or 0), 0, HarborConfig.AutoRod.maxSpots)
 	merged.bucketLevel = math.clamp(math.floor(tonumber(merged.bucketLevel) or 1), 1, #HarborConfig.Bucket.levels)
 	merged.customerLevel = math.clamp(math.floor(tonumber(merged.customerLevel) or 1), 1, #HarborConfig.Market.customerLevels)
 	merged.registerCash = math.max(0, math.floor(tonumber(merged.registerCash) or 0))
 
+	if merged.equippedBoat and (not BoatsConfig.ById[merged.equippedBoat] or not merged.boats[merged.equippedBoat]) then
+		merged.equippedBoat = nil
+	end
 	if not BagsConfig.ById[merged.bag] then
 		merged.bag = "PocketBucket"
 	end
@@ -336,9 +386,45 @@ function DataService.getXpForNextLevel(level: number): number
 	return 60 + (level - 1) * 45
 end
 
-function DataService.getBagCapacity(data: PlayerData): number
+function DataService.getBoatCoolerBonus(data: PlayerData): number
+	if data.equippedBoat then
+		local boat = BoatsConfig.ById[data.equippedBoat]
+		if boat then
+			return boat.coolerBonus
+		end
+	end
+	return 0
+end
+
+function DataService.getBagCapacity(data: PlayerData, includeBoatCooler: boolean?): number
 	local bagInfo = BagsConfig.ById[data.bag]
-	return if bagInfo then bagInfo.capacity else 5
+	local base = if bagInfo then bagInfo.capacity else 5
+	if includeBoatCooler then
+		return base + DataService.getBoatCoolerBonus(data)
+	end
+	return base
+end
+
+function DataService.getPlayerBagCapacity(player: Player): number
+	local data = profiles[player]
+	if not data then
+		return 5
+	end
+	return DataService.getBagCapacity(data, onCoralBayByPlayer[player] == true)
+end
+
+function DataService.setOnCoralBay(player: Player, onIsland: boolean)
+	if onCoralBayByPlayer[player] == onIsland then
+		return
+	end
+	onCoralBayByPlayer[player] = onIsland
+	if profiles[player] then
+		DataService.syncClient(player)
+	end
+end
+
+function DataService.isOnCoralBay(player: Player): boolean
+	return onCoralBayByPlayer[player] == true
 end
 
 function DataService.getBucketCapacity(data: PlayerData): number
@@ -353,6 +439,35 @@ end
 
 function DataService.get(player: Player): PlayerData?
 	return profiles[player]
+end
+
+function DataService.awardBadge(player: Player, badgeId: string): boolean
+	local data = profiles[player]
+	local info = BadgesConfig.ById[badgeId]
+	if not data or not info then
+		return false
+	end
+	if data.badges[badgeId] then
+		return false
+	end
+	data.badges[badgeId] = true
+
+	-- Award optional Roblox platform badge if a published BadgeId is configured
+	if info.robloxBadgeId and info.robloxBadgeId > 0 then
+		task.spawn(function()
+			pcall(function()
+				BadgeService:AwardBadge(player.UserId, info.robloxBadgeId)
+			end)
+		end)
+	end
+
+	Net.get("AchievementUnlocked"):FireClient(player, {
+		id = info.id,
+		title = info.title,
+		subtitle = info.subtitle,
+	})
+	DataService.syncClient(player)
+	return true
 end
 
 function DataService.onProfileLoaded(cb: (Player, PlayerData) -> ())
@@ -374,7 +489,8 @@ function DataService.syncClient(player: Player)
 		cb(player, data)
 	end
 
-	local bagCap = DataService.getBagCapacity(data)
+	local onIsland = onCoralBayByPlayer[player] == true
+	local bagCap = DataService.getBagCapacity(data, onIsland)
 	local bucketCap = DataService.getBucketCapacity(data)
 	local payload = {
 		money = data.money,
@@ -383,6 +499,12 @@ function DataService.syncClient(player: Player)
 		level = data.level,
 		rods = data.rods,
 		equippedRod = data.equippedRod,
+		boats = data.boats,
+		equippedBoat = data.equippedBoat,
+		boatCoolerBonus = DataService.getBoatCoolerBonus(data),
+		onCoralBay = onIsland,
+		badges = data.badges,
+		settings = data.settings,
 		autoRods = data.autoRods,
 		bucketLevel = data.bucketLevel,
 		bucketCount = #data.bucketContents,
@@ -460,6 +582,7 @@ local function handlePlayerAdded(player: Player)
 	end
 
 	profiles[player] = data
+	onCoralBayByPlayer[player] = false
 
 	for _, cb in ipairs(onProfileLoadedCallbacks) do
 		cb(player, data)
@@ -471,6 +594,7 @@ end
 local function handlePlayerRemoving(player: Player)
 	local data = profiles[player]
 	profiles[player] = nil
+	onCoralBayByPlayer[player] = nil
 	if data then
 		saveWithLock(player.UserId, data, true)
 	end
@@ -481,6 +605,26 @@ function DataService.Init()
 		if profiles[player] then
 			DataService.syncClient(player)
 		end
+	end)
+
+	Net.get("UpdateSettings").OnServerEvent:Connect(function(player, patch)
+		if not RateLimiter.allow(player, "UpdateSettings", 0.25) or type(patch) ~= "table" then
+			return
+		end
+		local data = profiles[player]
+		if not data then
+			return
+		end
+		if type(patch.sfx) == "boolean" then
+			data.settings.sfx = patch.sfx
+		end
+		if type(patch.music) == "boolean" then
+			data.settings.music = patch.music
+		end
+		if type(patch.shake) == "boolean" then
+			data.settings.shake = patch.shake
+		end
+		DataService.syncClient(player)
 	end)
 end
 

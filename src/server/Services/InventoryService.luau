@@ -27,7 +27,7 @@ function InventoryService.isBagFull(player: Player): boolean
 	if not data then
 		return true
 	end
-	return #data.bagContents >= DataService.getBagCapacity(data)
+	return #data.bagContents >= DataService.getPlayerBagCapacity(player)
 end
 
 function InventoryService.getBagFreeSpace(player: Player): number
@@ -35,7 +35,7 @@ function InventoryService.getBagFreeSpace(player: Player): number
 	if not data then
 		return 0
 	end
-	return math.max(0, DataService.getBagCapacity(data) - #data.bagContents)
+	return math.max(0, DataService.getPlayerBagCapacity(player) - #data.bagContents)
 end
 
 function InventoryService.isBucketFull(player: Player): boolean
@@ -68,7 +68,7 @@ function InventoryService.addCatch(
 		capacity = DataService.getBucketCapacity(data)
 	else
 		targetList = data.bagContents
-		capacity = DataService.getBagCapacity(data)
+		capacity = DataService.getPlayerBagCapacity(player)
 	end
 
 	if #targetList >= capacity then

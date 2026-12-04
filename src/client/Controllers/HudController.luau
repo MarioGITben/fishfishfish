@@ -16,7 +16,7 @@ local Palette = require(Shared.Config.Palette)
 local RodsConfig = require(Shared.Config.Rods)
 local BagsConfig = require(Shared.Config.Bags)
 local NetsConfig = require(Shared.Config.Nets)
-local ZonesConfig = require(Shared.Config.Zones)
+local BoatsConfig = require(Shared.Config.Boats)
 local HarborConfig = require(Shared.Config.Harbor)
 local FishConfig = require(Shared.Config.Fish)
 local QuestConfig = require(Shared.Config.Quest)
@@ -27,6 +27,7 @@ local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local FishingController = require(script.Parent.FishingController)
 local IndexController = require(script.Parent.IndexController)
 local QuestController = require(script.Parent.QuestController)
+local EffectsController = require(script.Parent.EffectsController)
 
 local HudController = {}
 
@@ -41,6 +42,7 @@ local cashChipLabel: TextLabel
 local bagLabel: TextLabel
 local bagFill: Frame
 local stockHeldBtn: TextButton
+local myHarborBtn: TextButton
 
 local shopModal: Frame
 local shopScroll: ScrollingFrame
@@ -49,6 +51,11 @@ local activeShopTab = "Rods"
 local questModal: Frame
 local questDetailLabel: TextLabel
 local bountyDetailLabel: TextLabel
+
+local settingsModal: Frame
+local sfxToggleBtn: TextButton
+local musicToggleBtn: TextButton
+local shakeToggleBtn: TextButton
 
 local offlineModal: Frame
 local offlineInfoLabel: TextLabel
@@ -63,6 +70,9 @@ local function closeAllModals()
 	end
 	if questModal then
 		questModal.Visible = false
+	end
+	if settingsModal then
+		settingsModal.Visible = false
 	end
 	IndexController.toggle(false)
 end
@@ -245,22 +255,27 @@ local function rebuildShopItems()
 				nil
 			)
 		end
-	elseif activeShopTab == "Zones" then
-		for _, zone in ipairs(ZonesConfig.List) do
+	elseif activeShopTab == "Boats" then
+		for _, boat in ipairs(BoatsConfig.List) do
 			order += 1
-			local unlocked = state.zones and state.zones[zone.id]
-			if unlocked then
-				createShopRow(shopScroll, order, zone.displayName, zone.theme, "UNLOCKED", Palette.Colors.PanelDark, nil)
+			local owned = state.boats and state.boats[boat.id]
+			local equipped = state.equippedBoat == boat.id
+			if equipped then
+				createShopRow(shopScroll, order, boat.displayName, boat.description, "DOCKED", Palette.Colors.PanelDark, nil)
+			elseif owned then
+				createShopRow(shopScroll, order, boat.displayName, boat.description, "EQUIP", Palette.Colors.Water, function()
+					Net.get("EquipBoat"):FireServer(boat.id)
+				end)
 			else
 				createShopRow(
 					shopScroll,
 					order,
-					zone.displayName,
-					zone.theme .. " (Higher value tropical fish!)",
-					Format.money(zone.price),
-					if money >= zone.price then Palette.Colors.Success else Palette.Colors.NeutralLight,
+					boat.displayName,
+					boat.description,
+					Format.money(boat.price),
+					if money >= boat.price then Palette.Colors.Success else Palette.Colors.NeutralLight,
 					function()
-						Net.get("BuyItem"):FireServer("Zone", zone.id)
+						Net.get("BuyItem"):FireServer("Boat", boat.id)
 					end
 				)
 			end
@@ -337,8 +352,8 @@ local function buildShopModal()
 	local tabs = {
 		{ id = "Rods", label = "Rods", color = Palette.Colors.Water },
 		{ id = "Bags", label = "Bags", color = Palette.Colors.DockWood },
+		{ id = "Boats", label = "Boats", color = Palette.Colors.Success },
 		{ id = "Nets", label = "Nets & Cap", color = Palette.Colors.Highlight },
-		{ id = "Zones", label = "Zones", color = Palette.Colors.Success },
 	}
 	for _, tab in ipairs(tabs) do
 		ChunkyUI.createGlossyButton({
@@ -447,6 +462,100 @@ local function buildQuestBountyModal()
 	})
 end
 
+local function buildSettingsModal()
+	settingsModal = ChunkyUI.createPanel({
+		name = "SettingsModal",
+		size = UDim2.fromOffset(320, 260),
+		position = UDim2.fromScale(0.5, 0.5),
+		anchorPoint = Vector2.new(0.5, 0.5),
+		bgColor = Palette.Colors.PanelBg,
+		parent = hudGui,
+		zIndex = 22,
+	})
+	settingsModal.Visible = false
+
+	local header = Instance.new("Frame")
+	header.Size = UDim2.new(1, 0, 0, 48)
+	header.BackgroundColor3 = Palette.Colors.PanelDark
+	header.BorderSizePixel = 0
+	header.ZIndex = 23
+	header.Parent = settingsModal
+	ChunkyUI.addCorner(header, Palette.UI.CornerRadius)
+
+	ChunkyUI.createLabel({
+		name = "Title",
+		text = "SETTINGS",
+		size = UDim2.new(1, -60, 1, 0),
+		position = UDim2.new(0, 16, 0, 0),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 21,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = header,
+		zIndex = 24,
+		stroke = true,
+	})
+
+	ChunkyUI.createGlossyButton({
+		name = "CloseBtn",
+		text = "X",
+		size = UDim2.fromOffset(36, 36),
+		position = UDim2.new(1, -8, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
+		color = Palette.Colors.DangerAlert,
+		textSize = 18,
+		parent = header,
+		zIndex = 24,
+		onClick = function()
+			settingsModal.Visible = false
+		end,
+	})
+
+	sfxToggleBtn = ChunkyUI.createGlossyButton({
+		name = "SfxToggle",
+		text = "SOUND EFFECTS: ON",
+		size = UDim2.new(1, -28, 0, 48),
+		position = UDim2.new(0, 14, 0, 62),
+		color = Palette.Colors.Success,
+		textSize = 17,
+		parent = settingsModal,
+		zIndex = 24,
+		onClick = function()
+			local s = State.get().settings or { sfx = true }
+			Net.get("UpdateSettings"):FireServer({ sfx = not (s.sfx ~= false) })
+		end,
+	})
+
+	musicToggleBtn = ChunkyUI.createGlossyButton({
+		name = "MusicToggle",
+		text = "MUSIC: ON",
+		size = UDim2.new(1, -28, 0, 48),
+		position = UDim2.new(0, 14, 0, 122),
+		color = Palette.Colors.Success,
+		textSize = 17,
+		parent = settingsModal,
+		zIndex = 24,
+		onClick = function()
+			local s = State.get().settings or { music = true }
+			Net.get("UpdateSettings"):FireServer({ music = not (s.music ~= false) })
+		end,
+	})
+
+	shakeToggleBtn = ChunkyUI.createGlossyButton({
+		name = "ShakeToggle",
+		text = "SCREEN SHAKE: ON",
+		size = UDim2.new(1, -28, 0, 48),
+		position = UDim2.new(0, 14, 0, 182),
+		color = Palette.Colors.Success,
+		textSize = 17,
+		parent = settingsModal,
+		zIndex = 24,
+		onClick = function()
+			local s = State.get().settings or { shake = true }
+			Net.get("UpdateSettings"):FireServer({ shake = not (s.shake ~= false) })
+		end,
+	})
+end
+
 local function buildOfflineModal()
 	offlineModal = ChunkyUI.createPanel({
 		name = "OfflineModal",
@@ -521,9 +630,44 @@ local function updateHud(state: any)
 
 	local bagCount = tonumber(state.bagCount) or 0
 	local bagCap = math.max(1, tonumber(state.bagCapacity) or 5)
-	bagLabel.Text = string.format("BAG: %d / %d  •  STALL: %d / %d", bagCount, bagCap, tonumber(state.stockCount) or 0, tonumber(state.stockCapacity) or 20)
+	if state.onCoralBay then
+		local cooler = tonumber(state.boatCoolerBonus) or 0
+		bagLabel.Text = string.format("BOAT + BAG: %d / %d (+%d Cooler)", bagCount, bagCap, cooler)
+		if myHarborBtn then
+			myHarborBtn.Text = "RETURN HOME"
+			myHarborBtn.BackgroundColor3 = Palette.Colors.Highlight
+		end
+	else
+		bagLabel.Text = string.format("BAG: %d / %d  •  STALL: %d / %d", bagCount, bagCap, tonumber(state.stockCount) or 0, tonumber(state.stockCapacity) or 20)
+		if myHarborBtn then
+			myHarborBtn.Text = "MY HARBOR"
+			myHarborBtn.BackgroundColor3 = Palette.Colors.Success
+		end
+	end
 	bagFill.Size = UDim2.fromScale(math.clamp(bagCount / bagCap, 0, 1), 1)
 	bagFill.BackgroundColor3 = if bagCount >= bagCap then Palette.Colors.DangerAlert else Palette.Colors.Success
+
+	-- Sync comfort settings toggles & EffectsController
+	local s = state.settings
+	if type(s) == "table" then
+		local sfxOn = s.sfx ~= false
+		local musicOn = s.music ~= false
+		local shakeOn = s.shake ~= false
+		EffectsController.setMuted(not sfxOn)
+		EffectsController.setShakeEnabled(shakeOn)
+		if sfxToggleBtn then
+			sfxToggleBtn.Text = if sfxOn then "SOUND EFFECTS: ON" else "SOUND EFFECTS: OFF"
+			sfxToggleBtn.BackgroundColor3 = if sfxOn then Palette.Colors.Success else Palette.Colors.PanelDark
+		end
+		if musicToggleBtn then
+			musicToggleBtn.Text = if musicOn then "MUSIC: ON" else "MUSIC: OFF"
+			musicToggleBtn.BackgroundColor3 = if musicOn then Palette.Colors.Success else Palette.Colors.PanelDark
+		end
+		if shakeToggleBtn then
+			shakeToggleBtn.Text = if shakeOn then "SCREEN SHAKE: ON" else "SCREEN SHAKE: OFF"
+			shakeToggleBtn.BackgroundColor3 = if shakeOn then Palette.Colors.Success else Palette.Colors.PanelDark
+		end
+	end
 
 	local contents = state.bagContents
 	if type(contents) == "table" and #contents > 0 then
@@ -727,7 +871,7 @@ function HudController.Init()
 	leftLayout.Padding = UDim.new(0, 10)
 	leftLayout.Parent = leftStack
 
-	ChunkyUI.createGlossyButton({
+	myHarborBtn = ChunkyUI.createGlossyButton({
 		name = "MyHarborBtn",
 		text = "MY HARBOR",
 		size = UDim2.fromOffset(98, 52),
@@ -876,8 +1020,27 @@ function HudController.Init()
 
 	FishingController.bindUI(castBtn, statusLbl)
 
+	-- Top-Right Settings Gear button (SFX, Music, Screen Shake comfort settings)
+	ChunkyUI.createGlossyButton({
+		name = "SettingsBtn",
+		text = "⚙",
+		size = UDim2.fromOffset(46, 46),
+		position = UDim2.new(1, -12, 0, 8),
+		anchorPoint = Vector2.new(1, 0),
+		color = Palette.Colors.PanelDark,
+		textSize = 24,
+		parent = hudGui,
+		zIndex = 8,
+		onClick = function()
+			local wasOpen = settingsModal.Visible
+			closeAllModals()
+			settingsModal.Visible = not wasOpen
+		end,
+	})
+
 	buildShopModal()
 	buildQuestBountyModal()
+	buildSettingsModal()
 	buildOfflineModal()
 	IndexController.mount(hudGui)
 	QuestController.mount(hudGui)

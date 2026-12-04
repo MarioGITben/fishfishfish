@@ -15,9 +15,16 @@ local REMOTE_NAMES = {
 	"CollectCash",
 	"BuyItem",
 	"EquipRod",
+	"EquipBoat",
 	"ClaimOffline",
 	"RequestState",
 	"TeleportHome",
+	"BoardBoat",
+	"SailBoat",
+	"ResetBoat",
+	"IslandQuickSell",
+	"ClaimTreasure",
+	"UpdateSettings",
 
 	-- Server -> Client
 	"CastAccepted",
@@ -34,6 +41,13 @@ local REMOTE_NAMES = {
 	"AutoRodCatch",
 	"CustomerSpawn",
 	"CustomerPurchase",
+	"SharkWarning",
+	"SharkBump",
+	"SharkChomp",
+	"BoatDropped",
+	"BoatStateSync",
+	"AchievementUnlocked",
+	"HotSpotChanged",
 }
 
 local Net = {}

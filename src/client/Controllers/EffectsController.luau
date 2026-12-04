@@ -34,6 +34,8 @@ local SFX = {
 	Coin = { id = "rbxassetid://131323304", pitch = 1.1, volume = 0.65 },
 	Upgrade = { id = "rbxassetid://4612375233", pitch = 1.15, volume = 0.7 },
 	Escape = { id = "rbxasset://sounds/impact_water.mp3", pitch = 0.7, volume = 0.5 },
+	Horn = { id = "rbxassetid://12222200", pitch = 0.55, volume = 0.8 },
+	Chomp = { id = "rbxassetid://12222058", pitch = 0.85, volume = 0.85 },
 }
 
 local EffectsController = {}
@@ -48,6 +50,7 @@ local activeBobber: Part? = nil
 local activeLine: Beam? = nil
 local activeBiteGui: BillboardGui? = nil
 local isMuted = false
+local shakeEnabled = true
 
 local splashPool: Pool.Pool<Part>
 local floatTextPool: Pool.Pool<Part>
@@ -77,7 +80,10 @@ end
 
 local playSound = EffectsController.playSound
 
-local function shakeCamera(intensity: number, duration: number)
+function EffectsController.triggerShake(intensity: number, duration: number)
+	if not shakeEnabled then
+		return
+	end
 	local camera = workspace.CurrentCamera
 	if not camera then
 		return
@@ -99,6 +105,8 @@ local function shakeCamera(intensity: number, duration: number)
 		camera.CFrame = camera.CFrame * CFrame.new(offset)
 	end)
 end
+
+local shakeCamera = EffectsController.triggerShake
 
 function EffectsController.spawnSplash(position: Vector3, scale: number?)
 	local s = scale or 1
@@ -486,6 +494,10 @@ end
 
 function EffectsController.setMuted(muted: boolean)
 	isMuted = muted
+end
+
+function EffectsController.setShakeEnabled(enabled: boolean)
+	shakeEnabled = enabled
 end
 
 function EffectsController.isMuted(): boolean

@@ -258,6 +258,43 @@ local List: { FishInfo } = {
 		shape = "Eel",
 		description = "Mythic rainbow guardian of the tropical reef.",
 	},
+	-- 3 Extra Coral Bay Exclusive Fish (Coral Bay Expansion)
+	{
+		id = "CoralPufferfish",
+		displayName = "Coral Pufferfish",
+		zone = "CoralBay",
+		rarity = "Uncommon",
+		baseValue = 105,
+		weightRange = { 2.0, 5.0 },
+		bodyColor = Color3.fromRGB(255, 132, 186),
+		accentColor = Color3.fromRGB(255, 224, 68),
+		shape = "Puffer",
+		description = "Spiky pink reef puffer that puffs up like a beach ball.",
+	},
+	{
+		id = "RainbowParrotfish",
+		displayName = "Rainbow Parrotfish",
+		zone = "CoralBay",
+		rarity = "Rare",
+		baseValue = 235,
+		weightRange = { 3.5, 8.5 },
+		bodyColor = Color3.fromRGB(58, 224, 210),
+		accentColor = Color3.fromRGB(255, 118, 196),
+		shape = "Round",
+		description = "Dazzling tropical swimmer famous across Coral Bay.",
+	},
+	{
+		id = "StarlightSeahorse",
+		displayName = "Starlight Seahorse",
+		zone = "CoralBay",
+		rarity = "Epic",
+		baseValue = 520,
+		weightRange = { 1.8, 4.4 },
+		bodyColor = Color3.fromRGB(168, 92, 255),
+		accentColor = Color3.fromRGB(86, 246, 255),
+		shape = "Eel",
+		description = "Glowing reef jewel found around Coral Bay's lagoon.",
+	},
 }
 
 local ById: { [string]: FishInfo } = {}

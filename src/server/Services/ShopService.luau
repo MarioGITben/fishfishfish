@@ -13,6 +13,7 @@ local BagsConfig = require(Shared.Config.Bags)
 local NetsConfig = require(Shared.Config.Nets)
 local ZonesConfig = require(Shared.Config.Zones)
 local HarborConfig = require(Shared.Config.Harbor)
+local BoatsConfig = require(Shared.Config.Boats)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -24,9 +25,14 @@ type PurchaseCallback = (Player, string, string) -> ()
 local ShopService = {}
 
 local onPurchaseCallbacks: { PurchaseCallback } = {}
+local onBoatEquippedCallbacks: { (Player, string, boolean) -> () } = {}
 
 function ShopService.onPurchase(cb: PurchaseCallback)
 	table.insert(onPurchaseCallbacks, cb)
+end
+
+function ShopService.onBoatEquipped(cb: (Player, string, boolean) -> ())
+	table.insert(onBoatEquippedCallbacks, cb)
 end
 
 local function isNearHarborShop(player: Player): boolean
@@ -75,7 +81,14 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 	end
 
 	-- Physical Harbor Shop categories
-	if category == "Rod" or category == "Bag" or category == "Net" or category == "OfflineCap" or category == "Zone" then
+	if
+		category == "Rod"
+		or category == "Bag"
+		or category == "Boat"
+		or category == "Net"
+		or category == "OfflineCap"
+		or category == "Zone"
+	then
 		if not isNearHarborShop(player) then
 			Net.get("FishEscaped"):FireClient(player, { reason = "GoToShop" })
 			return false, "Must be at Harbor Shop"
@@ -213,6 +226,30 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		DataService.syncClient(player)
 		notifyPurchase(player, "OfflineCap", tostring(nextUpgrade.hours), nextUpgrade.label)
 		return true, "Offline cap raised to " .. tostring(nextUpgrade.hours) .. "h"
+	elseif category == "Boat" then
+		if type(itemId) ~= "string" then
+			return false, "Invalid boat"
+		end
+		local boat = BoatsConfig.ById[itemId]
+		if not boat then
+			return false, "Unknown boat"
+		end
+		if data.boats[boat.id] then
+			return false, "Already own this boat"
+		end
+		if not DataService.spendMoney(player, boat.price) then
+			return false, "Not enough coins"
+		end
+		local isFirstBoat = (next(data.boats) == nil)
+		data.boats[boat.id] = true
+		data.equippedBoat = boat.id
+		data.zones.CoralBay = true
+		DataService.syncClient(player)
+		for _, cb in ipairs(onBoatEquippedCallbacks) do
+			task.spawn(cb, player, boat.id, isFirstBoat)
+		end
+		notifyPurchase(player, "Boat", boat.id, boat.displayName .. " docked at your pier!")
+		return true, "Purchased " .. boat.displayName
 	elseif category == "Zone" then
 		if type(itemId) ~= "string" then
 			return false, "Invalid zone"
@@ -250,6 +287,22 @@ function ShopService.equipRod(player: Player, rodId: any): boolean
 	return true
 end
 
+function ShopService.equipBoat(player: Player, boatId: any): boolean
+	if type(boatId) ~= "string" then
+		return false
+	end
+	local data = DataService.get(player)
+	if not data or not data.boats[boatId] or not BoatsConfig.ById[boatId] then
+		return false
+	end
+	data.equippedBoat = boatId
+	DataService.syncClient(player)
+	for _, cb in ipairs(onBoatEquippedCallbacks) do
+		task.spawn(cb, player, boatId, false)
+	end
+	return true
+end
+
 function ShopService.Init()
 	Net.get("BuyItem").OnServerEvent:Connect(function(player, category, itemId)
 		if not RateLimiter.allow(player, "BuyItem", 0.35) then
@@ -263,6 +316,13 @@ function ShopService.Init()
 			return
 		end
 		ShopService.equipRod(player, rodId)
+	end)
+
+	Net.get("EquipBoat").OnServerEvent:Connect(function(player, boatId)
+		if not RateLimiter.allow(player, "EquipBoat", 0.4) then
+			return
+		end
+		ShopService.equipBoat(player, boatId)
 	end)
 end
 

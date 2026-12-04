@@ -19,6 +19,11 @@ local PlotService = {}
 local plotsById: { [number]: Model } = {}
 local ownerByPlotId: { [number]: Player } = {}
 local plotIdByPlayer: { [Player]: number } = {}
+local onTeleportHomeCallbacks: { (Player) -> () } = {}
+
+function PlotService.onTeleportHome(cb: (Player) -> ())
+	table.insert(onTeleportHomeCallbacks, cb)
+end
 
 local function setNameplate(plotModel: Model, text: string)
 	local signPart = plotModel:FindFirstChild("Nameplate", true)
@@ -255,6 +260,9 @@ function PlotService.Init()
 	Net.get("TeleportHome").OnServerEvent:Connect(function(player)
 		if not RateLimiter.allow(player, "TeleportHome", HarborConfig.Interaction.teleportHomeCooldown) then
 			return
+		end
+		for _, cb in ipairs(onTeleportHomeCallbacks) do
+			cb(player)
 		end
 		if plotIdByPlayer[player] then
 			PlotService.teleportToPlot(player)

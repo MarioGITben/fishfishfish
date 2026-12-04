@@ -159,6 +159,14 @@ function FishingController.Init()
 			showStatus("Walk down the street to the Harbor Shop!", Palette.Colors.Highlight, 2.5)
 		elseif reason == "GoToRodSpot" then
 			showStatus("Step on your orange Rod Spot to plant!", Palette.Colors.Highlight, 2.5)
+		elseif reason == "NeedBoat" then
+			showStatus("Buy a Boat at the Harbor Shop to sail to Coral Bay!", Palette.Colors.DangerAlert, 3.0)
+		elseif reason == "IslandFull" then
+			showStatus("Coral Bay is full right now — try again shortly!", Palette.Colors.Highlight, 2.5)
+		elseif reason == "TreasureCooldown" then
+			showStatus("Treasure Chest recharging! Come back in " .. tostring(payload.minutes or 1) .. "m!", Palette.Colors.Highlight, 2.5)
+		elseif reason == "TooFarFromSellStall" then
+			showStatus("Walk up to the Coral Bay Sell Stall!", Palette.Colors.Highlight, 2.2)
 		end
 	end)
 
