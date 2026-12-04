@@ -1253,6 +1253,7 @@ local function updateHud(state: any)
 		local musicOn = s.music ~= false
 		local shakeOn = s.shake ~= false
 		EffectsController.setMuted(not sfxOn)
+		EffectsController.setMusicMuted(not musicOn)
 		EffectsController.setShakeEnabled(shakeOn)
 		if sfxToggleBtn then
 			sfxToggleBtn.Text = if sfxOn then "SOUND EFFECTS: ON" else "SOUND EFFECTS: OFF"
@@ -1478,7 +1479,7 @@ function HudController.Init()
 		return btn, badge
 	end
 
-	addDockTile("DockBag", "🎒", "Bag", Palette.Colors.DockWood, function()
+	addDockTile("DockBag", "🎒", "Inventory", Palette.Colors.DockWood, function()
 		UIState.openMenu("Bag")
 	end)
 	local idxTile, idxBadge = addDockTile("DockIndex", "📖", "Index", Palette.Colors.HeaderSky, function()

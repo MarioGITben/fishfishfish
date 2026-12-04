@@ -195,10 +195,11 @@ function FishingController.triggerAction(aimedWorldPos: Vector3?)
 		local char = Players.LocalPlayer.Character
 		local check = WaterCheck.validateCast(char, aimedWorldPos)
 		if not check.ok then
+			EffectsController.playSound("UiError")
 			ToastQueue.push({
-				text = WaterCheck.getReasonMessage(check.reason),
+				text = "⚠ " .. WaterCheck.getReasonMessage(check.reason),
 				color = Palette.Colors.DangerAlert,
-				duration = 2.0,
+				duration = 2.1,
 				mergeKey = "WaterCheck_" .. tostring(check.reason),
 			})
 			return
@@ -350,10 +351,11 @@ function FishingController.Init()
 	end)
 
 	Net.get("FishEscaped").OnClientEvent:Connect(function(payload)
+		local wasInWater = (phase == "Casting" or phase == "Biting")
 		activeBiteToken = nil
 		hideBiteBar()
 		setPhase("Idle")
-		EffectsController.onEscape()
+		EffectsController.onEscape(wasInWater)
 
 		local reason = if type(payload) == "table" then payload.reason else ""
 		local msg: string? = nil

@@ -153,7 +153,8 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		data.equippedRod = rod.id
 		RodToolService.giveEquippedRod(player)
 		DataService.syncClient(player)
-		notifyPurchase(player, "Rod", rod.id, rod.displayName)
+		local extra = if data.autoRods >= 1 then " (New Auto Rod upgrade unlocked in Inventory!)" else ""
+		notifyPurchase(player, "Rod", rod.id, rod.displayName .. extra)
 		return true, "Purchased " .. rod.displayName
 	elseif category == "Bag" then
 		if type(itemId) ~= "string" then
@@ -198,6 +199,35 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			string.format("Planted Spring Auto Rod #%d!", nextSpot)
 		)
 		return true, "Planted Auto Rod #" .. tostring(nextSpot)
+	elseif category == "AutoRodTier" then
+		-- Rod-gated Auto Rod upgrade: can ONLY upgrade to the next rod tier once you OWN that Fishing Rod!
+		if data.autoRods < 1 then
+			sendError(player, "NeedAutoRod", "Plant your first Spring Auto Rod on your shore before upgrading it!")
+			return false, "Need at least 1 planted Auto Rod"
+		end
+		local nextTierIdx = (data.autoRodTier or 1) + 1
+		local nextTier = HarborConfig.AutoRod.tiers[nextTierIdx]
+		if not nextTier then
+			sendError(player, "Maxed", "Your Auto Rods are already at max tier!")
+			return false, "Auto Rod tier maxed"
+		end
+		if not data.rods[nextTier.rodId] then
+			local reqRod = RodsConfig.ById[nextTier.rodId]
+			local reqName = if reqRod then reqRod.displayName else nextTier.rodId
+			sendError(
+				player,
+				"NeedRodOwned",
+				string.format("Own the %s first to upgrade your Auto Rods!", reqName)
+			)
+			return false, "Must own " .. reqName .. " first"
+		end
+		if not checkCoins(player, data, nextTier.price) then
+			return false, "Not enough coins"
+		end
+		data.autoRodTier = nextTierIdx
+		DataService.syncClient(player)
+		notifyPurchase(player, "AutoRodTier", tostring(nextTierIdx), "Auto Rods upgraded to " .. nextTier.label .. "!")
+		return true, "Upgraded Auto Rods to " .. nextTier.label
 	elseif category == "BucketUpgrade" then
 		local nextLevel = data.bucketLevel + 1
 		local info = HarborConfig.Bucket.levels[nextLevel]
@@ -232,8 +262,8 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		end
 		data.customerLevel = nextLevel
 		DataService.syncClient(player)
-		notifyPurchase(player, "CustomerUpgrade", tostring(nextLevel), info.label)
-		return true, "Upgraded customers: " .. info.label
+		notifyPurchase(player, "CustomerUpgrade", tostring(nextLevel), string.format("Stall Upgraded: %s (Stack %d Fish!)", info.label, info.stockCapacity or 10))
+		return true, "Upgraded stall: " .. info.label
 	elseif category == "Net" then
 		if type(itemId) ~= "string" then
 			return false, "Invalid net"

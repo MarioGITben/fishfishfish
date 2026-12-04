@@ -44,7 +44,6 @@ local missionBadge: TextLabel
 local plotTileBtn: TextButton
 local plotTileLabel: TextLabel
 
-local primaryKeyBtn: TextButton
 local sprintKeyBtn: TextButton
 local baitKeyBtn: TextButton
 
@@ -74,37 +73,13 @@ local function refreshVisibility()
 	bottomStrip.Visible = show
 end
 
-local function refreshPrimaryKey(spec: ContextActionController.ActionSpec?)
-	if not primaryKeyBtn then
-		return
-	end
-	if not spec then
-		primaryKeyBtn.Text = "Face open water or walk to station"
-		primaryKeyBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
-		return
-	end
-	local clean = string.gsub(spec.label, "\n", " ")
-	if spec.key == "Cast" then
-		primaryKeyBtn.Text = "[F / Click] " .. clean
-	elseif spec.key == "Reel" then
-		primaryKeyBtn.Text = "[F / SPACE] " .. clean
-	elseif spec.key == "Wait" then
-		primaryKeyBtn.Text = "Waiting for bite..."
-	elseif spec.key == "BagFullHint" then
-		primaryKeyBtn.Text = "[B] " .. clean
-	else
-		primaryKeyBtn.Text = "[E] " .. clean
-	end
-	primaryKeyBtn.BackgroundColor3 = spec.color
-end
-
 local function refreshState(st: any)
 	if not bagTileBtn then
 		return
 	end
 	local bc = tonumber(st.bagCount) or 0
 	local cap = math.max(1, tonumber(st.bagCapacity) or 5)
-	bagTileLabel.Text = string.format("Bag %d/%d", bc, cap)
+	bagTileLabel.Text = string.format("Inv %d/%d", bc, cap)
 	bagTileBtn.BackgroundColor3 = if bc >= cap then Palette.Colors.DangerAlert else Palette.Colors.DockWood
 
 	local claimableIdx = IndexController.getClaimableCount(st)
@@ -180,7 +155,7 @@ function PcHotbarController.Init()
 	bagTileBtn, bagTileLabel = ChunkyUI.createIconTile({
 		name = "PcTabBag",
 		icon = "🎒",
-		label = "Bag 0/5",
+		label = "Inv 0/5",
 		keyHint = "B",
 		color = Palette.Colors.DockWood,
 		parent = leftRail,
@@ -267,10 +242,10 @@ function PcHotbarController.Init()
 	})
 	settingsBtn.LayoutOrder = 6
 
-	-- 2. SLIM DARK-SLATE BOTTOM-CENTER PC KEYBOARD ACTION STRIP
+	-- 2. COMPACT BOTTOM-CENTER PC KEYBOARD PILLS (idle "Face open water" box removed!)
 	bottomStrip = Instance.new("Frame")
 	bottomStrip.Name = "PcBottomKeyStrip"
-	bottomStrip.Size = UDim2.fromOffset(458, 38)
+	bottomStrip.Size = UDim2.fromOffset(230, 38)
 	bottomStrip.Position = UDim2.new(0.5, 0, 1, -16)
 	bottomStrip.AnchorPoint = Vector2.new(0.5, 1)
 	bottomStrip.BackgroundTransparency = 1
@@ -280,7 +255,7 @@ function PcHotbarController.Init()
 	stripLayout.FillDirection = Enum.FillDirection.Horizontal
 	stripLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	stripLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	stripLayout.Padding = UDim.new(0, 8)
+	stripLayout.Padding = UDim.new(0, 10)
 	stripLayout.Parent = bottomStrip
 
 	baitKeyBtn = ChunkyUI.createGlossyButton({
@@ -295,20 +270,6 @@ function PcHotbarController.Init()
 	})
 	baitKeyBtn.LayoutOrder = 1
 
-	primaryKeyBtn = ChunkyUI.createGlossyButton({
-		name = "PcPrimaryKey",
-		text = "Face open water or walk to station",
-		size = UDim2.fromOffset(226, 38),
-		color = Palette.Colors.DarkPanelBg,
-		textSize = 13,
-		parent = bottomStrip,
-		zIndex = 12,
-		onClick = function()
-			ContextActionController.triggerCurrent()
-		end,
-	})
-	primaryKeyBtn.LayoutOrder = 2
-
 	sprintKeyBtn = ChunkyUI.createGlossyButton({
 		name = "PcSprintKey",
 		text = "[Shift] Run",
@@ -318,7 +279,7 @@ function PcHotbarController.Init()
 		parent = bottomStrip,
 		zIndex = 12,
 	})
-	sprintKeyBtn.LayoutOrder = 3
+	sprintKeyBtn.LayoutOrder = 2
 
 	-- PC Keyboard Hotkeys (guarded against Roblox chat!)
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
@@ -352,7 +313,6 @@ function PcHotbarController.Init()
 
 	InputMode.onChanged(refreshVisibility)
 	UIState.onChanged(refreshVisibility)
-	ContextActionController.onActionChanged(refreshPrimaryKey)
 	State.onChanged(refreshState)
 	SprintController.onChanged(function(sprinting)
 		if sprintKeyBtn then

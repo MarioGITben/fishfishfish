@@ -10,6 +10,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
+local HarborConfig = require(Shared.Config.Harbor)
 
 local HarborPropBuilder = {}
 
@@ -43,8 +44,8 @@ local function makePart(props: {
 	return p
 end
 
--- 1. Planted Spring Auto Rod facing spotCFrame.LookVector (works for both Row 1 & 180°-rotated Row 2!)
-function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY: number): {
+-- 1. Planted Spring Auto Rod facing spotCFrame.LookVector (visually transforms per upgraded Rod Tier 1..6!)
+function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY: number, rodTier: number?): {
 	model: Model,
 	tipPivot: Model,
 	tipPivotRestCF: CFrame,
@@ -55,11 +56,15 @@ function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY:
 	local model = Instance.new("Model")
 	model.Name = "PlantedAutoRod"
 
+	local tierIdx = math.clamp(math.floor(rodTier or 1), 1, #HarborConfig.AutoRod.tiers)
+	local tierInfo = HarborConfig.AutoRod.tiers[tierIdx] or HarborConfig.AutoRod.tiers[1]
+
 	local C_GRIP = Color3.fromRGB(34, 38, 46)
-	local C_METAL = Color3.fromRGB(168, 176, 188)
-	local C_LIME = Color3.fromRGB(204, 242, 34)
-	local C_REEL_RED = Color3.fromRGB(196, 52, 42)
+	local C_METAL = if tierIdx >= 5 then Color3.fromRGB(255, 212, 56) else Color3.fromRGB(168, 176, 188)
+	local C_SHAFT = tierInfo.shaftColor
+	local C_ACCENT = tierInfo.accentColor
 	local C_SPRING = Color3.fromRGB(148, 156, 168)
+	local shaftMat = if tierIdx >= 6 then Enum.Material.Neon elseif tierIdx >= 5 then Enum.Material.Metal else Enum.Material.SmoothPlastic
 
 	local baseCF = spotCFrame * CFrame.Angles(math.rad(6), 0, 0)
 
@@ -104,7 +109,7 @@ function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY:
 		name = "ReelLineWrap",
 		size = Vector3.new(0.62, 0.62, 0.45),
 		cf = baseCF * CFrame.new(0, 1.75, -1.05) * CFrame.Angles(math.rad(90), 0, 0),
-		color = C_REEL_RED,
+		color = C_ACCENT,
 		shape = Enum.PartType.Cylinder,
 		parent = model,
 	})
@@ -112,15 +117,16 @@ function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY:
 		name = "ReelHandle",
 		size = Vector3.new(0.32, 0.68, 0.32),
 		cf = baseCF * CFrame.new(0.65, 1.45, -0.9) * CFrame.Angles(0, 0, math.rad(-20)),
-		color = C_REEL_RED,
+		color = C_ACCENT,
 		parent = model,
 	})
 
 	makePart({
 		name = "LowerShaft",
-		size = Vector3.new(0.26, 2.5, 0.26),
+		size = Vector3.new(0.28, 2.5, 0.28),
 		cf = baseCF * CFrame.new(0, 3.15, 0),
-		color = C_LIME,
+		color = C_SHAFT,
+		mat = shaftMat,
 		parent = model,
 	})
 	makePart({
@@ -163,21 +169,33 @@ function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY:
 
 	makePart({
 		name = "UpperShaft",
-		size = Vector3.new(0.22, 0.22, 4.2),
+		size = Vector3.new(0.24, 0.24, 4.2),
 		cf = pivotCF * CFrame.new(0, 0.88, -2.75) * CFrame.Angles(math.rad(8), 0, 0),
-		color = C_LIME,
+		color = C_SHAFT,
+		mat = shaftMat,
 		parent = tipPivot,
 	})
 
 	local tipPart = makePart({
 		name = "RodTip",
-		size = Vector3.new(0.36, 0.36, 0.36),
+		size = Vector3.new(0.40, 0.40, 0.40),
 		cf = pivotCF * CFrame.new(0, 1.18, -4.85),
-		color = Palette.Colors.Highlight,
+		color = C_ACCENT,
 		mat = Enum.Material.Neon,
 		shape = Enum.PartType.Ball,
 		parent = tipPivot,
 	})
+
+	if tierIdx >= 5 then
+		local sp = Instance.new("ParticleEmitter")
+		sp.Color = ColorSequence.new(C_SHAFT, C_ACCENT)
+		sp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.26), NumberSequenceKeypoint.new(1, 0) })
+		sp.Lifetime = NumberRange.new(0.45, 0.85)
+		sp.Rate = if tierIdx >= 6 then 14 else 7
+		sp.Speed = NumberRange.new(1.0, 2.2)
+		sp.SpreadAngle = Vector2.new(180, 180)
+		sp.Parent = tipPart
+	end
 
 	local tipAtt = Instance.new("Attachment")
 	tipAtt.Name = "LineStart"
@@ -391,79 +409,290 @@ function HarborPropBuilder.buildBucket(padCFrame: CFrame, level: number?): {
 	}
 end
 
--- 3. Market Stall Visible 3D Upgrades (Level 2 = crates + neon trim; Level 3 = gold trim + lanterns)
+-- 3. Market Stall Distinct 3D Architectural Designs per Upgrade Tier (Levels 2, 3, 4!)
+-- Lv 1: Default Rustic Wood Stand (5 fish)
+-- Lv 2: Coastal Ice Market (10 fish) -> chilled ice display bed, cyan neon marquee, stacked fish crates, coastal trim
+-- Lv 3: Harbor Bistro Pavilion (15 fish) -> marble counter trim, double-tier teal & gold pavilion roof, glass rail, barrels & hanging lanterns
+-- Lv 4: Golden Admiral Emporium (25 fish) -> royal navy & gleaming gold marble counter, golden fish trophy statue, fluted pillars, string lights & sparkles!
 function HarborPropBuilder.buildMarketUpgrades(counterCFrame: CFrame, customerLevel: number): Model?
 	if customerLevel <= 1 then
 		return nil
 	end
 
 	local model = Instance.new("Model")
-	model.Name = "MarketUpgradeProps"
+	model.Name = "MarketUpgradeProps_Lv" .. tostring(customerLevel)
 
-	local C_GOLD = Color3.fromRGB(255, 206, 42)
-	local C_NEON = Color3.fromRGB(255, 232, 92)
-	local C_CRATE = Color3.fromRGB(214, 128, 62)
+	local C_GOLD = Color3.fromRGB(255, 204, 42)
+	local C_CYAN = Color3.fromRGB(68, 232, 255)
+	local C_TEAL = Color3.fromRGB(28, 168, 162)
+	local C_NAVY = Color3.fromRGB(26, 48, 108)
+	local C_MARBLE = Color3.fromRGB(246, 248, 254)
+	local C_ICE = Color3.fromRGB(186, 242, 255)
+	local C_WARM = Color3.fromRGB(255, 228, 114)
+	local C_CRATE = Color3.fromRGB(204, 126, 62)
 
-	-- Level 2+: Decorative fish crates beside stall + glowing neon awning marquee bar
+	-- Chilled Ice Display Tray on top of counter (Lv 2+)
 	local anchor = makePart({
-		name = "NeonMarquee",
-		size = Vector3.new(13.2, 0.55, 0.55),
-		cf = counterCFrame * CFrame.new(0, 4.9, 3.1),
-		color = C_NEON,
-		mat = Enum.Material.Neon,
+		name = "IceDisplayTray",
+		size = Vector3.new(13.8, 0.24, 3.8),
+		cf = counterCFrame * CFrame.new(0, 1.72, 0),
+		color = if customerLevel >= 4 then C_MARBLE else C_ICE,
+		mat = Enum.Material.Glass,
+		transparency = 0.22,
 		parent = model,
 	})
 	model.PrimaryPart = anchor
 
-	makePart({
-		name = "DecorCrateA",
-		size = Vector3.new(2.4, 2.0, 2.4),
-		cf = counterCFrame * CFrame.new(-8.0, -0.7, 0.4),
-		color = C_CRATE,
-		studs = true,
-		parent = model,
-	})
-	makePart({
-		name = "DecorCrateB",
-		size = Vector3.new(1.8, 1.6, 1.8),
-		cf = counterCFrame * CFrame.new(-8.0, 1.1, 0.4) * CFrame.Angles(0, math.rad(18), 0),
-		color = Palette.Colors.Water,
-		studs = true,
-		parent = model,
-	})
-
-	-- Level 3: Golden roof trim + warm hanging brick lanterns
-	if customerLevel >= 3 then
+	if customerLevel == 2 then
+		-- LEVEL 2: COASTAL ICE MARKET (Cyan Neon + Stacked Crates + Coastal Trim!)
 		makePart({
-			name = "GoldRoofCrown",
-			size = Vector3.new(13.8, 0.7, 1.1),
+			name = "CyanNeonMarquee",
+			size = Vector3.new(14.2, 0.55, 0.55),
+			cf = counterCFrame * CFrame.new(0, 4.95, 3.3),
+			color = C_CYAN,
+			mat = Enum.Material.Neon,
+			parent = model,
+		})
+		makePart({
+			name = "CoastalCounterBase",
+			size = Vector3.new(15.3, 0.55, 5.1),
+			cf = counterCFrame * CFrame.new(0, -1.45, 0),
+			color = Color3.fromRGB(42, 134, 214),
+			parent = model,
+		})
+		makePart({
+			name = "IceBoxLeft",
+			size = Vector3.new(2.6, 2.0, 2.4),
+			cf = counterCFrame * CFrame.new(-8.6, -0.7, 0.2),
+			color = C_CRATE,
+			studs = true,
+			parent = model,
+		})
+		makePart({
+			name = "IceBoxTop",
+			size = Vector3.new(2.0, 1.6, 2.0),
+			cf = counterCFrame * CFrame.new(-8.6, 1.1, 0.2) * CFrame.Angles(0, math.rad(16), 0),
+			color = Color3.fromRGB(46, 198, 226),
+			studs = true,
+			parent = model,
+		})
+		makePart({
+			name = "IceCoolerRight",
+			size = Vector3.new(2.4, 2.2, 2.4),
+			cf = counterCFrame * CFrame.new(8.6, -0.6, 0.3),
+			color = C_MARBLE,
+			parent = model,
+		})
+		makePart({
+			name = "IceCoolerLid",
+			size = Vector3.new(2.55, 0.35, 2.55),
+			cf = counterCFrame * CFrame.new(8.6, 0.65, 0.3),
+			color = Color3.fromRGB(42, 134, 214),
+			parent = model,
+		})
+	elseif customerLevel == 3 then
+		-- LEVEL 3: HARBOR BISTRO PAVILION (Double-Tier Teal & Gold Roof + Glass Guard + Barrels + Hanging Lanterns!)
+		makePart({
+			name = "MarbleCounterRim",
+			size = Vector3.new(15.6, 0.42, 5.2),
+			cf = counterCFrame * CFrame.new(0, 1.56, 0),
+			color = C_MARBLE,
+			mat = Enum.Material.Marble,
+			parent = model,
+		})
+		makePart({
+			name = "GlassSneezeGuard",
+			size = Vector3.new(14.2, 1.05, 0.14),
+			cf = counterCFrame * CFrame.new(0, 2.28, 2.15),
+			color = C_ICE,
+			mat = Enum.Material.Glass,
+			transparency = 0.55,
+			parent = model,
+		})
+		-- Upper double-tier pavilion cupola roof
+		makePart({
+			name = "PavilionUpperBase",
+			size = Vector3.new(11.4, 1.1, 4.2),
 			cf = counterCFrame * CFrame.new(0, 6.45, 0),
+			color = C_TEAL,
+			parent = model,
+		})
+		makePart({
+			name = "PavilionUpperCap",
+			size = Vector3.new(12.2, 0.55, 4.8),
+			cf = counterCFrame * CFrame.new(0, 7.15, 0),
 			color = C_GOLD,
 			mat = Enum.Material.Metal,
 			parent = model,
 		})
-		for _, xOff in ipairs({ -5.2, 5.2 }) do
+		-- Side oak barrels
+		for _, xOff in ipairs({ -8.7, 8.7 }) do
+			makePart({
+				name = "HarborBarrel_" .. tostring(xOff),
+				size = Vector3.new(2.4, 2.5, 2.4),
+				cf = counterCFrame * CFrame.new(xOff, -0.45, 0.2) * CFrame.Angles(0, 0, math.rad(90)),
+				color = Color3.fromRGB(134, 74, 38),
+				shape = Enum.PartType.Cylinder,
+				parent = model,
+			})
+			makePart({
+				name = "BarrelBand_" .. tostring(xOff),
+				size = Vector3.new(0.35, 2.6, 2.6),
+				cf = counterCFrame * CFrame.new(xOff, -0.45, 0.2) * CFrame.Angles(0, 0, math.rad(90)),
+				color = C_GOLD,
+				mat = Enum.Material.Metal,
+				shape = Enum.PartType.Cylinder,
+				parent = model,
+			})
+		end
+		-- Warm hanging Bistro lanterns
+		for _, xOff in ipairs({ -5.4, 0, 5.4 }) do
 			makePart({
 				name = "LanternCord",
-				size = Vector3.new(0.18, 1.1, 0.18),
-				cf = counterCFrame * CFrame.new(xOff, 4.35, 2.6),
-				color = Color3.fromRGB(42, 48, 62),
+				size = Vector3.new(0.16, 1.0, 0.16),
+				cf = counterCFrame * CFrame.new(xOff, 4.35, 2.8),
+				color = Color3.fromRGB(36, 40, 52),
 				parent = model,
 			})
 			local lantern = makePart({
 				name = "LanternGlow",
-				size = Vector3.new(1.0, 1.2, 1.0),
-				cf = counterCFrame * CFrame.new(xOff, 3.55, 2.6),
-				color = C_NEON,
+				size = Vector3.new(0.95, 1.15, 0.95),
+				cf = counterCFrame * CFrame.new(xOff, 3.55, 2.8),
+				color = C_WARM,
 				mat = Enum.Material.Neon,
 				parent = model,
 			})
-			local light = Instance.new("PointLight")
-			light.Color = C_NEON
-			light.Brightness = 1.4
-			light.Range = 14
-			light.Parent = lantern
+			if xOff == 0 then
+				local light = Instance.new("PointLight")
+				light.Color = C_WARM
+				light.Brightness = 1.6
+				light.Range = 18
+				light.Parent = lantern
+			end
 		end
+	else
+		-- LEVEL 4: GOLDEN ADMIRAL EMPORIUM (Royal Marble + Gold Columns + 3D Golden Fish Trophy Statue + Festive String Lights + Sparkles!)
+		makePart({
+			name = "AdmiralMarbleTop",
+			size = Vector3.new(16.0, 0.48, 5.4),
+			cf = counterCFrame * CFrame.new(0, 1.56, 0),
+			color = C_MARBLE,
+			mat = Enum.Material.Marble,
+			parent = model,
+		})
+		makePart({
+			name = "AdmiralGoldTrim",
+			size = Vector3.new(16.2, 0.36, 5.55),
+			cf = counterCFrame * CFrame.new(0, -1.48, 0),
+			color = C_GOLD,
+			mat = Enum.Material.Metal,
+			parent = model,
+		})
+		makePart({
+			name = "AdmiralGlassRail",
+			size = Vector3.new(14.6, 1.1, 0.16),
+			cf = counterCFrame * CFrame.new(0, 2.3, 2.25),
+			color = Color3.fromRGB(218, 248, 255),
+			mat = Enum.Material.Glass,
+			transparency = 0.5,
+			parent = model,
+		})
+		-- Grand Royal Pediment & 3D Golden Fish Trophy Statue atop roof!
+		makePart({
+			name = "AdmiralCrownBase",
+			size = Vector3.new(14.4, 0.85, 5.4),
+			cf = counterCFrame * CFrame.new(0, 6.4, 0),
+			color = C_NAVY,
+			parent = model,
+		})
+		local statuePedestal = makePart({
+			name = "TrophyPedestal",
+			size = Vector3.new(5.2, 0.7, 2.6),
+			cf = counterCFrame * CFrame.new(0, 7.15, 0),
+			color = C_GOLD,
+			mat = Enum.Material.Metal,
+			parent = model,
+		})
+		-- Chunky 3D Golden Fish Statue (body + dorsal fin + tail!)
+		makePart({
+			name = "GoldenFishBody",
+			size = Vector3.new(4.4, 1.85, 1.35),
+			cf = counterCFrame * CFrame.new(-0.3, 8.55, 0),
+			color = C_GOLD,
+			mat = Enum.Material.Metal,
+			parent = model,
+		})
+		makePart({
+			name = "GoldenFishTail",
+			size = Vector3.new(1.5, 2.2, 0.65),
+			cf = counterCFrame * CFrame.new(2.45, 8.55, 0) * CFrame.Angles(0, 0, math.rad(14)),
+			color = C_WARM,
+			mat = Enum.Material.Neon,
+			parent = model,
+		})
+		makePart({
+			name = "GoldenFishFin",
+			size = Vector3.new(1.8, 0.9, 0.55),
+			cf = counterCFrame * CFrame.new(-0.3, 9.75, 0),
+			color = C_WARM,
+			mat = Enum.Material.Neon,
+			parent = model,
+		})
+		-- Golden side display urns / trophy pedestals
+		for _, xOff in ipairs({ -8.8, 8.8 }) do
+			makePart({
+				name = "RoyalColumnBase",
+				size = Vector3.new(2.2, 3.2, 2.2),
+				cf = counterCFrame * CFrame.new(xOff, -0.1, 0.2),
+				color = C_NAVY,
+				parent = model,
+			})
+			makePart({
+				name = "RoyalColumnCap",
+				size = Vector3.new(2.5, 0.45, 2.5),
+				cf = counterCFrame * CFrame.new(xOff, 1.7, 0.2),
+				color = C_GOLD,
+				mat = Enum.Material.Metal,
+				parent = model,
+			})
+			local orb = makePart({
+				name = "RoyalBeaconOrb",
+				size = Vector3.new(1.25, 1.25, 1.25),
+				cf = counterCFrame * CFrame.new(xOff, 2.55, 0.2),
+				color = C_WARM,
+				mat = Enum.Material.Neon,
+				shape = Enum.PartType.Ball,
+				parent = model,
+			})
+			if xOff < 0 then
+				local pl = Instance.new("PointLight")
+				pl.Color = C_WARM
+				pl.Brightness = 1.8
+				pl.Range = 22
+				pl.Parent = orb
+			end
+		end
+		-- Festive string bulbs across front eaves
+		for bx = -6, 6, 2 do
+			makePart({
+				name = "StringBulb_" .. tostring(bx),
+				size = Vector3.new(0.45, 0.45, 0.45),
+				cf = counterCFrame * CFrame.new(bx, 4.75, 3.35),
+				color = if (bx % 4 == 0) then C_GOLD else C_CYAN,
+				mat = Enum.Material.Neon,
+				shape = Enum.PartType.Ball,
+				parent = model,
+			})
+		end
+		-- Golden Emporium Sparkle Aura
+		local sp = Instance.new("ParticleEmitter")
+		sp.Color = ColorSequence.new(C_GOLD, Color3.fromRGB(255, 255, 255))
+		sp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 0) })
+		sp.Lifetime = NumberRange.new(0.8, 1.5)
+		sp.Rate = 10
+		sp.Speed = NumberRange.new(1.5, 3.5)
+		sp.SpreadAngle = Vector2.new(180, 180)
+		sp.Parent = statuePedestal
 	end
 
 	return model

@@ -58,8 +58,14 @@ local function resolveDynamicLabels(prompt: ProximityPrompt): (string, string)
 		act = if cash > 0 then ("Collect " .. Format.money(cash)) else "Collect Cash"
 	elseif prompt.Name == "StockMarketPrompt" then
 		local bagCount = tonumber(st.bagCount) or 0
-		obj = "Market Stall"
-		act = if bagCount > 0 then string.format("Stock %d Fish", bagCount) else "Stock Fish"
+		local stockCount = tonumber(st.stockCount) or 0
+		local stockCap = math.max(1, tonumber(st.stockCapacity) or 5)
+		obj = string.format("Market Stall (%d/%d)", stockCount, stockCap)
+		if stockCount >= stockCap then
+			act = "FULL — Upgrade Stall!"
+		else
+			act = if bagCount > 0 then string.format("Stock %d Fish", bagCount) else "Stock Fish"
+		end
 	elseif prompt.Name == "CollectBucketPrompt" then
 		local bucketCount = tonumber(st.bucketCount) or 0
 		obj = "Harbor Bucket"

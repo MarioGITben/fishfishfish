@@ -97,15 +97,16 @@ function MarketService.onCustomerSale(cb: (Player, number) -> ())
 	table.insert(onCustomerSaleCallbacks, cb)
 end
 
--- Pure helper (unit-testable): moves fish from bagContents -> marketStock up to stockCapacity.
+-- Pure helper (unit-testable): moves unlocked fish from bagContents -> marketStock up to dynamic Stall Capacity (5 -> 10 -> 15 -> 25).
 function MarketService.stockFishFromBag(
 	data: DataService.PlayerData,
 	mode: "All" | "Held",
 	targetUid: any?
-): number
-	local freeSlots = math.max(0, HarborConfig.Market.stockCapacity - #data.marketStock)
+): (number, string?)
+	local stockCap = DataService.getMarketStockCapacity(data)
+	local freeSlots = math.max(0, stockCap - #data.marketStock)
 	if freeSlots <= 0 or #data.bagContents == 0 then
-		return 0
+		return 0, nil
 	end
 
 	local moved = 0
@@ -113,29 +114,45 @@ function MarketService.stockFishFromBag(
 		local removeIdx = #data.bagContents
 		if type(targetUid) == "string" and targetUid ~= "" then
 			for i, f in ipairs(data.bagContents) do
-				if f.uid == targetUid then
+				if type(f) == "table" and f.uid == targetUid then
 					removeIdx = i
 					break
 				end
 			end
 		end
+		local candidate = data.bagContents[removeIdx]
+		if type(candidate) == "table" and candidate.locked == true then
+			return 0, "Locked"
+		end
 		local fish = table.remove(data.bagContents, removeIdx)
-		if fish then
+		if type(fish) == "table" then
 			table.insert(data.marketStock, fish)
 			moved = 1
 		end
 	else
-		local count = math.min(#data.bagContents, freeSlots)
-		for _ = 1, count do
-			local fish = table.remove(data.bagContents, 1)
-			if fish then
-				table.insert(data.marketStock, fish)
-				moved += 1
+		local idx = 1
+		local sawLocked = false
+		while idx <= #data.bagContents and moved < freeSlots do
+			local candidate = data.bagContents[idx]
+			if type(candidate) ~= "table" then
+				table.remove(data.bagContents, idx)
+			elseif candidate.locked == true then
+				sawLocked = true
+				idx += 1
+			else
+				local fish = table.remove(data.bagContents, idx)
+				if fish then
+					table.insert(data.marketStock, fish)
+					moved += 1
+				end
 			end
+		end
+		if moved == 0 and sawLocked then
+			return 0, "AllLocked"
 		end
 	end
 
-	return moved
+	return moved, nil
 end
 
 -- Pure helper (unit-testable): NPC buys 1 fish (or 2-3 when stock >= multiBuyThreshold),
@@ -173,7 +190,7 @@ function MarketService.executeCustomerPurchase(
 			-- VIP Buyer always picks the single highest-value fish on your stall!
 			local bestVal = -1
 			for i, candidate in ipairs(data.marketStock) do
-				if (candidate.value or 0) > bestVal then
+				if type(candidate) == "table" and (candidate.value or 0) > bestVal then
 					bestVal = candidate.value or 0
 					pickIdx = i
 				end
@@ -184,7 +201,7 @@ function MarketService.executeCustomerPurchase(
 		end
 
 		local fish = table.remove(data.marketStock, pickIdx)
-		if fish then
+		if type(fish) == "table" then
 			if activeDemand and fish.fishId == activeDemand then
 				boughtInDemand = true
 			end
@@ -192,7 +209,7 @@ function MarketService.executeCustomerPurchase(
 			if isVip then
 				mult *= MonetizationConfig.VipTipMultiplier
 			end
-			local val = math.max(1, math.floor(fish.value * mult + 0.5))
+			local val = math.max(1, math.floor((fish.value or 1) * mult + 0.5))
 			MarketService.recordSpeciesSale(data, fish.fishId, nowTs)
 			totalValue += val
 			table.insert(purchased, fish)
@@ -238,13 +255,28 @@ function MarketService.handleStock(player: Player, mode: "All" | "Held", targetU
 		return
 	end
 
-	if #data.marketStock >= HarborConfig.Market.stockCapacity then
-		Net.get("FishEscaped"):FireClient(player, { reason = "MarketFull" })
+	local stockCap = DataService.getMarketStockCapacity(data)
+	if #data.marketStock >= stockCap then
+		Net.get("ActionError"):FireClient(player, {
+			code = "MarketFull",
+			message = string.format("Market stall full (%d/%d)! Upgrade your stall to stack more fish!", #data.marketStock, stockCap),
+		})
 		return
 	end
 
-	local moved = MarketService.stockFishFromBag(data, mode, targetUid)
+	local moved, blockReason = MarketService.stockFishFromBag(data, mode, targetUid)
 	if moved <= 0 then
+		if blockReason == "Locked" then
+			Net.get("ActionError"):FireClient(player, {
+				code = "FishLocked",
+				message = "That fish is 🔒 Locked! Unlock it in your Inventory to stock.",
+			})
+		elseif blockReason == "AllLocked" then
+			Net.get("ActionError"):FireClient(player, {
+				code = "FishLocked",
+				message = "All fish in your bag are 🔒 Locked! Unlock them in Inventory to stock.",
+			})
+		end
 		return
 	end
 
@@ -387,6 +419,8 @@ local function spawnCustomerForPlot(plotId: number, owner: Player, _data: DataSe
 		local uids = {}
 		for _, f in ipairs(purchased) do
 			table.insert(uids, f.uid)
+			-- High-rarity risk-reward: selling your last Rare+ fish drops its Fish Index count back to 0!
+			InventoryService.onHighRaritySold(owner, latestData, f)
 		end
 
 		local lead = purchased[1]

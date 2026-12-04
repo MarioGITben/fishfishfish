@@ -265,7 +265,7 @@ function BoatAndSharkController.Init()
 		size = UDim2.fromOffset(370, 224),
 		position = UDim2.fromScale(0.5, 0.5),
 		anchorPoint = Vector2.new(0.5, 0.5),
-		bgColor = Palette.Colors.PanelBg,
+		bgColor = Palette.Colors.DarkPanelBg,
 		parent = overlayGui,
 		zIndex = 36,
 	})
@@ -289,10 +289,11 @@ function BoatAndSharkController.Init()
 		text = "",
 		size = UDim2.new(1, -28, 0, 86),
 		position = UDim2.new(0, 14, 0, 52),
-		textColor = Palette.Colors.OutlineDark,
+		textColor = Color3.fromRGB(232, 238, 248),
 		textSize = 15,
 		parent = sharkPopup,
 		zIndex = 37,
+		stroke = true,
 	})
 
 	ChunkyUI.createGlossyButton({
@@ -332,7 +333,7 @@ function BoatAndSharkController.Init()
 		size = UDim2.fromOffset(370, 96),
 		position = UDim2.new(0.5, 0, 1, -76),
 		anchorPoint = Vector2.new(0.5, 1),
-		bgColor = Palette.Colors.PanelBg,
+		bgColor = Palette.Colors.DarkPanelBg,
 		parent = overlayGui,
 		zIndex = 30,
 	})
@@ -343,10 +344,11 @@ function BoatAndSharkController.Init()
 		text = "BRICK ROWBOAT",
 		size = UDim2.new(1, -20, 0, 24),
 		position = UDim2.new(0, 10, 0, 6),
-		textColor = Palette.Colors.OutlineDark,
+		textColor = Color3.fromRGB(255, 255, 255),
 		textSize = 16,
 		parent = boatHud,
 		zIndex = 31,
+		stroke = true,
 	})
 
 	sailBtn = ChunkyUI.createGlossyButton({

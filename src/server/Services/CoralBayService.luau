@@ -17,6 +17,7 @@ local BoatsConfig = require(Shared.Config.Boats)
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
 local FishingService = require(script.Parent.FishingService)
+local InventoryService = require(script.Parent.InventoryService)
 local PlotService = require(script.Parent.PlotService)
 
 local CoralBayService = {}
@@ -25,12 +26,14 @@ local rng = Random.new()
 local currentHotSpotIndex = 1
 local arrivalTimeByPlayer: { [Player]: number } = {}
 
--- Pure testable helper: 70% Quick-Sell payout calculation
+-- Pure testable helper: 70% Quick-Sell payout calculation (skips locked fish!)
 function CoralBayService.computeIslandQuickSellValue(bagContents: { DataService.CaughtFish }): number
 	local total = 0
 	for _, fish in ipairs(bagContents) do
-		local discounted = math.max(1, math.floor(fish.value * BoatsConfig.IslandSellMultiplier))
-		total += discounted
+		if type(fish) == "table" and not fish.locked then
+			local discounted = math.max(1, math.floor((fish.value or 1) * BoatsConfig.IslandSellMultiplier))
+			total += discounted
+		end
 	end
 	return total
 end
@@ -124,16 +127,42 @@ function CoralBayService.handleIslandQuickSell(player: Player)
 
 	local count = #data.bagContents
 	if count == 0 then
-		Net.get("FishEscaped"):FireClient(player, { reason = "BagEmpty" })
+		Net.get("ActionError"):FireClient(player, {
+			code = "BagEmpty",
+			message = "Your bag is empty — catch fish first!",
+		})
 		return
 	end
 
-	local payout = CoralBayService.computeIslandQuickSellValue(data.bagContents)
-	table.clear(data.bagContents)
+	local soldFish: { DataService.CaughtFish } = {}
+	local keptFish: { DataService.CaughtFish } = {}
+	for _, fish in ipairs(data.bagContents) do
+		if type(fish) == "table" then
+			if fish.locked then
+				table.insert(keptFish, fish)
+			else
+				table.insert(soldFish, fish)
+			end
+		end
+	end
+
+	if #soldFish == 0 then
+		Net.get("ActionError"):FireClient(player, {
+			code = "FishLocked",
+			message = "All fish in your bag are 🔒 Locked! Unlock them in Inventory to sell.",
+		})
+		return
+	end
+
+	local payout = CoralBayService.computeIslandQuickSellValue(soldFish)
+	data.bagContents = keptFish
+	for _, f in ipairs(soldFish) do
+		InventoryService.onHighRaritySold(player, data, f)
+	end
 	DataService.addMoney(player, payout)
 
 	Net.get("SellFeedback"):FireClient(player, {
-		count = count,
+		count = #soldFish,
 		earned = payout,
 		mode = "Island",
 	})

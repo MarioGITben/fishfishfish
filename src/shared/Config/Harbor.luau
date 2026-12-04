@@ -1,6 +1,7 @@
 --!strict
 
--- Per-player harbor plot, planted Spring Auto Rod, Bucket, and Market NPC configuration.
+-- Per-player harbor plot, planted Spring Auto Rod (with rod-gated tier upgrades),
+-- Bucket, and 4-Tier Market Stall (new 3D design + bigger fish stack capacity per tier!).
 
 return {
 	MaxPlots = 8,
@@ -8,11 +9,74 @@ return {
 	AssignmentOrder = { 4, 8, 3, 7, 2, 6, 1, 5 },
 
 	AutoRod = {
-		intervalSeconds = 8, -- each planted rod rolls one catch every 8s
-		spotPrices = { 450, 1800, 6500 }, -- rod #1 (guided quest), #2, #3
+		intervalSeconds = 8, -- base Lv1 interval (upgraded tiers fish faster!)
+		spotPrices = { 450, 1800, 6500 }, -- rod spots #1, #2, #3
 		maxSpots = 3,
 		displayName = "Spring Auto Rod",
 		description = "Planted on your shore! Catches fish into your Bucket automatically.",
+		-- Rod-gated Auto Rod upgrade tiers: you can only upgrade to a tier once you OWN that rod!
+		tiers = {
+			{
+				tier = 1,
+				rodId = "StarterRod",
+				label = "Wooden Pier Auto Rod",
+				price = 0,
+				interval = 8.0,
+				luck = 1.0,
+				shaftColor = Color3.fromRGB(204, 134, 62),
+				accentColor = Color3.fromRGB(255, 222, 112),
+			},
+			{
+				tier = 2,
+				rodId = "TealSpinner",
+				label = "Teal Spinner Auto Rod",
+				price = 300,
+				interval = 7.0,
+				luck = 1.25,
+				shaftColor = Color3.fromRGB(46, 198, 226),
+				accentColor = Color3.fromRGB(220, 252, 255),
+			},
+			{
+				tier = 3,
+				rodId = "CoralStriker",
+				label = "Coral Striker Auto Rod",
+				price = 850,
+				interval = 6.0,
+				luck = 1.55,
+				shaftColor = Color3.fromRGB(255, 108, 166),
+				accentColor = Color3.fromRGB(72, 232, 214),
+			},
+			{
+				tier = 4,
+				rodId = "CaptainRod",
+				label = "Harbor Captain Auto Rod",
+				price = 2200,
+				interval = 5.0,
+				luck = 1.95,
+				shaftColor = Color3.fromRGB(44, 88, 178),
+				accentColor = Color3.fromRGB(255, 206, 48),
+			},
+			{
+				tier = 5,
+				rodId = "GoldenBrickRod",
+				label = "Golden Brick Auto Rod",
+				price = 5500,
+				interval = 4.0,
+				luck = 2.5,
+				shaftColor = Color3.fromRGB(255, 196, 36),
+				accentColor = Color3.fromRGB(255, 248, 174),
+			},
+			{
+				tier = 6,
+				rodId = "PrismaticIndexRod",
+				label = "Prismatic Master Auto Rod",
+				price = 8000,
+				interval = 3.4,
+				luck = 2.85,
+				shaftColor = Color3.fromRGB(216, 92, 255),
+				accentColor = Color3.fromRGB(72, 238, 255),
+			},
+		},
 	},
 
 	Bucket = {
@@ -24,17 +88,47 @@ return {
 	},
 
 	Market = {
-		stockCapacity = 20, -- max fish stored on your stall at once
+		stockCapacity = 5, -- default Level 1 fallback (dynamic per customerLevel below!)
 		maxDisplayModels = 12, -- max 3D brick fish models shown on counter simultaneously
 		walkSeconds = 3.0, -- NPC walk time from entrance -> counter
 		exitSeconds = 3.2, -- NPC walk time from counter -> exit
 		firstCustomerDelay = 1.5, -- fast first sale for the guided quest
 		maxActiveCustomersPerPlot = 3,
-		multiBuyThreshold = 10, -- with 10+ stocked, customer may buy 2-3 fish at once
+		multiBuyThreshold = 8, -- with 8+ stocked, customer may buy 2-3 fish at once
+		-- 4 distinct Market Stall upgrade tiers: each tier unlocks a brand-new 3D stall design + bigger stack size + faster customers!
 		customerLevels = {
-			{ level = 1, interval = 5.0, price = 0, label = "Normal Foot Traffic (5.0s)" },
-			{ level = 2, interval = 3.5, price = 1200, label = "Busy Neon Sign (3.5s)" },
-			{ level = 3, interval = 2.5, price = 4500, label = "Golden Lantern Market (2.5s)" },
+			{
+				level = 1,
+				interval = 5.0,
+				stockCapacity = 5,
+				price = 0,
+				label = "Rustic Wood Stand",
+				designDesc = "Starter wood stall • Stack up to 5 fish",
+			},
+			{
+				level = 2,
+				interval = 3.8,
+				stockCapacity = 10,
+				price = 550,
+				label = "Coastal Ice Market",
+				designDesc = "Blue canopy & ice tray design • Stack 10 fish • 3.8s customers!",
+			},
+			{
+				level = 3,
+				interval = 2.8,
+				stockCapacity = 15,
+				price = 1800,
+				label = "Harbor Bistro Pavilion",
+				designDesc = "Teal & gold double-roof pavilion + lanterns • Stack 15 fish • 2.8s!",
+			},
+			{
+				level = 4,
+				interval = 2.0,
+				stockCapacity = 25,
+				price = 5500,
+				label = "Golden Admiral Emporium",
+				designDesc = "Royal navy & gold marble emporium + statue • Stack 25 fish • 2.0s!",
+			},
 		},
 	},
 

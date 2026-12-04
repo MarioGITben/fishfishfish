@@ -42,11 +42,13 @@ local function resetPlotAttributes(plotModel: Model)
 	plotModel:SetAttribute("OwnerUserId", 0)
 	plotModel:SetAttribute("OwnerName", "")
 	plotModel:SetAttribute("AutoRods", 0)
+	plotModel:SetAttribute("AutoRodTier", 1)
 	plotModel:SetAttribute("BucketLevel", 1)
 	plotModel:SetAttribute("BucketCount", 0)
 	plotModel:SetAttribute("BucketCapacity", HarborConfig.Bucket.levels[1].capacity)
 	plotModel:SetAttribute("CustomerLevel", 1)
 	plotModel:SetAttribute("StockCount", 0)
+	plotModel:SetAttribute("StockCapacity", HarborConfig.Market.customerLevels[1].stockCapacity)
 	plotModel:SetAttribute("StockIds", "[]")
 	plotModel:SetAttribute("RegisterCash", 0)
 	setNameplate(plotModel, "")
@@ -144,11 +146,13 @@ function PlotService.updatePlotAttributes(player: Player, data: DataService.Play
 	end
 
 	plot:SetAttribute("AutoRods", data.autoRods)
+	plot:SetAttribute("AutoRodTier", data.autoRodTier or 1)
 	plot:SetAttribute("BucketLevel", data.bucketLevel)
 	plot:SetAttribute("BucketCount", #data.bucketContents)
 	plot:SetAttribute("BucketCapacity", DataService.getBucketCapacity(data))
 	plot:SetAttribute("CustomerLevel", data.customerLevel)
 	plot:SetAttribute("StockCount", #data.marketStock)
+	plot:SetAttribute("StockCapacity", DataService.getMarketStockCapacity(data))
 	plot:SetAttribute("RegisterCash", data.registerCash)
 
 	local maxDisplay = HarborConfig.Market.maxDisplayModels
@@ -156,12 +160,14 @@ function PlotService.updatePlotAttributes(player: Player, data: DataService.Play
 	local limit = math.min(#data.marketStock, maxDisplay)
 	for i = 1, limit do
 		local f = data.marketStock[i]
-		table.insert(displayList, {
-			uid = f.uid,
-			fishId = f.fishId,
-			mutation = f.mutation,
-			rarity = f.rarity,
-		})
+		if type(f) == "table" and type(f.uid) == "string" and type(f.fishId) == "string" then
+			table.insert(displayList, {
+				uid = f.uid,
+				fishId = f.fishId,
+				mutation = f.mutation,
+				rarity = f.rarity,
+			})
+		end
 	end
 
 	local ok, encoded = pcall(HttpService.JSONEncode, HttpService, displayList)

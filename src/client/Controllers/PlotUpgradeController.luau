@@ -325,7 +325,7 @@ local function evaluateProximity(): ActiveOffer?
 		end
 	end
 
-	-- Check Market Customer Traffic Upgrade
+	-- Check Market Stall Upgrade (New 3D design + bigger fish stack capacity + faster customers!)
 	local cLvl = tonumber(state.customerLevel) or 1
 	local nextCust = HarborConfig.Market.customerLevels[cLvl + 1]
 	if nextCust then
@@ -338,11 +338,38 @@ local function evaluateProximity(): ActiveOffer?
 					key = "Market_" .. tostring(nextCust.level),
 					category = "CustomerUpgrade",
 					itemId = tostring(nextCust.level),
-					title = string.upper(nextCust.label),
-					subtitle = string.format("NPC customers arrive every %.1fs + stall decor!", nextCust.interval),
+					title = string.format("STALL LV.%d: %s", nextCust.level, string.upper(nextCust.label)),
+					subtitle = nextCust.designDesc or string.format("Stack %d fish • Customers every %.1fs!", nextCust.stockCapacity or 10, nextCust.interval),
 					price = nextCust.price,
 					buttonVerb = "UPGRADE",
 				}
+			end
+		end
+	end
+
+	-- Check Rod-Gated Auto Rod Tier Upgrade when standing near RodSpot1 with >= 1 planted rod!
+	if planted >= 1 then
+		local curTier = tonumber(state.autoRodTier) or 1
+		local nextTier = HarborConfig.AutoRod.tiers[curTier + 1]
+		if nextTier then
+			local spot1 = plot:FindFirstChild("RodSpot1", true)
+			if spot1 and spot1:IsA("BasePart") then
+				local dist = (hrp.Position - spot1.Position).Magnitude
+				if dist <= HarborConfig.Interaction.rodSpotClientRadius and dist < bestDist then
+					local ownsRod = state.rods and state.rods[nextTier.rodId] == true
+					bestDist = dist
+					bestOffer = {
+						key = "AutoRodTier_" .. tostring(nextTier.tier),
+						category = "AutoRodTier",
+						itemId = tostring(nextTier.tier),
+						title = "UPGRADE: " .. string.upper(nextTier.label),
+						subtitle = if ownsRod
+							then string.format("Speed %.1fs • Luck x%.2f • New 3D Rod Look!", nextTier.interval, nextTier.luck)
+							else "🔒 Buy the matching Rod at the Harbor Shop first to unlock!",
+						price = nextTier.price,
+						buttonVerb = if ownsRod then "UPGRADE" else "LOCKED",
+					}
+				end
 			end
 		end
 	end

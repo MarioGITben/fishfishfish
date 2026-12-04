@@ -132,7 +132,7 @@ function BucketService.Start()
 				local plotId = PlotService.getPlotId(player)
 				local zoneId = getHighestUnlockedZone(data)
 
-				-- 1. Planted Spring Auto Rods (1..3) with staggered firing offsets
+				-- 1. Planted Spring Auto Rods (1..3) using the player's upgraded Auto Rod Tier speed & luck!
 				if data.autoRods > 0 then
 					local timers = rodTimers[player]
 					if not timers then
@@ -140,7 +140,9 @@ function BucketService.Start()
 						rodTimers[player] = timers
 					end
 
-					local equippedRod = RodsConfig.ById[data.equippedRod] or RodsConfig.List[1]
+					local autoTier = DataService.getAutoRodTierInfo(data)
+					local effectiveRodInterval = autoTier.interval or rodInterval
+					local autoLuck = autoTier.luck or 1.0
 					for rodIndex = 1, data.autoRods do
 						if InventoryService.isBucketFull(player) then
 							break
@@ -148,12 +150,11 @@ function BucketService.Start()
 
 						local lastTick = timers[rodIndex]
 						if not lastTick then
-							-- Stagger rods so rod #1 catches soon (~3s) and #2/#3 are offset
-							local offset = (rodIndex - 1) * (rodInterval / 3)
-							timers[rodIndex] = now - (rodInterval - 3) + offset
-						elseif (now - lastTick) >= rodInterval then
+							local offset = (rodIndex - 1) * (effectiveRodInterval / 3)
+							timers[rodIndex] = now - (effectiveRodInterval - 3) + offset
+						elseif (now - lastTick) >= effectiveRodInterval then
 							timers[rodIndex] = now
-							local roll = RollService.rollCatch(zoneId, equippedRod.luck, rng, {
+							local roll = RollService.rollCatch(zoneId, autoLuck, rng, {
 								eventActive = false,
 								isNight = isNight,
 							})

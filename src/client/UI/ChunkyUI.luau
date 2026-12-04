@@ -8,12 +8,32 @@
 -- • 3D ViewportFrame fish thumbnails & dark silhouettes from ReplicatedStorage.Assets.FishModels
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
 
 local ChunkyUI = {}
+
+local function playUiClick()
+	if SoundService:GetAttribute("_HarborSfxMuted") == true then
+		return
+	end
+	pcall(function()
+		local s = Instance.new("Sound")
+		s.SoundId = "rbxasset://sounds/button.wav"
+		s.Volume = 0.20
+		s.PlaybackSpeed = 1.18 + (math.random() - 0.5) * 0.08
+		s.Parent = SoundService
+		s:Play()
+		task.delay(0.8, function()
+			if s.Parent then
+				s:Destroy()
+			end
+		end)
+	end)
+end
 
 local function lighten(c: Color3, amt: number): Color3
 	return Color3.new(
@@ -166,7 +186,11 @@ function ChunkyUI.createGlossyButton(props: {
 	end)
 
 	if props.onClick then
-		btn.Activated:Connect(props.onClick)
+		local cb = props.onClick
+		btn.Activated:Connect(function()
+			playUiClick()
+			cb()
+		end)
 	end
 
 	return btn
@@ -366,7 +390,10 @@ function ChunkyUI.createIconTile(props: {
 	btn.MouseLeave:Connect(function()
 		TweenService:Create(uiScale, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
 	end)
-	btn.Activated:Connect(props.onClick)
+	btn.Activated:Connect(function()
+		playUiClick()
+		props.onClick()
+	end)
 
 	return btn, titleLbl, badge
 end

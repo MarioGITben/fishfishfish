@@ -32,6 +32,7 @@ export type CaughtFish = {
 	weight: number,
 	value: number,
 	source: "Rod" | "AutoRod" | "Net",
+	locked: boolean?, -- protects prized Rare+ fish from Stock All / Quick-Sell!
 }
 
 export type BountyData = {
@@ -71,6 +72,7 @@ export type PlayerData = {
 	lastTreasureClaim: number,
 	settings: PlayerSettings,
 	autoRods: number,
+	autoRodTier: number,
 	bucketLevel: number,
 	bucketContents: { CaughtFish },
 	marketStock: { CaughtFish },
@@ -151,6 +153,7 @@ function DataService.createDefaultData(): PlayerData
 			shake = true,
 		},
 		autoRods = 0,
+		autoRodTier = 1,
 		bucketLevel = 1,
 		bucketContents = {},
 		marketStock = {},
@@ -177,6 +180,31 @@ function DataService.createDefaultData(): PlayerData
 			totalEarned = 0,
 		},
 	}
+end
+
+-- Sanitizes fish arrays (bagContents, bucketContents, marketStock) to prevent corrupted/non-table entries from ever crashing PlotService!
+local function sanitizeFishArray(raw: any): { CaughtFish }
+	local clean: { CaughtFish } = {}
+	if type(raw) ~= "table" then
+		return clean
+	end
+	for _, item in ipairs(raw) do
+		if type(item) == "table" and type(item.fishId) == "string" then
+			local uid = if type(item.uid) == "string" and item.uid ~= "" then item.uid else HttpService:GenerateGUID(false)
+			table.insert(clean, {
+				uid = uid,
+				fishId = item.fishId,
+				rarity = if type(item.rarity) == "string" then item.rarity else "Common",
+				mutation = if type(item.mutation) == "string" then item.mutation else nil,
+				mutations = if type(item.mutations) == "table" then deepCopy(item.mutations) else nil,
+				weight = math.max(0.1, tonumber(item.weight) or 1),
+				value = math.max(1, math.floor(tonumber(item.value) or 1)),
+				source = if item.source == "AutoRod" or item.source == "Net" then item.source else "Rod",
+				locked = item.locked == true,
+			})
+		end
+	end
+	return clean
 end
 
 -- Pure reconciler + v1 -> v2 -> v3 schema migration (unit-tested)
@@ -274,9 +302,13 @@ function DataService.reconcile(saved: any): PlayerData
 		merged.equippedBait = nil
 	end
 	merged.autoRods = math.clamp(math.floor(tonumber(merged.autoRods) or 0), 0, HarborConfig.AutoRod.maxSpots)
+	merged.autoRodTier = math.clamp(math.floor(tonumber(merged.autoRodTier) or 1), 1, #HarborConfig.AutoRod.tiers)
 	merged.bucketLevel = math.clamp(math.floor(tonumber(merged.bucketLevel) or 1), 1, #HarborConfig.Bucket.levels)
 	merged.customerLevel = math.clamp(math.floor(tonumber(merged.customerLevel) or 1), 1, #HarborConfig.Market.customerLevels)
 	merged.registerCash = math.max(0, math.floor(tonumber(merged.registerCash) or 0))
+	merged.bagContents = sanitizeFishArray(merged.bagContents)
+	merged.bucketContents = sanitizeFishArray(merged.bucketContents)
+	merged.marketStock = sanitizeFishArray(merged.marketStock)
 
 	if merged.equippedBoat and (not BoatsConfig.ById[merged.equippedBoat] or not merged.boats[merged.equippedBoat]) then
 		merged.equippedBoat = nil
@@ -508,6 +540,16 @@ function DataService.getCustomerInterval(data: PlayerData): number
 	return lvl.interval
 end
 
+function DataService.getMarketStockCapacity(data: PlayerData): number
+	local lvl = HarborConfig.Market.customerLevels[data.customerLevel] or HarborConfig.Market.customerLevels[1]
+	return lvl.stockCapacity or HarborConfig.Market.stockCapacity
+end
+
+function DataService.getAutoRodTierInfo(data: PlayerData): any
+	local tierIdx = math.clamp(math.floor(tonumber(data.autoRodTier) or 1), 1, #HarborConfig.AutoRod.tiers)
+	return HarborConfig.AutoRod.tiers[tierIdx] or HarborConfig.AutoRod.tiers[1]
+end
+
 function DataService.get(player: Player): PlayerData?
 	return profiles[player]
 end
@@ -659,11 +701,12 @@ function DataService.syncClient(player: Player)
 		badges = data.badges,
 		settings = data.settings,
 		autoRods = data.autoRods,
+		autoRodTier = data.autoRodTier,
 		bucketLevel = data.bucketLevel,
 		bucketCount = #data.bucketContents,
 		bucketCapacity = bucketCap,
 		stockCount = #data.marketStock,
-		stockCapacity = HarborConfig.Market.stockCapacity,
+		stockCapacity = DataService.getMarketStockCapacity(data),
 		registerCash = data.registerCash,
 		customerLevel = data.customerLevel,
 		nets = data.nets,

@@ -181,11 +181,13 @@ local function refreshInspector(state: any)
 		previewNameLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
 		previewRarityLbl.Text = tier.displayName
 		previewRarityLbl.TextColor3 = tier.color
+		local keepWarn = if RarityConfig.RareOrBetter[fish.rarity] then "\n⚠ Selling last copy resets Index to 0!" else ""
 		previewStatsLbl.Text = string.format(
-			"Caught: x%d\nBest: %s\nBase: %s",
+			"Owned/Logged: x%d • Best: %s\nBase: %s%s",
 			entry.caught or 1,
 			Format.weight(entry.bestWeight or 0),
-			Format.money(fish.baseValue)
+			Format.money(fish.baseValue),
+			keepWarn
 		)
 	else
 		previewNameLbl.Text = "???"

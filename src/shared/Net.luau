@@ -29,6 +29,8 @@ local REMOTE_NAMES = {
 	"ClaimIndexReward",
 	"ClaimAllIndexRewards",
 	"ClaimMission",
+	"ToggleFishLock",
+	"LockAllRare",
 	"FuseFish",
 	"MarkHintSeen",
 	"ResetHints",

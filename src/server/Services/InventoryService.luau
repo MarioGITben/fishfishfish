@@ -7,8 +7,11 @@ local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Net = require(Shared.Net)
+local FishConfig = require(Shared.Config.Fish)
 local RarityConfig = require(Shared.Config.Rarity)
 
+local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
 local RollService = require(script.Parent.RollService)
 
@@ -180,7 +183,91 @@ function InventoryService.takeFromBag(
 	return taken
 end
 
-function InventoryService.Init() end
+-- High-Rarity Index Risk-Reward:
+-- Selling a Rare / Epic / Legendary / Mythic fish updates its Fish Index count to the player's
+-- remaining owned copies (across bag, bucket, and stall) — dropping it back to 0 if you sell your last copy!
+function InventoryService.countOwnedSpecies(data: DataService.PlayerData, fishId: string): number
+	local n = 0
+	for _, list in ipairs({ data.bagContents, data.bucketContents, data.marketStock }) do
+		if type(list) == "table" then
+			for _, item in ipairs(list) do
+				if type(item) == "table" and item.fishId == fishId then
+					n += 1
+				end
+			end
+		end
+	end
+	return n
+end
+
+function InventoryService.onHighRaritySold(player: Player?, data: DataService.PlayerData, soldFish: DataService.CaughtFish)
+	if type(soldFish) ~= "table" or not RarityConfig.RareOrBetter[soldFish.rarity] then
+		return
+	end
+	local idxEntry = data.index and data.index[soldFish.fishId]
+	if not idxEntry then
+		return
+	end
+	local remaining = InventoryService.countOwnedSpecies(data, soldFish.fishId)
+	idxEntry.caught = remaining
+	if remaining == 0 and player and player.Parent then
+		local fInfo = FishConfig.ById[soldFish.fishId]
+		local name = if fInfo then fInfo.displayName else soldFish.fishId
+		Net.get("ActionError"):FireClient(player, {
+			code = "IndexDropped",
+			message = string.format("Sold %s (%s) — its Fish Index is now 0! Catch another or 🔒 Lock next time.", name, soldFish.rarity),
+		})
+	end
+end
+
+function InventoryService.Init()
+	Net.get("ToggleFishLock").OnServerEvent:Connect(function(player, uid)
+		if not RateLimiter.allow(player, "ToggleFishLock", 0.15) or type(uid) ~= "string" then
+			return
+		end
+		local data = DataService.get(player)
+		if not data then
+			return
+		end
+		for _, fish in ipairs(data.bagContents) do
+			if type(fish) == "table" and fish.uid == uid then
+				fish.locked = not (fish.locked == true)
+				DataService.syncClient(player)
+				return
+			end
+		end
+	end)
+
+	Net.get("LockAllRare").OnServerEvent:Connect(function(player)
+		if not RateLimiter.allow(player, "LockAllRare", 0.3) then
+			return
+		end
+		local data = DataService.get(player)
+		if not data then
+			return
+		end
+		local changed = 0
+		for _, fish in ipairs(data.bagContents) do
+			if type(fish) == "table" and RarityConfig.RareOrBetter[fish.rarity] == true and not fish.locked then
+				fish.locked = true
+				changed += 1
+			end
+		end
+		DataService.syncClient(player)
+		if changed > 0 then
+			Net.get("UpgradeFeedback"):FireClient(player, {
+				category = "Inventory",
+				itemId = "LockRare",
+				displayName = string.format("🔒 Locked %d Rare+ fish safely in your Inventory!", changed),
+			})
+		else
+			Net.get("ActionError"):FireClient(player, {
+				code = "NoRareToLock",
+				message = "No unlocked Rare+ fish in your bag right now!",
+			})
+		end
+	end)
+end
 function InventoryService.Start() end
 
 return InventoryService

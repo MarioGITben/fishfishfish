@@ -40,6 +40,7 @@ type PlotVisuals = {
 	plotModel: Model,
 	folder: Folder,
 	rods: { [number]: BuiltRod },
+	autoRodTier: number,
 	bucket: {
 		model: Model,
 		level: number,
@@ -129,6 +130,7 @@ local function clearPlotDynamicProps(pv: PlotVisuals)
 		end
 		pv.rods[i] = nil
 	end
+	pv.autoRodTier = 1
 	if pv.bucket then
 		pv.bucket.model:Destroy()
 		pv.bucket = nil
@@ -137,7 +139,7 @@ local function clearPlotDynamicProps(pv: PlotVisuals)
 		pv.marketUpgradeProps:Destroy()
 		pv.marketUpgradeProps = nil
 	end
-	pv.marketUpgradeLevel = 1
+	pv.marketUpgradeLevel = 0
 	if pv.cashPile then
 		pv.cashPile.model:Destroy()
 		pv.cashPile = nil
@@ -160,27 +162,31 @@ local function clearPlotDynamicProps(pv: PlotVisuals)
 	table.clear(pv.usedSlots)
 end
 
-local function syncRods(pv: PlotVisuals, rodCount: number)
+local function syncRods(pv: PlotVisuals, rodCount: number, rodTier: number)
 	local waterPart = getPart(pv.plotModel, "PlotWater")
 	local waterY = if waterPart then (waterPart.Position.Y + waterPart.Size.Y * 0.5) else 0.3
+	local tierChanged = (pv.autoRodTier ~= rodTier)
+	pv.autoRodTier = rodTier
 
 	for i = 1, HarborConfig.AutoRod.maxSpots do
 		local shouldExist = i <= rodCount
 		local existing = pv.rods[i]
+		if existing and (not shouldExist or tierChanged) then
+			if existing.model.Parent then
+				existing.model:Destroy()
+			end
+			pv.rods[i] = nil
+			existing = nil
+		end
 		if shouldExist and not existing then
 			local spot = getPart(pv.plotModel, "RodSpot" .. tostring(i))
 			if spot then
 				local spotCF = CFrame.new(spot.Position + Vector3.new(0, spot.Size.Y * 0.5, 0))
 					* (spot.CFrame - spot.CFrame.Position)
-				local built = HarborPropBuilder.buildSpringAutoRod(spotCF, waterY)
+				local built = HarborPropBuilder.buildSpringAutoRod(spotCF, waterY, rodTier)
 				built.model.Parent = pv.folder
 				pv.rods[i] = built
 			end
-		elseif not shouldExist and existing then
-			if existing.model.Parent then
-				existing.model:Destroy()
-			end
-			pv.rods[i] = nil
 		end
 	end
 end
@@ -224,20 +230,80 @@ local function syncBucket(pv: PlotVisuals, count: number, capacity: number, buck
 	end
 end
 
+local STALL_PALETTES = {
+	[1] = {
+		counter = Color3.fromRGB(204, 134, 68),
+		counterMat = Enum.Material.SmoothPlastic,
+		post = Color3.fromRGB(164, 98, 44),
+		postMat = Enum.Material.SmoothPlastic,
+		stripeA = Color3.fromRGB(232, 62, 56),
+		stripeB = Color3.fromRGB(250, 252, 255),
+		awningMat = Enum.Material.SmoothPlastic,
+	},
+	[2] = {
+		counter = Color3.fromRGB(206, 218, 232),
+		counterMat = Enum.Material.Concrete,
+		post = Color3.fromRGB(246, 250, 255),
+		postMat = Enum.Material.SmoothPlastic,
+		stripeA = Color3.fromRGB(36, 152, 236),
+		stripeB = Color3.fromRGB(250, 252, 255),
+		awningMat = Enum.Material.SmoothPlastic,
+	},
+	[3] = {
+		counter = Color3.fromRGB(112, 62, 38),
+		counterMat = Enum.Material.WoodPlanks,
+		post = Color3.fromRGB(78, 44, 28),
+		postMat = Enum.Material.SmoothPlastic,
+		stripeA = Color3.fromRGB(26, 168, 162),
+		stripeB = Color3.fromRGB(255, 204, 48),
+		awningMat = Enum.Material.SmoothPlastic,
+	},
+	[4] = {
+		counter = Color3.fromRGB(26, 48, 108),
+		counterMat = Enum.Material.Marble,
+		post = Color3.fromRGB(255, 204, 42),
+		postMat = Enum.Material.Metal,
+		stripeA = Color3.fromRGB(28, 62, 148),
+		stripeB = Color3.fromRGB(255, 204, 42),
+		awningMat = Enum.Material.Metal,
+	},
+}
+
+local function restyleBaseStallParts(plotModel: Model, level: number)
+	local theme = STALL_PALETTES[math.clamp(level, 1, 4)] or STALL_PALETTES[1]
+	for _, desc in ipairs(plotModel:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			if desc.Name == "MarketCounter" then
+				desc.Color = theme.counter
+				desc.Material = theme.counterMat
+			elseif string.sub(desc.Name, 1, 9) == "StallPost" then
+				desc.Color = theme.post
+				desc.Material = theme.postMat
+			elseif string.sub(desc.Name, 1, 7) == "Awning_" then
+				local idx = tonumber(string.sub(desc.Name, 8)) or 0
+				desc.Color = if (idx % 2 == 0) then theme.stripeA else theme.stripeB
+				desc.Material = theme.awningMat
+			end
+		end
+	end
+end
+
 local function syncMarketUpgrades(pv: PlotVisuals, customerLevel: number)
-	if pv.marketUpgradeLevel == customerLevel then
+	local safeLvl = math.clamp(customerLevel, 1, 4)
+	if pv.marketUpgradeLevel == safeLvl then
 		return
 	end
 	if pv.marketUpgradeProps then
 		pv.marketUpgradeProps:Destroy()
 		pv.marketUpgradeProps = nil
 	end
-	pv.marketUpgradeLevel = customerLevel
+	pv.marketUpgradeLevel = safeLvl
+	restyleBaseStallParts(pv.plotModel, safeLvl)
 
-	if customerLevel > 1 then
+	if safeLvl > 1 then
 		local counter = getPart(pv.plotModel, "MarketCounter")
 		if counter then
-			local built = HarborPropBuilder.buildMarketUpgrades(counter.CFrame, customerLevel)
+			local built = HarborPropBuilder.buildMarketUpgrades(counter.CFrame, safeLvl)
 			if built then
 				built.Parent = pv.folder
 				pv.marketUpgradeProps = built
@@ -470,6 +536,7 @@ local function refreshPlotVisuals(pv: PlotVisuals)
 	end
 
 	local autoRods = tonumber(pv.plotModel:GetAttribute("AutoRods")) or 0
+	local autoRodTier = tonumber(pv.plotModel:GetAttribute("AutoRodTier")) or 1
 	local bucketLevel = tonumber(pv.plotModel:GetAttribute("BucketLevel")) or 1
 	local bucketCount = tonumber(pv.plotModel:GetAttribute("BucketCount")) or 0
 	local bucketCap = tonumber(pv.plotModel:GetAttribute("BucketCapacity")) or HarborConfig.Bucket.levels[1].capacity
@@ -477,7 +544,7 @@ local function refreshPlotVisuals(pv: PlotVisuals)
 	local registerCash = tonumber(pv.plotModel:GetAttribute("RegisterCash")) or 0
 	local stockJson = tostring(pv.plotModel:GetAttribute("StockIds") or "[]")
 
-	syncRods(pv, autoRods)
+	syncRods(pv, autoRods, autoRodTier)
 	syncBucket(pv, bucketCount, bucketCap, bucketLevel)
 	syncMarketUpgrades(pv, customerLevel)
 	syncCashPile(pv, registerCash)
@@ -1135,9 +1202,10 @@ local function bindPlot(plotModel: Model)
 		plotModel = plotModel,
 		folder = folder,
 		rods = {},
+		autoRodTier = 1,
 		bucket = nil,
 		marketUpgradeProps = nil,
-		marketUpgradeLevel = 1,
+		marketUpgradeLevel = 0,
 		cashPile = nil,
 		berthRing = nil,
 		ownGlowBar = nil,

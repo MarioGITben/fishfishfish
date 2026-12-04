@@ -1,7 +1,7 @@
 --!strict
 
--- Center bounce-in Catch Result popup (doc Part 2 §7 & §8):
--- Shows fish name, rarity badge (text + color for accessibility), size, mutation, and coin value.
+-- Center bounce-in Catch Result popup (High-Contrast Dark-Slate + 3D Fish ViewportFrame!):
+-- Shows 3D fish model, crisp white outlined fish name, rarity badge, mutation, weight & value.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -20,6 +20,7 @@ local CatchPopupController = {}
 local popupFrame: Frame
 local popupScale: UIScale
 local bannerLabel: TextLabel
+local fishViewport: ViewportFrame
 local nameLabel: TextLabel
 local rarityBadge: Frame
 local rarityText: TextLabel
@@ -29,7 +30,6 @@ local statsLabel: TextLabel
 local activeToken = 0
 
 function CatchPopupController.show(result: any)
-	-- Show full center modal for manual Rod catches and Fish Fusion results
 	if result.source ~= "Rod" and result.source ~= "Fusion" then
 		return
 	end
@@ -39,7 +39,6 @@ function CatchPopupController.show(result: any)
 
 	local tier = RarityConfig.Tiers[result.rarity] or RarityConfig.Tiers.Common
 
-	-- Support both single mutation and stacked 2-mutation arrays (additive multiplier!)
 	local mutList: { string } = {}
 	if type(result.mutations) == "table" and #result.mutations > 0 then
 		for _, m in ipairs(result.mutations) do
@@ -53,7 +52,7 @@ function CatchPopupController.show(result: any)
 
 	if result.source == "Fusion" then
 		bannerLabel.Text = if result.rolledNewMutation then "⚡ MUTATED FUSION! ⚡" else "⚡ FUSION COMPLETE!"
-		bannerLabel.TextColor3 = Color3.fromRGB(196, 108, 255)
+		bannerLabel.TextColor3 = Color3.fromRGB(206, 132, 255)
 	elseif result.isFirstCatch then
 		bannerLabel.Text = "FIRST CATCH!"
 		bannerLabel.TextColor3 = Palette.Colors.Highlight
@@ -62,14 +61,20 @@ function CatchPopupController.show(result: any)
 		bannerLabel.TextColor3 = Palette.Colors.Success
 	else
 		bannerLabel.Text = "NICE CATCH!"
-		bannerLabel.TextColor3 = Palette.Colors.Water
+		bannerLabel.TextColor3 = Palette.Colors.HeaderSky
+	end
+
+	if type(result.fishId) == "string" and fishViewport then
+		ChunkyUI.setViewportFish(fishViewport, result.fishId, false)
+		fishViewport.Visible = true
+	elseif fishViewport then
+		fishViewport.Visible = false
 	end
 
 	nameLabel.Text = tostring(result.displayName)
 	rarityBadge.BackgroundColor3 = tier.color
 	rarityText.Text = string.upper(tier.displayName)
 
-	-- Remove old rainbow gradient if present
 	local oldGrad = rarityBadge:FindFirstChildOfClass("UIGradient")
 	if oldGrad then
 		oldGrad:Destroy()
@@ -104,11 +109,11 @@ function CatchPopupController.show(result: any)
 
 	popupFrame.Visible = true
 	popupScale.Scale = 0.2
-	TweenService:Create(popupScale, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+	TweenService:Create(popupScale, TweenInfo.new(0.30, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
 		Scale = 1.0,
 	}):Play()
 
-	local holdTime = if result.isFirstCatch then 3.2 else 2.2
+	local holdTime = if result.isFirstCatch then 3.0 else 2.2
 	task.delay(holdTime, function()
 		if activeToken ~= myToken then
 			return
@@ -137,10 +142,10 @@ function CatchPopupController.Init()
 
 	popupFrame = ChunkyUI.createPanel({
 		name = "CatchPopup",
-		size = UDim2.fromOffset(310, 178),
+		size = UDim2.fromOffset(336, 224),
 		position = UDim2.new(0.5, 0, 0.36, 0),
 		anchorPoint = Vector2.new(0.5, 0.5),
-		bgColor = Palette.Colors.PanelBg,
+		bgColor = Palette.Colors.DarkPanelBg,
 		parent = gui,
 		zIndex = 10,
 	})
@@ -163,21 +168,42 @@ function CatchPopupController.Init()
 		stroke = true,
 	})
 
+	-- 3D Fish Preview Model inside the Catch Popup!
+	local vpFrame = ChunkyUI.createPanel({
+		name = "FishThumbFrame",
+		size = UDim2.fromOffset(82, 56),
+		position = UDim2.new(0.5, 0, 0, 40),
+		anchorPoint = Vector2.new(0.5, 0),
+		bgColor = Palette.Colors.DarkInnerBg,
+		parent = popupFrame,
+		zIndex = 11,
+	})
+	fishViewport = Instance.new("ViewportFrame")
+	fishViewport.Name = "CatchFishViewport"
+	fishViewport.Size = UDim2.fromScale(0.95, 0.95)
+	fishViewport.Position = UDim2.fromScale(0.5, 0.5)
+	fishViewport.AnchorPoint = Vector2.new(0.5, 0.5)
+	fishViewport.BackgroundTransparency = 1
+	fishViewport.ZIndex = 12
+	fishViewport.Parent = vpFrame
+
+	-- Crisp WHITE outlined Fish Name (fixes dark-on-dark bug!)
 	nameLabel = ChunkyUI.createLabel({
 		name = "FishName",
 		text = "Sunny Minnow",
-		size = UDim2.new(1, -20, 0, 34),
-		position = UDim2.new(0, 10, 0, 40),
-		textColor = Palette.Colors.OutlineDark,
-		textSize = 28,
+		size = UDim2.new(1, -20, 0, 32),
+		position = UDim2.new(0, 10, 0, 100),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 25,
 		parent = popupFrame,
 		zIndex = 12,
+		stroke = true,
 	})
 
 	rarityBadge = ChunkyUI.createPanel({
 		name = "RarityBadge",
-		size = UDim2.fromOffset(146, 28),
-		position = UDim2.new(0.5, 0, 0, 80),
+		size = UDim2.fromOffset(146, 26),
+		position = UDim2.new(0.5, 0, 0, 136),
 		anchorPoint = Vector2.new(0.5, 0),
 		bgColor = Palette.Colors.Water,
 		parent = popupFrame,
@@ -189,7 +215,7 @@ function CatchPopupController.Init()
 		text = "COMMON",
 		size = UDim2.fromScale(1, 1),
 		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 16,
+		textSize = 15,
 		parent = rarityBadge,
 		zIndex = 13,
 		stroke = true,
@@ -198,24 +224,26 @@ function CatchPopupController.Init()
 	mutationLabel = ChunkyUI.createLabel({
 		name = "Mutation",
 		text = "",
-		size = UDim2.new(1, -20, 0, 24),
-		position = UDim2.new(0, 10, 0, 114),
+		size = UDim2.new(1, -20, 0, 22),
+		position = UDim2.new(0, 10, 0, 166),
 		textColor = Palette.Colors.Highlight,
-		textSize = 17,
+		textSize = 15,
 		parent = popupFrame,
 		zIndex = 12,
 		stroke = true,
 	})
 
+	-- Crisp bright light-mint Stats line (fixes dark-on-dark bug!)
 	statsLabel = ChunkyUI.createLabel({
 		name = "Stats",
 		text = "1.2 kg • Worth $15",
-		size = UDim2.new(1, -20, 0, 26),
-		position = UDim2.new(0, 10, 0, 142),
-		textColor = Palette.Colors.PanelDark,
-		textSize = 18,
+		size = UDim2.new(1, -20, 0, 24),
+		position = UDim2.new(0, 10, 0, 192),
+		textColor = Color3.fromRGB(216, 244, 228),
+		textSize = 17,
 		parent = popupFrame,
 		zIndex = 12,
+		stroke = true,
 	})
 end
 

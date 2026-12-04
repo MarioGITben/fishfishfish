@@ -5,6 +5,7 @@
 -- Sell coin burst + pooled floating text, Rare catch screen flash + light beam + server banner,
 -- Upgrade pop + sparkles.
 
+local CollectionService = game:GetService("CollectionService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -26,18 +27,27 @@ local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
 
 local localPlayer = Players.LocalPlayer
 
--- Standard Roblox audio IDs (safe fallback if offline/muted)
+-- Distinct, crisp SFX library strictly separating WATER sounds from UI/Error/Gameplay sounds!
+-- Water sounds (Splash, WaterAmbience) play ONLY on water events — NEVER on UI errors or land actions!
 local SFX = {
-	Cast = { id = "rbxassetid://12222200", pitch = 1.25, volume = 0.5 },
-	Splash = { id = "rbxasset://sounds/impact_water.mp3", pitch = 1.0, volume = 0.7 },
-	Bite = { id = "rbxassetid://9119713951", pitch = 1.35, volume = 0.7 },
-	Catch = { id = "rbxassetid://4612375233", pitch = 1.0, volume = 0.65 },
-	RareJingle = { id = "rbxassetid://4612375233", pitch = 1.25, volume = 0.85 },
-	Coin = { id = "rbxassetid://131323304", pitch = 1.1, volume = 0.65 },
-	Upgrade = { id = "rbxassetid://4612375233", pitch = 1.15, volume = 0.7 },
-	Escape = { id = "rbxasset://sounds/impact_water.mp3", pitch = 0.7, volume = 0.5 },
-	Horn = { id = "rbxassetid://12222200", pitch = 0.55, volume = 0.8 },
-	Chomp = { id = "rbxassetid://12222058", pitch = 0.85, volume = 0.85 },
+	-- Fishing / Water-Only SFX
+	Cast = { id = "rbxasset://sounds/swordslash.wav", pitch = 1.48, volume = 0.36, jitter = 0.06 },
+	Splash = { id = "rbxasset://sounds/impact_water.mp3", pitch = 1.05, volume = 0.62, jitter = 0.08, waterOnly = true },
+	BiteSplash = { id = "rbxasset://sounds/impact_water.mp3", pitch = 1.32, volume = 0.36, jitter = 0.06, waterOnly = true },
+	Bite = { id = "rbxasset://sounds/electronicpingshort.wav", pitch = 1.65, volume = 0.62, jitter = 0.04 },
+	Catch = { id = "rbxassetid://4612375233", pitch = 1.05, volume = 0.56, jitter = 0.05 },
+	RareJingle = { id = "rbxassetid://4612375233", pitch = 1.30, volume = 0.78, jitter = 0.02 },
+	RareHarmonic = { id = "rbxassetid://4612375233", pitch = 1.58, volume = 0.62, jitter = 0.02 },
+	-- Non-Water Gameplay & UI SFX
+	UiClick = { id = "rbxasset://sounds/button.wav", pitch = 1.18, volume = 0.24, jitter = 0.04 },
+	UiError = { id = "rbxasset://sounds/electronicpingshort.wav", pitch = 0.52, volume = 0.48, jitter = 0.03 },
+	Stock = { id = "rbxasset://sounds/action_footsteps_plastic.mp3", pitch = 1.28, volume = 0.50, jitter = 0.06 },
+	Coin = { id = "rbxassetid://131323304", pitch = 1.12, volume = 0.62, jitter = 0.05 },
+	Upgrade = { id = "rbxassetid://4612375233", pitch = 1.15, volume = 0.65, jitter = 0.02 },
+	UpgradeTop = { id = "rbxassetid://4612375233", pitch = 1.44, volume = 0.55, jitter = 0.02 },
+	Escape = { id = "rbxasset://sounds/electronicpingshort.wav", pitch = 0.62, volume = 0.44, jitter = 0.03 },
+	Horn = { id = "rbxassetid://12222200", pitch = 0.52, volume = 0.68, jitter = 0.02 },
+	Chomp = { id = "rbxassetid://12222058", pitch = 0.85, volume = 0.80, jitter = 0.04 },
 }
 
 local EffectsController = {}
@@ -52,7 +62,9 @@ local activeBobber: Part? = nil
 local activeLine: Beam? = nil
 local activeBiteGui: BillboardGui? = nil
 local isMuted = false
+local isMusicMuted = false
 local shakeEnabled = true
+local waterAmbienceSounds: { Sound } = {}
 
 local splashPool: Pool.Pool<Part>
 local floatTextPool: Pool.Pool<Part>
@@ -69,7 +81,9 @@ function EffectsController.playSound(key: string)
 		local sound = Instance.new("Sound")
 		sound.SoundId = def.id
 		sound.Volume = def.volume
-		sound.PlaybackSpeed = def.pitch
+		local jit = def.jitter or 0
+		local delta = if jit > 0 then ((math.random() - 0.5) * 2 * jit) else 0
+		sound.PlaybackSpeed = math.max(0.25, def.pitch + delta)
 		sound.Parent = SoundService
 		sound:Play()
 		task.delay(3, function()
@@ -377,6 +391,7 @@ end
 
 function EffectsController.onBite(splashPos: Vector3)
 	playSound("Bite")
+	playSound("BiteSplash")
 	shakeCamera(0.45, 0.25)
 	spawnSplash(splashPos, 1.4)
 
@@ -419,13 +434,19 @@ function EffectsController.onCatch(result: any)
 
 	if result.source == "Rod" then
 		spawnSplash(splashPos, 1.5)
+		playSound("BiteSplash")
 		spawnJumpingFish(result.fishId, result.mutation, splashPos)
 
 		if result.rarity == "Legendary" or result.rarity == "Mythic" then
 			playSound("RareJingle")
+			task.delay(0.11, function()
+				playSound("RareHarmonic")
+			end)
 			shakeCamera(0.8, 0.45)
 			flashScreen(tier.color)
 			spawnRareBeam(splashPos, tier.color)
+		elseif result.rarity == "Rare" or result.rarity == "Epic" then
+			playSound("RareJingle")
 		else
 			playSound("Catch")
 		end
@@ -451,9 +472,14 @@ function EffectsController.onCatch(result: any)
 	end
 end
 
-function EffectsController.onEscape()
+function EffectsController.onEscape(wasInWater: boolean?)
 	clearBobber()
-	playSound("Escape")
+	if wasInWater then
+		playSound("Escape")
+		playSound("BiteSplash")
+	else
+		playSound("UiError")
+	end
 end
 
 function EffectsController.onSell(earned: number)
@@ -475,8 +501,15 @@ function EffectsController.onSell(earned: number)
 	end
 end
 
-function EffectsController.onUpgrade(displayName: string)
-	playSound("Upgrade")
+function EffectsController.onUpgrade(displayName: string, soundKey: string?)
+	if soundKey then
+		playSound(soundKey)
+	else
+		playSound("Upgrade")
+		task.delay(0.10, function()
+			playSound("UpgradeTop")
+		end)
+	end
 	local char = localPlayer.Character
 	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 	if hrp then
@@ -496,6 +529,16 @@ end
 
 function EffectsController.setMuted(muted: boolean)
 	isMuted = muted
+	SoundService:SetAttribute("_HarborSfxMuted", muted)
+end
+
+function EffectsController.setMusicMuted(muted: boolean)
+	isMusicMuted = muted
+	for _, s in ipairs(waterAmbienceSounds) do
+		if s.Parent then
+			s.Volume = if muted then 0 else 0.14
+		end
+	end
 end
 
 function EffectsController.setShakeEnabled(enabled: boolean)
@@ -617,8 +660,9 @@ function EffectsController.Init()
 
 	Net.get("UpgradeFeedback").OnClientEvent:Connect(function(payload)
 		if type(payload) == "table" and payload.displayName then
-			EffectsController.onUpgrade(payload.displayName)
 			local cat = tostring(payload.category or "Upgrade")
+			local sfxOverride = if cat == "Market" then "Stock" else nil
+			EffectsController.onUpgrade(payload.displayName, sfxOverride)
 			ToastQueue.push({
 				text = tostring(payload.displayName),
 				color = if cat == "Bucket" then Palette.Colors.Water else Palette.Colors.Success,
@@ -667,12 +711,12 @@ function EffectsController.Init()
 		end
 	end)
 
-	-- Unified server-authoritative Error Toast (insufficient coins, missing Pearls/Index, cooldowns, etc.)
+	-- Unified server-authoritative Error Toast (uses crisp non-water UiError tone — ZERO water splash!)
 	Net.get("ActionError").OnClientEvent:Connect(function(payload)
 		if type(payload) ~= "table" or type(payload.message) ~= "string" then
 			return
 		end
-		playSound("Escape")
+		playSound("UiError")
 		ToastQueue.push({
 			text = "⚠ " .. payload.message,
 			color = Palette.Colors.DangerAlert,
@@ -680,6 +724,31 @@ function EffectsController.Init()
 			mergeKey = "Err_" .. tostring(payload.code or "General"),
 		})
 	end)
+
+	-- 3D Spatial Water Ambience attached strictly to shoreline FishingArea water parts (silent inland!)
+	local function attachShoreAmbience(part: Instance)
+		if not part:IsA("BasePart") or part:FindFirstChild("HarborWaterAmbience") then
+			return
+		end
+		local amb = Instance.new("Sound")
+		amb.Name = "HarborWaterAmbience"
+		amb.SoundId = "rbxasset://sounds/action_swim.mp3"
+		amb.Looped = true
+		amb.PlaybackSpeed = 0.58
+		amb.Volume = if isMusicMuted then 0 else 0.14
+		amb.RollOffMode = Enum.RollOffMode.Linear
+		amb.RollOffMinDistance = 10
+		amb.RollOffMaxDistance = 40
+		amb.Parent = part
+		pcall(function()
+			amb:Play()
+		end)
+		table.insert(waterAmbienceSounds, amb)
+	end
+	for _, area in ipairs(CollectionService:GetTagged("FishingArea")) do
+		attachShoreAmbience(area)
+	end
+	CollectionService:GetInstanceAddedSignal("FishingArea"):Connect(attachShoreAmbience)
 
 	-- Server-approved Robux Checkout Prompts (VIP Dev Product & Extra Counter Slot Game Pass)
 	Net.get("PromptProductPurchase").OnClientEvent:Connect(function(payload)
