@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local HarborConfig = require(Shared.Config.Harbor)
 local RetentionConfig = require(Shared.Config.Retention)
+local MonetizationConfig = require(Shared.Config.Monetization)
 local FishConfig = require(Shared.Config.Fish)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
@@ -26,6 +27,7 @@ local MarketService = {}
 local rng = Random.new()
 local onStockCallbacks: { StockCallback } = {}
 local activeCustomersByPlot: { [number]: number } = {}
+local occupiedSlotsByPlot: { [number]: { [number]: string } } = {}
 local nextSpawnTimeByPlot: { [number]: number } = {}
 local inDemandFishId: string = FishConfig.List[1].id
 
@@ -127,24 +129,27 @@ end
 
 -- Pure helper (unit-testable): NPC buys 1 fish (or 2-3 when stock >= multiBuyThreshold),
 -- applying Market Pressure (-5%..max -25%) and rotating In-Demand (+50%) bonus.
+-- VIP Buyers pick the single highest-value stocked fish and leave a +25% bonus tip!
 function MarketService.executeCustomerPurchase(
 	data: DataService.PlayerData,
 	customRng: Random?,
 	overrideDemandId: string?,
-	overrideNow: number?
-): ({ DataService.CaughtFish }, number)
+	overrideNow: number?,
+	isVip: boolean?
+): ({ DataService.CaughtFish }, number, boolean)
 	local r = customRng or rng
 	if #data.marketStock == 0 then
-		return {}, 0
+		return {}, 0, false
 	end
 
 	local buyCount = 1
-	if #data.marketStock >= HarborConfig.Market.multiBuyThreshold then
+	if not isVip and #data.marketStock >= HarborConfig.Market.multiBuyThreshold then
 		buyCount = r:NextInteger(2, math.min(3, #data.marketStock))
 	end
 
 	local purchased: { DataService.CaughtFish } = {}
 	local totalValue = 0
+	local boughtInDemand = false
 	local activeDemand = if overrideDemandId ~= nil then overrideDemandId else inDemandFishId
 	local nowTs = overrideNow or os.time()
 
@@ -152,12 +157,30 @@ function MarketService.executeCustomerPurchase(
 		if #data.marketStock == 0 then
 			break
 		end
-		-- Prefer buying from the visible counter display (first 12) so players see it disappear!
-		local visibleMax = math.min(#data.marketStock, HarborConfig.Market.maxDisplayModels)
-		local pickIdx = r:NextInteger(1, visibleMax)
+		local pickIdx = 1
+		if isVip then
+			-- VIP Buyer always picks the single highest-value fish on your stall!
+			local bestVal = -1
+			for i, candidate in ipairs(data.marketStock) do
+				if (candidate.value or 0) > bestVal then
+					bestVal = candidate.value or 0
+					pickIdx = i
+				end
+			end
+		else
+			local visibleMax = math.min(#data.marketStock, HarborConfig.Market.maxDisplayModels)
+			pickIdx = r:NextInteger(1, visibleMax)
+		end
+
 		local fish = table.remove(data.marketStock, pickIdx)
 		if fish then
+			if activeDemand and fish.fishId == activeDemand then
+				boughtInDemand = true
+			end
 			local mult = MarketService.getEffectiveSaleMultiplier(data, fish.fishId, activeDemand, nowTs)
+			if isVip then
+				mult *= MonetizationConfig.VipTipMultiplier
+			end
 			local val = math.max(1, math.floor(fish.value * mult + 0.5))
 			MarketService.recordSpeciesSale(data, fish.fishId, nowTs)
 			totalValue += val
@@ -169,7 +192,7 @@ function MarketService.executeCustomerPurchase(
 		data.registerCash += totalValue
 	end
 
-	return purchased, totalValue
+	return purchased, totalValue, boughtInDemand
 end
 
 -- Pure helper (unit-testable): collects all registerCash and zeroes the register.
@@ -252,11 +275,45 @@ function MarketService.handleCollectCash(player: Player)
 	})
 end
 
-local function spawnCustomerForPlot(plotId: number, owner: Player, data: DataService.PlayerData)
+local function getMaxCounterSlots(owner: Player): number
+	return if DataService.hasExtraCounterSlot(owner)
+		then MonetizationConfig.PassCounterSlots
+		else MonetizationConfig.BaseCounterSlots
+end
+
+local function claimFreeCounterSlot(plotId: number, maxSlots: number, customerId: string): number
+	local map = occupiedSlotsByPlot[plotId]
+	if not map then
+		map = {}
+		occupiedSlotsByPlot[plotId] = map
+	end
+	for s = 1, maxSlots do
+		if map[s] == nil then
+			map[s] = customerId
+			return s
+		end
+	end
+	return 1
+end
+
+local function releaseCounterSlot(plotId: number, slotIndex: number, customerId: string)
+	local map = occupiedSlotsByPlot[plotId]
+	if map and map[slotIndex] == customerId then
+		map[slotIndex] = nil
+	end
+end
+
+local function spawnCustomerForPlot(plotId: number, owner: Player, _data: DataService.PlayerData, forcedVip: boolean?)
 	local customerId = HttpService:GenerateGUID(false)
-	local rigIndex = CustomerRigService.pickRandomRigIndex(rng)
-	local walkSeconds = HarborConfig.Market.walkSeconds
-	local exitSeconds = HarborConfig.Market.exitSeconds
+	local isVip = if forcedVip ~= nil then forcedVip else (rng:NextNumber() < MonetizationConfig.NaturalVipChance)
+	local rigIndex = if isVip then 99 else CustomerRigService.pickRandomRigIndex(rng)
+	local maxSlots = getMaxCounterSlots(owner)
+	local slotIndex = claimFreeCounterSlot(plotId, maxSlots, customerId)
+
+	-- Natural varied walk speed so bots never march in robotic lockstep!
+	local speedJitter = rng:NextNumber(0.88, 1.14)
+	local walkSeconds = HarborConfig.Market.walkSeconds * speedJitter
+	local exitSeconds = HarborConfig.Market.exitSeconds * speedJitter
 
 	activeCustomersByPlot[plotId] = (activeCustomersByPlot[plotId] or 0) + 1
 
@@ -264,12 +321,15 @@ local function spawnCustomerForPlot(plotId: number, owner: Player, data: DataSer
 		plotId = plotId,
 		customerId = customerId,
 		rigIndex = rigIndex,
+		isVip = isVip,
+		slotIndex = slotIndex,
+		maxSlots = maxSlots,
 		walkSeconds = walkSeconds,
 	})
 
 	task.delay(walkSeconds, function()
-		-- Verify owner is still in game on the same plot and still has stock
 		if not owner.Parent or PlotService.getOwnerByPlotId(plotId) ~= owner then
+			releaseCounterSlot(plotId, slotIndex, customerId)
 			activeCustomersByPlot[plotId] = math.max(0, (activeCustomersByPlot[plotId] or 1) - 1)
 			return
 		end
@@ -281,15 +341,17 @@ local function spawnCustomerForPlot(plotId: number, owner: Player, data: DataSer
 				customerId = customerId,
 				purchasedUids = {},
 				totalValue = 0,
+				isVip = isVip,
 				exitSeconds = exitSeconds,
 			})
 			task.delay(exitSeconds, function()
+				releaseCounterSlot(plotId, slotIndex, customerId)
 				activeCustomersByPlot[plotId] = math.max(0, (activeCustomersByPlot[plotId] or 1) - 1)
 			end)
 			return
 		end
 
-		local purchased, totalValue = MarketService.executeCustomerPurchase(latestData, rng)
+		local purchased, totalValue, isInDemand = MarketService.executeCustomerPurchase(latestData, rng, nil, nil, isVip)
 		local uids = {}
 		for _, f in ipairs(purchased) do
 			table.insert(uids, f.uid)
@@ -303,15 +365,33 @@ local function spawnCustomerForPlot(plotId: number, owner: Player, data: DataSer
 			customerId = customerId,
 			purchasedUids = uids,
 			leadFishId = if lead then lead.fishId else nil,
+			leadRarity = if lead then lead.rarity else nil,
 			leadMutation = if lead then lead.mutation else nil,
+			isVip = isVip,
+			isInDemand = isInDemand,
 			totalValue = totalValue,
 			exitSeconds = exitSeconds,
 		})
 
 		task.delay(exitSeconds, function()
+			releaseCounterSlot(plotId, slotIndex, customerId)
 			activeCustomersByPlot[plotId] = math.max(0, (activeCustomersByPlot[plotId] or 1) - 1)
 		end)
 	end)
+end
+
+-- Spawns 1 guaranteed VIP Buyer bot (used by both $1,500 Cash call and Robux ProcessReceipt!)
+function MarketService.spawnGuaranteedVipForPlayer(player: Player): (boolean, string)
+	local plotId = PlotService.getPlotId(player)
+	local data = DataService.get(player)
+	if not plotId or not data then
+		return false, "Harbor plot not loaded!"
+	end
+	if #data.marketStock == 0 then
+		return false, "Stock at least 1 fish on your Market Stall first!"
+	end
+	spawnCustomerForPlot(plotId, player, data, true)
+	return true, "VIP Buyer is on the way to your Market Stall!"
 end
 
 function MarketService.Init()
@@ -389,7 +469,8 @@ function MarketService.Start()
 				end
 
 				local activeCount = activeCustomersByPlot[plotId] or 0
-				if activeCount >= HarborConfig.Market.maxActiveCustomersPerPlot then
+				local maxSlots = getMaxCounterSlots(owner)
+				if activeCount >= maxSlots then
 					continue
 				end
 

@@ -15,6 +15,7 @@ local Net = require(Shared.Net)
 local FishConfig = require(Shared.Config.Fish)
 local MutationsConfig = require(Shared.Config.Mutations)
 local RetentionConfig = require(Shared.Config.Retention)
+local Format = require(Shared.Util.Format)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -167,7 +168,7 @@ function FusionService.handleFuse(player: Player, fishId: any): (boolean, string
 	end
 
 	if not isNearFusionStation(player) then
-		Net.get("FishEscaped"):FireClient(player, { reason = "GoToFusion" })
+		Net.get("ActionError"):FireClient(player, { code = "GoToFusion", message = "Walk up to the Fish Fusion Station on the Shop Plaza!" })
 		return false, "Walk to the Fish Fusion Station!"
 	end
 
@@ -178,7 +179,11 @@ function FusionService.handleFuse(player: Player, fishId: any): (boolean, string
 
 	local fee = FusionService.getFeeForFish(fishId)
 	if data.money < fee then
-		Net.get("FishEscaped"):FireClient(player, { reason = "NeedCoins" })
+		local short = math.max(1, math.floor(fee - data.money))
+		Net.get("ActionError"):FireClient(player, {
+			code = "InsufficientCoins",
+			message = string.format("Not enough coins to fuse! Need %s (%s more).", Format.money(fee), Format.money(short)),
+		})
 		return false, "Not enough coins for fusion fee"
 	end
 
@@ -190,6 +195,10 @@ function FusionService.handleFuse(player: Player, fishId: any): (boolean, string
 		end
 	end
 	if #matches < RetentionConfig.Fusion.requiredCount then
+		Net.get("ActionError"):FireClient(player, {
+			code = "NeedMoreFish",
+			message = string.format("Need 3x %s in your Bag to fuse! (Have %d/3)", fishInfo.displayName, #matches),
+		})
 		return false, "Need 3 of the same fish in your bag"
 	end
 

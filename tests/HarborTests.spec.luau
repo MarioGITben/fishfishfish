@@ -31,6 +31,8 @@ local SharkService = require(Services.SharkService)
 local IndexRewardService = require(Services.IndexRewardService)
 local WorldCycleService = require(Services.WorldCycleService)
 local FusionService = require(Services.FusionService)
+local SprintService = require(Services.SprintService)
+local MonetizationService = require(Services.MonetizationService)
 
 local function runTests(): { passed: number, failed: number, log: { string } }
 	local passed = 0
@@ -289,6 +291,34 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(stocked == 5 and #bought == 1 and val > 0 and cash == val and d2.registerCash == 0)
 		local off = IdleService.computeOfflineCatches(10 * 3600, 2, 1, {}, 20)
 		assert(off.cappedSeconds == 7200 and off.fishCount == 20)
+	end)
+
+	test("Sprint speed resolver blocks Shark Water & Boat sprinting", function()
+		assert(SprintService.resolveWalkSpeed(false, false, false) == 16)
+		assert(SprintService.resolveWalkSpeed(true, false, false) == 26)
+		assert(SprintService.resolveWalkSpeed(true, true, false) == 9, "Must stay slowed in Shark Water even when sprinting!")
+		assert(SprintService.resolveWalkSpeed(true, false, true) == 16, "Must not sprint while seated on boat")
+	end)
+
+	test("VIP Buyer picks highest-value fish (+25% tip), respects cooldown & idempotent receipts", function()
+		local d = DataService.createDefaultData()
+		local okEmpty = MonetizationService.canCallVip(d, 1000)
+		assert(okEmpty == false, "Must block VIP call on empty stall")
+
+		table.insert(d.marketStock, { uid = "low", fishId = "SunnyMinnow", rarity = "Common", weight = 1, value = 20, source = "Rod" })
+		table.insert(d.marketStock, { uid = "high", fishId = "SunburstMarlin", rarity = "Legendary", weight = 30, value = 1000, source = "Rod" })
+		local okReady = MonetizationService.canCallVip(d, 1000)
+		assert(okReady == true)
+		d.lastVipCall = 1000
+		local okCd = MonetizationService.canCallVip(d, 1050)
+		assert(okCd == false, "Must enforce 120s VIP cooldown")
+
+		local bought, totalVal = MarketService.executeCustomerPurchase(d, Random.new(5), "BrickPerch", 1000, true)
+		assert(#bought == 1 and bought[1].uid == "high" and totalVal == 1250, "VIP must buy best fish at +25% (1250), got " .. tostring(totalVal))
+
+		assert(MonetizationService.isReceiptProcessed(d, "rcpt_1") == false)
+		MonetizationService.recordReceipt(d, "rcpt_1")
+		assert(MonetizationService.isReceiptProcessed(d, "rcpt_1") == true)
 	end)
 
 	return {

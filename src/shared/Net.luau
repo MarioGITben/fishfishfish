@@ -30,6 +30,10 @@ local REMOTE_NAMES = {
 	"FuseFish",
 	"MarkHintSeen",
 	"ResetHints",
+	"SetSprint",
+	"CallVipCash",
+	"RequestCallVipRobux",
+	"RequestExtraCounterPass",
 
 	-- Server -> Client
 	"CastAccepted",
@@ -55,6 +59,9 @@ local REMOTE_NAMES = {
 	"HotSpotChanged",
 	"PearlDropped",
 	"FusionResult",
+	"ActionError",
+	"PromptProductPurchase",
+	"PromptPassPurchase",
 }
 
 local Net = {}

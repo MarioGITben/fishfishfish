@@ -5,6 +5,7 @@
 -- Sell coin burst + pooled floating text, Rare catch screen flash + light beam + server banner,
 -- Upgrade pop + sparkles.
 
+local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -663,6 +664,37 @@ function EffectsController.Init()
 				end,
 				priority = "High",
 			})
+		end
+	end)
+
+	-- Unified server-authoritative Error Toast (insufficient coins, missing Pearls/Index, cooldowns, etc.)
+	Net.get("ActionError").OnClientEvent:Connect(function(payload)
+		if type(payload) ~= "table" or type(payload.message) ~= "string" then
+			return
+		end
+		playSound("Escape")
+		ToastQueue.push({
+			text = "⚠ " .. payload.message,
+			color = Palette.Colors.DangerAlert,
+			duration = 2.7,
+			mergeKey = "Err_" .. tostring(payload.code or "General"),
+		})
+	end)
+
+	-- Server-approved Robux Checkout Prompts (VIP Dev Product & Extra Counter Slot Game Pass)
+	Net.get("PromptProductPurchase").OnClientEvent:Connect(function(payload)
+		if type(payload) == "table" and tonumber(payload.productId) and payload.productId > 0 then
+			pcall(function()
+				MarketplaceService:PromptProductPurchase(localPlayer, payload.productId)
+			end)
+		end
+	end)
+
+	Net.get("PromptPassPurchase").OnClientEvent:Connect(function(payload)
+		if type(payload) == "table" and tonumber(payload.passId) and payload.passId > 0 then
+			pcall(function()
+				MarketplaceService:PromptGamePassPurchase(localPlayer, payload.passId)
+			end)
 		end
 	end)
 end

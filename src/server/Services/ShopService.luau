@@ -15,6 +15,7 @@ local ZonesConfig = require(Shared.Config.Zones)
 local HarborConfig = require(Shared.Config.Harbor)
 local BoatsConfig = require(Shared.Config.Boats)
 local BaitConfig = require(Shared.Config.Bait)
+local Format = require(Shared.Util.Format)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -60,6 +61,26 @@ local function isNearHarborShop(player: Player): boolean
 	return (hrp.Position - ref.Position).Magnitude <= HarborConfig.Interaction.harborShopRange
 end
 
+local function sendError(player: Player, code: string, message: string)
+	Net.get("ActionError"):FireClient(player, {
+		code = code,
+		message = message,
+	})
+end
+
+local function checkCoins(player: Player, data: DataService.PlayerData, price: number): boolean
+	if data.money < price then
+		local short = math.max(1, math.floor(price - data.money))
+		sendError(
+			player,
+			"InsufficientCoins",
+			string.format("Not enough coins! Need %s (%s more).", Format.money(price), Format.money(short))
+		)
+		return false
+	end
+	return DataService.spendMoney(player, price)
+end
+
 local function notifyPurchase(player: Player, category: string, itemId: string, displayName: string)
 	for _, cb in ipairs(onPurchaseCallbacks) do
 		task.spawn(cb, player, category, itemId)
@@ -92,7 +113,7 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		or category == "Zone"
 	then
 		if not isNearHarborShop(player) then
-			Net.get("FishEscaped"):FireClient(player, { reason = "GoToShop" })
+			sendError(player, "GoToShop", "Walk to the physical Harbor Shop to buy!")
 			return false, "Must be at Harbor Shop"
 		end
 	end
@@ -106,12 +127,14 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			return false, "Unknown rod"
 		end
 		if (rod :: any).indexRewardOnly then
+			sendError(player, "IndexExclusive", "Unlock this exclusive rod by discovering 20 Fish Index species!")
 			return false, "Earned exclusively from Fish Index milestones!"
 		end
 		if data.rods[rod.id] then
+			sendError(player, "AlreadyOwned", "You already own " .. rod.displayName .. "!")
 			return false, "Already owned"
 		end
-		if not DataService.spendMoney(player, rod.price) then
+		if not checkCoins(player, data, rod.price) then
 			return false, "Not enough coins"
 		end
 		data.rods[rod.id] = true
@@ -130,9 +153,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		end
 		local currentBag = BagsConfig.ById[data.bag]
 		if currentBag and bag.order <= currentBag.order then
+			sendError(player, "AlreadyOwned", "You already have an equal or better bag!")
 			return false, "Already have equal or better bag"
 		end
-		if not DataService.spendMoney(player, bag.price) then
+		if not checkCoins(player, data, bag.price) then
 			return false, "Not enough coins"
 		end
 		data.bag = bag.id
@@ -143,13 +167,14 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		local nextSpot = data.autoRods + 1
 		local price = HarborConfig.AutoRod.spotPrices[nextSpot]
 		if not price or nextSpot > HarborConfig.AutoRod.maxSpots then
+			sendError(player, "Maxed", "All 3 Spring Auto Rod spots are already planted!")
 			return false, "All 3 Spring Auto Rod spots planted!"
 		end
 		if not PlotService.isNear(player, "RodSpot" .. tostring(nextSpot), HarborConfig.Interaction.rodSpotUpgradeRange) then
-			Net.get("FishEscaped"):FireClient(player, { reason = "GoToRodSpot" })
+			sendError(player, "GoToRodSpot", "Stand on your orange Rod Spot to plant!")
 			return false, "Stand on your orange Rod Spot to plant!"
 		end
-		if not DataService.spendMoney(player, price) then
+		if not checkCoins(player, data, price) then
 			return false, "Not enough coins"
 		end
 		data.autoRods = nextSpot
@@ -165,13 +190,14 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		local nextLevel = data.bucketLevel + 1
 		local info = HarborConfig.Bucket.levels[nextLevel]
 		if not info then
+			sendError(player, "Maxed", "Your Harbor Bucket is already maxed!")
 			return false, "Bucket already maxed!"
 		end
 		if not PlotService.isNear(player, "BucketPad", HarborConfig.Interaction.bucketUpgradeRange) then
-			Net.get("FishEscaped"):FireClient(player, { reason = "GoToBucket" })
+			sendError(player, "GoToBucket", "Stand near your Harbor Bucket to upgrade!")
 			return false, "Stand near your Harbor Bucket to upgrade!"
 		end
-		if not DataService.spendMoney(player, info.price) then
+		if not checkCoins(player, data, info.price) then
 			return false, "Not enough coins"
 		end
 		data.bucketLevel = nextLevel
@@ -182,13 +208,14 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		local nextLevel = data.customerLevel + 1
 		local info = HarborConfig.Market.customerLevels[nextLevel]
 		if not info then
+			sendError(player, "Maxed", "Market customer speed is already maxed!")
 			return false, "Customer rate already maxed!"
 		end
 		if not PlotService.isNear(player, "MarketCounter", HarborConfig.Interaction.marketUpgradeRange) then
-			Net.get("FishEscaped"):FireClient(player, { reason = "GoToMarket" })
+			sendError(player, "GoToMarket", "Stand near your Market Stall to upgrade!")
 			return false, "Stand near your Market Stall to upgrade!"
 		end
-		if not DataService.spendMoney(player, info.price) then
+		if not checkCoins(player, data, info.price) then
 			return false, "Not enough coins"
 		end
 		data.customerLevel = nextLevel
@@ -204,9 +231,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			return false, "Unknown net"
 		end
 		if data.nets[netInfo.id] then
+			sendError(player, "AlreadyOwned", "You already own " .. netInfo.displayName .. "!")
 			return false, "Already owned"
 		end
-		if not DataService.spendMoney(player, netInfo.price) then
+		if not checkCoins(player, data, netInfo.price) then
 			return false, "Not enough coins"
 		end
 		data.nets[netInfo.id] = true
@@ -222,9 +250,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			end
 		end
 		if not nextUpgrade then
+			sendError(player, "Maxed", "Offline fishing cap is already maxed (4h)!")
 			return false, "Offline cap maxed"
 		end
-		if not DataService.spendMoney(player, nextUpgrade.price) then
+		if not checkCoins(player, data, nextUpgrade.price) then
 			return false, "Not enough coins"
 		end
 		data.offlineCapHours = nextUpgrade.hours
@@ -240,18 +269,33 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			return false, "Unknown boat"
 		end
 		if data.boats[boat.id] then
+			sendError(player, "AlreadyOwned", "You already own " .. boat.displayName .. "!")
 			return false, "Already own this boat"
 		end
 		local idxCount = DataService.getIndexCount(data)
 		if boat.indexRequired > 0 and idxCount < boat.indexRequired then
-			Net.get("FishEscaped"):FireClient(player, { reason = "NeedIndex", required = boat.indexRequired })
+			sendError(
+				player,
+				"NeedIndex",
+				string.format("Need %d Index fish! (You have %d/%d discovered.)", boat.indexRequired, idxCount, boat.indexRequired)
+			)
 			return false, "Need " .. tostring(boat.indexRequired) .. " Fish Index entries"
 		end
 		if boat.pearlCost > 0 and data.pearls < boat.pearlCost then
-			Net.get("FishEscaped"):FireClient(player, { reason = "NeedPearls", required = boat.pearlCost })
+			sendError(
+				player,
+				"NeedPearls",
+				string.format("Need %d Pearls! (You have %d — catch Rare+ fish or complete Bounties!)", boat.pearlCost, data.pearls)
+			)
 			return false, "Need " .. tostring(boat.pearlCost) .. " Pearls"
 		end
 		if data.money < boat.price then
+			local short = math.max(1, math.floor(boat.price - data.money))
+			sendError(
+				player,
+				"InsufficientCoins",
+				string.format("Not enough coins for %s! Need %s (%s more).", boat.displayName, Format.money(boat.price), Format.money(short))
+			)
 			return false, "Not enough coins"
 		end
 		-- Atomic purchase step: deduct money + pearls, grant boat, trigger immediate save (§11)
@@ -276,7 +320,7 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		if not baitInfo then
 			return false, "Unknown bait"
 		end
-		if not DataService.spendMoney(player, baitInfo.packPrice) then
+		if not checkCoins(player, data, baitInfo.packPrice) then
 			return false, "Not enough coins"
 		end
 		data.bait[baitInfo.id] = (data.bait[baitInfo.id] or 0) + baitInfo.packQuantity

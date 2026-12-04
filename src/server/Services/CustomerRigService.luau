@@ -154,6 +154,54 @@ function CustomerRigService.Init()
 	rigsFolder.Parent = assets
 end
 
+local function buildVipRig(): Model?
+	local desc = Instance.new("HumanoidDescription")
+	desc.HeadColor = Color3.fromRGB(255, 224, 184)
+	desc.TorsoColor = Color3.fromRGB(255, 198, 42)
+	desc.LeftArmColor = Color3.fromRGB(255, 206, 54)
+	desc.RightArmColor = Color3.fromRGB(255, 206, 54)
+	desc.LeftLegColor = Color3.fromRGB(246, 248, 255)
+	desc.RightLegColor = Color3.fromRGB(246, 248, 255)
+	desc.Face = 86487700
+
+	local ok, rig = pcall(function()
+		return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
+	end)
+	desc:Destroy()
+	if not ok or not rig or not rig:IsA("Model") then
+		return nil
+	end
+	sanitizeRig(rig, 99)
+	rig.Name = "Rig_VIP"
+
+	-- Distinct chunky golden crown + soft sparkle aura on VIP Buyer!
+	local head = rig:FindFirstChild("Head")
+	if head and head:IsA("BasePart") then
+		local crown = Instance.new("Part")
+		crown.Name = "VipCrown"
+		crown.Size = Vector3.new(1.5, 0.55, 1.5)
+		crown.Color = Color3.fromRGB(255, 214, 48)
+		crown.Material = Enum.Material.Neon
+		crown.CanCollide = false
+		crown.Massless = true
+		crown.CFrame = head.CFrame * CFrame.new(0, 0.78, 0)
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = head
+		weld.Part1 = crown
+		weld.Parent = crown
+		crown.Parent = rig
+
+		local sp = Instance.new("ParticleEmitter")
+		sp.Color = ColorSequence.new(Color3.fromRGB(255, 226, 72), Color3.fromRGB(255, 255, 255))
+		sp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(1, 0) })
+		sp.Lifetime = NumberRange.new(0.45, 0.9)
+		sp.Rate = 8
+		sp.Speed = NumberRange.new(1.0, 2.2)
+		sp.Parent = crown
+	end
+	return rig
+end
+
 function CustomerRigService.Start()
 	task.spawn(function()
 		local poolSize = CustomersConfig.PoolSize
@@ -163,13 +211,16 @@ function CustomerRigService.Start()
 				rig.Parent = rigsFolder
 				builtCount += 1
 			end
-			-- Yield between small batches so server startup stays snappy
 			if i % 2 == 0 then
 				task.wait(0.05)
 			end
 		end
+		local vipRig = buildVipRig()
+		if vipRig then
+			vipRig.Parent = rigsFolder
+		end
 		rigsFolder:SetAttribute("RigsReady", true)
-		print(string.format("[CustomerRigService] Built %d/%d R15 customer avatar rigs", builtCount, poolSize))
+		print(string.format("[CustomerRigService] Built %d/%d R15 customer avatar rigs + VIP rig", builtCount, poolSize))
 	end)
 end
 

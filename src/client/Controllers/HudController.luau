@@ -24,6 +24,7 @@ local BagsConfig = require(Shared.Config.Bags)
 local NetsConfig = require(Shared.Config.Nets)
 local BoatsConfig = require(Shared.Config.Boats)
 local BaitConfig = require(Shared.Config.Bait)
+local MonetizationConfig = require(Shared.Config.Monetization)
 local HarborConfig = require(Shared.Config.Harbor)
 local FishConfig = require(Shared.Config.Fish)
 local QuestConfig = require(Shared.Config.Quest)
@@ -31,6 +32,7 @@ local Format = require(Shared.Util.Format)
 
 local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
+local InputMode = require(script.Parent.Parent.UI.InputMode)
 local UIState = require(script.Parent.Parent.UI.UIState)
 local SidePanel = require(script.Parent.Parent.UI.SidePanel)
 local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
@@ -386,6 +388,54 @@ local function rebuildShopItems()
 		else
 			createShopRow(shopScroll, order, "Offline Cap (MAX 4h)", "Your offline cap is maxed out!", "MAXED", Palette.Colors.PanelDark, nil)
 		end
+	elseif activeShopTab == "VIP" then
+		local cdRem = math.max(0, MonetizationConfig.CallVipCooldownSeconds - (os.time() - (tonumber(state.lastVipCall) or 0)))
+		local cdTxt = if cdRem > 0 then string.format(" (Cooldown: %ds)", cdRem) else ""
+
+		-- 1. High-Premium In-Game Cash option for calling a VIP Buyer ($1,500)
+		order += 1
+		local vipPrice = MonetizationConfig.CallVipCashPrice
+		local canVipCash = money >= vipPrice and cdRem == 0
+		createShopRow(
+			shopScroll,
+			order,
+			"⭐ Call VIP Buyer (Cash)",
+			"Guaranteed VIP (+25% tip on best stocked fish!)" .. cdTxt,
+			if cdRem > 0 then (tostring(cdRem) .. "s") else Format.money(vipPrice),
+			if canVipCash then Palette.Colors.Highlight else Palette.Colors.NeutralLight,
+			function()
+				Net.get("CallVipCash"):FireServer()
+			end
+		)
+
+		-- 2. Robux Dev Product option (identical +25% best-fish VIP, ProcessReceipt validated!)
+		order += 1
+		createShopRow(
+			shopScroll,
+			order,
+			"⭐ Call VIP Buyer (Robux)",
+			"Summon 1 guaranteed VIP (+25% best-fish tip, shared cooldown)" .. cdTxt,
+			if cdRem > 0 then (tostring(cdRem) .. "s") else "ROBUX",
+			if cdRem == 0 then Palette.Colors.Success else Palette.Colors.NeutralLight,
+			function()
+				Net.get("RequestCallVipRobux"):FireServer()
+			end
+		)
+
+		-- 3. Robux Game Pass: Extra Counter Slot (adds 4th non-overlapping customer spot!)
+		order += 1
+		local ownsPass = state.hasExtraCounterSlot == true
+		createShopRow(
+			shopScroll,
+			order,
+			"👥 Extra Counter Slot",
+			"Adds a 4th non-overlapping customer spot at your Market Stall!",
+			if ownsPass then "OWNED" else "GAME PASS",
+			if ownsPass then Palette.Colors.PanelDark else Palette.Colors.Water,
+			if ownsPass then nil else function()
+				Net.get("RequestExtraCounterPass"):FireServer()
+			end
+		)
 	end
 end
 
@@ -395,21 +445,24 @@ local function buildShopSidePanel()
 		title = "HARBOR SHOP",
 		headerColor = Palette.Colors.DockWood,
 		parent = menusGui,
-		widthScale = 0.44,
-		maxWidth = 480,
+		widthScale = 0.48,
+		maxWidth = 540,
 	})
 
-	local tabRow = Instance.new("Frame")
-	tabRow.Size = UDim2.new(1, 0, 0, 44)
-	tabRow.BackgroundTransparency = 1
-	tabRow.ZIndex = 26
-	tabRow.Parent = shopPanel.body
+	-- LEFT-SIDE Vertical Category Tab Rail inside Harbor Shop!
+	local tabCol = Instance.new("Frame")
+	tabCol.Name = "LeftShopTabs"
+	tabCol.Size = UDim2.new(0, 86, 1, 0)
+	tabCol.Position = UDim2.new(0, 0, 0, 0)
+	tabCol.BackgroundTransparency = 1
+	tabCol.ZIndex = 26
+	tabCol.Parent = shopPanel.body
 
 	local tabLayout = Instance.new("UIListLayout")
-	tabLayout.FillDirection = Enum.FillDirection.Horizontal
-	tabLayout.Padding = UDim.new(0, 5)
+	tabLayout.FillDirection = Enum.FillDirection.Vertical
+	tabLayout.Padding = UDim.new(0, 6)
 	tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	tabLayout.Parent = tabRow
+	tabLayout.Parent = tabCol
 
 	local tabs = {
 		{ id = "Rods", label = "Rods", color = Palette.Colors.Water },
@@ -417,15 +470,16 @@ local function buildShopSidePanel()
 		{ id = "Boats", label = "Boats", color = Palette.Colors.Success },
 		{ id = "Bait", label = "Bait", color = Color3.fromRGB(238, 118, 168) },
 		{ id = "Nets", label = "Nets", color = Palette.Colors.Highlight },
+		{ id = "VIP", label = "⭐ VIP", color = Color3.fromRGB(168, 86, 255) },
 	}
 	for _, tab in ipairs(tabs) do
 		ChunkyUI.createGlossyButton({
 			name = "Tab_" .. tab.id,
 			text = tab.label,
-			size = UDim2.new(0.186, 0, 1, 0),
+			size = UDim2.new(1, 0, 0, 44),
 			color = tab.color,
 			textSize = 13,
-			parent = tabRow,
+			parent = tabCol,
 			zIndex = 27,
 			onClick = function()
 				activeShopTab = tab.id
@@ -436,8 +490,8 @@ local function buildShopSidePanel()
 	end
 
 	shopScroll = Instance.new("ScrollingFrame")
-	shopScroll.Size = UDim2.new(1, 0, 1, -52)
-	shopScroll.Position = UDim2.new(0, 0, 0, 50)
+	shopScroll.Size = UDim2.new(1, -94, 1, 0)
+	shopScroll.Position = UDim2.new(0, 94, 0, 0)
 	shopScroll.BackgroundTransparency = 1
 	shopScroll.BorderSizePixel = 0
 	shopScroll.ScrollBarThickness = 5
@@ -964,13 +1018,13 @@ function HudController.Init()
 	})
 	tideChipBtn.LayoutOrder = 3
 
-	-- TOP-RIGHT: Single [☰ MENU] Button (>= 48x48 thumb target!)
+	-- LEFT-SIDE Touch [☰ MENU] Button & Dock (clear of top-left Roblox CoreUI & hidden in PC mode!)
 	menuBtn = ChunkyUI.createGlossyButton({
 		name = "MenuBtn",
 		text = "☰ MENU",
 		size = UDim2.fromOffset(98, 48),
-		position = UDim2.new(1, -12, 0, 8),
-		anchorPoint = Vector2.new(1, 0),
+		position = UDim2.new(0, 12, 0.5, -148),
+		anchorPoint = Vector2.new(0, 0.5),
 		color = Palette.Colors.PanelDark,
 		textSize = 16,
 		parent = hudRoot,
@@ -984,7 +1038,8 @@ function HudController.Init()
 		name = "MenuBadge",
 		text = "1!",
 		size = UDim2.fromOffset(24, 22),
-		position = UDim2.new(0, -6, 0, -6),
+		position = UDim2.new(1, -6, 0, -6),
+		anchorPoint = Vector2.new(1, 0),
 		textColor = Color3.fromRGB(255, 255, 255),
 		textSize = 13,
 		parent = menuBtn,
@@ -997,12 +1052,12 @@ function HudController.Init()
 	ChunkyUI.addCorner(menuBadge, UDim.new(1, 0))
 	ChunkyUI.addStroke(menuBadge, 2, Palette.Colors.OutlineDark)
 
-	-- Compact Menu Icon Dock (drops down below [☰ MENU]; NO remote Shop button & NO teleport to Shop!)
+	-- Left-Side Menu Icon Dock (slides open beside [☰ MENU]; NO remote Shop button & NO teleport to Shop!)
 	menuDock = ChunkyUI.createPanel({
 		name = "MenuDock",
 		size = UDim2.fromOffset(176, 344),
-		position = UDim2.new(1, -12, 0, 62),
-		anchorPoint = Vector2.new(1, 0),
+		position = UDim2.new(0, 12, 0.5, 42),
+		anchorPoint = Vector2.new(0, 0.5),
 		bgColor = Palette.Colors.PanelBg,
 		parent = hudRoot,
 		zIndex = 14,
@@ -1145,29 +1200,27 @@ function HudController.Init()
 	FusionController.mount(menusGui)
 	QuestController.mount(hudGui)
 
-	-- Sync HUD fade & menu dock visibility with UIState
-	UIState.onChanged(function(snap)
+	-- Sync HUD layout cleanly between PC Keyboard-First Mode and Touch Mode!
+	local function applyInputLayout()
+		local snap = UIState.get()
+		local isPC = InputMode.isPC()
 		hudRoot.Visible = not snap.hudDimmed
-		menuDock.Visible = snap.menuDockOpen and not snap.hudDimmed
-	end)
+		menuBtn.Visible = (not isPC) and not snap.hudDimmed
+		menuDock.Visible = (not isPC) and snap.menuDockOpen and not snap.hudDimmed
+		bagBarBtn.Visible = (not isPC) and not snap.hudDimmed
+		if isPC then
+			-- On PC, Next Goal sits cleanly top-right so bottom-center belongs to the PC Keyboard Strip
+			nextGoalBtn.Position = UDim2.new(1, -12, 0, 12)
+			nextGoalBtn.AnchorPoint = Vector2.new(1, 0)
+		else
+			nextGoalBtn.Position = UDim2.new(0, 196, 1, -14)
+			nextGoalBtn.AnchorPoint = Vector2.new(0, 1)
+		end
+	end
 
-	-- PC Hotkeys (design.md §5 & §9)
-	UserInputService.InputBegan:Connect(function(input, gameProcessed)
-		if gameProcessed then
-			return
-		end
-		if input.KeyCode == Enum.KeyCode.B then
-			UIState.openMenu("Bag")
-		elseif input.KeyCode == Enum.KeyCode.I then
-			UIState.openMenu("Index")
-		elseif input.KeyCode == Enum.KeyCode.Q then
-			UIState.openMenu("Quests")
-		elseif input.KeyCode == Enum.KeyCode.M then
-			UIState.toggleMenuDock()
-		elseif input.KeyCode == Enum.KeyCode.Escape then
-			UIState.closeMenu()
-		end
-	end)
+	UIState.onChanged(applyInputLayout)
+	InputMode.onChanged(applyInputLayout)
+	applyInputLayout()
 
 	-- Offline reward popup
 	Net.get("OfflineReady").OnClientEvent:Connect(function(summary)

@@ -30,10 +30,11 @@ local function setNameplate(plotModel: Model, text: string)
 	if not signPart then
 		return
 	end
-	local bb = signPart:FindFirstChildOfClass("BillboardGui")
-	local lbl = if bb then bb:FindFirstChildWhichIsA("TextLabel", true) else nil
-	if lbl then
-		lbl.Text = text
+	-- Update physical SurfaceGui signboard (both sides) and any legacy BillboardGui fallback
+	for _, desc in ipairs(signPart:GetDescendants()) do
+		if desc:IsA("TextLabel") then
+			desc.Text = text
+		end
 	end
 end
 
@@ -48,7 +49,7 @@ local function resetPlotAttributes(plotModel: Model)
 	plotModel:SetAttribute("StockCount", 0)
 	plotModel:SetAttribute("StockIds", "[]")
 	plotModel:SetAttribute("RegisterCash", 0)
-	setNameplate(plotModel, "UNCLAIMED HARBOR")
+	setNameplate(plotModel, "")
 end
 
 function PlotService.discoverPlots()

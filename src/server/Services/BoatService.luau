@@ -228,6 +228,7 @@ function BoatService.boardBoat(player: Player, targetRec: BoatRecord?)
 
 	local primary = rec.model.PrimaryPart
 	if not primary or (hrp.Position - primary.Position).Magnitude > 26 then
+		Net.get("ActionError"):FireClient(player, { code = "TooFarBoat", message = "Walk closer to your Boat to board!" })
 		return
 	end
 
@@ -256,13 +257,13 @@ local function buildRoute(plotId: number, destination: "CoralBay" | "Home"): { V
 		local mid = Vector3.new((berthPos.X + islandPos.X) * 0.5, WATER_Y, (berthPos.Z + islandPos.Z) * 0.5)
 		pts = { berthPos, mid, islandPos }
 	else
-		-- Row 1 (North side): sail smoothly East around Harbor Shop Plaza -> South to Coral Bay!
+		-- Row 1 (North side): sail smoothly East around expanded plots & Harbor Shop Plaza -> South to Coral Bay!
 		pts = {
 			berthPos,
-			Vector3.new(berthPos.X, WATER_Y, -78),
-			Vector3.new(76, WATER_Y, -78),
-			Vector3.new(76, WATER_Y, 114),
-			Vector3.new(islandPos.X, WATER_Y, 114),
+			Vector3.new(berthPos.X, WATER_Y, -98),
+			Vector3.new(76, WATER_Y, -98),
+			Vector3.new(76, WATER_Y, 130),
+			Vector3.new(islandPos.X, WATER_Y, 130),
 			islandPos,
 		}
 	end

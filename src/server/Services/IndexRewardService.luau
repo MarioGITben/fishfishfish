@@ -88,9 +88,14 @@ function IndexRewardService.claimMilestone(player: Player, milestoneId: any): (b
 
 	local progress = IndexRewardService.evaluateMilestone(data, targetMs)
 	if progress.claimed then
+		Net.get("ActionError"):FireClient(player, { code = "AlreadyClaimed", message = "Milestone reward already claimed!" })
 		return false, "Already claimed"
 	end
 	if not progress.complete then
+		Net.get("ActionError"):FireClient(player, {
+			code = "MilestoneLocked",
+			message = string.format("Not complete yet! (%d / %d discovered)", progress.current, progress.target),
+		})
 		return false, "Milestone not complete yet"
 	end
 

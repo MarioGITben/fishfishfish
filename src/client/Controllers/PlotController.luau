@@ -4,6 +4,7 @@
 -- Renders planted Spring Auto Rods, Harbor Bucket fill + billboard, Market Display fish (up to 12),
 -- Register Cash Pile + billboard, and pooled R15 Roblox Avatar NPC customers with walk/idle animations.
 
+local CollectionService = game:GetService("CollectionService")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -16,6 +17,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local HarborConfig = require(Shared.Config.Harbor)
 local CustomersConfig = require(Shared.Config.Customers)
+local RarityConfig = require(Shared.Config.Rarity)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
@@ -625,7 +627,7 @@ local function acquireRig(rigIndex: number): Model?
 		return nil
 	end
 
-	local template = folder:FindFirstChild("Rig_" .. tostring(rigIndex))
+	local template = if rigIndex == 99 then folder:FindFirstChild("Rig_VIP") else folder:FindFirstChild("Rig_" .. tostring(rigIndex))
 	if not template then
 		local children = folder:GetChildren()
 		if #children > 0 then
@@ -785,6 +787,92 @@ local function attachFishToNpcHand(npc: ActiveNpc, fishId: string, mutation: str
 	npc.heldFish = fishModel
 end
 
+local function showNpcReactionBubble(npc: ActiveNpc, text: string, bgColor: Color3)
+	local head = npc.rig:FindFirstChild("Head")
+	if not head or not head:IsA("BasePart") then
+		return
+	end
+	local old = head:FindFirstChild("NpcReactionBubble")
+	if old then
+		old:Destroy()
+	end
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "NpcReactionBubble"
+	bb.Size = UDim2.fromOffset(148, 36)
+	bb.StudsOffset = Vector3.new(0, 2.5, 0)
+	bb.MaxDistance = 36
+	bb.AlwaysOnTop = false
+	bb.LightInfluence = 0
+	bb.Parent = head
+
+	local bg = Instance.new("Frame")
+	bg.Size = UDim2.fromScale(1, 1)
+	bg.BackgroundColor3 = bgColor
+	bg.BorderSizePixel = 0
+	bg.Parent = bb
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 10)
+	c.Parent = bg
+	local s = Instance.new("UIStroke")
+	s.Color = Palette.Colors.OutlineDark
+	s.Thickness = 2.5
+	s.Parent = bg
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -10, 1, -4)
+	lbl.Position = UDim2.new(0, 5, 0, 2)
+	lbl.BackgroundTransparency = 1
+	lbl.FontFace = Palette.Fonts.Heading
+	lbl.Text = text
+	lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+	lbl.TextScaled = true
+	lbl.Parent = bg
+	local ts = Instance.new("UIStroke")
+	ts.Color = Palette.Colors.OutlineDark
+	ts.Thickness = 1.5
+	ts.Parent = lbl
+
+	task.delay(1.7, function()
+		if bb.Parent then
+			bb:Destroy()
+		end
+	end)
+end
+
+local function walkNpcPath(npc: ActiveNpc, waypoints: { Vector3 }, faceAtEnd: Vector3?, totalDuration: number, onDone: (() -> ())?)
+	if #waypoints < 2 then
+		if onDone then
+			onDone()
+		end
+		return
+	end
+	local totalLen = 0
+	local segLens = {}
+	for i = 1, #waypoints - 1 do
+		local d = (waypoints[i + 1] - waypoints[i]).Magnitude
+		segLens[i] = d
+		totalLen += d
+	end
+	totalLen = math.max(0.1, totalLen)
+
+	local function step(segIdx: number)
+		if npc.released then
+			return
+		end
+		local segDur = math.max(0.25, totalDuration * (segLens[segIdx] / totalLen))
+		local isLast = (segIdx == #waypoints - 1)
+		walkNpcAlong(npc, waypoints[segIdx], waypoints[segIdx + 1], if isLast then faceAtEnd else nil, segDur, function()
+			if isLast then
+				if onDone then
+					onDone()
+				end
+			else
+				step(segIdx + 1)
+			end
+		end)
+	end
+	step(1)
+end
+
 local function handleCustomerSpawn(payload: any)
 	if type(payload) ~= "table" then
 		return
@@ -792,6 +880,9 @@ local function handleCustomerSpawn(payload: any)
 	local plotId = tonumber(payload.plotId) or 0
 	local customerId = tostring(payload.customerId or "")
 	local rigIndex = tonumber(payload.rigIndex) or 1
+	local isVip = payload.isVip == true
+	local slotIndex = tonumber(payload.slotIndex) or 1
+	local maxSlots = math.max(3, tonumber(payload.maxSlots) or 3)
 	local walkSeconds = tonumber(payload.walkSeconds) or HarborConfig.Market.walkSeconds
 
 	local pv = plotsById[plotId]
@@ -809,7 +900,7 @@ local function handleCustomerSpawn(payload: any)
 		return
 	end
 
-	local rig = acquireRig(rigIndex)
+	local rig = acquireRig(if isVip then 99 else rigIndex)
 	if not rig then
 		return
 	end
@@ -821,12 +912,17 @@ local function handleCustomerSpawn(payload: any)
 		return
 	end
 
-	local laneOffset = (math.random() - 0.5) * 6.0
+	-- Exact non-overlapping counter slot positioning across the wide 15-stud counter (supports 3 or 4 slots!)
+	local slotSpacing = if maxSlots >= 4 then 3.5 else 4.2
+	local slotOffset = (slotIndex - (maxSlots + 1) * 0.5) * slotSpacing
 	local hipY = hum.HipHeight + hrp.Size.Y * 0.5
-	local startPos = Vector3.new(entrance.Position.X + laneOffset * 0.5, entrance.Position.Y + hipY, entrance.Position.Z)
-	local destPos = Vector3.new(counterSpot.Position.X + laneOffset, counterSpot.Position.Y + hipY, counterSpot.Position.Z)
 
-	hrp.CFrame = CFrame.new(startPos)
+	-- Smooth 2-segment Boulevard Walk-In: stroll down the boulevard -> turn cleanly into Market Courtyard -> assigned slot!
+	local blvdStart = Vector3.new(entrance.Position.X - 14, entrance.Position.Y + hipY, entrance.Position.Z)
+	local turnPoint = Vector3.new(counterSpot.Position.X + slotOffset, entrance.Position.Y + hipY, entrance.Position.Z)
+	local destPos = Vector3.new(counterSpot.Position.X + slotOffset, counterSpot.Position.Y + hipY, counterSpot.Position.Z)
+
+	hrp.CFrame = CFrame.new(blvdStart)
 	rig.Parent = pv.folder
 
 	local animator = hum:FindFirstChildOfClass("Animator")
@@ -848,26 +944,29 @@ local function handleCustomerSpawn(payload: any)
 	local npc: ActiveNpc = {
 		customerId = customerId,
 		plotId = plotId,
-		rigIndex = rigIndex,
+		rigIndex = if isVip then 99 else rigIndex,
 		rig = rig,
 		hrp = hrp,
 		walkTrack = walkTrack,
 		idleTrack = idleTrack,
 		heldFish = nil,
-		laneOffset = laneOffset,
+		laneOffset = slotOffset,
 		walkToken = 0,
 		released = false,
 	}
 	activeNpcs[customerId] = npc
 
+	if isVip then
+		showNpcReactionBubble(npc, "⭐ VIP BUYER!", Palette.Colors.Highlight)
+	end
+
 	local lookTarget = if counterPart then counterPart.Position else nil
-	walkNpcAlong(npc, startPos, destPos, lookTarget, walkSeconds, function()
+	walkNpcPath(npc, { blvdStart, turnPoint, destPos }, lookTarget, walkSeconds, function()
 		if not npc.released then
 			playNpcAnim(npc, "Idle")
 		end
 	end)
 
-	-- Safety timeout so no NPC ever leaks if server drops/owner leaves mid-visit
 	task.delay(walkSeconds + HarborConfig.Market.exitSeconds + 8, function()
 		if activeNpcs[customerId] == npc then
 			releaseNpc(npc)
@@ -925,10 +1024,42 @@ local function handleCustomerPurchase(payload: any)
 		end
 	end
 
-	-- NPC picks up the bought fish and walks out!
+	-- NPC picks up the bought fish, shows expressive reaction + hop, and strolls back out onto the boulevard!
 	if npc and not npc.released then
 		if type(payload.leadFishId) == "string" and totalValue > 0 then
 			attachFishToNpcHand(npc, payload.leadFishId, payload.leadMutation)
+
+			-- Expressive reaction bubble & happy springy hop!
+			local isVip = payload.isVip == true
+			local isInDemand = payload.isInDemand == true
+			local hasMut = type(payload.leadMutation) == "string"
+			local isRare = type(payload.leadRarity) == "string" and RarityConfig.RareOrBetter[payload.leadRarity] == true
+
+			if isVip then
+				showNpcReactionBubble(npc, "⭐ VIP TIP +25%!", Palette.Colors.Highlight)
+			elseif isInDemand then
+				showNpcReactionBubble(npc, "🔥 IN DEMAND!", Palette.Colors.DangerAlert)
+			elseif hasMut then
+				showNpcReactionBubble(npc, "★ WHOA! MUTATED!", Color3.fromRGB(168, 86, 255))
+			elseif isRare then
+				showNpcReactionBubble(npc, "★ HUGE CATCH!", Palette.Colors.Water)
+			else
+				local cheers = { "Fresh!", "Yum!", "Love it!", "Thanks!" }
+				showNpcReactionBubble(npc, cheers[math.random(1, #cheers)], Palette.Colors.Success)
+			end
+
+			-- Quick happy hop before turning away
+			local hopStart = npc.hrp.CFrame
+			TweenService:Create(npc.hrp, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				CFrame = hopStart + Vector3.new(0, 1.35, 0),
+			}):Play()
+			task.delay(0.15, function()
+				if not npc.released and npc.hrp.Parent then
+					TweenService:Create(npc.hrp, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+						CFrame = hopStart,
+					}):Play()
+				end
+			end)
 		end
 
 		local exitPart = if pv then getPart(pv.plotModel, "NpcExit") else nil
@@ -936,13 +1067,14 @@ local function handleCustomerPurchase(payload: any)
 			local curPos = npc.hrp.Position
 			local hum = npc.rig:FindFirstChildOfClass("Humanoid")
 			local hipY = if hum then (hum.HipHeight + npc.hrp.Size.Y * 0.5) else 3
-			local exitPos = Vector3.new(exitPart.Position.X, exitPart.Position.Y + hipY, exitPart.Position.Z)
+			local turnOut = Vector3.new(curPos.X, exitPart.Position.Y + hipY, exitPart.Position.Z)
+			local exitPos = Vector3.new(exitPart.Position.X + 14, exitPart.Position.Y + hipY, exitPart.Position.Z)
 
-			task.delay(0.35, function()
+			task.delay(0.38, function()
 				if npc.released then
 					return
 				end
-				walkNpcAlong(npc, curPos, exitPos, nil, exitSeconds, function()
+				walkNpcPath(npc, { curPos, turnOut, exitPos }, nil, exitSeconds, function()
 					releaseNpc(npc)
 				end)
 			end)
@@ -1067,6 +1199,99 @@ function PlotController.Init()
 	Net.get("AutoRodCatch").OnClientEvent:Connect(handleAutoRodCatch)
 	Net.get("CustomerSpawn").OnClientEvent:Connect(handleCustomerSpawn)
 	Net.get("CustomerPurchase").OnClientEvent:Connect(handleCustomerPurchase)
+
+	-- Smooth animated water shimmer scroll across all ocean & plot water surfaces
+	local waterTextures: { Texture } = {}
+	local function trackWaterTex(inst: Instance)
+		if inst:IsA("Texture") then
+			table.insert(waterTextures, inst)
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("AnimatedWaterTexture")) do
+		trackWaterTex(inst)
+	end
+	CollectionService:GetInstanceAddedSignal("AnimatedWaterTexture"):Connect(trackWaterTex)
+
+	RunService.RenderStepped:Connect(function(dt)
+		for i = #waterTextures, 1, -1 do
+			local tex = waterTextures[i]
+			if not tex.Parent then
+				table.remove(waterTextures, i)
+			else
+				tex.OffsetStudsU = (tex.OffsetStudsU + dt * 1.15) % tex.StudsPerTileU
+				tex.OffsetStudsV = (tex.OffsetStudsV + dt * 0.72) % tex.StudsPerTileV
+			end
+		end
+	end)
+
+	-- 5 Lightweight Client-Only Ambient Boulevard Townsfolk (reusing 16-rig pool, zero server load!)
+	task.spawn(function()
+		local folder = getRigsFolder()
+		local waited = 0
+		while (not folder or folder:GetAttribute("RigsReady") ~= true) and waited < 15 do
+			task.wait(0.5)
+			waited += 0.5
+			folder = getRigsFolder()
+		end
+		if not folder then
+			return
+		end
+
+		local ambientSpecs = {
+			{ rigIdx = 2, startX = -350, endX = 16, z = -5.6, speed = 8.5, dir = 1 },
+			{ rigIdx = 5, startX = 12, endX = -340, z = 5.6, speed = 7.8, dir = -1 },
+			{ rigIdx = 8, startX = -220, endX = 18, z = 5.2, speed = 8.2, dir = 1 },
+			{ rigIdx = 11, startX = -60, endX = -360, z = -5.2, speed = 7.4, dir = -1 },
+			{ rigIdx = 14, startX = -150, endX = 16, z = -4.2, speed = 9.0, dir = 1 },
+		}
+
+		for _, sp in ipairs(ambientSpecs) do
+			task.spawn(function()
+				local rig = acquireRig(sp.rigIdx)
+				if not rig then
+					return
+				end
+				rig.Name = "AmbientTownsfolk_" .. tostring(sp.rigIdx)
+				local hrp = rig:FindFirstChild("HumanoidRootPart") :: BasePart?
+				local hum = rig:FindFirstChildOfClass("Humanoid")
+				if not hrp or not hum then
+					rig:Destroy()
+					return
+				end
+				local hipY = 3.6 + hum.HipHeight + hrp.Size.Y * 0.5
+				rig.Parent = visualsRoot
+				local anim = hum:FindFirstChildOfClass("Animator")
+				if anim then
+					pcall(function()
+						local track = anim:LoadAnimation(walkAnimObj)
+						track.Looped = true
+						track:Play()
+					end)
+				end
+
+				local curX = sp.startX
+				local dir = sp.dir
+				local minX = -365
+				local maxX = 20
+				RunService.RenderStepped:Connect(function(dt)
+					if not rig.Parent then
+						return
+					end
+					curX += dir * sp.speed * dt
+					if curX >= maxX then
+						curX = maxX
+						dir = -1
+					elseif curX <= minX then
+						curX = minX
+						dir = 1
+					end
+					local pos = Vector3.new(curX, hipY, sp.z)
+					hrp.CFrame = CFrame.lookAt(pos, pos + Vector3.new(dir, 0, 0))
+				end)
+			end)
+			task.wait(0.25)
+		end
+	end)
 
 	-- Refresh owner-only boat berth ring when player buys/equips a boat
 	State.onChanged(function()

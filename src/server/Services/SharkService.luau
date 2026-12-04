@@ -64,9 +64,13 @@ local function isOnBoat(character: Model): boolean
 end
 
 local function setWaterImpairment(player: Player, hum: Humanoid, impaired: boolean)
+	local char = player.Character
 	if impaired then
 		if not slowedInWater[player] then
 			slowedInWater[player] = true
+			if char then
+				char:SetAttribute("InSharkWater", true)
+			end
 			hum.WalkSpeed = 9
 			hum.JumpPower = 0
 			hum.JumpHeight = 0
@@ -74,6 +78,9 @@ local function setWaterImpairment(player: Player, hum: Humanoid, impaired: boole
 	else
 		if slowedInWater[player] then
 			slowedInWater[player] = nil
+			if char then
+				char:SetAttribute("InSharkWater", false)
+			end
 			hum.WalkSpeed = 16
 			hum.JumpPower = 50
 			hum.JumpHeight = 7.2

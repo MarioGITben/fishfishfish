@@ -57,6 +57,8 @@ export type PlayerData = {
 	claimedIndexMilestones: { [string]: boolean },
 	marketPressure: { [string]: { stacks: number, lastSale: number } },
 	seenHints: { [string]: boolean },
+	processedReceipts: { string },
+	lastVipCall: number,
 	xp: number,
 	level: number,
 	rods: { [string]: boolean },
@@ -104,6 +106,7 @@ local dataStore: DataStore? = nil
 local useMemoryFallback = false
 local profiles: { [Player]: PlayerData } = {}
 local onCoralBayByPlayer: { [Player]: boolean } = {}
+local extraCounterPassByPlayer: { [Player]: boolean } = {}
 local onProfileLoadedCallbacks: { (Player, PlayerData) -> () } = {}
 local onStateSyncedCallbacks: { (Player, PlayerData) -> () } = {}
 
@@ -129,6 +132,8 @@ function DataService.createDefaultData(): PlayerData
 		claimedIndexMilestones = {},
 		marketPressure = {},
 		seenHints = {},
+		processedReceipts = {},
+		lastVipCall = 0,
 		xp = 0,
 		level = 1,
 		rods = { StarterRod = true },
@@ -193,6 +198,7 @@ function DataService.reconcile(saved: any): PlayerData
 					or key == "claimedIndexMilestones"
 					or key == "marketPressure"
 					or key == "seenHints"
+					or key == "processedReceipts"
 				then
 					merged[key] = deepCopy(value)
 				else
@@ -247,6 +253,8 @@ function DataService.reconcile(saved: any): PlayerData
 
 	merged.schemaVersion = CURRENT_SCHEMA_VERSION
 	merged.seenHints = if type(merged.seenHints) == "table" then merged.seenHints else {}
+	merged.processedReceipts = if type(merged.processedReceipts) == "table" then merged.processedReceipts else {}
+	merged.lastVipCall = math.max(0, math.floor(tonumber(merged.lastVipCall) or 0))
 	merged.pearls = math.max(0, math.floor(tonumber(merged.pearls) or 0))
 	if merged.equippedBait and (not BaitConfig.ById[merged.equippedBait] or (tonumber(merged.bait[merged.equippedBait]) or 0) <= 0) then
 		merged.equippedBait = nil
@@ -465,6 +473,17 @@ function DataService.isOnCoralBay(player: Player): boolean
 	return onCoralBayByPlayer[player] == true
 end
 
+function DataService.setHasExtraCounterSlot(player: Player, owned: boolean)
+	extraCounterPassByPlayer[player] = owned == true
+	if profiles[player] then
+		DataService.syncClient(player)
+	end
+end
+
+function DataService.hasExtraCounterSlot(player: Player): boolean
+	return extraCounterPassByPlayer[player] == true
+end
+
 function DataService.getBucketCapacity(data: PlayerData): number
 	local lvl = HarborConfig.Bucket.levels[data.bucketLevel] or HarborConfig.Bucket.levels[1]
 	return lvl.capacity
@@ -611,6 +630,8 @@ function DataService.syncClient(player: Player)
 		equippedBait = data.equippedBait,
 		claimedIndexMilestones = data.claimedIndexMilestones,
 		seenHints = data.seenHints,
+		lastVipCall = data.lastVipCall,
+		hasExtraCounterSlot = extraCounterPassByPlayer[player] == true,
 		nextGoal = DataService.computeNextGoal(data),
 		xp = data.xp,
 		xpNeeded = DataService.getXpForNextLevel(data.level),
@@ -713,6 +734,7 @@ local function handlePlayerRemoving(player: Player)
 	local data = profiles[player]
 	profiles[player] = nil
 	onCoralBayByPlayer[player] = nil
+	extraCounterPassByPlayer[player] = nil
 	if data then
 		saveWithLock(player.UserId, data, true)
 	end

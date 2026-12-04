@@ -77,11 +77,12 @@ local function syncFinAccent(fin: BasePart)
 end
 
 local function spawnAmbientSharks()
+	-- Centered cleanly inside the shifted deep-navy Shark Channel (Z = 92..168)
 	local orbits = {
-		{ center = Vector3.new(-225, 0.7, 102), radius = 22, speed = 0.75, angle = 0 },
-		{ center = Vector3.new(-155, 0.7, 98),  radius = 26, speed = -0.65, angle = 1.5 },
-		{ center = Vector3.new(-85,  0.7, 104), radius = 22, speed = 0.8, angle = 3.1 },
-		{ center = Vector3.new(-15,  0.7, 96),  radius = 20, speed = -0.7, angle = 4.6 },
+		{ center = Vector3.new(-305, 0.75, 128), radius = 22, speed = 0.75, angle = 0 },
+		{ center = Vector3.new(-215, 0.75, 124), radius = 26, speed = -0.65, angle = 1.5 },
+		{ center = Vector3.new(-125, 0.75, 130), radius = 22, speed = 0.8, angle = 3.1 },
+		{ center = Vector3.new(-35,  0.75, 122), radius = 20, speed = -0.7, angle = 4.6 },
 	}
 	for i, orb in ipairs(orbits) do
 		local fin = buildSharkFin("AmbientSharkFin_" .. i, 1.0, fxFolder)

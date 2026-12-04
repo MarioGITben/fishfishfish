@@ -10,6 +10,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
@@ -19,6 +20,7 @@ local MutationsConfig = require(Shared.Config.Mutations)
 local Format = require(Shared.Util.Format)
 
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
+local InputMode = require(script.Parent.Parent.UI.InputMode)
 local UIState = require(script.Parent.Parent.UI.UIState)
 local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
 local EffectsController = require(script.Parent.EffectsController)
@@ -322,13 +324,31 @@ function FishingController.Init()
 		end
 	end)
 
-	-- PC & Gamepad fishing shortcut (F / Gamepad R2)
+	-- PC & Gamepad fishing shortcuts:
+	-- • [F] or Gamepad R2 -> Cast / Reel
+	-- • [Space] during bite window -> instant Reel!
+	-- • Left-Click on PC/Laptop when holding a fishing rod -> Cast / Reel!
 	ContextActionService:BindAction("HarborFishAction", function(_, inputState)
 		if inputState == Enum.UserInputState.Begin and not UIState.get().hudDimmed then
 			FishingController.triggerAction()
 		end
 		return Enum.ContextActionResult.Pass
 	end, false, Enum.KeyCode.F, Enum.KeyCode.ButtonR2)
+
+	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if gameProcessed or UIState.get().hudDimmed then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Space and phase == "Biting" then
+			FishingController.triggerAction()
+		elseif input.UserInputType == Enum.UserInputType.MouseButton1 and InputMode.isPC() then
+			local char = Players.LocalPlayer.Character
+			local tool = if char then char:FindFirstChildOfClass("Tool") else nil
+			if phase == "Biting" or (tool and tool:GetAttribute("RodId") ~= nil) then
+				FishingController.triggerAction()
+			end
+		end
+	end)
 end
 
 return FishingController

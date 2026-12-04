@@ -22,12 +22,14 @@ local Format = require(Shared.Util.Format)
 
 local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
+local InputMode = require(script.Parent.Parent.UI.InputMode)
 local UIState = require(script.Parent.Parent.UI.UIState)
 local FishingController = require(script.Parent.FishingController)
 
-type ActionSpec = {
+export type ActionSpec = {
 	key: string,
 	label: string,
+	pcHint: string?,
 	color: Color3,
 	showBait: boolean?,
 	execute: () -> (),
@@ -42,7 +44,23 @@ local actionBtn: TextButton
 local actionScale: UIScale
 local baitPillBtn: TextButton
 local currentSpec: ActionSpec? = nil
+local actionListeners: { (ActionSpec?) -> () } = {}
 local boatState = { seated = false, isDriver = false, location = "Home" }
+
+function ContextActionController.getCurrentAction(): ActionSpec?
+	return currentSpec
+end
+
+function ContextActionController.onActionChanged(cb: (ActionSpec?) -> ())
+	table.insert(actionListeners, cb)
+	task.defer(cb, currentSpec)
+end
+
+function ContextActionController.triggerCurrent()
+	if currentSpec then
+		currentSpec.execute()
+	end
+end
 
 local function getPartPos(inst: Instance?): Vector3?
 	if not inst then
@@ -318,9 +336,18 @@ end
 local function applySpec(spec: ActionSpec?)
 	local prevKey = if currentSpec then currentSpec.key else nil
 	local nextKey = if spec then spec.key else nil
+	local prevLabel = if currentSpec then currentSpec.label else nil
+	local nextLabel = if spec then spec.label else nil
 	currentSpec = spec
 
-	if not spec then
+	if prevKey ~= nextKey or prevLabel ~= nextLabel then
+		for _, cb in ipairs(actionListeners) do
+			task.spawn(cb, currentSpec)
+		end
+	end
+
+	-- On PC/Laptop, hide the big round mobile touch button (PcHotbarController displays crisp keyboard hints!)
+	if InputMode.isPC() or not spec then
 		actionBtn.Visible = false
 		baitPillBtn.Visible = false
 		return
@@ -421,6 +448,10 @@ function ContextActionController.Init()
 	end)
 
 	UIState.onChanged(function()
+		applySpec(evaluateContext())
+	end)
+
+	InputMode.onChanged(function()
 		applySpec(evaluateContext())
 	end)
 
