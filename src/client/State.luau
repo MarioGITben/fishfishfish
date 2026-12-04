@@ -14,7 +14,14 @@ local currentState: any = {
 	level = 1,
 	rods = { StarterRod = true },
 	equippedRod = "StarterRod",
-	autoRod = false,
+	autoRods = 0,
+	bucketLevel = 1,
+	bucketCount = 0,
+	bucketCapacity = 10,
+	stockCount = 0,
+	stockCapacity = 20,
+	registerCash = 0,
+	customerLevel = 1,
 	nets = {},
 	bag = "PocketBucket",
 	bagCapacity = 5,
@@ -29,15 +36,43 @@ local currentState: any = {
 	stats = { totalCatches = 0, totalEarned = 0 },
 }
 
+local assignedPlotId = 0
 local listeners: { (any) -> () } = {}
+local plotListeners: { (number) -> () } = {}
 
 function State.get(): any
 	return currentState
 end
 
+function State.getPlotId(): number
+	return assignedPlotId
+end
+
+function State.getOwnPlotModel(): Model?
+	if assignedPlotId <= 0 then
+		return nil
+	end
+	local plots = workspace:FindFirstChild("Plots")
+	if not plots then
+		return nil
+	end
+	local plot = plots:FindFirstChild("Plot" .. tostring(assignedPlotId))
+	if plot and plot:IsA("Model") then
+		return plot
+	end
+	return nil
+end
+
 function State.onChanged(cb: (any) -> ())
 	table.insert(listeners, cb)
 	task.defer(cb, currentState)
+end
+
+function State.onPlotAssigned(cb: (number) -> ())
+	table.insert(plotListeners, cb)
+	if assignedPlotId > 0 then
+		task.defer(cb, assignedPlotId)
+	end
 end
 
 function State.init()
@@ -46,6 +81,19 @@ function State.init()
 			return
 		end
 		currentState = payload
+		for _, cb in ipairs(listeners) do
+			task.spawn(cb, currentState)
+		end
+	end)
+
+	Net.get("PlotAssigned").OnClientEvent:Connect(function(payload)
+		if type(payload) ~= "table" then
+			return
+		end
+		assignedPlotId = tonumber(payload.plotId) or 0
+		for _, cb in ipairs(plotListeners) do
+			task.spawn(cb, assignedPlotId)
+		end
 		for _, cb in ipairs(listeners) do
 			task.spawn(cb, currentState)
 		end

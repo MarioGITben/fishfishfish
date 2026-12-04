@@ -1,7 +1,7 @@
 --!strict
 
 -- Guided first-3-minutes Quest Banner + Glowing 3D Arrow (doc Part 1 §1):
--- "No walls of text. Use one-line prompts and arrows."
+-- Supports "Plot:<PartName>" targets resolved inside the player's own harbor plot.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -39,6 +39,29 @@ local function clearArrow()
 end
 
 local function findTargetPart(targetName: string): BasePart?
+	if string.sub(targetName, 1, 5) == "Plot:" then
+		local partName = string.sub(targetName, 6)
+		local ownPlot = State.getOwnPlotModel()
+		if ownPlot then
+			local found = ownPlot:FindFirstChild(partName, true)
+			if found then
+				if found:IsA("BasePart") then
+					return found
+				elseif found:IsA("Model") then
+					return found.PrimaryPart or found:FindFirstChildWhichIsA("BasePart", true)
+				end
+			end
+		end
+		-- Fallback to hub ShallowDockWater if player has no plot (server full)
+		if partName == "PlotWater" then
+			local fallback = workspace:FindFirstChild("ShallowDockWater", true)
+			if fallback and fallback:IsA("BasePart") then
+				return fallback
+			end
+		end
+		return nil
+	end
+
 	local found = workspace:FindFirstChild(targetName, true)
 	if found then
 		if found:IsA("BasePart") then
@@ -119,8 +142,8 @@ end
 function QuestController.mount(parentGui: ScreenGui)
 	bannerFrame = ChunkyUI.createPanel({
 		name = "QuestBanner",
-		size = UDim2.fromOffset(390, 42),
-		position = UDim2.new(0.5, 0, 0, 62),
+		size = UDim2.fromOffset(390, 40),
+		position = UDim2.new(0.5, 0, 0, 96),
 		anchorPoint = Vector2.new(0.5, 0),
 		bgColor = Palette.Colors.Highlight,
 		parent = parentGui,
@@ -129,7 +152,7 @@ function QuestController.mount(parentGui: ScreenGui)
 
 	promptLabel = ChunkyUI.createLabel({
 		name = "Prompt",
-		text = "★ Walk to the water and catch 3 fish! (0/3)",
+		text = "★ Walk to your pier and catch 3 fish! (0/3)",
 		size = UDim2.new(1, -18, 1, 0),
 		position = UDim2.new(0, 9, 0, 0),
 		textColor = Color3.fromRGB(255, 255, 255),
@@ -140,6 +163,9 @@ function QuestController.mount(parentGui: ScreenGui)
 	})
 
 	State.onChanged(refreshQuest)
+	State.onPlotAssigned(function()
+		task.defer(refreshQuest, State.get())
+	end)
 
 	localPlayer.CharacterAdded:Connect(function()
 		task.wait(0.6)

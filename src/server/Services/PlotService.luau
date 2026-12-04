@@ -1,0 +1,260 @@
+--!strict
+
+-- Manages the 8 per-player Harbor Plots (Workspace.Plots.Plot1..Plot8):
+-- Assignment on join, respawn on own plot, replicated attributes for visitors, cleanup on leave.
+
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Net = require(Shared.Net)
+local HarborConfig = require(Shared.Config.Harbor)
+
+local DataService = require(script.Parent.DataService)
+
+local PlotService = {}
+
+local plotsById: { [number]: Model } = {}
+local ownerByPlotId: { [number]: Player } = {}
+local plotIdByPlayer: { [Player]: number } = {}
+
+local function setNameplate(plotModel: Model, text: string)
+	local signPart = plotModel:FindFirstChild("Nameplate", true)
+	if not signPart then
+		return
+	end
+	local bb = signPart:FindFirstChildOfClass("BillboardGui")
+	local lbl = if bb then bb:FindFirstChildWhichIsA("TextLabel", true) else nil
+	if lbl then
+		lbl.Text = text
+	end
+end
+
+local function resetPlotAttributes(plotModel: Model)
+	plotModel:SetAttribute("OwnerUserId", 0)
+	plotModel:SetAttribute("OwnerName", "")
+	plotModel:SetAttribute("AutoRods", 0)
+	plotModel:SetAttribute("BucketCount", 0)
+	plotModel:SetAttribute("BucketCapacity", HarborConfig.Bucket.levels[1].capacity)
+	plotModel:SetAttribute("StockCount", 0)
+	plotModel:SetAttribute("StockIds", "[]")
+	plotModel:SetAttribute("RegisterCash", 0)
+	setNameplate(plotModel, "UNCLAIMED HARBOR")
+end
+
+function PlotService.discoverPlots()
+	table.clear(plotsById)
+	local folder = workspace:FindFirstChild("Plots")
+	if not folder then
+		warn("[PlotService] Workspace.Plots folder not found yet.")
+		return
+	end
+
+	for i = 1, HarborConfig.MaxPlots do
+		local plot = folder:FindFirstChild("Plot" .. tostring(i))
+		if plot and plot:IsA("Model") then
+			plot:SetAttribute("PlotId", i)
+			plotsById[i] = plot
+			resetPlotAttributes(plot)
+		end
+	end
+end
+
+function PlotService.getPlotId(player: Player): number?
+	return plotIdByPlayer[player]
+end
+
+function PlotService.getPlot(player: Player): Model?
+	local id = plotIdByPlayer[player]
+	return if id then plotsById[id] else nil
+end
+
+function PlotService.getPlotById(plotId: number): Model?
+	return plotsById[plotId]
+end
+
+function PlotService.getOwnerByPlotId(plotId: number): Player?
+	return ownerByPlotId[plotId]
+end
+
+function PlotService.getAllOccupied(): { { plotId: number, player: Player, plot: Model } }
+	local out = {}
+	for plotId, player in pairs(ownerByPlotId) do
+		local plot = plotsById[plotId]
+		if plot and player.Parent then
+			table.insert(out, { plotId = plotId, player = player, plot = plot })
+		end
+	end
+	return out
+end
+
+function PlotService.getPlotPart(player: Player, partName: string): BasePart?
+	local plot = PlotService.getPlot(player)
+	if not plot then
+		return nil
+	end
+	local found = plot:FindFirstChild(partName, true)
+	if found and found:IsA("BasePart") then
+		return found
+	end
+	return nil
+end
+
+function PlotService.isNear(player: Player, partName: string, maxDist: number): boolean
+	local character = player.Character
+	local hrp = if character then character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	if not hrp then
+		return false
+	end
+
+	local part = PlotService.getPlotPart(player, partName)
+	if not part then
+		return false
+	end
+
+	return (hrp.Position - part.Position).Magnitude <= maxDist
+end
+
+function PlotService.teleportToPlot(player: Player)
+	local spawnPart = PlotService.getPlotPart(player, "PlotSpawn")
+	if not spawnPart then
+		return
+	end
+	local char = player.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	if hrp then
+		hrp.CFrame = spawnPart.CFrame + Vector3.new(0, 3.2, 0)
+	end
+end
+
+function PlotService.updatePlotAttributes(player: Player, data: DataService.PlayerData)
+	local plot = PlotService.getPlot(player)
+	if not plot then
+		return
+	end
+
+	plot:SetAttribute("AutoRods", data.autoRods)
+	plot:SetAttribute("BucketCount", #data.bucketContents)
+	plot:SetAttribute("BucketCapacity", DataService.getBucketCapacity(data))
+	plot:SetAttribute("StockCount", #data.marketStock)
+	plot:SetAttribute("RegisterCash", data.registerCash)
+
+	local maxDisplay = HarborConfig.Market.maxDisplayModels
+	local displayList = {}
+	local limit = math.min(#data.marketStock, maxDisplay)
+	for i = 1, limit do
+		local f = data.marketStock[i]
+		table.insert(displayList, {
+			uid = f.uid,
+			fishId = f.fishId,
+			mutation = f.mutation,
+			rarity = f.rarity,
+		})
+	end
+
+	local ok, encoded = pcall(HttpService.JSONEncode, HttpService, displayList)
+	plot:SetAttribute("StockIds", if ok then encoded else "[]")
+end
+
+local function assignPlot(player: Player, data: DataService.PlayerData)
+	if plotIdByPlayer[player] then
+		PlotService.updatePlotAttributes(player, data)
+		return
+	end
+
+	if next(plotsById) == nil then
+		PlotService.discoverPlots()
+	end
+
+	local chosenId: number? = nil
+	for i = 1, HarborConfig.MaxPlots do
+		if plotsById[i] and not ownerByPlotId[i] then
+			chosenId = i
+			break
+		end
+	end
+
+	if not chosenId then
+		warn("[PlotService] All plots occupied; player " .. player.Name .. " can fish at the hub.")
+		Net.get("PlotAssigned"):FireClient(player, { plotId = 0, full = true })
+		return
+	end
+
+	local plot = plotsById[chosenId]
+	ownerByPlotId[chosenId] = player
+	plotIdByPlayer[player] = chosenId
+
+	plot:SetAttribute("OwnerUserId", player.UserId)
+	plot:SetAttribute("OwnerName", player.DisplayName)
+	setNameplate(plot, player.DisplayName .. "'s Harbor")
+	PlotService.updatePlotAttributes(player, data)
+
+	Net.get("PlotAssigned"):FireClient(player, {
+		plotId = chosenId,
+		plotName = plot.Name,
+	})
+
+	if player.Character then
+		task.defer(PlotService.teleportToPlot, player)
+	end
+end
+
+local function releasePlot(player: Player)
+	local plotId = plotIdByPlayer[player]
+	if not plotId then
+		return
+	end
+	plotIdByPlayer[player] = nil
+	if ownerByPlotId[plotId] == player then
+		ownerByPlotId[plotId] = nil
+		local plot = plotsById[plotId]
+		if plot then
+			resetPlotAttributes(plot)
+		end
+	end
+end
+
+function PlotService.Init()
+	PlotService.discoverPlots()
+
+	DataService.onProfileLoaded(function(player, data)
+		assignPlot(player, data)
+	end)
+
+	DataService.onStateSynced(function(player, data)
+		if plotIdByPlayer[player] then
+			PlotService.updatePlotAttributes(player, data)
+		end
+	end)
+
+	Net.get("RequestState").OnServerEvent:Connect(function(player)
+		local plotId = plotIdByPlayer[player]
+		if plotId and plotsById[plotId] then
+			Net.get("PlotAssigned"):FireClient(player, {
+				plotId = plotId,
+				plotName = plotsById[plotId].Name,
+			})
+		end
+	end)
+
+	Players.PlayerRemoving:Connect(releasePlot)
+end
+
+function PlotService.Start()
+	local function hookRespawn(player: Player)
+		player.CharacterAdded:Connect(function()
+			task.wait(0.15)
+			if plotIdByPlayer[player] then
+				PlotService.teleportToPlot(player)
+			end
+		end)
+	end
+
+	Players.PlayerAdded:Connect(hookRespawn)
+	for _, player in ipairs(Players:GetPlayers()) do
+		hookRespawn(player)
+	end
+end
+
+return PlotService

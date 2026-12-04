@@ -1,30 +1,25 @@
 --!strict
 
+-- Manages player Bag & catch registration (Index, XP, Bounty hooks).
+-- Instant selling has been replaced by MarketService (Stock -> NPC customers -> Cashout).
+
 local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Net = require(Shared.Net)
 local RarityConfig = require(Shared.Config.Rarity)
 
-local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
 local RollService = require(script.Parent.RollService)
 
 type CatchCallback = (Player, DataService.CaughtFish, boolean) -> ()
-type SellCallback = (Player, number, number) -> ()
 
 local InventoryService = {}
 
 local onCatchCallbacks: { CatchCallback } = {}
-local onSellCallbacks: { SellCallback } = {}
 
 function InventoryService.onCatch(cb: CatchCallback)
 	table.insert(onCatchCallbacks, cb)
-end
-
-function InventoryService.onSell(cb: SellCallback)
-	table.insert(onSellCallbacks, cb)
 end
 
 function InventoryService.isBagFull(player: Player): boolean
@@ -35,18 +30,48 @@ function InventoryService.isBagFull(player: Player): boolean
 	return #data.bagContents >= DataService.getBagCapacity(data)
 end
 
+function InventoryService.getBagFreeSpace(player: Player): number
+	local data = DataService.get(player)
+	if not data then
+		return 0
+	end
+	return math.max(0, DataService.getBagCapacity(data) - #data.bagContents)
+end
+
+function InventoryService.isBucketFull(player: Player): boolean
+	local data = DataService.get(player)
+	if not data then
+		return true
+	end
+	return #data.bucketContents >= DataService.getBucketCapacity(data)
+end
+
+-- Adds a freshly rolled catch to either the player's Bag (manual rod) or Bucket (auto rod / nets).
+-- Updates Fish Index, XP, total catches, and notifies Quest & Bounty hooks in one place.
 function InventoryService.addCatch(
 	player: Player,
 	roll: RollService.RollResult,
-	source: "Rod" | "AutoRod" | "Net"
+	source: "Rod" | "AutoRod" | "Net",
+	destination: ("Bag" | "Bucket")?
 ): (boolean, DataService.CaughtFish?, boolean, boolean)
 	local data = DataService.get(player)
 	if not data then
 		return false, nil, false, false
 	end
 
-	local capacity = DataService.getBagCapacity(data)
-	if #data.bagContents >= capacity then
+	local targetDest = destination or "Bag"
+	local targetList: { DataService.CaughtFish }
+	local capacity: number
+
+	if targetDest == "Bucket" then
+		targetList = data.bucketContents
+		capacity = DataService.getBucketCapacity(data)
+	else
+		targetList = data.bagContents
+		capacity = DataService.getBagCapacity(data)
+	end
+
+	if #targetList >= capacity then
 		return false, nil, false, false
 	end
 
@@ -60,7 +85,7 @@ function InventoryService.addCatch(
 		source = source,
 	}
 
-	table.insert(data.bagContents, entry)
+	table.insert(targetList, entry)
 	data.stats.totalCatches += 1
 
 	-- Update Fish Index
@@ -83,7 +108,6 @@ function InventoryService.addCatch(
 		idxEntry.mutations[roll.mutation] = true
 	end
 
-	-- XP & level progression
 	local tier = RarityConfig.Tiers[roll.rarity]
 	local xpGain = if tier then tier.xpReward else 10
 	local leveledUp = DataService.addXp(player, xpGain)
@@ -96,97 +120,62 @@ function InventoryService.addCatch(
 	return true, entry, isNewIndexEntry, leveledUp
 end
 
-function InventoryService.sellAll(player: Player): (number, number)
+-- Pure/helper transfer: moves an existing fish object into the player's bag (used by BucketService).
+function InventoryService.addFishToBag(player: Player, fish: DataService.CaughtFish): boolean
 	local data = DataService.get(player)
 	if not data then
-		return 0, 0
+		return false
 	end
-
-	local count = #data.bagContents
-	if count == 0 then
-		return 0, 0
+	if #data.bagContents >= DataService.getBagCapacity(data) then
+		return false
 	end
-
-	local totalEarned = 0
-	for _, fish in ipairs(data.bagContents) do
-		totalEarned += math.max(1, math.floor(fish.value))
-	end
-
-	table.clear(data.bagContents)
-	DataService.addMoney(player, totalEarned)
-
-	for _, cb in ipairs(onSellCallbacks) do
-		task.spawn(cb, player, count, totalEarned)
-	end
-
-	Net.get("SellFeedback"):FireClient(player, {
-		count = count,
-		earned = totalEarned,
-		mode = "All",
-	})
-
-	return count, totalEarned
+	table.insert(data.bagContents, fish)
+	return true
 end
 
-function InventoryService.sellHeld(player: Player, targetUid: any): (number, number)
+-- Removes up to maxCount fish from the player's bag (used by MarketService stocking).
+-- mode == "Held" removes only the single matching targetUid (or latest fish); mode == "All" removes up to maxCount.
+function InventoryService.takeFromBag(
+	player: Player,
+	mode: "All" | "Held",
+	maxCount: number,
+	targetUid: any?
+): { DataService.CaughtFish }
 	local data = DataService.get(player)
-	if not data then
-		return 0, 0
+	if not data or #data.bagContents == 0 or maxCount <= 0 then
+		return {}
 	end
 
-	local count = #data.bagContents
-	if count == 0 then
-		return 0, 0
-	end
+	local taken: { DataService.CaughtFish } = {}
 
-	local removeIndex = count -- default: most recently caught ("held") fish
-	if type(targetUid) == "string" and targetUid ~= "" then
-		for i, fish in ipairs(data.bagContents) do
-			if fish.uid == targetUid then
-				removeIndex = i
-				break
+	if mode == "Held" then
+		local removeIndex = #data.bagContents
+		if type(targetUid) == "string" and targetUid ~= "" then
+			for i, fish in ipairs(data.bagContents) do
+				if fish.uid == targetUid then
+					removeIndex = i
+					break
+				end
+			end
+		end
+		local fish = table.remove(data.bagContents, removeIndex)
+		if fish then
+			table.insert(taken, fish)
+		end
+	else
+		local count = math.min(#data.bagContents, maxCount)
+		for _ = 1, count do
+			local fish = table.remove(data.bagContents, 1)
+			if fish then
+				table.insert(taken, fish)
 			end
 		end
 	end
 
-	local fish = table.remove(data.bagContents, removeIndex)
-	if not fish then
-		return 0, 0
-	end
-
-	local earned = math.max(1, math.floor(fish.value))
-	DataService.addMoney(player, earned)
-
-	for _, cb in ipairs(onSellCallbacks) do
-		task.spawn(cb, player, 1, earned)
-	end
-
-	Net.get("SellFeedback"):FireClient(player, {
-		count = 1,
-		earned = earned,
-		mode = "Held",
-		fishId = fish.fishId,
-	})
-
-	return 1, earned
+	return taken
 end
 
-function InventoryService.Init()
-	Net.get("SellAll").OnServerEvent:Connect(function(player)
-		if not RateLimiter.allow(player, "SellAll", 0.35) then
-			return
-		end
-		InventoryService.sellAll(player)
-	end)
-
-	Net.get("SellHeld").OnServerEvent:Connect(function(player, targetUid)
-		if not RateLimiter.allow(player, "SellHeld", 0.25) then
-			return
-		end
-		InventoryService.sellHeld(player, targetUid)
-	end)
-end
-
+function InventoryService.Init() end
 function InventoryService.Start() end
 
 return InventoryService

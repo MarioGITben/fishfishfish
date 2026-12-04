@@ -1,0 +1,223 @@
+--!strict
+
+-- Manages planted Spring Auto Rods (1..3) and Common-only Nets filling each player's Harbor Bucket,
+-- plus walking up to collect the bucket into the player's Bag.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Net = require(Shared.Net)
+local HarborConfig = require(Shared.Config.Harbor)
+local NetsConfig = require(Shared.Config.Nets)
+local RodsConfig = require(Shared.Config.Rods)
+local ZonesConfig = require(Shared.Config.Zones)
+local RarityConfig = require(Shared.Config.Rarity)
+
+local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
+local DataService = require(script.Parent.DataService)
+local RollService = require(script.Parent.RollService)
+local InventoryService = require(script.Parent.InventoryService)
+local PlotService = require(script.Parent.PlotService)
+
+local BucketService = {}
+
+local rng = Random.new()
+local rodTimers: { [Player]: { [number]: number } } = {}
+local netTimers: { [Player]: { [string]: number } } = {}
+
+local function getHighestUnlockedZone(data: DataService.PlayerData): string
+	local bestId = "ShallowDock"
+	local bestOrder = 0
+	for _, zone in ipairs(ZonesConfig.List) do
+		if data.zones[zone.id] and zone.order > bestOrder then
+			bestOrder = zone.order
+			bestId = zone.id
+		end
+	end
+	return bestId
+end
+
+-- Pure helper (unit-testable): transfers fish from bucketContents -> bagContents up to bag capacity.
+function BucketService.transferBucketToBag(data: DataService.PlayerData): (number, number)
+	local bucket = data.bucketContents
+	if #bucket == 0 then
+		return 0, 0
+	end
+
+	local bagCap = DataService.getBagCapacity(data)
+	local freeSpace = math.max(0, bagCap - #data.bagContents)
+	if freeSpace <= 0 then
+		return 0, #bucket
+	end
+
+	local moveCount = math.min(#bucket, freeSpace)
+	for _ = 1, moveCount do
+		local fish = table.remove(bucket, 1)
+		if fish then
+			table.insert(data.bagContents, fish)
+		end
+	end
+
+	return moveCount, #bucket
+end
+
+function BucketService.collectBucket(player: Player): (boolean, number, number)
+	local data = DataService.get(player)
+	if not data then
+		return false, 0, 0
+	end
+
+	if not PlotService.isNear(player, "BucketPad", HarborConfig.Interaction.bucketRange) then
+		Net.get("FishEscaped"):FireClient(player, { reason = "GoToBucket" })
+		return false, 0, #data.bucketContents
+	end
+
+	if #data.bucketContents == 0 then
+		Net.get("FishEscaped"):FireClient(player, { reason = "BucketEmpty" })
+		return false, 0, 0
+	end
+
+	local moved, remaining = BucketService.transferBucketToBag(data)
+	if moved == 0 then
+		Net.get("FishEscaped"):FireClient(player, { reason = "BagFull" })
+		return false, 0, remaining
+	end
+
+	DataService.syncClient(player)
+
+	local msg = if remaining > 0
+		then string.format("Collected %d fish! (%d left in bucket)", moved, remaining)
+		else string.format("Collected %d fish from bucket!", moved)
+
+	Net.get("UpgradeFeedback"):FireClient(player, {
+		category = "Bucket",
+		itemId = "Collect",
+		displayName = msg,
+	})
+
+	return true, moved, remaining
+end
+
+function BucketService.Init()
+	Net.get("CollectBucket").OnServerEvent:Connect(function(player)
+		if not RateLimiter.allow(player, "CollectBucket", 0.35) then
+			return
+		end
+		BucketService.collectBucket(player)
+	end)
+
+	Players.PlayerRemoving:Connect(function(player)
+		rodTimers[player] = nil
+		netTimers[player] = nil
+	end)
+end
+
+function BucketService.Start()
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			local now = os.clock()
+			local rodInterval = HarborConfig.AutoRod.intervalSeconds
+
+			for _, player in ipairs(Players:GetPlayers()) do
+				local data = DataService.get(player)
+				if not data or InventoryService.isBucketFull(player) then
+					continue
+				end
+
+				local plotId = PlotService.getPlotId(player)
+				local zoneId = getHighestUnlockedZone(data)
+
+				-- 1. Planted Spring Auto Rods (1..3) with staggered firing offsets
+				if data.autoRods > 0 then
+					local timers = rodTimers[player]
+					if not timers then
+						timers = {}
+						rodTimers[player] = timers
+					end
+
+					local equippedRod = RodsConfig.ById[data.equippedRod] or RodsConfig.List[1]
+					for rodIndex = 1, data.autoRods do
+						if InventoryService.isBucketFull(player) then
+							break
+						end
+
+						local lastTick = timers[rodIndex]
+						if not lastTick then
+							-- Stagger rods so rod #1 catches soon (~3s) and #2/#3 are offset
+							local offset = (rodIndex - 1) * (rodInterval / 3)
+							timers[rodIndex] = now - (rodInterval - 3) + offset
+						elseif (now - lastTick) >= rodInterval then
+							timers[rodIndex] = now
+							local roll = RollService.rollCatch(zoneId, equippedRod.luck, rng, {
+								eventActive = false,
+							})
+							local added = InventoryService.addCatch(player, roll, "AutoRod", "Bucket")
+							if added then
+								if plotId then
+									Net.get("AutoRodCatch"):FireAllClients({
+										plotId = plotId,
+										rodIndex = rodIndex,
+										fishId = roll.fishId,
+										rarity = roll.rarity,
+										mutation = roll.mutation,
+									})
+								end
+
+								local tier = RarityConfig.Tiers[roll.rarity]
+								if tier and tier.announceServer then
+									Net.get("RareAnnouncement"):FireAllClients({
+										playerName = player.DisplayName,
+										fishName = roll.displayName,
+										rarity = roll.rarity,
+										mutation = roll.mutation,
+										weight = roll.weight,
+									})
+								end
+							end
+						end
+					end
+				end
+
+				-- 2. Nets (Common fish only -> drops into Bucket, never completes Rare Fish Bounty)
+				local pNets = netTimers[player]
+				if not pNets then
+					pNets = {}
+					netTimers[player] = pNets
+				end
+
+				for _, netInfo in ipairs(NetsConfig.List) do
+					if data.nets[netInfo.id] and not InventoryService.isBucketFull(player) then
+						local lastNet = pNets[netInfo.id]
+						if not lastNet then
+							pNets[netInfo.id] = now
+						elseif (now - lastNet) >= netInfo.intervalSeconds then
+							pNets[netInfo.id] = now
+							for _ = 1, netInfo.catchesPerHaul do
+								if InventoryService.isBucketFull(player) then
+									break
+								end
+								local roll = RollService.rollCatch(zoneId, 1.0, rng, {
+									commonOnly = true,
+								})
+								local added = InventoryService.addCatch(player, roll, "Net", "Bucket")
+								if added and plotId then
+									Net.get("AutoRodCatch"):FireAllClients({
+										plotId = plotId,
+										rodIndex = 0, -- net catch indicator
+										fishId = roll.fishId,
+										rarity = roll.rarity,
+										mutation = nil,
+									})
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end)
+end
+
+return BucketService

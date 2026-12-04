@@ -1,7 +1,7 @@
 --!strict
 
 -- Server-authoritative player data with DataStore UpdateAsync session locking (doc Part 1 §7).
--- Gracefully falls back to in-memory data if Studio API access is disabled.
+-- Schema v2: per-player planted Spring Auto Rods (0..3), Harbor Bucket, Market Stock, Register Cash, Customer Rate.
 
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
@@ -12,6 +12,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local BagsConfig = require(Shared.Config.Bags)
+local HarborConfig = require(Shared.Config.Harbor)
 
 export type CaughtFish = {
 	uid: string,
@@ -37,7 +38,13 @@ export type PlayerData = {
 	level: number,
 	rods: { [string]: boolean },
 	equippedRod: string,
-	autoRod: boolean,
+	autoRods: number, -- 0..3 planted Spring Auto Rods
+	bucketLevel: number, -- 1..3
+	bucketContents: { CaughtFish },
+	marketStock: { CaughtFish },
+	registerCash: number,
+	customerLevel: number, -- 1..3
+	hasEverStocked: boolean,
 	nets: { [string]: boolean },
 	bag: string,
 	bagContents: { CaughtFish },
@@ -55,8 +62,8 @@ export type PlayerData = {
 }
 
 local STORE_NAME = "RunAFishingHarbor_v1"
-local CURRENT_SCHEMA_VERSION = 1
-local SESSION_LOCK_TIMEOUT = 180 -- seconds before a crashed server's lock can be stolen
+local CURRENT_SCHEMA_VERSION = 2
+local SESSION_LOCK_TIMEOUT = 180
 local AUTOSAVE_INTERVAL = 60
 
 local SESSION_ID = if game.JobId ~= "" then game.JobId else ("Studio_" .. HttpService:GenerateGUID(false))
@@ -66,8 +73,8 @@ local DataService = {}
 local dataStore: DataStore? = nil
 local useMemoryFallback = false
 local profiles: { [Player]: PlayerData } = {}
-local readySignals: { [Player]: boolean } = {}
 local onProfileLoadedCallbacks: { (Player, PlayerData) -> () } = {}
+local onStateSyncedCallbacks: { (Player, PlayerData) -> () } = {}
 
 local function deepCopy<T>(t: T): T
 	if type(t) ~= "table" then
@@ -88,7 +95,13 @@ function DataService.createDefaultData(): PlayerData
 		level = 1,
 		rods = { StarterRod = true },
 		equippedRod = "StarterRod",
-		autoRod = false,
+		autoRods = 0,
+		bucketLevel = 1,
+		bucketContents = {},
+		marketStock = {},
+		registerCash = 0,
+		customerLevel = 1,
+		hasEverStocked = false,
 		nets = {},
 		bag = "PocketBucket",
 		bagContents = {},
@@ -106,17 +119,26 @@ function DataService.createDefaultData(): PlayerData
 	}
 end
 
-local function reconcile(saved: any): PlayerData
+-- Public pure reconciler + v1 -> v2 schema migration (also tested by unit tests)
+function DataService.reconcile(saved: any): PlayerData
 	local defaultData = DataService.createDefaultData()
 	if type(saved) ~= "table" then
 		return defaultData
 	end
 
 	local merged: any = deepCopy(defaultData)
+	local savedVersion = tonumber(saved.schemaVersion) or 1
+
 	for key, value in pairs(saved) do
 		if key ~= "_sessionLock" and merged[key] ~= nil then
 			if type(merged[key]) == "table" and type(value) == "table" then
-				if key == "bagContents" or key == "index" or key == "nets" then
+				if
+					key == "bagContents"
+					or key == "bucketContents"
+					or key == "marketStock"
+					or key == "index"
+					or key == "nets"
+				then
 					merged[key] = deepCopy(value)
 				else
 					for subKey, subVal in pairs(value) do
@@ -131,8 +153,24 @@ local function reconcile(saved: any): PlayerData
 		end
 	end
 
-	-- Schema migrations live here as schemaVersion increments
+	-- Migration v1 -> v2: convert boolean autoRod to numeric autoRods (0..3)
+	if savedVersion < 2 then
+		if saved.autoRod == true and (tonumber(merged.autoRods) or 0) == 0 then
+			merged.autoRods = 1
+		end
+		merged.bucketLevel = math.clamp(tonumber(merged.bucketLevel) or 1, 1, #HarborConfig.Bucket.levels)
+		merged.customerLevel = math.clamp(tonumber(merged.customerLevel) or 1, 1, #HarborConfig.Market.customerLevels)
+		merged.bucketContents = if type(merged.bucketContents) == "table" then merged.bucketContents else {}
+		merged.marketStock = if type(merged.marketStock) == "table" then merged.marketStock else {}
+		merged.registerCash = math.max(0, math.floor(tonumber(merged.registerCash) or 0))
+	end
+
 	merged.schemaVersion = CURRENT_SCHEMA_VERSION
+	merged.autoRods = math.clamp(math.floor(tonumber(merged.autoRods) or 0), 0, HarborConfig.AutoRod.maxSpots)
+	merged.bucketLevel = math.clamp(math.floor(tonumber(merged.bucketLevel) or 1), 1, #HarborConfig.Bucket.levels)
+	merged.customerLevel = math.clamp(math.floor(tonumber(merged.customerLevel) or 1), 1, #HarborConfig.Market.customerLevels)
+	merged.registerCash = math.max(0, math.floor(tonumber(merged.registerCash) or 0))
+
 	if not BagsConfig.ById[merged.bag] then
 		merged.bag = "PocketBucket"
 	end
@@ -187,11 +225,11 @@ local function loadWithLock(userId: number): (PlayerData?, boolean)
 						and (now - lock.timestamp) < SESSION_LOCK_TIMEOUT
 					then
 						lockRejected = true
-						return nil -- abort write; another server holds the lock
+						return nil
 					end
 				end
 
-				local data = reconcile(oldRecord)
+				local data = DataService.reconcile(oldRecord)
 				loadedData = data
 
 				local toSave: any = deepCopy(data)
@@ -244,7 +282,6 @@ local function saveWithLock(userId: number, data: PlayerData, releaseLock: boole
 
 	local ok, err = pcall(function()
 		store:UpdateAsync(key, function(oldRecord: any)
-			-- Only overwrite if we still own the session lock (or no lock exists)
 			if type(oldRecord) == "table" and type(oldRecord._sessionLock) == "table" then
 				local lock = oldRecord._sessionLock
 				if lock.sessionId ~= nil and lock.sessionId ~= SESSION_ID then
@@ -304,8 +341,26 @@ function DataService.getBagCapacity(data: PlayerData): number
 	return if bagInfo then bagInfo.capacity else 5
 end
 
+function DataService.getBucketCapacity(data: PlayerData): number
+	local lvl = HarborConfig.Bucket.levels[data.bucketLevel] or HarborConfig.Bucket.levels[1]
+	return lvl.capacity
+end
+
+function DataService.getCustomerInterval(data: PlayerData): number
+	local lvl = HarborConfig.Market.customerLevels[data.customerLevel] or HarborConfig.Market.customerLevels[1]
+	return lvl.interval
+end
+
 function DataService.get(player: Player): PlayerData?
 	return profiles[player]
+end
+
+function DataService.onProfileLoaded(cb: (Player, PlayerData) -> ())
+	table.insert(onProfileLoadedCallbacks, cb)
+end
+
+function DataService.onStateSynced(cb: (Player, PlayerData) -> ())
+	table.insert(onStateSyncedCallbacks, cb)
 end
 
 function DataService.syncClient(player: Player)
@@ -315,7 +370,12 @@ function DataService.syncClient(player: Player)
 	end
 	updateLeaderstats(player, data)
 
+	for _, cb in ipairs(onStateSyncedCallbacks) do
+		cb(player, data)
+	end
+
 	local bagCap = DataService.getBagCapacity(data)
+	local bucketCap = DataService.getBucketCapacity(data)
 	local payload = {
 		money = data.money,
 		xp = data.xp,
@@ -323,7 +383,14 @@ function DataService.syncClient(player: Player)
 		level = data.level,
 		rods = data.rods,
 		equippedRod = data.equippedRod,
-		autoRod = data.autoRod,
+		autoRods = data.autoRods,
+		bucketLevel = data.bucketLevel,
+		bucketCount = #data.bucketContents,
+		bucketCapacity = bucketCap,
+		stockCount = #data.marketStock,
+		stockCapacity = HarborConfig.Market.stockCapacity,
+		registerCash = data.registerCash,
+		customerLevel = data.customerLevel,
 		nets = data.nets,
 		bag = data.bag,
 		bagCapacity = bagCap,
@@ -378,10 +445,6 @@ function DataService.addXp(player: Player, amount: number): boolean
 	return leveledUp
 end
 
-function DataService.onProfileLoaded(cb: (Player, PlayerData) -> ())
-	table.insert(onProfileLoadedCallbacks, cb)
-end
-
 local function handlePlayerAdded(player: Player)
 	local data, ok = loadWithLock(player.UserId)
 	if not player.Parent then
@@ -397,10 +460,9 @@ local function handlePlayerAdded(player: Player)
 	end
 
 	profiles[player] = data
-	readySignals[player] = true
 
 	for _, cb in ipairs(onProfileLoadedCallbacks) do
-		task.spawn(cb, player, data)
+		cb(player, data)
 	end
 
 	DataService.syncClient(player)
@@ -409,7 +471,6 @@ end
 local function handlePlayerRemoving(player: Player)
 	local data = profiles[player]
 	profiles[player] = nil
-	readySignals[player] = nil
 	if data then
 		saveWithLock(player.UserId, data, true)
 	end
@@ -431,7 +492,6 @@ function DataService.Start()
 		task.spawn(handlePlayerAdded, player)
 	end
 
-	-- Periodic autosave & session lock heartbeat
 	task.spawn(function()
 		while true do
 			task.wait(AUTOSAVE_INTERVAL)

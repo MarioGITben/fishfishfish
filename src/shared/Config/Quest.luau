@@ -4,26 +4,26 @@ export type QuestStep = {
 	id: string,
 	prompt: string,
 	target: number,
-	arrowTarget: string, -- Workspace target name or UI target hint
+	arrowTarget: string, -- "Plot:<PartName>" resolves inside player's own harbor plot
 	rewardMoney: number,
 }
 
--- Exact 4 guided quest steps from Part 1 §1:
--- "Catch 3 fish, Sell, Buy Bag Upgrade, Buy Auto Rod. No walls of text. Use one-line prompts and arrows."
+-- Guided first-3-minutes quest (adapted for per-player Harbor Plots & NPC Market):
+-- Catch 3 fish -> Stock your Market -> Buy Bag Upgrade -> Buy Spring Auto Rod.
 local Steps: { QuestStep } = {
 	{
 		id = "Catch3",
-		prompt = "Walk to the water and catch 3 fish!",
+		prompt = "Walk to your pier and catch 3 fish!",
 		target = 3,
-		arrowTarget = "ShallowDockWater",
+		arrowTarget = "Plot:PlotWater",
 		rewardMoney = 15,
 	},
 	{
-		id = "Sell",
-		prompt = "Sell your fish at the Market Stall!",
+		id = "Stock",
+		prompt = "Stock your fish at YOUR Market Stall!",
 		target = 1,
-		arrowTarget = "MarketStall",
-		rewardMoney = 15,
+		arrowTarget = "Plot:MarketCounter",
+		rewardMoney = 20,
 	},
 	{
 		id = "BuyBag",
@@ -34,7 +34,7 @@ local Steps: { QuestStep } = {
 	},
 	{
 		id = "BuyAutoRod",
-		prompt = "Buy the Auto Rod in the Shop!",
+		prompt = "Buy a Spring Auto Rod in the Shop!",
 		target = 1,
 		arrowTarget = "ShopStall",
 		rewardMoney = 50,

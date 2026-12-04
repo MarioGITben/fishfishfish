@@ -1,7 +1,7 @@
 --!strict
 
--- Guided first-3-minutes quest (doc Part 1 §1):
--- Catch 3 fish -> Sell -> Buy Bag Upgrade -> Buy Auto Rod.
+-- Guided first-3-minutes quest (adapted for per-player Harbor Plots & NPC Market):
+-- Catch 3 fish -> Stock your Market -> Buy Bag Upgrade -> Buy Spring Auto Rod.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -11,6 +11,7 @@ local Net = require(Shared.Net)
 
 local DataService = require(script.Parent.DataService)
 local InventoryService = require(script.Parent.InventoryService)
+local MarketService = require(script.Parent.MarketService)
 local ShopService = require(script.Parent.ShopService)
 
 local QuestService = {}
@@ -49,8 +50,8 @@ function QuestService.Init()
 		advance(player, "Catch3", 1)
 	end)
 
-	InventoryService.onSell(function(player)
-		advance(player, "Sell", 1)
+	MarketService.onStock(function(player)
+		advance(player, "Stock", 1)
 	end)
 
 	ShopService.onPurchase(function(player, category)

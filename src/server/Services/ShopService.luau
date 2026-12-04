@@ -8,6 +8,7 @@ local RodsConfig = require(Shared.Config.Rods)
 local BagsConfig = require(Shared.Config.Bags)
 local NetsConfig = require(Shared.Config.Nets)
 local ZonesConfig = require(Shared.Config.Zones)
+local HarborConfig = require(Shared.Config.Harbor)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -84,16 +85,49 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		notifyPurchase(player, "Bag", bag.id, bag.displayName)
 		return true, "Upgraded to " .. bag.displayName
 	elseif category == "AutoRod" then
-		if data.autoRod then
-			return false, "Already own Auto Rod"
+		local nextSpot = data.autoRods + 1
+		local price = HarborConfig.AutoRod.spotPrices[nextSpot]
+		if not price or nextSpot > HarborConfig.AutoRod.maxSpots then
+			return false, "All 3 Spring Auto Rod spots planted!"
 		end
-		if not DataService.spendMoney(player, NetsConfig.AutoRod.price) then
+		if not DataService.spendMoney(player, price) then
 			return false, "Not enough coins"
 		end
-		data.autoRod = true
+		data.autoRods = nextSpot
 		DataService.syncClient(player)
-		notifyPurchase(player, "AutoRod", "AutoRod", NetsConfig.AutoRod.displayName)
-		return true, "Unlocked Auto Rod!"
+		notifyPurchase(
+			player,
+			"AutoRod",
+			"Spot_" .. tostring(nextSpot),
+			string.format("Planted Spring Auto Rod #%d!", nextSpot)
+		)
+		return true, "Planted Auto Rod #" .. tostring(nextSpot)
+	elseif category == "BucketUpgrade" then
+		local nextLevel = data.bucketLevel + 1
+		local info = HarborConfig.Bucket.levels[nextLevel]
+		if not info then
+			return false, "Bucket already maxed!"
+		end
+		if not DataService.spendMoney(player, info.price) then
+			return false, "Not enough coins"
+		end
+		data.bucketLevel = nextLevel
+		DataService.syncClient(player)
+		notifyPurchase(player, "BucketUpgrade", tostring(nextLevel), info.label)
+		return true, "Upgraded bucket to " .. tostring(info.capacity)
+	elseif category == "CustomerUpgrade" then
+		local nextLevel = data.customerLevel + 1
+		local info = HarborConfig.Market.customerLevels[nextLevel]
+		if not info then
+			return false, "Customer rate already maxed!"
+		end
+		if not DataService.spendMoney(player, info.price) then
+			return false, "Not enough coins"
+		end
+		data.customerLevel = nextLevel
+		DataService.syncClient(player)
+		notifyPurchase(player, "CustomerUpgrade", tostring(nextLevel), info.label)
+		return true, "Upgraded customers: " .. info.label
 	elseif category == "Net" then
 		if type(itemId) ~= "string" then
 			return false, "Invalid net"

@@ -9,8 +9,10 @@ local REMOTE_NAMES = {
 	-- Client -> Server
 	"Cast",
 	"Reel",
-	"SellAll",
-	"SellHeld",
+	"StockAll",
+	"StockHeld",
+	"CollectBucket",
+	"CollectCash",
 	"BuyItem",
 	"EquipRod",
 	"ClaimOffline",
@@ -27,6 +29,10 @@ local REMOTE_NAMES = {
 	"OfflineReady",
 	"RareAnnouncement",
 	"BountyCompleted",
+	"PlotAssigned",
+	"AutoRodCatch",
+	"CustomerSpawn",
+	"CustomerPurchase",
 }
 
 local Net = {}

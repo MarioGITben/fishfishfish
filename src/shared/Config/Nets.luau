@@ -14,6 +14,7 @@ export type NetInfo = {
 }
 
 -- 2 distinct nets (doc checklist & §5: "keep the 'nets give common fish only' rule")
+-- Nets drop their Common catches into your Harbor Bucket.
 local List: { NetInfo } = {
 	{
 		id = "SmallPierNet",
@@ -25,7 +26,7 @@ local List: { NetInfo } = {
 		color = Color3.fromRGB(236, 148, 62),
 		accentColor = Color3.fromRGB(255, 224, 96),
 		order = 1,
-		description = "Scoops 1 Common fish every 12s automatically.",
+		description = "Scoops 1 Common fish every 12s into your Bucket.",
 	},
 	{
 		id = "HarborTrawlNet",
@@ -37,7 +38,7 @@ local List: { NetInfo } = {
 		color = Color3.fromRGB(48, 196, 214),
 		accentColor = Color3.fromRGB(255, 212, 48),
 		order = 2,
-		description = "Hauls 2 Common fish every 10s automatically.",
+		description = "Hauls 2 Common fish every 10s into your Bucket.",
 	},
 }
 
@@ -45,16 +46,6 @@ local ById: { [string]: NetInfo } = {}
 for _, net in ipairs(List) do
 	ById[net.id] = net
 end
-
--- Auto Rod + Offline Cap Upgrades (doc §1 & §5)
-local AutoRod = {
-	id = "AutoRod",
-	displayName = "Auto Rod",
-	price = 75,
-	intervalSeconds = 8,
-	offlineValuePerMinute = 22,
-	description = "Casts and reels on its own every 8s (can complete Bounties!).",
-}
 
 local OfflineCapUpgrades = {
 	{ hours = 2, price = 0, label = "2 Hours (Base)" },
@@ -65,6 +56,5 @@ local OfflineCapUpgrades = {
 return {
 	List = List,
 	ById = ById,
-	AutoRod = AutoRod,
 	OfflineCapUpgrades = OfflineCapUpgrades,
 }

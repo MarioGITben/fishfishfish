@@ -12,10 +12,14 @@ local ServicesFolder = script:WaitForChild("Services")
 
 local orderedServices = {
 	require(ServicesFolder.DataService),
+	require(ServicesFolder.PlotService),
+	require(ServicesFolder.CustomerRigService),
 	require(ServicesFolder.RodToolService),
 	require(ServicesFolder.InventoryService),
 	require(ServicesFolder.ShopService),
 	require(ServicesFolder.FishingService),
+	require(ServicesFolder.BucketService),
+	require(ServicesFolder.MarketService),
 	require(ServicesFolder.QuestService),
 	require(ServicesFolder.BountyService),
 	require(ServicesFolder.IdleService),

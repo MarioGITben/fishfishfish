@@ -52,7 +52,7 @@ local isMuted = false
 local splashPool: Pool.Pool<Part>
 local floatTextPool: Pool.Pool<Part>
 
-local function playSound(key: string)
+function EffectsController.playSound(key: string)
 	if isMuted then
 		return
 	end
@@ -74,6 +74,8 @@ local function playSound(key: string)
 		end)
 	end)
 end
+
+local playSound = EffectsController.playSound
 
 local function shakeCamera(intensity: number, duration: number)
 	local camera = workspace.CurrentCamera
@@ -98,7 +100,7 @@ local function shakeCamera(intensity: number, duration: number)
 	end)
 end
 
-local function spawnSplash(position: Vector3, scale: number?)
+function EffectsController.spawnSplash(position: Vector3, scale: number?)
 	local s = scale or 1
 	local ring = splashPool:Get()
 	ring.Size = Vector3.new(1.5 * s, 0.25, 1.5 * s)
@@ -119,6 +121,8 @@ local function spawnSplash(position: Vector3, scale: number?)
 		splashPool:Release(ring)
 	end)
 end
+
+local spawnSplash = EffectsController.spawnSplash
 
 function EffectsController.spawnFloatingText(position: Vector3, text: string, color: Color3)
 	local anchor = floatTextPool:Get()

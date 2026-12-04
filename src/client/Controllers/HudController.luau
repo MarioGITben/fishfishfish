@@ -1,10 +1,10 @@
 --!strict
 
--- Core Chunky HUD (doc Part 2 §7 layout):
--- Top: animated money count-up + level/XP bar
--- Left: quick buttons (Shop, Index, Quests/Bounty)
--- Bottom: bag capacity + Sell All / Sell Held + big thumb-friendly Fishing action button
--- Center: Shop modal, Quests/Bounty modal, and Offline Earnings claim popup.
+-- Core Chunky HUD (doc Part 2 §7 layout) updated for Harbor Plots, Bucket & NPC Market:
+-- Top: animated money count-up + level/XP bar + compact BUCKET & CASH status chips
+-- Left: quick buttons (Shop, Index, Bounty)
+-- Bottom: bag capacity + STOCK HELD / CAST-REEL / STOCK ALL
+-- Center: Shop modal (Rods, Bags, Auto & Market, Zones), Quest/Bounty modal, Offline Bucket Claim popup.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,6 +17,7 @@ local RodsConfig = require(Shared.Config.Rods)
 local BagsConfig = require(Shared.Config.Bags)
 local NetsConfig = require(Shared.Config.Nets)
 local ZonesConfig = require(Shared.Config.Zones)
+local HarborConfig = require(Shared.Config.Harbor)
 local FishConfig = require(Shared.Config.Fish)
 local QuestConfig = require(Shared.Config.Quest)
 local Format = require(Shared.Util.Format)
@@ -33,9 +34,13 @@ local hudGui: ScreenGui
 local moneyLabel: TextLabel
 local levelLabel: TextLabel
 local xpFill: Frame
+local bucketChipBg: Frame
+local bucketChipLabel: TextLabel
+local cashChipBg: Frame
+local cashChipLabel: TextLabel
 local bagLabel: TextLabel
 local bagFill: Frame
-local sellHeldBtn: TextButton
+local stockHeldBtn: TextButton
 
 local shopModal: Frame
 local shopScroll: ScrollingFrame
@@ -62,10 +67,18 @@ local function closeAllModals()
 	IndexController.toggle(false)
 end
 
-local function createShopRow(parent: Instance, layoutOrder: number, title: string, subtitle: string, buttonText: string, buttonColor: Color3, onClick: (() -> ())?)
+local function createShopRow(
+	parent: Instance,
+	layoutOrder: number,
+	title: string,
+	subtitle: string,
+	buttonText: string,
+	buttonColor: Color3,
+	onClick: (() -> ())?
+)
 	local row = ChunkyUI.createPanel({
 		name = "Row_" .. tostring(layoutOrder),
-		size = UDim2.new(1, -8, 0, 70),
+		size = UDim2.new(1, -8, 0, 72),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.NeutralWhite,
 		parent = parent,
@@ -79,7 +92,7 @@ local function createShopRow(parent: Instance, layoutOrder: number, title: strin
 		size = UDim2.new(1, -155, 0, 28),
 		position = UDim2.new(0, 14, 0, 8),
 		textColor = Palette.Colors.OutlineDark,
-		textSize = 20,
+		textSize = 19,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = row,
 		zIndex = 23,
@@ -88,10 +101,10 @@ local function createShopRow(parent: Instance, layoutOrder: number, title: strin
 	ChunkyUI.createLabel({
 		name = "Sub",
 		text = subtitle,
-		size = UDim2.new(1, -155, 0, 26),
+		size = UDim2.new(1, -155, 0, 28),
 		position = UDim2.new(0, 14, 0, 36),
 		textColor = Palette.Colors.PanelDark,
-		textSize = 14,
+		textSize = 13,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = row,
 		zIndex = 23,
@@ -178,26 +191,92 @@ local function rebuildShopItems()
 			end
 		end
 	elseif activeShopTab == "Idle" then
-		-- Auto Rod
+		-- 1. Spring Auto Rods (1..3 planted shore spots)
 		order += 1
-		local autoInfo = NetsConfig.AutoRod
-		if state.autoRod then
-			createShopRow(shopScroll, order, autoInfo.displayName, autoInfo.description, "ACTIVE", Palette.Colors.PanelDark, nil)
+		local planted = tonumber(state.autoRods) or 0
+		local nextSpot = planted + 1
+		local nextRodPrice = HarborConfig.AutoRod.spotPrices[nextSpot]
+		if nextRodPrice then
+			createShopRow(
+				shopScroll,
+				order,
+				string.format("Spring Auto Rod #%d (%d/%d)", nextSpot, planted, HarborConfig.AutoRod.maxSpots),
+				HarborConfig.AutoRod.description,
+				Format.money(nextRodPrice),
+				if money >= nextRodPrice then Palette.Colors.Highlight else Palette.Colors.NeutralLight,
+				function()
+					Net.get("BuyItem"):FireServer("AutoRod", "Spot_" .. tostring(nextSpot))
+				end
+			)
 		else
 			createShopRow(
 				shopScroll,
 				order,
-				autoInfo.displayName,
-				autoInfo.description,
-				Format.money(autoInfo.price),
-				if money >= autoInfo.price then Palette.Colors.Highlight else Palette.Colors.NeutralLight,
-				function()
-					Net.get("BuyItem"):FireServer("AutoRod", "AutoRod")
-				end
+				"Spring Auto Rods (3/3 PLANTED)",
+				"All 3 shore rods are fishing into your Harbor Bucket!",
+				"MAXED",
+				Palette.Colors.PanelDark,
+				nil
 			)
 		end
 
-		-- 2 Common-only Nets
+		-- 2. Harbor Bucket Capacity Upgrade (10 -> 20 -> 40)
+		order += 1
+		local bLevel = tonumber(state.bucketLevel) or 1
+		local nextBucket = HarborConfig.Bucket.levels[bLevel + 1]
+		if nextBucket then
+			createShopRow(
+				shopScroll,
+				order,
+				"Bucket: " .. nextBucket.label,
+				"Store more Auto Rod & Net catches before collecting!",
+				Format.money(nextBucket.price),
+				if money >= nextBucket.price then Palette.Colors.Water else Palette.Colors.NeutralLight,
+				function()
+					Net.get("BuyItem"):FireServer("BucketUpgrade", tostring(nextBucket.level))
+				end
+			)
+		else
+			createShopRow(
+				shopScroll,
+				order,
+				"Harbor Bucket (MAX 40 Fish)",
+				"Your shore bucket capacity is maxed out!",
+				"MAXED",
+				Palette.Colors.PanelDark,
+				nil
+			)
+		end
+
+		-- 3. Customer Foot Traffic Upgrade (5.0s -> 3.5s -> 2.5s)
+		order += 1
+		local cLevel = tonumber(state.customerLevel) or 1
+		local nextCust = HarborConfig.Market.customerLevels[cLevel + 1]
+		if nextCust then
+			createShopRow(
+				shopScroll,
+				order,
+				"Market: " .. nextCust.label,
+				"NPC customers visit your Market Stall faster!",
+				Format.money(nextCust.price),
+				if money >= nextCust.price then Palette.Colors.Success else Palette.Colors.NeutralLight,
+				function()
+					Net.get("BuyItem"):FireServer("CustomerUpgrade", tostring(nextCust.level))
+				end
+			)
+		else
+			createShopRow(
+				shopScroll,
+				order,
+				"Market Customers (MAX SPEED)",
+				"Your Fish Market is the busiest spot in the harbor!",
+				"MAXED",
+				Palette.Colors.PanelDark,
+				nil
+			)
+		end
+
+		-- 4. 2 Common-only Nets (drop into Bucket)
 		for _, netInfo in ipairs(NetsConfig.List) do
 			order += 1
 			local owned = state.nets and state.nets[netInfo.id]
@@ -218,7 +297,7 @@ local function rebuildShopItems()
 			end
 		end
 
-		-- Offline Cap Upgrade (2h -> 3h -> 4h)
+		-- 5. Offline Cap Upgrade (2h -> 3h -> 4h)
 		order += 1
 		local currentCap = tonumber(state.offlineCapHours) or 2
 		local nextCap = nil
@@ -233,7 +312,7 @@ local function rebuildShopItems()
 				shopScroll,
 				order,
 				"Offline Cap: " .. nextCap.label,
-				string.format("Raise max offline earnings from %dh to %dh!", currentCap, nextCap.hours),
+				string.format("Raise max offline fishing time from %dh to %dh!", currentCap, nextCap.hours),
 				Format.money(nextCap.price),
 				if money >= nextCap.price then Palette.Colors.Water else Palette.Colors.NeutralLight,
 				function()
@@ -245,7 +324,7 @@ local function rebuildShopItems()
 				shopScroll,
 				order,
 				"Offline Cap (MAX 4 Hours)",
-				"Your offline harbor earnings cap is maxed out!",
+				"Your offline harbor fishing cap is maxed out!",
 				"MAXED",
 				Palette.Colors.PanelDark,
 				nil
@@ -287,7 +366,7 @@ local function buildShopModal()
 	shopModal.Visible = false
 
 	local constraint = Instance.new("UISizeConstraint")
-	constraint.MaxSize = Vector2.new(640, 470)
+	constraint.MaxSize = Vector2.new(640, 480)
 	constraint.MinSize = Vector2.new(300, 280)
 	constraint.Parent = shopModal
 
@@ -343,7 +422,7 @@ local function buildShopModal()
 	local tabs = {
 		{ id = "Rods", label = "Rods", color = Palette.Colors.Water },
 		{ id = "Bags", label = "Bags", color = Palette.Colors.DockWood },
-		{ id = "Idle", label = "Auto & Nets", color = Palette.Colors.Highlight },
+		{ id = "Idle", label = "Harbor", color = Palette.Colors.Highlight },
 		{ id = "Zones", label = "Zones", color = Palette.Colors.Success },
 	}
 	for _, tab in ipairs(tabs) do
@@ -383,7 +462,7 @@ end
 local function buildQuestBountyModal()
 	questModal = ChunkyUI.createPanel({
 		name = "QuestModal",
-		size = UDim2.fromOffset(390, 280),
+		size = UDim2.fromOffset(390, 290),
 		position = UDim2.fromScale(0.5, 0.5),
 		anchorPoint = Vector2.new(0.5, 0.5),
 		bgColor = Palette.Colors.PanelBg,
@@ -431,10 +510,10 @@ local function buildQuestBountyModal()
 	questDetailLabel = ChunkyUI.createLabel({
 		name = "QuestDetail",
 		text = "",
-		size = UDim2.new(1, -28, 0, 78),
-		position = UDim2.new(0, 14, 0, 62),
+		size = UDim2.new(1, -28, 0, 82),
+		position = UDim2.new(0, 14, 0, 60),
 		textColor = Palette.Colors.OutlineDark,
-		textSize = 17,
+		textSize = 16,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = questModal,
 		zIndex = 22,
@@ -443,10 +522,10 @@ local function buildQuestBountyModal()
 	bountyDetailLabel = ChunkyUI.createLabel({
 		name = "BountyDetail",
 		text = "",
-		size = UDim2.new(1, -28, 0, 118),
-		position = UDim2.new(0, 14, 0, 148),
+		size = UDim2.new(1, -28, 0, 122),
+		position = UDim2.new(0, 14, 0, 150),
 		textColor = Palette.Colors.PanelDark,
-		textSize = 17,
+		textSize = 16,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = questModal,
 		zIndex = 22,
@@ -456,7 +535,7 @@ end
 local function buildOfflineModal()
 	offlineModal = ChunkyUI.createPanel({
 		name = "OfflineModal",
-		size = UDim2.fromOffset(340, 210),
+		size = UDim2.fromOffset(350, 215),
 		position = UDim2.fromScale(0.5, 0.5),
 		anchorPoint = Vector2.new(0.5, 0.5),
 		bgColor = Palette.Colors.PanelBg,
@@ -481,7 +560,7 @@ local function buildOfflineModal()
 	offlineInfoLabel = ChunkyUI.createLabel({
 		name = "Info",
 		text = "",
-		size = UDim2.new(1, -28, 0, 74),
+		size = UDim2.new(1, -28, 0, 76),
 		position = UDim2.new(0, 14, 0, 56),
 		textColor = Palette.Colors.OutlineDark,
 		textSize = 17,
@@ -491,11 +570,11 @@ local function buildOfflineModal()
 
 	ChunkyUI.createGlossyButton({
 		name = "ClaimBtn",
-		text = "CLAIM COINS!",
-		size = UDim2.fromOffset(200, 48),
+		text = "PUT IN BUCKET!",
+		size = UDim2.fromOffset(210, 48),
 		position = UDim2.new(0.5, 0, 1, -18),
 		anchorPoint = Vector2.new(0.5, 1),
-		color = Palette.Colors.Success,
+		color = Palette.Colors.Water,
 		textSize = 20,
 		parent = offlineModal,
 		zIndex = 26,
@@ -515,22 +594,30 @@ local function updateHud(state: any)
 	levelLabel.Text = string.format("LVL %d", lvl)
 	xpFill.Size = UDim2.fromScale(math.clamp(xp / xpNeed, 0, 1), 1)
 
+	-- Harbor status chips: Bucket + Register Cashout
+	local bCount = tonumber(state.bucketCount) or 0
+	local bCap = math.max(1, tonumber(state.bucketCapacity) or 10)
+	bucketChipLabel.Text = string.format("BUCKET %d/%d", bCount, bCap)
+	bucketChipBg.BackgroundColor3 = if bCount >= bCap then Palette.Colors.DangerAlert else Palette.Colors.Water
+
+	local regCash = tonumber(state.registerCash) or 0
+	cashChipLabel.Text = "CASH " .. Format.money(regCash)
+	cashChipBg.BackgroundColor3 = if regCash > 0 then Palette.Colors.Success else Palette.Colors.PanelDark
+
 	local bagCount = tonumber(state.bagCount) or 0
 	local bagCap = math.max(1, tonumber(state.bagCapacity) or 5)
-	bagLabel.Text = string.format("BAG: %d / %d", bagCount, bagCap)
+	bagLabel.Text = string.format("BAG: %d / %d  •  STALL: %d / %d", bagCount, bagCap, tonumber(state.stockCount) or 0, tonumber(state.stockCapacity) or 20)
 	bagFill.Size = UDim2.fromScale(math.clamp(bagCount / bagCap, 0, 1), 1)
 	bagFill.BackgroundColor3 = if bagCount >= bagCap then Palette.Colors.DangerAlert else Palette.Colors.Success
 
-	-- Show latest held fish value on Sell Held button
 	local contents = state.bagContents
 	if type(contents) == "table" and #contents > 0 then
 		local held = contents[#contents]
-		sellHeldBtn.Text = "SELL HELD (" .. Format.money(held.value or 0) .. ")"
+		stockHeldBtn.Text = "STOCK 1 (" .. Format.money(held.value or 0) .. ")"
 	else
-		sellHeldBtn.Text = "SELL HELD"
+		stockHeldBtn.Text = "STOCK HELD"
 	end
 
-	-- Update Quest & Bounty modal text
 	local step = QuestConfig.Steps[state.questStep]
 	if step then
 		questDetailLabel.Text = string.format(
@@ -541,13 +628,13 @@ local function updateHud(state: any)
 			Format.money(step.rewardMoney)
 		)
 	else
-		questDetailLabel.Text = "GUIDED QUEST:\nAll starter harbor steps complete! Keep upgrading and unlock Coral Bay!"
+		questDetailLabel.Text = "GUIDED QUEST:\nStarter harbor complete! Plant more Spring Auto Rods, collect your Bucket, stock your Market & cash out!"
 	end
 
 	if state.bounty and FishConfig.ById[state.bounty.fishId] then
 		local f = FishConfig.ById[state.bounty.fishId]
 		bountyDetailLabel.Text = string.format(
-			"RARE FISH BOUNTY:\nCatch a %s (%s)\nReward: %s\n(Only Manual or Auto Rods count — Nets catch Common only!)",
+			"RARE FISH BOUNTY:\nCatch a %s (%s)\nReward: %s\n(Manual & Spring Auto Rods count — Nets catch Common only!)",
 			f.displayName,
 			f.rarity,
 			Format.money(state.bounty.reward or 150)
@@ -567,6 +654,31 @@ function HudController.openShop()
 	shopModal.Visible = true
 end
 
+local function wirePrompt(prompt: ProximityPrompt)
+	if prompt:GetAttribute("_HarborWired") then
+		return
+	end
+	prompt:SetAttribute("_HarborWired", true)
+
+	if prompt.Name == "OpenShopPrompt" then
+		prompt.Triggered:Connect(function()
+			HudController.openShop()
+		end)
+	elseif prompt.Name == "CollectBucketPrompt" then
+		prompt.Triggered:Connect(function()
+			Net.get("CollectBucket"):FireServer()
+		end)
+	elseif prompt.Name == "StockMarketPrompt" then
+		prompt.Triggered:Connect(function()
+			Net.get("StockAll"):FireServer()
+		end)
+	elseif prompt.Name == "CollectCashPrompt" then
+		prompt.Triggered:Connect(function()
+			Net.get("CollectCash"):FireServer()
+		end)
+	end
+end
+
 function HudController.Init()
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 
@@ -577,10 +689,10 @@ function HudController.Init()
 	hudGui.DisplayOrder = 10
 	hudGui.Parent = playerGui
 
-	-- TOP BAR: Money counter + Level bar (doc Part 2 §7)
+	-- TOP BAR: Money counter + Level bar + Harbor Chips (Bucket & Cashout)
 	local topBar = Instance.new("Frame")
 	topBar.Name = "TopBar"
-	topBar.Size = UDim2.fromOffset(340, 50)
+	topBar.Size = UDim2.fromOffset(340, 86)
 	topBar.Position = UDim2.new(0.5, 0, 0, 6)
 	topBar.AnchorPoint = Vector2.new(0.5, 0)
 	topBar.BackgroundTransparency = 1
@@ -647,7 +759,47 @@ function HudController.Init()
 		stroke = true,
 	})
 
-	-- LEFT QUICK BUTTONS: Shop, Index, Quests (below top-left Roblox controls for mobile safety)
+	-- Compact Harbor Status Chips directly beneath Money & Level
+	bucketChipBg = ChunkyUI.createPanel({
+		name = "BucketChip",
+		size = UDim2.fromOffset(162, 30),
+		position = UDim2.new(0, 0, 0, 52),
+		bgColor = Palette.Colors.Water,
+		parent = topBar,
+		zIndex = 5,
+	})
+	bucketChipLabel = ChunkyUI.createLabel({
+		name = "BucketText",
+		text = "BUCKET 0/10",
+		size = UDim2.fromScale(1, 1),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 14,
+		parent = bucketChipBg,
+		zIndex = 6,
+		stroke = true,
+	})
+
+	cashChipBg = ChunkyUI.createPanel({
+		name = "CashChip",
+		size = UDim2.fromOffset(162, 30),
+		position = UDim2.new(1, 0, 0, 52),
+		anchorPoint = Vector2.new(1, 0),
+		bgColor = Palette.Colors.PanelDark,
+		parent = topBar,
+		zIndex = 5,
+	})
+	cashChipLabel = ChunkyUI.createLabel({
+		name = "CashText",
+		text = "CASH $0",
+		size = UDim2.fromScale(1, 1),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 14,
+		parent = cashChipBg,
+		zIndex = 6,
+		stroke = true,
+	})
+
+	-- LEFT QUICK BUTTONS
 	local leftStack = Instance.new("Frame")
 	leftStack.Name = "LeftButtons"
 	leftStack.Size = UDim2.fromOffset(102, 200)
@@ -712,10 +864,10 @@ function HudController.Init()
 		end,
 	})
 
-	-- BOTTOM BAR: Bag capacity + Sell All / Sell Held + Big thumb-friendly Fishing Action button
+	-- BOTTOM BAR: Bag & Stall bar + STOCK HELD | CAST ROD | STOCK ALL
 	local bottomWrap = Instance.new("Frame")
 	bottomWrap.Name = "BottomBar"
-	bottomWrap.Size = UDim2.fromOffset(420, 134)
+	bottomWrap.Size = UDim2.fromOffset(428, 134)
 	bottomWrap.Position = UDim2.new(0.5, 0, 1, -12)
 	bottomWrap.AnchorPoint = Vector2.new(0.5, 1)
 	bottomWrap.BackgroundTransparency = 1
@@ -727,14 +879,13 @@ function HudController.Init()
 		size = UDim2.new(1, 0, 0, 26),
 		position = UDim2.new(0, 0, 0, 0),
 		textColor = Palette.Colors.Highlight,
-		textSize = 19,
+		textSize = 18,
 		parent = bottomWrap,
 		zIndex = 8,
 		stroke = true,
 	})
 	statusLbl.Visible = false
 
-	-- Bag bar
 	local bagBar = ChunkyUI.createPanel({
 		name = "BagBar",
 		size = UDim2.new(1, -24, 0, 30),
@@ -755,26 +906,25 @@ function HudController.Init()
 
 	bagLabel = ChunkyUI.createLabel({
 		name = "BagLabel",
-		text = "BAG: 0 / 5",
+		text = "BAG: 0 / 5  •  STALL: 0 / 20",
 		size = UDim2.fromScale(1, 1),
 		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 16,
+		textSize = 15,
 		parent = bagBar,
 		zIndex = 7,
 		stroke = true,
 	})
 
-	-- Action buttons row (Sell Held | CAST/REEL | Sell All)
 	local btnRow = Instance.new("Frame")
 	btnRow.Size = UDim2.new(1, 0, 0, 62)
 	btnRow.Position = UDim2.new(0, 0, 1, -62)
 	btnRow.BackgroundTransparency = 1
 	btnRow.Parent = bottomWrap
 
-	sellHeldBtn = ChunkyUI.createGlossyButton({
-		name = "SellHeldBtn",
-		text = "SELL HELD",
-		size = UDim2.fromOffset(118, 54),
+	stockHeldBtn = ChunkyUI.createGlossyButton({
+		name = "StockHeldBtn",
+		text = "STOCK HELD",
+		size = UDim2.fromOffset(122, 54),
 		position = UDim2.new(0, 0, 0.5, 0),
 		anchorPoint = Vector2.new(0, 0.5),
 		color = Palette.Colors.DockWood,
@@ -782,7 +932,7 @@ function HudController.Init()
 		parent = btnRow,
 		zIndex = 6,
 		onClick = function()
-			Net.get("SellHeld"):FireServer()
+			Net.get("StockHeld"):FireServer()
 		end,
 	})
 
@@ -799,17 +949,17 @@ function HudController.Init()
 	})
 
 	ChunkyUI.createGlossyButton({
-		name = "SellAllBtn",
-		text = "SELL ALL",
-		size = UDim2.fromOffset(118, 54),
+		name = "StockAllBtn",
+		text = "STOCK ALL",
+		size = UDim2.fromOffset(122, 54),
 		position = UDim2.new(1, 0, 0.5, 0),
 		anchorPoint = Vector2.new(1, 0.5),
 		color = Palette.Colors.Success,
-		textSize = 17,
+		textSize = 16,
 		parent = btnRow,
 		zIndex = 6,
 		onClick = function()
-			Net.get("SellAll"):FireServer()
+			Net.get("StockAll"):FireServer()
 		end,
 	})
 
@@ -821,21 +971,19 @@ function HudController.Init()
 	IndexController.mount(hudGui)
 	QuestController.mount(hudGui)
 
-	-- Offline earnings ready listener
 	Net.get("OfflineReady").OnClientEvent:Connect(function(summary)
-		if type(summary) ~= "table" or (summary.coins or 0) <= 0 then
+		if type(summary) ~= "table" or (summary.fishCount or 0) <= 0 then
 			return
 		end
 		offlineInfoLabel.Text = string.format(
-			"Your harbor worked for %s (max %dh cap) and earned %s!",
+			"Your rods fished for %s (max %dh cap) and caught %d fish for your Bucket!",
 			Format.duration(summary.cappedSeconds or 0),
 			summary.capHours or 2,
-			Format.money(summary.coins or 0)
+			summary.fishCount or 0
 		)
 		offlineModal.Visible = true
 	end)
 
-	-- Smooth money counter count-up animation (doc Part 2 §7 & §8)
 	RunService.RenderStepped:Connect(function(dt)
 		if math.abs(displayedMoney - targetMoney) > 0.5 then
 			local step = (targetMoney - displayedMoney) * math.min(1, dt * 10)
@@ -849,34 +997,15 @@ function HudController.Init()
 		end
 	end)
 
-	-- Hook world ProximityPrompts (MarketStall -> Sell All, ShopStall -> Open Shop)
-	local function wirePrompts(root: Instance)
-		for _, desc in ipairs(root:GetDescendants()) do
-			if desc:IsA("ProximityPrompt") then
-				if desc.Name == "SellAllPrompt" then
-					desc.Triggered:Connect(function()
-						Net.get("SellAll"):FireServer()
-					end)
-				elseif desc.Name == "OpenShopPrompt" then
-					desc.Triggered:Connect(function()
-						HudController.openShop()
-					end)
-				end
-			end
+	-- Wire all world ProximityPrompts (streaming-safe via DescendantAdded)
+	for _, desc in ipairs(workspace:GetDescendants()) do
+		if desc:IsA("ProximityPrompt") then
+			wirePrompt(desc)
 		end
 	end
-	wirePrompts(workspace)
 	workspace.DescendantAdded:Connect(function(desc)
 		if desc:IsA("ProximityPrompt") then
-			if desc.Name == "SellAllPrompt" then
-				desc.Triggered:Connect(function()
-					Net.get("SellAll"):FireServer()
-				end)
-			elseif desc.Name == "OpenShopPrompt" then
-				desc.Triggered:Connect(function()
-					HudController.openShop()
-				end)
-			end
+			wirePrompt(desc)
 		end
 	end)
 

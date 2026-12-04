@@ -132,7 +132,7 @@ function FishingController.Init()
 
 		local reason = if type(payload) == "table" then payload.reason else ""
 		if reason == "BagFull" then
-			showStatus("Bag Full! Tap SELL ALL!", Palette.Colors.DangerAlert, 2.5)
+			showStatus("Bag Full! Stock fish at YOUR Market!", Palette.Colors.DangerAlert, 2.5)
 		elseif reason == "TooFarFromWater" then
 			showStatus("Walk closer to the water to cast!", Palette.Colors.Highlight, 2.5)
 		elseif reason == "ZoneLocked" then
@@ -141,6 +141,20 @@ function FishingController.Init()
 			showStatus("Too slow! Tap faster on the !", Palette.Colors.DangerAlert, 2.0)
 		elseif reason == "TooEarly" then
 			showStatus("Pulled too early! Wait for !", Palette.Colors.Highlight, 1.8)
+		elseif reason == "GoToMarket" then
+			showStatus("Walk up to YOUR Market Stall to stock fish!", Palette.Colors.Highlight, 2.5)
+		elseif reason == "GoToBucket" then
+			showStatus("Walk up to YOUR Harbor Bucket to collect!", Palette.Colors.Highlight, 2.5)
+		elseif reason == "GoToCash" then
+			showStatus("Walk up to YOUR Cash Register to cash out!", Palette.Colors.Highlight, 2.5)
+		elseif reason == "BucketEmpty" then
+			showStatus("Your Harbor Bucket is empty!", Palette.Colors.Water, 2.0)
+		elseif reason == "BagEmpty" then
+			showStatus("Your Bag is empty — catch or collect fish first!", Palette.Colors.Water, 2.0)
+		elseif reason == "MarketFull" then
+			showStatus("Market display full! Wait for customers to buy!", Palette.Colors.Highlight, 2.5)
+		elseif reason == "RegisterEmpty" then
+			showStatus("No cash yet — stock fish for customers!", Palette.Colors.Water, 2.0)
 		end
 	end)
 
