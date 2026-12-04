@@ -206,6 +206,10 @@ function MarketService.executeCustomerPurchase(
 				boughtInDemand = true
 			end
 			local mult = MarketService.getEffectiveSaleMultiplier(data, fish.fishId, activeDemand, nowTs)
+			local aqBonus = DataService.getAquariumMarketBonus(data)
+			if aqBonus > 0 then
+				mult *= (1 + aqBonus)
+			end
 			if isVip then
 				mult *= MonetizationConfig.VipTipMultiplier
 			end

@@ -149,6 +149,54 @@ return {
 		},
 	},
 
+	-- Upgradable 4-Tier 3D Glass Fish Aquarium / Water Tank on every plot!
+	-- Safely stores prized fish (protects Fish Index + boosts Market Stall earnings via Display Prestige Bonus!).
+	Aquarium = {
+		maxVisibleSwimmers = 14,
+		bonusByRarity = {
+			Common = 0.005,    -- +0.5%
+			Uncommon = 0.01,   -- +1%
+			Rare = 0.02,       -- +2%
+			Epic = 0.05,       -- +5%
+			Legendary = 0.10,  -- +10%
+			Mythic = 0.18,     -- +18%
+		},
+		levels = {
+			{
+				level = 1,
+				capacity = 4,
+				price = 0,
+				maxBonus = 0.10, -- up to +10% Market earnings!
+				label = "Starter Glass Tank",
+				desc = "Holds 4 fish • Up to +10% Market Bonus",
+			},
+			{
+				level = 2,
+				capacity = 8,
+				price = 800,
+				maxBonus = 0.20, -- up to +20%
+				label = "Reef Aquarium",
+				desc = "Holds 8 fish • Coral & bubbles • Up to +20% Market Bonus",
+			},
+			{
+				level = 3,
+				capacity = 14,
+				price = 2800,
+				maxBonus = 0.35, -- up to +35%
+				label = "Grand Coral Tank",
+				desc = "Holds 14 fish • Sunken chest & kelp • Up to +35% Market Bonus",
+			},
+			{
+				level = 4,
+				capacity = 24,
+				price = 8500,
+				maxBonus = 0.50, -- up to +50%
+				label = "Royal Oceanarium",
+				desc = "Holds 24 fish • Golden oceanarium • Up to +50% Market Bonus",
+			},
+		},
+	},
+
 	Market = {
 		stockCapacity = 5, -- default Level 1 fallback (dynamic per customerLevel below!)
 		maxDisplayModels = 12, -- max 3D brick fish models shown on counter simultaneously

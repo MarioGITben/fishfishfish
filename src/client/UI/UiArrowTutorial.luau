@@ -70,7 +70,7 @@ local function ensureGui()
 	sg.Name = "HarborUiArrowGui"
 	sg.ResetOnSpawn = false
 	sg.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-	sg.DisplayOrder = 30
+	sg.DisplayOrder = 31
 	sg.IgnoreGuiInset = false
 	sg.Parent = pg
 	arrowGui = sg

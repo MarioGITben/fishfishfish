@@ -188,7 +188,7 @@ end
 -- remaining owned copies (across bag, bucket, and stall) — dropping it back to 0 if you sell your last copy!
 function InventoryService.countOwnedSpecies(data: DataService.PlayerData, fishId: string): number
 	local n = 0
-	for _, list in ipairs({ data.bagContents, data.bucketContents, data.marketStock }) do
+	for _, list in ipairs({ data.bagContents, data.bucketContents, data.marketStock, data.aquariumContents }) do
 		if type(list) == "table" then
 			for _, item in ipairs(list) do
 				if type(item) == "table" and item.fishId == fishId then

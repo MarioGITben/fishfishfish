@@ -109,8 +109,9 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 	local zoneId = check.zoneId
 	local splashPos = check.splashPos
 
-	-- Coral Bay is gated by arriving via boat (or owning a boat), not by an old zone purchase
-	if zoneId ~= "CoralBay" and not data.zones[zoneId] then
+	-- Every open harbor/ocean water surface ("ShallowDock", "DeepOcean") is fishable;
+	-- only "CoralBay" is gated by arriving via boat!
+	if zoneId ~= "CoralBay" and zoneId ~= "ShallowDock" and zoneId ~= "DeepOcean" and not data.zones[zoneId] then
 		Net.get("FishEscaped"):FireClient(player, { reason = "ZoneLocked", zoneId = zoneId })
 		sendCastError(player, "ZoneLocked", "Unlock this fishing zone first!")
 		return

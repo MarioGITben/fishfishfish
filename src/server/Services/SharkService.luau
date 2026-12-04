@@ -63,6 +63,26 @@ local function isOnBoat(character: Model): boolean
 	return character:GetAttribute("OnBoat") == true
 end
 
+-- Bulletproof solid-land guard: Sharks can NEVER bite a player standing on solid land, plazas, piers, or islands!
+local function isStandingOnSolidLand(character: Model, root: BasePart): boolean
+	-- Water surface sits at Y ≈ 0.0 (wading HRP is at Y ≈ 0.4..1.8); plazas/docks/sand sit at Y >= 3.5 (HRP >= 5.5)!
+	if root.Position.Y >= 2.8 then
+		return true
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+	params.IgnoreWater = true
+	local hit = workspace:Raycast(root.Position, Vector3.new(0, -4.4, 0), params)
+	if hit and hit.Instance:IsA("BasePart") and hit.Instance.CanCollide and hit.Instance.Transparency < 0.95 then
+		local topY = hit.Instance.Position.Y + hit.Instance.Size.Y * 0.5
+		if topY >= 1.2 then
+			return true
+		end
+	end
+	return false
+end
+
 local function setWaterImpairment(player: Player, hum: Humanoid, impaired: boolean)
 	local char = player.Character
 	if impaired then
@@ -114,7 +134,7 @@ local function triggerSharkEncounter(player: Player, character: Model, root: Bas
 		local latestHum = if latestChar then latestChar:FindFirstChildOfClass("Humanoid") else nil
 
 		-- If player managed to climb back onto safe land/boat during warning, cancel cleanly
-		if not latestChar or not latestRoot or isOnBoat(latestChar) or not SharkService.isInSharkZone(latestRoot.Position) then
+		if not latestChar or not latestRoot or isOnBoat(latestChar) or isStandingOnSolidLand(latestChar, latestRoot) or not SharkService.isInSharkZone(latestRoot.Position) then
 			if latestHum then
 				setWaterImpairment(player, latestHum, false)
 			end
@@ -212,8 +232,8 @@ function SharkService.Start()
 				continue
 			end
 
-			-- Shark Zone check
-			if not onBoat and SharkService.isInSharkZone(root.Position) then
+			-- Shark Zone check (ONLY when actually wading in dark water, NEVER when standing on solid land or on a Boat!)
+			if not onBoat and not isStandingOnSolidLand(character, root) and SharkService.isInSharkZone(root.Position) then
 				setWaterImpairment(player, hum, true)
 				if not eating[player] then
 					triggerSharkEncounter(player, character, root)

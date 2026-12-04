@@ -22,6 +22,7 @@ local orderedServices = {
 	require(ServicesFolder.SharkService),
 	require(ServicesFolder.BoatService),
 	require(ServicesFolder.BucketService),
+	require(ServicesFolder.AquariumService),
 	require(ServicesFolder.MarketService),
 	require(ServicesFolder.QuestService),
 	require(ServicesFolder.BountyService),

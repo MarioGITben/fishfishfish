@@ -33,7 +33,6 @@ local PcHotbarController = {}
 
 local pcGui: ScreenGui
 local leftRail: Frame
-local bottomStrip: Frame
 
 local bagTileBtn: TextButton
 local bagTileLabel: TextLabel
@@ -43,9 +42,6 @@ local missionTileBtn: TextButton
 local missionBadge: TextLabel
 local plotTileBtn: TextButton
 local plotTileLabel: TextLabel
-
-local sprintKeyBtn: TextButton
-local baitKeyBtn: TextButton
 
 local function cycleBait()
 	local st = State.get()
@@ -70,7 +66,6 @@ local function refreshVisibility()
 	end
 	local show = InputMode.isPC() and not UIState.get().hudDimmed
 	leftRail.Visible = show
-	bottomStrip.Visible = show
 end
 
 local function refreshState(st: any)
@@ -102,16 +97,6 @@ local function refreshState(st: any)
 
 	plotTileLabel.Text = if st.onCoralBay then "Return" else "My Plot"
 	plotTileBtn.BackgroundColor3 = if st.onCoralBay then Palette.Colors.HeaderGold else Palette.Colors.Success
-
-	local eq = st.equippedBait
-	local owned = st.bait or {}
-	if eq and BaitConfig.ById[eq] and (tonumber(owned[eq]) or 0) > 0 then
-		baitKeyBtn.Text = string.format("[X] %s (%d)", BaitConfig.ById[eq].displayName:match("^%S+") or "Bait", tonumber(owned[eq]) or 0)
-		baitKeyBtn.BackgroundColor3 = BaitConfig.ById[eq].color
-	else
-		baitKeyBtn.Text = "[X] Bait: Off"
-		baitKeyBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
-	end
 end
 
 function PcHotbarController.Init()
@@ -242,46 +227,7 @@ function PcHotbarController.Init()
 	})
 	settingsBtn.LayoutOrder = 6
 
-	-- 2. COMPACT BOTTOM-CENTER PC KEYBOARD PILLS (idle "Face open water" box removed!)
-	bottomStrip = Instance.new("Frame")
-	bottomStrip.Name = "PcBottomKeyStrip"
-	bottomStrip.Size = UDim2.fromOffset(230, 38)
-	bottomStrip.Position = UDim2.new(0.5, 0, 1, -16)
-	bottomStrip.AnchorPoint = Vector2.new(0.5, 1)
-	bottomStrip.BackgroundTransparency = 1
-	bottomStrip.Parent = pcGui
-
-	local stripLayout = Instance.new("UIListLayout")
-	stripLayout.FillDirection = Enum.FillDirection.Horizontal
-	stripLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	stripLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	stripLayout.Padding = UDim.new(0, 10)
-	stripLayout.Parent = bottomStrip
-
-	baitKeyBtn = ChunkyUI.createGlossyButton({
-		name = "PcBaitKey",
-		text = "[X] Bait: Off",
-		size = UDim2.fromOffset(108, 36),
-		color = Palette.Colors.DarkPanelBg,
-		textSize = 12,
-		parent = bottomStrip,
-		zIndex = 12,
-		onClick = cycleBait,
-	})
-	baitKeyBtn.LayoutOrder = 1
-
-	sprintKeyBtn = ChunkyUI.createGlossyButton({
-		name = "PcSprintKey",
-		text = "[Shift] Run",
-		size = UDim2.fromOffset(104, 36),
-		color = Palette.Colors.DarkPanelBg,
-		textSize = 12,
-		parent = bottomStrip,
-		zIndex = 12,
-	})
-	sprintKeyBtn.LayoutOrder = 2
-
-	-- PC Keyboard Hotkeys (guarded against Roblox chat!)
+	-- PC Keyboard Hotkeys (guarded against Roblox chat! Bottom-center is strictly Flex Hotbar only — zero bottom pills!)
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if gameProcessed then
 			return
@@ -314,12 +260,6 @@ function PcHotbarController.Init()
 	InputMode.onChanged(refreshVisibility)
 	UIState.onChanged(refreshVisibility)
 	State.onChanged(refreshState)
-	SprintController.onChanged(function(sprinting)
-		if sprintKeyBtn then
-			sprintKeyBtn.Text = if sprinting then "[Shift] RUN!" else "[Shift] Run"
-			sprintKeyBtn.BackgroundColor3 = if sprinting then Palette.Colors.Success else Palette.Colors.DarkPanelBg
-		end
-	end)
 
 	refreshVisibility()
 end

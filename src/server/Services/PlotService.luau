@@ -84,6 +84,9 @@ function PlotService.getPlot(player: Player): Model?
 	return if id then plotsById[id] else nil
 end
 
+-- Backwards-compatible alias
+PlotService.getPlotModel = PlotService.getPlot
+
 function PlotService.getPlotById(plotId: number): Model?
 	return plotsById[plotId]
 end
@@ -179,6 +182,30 @@ function PlotService.updatePlotAttributes(player: Player, data: DataService.Play
 
 	local ok, encoded = pcall(HttpService.JSONEncode, HttpService, displayList)
 	plot:SetAttribute("StockIds", if ok then encoded else "[]")
+
+	-- Replicate Aquarium tier, prestige bonus, and live visible swimmers for every player in the harbor!
+	plot:SetAttribute("AquariumLevel", data.aquariumLevel or 1)
+	plot:SetAttribute("AquariumCount", #(data.aquariumContents or {}))
+	plot:SetAttribute("AquariumCapacity", DataService.getAquariumCapacity(data))
+	plot:SetAttribute("AquariumBonusPct", math.floor(DataService.getAquariumMarketBonus(data) * 100 + 0.5))
+
+	local swimList = {}
+	local aqList = data.aquariumContents or {}
+	local maxSwim = math.min(#aqList, HarborConfig.Aquarium.maxVisibleSwimmers)
+	for i = 1, maxSwim do
+		local f = aqList[i]
+		if type(f) == "table" and type(f.uid) == "string" and type(f.fishId) == "string" then
+			table.insert(swimList, {
+				uid = f.uid,
+				fishId = f.fishId,
+				rarity = f.rarity,
+				mutation = f.mutation,
+				weight = f.weight,
+			})
+		end
+	end
+	local aqOk, aqEncoded = pcall(HttpService.JSONEncode, HttpService, swimList)
+	plot:SetAttribute("AquariumFishJson", if aqOk then aqEncoded else "[]")
 end
 
 local function assignPlot(player: Player, data: DataService.PlayerData)

@@ -360,7 +360,7 @@ function PlotUpgradeController.Init()
 	gui.Name = "HarborRadiusUpgradeGui"
 	gui.ResetOnSpawn = false
 	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-	gui.DisplayOrder = 14
+	gui.DisplayOrder = 15
 	gui.Parent = playerGui
 
 	cardFrame = ChunkyUI.createPanel({

@@ -1,0 +1,610 @@
+--!strict
+
+-- Polished Upgradable Fish Aquarium / Water Tank Management Panel:
+-- • Opened via [E] Open Tank at your plot's left-side glass Aquarium!
+-- • Smart default tab: opens straight to "🎒 Put From Bag" when tank is empty & Bag has fish!
+-- • Hero ocean-gradient summary banner with live Capacity bar, Prestige Market Bonus pill & Next-Tier preview!
+-- • Crisp rarity-accented fish cards with 3D ViewportFrame, rarity pill badge, Market bonus tag, and 1-click Store Rare+!
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Net = require(Shared.Net)
+local HarborConfig = require(Shared.Config.Harbor)
+local FishConfig = require(Shared.Config.Fish)
+local RarityConfig = require(Shared.Config.Rarity)
+local MutationsConfig = require(Shared.Config.Mutations)
+local Palette = require(Shared.Config.Palette)
+local Format = require(Shared.Util.Format)
+
+local State = require(script.Parent.Parent.State)
+local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
+local SidePanel = require(script.Parent.Parent.UI.SidePanel)
+local UIState = require(script.Parent.Parent.UI.UIState)
+
+local AquariumController = {}
+
+local activeTab: "InTank" | "FromBag" = "InTank"
+
+local heroCard: Frame
+local heroStroke: UIStroke
+local tankTitleLbl: TextLabel
+local tankTierPill: TextLabel
+local bonusPill: TextLabel
+local capFill: Frame
+local capFillText: TextLabel
+local nextTierLbl: TextLabel
+local upgradeBtn: TextButton
+
+local tabInTankBtn: TextButton
+local tabInTankStroke: UIStroke
+local tabFromBagBtn: TextButton
+local tabFromBagStroke: UIStroke
+local storeRareBtn: TextButton
+local scroll: ScrollingFrame
+
+local function clearRows()
+	if not scroll then
+		return
+	end
+	for _, ch in ipairs(scroll:GetChildren()) do
+		if ch:IsA("Frame") or ch:IsA("TextLabel") then
+			ch:Destroy()
+		end
+	end
+end
+
+local function createFishCard(order: number, fish: any, btnText: string, btnColor: Color3, onAction: () -> ())
+	local fInfo = FishConfig.ById[fish.fishId]
+	local tier = RarityConfig.Tiers[fish.rarity] or RarityConfig.Tiers.Common
+	local displayName = if fInfo then fInfo.displayName else tostring(fish.fishId)
+
+	local row = Instance.new("Frame")
+	row.Name = "AqCard_" .. tostring(order)
+	row.Size = UDim2.new(1, -6, 0, 74)
+	row.BackgroundColor3 = Palette.Colors.DarkCardBg
+	row.BorderSizePixel = 0
+	row.ClipsDescendants = true
+	row.LayoutOrder = order
+	row.ZIndex = 27
+	row.Parent = scroll
+	ChunkyUI.addCorner(row, UDim.new(0, 12))
+	ChunkyUI.addStroke(row, 2.0, Color3.fromRGB(54, 62, 82))
+
+	-- Crisp rarity left accent ribbon
+	local accent = Instance.new("Frame")
+	accent.Name = "RarityStripe"
+	accent.Size = UDim2.new(0, 6, 1, 0)
+	accent.Position = UDim2.new(0, 0, 0, 0)
+	accent.BackgroundColor3 = tier.color
+	accent.BorderSizePixel = 0
+	accent.ZIndex = 28
+	accent.Parent = row
+
+	-- Glowing 3D Fish Viewport Thumbnail
+	local vpFrame = Instance.new("Frame")
+	vpFrame.Size = UDim2.fromOffset(58, 58)
+	vpFrame.Position = UDim2.new(0, 14, 0.5, 0)
+	vpFrame.AnchorPoint = Vector2.new(0, 0.5)
+	vpFrame.BackgroundColor3 = Color3.fromRGB(16, 26, 42)
+	vpFrame.BorderSizePixel = 0
+	vpFrame.ZIndex = 28
+	vpFrame.Parent = row
+	ChunkyUI.addCorner(vpFrame, UDim.new(0, 10))
+	ChunkyUI.addStroke(vpFrame, 2.0, tier.color)
+
+	local vp = Instance.new("ViewportFrame")
+	vp.Size = UDim2.fromScale(1, 1)
+	vp.BackgroundTransparency = 1
+	vp.ZIndex = 29
+	vp.Parent = vpFrame
+	ChunkyUI.setViewportFish(vp, fish.fishId, false)
+
+	local mutStr = ""
+	if type(fish.mutation) == "string" and MutationsConfig.ById[fish.mutation] then
+		mutStr = " • ✨" .. MutationsConfig.ById[fish.mutation].displayName
+	end
+
+	local title = ChunkyUI.createLabel({
+		name = "Title",
+		text = string.format("%s%s", displayName, mutStr),
+		size = UDim2.new(1, -206, 0, 22),
+		position = UDim2.new(0, 82, 0, 9),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 15,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = row,
+		zIndex = 28,
+		stroke = true,
+	})
+	title.TextTruncate = Enum.TextTruncate.AtEnd
+
+	-- Rarity Pill Badge
+	local rarityPill = ChunkyUI.createLabel({
+		name = "RarityPill",
+		text = string.upper(tier.displayName),
+		size = UDim2.fromOffset(72, 18),
+		position = UDim2.new(0, 82, 0, 34),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 10,
+		parent = row,
+		zIndex = 29,
+		stroke = true,
+	})
+	rarityPill.BackgroundTransparency = 0.15
+	rarityPill.BackgroundColor3 = tier.color
+	ChunkyUI.addCorner(rarityPill, UDim.new(1, 0))
+
+	-- Market Prestige Bonus Pill
+	local bonusVal = (tonumber(HarborConfig.Aquarium.bonusByRarity[fish.rarity]) or 0.005) * 100
+	local bonusTag = if bonusVal >= 1 then string.format("+%d%% Market", math.floor(bonusVal + 0.5)) else "+0.5% Market"
+	local bonusBadge = ChunkyUI.createLabel({
+		name = "BonusBadge",
+		text = "💰 " .. bonusTag,
+		size = UDim2.fromOffset(90, 18),
+		position = UDim2.new(0, 160, 0, 34),
+		textColor = Color3.fromRGB(168, 255, 192),
+		textSize = 10,
+		parent = row,
+		zIndex = 29,
+		stroke = true,
+	})
+	bonusBadge.BackgroundTransparency = 0.2
+	bonusBadge.BackgroundColor3 = Color3.fromRGB(24, 64, 42)
+	ChunkyUI.addCorner(bonusBadge, UDim.new(1, 0))
+
+	-- Weight & Value Sub-line
+	ChunkyUI.createLabel({
+		name = "Stats",
+		text = string.format("⚖ %s  •  Worth %s%s", Format.weight(fish.weight or 1), Format.money(fish.value or 1), if fish.locked then "  •  🔒 Locked" else ""),
+		size = UDim2.new(1, -206, 0, 16),
+		position = UDim2.new(0, 82, 0, 54),
+		textColor = Palette.Colors.DarkMutedText,
+		textSize = 11,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = row,
+		zIndex = 28,
+	})
+
+	ChunkyUI.createGlossyButton({
+		name = "ActionBtn",
+		text = btnText,
+		size = UDim2.fromOffset(112, 44),
+		position = UDim2.new(1, -12, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
+		color = btnColor,
+		textSize = 13,
+		parent = row,
+		zIndex = 28,
+		onClick = onAction,
+	})
+end
+
+local function refresh()
+	if not scroll then
+		return
+	end
+	local st = State.get()
+	local lvl = math.clamp(tonumber(st.aquariumLevel) or 1, 1, #HarborConfig.Aquarium.levels)
+	local curInfo = HarborConfig.Aquarium.levels[lvl] or HarborConfig.Aquarium.levels[1]
+	local nextInfo = HarborConfig.Aquarium.levels[lvl + 1]
+	local aqList = if type(st.aquariumContents) == "table" then st.aquariumContents else {}
+	local bagList = if type(st.bagContents) == "table" then st.bagContents else {}
+	local cap = math.max(1, tonumber(st.aquariumCapacity) or curInfo.capacity)
+	local bonusPct = tonumber(st.aquariumBonusPct) or 0
+	local maxBonusPct = math.floor((curInfo.maxBonus or 0.10) * 100 + 0.5)
+	local money = tonumber(st.money) or 0
+
+	-- Hero Banner Updates
+	tankTitleLbl.Text = "🐠 " .. curInfo.label
+	tankTierPill.Text = "LV." .. tostring(lvl)
+	tankTierPill.BackgroundColor3 = if lvl >= 4 then Palette.Colors.HeaderGold else Palette.Colors.HeaderSky
+	heroStroke.Color = if lvl >= 4 then Palette.Colors.Highlight else Palette.Colors.HeaderSky
+
+	bonusPill.Text = string.format("💰 +%d%% / +%d%% Market Bonus", bonusPct, maxBonusPct)
+	local fillRatio = math.clamp(#aqList / cap, 0, 1)
+	TweenService:Create(capFill, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = UDim2.fromScale(fillRatio, 1),
+	}):Play()
+	capFill.BackgroundColor3 = if fillRatio >= 1 then Palette.Colors.HeaderGold else Palette.Colors.HeaderSky
+	capFillText.Text = string.format("%d / %d Swimming  •  Rare+ fish stay safe in your Fish Index!", #aqList, cap)
+
+	if nextInfo then
+		local canAfford = money >= nextInfo.price
+		nextTierLbl.Text = string.format("Next: %s (%d Fish • Up to +%d%% Bonus)", nextInfo.label, nextInfo.capacity, math.floor(nextInfo.maxBonus * 100 + 0.5))
+		upgradeBtn.Text = "⬆ " .. Format.money(nextInfo.price)
+		upgradeBtn.BackgroundColor3 = if canAfford then Palette.Colors.Success else Color3.fromRGB(74, 82, 98)
+	else
+		nextTierLbl.Text = "★ Maximum Oceanarium Tier Reached! (24 Fish • +50% Bonus Cap)"
+		upgradeBtn.Text = "★ MAX"
+		upgradeBtn.BackgroundColor3 = Palette.Colors.HeaderGold
+	end
+
+	-- Segmented Tab Highlights
+	tabInTankBtn.Text = string.format("🐠 In Tank (%d/%d)", #aqList, cap)
+	tabFromBagBtn.Text = string.format("🎒 Put From Bag (%d)", #bagList)
+
+	local inTankActive = (activeTab == "InTank")
+	tabInTankBtn.BackgroundColor3 = if inTankActive then Palette.Colors.HeaderSky else Palette.Colors.DarkCardBg
+	tabInTankStroke.Color = if inTankActive then Color3.fromRGB(255, 255, 255) else Palette.Colors.OutlineDark
+	tabInTankStroke.Thickness = if inTankActive then 2.6 else 1.8
+
+	tabFromBagBtn.BackgroundColor3 = if not inTankActive then Palette.Colors.Success else Palette.Colors.DarkCardBg
+	tabFromBagStroke.Color = if not inTankActive then Color3.fromRGB(255, 255, 255) else Palette.Colors.OutlineDark
+	tabFromBagStroke.Thickness = if not inTankActive then 2.6 else 1.8
+
+	storeRareBtn.Visible = not inTankActive
+
+	clearRows()
+
+	if inTankActive then
+		if #aqList == 0 then
+			local emptyCard = ChunkyUI.createPanel({
+				name = "EmptyTankCard",
+				size = UDim2.new(1, -8, 0, 108),
+				position = UDim2.new(0, 0, 0, 0),
+				bgColor = Color3.fromRGB(20, 32, 48),
+				parent = scroll,
+				zIndex = 27,
+			})
+			ChunkyUI.addStroke(emptyCard, 2.0, Palette.Colors.HeaderSky)
+			local emptyLbl = ChunkyUI.createLabel({
+				name = "Empty",
+				text = "🐠 Your Aquarium is empty!\nPlace fish from your Bag to watch them swim in 3D, protect your Fish Index, and boost your Market Stall earnings!",
+				size = UDim2.new(1, -28, 1, -16),
+				position = UDim2.new(0, 14, 0, 8),
+				textColor = Color3.fromRGB(198, 224, 246),
+				textSize = 14,
+				parent = emptyCard,
+				zIndex = 28,
+			})
+			emptyLbl.TextWrapped = true
+			return
+		end
+		for i, fish in ipairs(aqList) do
+			if type(fish) == "table" and type(fish.uid) == "string" then
+				local uid = fish.uid
+				createFishCard(i, fish, "TAKE OUT", Palette.Colors.HeaderSky, function()
+					Net.get("AquariumWithdraw"):FireServer(uid)
+				end)
+			end
+		end
+	else
+		if #bagList == 0 then
+			local emptyCard = ChunkyUI.createPanel({
+				name = "EmptyBagCard",
+				size = UDim2.new(1, -8, 0, 96),
+				position = UDim2.new(0, 0, 0, 0),
+				bgColor = Color3.fromRGB(24, 30, 44),
+				parent = scroll,
+				zIndex = 27,
+			})
+			local emptyLbl = ChunkyUI.createLabel({
+				name = "Empty",
+				text = "🎒 No fish in your Bag right now!\nCast your rod at the water and bring back Rare+ or mutated fish to display in your Aquarium.",
+				size = UDim2.new(1, -28, 1, -16),
+				position = UDim2.new(0, 14, 0, 8),
+				textColor = Palette.Colors.DarkMutedText,
+				textSize = 14,
+				parent = emptyCard,
+				zIndex = 28,
+			})
+			emptyLbl.TextWrapped = true
+			return
+		end
+		-- Sort rarest & highest value first so prized fish sit right at the top!
+		local sorted = {}
+		for _, f in ipairs(bagList) do
+			if type(f) == "table" and type(f.uid) == "string" then
+				table.insert(sorted, f)
+			end
+		end
+		table.sort(sorted, function(a, b)
+			local ta = (RarityConfig.Tiers[a.rarity] and RarityConfig.Tiers[a.rarity].tierIndex) or 0
+			local tb = (RarityConfig.Tiers[b.rarity] and RarityConfig.Tiers[b.rarity].tierIndex) or 0
+			if ta ~= tb then
+				return ta > tb
+			end
+			return (tonumber(a.value) or 0) > (tonumber(b.value) or 0)
+		end)
+		local tankFull = #aqList >= cap
+		for i, fish in ipairs(sorted) do
+			local uid = fish.uid
+			createFishCard(
+				i,
+				fish,
+				if tankFull then "FULL" else "PUT IN TANK",
+				if tankFull then Color3.fromRGB(74, 82, 98) else Palette.Colors.Success,
+				function()
+					Net.get("AquariumDeposit"):FireServer(uid)
+				end
+			)
+		end
+	end
+end
+
+function AquariumController.Init()
+	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "HarborAquariumGui"
+	gui.ResetOnSpawn = false
+	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	gui.DisplayOrder = 26
+	gui.Parent = playerGui
+
+	local panel = SidePanel.create({
+		menuId = "Aquarium",
+		title = "🐠 Fish Aquarium",
+		headerColor = Palette.Colors.HeaderSky,
+		parent = gui,
+		layout = "Center",
+		widthScale = 0.70,
+		heightScale = 0.86,
+		maxWidth = 680,
+		maxHeight = 540,
+	})
+
+	-- 1. HERO OCEAN-GRADIENT SUMMARY & UPGRADE CARD
+	heroCard = Instance.new("Frame")
+	heroCard.Name = "AquariumHeroCard"
+	heroCard.Size = UDim2.new(1, 0, 0, 124)
+	heroCard.Position = UDim2.new(0, 0, 0, 0)
+	heroCard.BackgroundColor3 = Color3.fromRGB(22, 42, 68)
+	heroCard.BorderSizePixel = 0
+	heroCard.ZIndex = 26
+	heroCard.Parent = panel.body
+	ChunkyUI.addCorner(heroCard, UDim.new(0, 14))
+	heroStroke = ChunkyUI.addStroke(heroCard, 2.4, Palette.Colors.HeaderSky)
+
+	local grad = Instance.new("UIGradient")
+	grad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(24, 62, 98)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(16, 28, 48)),
+	})
+	grad.Rotation = 90
+	grad.Parent = heroCard
+
+	-- Row 1: Tank Name + Level Pill + Market Bonus Pill
+	tankTitleLbl = ChunkyUI.createLabel({
+		name = "TankTitle",
+		text = "🐠 Starter Glass Tank",
+		size = UDim2.new(0.5, -12, 0, 26),
+		position = UDim2.new(0, 12, 0, 8),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 18,
+		font = Palette.Fonts.Banner,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = heroCard,
+		zIndex = 27,
+		stroke = true,
+	})
+
+	tankTierPill = ChunkyUI.createLabel({
+		name = "TierPill",
+		text = "LV.1",
+		size = UDim2.fromOffset(48, 22),
+		position = UDim2.new(0.5, -4, 0, 10),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 11,
+		parent = heroCard,
+		zIndex = 27,
+		stroke = true,
+	})
+	tankTierPill.BackgroundTransparency = 0
+	tankTierPill.BackgroundColor3 = Palette.Colors.HeaderSky
+	ChunkyUI.addCorner(tankTierPill, UDim.new(1, 0))
+	ChunkyUI.addStroke(tankTierPill, 1.8, Palette.Colors.OutlineDark)
+
+	bonusPill = ChunkyUI.createLabel({
+		name = "BonusPill",
+		text = "💰 +0% / +10% Market Bonus",
+		size = UDim2.new(0.42, -12, 0, 24),
+		position = UDim2.new(1, -12, 0, 9),
+		anchorPoint = Vector2.new(1, 0),
+		textColor = Color3.fromRGB(186, 255, 198),
+		textSize = 12,
+		parent = heroCard,
+		zIndex = 27,
+		stroke = true,
+	})
+	bonusPill.BackgroundTransparency = 0.15
+	bonusPill.BackgroundColor3 = Color3.fromRGB(22, 68, 44)
+	ChunkyUI.addCorner(bonusPill, UDim.new(1, 0))
+	ChunkyUI.addStroke(bonusPill, 1.8, Palette.Colors.Success)
+
+	-- Row 2: Live Animated Capacity Progress Bar
+	local capTrack = Instance.new("Frame")
+	capTrack.Name = "CapacityTrack"
+	capTrack.Size = UDim2.new(1, -24, 0, 24)
+	capTrack.Position = UDim2.new(0, 12, 0, 42)
+	capTrack.BackgroundColor3 = Color3.fromRGB(12, 18, 30)
+	capTrack.BorderSizePixel = 0
+	capTrack.ClipsDescendants = true
+	capTrack.ZIndex = 27
+	capTrack.Parent = heroCard
+	ChunkyUI.addCorner(capTrack, UDim.new(1, 0))
+	ChunkyUI.addStroke(capTrack, 1.8, Color3.fromRGB(48, 86, 122))
+
+	capFill = Instance.new("Frame")
+	capFill.Name = "CapacityFill"
+	capFill.Size = UDim2.fromScale(0, 1)
+	capFill.BackgroundColor3 = Palette.Colors.HeaderSky
+	capFill.BorderSizePixel = 0
+	capFill.ZIndex = 28
+	capFill.Parent = capTrack
+	ChunkyUI.addCorner(capFill, UDim.new(1, 0))
+
+	capFillText = ChunkyUI.createLabel({
+		name = "CapacityText",
+		text = "0 / 4 Swimming  •  Rare+ fish stay safe in your Fish Index!",
+		size = UDim2.fromScale(1, 1),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 12,
+		parent = capTrack,
+		zIndex = 29,
+		stroke = true,
+	})
+
+	-- Row 3: Next Tier Upgrade Strip + Glossy Button
+	local upgStrip = Instance.new("Frame")
+	upgStrip.Name = "UpgradeStrip"
+	upgStrip.Size = UDim2.new(1, -24, 0, 42)
+	upgStrip.Position = UDim2.new(0, 12, 1, -8)
+	upgStrip.AnchorPoint = Vector2.new(0, 1)
+	upgStrip.BackgroundColor3 = Color3.fromRGB(14, 22, 36)
+	upgStrip.BackgroundTransparency = 0.25
+	upgStrip.BorderSizePixel = 0
+	upgStrip.ZIndex = 27
+	upgStrip.Parent = heroCard
+	ChunkyUI.addCorner(upgStrip, UDim.new(0, 10))
+
+	nextTierLbl = ChunkyUI.createLabel({
+		name = "NextTierLabel",
+		text = "Next: Reef Aquarium (8 Fish • Up to +20% Bonus)",
+		size = UDim2.new(1, -148, 1, 0),
+		position = UDim2.new(0, 12, 0, 0),
+		textColor = Color3.fromRGB(218, 234, 250),
+		textSize = 12,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = upgStrip,
+		zIndex = 28,
+	})
+	nextTierLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+	upgradeBtn = ChunkyUI.createGlossyButton({
+		name = "UpgradeTankBtn",
+		text = "⬆ $800",
+		size = UDim2.fromOffset(124, 34),
+		position = UDim2.new(1, -6, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
+		color = Palette.Colors.Success,
+		textSize = 14,
+		parent = upgStrip,
+		zIndex = 28,
+		onClick = function()
+			Net.get("UpgradeAquarium"):FireServer()
+		end,
+	})
+
+	-- 2. SEGMENTED SUB-TAB BAR
+	local tabBar = Instance.new("Frame")
+	tabBar.Name = "AquariumTabs"
+	tabBar.Size = UDim2.new(1, 0, 0, 40)
+	tabBar.Position = UDim2.new(0, 0, 0, 132)
+	tabBar.BackgroundTransparency = 1
+	tabBar.ZIndex = 26
+	tabBar.Parent = panel.body
+
+	tabInTankBtn = ChunkyUI.createGlossyButton({
+		name = "TabInTank",
+		text = "🐠 In Tank (0/4)",
+		size = UDim2.new(0.36, -4, 1, 0),
+		position = UDim2.new(0, 0, 0, 0),
+		color = Palette.Colors.HeaderSky,
+		textSize = 13,
+		parent = tabBar,
+		zIndex = 27,
+		onClick = function()
+			activeTab = "InTank"
+			refresh()
+		end,
+	})
+	tabInTankStroke = tabInTankBtn:FindFirstChildOfClass("UIStroke") :: UIStroke
+
+	tabFromBagBtn = ChunkyUI.createGlossyButton({
+		name = "TabFromBag",
+		text = "🎒 Put From Bag (0)",
+		size = UDim2.new(0.36, -4, 1, 0),
+		position = UDim2.new(0.36, 4, 0, 0),
+		color = Palette.Colors.DarkCardBg,
+		textSize = 13,
+		parent = tabBar,
+		zIndex = 27,
+		onClick = function()
+			activeTab = "FromBag"
+			refresh()
+		end,
+	})
+	tabFromBagStroke = tabFromBagBtn:FindFirstChildOfClass("UIStroke") :: UIStroke
+
+	storeRareBtn = ChunkyUI.createGlossyButton({
+		name = "StoreAllRareBtn",
+		text = "⭐ STORE RARE+",
+		size = UDim2.new(0.28, -4, 1, 0),
+		position = UDim2.new(0.72, 4, 0, 0),
+		color = Palette.Colors.HeaderGold,
+		textSize = 12,
+		parent = tabBar,
+		zIndex = 27,
+		onClick = function()
+			Net.get("AquariumDeposit"):FireServer("AllRare")
+		end,
+	})
+	storeRareBtn.Visible = false
+
+	-- 3. SCROLLING FISH CARDS LIST
+	scroll = Instance.new("ScrollingFrame")
+	scroll.Name = "AquariumScroll"
+	scroll.Size = UDim2.new(1, 0, 1, -180)
+	scroll.Position = UDim2.new(0, 0, 0, 180)
+	scroll.BackgroundTransparency = 1
+	scroll.BorderSizePixel = 0
+	scroll.ScrollBarThickness = 5
+	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	scroll.ZIndex = 26
+	scroll.Parent = panel.body
+
+	local lay = Instance.new("UIListLayout")
+	lay.Padding = UDim.new(0, 8)
+	lay.SortOrder = Enum.SortOrder.LayoutOrder
+	lay.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	lay.Parent = scroll
+
+	State.onChanged(function()
+		if UIState.isMenuOpen("Aquarium") then
+			refresh()
+		end
+	end)
+
+	UIState.onChanged(function(snap)
+		if snap.activeMenu == "Aquarium" then
+			-- Smart Default Tab: if Aquarium is empty & Bag has fish, jump straight to "🎒 Put From Bag"!
+			local st = State.get()
+			local aqCount = tonumber(st.aquariumCount) or 0
+			local bagCount = tonumber(st.bagCount) or 0
+			if aqCount == 0 and bagCount > 0 then
+				activeTab = "FromBag"
+			else
+				activeTab = "InTank"
+			end
+			refresh()
+		end
+	end)
+
+	-- Auto-close if player walks far away from their Aquarium tank
+	task.spawn(function()
+		while true do
+			task.wait(0.45)
+			if UIState.isMenuOpen("Aquarium") then
+				local char = Players.LocalPlayer.Character
+				local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+				local ownPlot = State.getOwnPlotModel()
+				if hrp and ownPlot then
+					local mc = ownPlot:FindFirstChild("MarketCounter", true)
+					if mc and mc:IsA("BasePart") then
+						local tankPos = (mc.CFrame * CFrame.new(33.5, 0, -2.0)).Position
+						if (hrp.Position - tankPos).Magnitude > 34 then
+							UIState.closeMenu()
+						end
+					end
+				end
+			end
+		end
+	end)
+end
+
+return AquariumController

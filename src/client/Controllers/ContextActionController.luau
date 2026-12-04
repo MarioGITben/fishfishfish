@@ -379,7 +379,7 @@ function ContextActionController.Init()
 	actionGui.Name = "HarborContextActionGui"
 	actionGui.ResetOnSpawn = false
 	actionGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-	actionGui.DisplayOrder = 11
+	actionGui.DisplayOrder = 13
 	actionGui.Parent = playerGui
 
 	-- Sleek thumb-friendly lower-right ACTION button positioned cleanly ABOVE Roblox's Jump button!

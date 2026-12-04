@@ -292,6 +292,15 @@ function RodToolService.equipFlexFish(player: Player, fishUid: string): boolean
 	return true
 end
 
+function RodToolService.unequipHandTools(player: Player)
+	local char = player.Character
+	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+	if hum then
+		hum:UnequipTools()
+	end
+	clearHandTools(player)
+end
+
 function RodToolService.Init()
 	DataService.onProfileLoaded(function(player)
 		if player.Character then
@@ -322,10 +331,12 @@ function RodToolService.Init()
 	end)
 
 	Net.get("EquipFlexItem").OnServerEvent:Connect(function(player, slotKind, fishUid)
-		if not RateLimiter.allow(player, "EquipFlexItem", 0.18) then
+		if not RateLimiter.allow(player, "EquipFlexItem", 0.15) then
 			return
 		end
-		if slotKind == "Rod" then
+		if slotKind == "Empty" then
+			RodToolService.unequipHandTools(player)
+		elseif slotKind == "Rod" then
 			RodToolService.giveEquippedRod(player)
 		elseif slotKind == "Fish" and type(fishUid) == "string" then
 			RodToolService.equipFlexFish(player, fishUid)

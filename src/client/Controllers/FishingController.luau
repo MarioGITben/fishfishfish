@@ -183,7 +183,7 @@ local function raycastMouseToWorld(): Vector3?
 	end
 	params.FilterDescendantsInstances = ignore
 	params.IgnoreWater = true
-	local hit = workspace:Raycast(unitRay.Origin, unitRay.Direction * 120, params)
+	local hit = workspace:Raycast(unitRay.Origin, unitRay.Direction * 250, params)
 	if hit then
 		return hit.Position
 	end
@@ -226,7 +226,7 @@ function FishingController.Init()
 	biteBarGui.Name = "HarborBiteBarGui"
 	biteBarGui.ResetOnSpawn = false
 	biteBarGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-	biteBarGui.DisplayOrder = 12
+	biteBarGui.DisplayOrder = 14
 	biteBarGui.Parent = playerGui
 
 	biteBarBtn = ChunkyUI.createGlossyButton({

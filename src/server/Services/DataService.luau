@@ -76,6 +76,8 @@ export type PlayerData = {
 	autoRodRods: { [number]: string }, -- independent rodId per planted Auto Rod spot (1..3)!
 	bucketLevel: number,
 	bucketContents: { CaughtFish },
+	aquariumLevel: number,
+	aquariumContents: { CaughtFish },
 	marketStock: { CaughtFish },
 	registerCash: number,
 	customerLevel: number,
@@ -162,6 +164,8 @@ function DataService.createDefaultData(): PlayerData
 		},
 		bucketLevel = 1,
 		bucketContents = {},
+		aquariumLevel = 1,
+		aquariumContents = {},
 		marketStock = {},
 		registerCash = 0,
 		customerLevel = 1,
@@ -324,10 +328,12 @@ function DataService.reconcile(saved: any): PlayerData
 	end
 	merged.autoRodRods = cleanSpotRods
 	merged.bucketLevel = math.clamp(math.floor(tonumber(merged.bucketLevel) or 1), 1, #HarborConfig.Bucket.levels)
+	merged.aquariumLevel = math.clamp(math.floor(tonumber(merged.aquariumLevel) or 1), 1, #HarborConfig.Aquarium.levels)
 	merged.customerLevel = math.clamp(math.floor(tonumber(merged.customerLevel) or 1), 1, #HarborConfig.Market.customerLevels)
 	merged.registerCash = math.max(0, math.floor(tonumber(merged.registerCash) or 0))
 	merged.bagContents = sanitizeFishArray(merged.bagContents)
 	merged.bucketContents = sanitizeFishArray(merged.bucketContents)
+	merged.aquariumContents = sanitizeFishArray(merged.aquariumContents)
 	merged.marketStock = sanitizeFishArray(merged.marketStock)
 
 	if merged.equippedBoat and (not BoatsConfig.ById[merged.equippedBoat] or not merged.boats[merged.equippedBoat]) then
@@ -555,6 +561,23 @@ function DataService.getBucketCapacity(data: PlayerData): number
 	return lvl.capacity
 end
 
+function DataService.getAquariumCapacity(data: PlayerData): number
+	local lvl = HarborConfig.Aquarium.levels[data.aquariumLevel or 1] or HarborConfig.Aquarium.levels[1]
+	return lvl.capacity
+end
+
+function DataService.getAquariumMarketBonus(data: PlayerData): number
+	local lvl = HarborConfig.Aquarium.levels[data.aquariumLevel or 1] or HarborConfig.Aquarium.levels[1]
+	local raw = 0
+	local bonusMap = HarborConfig.Aquarium.bonusByRarity
+	for _, fish in ipairs(data.aquariumContents or {}) do
+		if type(fish) == "table" then
+			raw += tonumber(bonusMap[fish.rarity]) or 0.005
+		end
+	end
+	return math.min(lvl.maxBonus or 0.10, raw)
+end
+
 function DataService.getCustomerInterval(data: PlayerData): number
 	local lvl = HarborConfig.Market.customerLevels[data.customerLevel] or HarborConfig.Market.customerLevels[1]
 	return lvl.interval
@@ -729,6 +752,11 @@ function DataService.syncClient(player: Player)
 		bucketLevel = data.bucketLevel,
 		bucketCount = #data.bucketContents,
 		bucketCapacity = bucketCap,
+		aquariumLevel = data.aquariumLevel or 1,
+		aquariumContents = data.aquariumContents or {},
+		aquariumCount = #(data.aquariumContents or {}),
+		aquariumCapacity = DataService.getAquariumCapacity(data),
+		aquariumBonusPct = math.floor(DataService.getAquariumMarketBonus(data) * 100 + 0.5),
 		stockCount = #data.marketStock,
 		stockCapacity = DataService.getMarketStockCapacity(data),
 		registerCash = data.registerCash,

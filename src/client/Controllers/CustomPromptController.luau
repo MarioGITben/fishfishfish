@@ -36,6 +36,7 @@ local trigConn: RBXScriptConnection? = nil
 local PROMPT_META: { [string]: { object: string, action: string } } = {
 	OpenShopPrompt = { object = "Harbor Shop", action = "Open Shop" },
 	BagMerchantPrompt = { object = "Bag Merchant", action = "Buy Bags" },
+	AquariumPrompt = { object = "Fish Aquarium", action = "Open Tank" },
 	FusionPrompt = { object = "Fish Fusion", action = "Fuse Fish" },
 	CollectBucketPrompt = { object = "Harbor Bucket", action = "Collect Fish" },
 	StockMarketPrompt = { object = "Market Stall", action = "Stock Fish" },
@@ -83,6 +84,11 @@ local function resolveDynamicLabels(prompt: ProximityPrompt): (string, string)
 	elseif prompt.Name == "TreasureChestPrompt" then
 		obj = "Treasure Chest"
 		act = "Open Chest"
+	elseif prompt.Name == "AquariumPrompt" then
+		local aqCount = tonumber(st.aquariumCount) or 0
+		local aqCap = math.max(1, tonumber(st.aquariumCapacity) or 4)
+		obj = string.format("Aquarium (%d/%d)", aqCount, aqCap)
+		act = "Open Tank"
 	elseif prompt.Name == "ReturnBoatPrompt" then
 		obj = "Landing Dock"
 		act = "Return Home"
@@ -95,6 +101,7 @@ local WIDE_RANGE_PROMPTS = {
 	OpenShopPrompt = 18,
 	FusionPrompt = 16,
 	BagMerchantPrompt = 15,
+	AquariumPrompt = 16,
 	BoardBoatPrompt = 18,
 	IslandSellPrompt = 15,
 	TreasureChestPrompt = 15,
@@ -340,7 +347,7 @@ function CustomPromptController.Init()
 	promptGui.Name = "HarborPromptsGui"
 	promptGui.ResetOnSpawn = false
 	promptGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-	promptGui.DisplayOrder = 15
+	promptGui.DisplayOrder = 16
 	promptGui.Parent = playerGui
 
 	for _, d in ipairs(workspace:GetDescendants()) do

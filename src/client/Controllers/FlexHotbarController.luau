@@ -38,7 +38,7 @@ local FlexHotbarController = {}
 local hotbarGui: ScreenGui
 local barFrame: Frame
 local slots: { SlotUI } = {}
-local activeSlotIndex = 1 -- 1 = Rod, 2..5 = Fish
+local activeSlotIndex: number? = 1 -- 1 = Rod, 2..5 = Fish or empty slot, nil = toggled off (empty hands)
 
 local KEY_CODES = {
 	Enum.KeyCode.One,
@@ -61,15 +61,24 @@ local function selectSlot(index: number)
 	if not slot then
 		return
 	end
-	if index == 1 then
-		activeSlotIndex = 1
-		Net.get("EquipFlexItem"):FireServer("Rod")
+	-- Pressing/clicking the already-equipped active slot toggles back to empty hands (default Roblox hotbar feel!)
+	if activeSlotIndex == index and (index == 1 or slot.fishUid ~= nil) then
+		activeSlotIndex = nil
+		Net.get("EquipFlexItem"):FireServer("Empty")
 		highlightActiveSlot()
-	elseif slot.fishUid then
-		activeSlotIndex = index
-		Net.get("EquipFlexItem"):FireServer("Fish", slot.fishUid)
-		highlightActiveSlot()
+		return
 	end
+
+	activeSlotIndex = index
+	if index == 1 then
+		Net.get("EquipFlexItem"):FireServer("Rod")
+	elseif slot.fishUid then
+		Net.get("EquipFlexItem"):FireServer("Fish", slot.fishUid)
+	else
+		-- Empty slot selected -> cleanly unequip held Rod/Fish so player has empty hands!
+		Net.get("EquipFlexItem"):FireServer("Empty")
+	end
+	highlightActiveSlot()
 end
 
 local function refreshSlots(state: any)
@@ -133,8 +142,14 @@ local function refreshSlots(state: any)
 		end
 	end
 
-	if not activeStillPresent then
-		activeSlotIndex = 1
+	-- If player was flexing a fish that left the bag, don't force-override an intentionally empty slot!
+	if not activeStillPresent and activeSlotIndex ~= nil then
+		local curSlot = slots[activeSlotIndex]
+		if curSlot and curSlot.fishUid == nil and activeSlotIndex ~= 1 then
+			-- Stay highlighted on empty slot cleanly
+		else
+			activeSlotIndex = 1
+		end
 	end
 	highlightActiveSlot()
 end
@@ -145,9 +160,8 @@ local function refreshLayout()
 	end
 	local snap = UIState.get()
 	barFrame.Visible = not snap.hudDimmed and not snap.isFishing
-	-- Position cleanly above bottom pills on both PC & Mobile (never overlaps Move Stick or Jump!)
-	local yOff = if InputMode.isPC() then -60 else -60
-	barFrame.Position = UDim2.new(0.5, 0, 1, yOff)
+	-- Bottom-center is 100% Flex Hotbar ONLY (no extra buttons beneath it!)
+	barFrame.Position = UDim2.new(0.5, 0, 1, -14)
 end
 
 function FlexHotbarController.Init()
@@ -157,13 +171,13 @@ function FlexHotbarController.Init()
 	hotbarGui.Name = "HarborFlexHotbarGui"
 	hotbarGui.ResetOnSpawn = false
 	hotbarGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-	hotbarGui.DisplayOrder = 11
+	hotbarGui.DisplayOrder = 12
 	hotbarGui.Parent = playerGui
 
 	barFrame = Instance.new("Frame")
 	barFrame.Name = "FlexHotbar"
 	barFrame.Size = UDim2.fromOffset(298, 54)
-	barFrame.Position = UDim2.new(0.5, 0, 1, -60)
+	barFrame.Position = UDim2.new(0.5, 0, 1, -14)
 	barFrame.AnchorPoint = Vector2.new(0.5, 1)
 	barFrame.BackgroundTransparency = 1
 	barFrame.Parent = hotbarGui

@@ -44,6 +44,25 @@ type PlotVisuals = {
 	autoRodPrompts: { [number]: ProximityPrompt },
 	bagMerchantModel: Model?,
 	bagMerchantPrompt: ProximityPrompt?,
+	bagMerchantBaseCF: CFrame?,
+	aquarium: {
+		model: Model,
+		level: number,
+		prompt: ProximityPrompt,
+		waterCenterCF: CFrame,
+		swimBounds: Vector3,
+		signLabel: TextLabel,
+		swimmers: { {
+			uid: string,
+			model: Model,
+			phase: number,
+			speed: number,
+			yFrac: number,
+			rx: number,
+			rz: number,
+		} },
+		lastFishJson: string,
+	}?,
 	bucket: {
 		model: Model,
 		level: number,
@@ -145,6 +164,16 @@ local function clearPlotDynamicProps(pv: PlotVisuals)
 		pv.bagMerchantModel = nil
 	end
 	pv.bagMerchantPrompt = nil
+	pv.bagMerchantBaseCF = nil
+	if pv.aquarium then
+		for _, sw in ipairs(pv.aquarium.swimmers) do
+			if sw.model.Parent then
+				sw.model:Destroy()
+			end
+		end
+		pv.aquarium.model:Destroy()
+		pv.aquarium = nil
+	end
 	if pv.bucket then
 		pv.bucket.model:Destroy()
 		pv.bucket = nil
@@ -277,9 +306,10 @@ local function syncBagMerchant(pv: PlotVisuals, isOwner: boolean)
 	if not counter then
 		return
 	end
-	local npcCF = counter.CFrame * CFrame.new(-12.5, -1.65, 1.2)
+	-- Exact front sand corner right beside the plot Nameplate sign (~36.8 studs away from Market Stall!), facing diagonally into the plot!
+	local npcCF = counter.CFrame * CFrame.new(-36.5, -1.65, 4.8) * CFrame.Angles(0, math.rad(-32), 0)
+	pv.bagMerchantBaseCF = npcCF
 	if not pv.bagMerchantModel or not pv.bagMerchantModel.Parent then
-		-- Place friendly Bag Merchant NPC + sample bag crate cleanly on the left white patio beside MarketCounter!
 		local container = Instance.new("Model")
 		container.Name = "BagMerchantNpc"
 
@@ -307,6 +337,107 @@ local function syncBagMerchant(pv: PlotVisuals, isOwner: boolean)
 	end
 	if pv.bagMerchantPrompt then
 		pv.bagMerchantPrompt.Enabled = isOwner
+	end
+end
+
+local function syncAquarium(pv: PlotVisuals, level: number, count: number, capacity: number, bonusPct: number, fishJson: string, isOwner: boolean)
+	local counter = getPart(pv.plotModel, "MarketCounter")
+	if not counter then
+		return
+	end
+	local lvl = math.clamp(math.floor(level or 1), 1, 4)
+
+	-- Rebuild 3D Aquarium tank when upgraded to a new visual tier!
+	if pv.aquarium and pv.aquarium.level ~= lvl then
+		for _, sw in ipairs(pv.aquarium.swimmers) do
+			if sw.model.Parent then
+				sw.model:Destroy()
+			end
+		end
+		pv.aquarium.model:Destroy()
+		pv.aquarium = nil
+	end
+
+	if not pv.aquarium then
+		-- Placed cleanly on the wide-open LEFT-side lawn (as viewed from pier facing stall!)
+		local tankCF = counter.CFrame * CFrame.new(33.5, -1.65, -2.0) * CFrame.Angles(0, math.rad(-15), 0)
+		local built = HarborPropBuilder.buildAquariumTank(tankCF, lvl)
+		built.model.Parent = pv.folder
+
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = "AquariumPrompt"
+		prompt.ObjectText = "Fish Aquarium"
+		prompt.ActionText = "Open Tank"
+		prompt.MaxActivationDistance = 16
+		prompt.HoldDuration = 0
+		prompt.RequiresLineOfSight = false
+		prompt.Style = Enum.ProximityPromptStyle.Custom
+		prompt.Enabled = isOwner
+		prompt.Parent = built.promptPart
+
+		pv.aquarium = {
+			model = built.model,
+			level = lvl,
+			prompt = prompt,
+			waterCenterCF = built.waterCenterCF,
+			swimBounds = built.swimBounds,
+			signLabel = built.signLabel,
+			swimmers = {},
+			lastFishJson = "",
+		}
+	end
+
+	local aq = pv.aquarium
+	if not aq then
+		return
+	end
+	aq.prompt.Enabled = isOwner
+	local bonusStr = if bonusPct > 0 then string.format(" • +%d%% Market", bonusPct) else ""
+	aq.signLabel.Text = string.format("🐠 AQUARIUM Lv.%d (%d/%d)%s", lvl, count, capacity, bonusStr)
+
+	-- Rebuild animated swimming 3D fish models whenever stored fish list changes
+	if aq.lastFishJson ~= fishJson then
+		aq.lastFishJson = fishJson
+		for _, sw in ipairs(aq.swimmers) do
+			if sw.model.Parent then
+				sw.model:Destroy()
+			end
+		end
+		table.clear(aq.swimmers)
+
+		local ok, decoded = pcall(HttpService.JSONDecode, HttpService, fishJson)
+		if ok and type(decoded) == "table" then
+			local bounds = aq.swimBounds
+			for idx, item in ipairs(decoded) do
+				if type(item) == "table" and type(item.fishId) == "string" then
+					local fishModel = BrickFishBuilder.build(item.fishId, item.mutation)
+					local scaleFactor = math.clamp(0.36 + math.sqrt(tonumber(item.weight) or 1) * 0.045, 0.36, 0.62)
+					scaleModelAroundPrimary(fishModel, scaleFactor)
+					-- Soft sparkle trail on Rare+ / mutated trophy swimmers!
+					if (item.rarity == "Rare" or item.rarity == "Epic" or item.rarity == "Legendary" or item.rarity == "Mythic" or item.mutation) and fishModel.PrimaryPart then
+						local sp = Instance.new("ParticleEmitter")
+						sp.Color = ColorSequence.new(Color3.fromRGB(255, 240, 146), Color3.fromRGB(134, 242, 255))
+						sp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.18), NumberSequenceKeypoint.new(1, 0) })
+						sp.Lifetime = NumberRange.new(0.45, 0.85)
+						sp.Rate = 5
+						sp.Speed = NumberRange.new(0.2, 0.6)
+						sp.Parent = fishModel.PrimaryPart
+					end
+					fishModel.Parent = pv.folder
+
+					local frac = ((idx - 1) / math.max(1, #decoded))
+					table.insert(aq.swimmers, {
+						uid = tostring(item.uid or idx),
+						model = fishModel,
+						phase = idx * 1.47,
+						speed = 0.62 + (idx % 4) * 0.14,
+						yFrac = -0.68 + frac * 1.36,
+						rx = math.max(1.2, bounds.X * (0.55 + ((idx * 17) % 35) / 100)),
+						rz = math.max(0.8, bounds.Z * (0.48 + ((idx * 23) % 38) / 100)),
+					})
+				end
+			end
+		end
 	end
 end
 
@@ -666,9 +797,15 @@ local function refreshPlotVisuals(pv: PlotVisuals)
 	local customerLevel = tonumber(pv.plotModel:GetAttribute("CustomerLevel")) or 1
 	local registerCash = tonumber(pv.plotModel:GetAttribute("RegisterCash")) or 0
 	local stockJson = tostring(pv.plotModel:GetAttribute("StockIds") or "[]")
+	local aqLevel = tonumber(pv.plotModel:GetAttribute("AquariumLevel")) or 1
+	local aqCount = tonumber(pv.plotModel:GetAttribute("AquariumCount")) or 0
+	local aqCap = tonumber(pv.plotModel:GetAttribute("AquariumCapacity")) or HarborConfig.Aquarium.levels[1].capacity
+	local aqBonusPct = tonumber(pv.plotModel:GetAttribute("AquariumBonusPct")) or 0
+	local aqFishJson = tostring(pv.plotModel:GetAttribute("AquariumFishJson") or "[]")
 
 	syncRods(pv, autoRods, spotRodIds, isOwner)
 	syncBagMerchant(pv, isOwner)
+	syncAquarium(pv, aqLevel, aqCount, aqCap, aqBonusPct, aqFishJson, isOwner)
 	syncBucket(pv, bucketCount, bucketCap, bucketLevel)
 	syncMarketUpgrades(pv, customerLevel)
 	syncCashPile(pv, registerCash)
@@ -1330,6 +1467,8 @@ local function bindPlot(plotModel: Model)
 		autoRodPrompts = {},
 		bagMerchantModel = nil,
 		bagMerchantPrompt = nil,
+		bagMerchantBaseCF = nil,
+		aquarium = nil,
 		bucket = nil,
 		marketUpgradeProps = nil,
 		marketUpgradeLevel = 0,
@@ -1415,6 +1554,47 @@ function PlotController.Init()
 			else
 				tex.OffsetStudsU = (tex.OffsetStudsU + dt * 1.15) % tex.StudsPerTileU
 				tex.OffsetStudsV = (tex.OffsetStudsV + dt * 0.72) % tex.StudsPerTileV
+			end
+		end
+
+		-- Smoothly animate 3D Aquarium fish & gentle Bag Merchant idle breathing bob!
+		local tNow = os.clock()
+		for _, pv in pairs(plotsById) do
+			if isPlotWithinRenderDistance(pv.plotModel) then
+				-- Gentle idle sway/bob for the friendly Bag Merchant NPC so they feel alive!
+				if pv.bagMerchantModel and pv.bagMerchantBaseCF then
+					local rig = pv.bagMerchantModel:FindFirstChild("MerchantRig")
+					if rig and rig:IsA("Model") then
+						local bob = math.sin(tNow * 2.2 + pv.plotId * 1.1) * 0.08
+						local sway = math.sin(tNow * 1.1 + pv.plotId) * math.rad(5)
+						rig:PivotTo(pv.bagMerchantBaseCF * CFrame.new(0, 3.0 + bob, 0) * CFrame.Angles(0, sway, 0))
+					end
+				end
+
+				local aq = pv.aquarium
+				if aq and #aq.swimmers > 0 then
+					local centerCF = aq.waterCenterCF
+					local bY = aq.swimBounds.Y
+					for _, sw in ipairs(aq.swimmers) do
+						if sw.model.Parent then
+							local a = tNow * sw.speed + sw.phase
+							local aNext = a + 0.12
+							local lx = math.sin(a) * sw.rx
+							local lz = math.sin(a * 2.0) * 0.5 * sw.rz
+							local ly = sw.yFrac * bY + math.sin(a * 1.6) * 0.25
+
+							local nx = math.sin(aNext) * sw.rx
+							local nz = math.sin(aNext * 2.0) * 0.5 * sw.rz
+							local ny = sw.yFrac * bY + math.sin(aNext * 1.6) * 0.25
+
+							local worldPos = centerCF:PointToWorldSpace(Vector3.new(lx, ly, lz))
+							local worldNext = centerCF:PointToWorldSpace(Vector3.new(nx, ny, nz))
+							if (worldNext - worldPos).Magnitude > 0.001 then
+								sw.model:PivotTo(CFrame.lookAt(worldPos, worldNext))
+							end
+						end
+					end
+				end
 			end
 		end
 	end)

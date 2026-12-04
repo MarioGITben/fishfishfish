@@ -605,7 +605,7 @@ function EffectsController.Init()
 	fxGui.Name = "HarborEffectsGui"
 	fxGui.ResetOnSpawn = false
 	fxGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-	fxGui.DisplayOrder = 30
+	fxGui.DisplayOrder = 29
 	fxGui.Parent = playerGui
 
 	flashFrame = Instance.new("Frame")

@@ -137,7 +137,7 @@ function CatchPopupController.Init()
 	gui.Name = "HarborCatchPopup"
 	gui.ResetOnSpawn = false
 	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-	gui.DisplayOrder = 35
+	gui.DisplayOrder = 34
 	gui.Parent = playerGui
 
 	popupFrame = ChunkyUI.createPanel({

@@ -910,6 +910,37 @@ function HarborPropBuilder.buildBagMerchantStand(anchorCF: CFrame): { model: Mod
 		parent = model,
 	})
 
+	-- Small wooden "🎒 BAGS" corner signboard standing neatly on the crate!
+	makePart({
+		name = "BagSignPost",
+		size = Vector3.new(0.28, 1.9, 0.28),
+		cf = anchorCF * CFrame.new(3.2, 2.75, 0.2),
+		color = Color3.fromRGB(128, 76, 36),
+		parent = model,
+	})
+	local signBoard = makePart({
+		name = "BagSignBoard",
+		size = Vector3.new(2.2, 0.95, 0.22),
+		cf = anchorCF * CFrame.new(3.2, 3.65, 0.2),
+		color = Color3.fromRGB(28, 34, 48),
+		parent = model,
+	})
+	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
+		local sg = Instance.new("SurfaceGui")
+		sg.Face = face
+		sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		sg.PixelsPerStud = 42
+		sg.Parent = signBoard
+		local sl = Instance.new("TextLabel")
+		sl.Size = UDim2.fromScale(1, 1)
+		sl.BackgroundTransparency = 1
+		sl.FontFace = Palette.Fonts.Banner
+		sl.Text = "🎒 BAGS"
+		sl.TextColor3 = Color3.fromRGB(255, 214, 72)
+		sl.TextScaled = true
+		sl.Parent = sg
+	end
+
 	-- Small ground mat where the Bag Merchant stands
 	makePart({
 		name = "MerchantMat",
@@ -953,6 +984,267 @@ function HarborPropBuilder.buildBagMerchantStand(anchorCF: CFrame): { model: Mod
 	return {
 		model = model,
 		promptPart = crate,
+	}
+end
+
+-- Upgradable 4-Tier 3D Glass Fish Aquarium / Water Tank for every plot's left-side showcase lawn!
+-- Returns { model, level, promptPart, waterCenterCF, swimBounds, signLabel } for animated 3D swimming fish!
+function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
+	local lvl = math.clamp(math.floor(level or 1), 1, 4)
+	local model = Instance.new("Model")
+	model.Name = "AquariumTank_Lv" .. tostring(lvl)
+
+	-- Dimensions & palette evolve across all 4 tiers!
+	local dims = {
+		[1] = { w = 8.6,  h = 4.6, d = 5.0, baseH = 2.0, baseCol = Color3.fromRGB(168, 110, 56),  trimCol = Color3.fromRGB(116, 72, 34),  trimMat = Enum.Material.SmoothPlastic, waterCol = Color3.fromRGB(48, 204, 238) },
+		[2] = { w = 11.0, h = 5.6, d = 5.8, baseH = 2.2, baseCol = Color3.fromRGB(164, 174, 188), trimCol = Color3.fromRGB(48, 198, 226), trimMat = Enum.Material.SmoothPlastic, waterCol = Color3.fromRGB(36, 212, 244) },
+		[3] = { w = 13.4, h = 6.8, d = 6.6, baseH = 2.4, baseCol = Color3.fromRGB(54, 48, 56),    trimCol = Color3.fromRGB(42, 186, 176), trimMat = Enum.Material.Marble,        waterCol = Color3.fromRGB(28, 196, 242) },
+		[4] = { w = 15.8, h = 8.0, d = 7.4, baseH = 2.6, baseCol = Color3.fromRGB(26, 46, 98),    trimCol = Color3.fromRGB(255, 198, 42), trimMat = Enum.Material.Metal,         waterCol = Color3.fromRGB(32, 218, 255) },
+	}
+	local cfg = dims[lvl]
+
+	-- 1. Solid Pedestal Cabinet Base
+	local base = makePart({
+		name = "TankBase",
+		size = Vector3.new(cfg.w + 0.8, cfg.baseH, cfg.d + 0.8),
+		cf = anchorCF * CFrame.new(0, cfg.baseH * 0.5, 0),
+		color = cfg.baseCol,
+		canCollide = true,
+		parent = model,
+	})
+	model.PrimaryPart = base
+
+	-- Base trim band
+	makePart({
+		name = "BaseTrim",
+		size = Vector3.new(cfg.w + 1.05, 0.36, cfg.d + 1.05),
+		cf = anchorCF * CFrame.new(0, cfg.baseH + 0.08, 0),
+		color = cfg.trimCol,
+		mat = cfg.trimMat,
+		parent = model,
+	})
+
+	-- 2. Sandy Aquarium Floor Bed inside tank
+	local tankBottomY = cfg.baseH + 0.25
+	makePart({
+		name = "AquariumSand",
+		size = Vector3.new(cfg.w - 0.35, 0.45, cfg.d - 0.35),
+		cf = anchorCF * CFrame.new(0, tankBottomY + 0.22, 0),
+		color = Color3.fromRGB(238, 214, 146),
+		parent = model,
+	})
+
+	-- 3. Glowing Translucent Water Core (interior where 3D fish visibly swim!)
+	local waterCenterY = tankBottomY + 0.35 + (cfg.h - 0.5) * 0.5
+	local waterCenterCF = anchorCF * CFrame.new(0, waterCenterY, 0)
+	local waterCore = makePart({
+		name = "AquariumWater",
+		size = Vector3.new(cfg.w - 0.45, cfg.h - 0.55, cfg.d - 0.45),
+		cf = waterCenterCF,
+		color = cfg.waterCol,
+		mat = Enum.Material.Glass,
+		transparency = 0.72,
+		parent = model,
+	})
+
+	local tankLight = Instance.new("PointLight")
+	tankLight.Color = if lvl >= 4 then Color3.fromRGB(140, 242, 255) else Color3.fromRGB(82, 224, 255)
+	tankLight.Brightness = 1.2 + lvl * 0.3
+	tankLight.Range = 14 + lvl * 4
+	tankLight.Parent = waterCore
+
+	-- 4. Clear Glass Walls (inset cleanly between corner posts so zero glass-vs-post Z-fighting!)
+	local glassH = cfg.h
+	local glassY = tankBottomY + glassH * 0.5
+	local wallT = 0.16
+	for _, side in ipairs({
+		{ "GlassFront", Vector3.new(cfg.w - 0.48, glassH - 0.08, wallT), Vector3.new(0, glassY, cfg.d * 0.5) },
+		{ "GlassBack",  Vector3.new(cfg.w - 0.48, glassH - 0.08, wallT), Vector3.new(0, glassY, -cfg.d * 0.5) },
+		{ "GlassLeft",  Vector3.new(wallT, glassH - 0.08, cfg.d - 0.48), Vector3.new(-cfg.w * 0.5, glassY, 0) },
+		{ "GlassRight", Vector3.new(wallT, glassH - 0.08, cfg.d - 0.48), Vector3.new(cfg.w * 0.5, glassY, 0) },
+	}) do
+		makePart({
+			name = side[1],
+			size = side[2],
+			cf = anchorCF * CFrame.new(side[3]),
+			color = Color3.fromRGB(205, 246, 255),
+			mat = Enum.Material.Glass,
+			transparency = 0.76,
+			canCollide = true,
+			parent = model,
+		})
+	end
+
+	-- 4 Corner Posts
+	for _, cx in ipairs({ -cfg.w * 0.5, cfg.w * 0.5 }) do
+		for _, cz in ipairs({ -cfg.d * 0.5, cfg.d * 0.5 }) do
+			makePart({
+				name = "TankPost",
+				size = Vector3.new(0.45, glassH + 0.35, 0.45),
+				cf = anchorCF * CFrame.new(cx, glassY, cz),
+				color = cfg.trimCol,
+				mat = cfg.trimMat,
+				parent = model,
+			})
+		end
+	end
+
+	-- Top Canopy Frame + Glowing Light Strip
+	local topY = tankBottomY + glassH + 0.25
+	makePart({
+		name = "TankTopRim",
+		size = Vector3.new(cfg.w + 0.6, 0.55, cfg.d + 0.6),
+		cf = anchorCF * CFrame.new(0, topY, 0),
+		color = cfg.trimCol,
+		mat = cfg.trimMat,
+		parent = model,
+	})
+	makePart({
+		name = "TopGlowBar",
+		size = Vector3.new(cfg.w - 1.2, 0.22, 0.5),
+		cf = anchorCF * CFrame.new(0, topY - 0.32, 0),
+		color = if lvl >= 4 then Color3.fromRGB(255, 232, 134) else Color3.fromRGB(168, 246, 255),
+		mat = Enum.Material.Neon,
+		parent = model,
+	})
+
+	-- 5. Tiered Underwater Decor (Coral, Kelp, Sunken Treasure Chest, Neon Arch, Rising Bubbles!)
+	-- Coral cluster (Lv 1+)
+	makePart({
+		name = "CoralRockL",
+		size = Vector3.new(1.4, 1.1, 1.2),
+		cf = anchorCF * CFrame.new(-cfg.w * 0.28, tankBottomY + 0.85, -cfg.d * 0.14),
+		color = Color3.fromRGB(255, 112, 146),
+		parent = model,
+	})
+	makePart({
+		name = "CoralBranch",
+		size = Vector3.new(0.65, 1.4, 0.65),
+		cf = anchorCF * CFrame.new(-cfg.w * 0.22, tankBottomY + 1.35, -cfg.d * 0.1) * CFrame.Angles(0, 0, math.rad(-14)),
+		color = Color3.fromRGB(255, 152, 92),
+		parent = model,
+	})
+
+	-- Kelp & Bubbles (Lv 2+)
+	if lvl >= 2 then
+		for k = 1, 3 do
+			makePart({
+				name = "Kelp_" .. tostring(k),
+				size = Vector3.new(0.42, 1.8 + k * 0.55, 0.42),
+				cf = anchorCF * CFrame.new(cfg.w * 0.28 - k * 0.55, tankBottomY + 1.1 + k * 0.25, -cfg.d * 0.22),
+				color = Color3.fromRGB(52, 206, 128),
+				parent = model,
+			})
+		end
+		local bubbleSrc = makePart({
+			name = "BubbleVent1",
+			size = Vector3.new(0.6, 0.3, 0.6),
+			cf = anchorCF * CFrame.new(-cfg.w * 0.3, tankBottomY + 0.4, 0),
+			color = Color3.fromRGB(124, 134, 148),
+			parent = model,
+		})
+		local bubbles = Instance.new("ParticleEmitter")
+		bubbles.Color = ColorSequence.new(Color3.fromRGB(224, 250, 255))
+		bubbles.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.18), NumberSequenceKeypoint.new(1, 0.32) })
+		bubbles.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 0.85) })
+		bubbles.Lifetime = NumberRange.new(1.2, 2.2)
+		bubbles.Rate = 4 + lvl * 2
+		bubbles.Speed = NumberRange.new(1.4, 2.4)
+		bubbles.EmissionDirection = Enum.NormalId.Top
+		bubbles.Parent = bubbleSrc
+	end
+
+	-- Sunken Treasure Chest (Lv 3+)
+	if lvl >= 3 then
+		makePart({
+			name = "SunkenChestBase",
+			size = Vector3.new(2.0, 1.1, 1.3),
+			cf = anchorCF * CFrame.new(0.6, tankBottomY + 0.85, -0.5) * CFrame.Angles(0, math.rad(-22), 0),
+			color = Color3.fromRGB(134, 78, 38),
+			parent = model,
+		})
+		makePart({
+			name = "SunkenChestGold",
+			size = Vector3.new(1.6, 0.42, 0.9),
+			cf = anchorCF * CFrame.new(0.6, tankBottomY + 1.42, -0.5) * CFrame.Angles(0, math.rad(-22), 0),
+			color = Color3.fromRGB(255, 214, 58),
+			mat = Enum.Material.Neon,
+			parent = model,
+		})
+	end
+
+	-- Royal Neon Coral Arch & Golden Crown Crest (Lv 4)
+	if lvl >= 4 then
+		makePart({
+			name = "RoyalArchTop",
+			size = Vector3.new(4.6, 0.75, 0.85),
+			cf = anchorCF * CFrame.new(0, tankBottomY + 3.4, -0.4),
+			color = Color3.fromRGB(255, 118, 224),
+			mat = Enum.Material.Neon,
+			parent = model,
+		})
+		for _, ax in ipairs({ -2.0, 2.0 }) do
+			makePart({
+				name = "RoyalArchPillar",
+				size = Vector3.new(0.85, 3.2, 0.85),
+				cf = anchorCF * CFrame.new(ax, tankBottomY + 1.8, -0.4),
+				color = Color3.fromRGB(142, 108, 255),
+				mat = Enum.Material.Neon,
+				parent = model,
+			})
+		end
+		local sparkles = Instance.new("ParticleEmitter")
+		sparkles.Color = ColorSequence.new(Color3.fromRGB(255, 224, 92), Color3.fromRGB(122, 244, 255))
+		sparkles.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 0) })
+		sparkles.Lifetime = NumberRange.new(1.0, 1.8)
+		sparkles.Rate = 8
+		sparkles.Speed = NumberRange.new(0.8, 1.6)
+		sparkles.EmissionDirection = Enum.NormalId.Top
+		sparkles.Parent = waterCore
+	end
+
+	-- 6. Overhead Crisp Live Aquarium Sign
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "AquariumSign"
+	bb.Size = UDim2.fromOffset(220, 42)
+	bb.StudsOffset = Vector3.new(0, topY + 2.0, 0)
+	bb.MaxDistance = 44
+	bb.AlwaysOnTop = false
+	bb.Parent = base
+
+	local bg = Instance.new("Frame")
+	bg.Size = UDim2.fromScale(1, 1)
+	bg.BackgroundColor3 = Color3.fromRGB(20, 26, 38)
+	bg.BackgroundTransparency = 0.08
+	bg.BorderSizePixel = 0
+	bg.Parent = bb
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 10)
+	c.Parent = bg
+	local s = Instance.new("UIStroke")
+	s.Thickness = 2.4
+	s.Color = if lvl >= 4 then Color3.fromRGB(255, 204, 48) else Color3.fromRGB(58, 212, 246)
+	s.Parent = bg
+
+	local signLabel = Instance.new("TextLabel")
+	signLabel.Name = "AquariumLabel"
+	signLabel.Size = UDim2.new(1, -12, 1, 0)
+	signLabel.Position = UDim2.new(0, 6, 0, 0)
+	signLabel.BackgroundTransparency = 1
+	signLabel.FontFace = Palette.Fonts.Heading
+	signLabel.Text = "🐠 AQUARIUM Lv." .. tostring(lvl)
+	signLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	signLabel.TextSize = 13
+	signLabel.TextWrapped = true
+	signLabel.Parent = bg
+
+	return {
+		model = model,
+		level = lvl,
+		promptPart = base,
+		waterCenterCF = waterCenterCF,
+		swimBounds = Vector3.new((cfg.w - 2.4) * 0.5, (cfg.h - 2.2) * 0.5, (cfg.d - 2.0) * 0.5),
+		signLabel = signLabel,
 	}
 end
 

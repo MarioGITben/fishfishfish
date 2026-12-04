@@ -40,7 +40,10 @@ local boatTitle: TextLabel
 local sailBtn: TextButton
 local anchorBtn: TextButton
 local resetBoatBtn: TextButton
+local compassPill: Frame
+local compassLabel: TextLabel
 local currentBoatLocation = "Home"
+local isSeatedInBoat = false
 
 local hotSpotModel: Model? = nil
 local ambientFins: { { part: BasePart, center: Vector3, radius: number, speed: number, angle: number } } = {}
@@ -78,12 +81,15 @@ local function syncFinAccent(fin: BasePart)
 end
 
 local function spawnAmbientSharks()
-	-- Centered cleanly inside the shifted deep-navy Shark Channel (Z = 92..168)
+	-- Spread circling shark fins across the vast dark-blue Deep Ocean surrounding the harbor & toward distant Coral Bay!
 	local orbits = {
-		{ center = Vector3.new(-305, 0.75, 128), radius = 22, speed = 0.75, angle = 0 },
-		{ center = Vector3.new(-215, 0.75, 124), radius = 26, speed = -0.65, angle = 1.5 },
-		{ center = Vector3.new(-125, 0.75, 130), radius = 22, speed = 0.8, angle = 3.1 },
-		{ center = Vector3.new(-35,  0.75, 122), radius = 20, speed = -0.7, angle = 4.6 },
+		{ center = Vector3.new(-320, 0.75, 190), radius = 28, speed = 0.65, angle = 0 },
+		{ center = Vector3.new(-150, 0.75, 290), radius = 34, speed = -0.58, angle = 1.5 },
+		{ center = Vector3.new(-40,  0.75, 420), radius = 32, speed = 0.68, angle = 3.1 },
+		{ center = Vector3.new(-260, 0.75, 480), radius = 30, speed = -0.62, angle = 4.6 },
+		{ center = Vector3.new(-160, 0.75, -240), radius = 36, speed = 0.55, angle = 2.0 },
+		{ center = Vector3.new(310,  0.75, 160), radius = 34, speed = -0.60, angle = 0.8 },
+		{ center = Vector3.new(-520, 0.75, 80),  radius = 34, speed = 0.60, angle = 3.9 },
 	}
 	for i, orb in ipairs(orbits) do
 		local fin = buildSharkFin("AmbientSharkFin_" .. i, 1.0, fxFolder)
@@ -258,7 +264,7 @@ function BoatAndSharkController.Init()
 	overlayGui.Name = "HarborBoatSharkGui"
 	overlayGui.ResetOnSpawn = false
 	overlayGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-	overlayGui.DisplayOrder = 35
+	overlayGui.DisplayOrder = 33
 	overlayGui.Parent = playerGui
 
 	-- 1. One-time Shark Tutorial Popup (with "WHERE'S THE SHOP?" glowing path button — no teleport!)
@@ -329,17 +335,42 @@ function BoatAndSharkController.Init()
 		end,
 	})
 
-	-- 2. Compact Interactive Boat Controls HUD (WASD to explore + Auto-Sail + ⚓ Anchor & Fish! Bottom Return Home button removed!)
+	-- 2. Compact Interactive Boat Controls HUD (sits cleanly ABOVE the bottom-center Flex Hotbar!)
 	boatHud = ChunkyUI.createPanel({
 		name = "BoatControlsHud",
 		size = UDim2.fromOffset(424, 90),
-		position = UDim2.new(0.5, 0, 1, -122),
+		position = UDim2.new(0.5, 0, 1, -78),
 		anchorPoint = Vector2.new(0.5, 1),
 		bgColor = Palette.Colors.DarkPanelBg,
 		parent = overlayGui,
 		zIndex = 30,
 	})
 	boatHud.Visible = false
+
+	-- 2B. Slim Marine Compass Pill (shown ONLY while boating across the vast Deep Ocean!)
+	compassPill = ChunkyUI.createPanel({
+		name = "MarineCompassPill",
+		size = UDim2.fromOffset(390, 32),
+		position = UDim2.new(0.5, 0, 0, 12),
+		anchorPoint = Vector2.new(0.5, 0),
+		bgColor = Palette.Colors.DarkPanelBg,
+		parent = overlayGui,
+		zIndex = 30,
+	})
+	compassPill.Visible = false
+	ChunkyUI.addStroke(compassPill, 2.2, Palette.Colors.HeaderSky)
+
+	compassLabel = ChunkyUI.createLabel({
+		name = "CompassText",
+		text = "🌊 Deep Ocean • Coral Bay: South • Harbor: North",
+		size = UDim2.new(1, -16, 1, 0),
+		position = UDim2.new(0, 8, 0, 0),
+		textColor = Color3.fromRGB(224, 244, 255),
+		textSize = 13,
+		parent = compassPill,
+		zIndex = 31,
+		stroke = true,
+	})
 
 	boatTitle = ChunkyUI.createLabel({
 		name = "BoatTitle",
@@ -458,13 +489,17 @@ function BoatAndSharkController.Init()
 
 	Net.get("BoatStateSync").OnClientEvent:Connect(function(payload)
 		if type(payload) ~= "table" or not payload.seated then
+			isSeatedInBoat = false
 			boatHud.Visible = false
+			compassPill.Visible = false
 			return
 		end
+		isSeatedInBoat = true
 		currentBoatLocation = tostring(payload.location or "Home")
 		local isAnchored = payload.anchored == true
 		boatTitle.Text = string.upper(tostring(payload.boatName or "YOUR BOAT")) .. (if isAnchored then "  •  ⚓ ANCHORED (CAST TO FISH!)" else "  •  WASD to Explore or Auto-Sail!")
 		boatHud.Visible = true
+		compassPill.Visible = true
 
 		if not payload.isDriver then
 			sailBtn.Text = "PASSENGER"
@@ -508,6 +543,48 @@ function BoatAndSharkController.Init()
 	end)
 
 	spawnAmbientSharks()
+
+	-- Live Marine Compass updater while boating
+	task.spawn(function()
+		local function cardinalDir(dx: number, dz: number): string
+			if math.abs(dx) < 25 and math.abs(dz) < 25 then
+				return "Here"
+			end
+			local ns = if dz > 20 then "S" elseif dz < -20 then "N" else ""
+			local ew = if dx > 20 then "E" elseif dx < -20 then "W" else ""
+			return ns .. ew
+		end
+		while true do
+			task.wait(0.25)
+			if isSeatedInBoat and compassPill.Visible then
+				local char = localPlayer.Character
+				local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+				if hrp then
+					local p = hrp.Position
+					local inShallow = (p.X >= -385 and p.X <= 175 and p.Z >= -95 and p.Z <= 95)
+					local island = workspace:FindFirstChild("CoralBayIsland")
+					local dock = if island then island:FindFirstChild("IslandBoatParking", true) else nil
+					local bayPos = if dock and dock:IsA("BasePart") then dock.Position else Vector3.new(-150, 0, 616)
+					local bayDelta = bayPos - p
+					local bayDist = math.floor(Vector3.new(bayDelta.X, 0, bayDelta.Z).Magnitude)
+					local homeDelta = Vector3.new(-140, 0, 0) - p
+					local homeDist = math.floor(Vector3.new(homeDelta.X, 0, homeDelta.Z).Magnitude)
+					local zoneTag = if bayDist < 120
+						then "🏝 Coral Bay"
+						elseif inShallow then "⛵ Harbor Waters"
+						else "🌊 Deep Ocean"
+					compassLabel.Text = string.format(
+						"%s  •  Coral Bay: %dm %s  •  Harbor: %dm %s",
+						zoneTag,
+						bayDist,
+						cardinalDir(bayDelta.X, bayDelta.Z),
+						homeDist,
+						cardinalDir(homeDelta.X, homeDelta.Z)
+					)
+				end
+			end
+		end
+	end)
 	local initSpot = tonumber(workspace:GetAttribute("CoralHotSpotIndex")) or 1
 	task.delay(1.0, function()
 		updateHotSpotVisual(initSpot)

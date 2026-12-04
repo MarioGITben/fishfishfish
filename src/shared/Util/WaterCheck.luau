@@ -16,13 +16,13 @@ export type ValidationResult = {
 
 local WaterCheck = {}
 
-WaterCheck.MAX_PLAYER_TO_WATER_DIST = 18
-WaterCheck.MIN_CAST_DIST = 4
-WaterCheck.MAX_CAST_DIST = 26
-WaterCheck.MIN_FACING_DOT = 0.25 -- ~75 degree cone in front of player (prevents casting backwards!)
+WaterCheck.MAX_PLAYER_TO_WATER_DIST = 26
+WaterCheck.MIN_CAST_DIST = 3.5
+WaterCheck.MAX_CAST_DIST = 28
+WaterCheck.MIN_FACING_DOT = 0.20 -- ~78 degree cone in front of player (prevents casting backwards on [F]/Mobile!)
 
-local PROBE_DISTANCES = { 10, 14, 18, 7, 22, 25 }
-local PROBE_ANGLES = { 0, math.rad(14), math.rad(-14) }
+local PROBE_DISTANCES = { 9, 13, 17, 6, 21, 25 }
+local PROBE_ANGLES = { 0, math.rad(16), math.rad(-16), math.rad(32), math.rad(-32) }
 
 local IGNORE_FOLDER_NAMES = {
 	"ClientGuideArrows",
@@ -57,18 +57,32 @@ local function isInFishingAreaXZ(part: BasePart, worldPt: Vector3): boolean
 	return math.abs(localPos.X) <= (half.X - 0.35) and math.abs(localPos.Z) <= (half.Z - 0.35)
 end
 
-local function isBoatFishableOceanPart(inst: BasePart): boolean
+-- Recognizes EVERY genuine open water surface in the world (PlotWater, ShallowHarborWater, MidOceanWater,
+-- OuterOcean_NW/NE/SW/SE, CoralBayWater, CalmLagoonWater, etc.) while strictly excluding Aquariums & solid floors!
+local function isOpenWaterPart(inst: BasePart): boolean
+	if inst.Name == "AquariumWater" then
+		return false
+	end
+	local clientVis = workspace:FindFirstChild("ClientPlotVisuals")
+	if clientVis and inst:IsDescendantOf(clientVis) then
+		return false
+	end
 	if CollectionService:HasTag(inst, "FishingArea") then
 		return true
 	end
-	local n = inst.Name
-	return (not inst.CanCollide)
-		and (string.find(n, "Water", 1, true) ~= nil or string.find(n, "SharkSurface", 1, true) ~= nil or string.find(n, "Ocean", 1, true) ~= nil)
+	if inst.CanCollide then
+		return false
+	end
+	local n = string.lower(inst.Name)
+	return string.find(n, "water", 1, true) ~= nil
+		or string.find(n, "ocean", 1, true) ~= nil
+		or string.find(n, "lagoon", 1, true) ~= nil
+		or string.find(n, "sharksurface", 1, true) ~= nil
 end
 
 -- Top-down raycast: passes ONLY if the FIRST solid/water hit at (x, z) is genuine open water!
--- Any pier plank, plot deck, island sand, rock, or wall above the water rejects immediately.
-local function checkOpenWaterAt(x: number, z: number, exclude: { Instance }, allowAnyOceanWater: boolean?): (BasePart?, Vector3?)
+-- Any pier plank, plot deck, island sand, rock, plaza, or wall above the water rejects immediately.
+local function checkOpenWaterAt(x: number, z: number, exclude: { Instance }): (BasePart?, Vector3?)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = table.clone(exclude)
@@ -84,17 +98,11 @@ local function checkOpenWaterAt(x: number, z: number, exclude: { Instance }, all
 		end
 		local inst = hit.Instance
 		if inst:IsA("BasePart") then
-			if CollectionService:HasTag(inst, "FishingArea") then
-				if isInFishingAreaXZ(inst, hit.Position) then
-					local topY = inst.Position.Y + inst.Size.Y * 0.5
-					return inst, Vector3.new(hit.Position.X, topY, hit.Position.Z)
-				end
-				return nil, nil
-			elseif allowAnyOceanWater and isBoatFishableOceanPart(inst) then
+			if isOpenWaterPart(inst) then
 				local topY = inst.Position.Y + inst.Size.Y * 0.5
 				return inst, Vector3.new(hit.Position.X, topY, hit.Position.Z)
 			end
-			-- Solid collidable geometry above water (pier, deck, land, island, wall) blocks open water!
+			-- Solid collidable geometry above water (pier, deck, land, island, plaza, wall) blocks open water!
 			if inst.CanCollide and inst.Transparency < 0.95 then
 				return nil, nil
 			end
@@ -114,9 +122,9 @@ end
 
 -- 5-point open-water footprint check: guarantees the cast lands in genuine OPEN water
 -- (prevents fishing through 1-stud gaps between wooden pier planks or clipping dock edges!)
-local OPEN_WATER_FOOTPRINT = 1.6
-local function checkWideOpenWaterAt(x: number, z: number, exclude: { Instance }, allowAnyOceanWater: boolean?): (BasePart?, Vector3?)
-	local centerArea, centerHit = checkOpenWaterAt(x, z, exclude, allowAnyOceanWater)
+local OPEN_WATER_FOOTPRINT = 1.4
+local function checkWideOpenWaterAt(x: number, z: number, exclude: { Instance }): (BasePart?, Vector3?)
+	local centerArea, centerHit = checkOpenWaterAt(x, z, exclude)
 	if not centerArea or not centerHit then
 		return nil, nil
 	end
@@ -127,7 +135,7 @@ local function checkWideOpenWaterAt(x: number, z: number, exclude: { Instance },
 		{ 0, -OPEN_WATER_FOOTPRINT },
 	}
 	for _, off in ipairs(offsets) do
-		local a = checkOpenWaterAt(x + off[1], z + off[2], exclude, allowAnyOceanWater)
+		local a = checkOpenWaterAt(x + off[1], z + off[2], exclude)
 		if not a then
 			return nil, nil
 		end
@@ -241,46 +249,73 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 		flatForward = flatForward.Unit
 	end
 
-	-- 2. Quick proximity gate: on land must be near FishingArea; on Boat can fish ANY open sea water!
-	if not onBoat then
-		local nearestDist = distanceToNearestFishingArea(rootPos)
-		if nearestDist > WaterCheck.MAX_PLAYER_TO_WATER_DIST then
-			return { ok = false, reason = "TooFarFromWater" }
-		end
-	end
-
 	local exclude = buildExcludeList(character)
 	local function resolveZone(areaPart: BasePart, hitPos: Vector3): string
 		local attr = areaPart:GetAttribute("ZoneId")
 		if type(attr) == "string" and attr ~= "" then
 			return attr
 		end
-		return if hitPos.Z >= 115 then "CoralBay" else "ShallowDock"
+		local island = workspace:FindFirstChild("CoralBayIsland")
+		local bounds = if island then island:FindFirstChild("CoralBayBounds", true) else nil
+		if bounds and bounds:IsA("BasePart") then
+			local rel = bounds.CFrame:PointToObjectSpace(hitPos)
+			local half = bounds.Size * 0.5
+			if math.abs(rel.X) <= half.X + 45 and math.abs(rel.Z) <= half.Z + 45 then
+				return "CoralBay"
+			end
+		end
+		if string.sub(areaPart.Name, 1, 10) == "OuterOcean" or areaPart.Name == "MidOceanWater" then
+			return "DeepOcean"
+		end
+		return "ShallowDock"
 	end
 
-	-- 3A. Explicit aimed point (e.g. PC mouse click on water) — strictly re-validated!
+	-- 3A. Explicit aimed point (e.g. PC mouse click directly on ANY water surface!) — strictly re-validated!
 	if typeof(aimedWorldPos) == "Vector3" then
-		local flatDelta = Vector3.new(aimedWorldPos.X - rootPos.X, 0, aimedWorldPos.Z - rootPos.Z)
-		local dist = flatDelta.Magnitude
-		if dist < WaterCheck.MIN_CAST_DIST or dist > WaterCheck.MAX_CAST_DIST then
-			return { ok = false, reason = "TooFarFromWater" }
-		end
-		local dir = flatDelta.Unit
-		if not onBoat and flatForward:Dot(dir) < 0.15 then
-			return { ok = false, reason = "FaceWater" }
-		end
-		local areaPart, waterHit = checkWideOpenWaterAt(aimedWorldPos.X, aimedWorldPos.Z, exclude, onBoat)
-		if not areaPart or not waterHit then
+		-- First verify the clicked target itself is genuine open water (clicking land/pier/building ALWAYS rejects!)
+		local rawWater = checkOpenWaterAt(aimedWorldPos.X, aimedWorldPos.Z, exclude)
+		if not rawWater then
 			return { ok = false, reason = "NotOpenWater" }
 		end
-		if not hasClearLineOfSight(rootPos, waterHit, exclude) then
+
+		local flatDelta = Vector3.new(aimedWorldPos.X - rootPos.X, 0, aimedWorldPos.Z - rootPos.Z)
+		local dist = flatDelta.Magnitude
+		if dist < WaterCheck.MIN_CAST_DIST then
+			return { ok = false, reason = "TooFarFromWater" }
+		end
+
+		-- If player clicks farther out on the open sea (e.g. 40+ studs away), smoothly clamp cast along that exact aim ray
+		-- up to MAX_CAST_DIST (still strictly verifying open water + clear line of sight at the landing spot!).
+		local dir = flatDelta.Unit
+		local testDists: { number }
+		if dist <= WaterCheck.MAX_CAST_DIST then
+			testDists = { dist }
+		else
+			testDists = { WaterCheck.MAX_CAST_DIST, 22, 17, 12, 8 }
+		end
+
+		local sawBlockedAim = false
+		for _, td in ipairs(testDists) do
+			local tx = rootPos.X + dir.X * td
+			local tz = rootPos.Z + dir.Z * td
+			local areaPart, waterHit = checkWideOpenWaterAt(tx, tz, exclude)
+			if areaPart and waterHit then
+				if hasClearLineOfSight(rootPos, waterHit, exclude) then
+					return {
+						ok = true,
+						zoneId = resolveZone(areaPart, waterHit),
+						splashPos = waterHit,
+					}
+				else
+					sawBlockedAim = true
+				end
+			end
+		end
+
+		if sawBlockedAim then
 			return { ok = false, reason = "CastBlocked" }
 		end
-		return {
-			ok = true,
-			zoneId = resolveZone(areaPart, waterHit),
-			splashPos = waterHit,
-		}
+		return { ok = false, reason = if dist > WaterCheck.MAX_CAST_DIST then "TooFarFromWater" else "NotOpenWater" }
 	end
 
 	-- 3B. Forward-facing probe (F key / Mobile CAST button / Live Target Ring)
@@ -297,7 +332,7 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 		for _, dist in ipairs(PROBE_DISTANCES) do
 			local cx = rootPos.X + dir.X * dist
 			local cz = rootPos.Z + dir.Z * dist
-			local areaPart, waterHit = checkWideOpenWaterAt(cx, cz, exclude, onBoat)
+			local areaPart, waterHit = checkWideOpenWaterAt(cx, cz, exclude)
 			if areaPart and waterHit then
 				if hasClearLineOfSight(rootPos, waterHit, exclude) then
 					return {
@@ -316,8 +351,18 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 		return { ok = false, reason = "CastBlocked" }
 	end
 
-	-- Player is near water, so if forward probes didn't find open water they are facing inland/pier!
-	return { ok = false, reason = "FaceWater" }
+	-- Check if any open water is even nearby (360° probe) so we show the clearest message ("TooFarFromWater" vs "FaceWater")!
+	for deg = 0, 315, 45 do
+		local rad = math.rad(deg)
+		local dir = Vector3.new(math.cos(rad), 0, math.sin(rad))
+		for _, d in ipairs({ 8, 15, 22 }) do
+			if checkOpenWaterAt(rootPos.X + dir.X * d, rootPos.Z + dir.Z * d, exclude) then
+				return { ok = false, reason = "FaceWater" }
+			end
+		end
+	end
+
+	return { ok = false, reason = "TooFarFromWater" }
 end
 
 function WaterCheck.getReasonMessage(reason: string?): string

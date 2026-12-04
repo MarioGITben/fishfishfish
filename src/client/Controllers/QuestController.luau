@@ -111,6 +111,18 @@ local function findTargetPart(targetName: string): BasePart?
 	if string.sub(targetName, 1, 5) == "Plot:" then
 		local partName = string.sub(targetName, 6)
 		local ownPlot = State.getOwnPlotModel()
+		if partName == "BagMerchant" then
+			local ownId = State.getPlotId()
+			local visRoot = workspace:FindFirstChild("ClientPlotVisuals")
+			local plotVis = if visRoot and ownId > 0 then visRoot:FindFirstChild("PlotVisual_" .. tostring(ownId)) else nil
+			local bm = if plotVis then plotVis:FindFirstChild("BagMerchantNpc") else nil
+			if bm then
+				local pp = bm:FindFirstChild("MerchantPromptAnchor", true) or bm:FindFirstChildWhichIsA("BasePart", true)
+				if pp and pp:IsA("BasePart") then
+					return pp
+				end
+			end
+		end
 		if ownPlot then
 			local found = ownPlot:FindFirstChild(partName, true)
 			if found then

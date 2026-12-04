@@ -1307,6 +1307,10 @@ local function wirePrompt(prompt: ProximityPrompt)
 		prompt.Triggered:Connect(function()
 			HudController.openShop("Bags")
 		end)
+	elseif prompt.Name == "AquariumPrompt" then
+		prompt.Triggered:Connect(function()
+			UIState.openMenu("Aquarium")
+		end)
 	elseif prompt.Name == "UpgradeAutoRodPrompt" then
 		prompt.Triggered:Connect(function()
 			local spotIdx = tonumber(prompt:GetAttribute("SpotIndex")) or 1
@@ -1715,8 +1719,11 @@ function HudController.Init()
 				local ownPlot = State.getOwnPlotModel()
 				if hrp and ownPlot then
 					local mc = ownPlot:FindFirstChild("MarketCounter", true)
-					if mc and mc:IsA("BasePart") and (hrp.Position - mc.Position).Magnitude <= 32 then
-						nearBagNpc = true
+					if mc and mc:IsA("BasePart") then
+						local merchantPos = (mc.CFrame * CFrame.new(-36.5, 0, 4.8)).Position
+						if (hrp.Position - merchantPos).Magnitude <= 24 then
+							nearBagNpc = true
+						end
 					end
 				end
 				if hrp and not nearShop and not nearBagNpc then

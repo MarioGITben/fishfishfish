@@ -119,11 +119,23 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			return false, gateMsg or "Tutorial step required"
 		end
 		if category == "Bag" then
-			-- Bags can be bought at the Harbor Shop OR right beside your stall from your Bag Merchant NPC!
+			-- Bags can be bought at the Harbor Shop OR at your plot's Bag Merchant NPC (far corner away from stall)!
 			local nearShop = isNearHarborShop(player)
-			local nearPlotBagNpc = PlotService.isNear(player, "MarketCounter", 30)
+			local nearPlotBagNpc = false
+			local plotModel = PlotService.getPlot(player)
+			local char = player.Character
+			local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+			if plotModel and hrp then
+				local mc = plotModel:FindFirstChild("MarketCounter", true)
+				if mc and mc:IsA("BasePart") then
+					local merchantPos = (mc.CFrame * CFrame.new(-36.5, 0, 4.8)).Position
+					if (hrp.Position - merchantPos).Magnitude <= 24 then
+						nearPlotBagNpc = true
+					end
+				end
+			end
 			if not nearShop and not nearPlotBagNpc then
-				sendError(player, "GoToShop", "Walk to your Bag Merchant NPC beside your stall (or the Harbor Shop) to buy Bags!")
+				sendError(player, "GoToShop", "Walk to your Bag Merchant NPC (or the Harbor Shop) to buy Bags!")
 				return false, "Must be at Bag Merchant or Harbor Shop"
 			end
 		elseif not isNearHarborShop(player) then

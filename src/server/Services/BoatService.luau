@@ -52,10 +52,19 @@ end
 local function getIslandParkingCFrame(plotId: number): CFrame
 	local island = workspace:FindFirstChild("CoralBayIsland")
 	local dock = if island then island:FindFirstChild("IslandBoatParking", true) else nil
-	local basePos = if dock and dock:IsA("BasePart") then dock.Position else Vector3.new(-140, WATER_Y, 152)
+	local basePos = if dock and dock:IsA("BasePart") then dock.Position else Vector3.new(-150, WATER_Y, 616)
 	-- Spread up to 8 boats neatly along the landing dock front edge without stacking
 	local slotOffsetX = ((plotId - 4.5) * 11.5)
 	return CFrame.new(basePos.X + slotOffsetX, WATER_Y, basePos.Z)
+end
+
+local function isNearCoralBayDock(pos: Vector3): boolean
+	local island = workspace:FindFirstChild("CoralBayIsland")
+	local dock = if island then island:FindFirstChild("IslandBoatParking", true) else nil
+	if dock and dock:IsA("BasePart") then
+		return math.abs(pos.X - dock.Position.X) <= 135 and math.abs(pos.Z - (dock.Position.Z + 40)) <= 95
+	end
+	return pos.Z >= 580
 end
 
 local function syncRiderUI(player: Player, rec: BoatRecord?, isSeated: boolean)
@@ -256,17 +265,24 @@ local function buildRoute(plotId: number, destination: "CoralBay" | "Home"): { V
 
 	local pts: { Vector3 } = {}
 	if plotId >= 5 then
-		-- Row 2 (South side): direct straight channel across Shark Water to Coral Bay!
-		local mid = Vector3.new((berthPos.X + islandPos.X) * 0.5, WATER_Y, (berthPos.Z + islandPos.Z) * 0.5)
-		pts = { berthPos, mid, islandPos }
-	else
-		-- Row 1 (North side): sail smoothly East around expanded plots & Harbor Shop Plaza -> South to Coral Bay!
+		-- Row 2 (South side): smooth scenic deep-ocean voyage across the Buoy Channel to distant Coral Bay!
+		local midZ = (berthPos.Z + islandPos.Z) * 0.5
 		pts = {
 			berthPos,
-			Vector3.new(berthPos.X, WATER_Y, -98),
-			Vector3.new(76, WATER_Y, -98),
-			Vector3.new(76, WATER_Y, 130),
-			Vector3.new(islandPos.X, WATER_Y, 130),
+			Vector3.new(berthPos.X, WATER_Y, 130),
+			Vector3.new(-150, WATER_Y, midZ),
+			Vector3.new(islandPos.X, WATER_Y, islandPos.Z - 40),
+			islandPos,
+		}
+	else
+		-- Row 1 (North side): sail smoothly East around expanded plots & Harbor Shop Plaza -> Deep Ocean -> Coral Bay!
+		pts = {
+			berthPos,
+			Vector3.new(berthPos.X, WATER_Y, -108),
+			Vector3.new(195, WATER_Y, -108),
+			Vector3.new(195, WATER_Y, 145),
+			Vector3.new(-150, WATER_Y, (145 + islandPos.Z) * 0.5),
+			Vector3.new(islandPos.X, WATER_Y, islandPos.Z - 40),
 			islandPos,
 		}
 	end
@@ -317,44 +333,43 @@ function BoatService.sailBoat(player: Player, destination: any)
 		local berthPos = getBerthCFrame(rec.plotId).Position
 		local islandPos = getIslandParkingCFrame(rec.plotId).Position
 		if destination == "CoralBay" then
-			if curPos.Z >= 55 then
-				waypoints = { curPos, Vector3.new(islandPos.X, WATER_Y, math.max(curPos.Z, 130)), islandPos }
+			if curPos.Z >= 95 then
+				waypoints = { curPos, Vector3.new(islandPos.X, WATER_Y, math.min(islandPos.Z - 35, math.max(curPos.Z, 150))), islandPos }
 			else
 				waypoints = {
 					curPos,
-					Vector3.new(curPos.X, WATER_Y, -98),
-					Vector3.new(76, WATER_Y, -98),
-					Vector3.new(76, WATER_Y, 130),
-					Vector3.new(islandPos.X, WATER_Y, 130),
+					Vector3.new(curPos.X, WATER_Y, -108),
+					Vector3.new(195, WATER_Y, -108),
+					Vector3.new(195, WATER_Y, 145),
+					Vector3.new(islandPos.X, WATER_Y, islandPos.Z - 35),
 					islandPos,
 				}
 			end
 		else
 			-- Returning Home smoothly from any open-ocean exploration spot
-			if rec.plotId >= 5 and curPos.Z >= 55 then
-				waypoints = { curPos, berthPos }
-			elseif rec.plotId <= 4 and curPos.Z < 55 then
+			if rec.plotId >= 5 and curPos.Z >= 95 then
+				waypoints = { curPos, Vector3.new(berthPos.X, WATER_Y, math.min(curPos.Z, 135)), berthPos }
+			elseif rec.plotId <= 4 and curPos.Z < 95 then
 				waypoints = {
 					curPos,
-					Vector3.new(curPos.X, WATER_Y, -98),
-					Vector3.new(berthPos.X, WATER_Y, -98),
+					Vector3.new(curPos.X, WATER_Y, -108),
+					Vector3.new(berthPos.X, WATER_Y, -108),
 					berthPos,
 				}
 			elseif rec.plotId >= 5 then
 				waypoints = {
 					curPos,
-					Vector3.new(curPos.X, WATER_Y, -98),
-					Vector3.new(76, WATER_Y, -98),
-					Vector3.new(76, WATER_Y, 130),
+					Vector3.new(curPos.X, WATER_Y, -108),
+					Vector3.new(195, WATER_Y, -108),
+					Vector3.new(195, WATER_Y, 145),
 					berthPos,
 				}
 			else
 				waypoints = {
 					curPos,
-					Vector3.new(curPos.X, WATER_Y, 130),
-					Vector3.new(76, WATER_Y, 130),
-					Vector3.new(76, WATER_Y, -98),
-					Vector3.new(berthPos.X, WATER_Y, -98),
+					Vector3.new(195, WATER_Y, math.max(145, curPos.Z)),
+					Vector3.new(195, WATER_Y, -108),
+					Vector3.new(berthPos.X, WATER_Y, -108),
 					berthPos,
 				}
 			end
@@ -541,9 +556,9 @@ function BoatService.Init()
 	end)
 end
 
--- Checks if a prospective boat position (x, z) is clear of solid land/piers/islands
+-- Checks if a prospective boat position (x, z) is clear of solid land/piers/islands across the vast 3600x3600 ocean!
 local function isBoatWaterClear(boatModel: Model, nextPos: Vector3): boolean
-	if nextPos.X < -405 or nextPos.X > 145 or nextPos.Z < -125 or nextPos.Z > 315 then
+	if nextPos.X < -1680 or nextPos.X > 1440 or nextPos.Z < -1320 or nextPos.Z > 1780 then
 		return false
 	end
 	local params = RaycastParams.new()
@@ -592,10 +607,12 @@ function BoatService.Start()
 						candidatePos = Vector3.new(candidatePos.X, WATER_Y, candidatePos.Z)
 
 						if math.abs(stepDist) < 0.01 or isBoatWaterClear(rec.model, candidatePos) then
-							rec.model:PivotTo(CFrame.new(candidatePos) * (nextCF - nextCF.Position))
+							local waveBob = math.sin(os.clock() * 2.4 + rec.plotId) * 0.16
+							local bobPos = Vector3.new(candidatePos.X, WATER_Y + waveBob, candidatePos.Z)
+							rec.model:PivotTo(CFrame.new(bobPos) * (nextCF - nextCF.Position))
 							movingNow = math.abs(throttle) > 0.08
-							-- Auto-update Coral Bay arrival/departure state as player explores!
-							local inBay = candidatePos.Z >= 146
+							-- Auto-update Coral Bay arrival/departure state as player explores the vast deep ocean!
+							local inBay = isNearCoralBayDock(candidatePos)
 							if inBay and rec.location ~= "CoralBay" then
 								rec.location = "CoralBay"
 								for _, r in ipairs(getSeatedPlayers(rec)) do
