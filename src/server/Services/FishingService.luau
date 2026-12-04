@@ -12,6 +12,7 @@ local Net = require(Shared.Net)
 local RodsConfig = require(Shared.Config.Rods)
 local RarityConfig = require(Shared.Config.Rarity)
 local BaitConfig = require(Shared.Config.Bait)
+local WaterCheck = require(Shared.Util.WaterCheck)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -32,7 +33,6 @@ type CastState = {
 local BITE_WINDOW_NORMAL = 1.4
 local BITE_WINDOW_FIRST_CATCH = 4.0 -- Generous window so first catch in 10s is guaranteed
 local LATENCY_TOLERANCE = 0.35
-local MAX_CAST_DISTANCE = 32
 
 local FishingService = {}
 
@@ -56,40 +56,14 @@ local function clearState(player: Player)
 	states[player] = nil
 end
 
-local function findNearestFishingZone(rootPos: Vector3): (string?, Vector3?)
-	local tagged = CollectionService:GetTagged("FishingArea")
-	local bestZone: string? = nil
-	local bestDist = math.huge
-	local bestPoint: Vector3? = nil
-
-	for _, inst in ipairs(tagged) do
-		if inst:IsA("BasePart") then
-			local localPos = inst.CFrame:PointToObjectSpace(rootPos)
-			local half = inst.Size * 0.5
-			local clamped = Vector3.new(
-				math.clamp(localPos.X, -half.X, half.X),
-				math.clamp(localPos.Y, -half.Y, half.Y),
-				math.clamp(localPos.Z, -half.Z, half.Z)
-			)
-			local closestWorld = inst.CFrame:PointToWorldSpace(clamped)
-			local dist = (closestWorld - rootPos).Magnitude
-			if dist < bestDist then
-				bestDist = dist
-				bestZone = (inst:GetAttribute("ZoneId") :: string?) or "ShallowDock"
-				-- Splash point slightly into the water surface
-				bestPoint = Vector3.new(closestWorld.X, inst.Position.Y + half.Y, closestWorld.Z)
-			end
-		end
-	end
-
-	if bestZone and bestDist <= MAX_CAST_DISTANCE then
-		return bestZone, bestPoint
-	end
-
-	return nil, nil
+local function sendCastError(player: Player, code: string, message: string)
+	Net.get("ActionError"):FireClient(player, {
+		code = code,
+		message = message,
+	})
 end
 
-function FishingService.handleCast(player: Player)
+function FishingService.handleCast(player: Player, aimedPos: any?)
 	if not RateLimiter.allow(player, "Cast", 0.4) then
 		return
 	end
@@ -105,28 +79,38 @@ function FishingService.handleCast(player: Player)
 
 	if InventoryService.isBagFull(player) then
 		Net.get("FishEscaped"):FireClient(player, { reason = "BagFull" })
+		sendCastError(player, "BagFull", "Your bag is full! Stock fish at your Market Stall first.")
 		return
 	end
 
 	local character = player.Character
 	local root = if character then character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-	if not root then
+	if not character or not root then
 		return
 	end
 
-	local zoneId, waterPoint = findNearestFishingZone(root.Position)
-	if not zoneId or not waterPoint then
-		Net.get("FishEscaped"):FireClient(player, { reason = "TooFarFromWater" })
+	-- Strict 6-layer server-authoritative open-water verification (NEVER trust client coords!)
+	local safeAim: Vector3? = if typeof(aimedPos) == "Vector3" then aimedPos else nil
+	local check = WaterCheck.validateCast(character, safeAim)
+	if not check.ok or not check.zoneId or not check.splashPos then
+		local reason = check.reason or "NotOpenWater"
+		Net.get("FishEscaped"):FireClient(player, { reason = reason })
+		sendCastError(player, reason, WaterCheck.getReasonMessage(reason))
 		return
 	end
+
+	local zoneId = check.zoneId
+	local splashPos = check.splashPos
 
 	-- Coral Bay is gated by arriving via boat (or owning a boat), not by an old zone purchase
 	if zoneId ~= "CoralBay" and not data.zones[zoneId] then
 		Net.get("FishEscaped"):FireClient(player, { reason = "ZoneLocked", zoneId = zoneId })
+		sendCastError(player, "ZoneLocked", "Unlock this fishing zone first!")
 		return
 	end
 	if zoneId == "CoralBay" and not DataService.isOnCoralBay(player) and not (character:GetAttribute("OnBoat") == true) then
 		Net.get("FishEscaped"):FireClient(player, { reason = "NeedBoat" })
+		sendCastError(player, "NeedBoat", "Buy a Boat at the Harbor Shop to sail to Coral Bay!")
 		return
 	end
 
@@ -137,17 +121,6 @@ function FishingService.handleCast(player: Player)
 	local token = HttpService:GenerateGUID(false)
 	local biteDelay = if isFirstCatch then 1.5 else rng:NextNumber(rod.biteMin, rod.biteMax)
 	local biteWindow = if isFirstCatch then BITE_WINDOW_FIRST_CATCH else BITE_WINDOW_NORMAL
-
-	-- Push splash point 6 studs out in front of player clamped over water
-	local forward = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
-	if forward.Magnitude > 0.01 then
-		forward = forward.Unit
-	end
-	local splashPos = Vector3.new(
-		(waterPoint.X * 0.65) + (root.Position.X + forward.X * 10) * 0.35,
-		waterPoint.Y,
-		(waterPoint.Z * 0.65) + (root.Position.Z + forward.Z * 10) * 0.35
-	)
 
 	local state: CastState = {
 		phase = "Casting",
@@ -325,8 +298,8 @@ function FishingService.handleReel(player: Player, token: any)
 end
 
 function FishingService.Init()
-	Net.get("Cast").OnServerEvent:Connect(function(player)
-		FishingService.handleCast(player)
+	Net.get("Cast").OnServerEvent:Connect(function(player, aimedPos)
+		FishingService.handleCast(player, aimedPos)
 	end)
 
 	Net.get("Reel").OnServerEvent:Connect(function(player, token)

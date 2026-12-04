@@ -1,9 +1,9 @@
 --!strict
 
--- Bag Right-Side Slide-In Panel (design.md §9 & §10):
--- • Displays caught fish sorted by value descending with rarity borders & stacked mutation badges
+-- Sleek Dark-Slate Right-Side Bag Drawer (Reference Image 2 Right-Panel Style!):
+-- • Displays caught fish sorted by value descending with 3D ViewportFrame fish thumbnails & rarity borders
+-- • Shows live Total Bag Value ($X) right above vibrant green STOCK ALL & orange STOCK 1 buttons
 -- • Reuses pooled card instances for smooth mobile performance
--- • Bottom thumb-friendly actions: STOCK ALL / STOCK SELECTED (Harbor) or SELL ALL 70% (Coral Bay)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -22,7 +22,9 @@ local SidePanel = require(script.Parent.Parent.UI.SidePanel)
 type BagCard = {
 	btn: TextButton,
 	stroke: UIStroke,
-	rarityBar: Frame,
+	thumbBg: Frame,
+	viewport: ViewportFrame,
+	lastFishId: string?,
 	nameLbl: TextLabel,
 	metaLbl: TextLabel,
 	valLbl: TextLabel,
@@ -34,6 +36,7 @@ local BagController = {}
 local panelHandle: SidePanel.SidePanelHandle
 local scroll: ScrollingFrame
 local emptyLbl: TextLabel
+local totalValueLbl: TextLabel
 local primaryBtn: TextButton
 local secondaryBtn: TextButton
 local cardPool: { BagCard } = {}
@@ -63,47 +66,60 @@ local function ensurePoolSize(n: number)
 		local btn = Instance.new("TextButton")
 		btn.Name = "BagCard_" .. tostring(idx)
 		btn.Size = UDim2.new(1, -6, 0, 62)
-		btn.BackgroundColor3 = Palette.Colors.NeutralWhite
+		btn.BackgroundColor3 = Palette.Colors.DarkCardBg
 		btn.BorderSizePixel = 0
 		btn.Text = ""
-		btn.AutoButtonColor = true
+		btn.AutoButtonColor = false
 		btn.ZIndex = 27
 		btn.LayoutOrder = idx
 		btn.Visible = false
 		btn.Parent = scroll
-		ChunkyUI.addCorner(btn, UDim.new(0, 12))
-		local stroke = ChunkyUI.addStroke(btn, 3, Palette.Colors.OutlineDark)
+		ChunkyUI.addCorner(btn, UDim.new(0, 10))
+		local stroke = ChunkyUI.addStroke(btn, 2.5, Palette.Colors.OutlineDark)
 
-		local rarityBar = Instance.new("Frame")
-		rarityBar.Name = "RarityBar"
-		rarityBar.Size = UDim2.new(0, 10, 1, -12)
-		rarityBar.Position = UDim2.new(0, 6, 0, 6)
-		rarityBar.BackgroundColor3 = Palette.Colors.Water
-		rarityBar.BorderSizePixel = 0
-		rarityBar.ZIndex = 28
-		rarityBar.Parent = btn
-		ChunkyUI.addCorner(rarityBar, UDim.new(0, 5))
+		-- 3D Fish Thumbnail tile on left (just like Reference Image 2 right Pets drawer!)
+		local thumbBg = Instance.new("Frame")
+		thumbBg.Name = "Thumb"
+		thumbBg.Size = UDim2.fromOffset(48, 48)
+		thumbBg.Position = UDim2.new(0, 7, 0.5, 0)
+		thumbBg.AnchorPoint = Vector2.new(0, 0.5)
+		thumbBg.BackgroundColor3 = Palette.Colors.DarkInnerBg
+		thumbBg.BorderSizePixel = 0
+		thumbBg.ZIndex = 28
+		thumbBg.Parent = btn
+		ChunkyUI.addCorner(thumbBg, UDim.new(0, 8))
+		ChunkyUI.addStroke(thumbBg, 2, Palette.Colors.OutlineDark)
+
+		local vp = Instance.new("ViewportFrame")
+		vp.Name = "FishThumb"
+		vp.Size = UDim2.fromScale(0.92, 0.92)
+		vp.Position = UDim2.fromScale(0.5, 0.5)
+		vp.AnchorPoint = Vector2.new(0.5, 0.5)
+		vp.BackgroundTransparency = 1
+		vp.ZIndex = 29
+		vp.Parent = thumbBg
 
 		local nameLbl = ChunkyUI.createLabel({
 			name = "Name",
 			text = "",
-			size = UDim2.new(1, -110, 0, 26),
-			position = UDim2.new(0, 22, 0, 6),
-			textColor = Palette.Colors.OutlineDark,
-			textSize = 16,
+			size = UDim2.new(1, -142, 0, 24),
+			position = UDim2.new(0, 62, 0, 8),
+			textColor = Color3.fromRGB(255, 255, 255),
+			textSize = 15,
 			xAlign = Enum.TextXAlignment.Left,
 			parent = btn,
 			zIndex = 28,
+			stroke = true,
 		})
 		nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
 		local metaLbl = ChunkyUI.createLabel({
 			name = "Meta",
 			text = "",
-			size = UDim2.new(1, -110, 0, 22),
-			position = UDim2.new(0, 22, 0, 34),
-			textColor = Palette.Colors.PanelDark,
-			textSize = 13,
+			size = UDim2.new(1, -142, 0, 20),
+			position = UDim2.new(0, 62, 0, 34),
+			textColor = Palette.Colors.DarkMutedText,
+			textSize = 12,
 			xAlign = Enum.TextXAlignment.Left,
 			parent = btn,
 			zIndex = 28,
@@ -113,20 +129,23 @@ local function ensurePoolSize(n: number)
 		local valLbl = ChunkyUI.createLabel({
 			name = "Val",
 			text = "$0",
-			size = UDim2.fromOffset(78, 36),
+			size = UDim2.fromOffset(72, 34),
 			position = UDim2.new(1, -10, 0.5, 0),
 			anchorPoint = Vector2.new(1, 0.5),
 			textColor = Palette.Colors.Success,
-			textSize = 17,
+			textSize = 16,
 			xAlign = Enum.TextXAlignment.Right,
 			parent = btn,
 			zIndex = 28,
+			stroke = true,
 		})
 
 		local card: BagCard = {
 			btn = btn,
 			stroke = stroke,
-			rarityBar = rarityBar,
+			thumbBg = thumbBg,
+			viewport = vp,
+			lastFishId = nil,
 			nameLbl = nameLbl,
 			metaLbl = metaLbl,
 			valLbl = valLbl,
@@ -148,9 +167,11 @@ function BagController.refresh(state: any)
 	end
 	local raw = state.bagContents or {}
 	local sorted = {}
+	local totalValue = 0
 	for _, item in ipairs(raw) do
 		if type(item) == "table" then
 			table.insert(sorted, item)
+			totalValue += tonumber(item.value) or 0
 		end
 	end
 	table.sort(sorted, function(a, b)
@@ -158,7 +179,8 @@ function BagController.refresh(state: any)
 	end)
 
 	local cap = math.max(1, tonumber(state.bagCapacity) or 5)
-	panelHandle.titleLabel.Text = string.format("BAG  (%d / %d)", #sorted, cap)
+	panelHandle.titleLabel.Text = string.format("FISH BAG  (%d/%d)", #sorted, cap)
+	totalValueLbl.Text = string.format("Bag Value: %s", Format.money(totalValue))
 
 	ensurePoolSize(#sorted)
 	local foundSelected = false
@@ -173,9 +195,13 @@ function BagController.refresh(state: any)
 			if isSel then
 				foundSelected = true
 			end
-			card.btn.BackgroundColor3 = if isSel then Color3.fromRGB(232, 248, 255) else Palette.Colors.NeutralWhite
-			card.stroke.Color = if isSel then Palette.Colors.Water else Palette.Colors.OutlineDark
-			card.rarityBar.BackgroundColor3 = tier.color
+			card.btn.BackgroundColor3 = if isSel then Color3.fromRGB(52, 68, 92) else Palette.Colors.DarkCardBg
+			card.stroke.Color = if isSel then Palette.Colors.HeaderSky else Palette.Colors.OutlineDark
+			card.thumbBg.BackgroundColor3 = tier.color
+			if card.lastFishId ~= item.fishId then
+				card.lastFishId = item.fishId
+				ChunkyUI.setViewportFish(card.viewport, item.fishId, false)
+			end
 			card.nameLbl.Text = if fish then fish.displayName else tostring(item.fishId)
 			card.metaLbl.Text = string.format("%s%s • %s", formatMutTag(item), tier.displayName, Format.weight(item.weight or 0))
 			card.valLbl.Text = Format.money(item.value or 0)
@@ -191,30 +217,33 @@ function BagController.refresh(state: any)
 
 	if state.onCoralBay then
 		primaryBtn.Text = "SELL ALL (70%)"
-		primaryBtn.BackgroundColor3 = if #sorted > 0 then Palette.Colors.Highlight else Palette.Colors.NeutralLight
+		primaryBtn.BackgroundColor3 = if #sorted > 0 then Palette.Colors.HeaderGold else Color3.fromRGB(72, 80, 96)
 		secondaryBtn.Visible = false
-		primaryBtn.Size = UDim2.new(1, 0, 0, 50)
+		primaryBtn.Size = UDim2.new(1, 0, 0, 46)
 	else
 		primaryBtn.Text = "STOCK ALL"
-		primaryBtn.BackgroundColor3 = if #sorted > 0 then Palette.Colors.Success else Palette.Colors.NeutralLight
+		primaryBtn.BackgroundColor3 = if #sorted > 0 then Palette.Colors.Success else Color3.fromRGB(72, 80, 96)
 		secondaryBtn.Visible = true
-		secondaryBtn.Text = if selectedUid then "STOCK SELECTED" else "STOCK 1"
-		secondaryBtn.BackgroundColor3 = if #sorted > 0 then Palette.Colors.DockWood else Palette.Colors.NeutralLight
-		primaryBtn.Size = UDim2.new(0.49, 0, 0, 50)
+		secondaryBtn.Text = if selectedUid then "STOCK 1" else "STOCK TOP"
+		secondaryBtn.BackgroundColor3 = if #sorted > 0 then Palette.Colors.DockWood else Color3.fromRGB(72, 80, 96)
+		primaryBtn.Size = UDim2.new(0.49, 0, 0, 46)
 	end
 end
 
 function BagController.mount(menusGui: ScreenGui)
 	panelHandle = SidePanel.create({
 		menuId = "Bag",
-		title = "BAG (0 / 5)",
+		title = "FISH BAG (0/5)",
 		headerColor = Palette.Colors.DockWood,
 		parent = menusGui,
+		layout = "Right",
+		widthScale = 0.36,
+		maxWidth = 390,
 	})
 
 	scroll = Instance.new("ScrollingFrame")
 	scroll.Name = "BagList"
-	scroll.Size = UDim2.new(1, 0, 1, -66)
+	scroll.Size = UDim2.new(1, 0, 1, -86)
 	scroll.Position = UDim2.new(0, 0, 0, 0)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
@@ -225,27 +254,40 @@ function BagController.mount(menusGui: ScreenGui)
 	scroll.Parent = panelHandle.body
 
 	local layout = Instance.new("UIListLayout")
-	layout.Padding = UDim.new(0, 8)
+	layout.Padding = UDim.new(0, 6)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	layout.Parent = scroll
 
 	emptyLbl = ChunkyUI.createLabel({
 		name = "EmptyBag",
-		text = "Your bag is empty!\nCast your rod near the water to catch fish.",
+		text = "Your bag is empty!\nFace the water at your pier & cast your rod.",
 		size = UDim2.new(1, -20, 0, 72),
 		position = UDim2.fromScale(0.5, 0.42),
 		anchorPoint = Vector2.new(0.5, 0.5),
-		textColor = Palette.Colors.PanelDark,
-		textSize = 16,
+		textColor = Palette.Colors.DarkMutedText,
+		textSize = 15,
 		parent = panelHandle.body,
 		zIndex = 27,
 	})
 
+	-- Live Total Bag Value Strip (matching Reference Image 2's green "$25.5K/s" right-panel summary!)
+	totalValueLbl = ChunkyUI.createLabel({
+		name = "TotalBagValue",
+		text = "Bag Value: $0",
+		size = UDim2.new(1, 0, 0, 24),
+		position = UDim2.new(0, 0, 1, -78),
+		textColor = Palette.Colors.Success,
+		textSize = 17,
+		parent = panelHandle.body,
+		zIndex = 27,
+		stroke = true,
+	})
+
 	local footer = Instance.new("Frame")
 	footer.Name = "Footer"
-	footer.Size = UDim2.new(1, 0, 0, 54)
-	footer.Position = UDim2.new(0, 0, 1, -54)
+	footer.Size = UDim2.new(1, 0, 0, 50)
+	footer.Position = UDim2.new(0, 0, 1, -50)
 	footer.BackgroundTransparency = 1
 	footer.ZIndex = 26
 	footer.Parent = panelHandle.body
@@ -253,11 +295,11 @@ function BagController.mount(menusGui: ScreenGui)
 	primaryBtn = ChunkyUI.createGlossyButton({
 		name = "PrimaryBtn",
 		text = "STOCK ALL",
-		size = UDim2.new(0.49, 0, 0, 50),
+		size = UDim2.new(0.49, 0, 0, 46),
 		position = UDim2.new(0, 0, 0.5, 0),
 		anchorPoint = Vector2.new(0, 0.5),
 		color = Palette.Colors.Success,
-		textSize = 16,
+		textSize = 15,
 		parent = footer,
 		zIndex = 27,
 		onClick = function()
@@ -272,7 +314,7 @@ function BagController.mount(menusGui: ScreenGui)
 	secondaryBtn = ChunkyUI.createGlossyButton({
 		name = "SecondaryBtn",
 		text = "STOCK 1",
-		size = UDim2.new(0.49, 0, 0, 50),
+		size = UDim2.new(0.49, 0, 0, 46),
 		position = UDim2.new(1, 0, 0.5, 0),
 		anchorPoint = Vector2.new(1, 0.5),
 		color = Palette.Colors.DockWood,

@@ -1,17 +1,65 @@
 --!strict
 
 -- Auto-Detecting Input Mode ("PC" | "Touch" | "Gamepad"):
--- Lets PC/Laptop players use our sleek Keyboard-First UI while phones/tablets automatically get
--- thumb-friendly Touch buttons, switching live if a touchscreen laptop changes input!
+-- Locks cleanly into "Touch" on Phones, Tablets, and Roblox Studio's Mobile Device Emulator
+-- (where TouchEnabled=true AND MouseEnabled/KeyboardEnabled are ALSO true!), so moving with
+-- mouse/WASD in Studio Emulator NEVER flickers or pops up the PC UI!
 
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 export type Mode = "PC" | "Touch" | "Gamepad"
 
 local InputMode = {}
 
+local function getViewportWidth(): number
+	local cam = workspace.CurrentCamera
+	if cam and cam.ViewportSize.X > 0 then
+		return cam.ViewportSize.X
+	end
+	return 1280
+end
+
+local function hasTouchGui(): boolean
+	local lp = Players.LocalPlayer
+	local pg = if lp then lp:FindFirstChild("PlayerGui") else nil
+	return pg ~= nil and pg:FindFirstChild("TouchGui") ~= nil
+end
+
+local function isTouchDevice(): boolean
+	if not UserInputService.TouchEnabled then
+		return false
+	end
+	-- Real phones & tablets have TouchEnabled=true and MouseEnabled=false
+	if not UserInputService.MouseEnabled then
+		return true
+	end
+	-- Studio Mobile/Tablet Emulator has TouchEnabled=true AND MouseEnabled=true simultaneously!
+	if getViewportWidth() <= 1024 then
+		return true
+	end
+	if RunService:IsStudio() and hasTouchGui() then
+		return true
+	end
+	return false
+end
+
+local function detectMode(): Mode
+	if isTouchDevice() then
+		return "Touch"
+	end
+	if UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled then
+		return "Gamepad"
+	end
+	return "PC"
+end
+
 -- Pure testable classifier for any UserInputType
 function InputMode.classifyInputType(inputType: Enum.UserInputType): Mode?
+	if isTouchDevice() then
+		return "Touch"
+	end
 	if inputType == Enum.UserInputType.Touch then
 		return "Touch"
 	elseif
@@ -31,11 +79,7 @@ function InputMode.classifyInputType(inputType: Enum.UserInputType): Mode?
 	return nil
 end
 
-local currentMode: Mode = if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-	then "Touch"
-	elseif UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled then "Gamepad"
-	else "PC"
-
+local currentMode: Mode = detectMode()
 local listeners: { (Mode) -> () } = {}
 
 local function setMode(nextMode: Mode)
@@ -52,6 +96,39 @@ UserInputService.LastInputTypeChanged:Connect(function(lastType)
 	local classified = InputMode.classifyInputType(lastType)
 	if classified then
 		setMode(classified)
+	end
+end)
+
+task.spawn(function()
+	local cam = workspace.CurrentCamera
+	if not cam then
+		workspace:GetPropertyChangedSignal("CurrentCamera"):Wait()
+		cam = workspace.CurrentCamera
+	end
+	if cam then
+		local function checkResize()
+			setMode(detectMode())
+		end
+		cam:GetPropertyChangedSignal("ViewportSize"):Connect(checkResize)
+		task.delay(0.2, checkResize)
+	end
+end)
+
+task.spawn(function()
+	local lp = Players.LocalPlayer
+	if not lp then
+		return
+	end
+	local pg = lp:WaitForChild("PlayerGui", 10)
+	if pg then
+		if pg:FindFirstChild("TouchGui") then
+			setMode(detectMode())
+		end
+		pg.ChildAdded:Connect(function(child)
+			if child.Name == "TouchGui" then
+				setMode(detectMode())
+			end
+		end)
 	end
 end)
 

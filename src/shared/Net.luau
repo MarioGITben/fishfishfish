@@ -27,6 +27,8 @@ local REMOTE_NAMES = {
 	"UpdateSettings",
 	"EquipBait",
 	"ClaimIndexReward",
+	"ClaimAllIndexRewards",
+	"ClaimMission",
 	"FuseFish",
 	"MarkHintSeen",
 	"ResetHints",

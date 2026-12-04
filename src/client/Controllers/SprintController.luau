@@ -67,15 +67,15 @@ function SprintController.Init()
 	sprintGui.DisplayOrder = 11
 	sprintGui.Parent = playerGui
 
-	-- Touch-only RUN toggle positioned cleanly above the bottom-left Bag Bar (auto-hidden on PC!)
+	-- Touch-only RUN toggle cleanly tucked beside bottom-center (away from lower-left Move Stick!)
 	touchRunBtn = ChunkyUI.createGlossyButton({
 		name = "TouchRunBtn",
 		text = "🏃 RUN",
-		size = UDim2.fromOffset(104, 48),
-		position = UDim2.new(0, 14, 1, -58),
-		anchorPoint = Vector2.new(0, 1),
+		size = UDim2.fromOffset(84, 38),
+		position = UDim2.new(0.5, -104, 1, -14),
+		anchorPoint = Vector2.new(0.5, 1),
 		color = Palette.Colors.PanelDark,
-		textSize = 15,
+		textSize = 13,
 		parent = sprintGui,
 		zIndex = 11,
 		onClick = function()

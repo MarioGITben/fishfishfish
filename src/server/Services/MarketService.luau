@@ -13,6 +13,7 @@ local HarborConfig = require(Shared.Config.Harbor)
 local RetentionConfig = require(Shared.Config.Retention)
 local MonetizationConfig = require(Shared.Config.Monetization)
 local FishConfig = require(Shared.Config.Fish)
+local QuestConfig = require(Shared.Config.Quest)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -26,6 +27,8 @@ local MarketService = {}
 
 local rng = Random.new()
 local onStockCallbacks: { StockCallback } = {}
+local onCollectCashCallbacks: { (Player, number) -> () } = {}
+local onCustomerSaleCallbacks: { (Player, number) -> () } = {}
 local activeCustomersByPlot: { [number]: number } = {}
 local occupiedSlotsByPlot: { [number]: { [number]: string } } = {}
 local nextSpawnTimeByPlot: { [number]: number } = {}
@@ -84,6 +87,14 @@ end
 
 function MarketService.onStock(cb: StockCallback)
 	table.insert(onStockCallbacks, cb)
+end
+
+function MarketService.onCollectCash(cb: (Player, number) -> ())
+	table.insert(onCollectCashCallbacks, cb)
+end
+
+function MarketService.onCustomerSale(cb: (Player, number) -> ())
+	table.insert(onCustomerSaleCallbacks, cb)
 end
 
 -- Pure helper (unit-testable): moves fish from bagContents -> marketStock up to stockCapacity.
@@ -208,6 +219,15 @@ function MarketService.handleStock(player: Player, mode: "All" | "Held", targetU
 		return
 	end
 
+	local gateOk, gateMsg = QuestConfig.checkActionGate(data.questStep, data.questProgress, "Stock")
+	if not gateOk then
+		Net.get("ActionError"):FireClient(player, {
+			code = "TutorialGate",
+			message = gateMsg or "Finish the current tutorial step first!",
+		})
+		return
+	end
+
 	if not PlotService.isNear(player, "MarketCounter", HarborConfig.Interaction.marketRange) then
 		Net.get("FishEscaped"):FireClient(player, { reason = "GoToMarket" })
 		return
@@ -256,6 +276,15 @@ function MarketService.handleCollectCash(player: Player)
 		return
 	end
 
+	local gateOk, gateMsg = QuestConfig.checkActionGate(data.questStep, data.questProgress, "CollectCash")
+	if not gateOk then
+		Net.get("ActionError"):FireClient(player, {
+			code = "TutorialGate",
+			message = gateMsg or "Finish the current tutorial step first!",
+		})
+		return
+	end
+
 	if not PlotService.isNear(player, "CashRegister", HarborConfig.Interaction.cashRange) then
 		Net.get("FishEscaped"):FireClient(player, { reason = "GoToCash" })
 		return
@@ -268,6 +297,9 @@ function MarketService.handleCollectCash(player: Player)
 	end
 
 	DataService.addMoney(player, cash)
+	for _, cb in ipairs(onCollectCashCallbacks) do
+		task.spawn(cb, player, cash)
+	end
 	Net.get("SellFeedback"):FireClient(player, {
 		count = 1,
 		earned = cash,
@@ -359,6 +391,12 @@ local function spawnCustomerForPlot(plotId: number, owner: Player, _data: DataSe
 
 		local lead = purchased[1]
 		DataService.syncClient(owner)
+
+		if #purchased > 0 then
+			for _, cb in ipairs(onCustomerSaleCallbacks) do
+				task.spawn(cb, owner, #purchased)
+			end
+		end
 
 		Net.get("CustomerPurchase"):FireAllClients({
 			plotId = plotId,

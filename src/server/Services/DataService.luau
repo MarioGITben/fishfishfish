@@ -84,6 +84,7 @@ export type PlayerData = {
 	index: { [string]: { caught: number, bestWeight: number, mutations: { [string]: boolean } } },
 	questStep: number,
 	questProgress: number,
+	missions: { [string]: number },
 	bounty: BountyData?,
 	offlineCapHours: number,
 	lastOnline: number,
@@ -124,7 +125,7 @@ end
 function DataService.createDefaultData(): PlayerData
 	return {
 		schemaVersion = CURRENT_SCHEMA_VERSION,
-		money = 0,
+		money = 100,
 		pearls = 0,
 		firstRarePearlGranted = false,
 		bait = {},
@@ -163,6 +164,11 @@ function DataService.createDefaultData(): PlayerData
 		index = {},
 		questStep = 1,
 		questProgress = 0,
+		missions = {
+			Catch10 = 0,
+			Sell10 = 0,
+			CatchRare = 0,
+		},
 		bounty = nil,
 		offlineCapHours = 2,
 		lastOnline = os.time(),
@@ -199,6 +205,7 @@ function DataService.reconcile(saved: any): PlayerData
 					or key == "marketPressure"
 					or key == "seenHints"
 					or key == "processedReceipts"
+					or key == "missions"
 				then
 					merged[key] = deepCopy(value)
 				else
@@ -254,6 +261,13 @@ function DataService.reconcile(saved: any): PlayerData
 	merged.schemaVersion = CURRENT_SCHEMA_VERSION
 	merged.seenHints = if type(merged.seenHints) == "table" then merged.seenHints else {}
 	merged.processedReceipts = if type(merged.processedReceipts) == "table" then merged.processedReceipts else {}
+	if type(merged.missions) ~= "table" then
+		merged.missions = { Catch10 = 0, Sell10 = 0, CatchRare = 0 }
+	else
+		merged.missions.Catch10 = math.max(0, math.floor(tonumber(merged.missions.Catch10) or 0))
+		merged.missions.Sell10 = math.max(0, math.floor(tonumber(merged.missions.Sell10) or 0))
+		merged.missions.CatchRare = math.max(0, math.floor(tonumber(merged.missions.CatchRare) or 0))
+	end
 	merged.lastVipCall = math.max(0, math.floor(tonumber(merged.lastVipCall) or 0))
 	merged.pearls = math.max(0, math.floor(tonumber(merged.pearls) or 0))
 	if merged.equippedBait and (not BaitConfig.ById[merged.equippedBait] or (tonumber(merged.bait[merged.equippedBait]) or 0) <= 0) then
@@ -661,6 +675,7 @@ function DataService.syncClient(player: Player)
 		index = data.index,
 		questStep = data.questStep,
 		questProgress = data.questProgress,
+		missions = data.missions,
 		bounty = data.bounty,
 		offlineCapHours = data.offlineCapHours,
 		stats = data.stats,

@@ -15,6 +15,7 @@ local ZonesConfig = require(Shared.Config.Zones)
 local HarborConfig = require(Shared.Config.Harbor)
 local BoatsConfig = require(Shared.Config.Boats)
 local BaitConfig = require(Shared.Config.Bait)
+local QuestConfig = require(Shared.Config.Quest)
 local Format = require(Shared.Util.Format)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
@@ -112,9 +113,20 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		or category == "OfflineCap"
 		or category == "Zone"
 	then
+		local gateOk, gateMsg = QuestConfig.checkActionGate(data.questStep, data.questProgress, "BuyShop")
+		if not gateOk then
+			sendError(player, "TutorialGate", gateMsg or "Complete the current tutorial step first!")
+			return false, gateMsg or "Tutorial step required"
+		end
 		if not isNearHarborShop(player) then
 			sendError(player, "GoToShop", "Walk to the physical Harbor Shop to buy!")
 			return false, "Must be at Harbor Shop"
+		end
+	elseif category == "AutoRod" or category == "BucketUpgrade" or category == "CustomerUpgrade" then
+		local gateOk, gateMsg = QuestConfig.checkActionGate(data.questStep, data.questProgress, "BuyAutoRod")
+		if not gateOk then
+			sendError(player, "TutorialGate", gateMsg or "Complete the current tutorial step first!")
+			return false, gateMsg or "Tutorial step required"
 		end
 	end
 
@@ -339,9 +351,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			return false, "Unknown zone"
 		end
 		if data.zones[zone.id] then
+			sendError(player, "AlreadyOwned", zone.displayName .. " is already unlocked!")
 			return false, "Already unlocked"
 		end
-		if not DataService.spendMoney(player, zone.price) then
+		if not checkCoins(player, data, zone.price) then
 			return false, "Not enough coins"
 		end
 		data.zones[zone.id] = true

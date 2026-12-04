@@ -1,0 +1,308 @@
+--!strict
+
+-- Strict 6-Layer Open-Water Fishing Verification (shared by Server FishingService & Client Controllers):
+-- Guarantees players can ONLY cast when standing near open fishing water, facing it,
+-- with the bobber landing unobstructed on a genuine FishingArea water surface (never pier, land, sand, or Shark Water!).
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+
+export type ValidationResult = {
+	ok: boolean,
+	reason: string?,
+	zoneId: string?,
+	splashPos: Vector3?,
+}
+
+local WaterCheck = {}
+
+WaterCheck.MAX_PLAYER_TO_WATER_DIST = 18
+WaterCheck.MIN_CAST_DIST = 4
+WaterCheck.MAX_CAST_DIST = 26
+WaterCheck.MIN_FACING_DOT = 0.25 -- ~75 degree cone in front of player (prevents casting backwards!)
+
+local PROBE_DISTANCES = { 10, 14, 18, 7, 22, 25 }
+local PROBE_ANGLES = { 0, math.rad(14), math.rad(-14) }
+
+local IGNORE_FOLDER_NAMES = {
+	"ClientGuideArrows",
+	"ClientUpgradeRings",
+	"ClientCustomerNpcs",
+	"ClientAmbientNpcs",
+	"ClientEffects",
+	"ClientWaterCastRing",
+	"FishDisplay",
+}
+
+local function buildExcludeList(character: Model): { Instance }
+	local list: { Instance } = { character }
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.Character and p.Character ~= character then
+			table.insert(list, p.Character)
+		end
+	end
+	for _, name in ipairs(IGNORE_FOLDER_NAMES) do
+		local f = workspace:FindFirstChild(name)
+		if f then
+			table.insert(list, f)
+		end
+	end
+	return list
+end
+
+local function isInFishingAreaXZ(part: BasePart, worldPt: Vector3): boolean
+	local localPos = part.CFrame:PointToObjectSpace(worldPt)
+	local half = part.Size * 0.5
+	return math.abs(localPos.X) <= (half.X - 0.35) and math.abs(localPos.Z) <= (half.Z - 0.35)
+end
+
+-- Top-down raycast: passes ONLY if the FIRST solid/water hit at (x, z) is a genuine FishingArea water part!
+-- Any pier plank, plot deck, island sand, rock, stall, or boat hull above the water rejects immediately.
+local function checkOpenWaterAt(x: number, z: number, exclude: { Instance }): (BasePart?, Vector3?)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = table.clone(exclude)
+	params.IgnoreWater = true
+
+	local origin = Vector3.new(x, 18, z)
+	local dir = Vector3.new(0, -24, 0)
+
+	for _ = 1, 8 do
+		local hit = workspace:Raycast(origin, dir, params)
+		if not hit then
+			return nil, nil
+		end
+		local inst = hit.Instance
+		if inst:IsA("BasePart") then
+			if CollectionService:HasTag(inst, "FishingArea") then
+				if isInFishingAreaXZ(inst, hit.Position) then
+					local topY = inst.Position.Y + inst.Size.Y * 0.5
+					return inst, Vector3.new(hit.Position.X, topY, hit.Position.Z)
+				end
+				return nil, nil
+			end
+			-- Solid collidable geometry above water (pier, deck, land, island, wall, boat) blocks open water!
+			if inst.CanCollide and inst.Transparency < 0.95 then
+				return nil, nil
+			end
+			-- Ignore non-collidable trigger/decoration parts and keep tracing straight down
+			local nextExclude = table.clone(params.FilterDescendantsInstances)
+			table.insert(nextExclude, inst)
+			params.FilterDescendantsInstances = nextExclude
+			origin = hit.Position + Vector3.new(0, -0.05, 0)
+			dir = Vector3.new(0, -24, 0)
+		else
+			return nil, nil
+		end
+	end
+
+	return nil, nil
+end
+
+-- 5-point open-water footprint check: guarantees the cast lands in genuine OPEN water
+-- (prevents fishing through 1-stud gaps between wooden pier planks or clipping dock edges!)
+local OPEN_WATER_FOOTPRINT = 1.6
+local function checkWideOpenWaterAt(x: number, z: number, exclude: { Instance }): (BasePart?, Vector3?)
+	local centerArea, centerHit = checkOpenWaterAt(x, z, exclude)
+	if not centerArea or not centerHit then
+		return nil, nil
+	end
+	local offsets = {
+		{ OPEN_WATER_FOOTPRINT, 0 },
+		{ -OPEN_WATER_FOOTPRINT, 0 },
+		{ 0, OPEN_WATER_FOOTPRINT },
+		{ 0, -OPEN_WATER_FOOTPRINT },
+	}
+	for _, off in ipairs(offsets) do
+		local a = checkOpenWaterAt(x + off[1], z + off[2], exclude)
+		if not a then
+			return nil, nil
+		end
+	end
+	return centerArea, centerHit
+end
+
+-- Line-of-sight check from rod/shoulder height to splashPos (blocks casting through walls, shops, stalls, cliffs)
+local function hasClearLineOfSight(hrpPos: Vector3, splashPos: Vector3, exclude: { Instance }): boolean
+	local startPos = hrpPos + Vector3.new(0, 3.0, 0)
+	local endPos = splashPos + Vector3.new(0, 0.45, 0)
+	local delta = endPos - startPos
+	if delta.Magnitude < 0.5 then
+		return true
+	end
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local list = table.clone(exclude)
+	for _, area in ipairs(CollectionService:GetTagged("FishingArea")) do
+		table.insert(list, area)
+	end
+	params.FilterDescendantsInstances = list
+	params.IgnoreWater = true
+
+	local curOrigin = startPos
+	for _ = 1, 5 do
+		local rem = endPos - curOrigin
+		if rem.Magnitude < 0.5 then
+			return true
+		end
+		local hit = workspace:Raycast(curOrigin, rem, params)
+		if not hit then
+			return true
+		end
+		local inst = hit.Instance
+		if inst:IsA("BasePart") then
+			if inst.CanCollide and inst.Transparency < 0.95 then
+				-- Allow casting smoothly over low pier handrails (< 3.2 studs tall and below shoulder height)
+				local hitTop = inst.Position.Y + inst.Size.Y * 0.5
+				local isLowRail = (inst.Size.Y <= 3.2) and (hitTop <= hrpPos.Y + 3.0)
+				if not isLowRail then
+					return false
+				end
+			end
+			local nextList = table.clone(params.FilterDescendantsInstances)
+			table.insert(nextList, inst)
+			params.FilterDescendantsInstances = nextList
+			curOrigin = hit.Position + rem.Unit * 0.1
+		else
+			return true
+		end
+	end
+
+	return true
+end
+
+local function distanceToNearestFishingArea(rootPos: Vector3): number
+	local best = math.huge
+	for _, inst in ipairs(CollectionService:GetTagged("FishingArea")) do
+		if inst:IsA("BasePart") then
+			local localPos = inst.CFrame:PointToObjectSpace(rootPos)
+			local half = inst.Size * 0.5
+			local clamped = Vector3.new(
+				math.clamp(localPos.X, -half.X, half.X),
+				math.clamp(localPos.Y, -half.Y, half.Y),
+				math.clamp(localPos.Z, -half.Z, half.Z)
+			)
+			local worldPt = inst.CFrame:PointToWorldSpace(clamped)
+			local d = (Vector3.new(worldPt.X, 0, worldPt.Z) - Vector3.new(rootPos.X, 0, rootPos.Z)).Magnitude
+			if d < best then
+				best = d
+			end
+		end
+	end
+	return best
+end
+
+local function rotateY(vec: Vector3, radians: number): Vector3
+	local c = math.cos(radians)
+	local s = math.sin(radians)
+	return Vector3.new(vec.X * c - vec.Z * s, 0, vec.X * s + vec.Z * c)
+end
+
+-- Full 6-layer validation! Call on both Server (authoritative) and Client (instant feedback + cast ring).
+function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): ValidationResult
+	if not character then
+		return { ok = false, reason = "NoCharacter" }
+	end
+
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	local hrp = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not hum or hum.Health <= 0 or not hrp then
+		return { ok = false, reason = "NotAlive" }
+	end
+
+	-- 1. Cannot fish while wading in Shark Water or while actively sailing
+	if character:GetAttribute("InSharkWater") == true then
+		return { ok = false, reason = "InSharkWater" }
+	end
+
+	local rootPos = hrp.Position
+	local flatForward = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
+	if flatForward.Magnitude < 0.01 then
+		flatForward = Vector3.new(0, 0, -1)
+	else
+		flatForward = flatForward.Unit
+	end
+
+	-- 2. Quick proximity gate: must be within MAX_PLAYER_TO_WATER_DIST of a FishingArea
+	local nearestDist = distanceToNearestFishingArea(rootPos)
+	if nearestDist > WaterCheck.MAX_PLAYER_TO_WATER_DIST then
+		return { ok = false, reason = "TooFarFromWater" }
+	end
+
+	local exclude = buildExcludeList(character)
+
+	-- 3A. Explicit aimed point (e.g. PC mouse click on water) — strictly re-validated!
+	if typeof(aimedWorldPos) == "Vector3" then
+		local flatDelta = Vector3.new(aimedWorldPos.X - rootPos.X, 0, aimedWorldPos.Z - rootPos.Z)
+		local dist = flatDelta.Magnitude
+		if dist < WaterCheck.MIN_CAST_DIST or dist > WaterCheck.MAX_CAST_DIST then
+			return { ok = false, reason = "TooFarFromWater" }
+		end
+		local dir = flatDelta.Unit
+		if flatForward:Dot(dir) < 0.15 then
+			return { ok = false, reason = "FaceWater" }
+		end
+		local areaPart, waterHit = checkWideOpenWaterAt(aimedWorldPos.X, aimedWorldPos.Z, exclude)
+		if not areaPart or not waterHit then
+			return { ok = false, reason = "NotOpenWater" }
+		end
+		if not hasClearLineOfSight(rootPos, waterHit, exclude) then
+			return { ok = false, reason = "CastBlocked" }
+		end
+		return {
+			ok = true,
+			zoneId = (areaPart:GetAttribute("ZoneId") :: string?) or "ShallowDock",
+			splashPos = waterHit,
+		}
+	end
+
+	-- 3B. Forward-facing probe (F key / Mobile CAST button / Live Target Ring)
+	local sawBlocked = false
+	for _, angle in ipairs(PROBE_ANGLES) do
+		local dir = rotateY(flatForward, angle).Unit
+		if flatForward:Dot(dir) < WaterCheck.MIN_FACING_DOT then
+			continue
+		end
+		for _, dist in ipairs(PROBE_DISTANCES) do
+			local cx = rootPos.X + dir.X * dist
+			local cz = rootPos.Z + dir.Z * dist
+			local areaPart, waterHit = checkWideOpenWaterAt(cx, cz, exclude)
+			if areaPart and waterHit then
+				if hasClearLineOfSight(rootPos, waterHit, exclude) then
+					return {
+						ok = true,
+						zoneId = (areaPart:GetAttribute("ZoneId") :: string?) or "ShallowDock",
+						splashPos = waterHit,
+					}
+				else
+					sawBlocked = true
+				end
+			end
+		end
+	end
+
+	if sawBlocked then
+		return { ok = false, reason = "CastBlocked" }
+	end
+
+	-- Player is near water, so if forward probes didn't find open water they are facing inland/pier!
+	return { ok = false, reason = "FaceWater" }
+end
+
+function WaterCheck.getReasonMessage(reason: string?): string
+	if reason == "InSharkWater" then
+		return "Get back on the dock — you can't fish inside Shark Water!"
+	elseif reason == "TooFarFromWater" then
+		return "Step closer to the water's edge to cast!"
+	elseif reason == "FaceWater" then
+		return "Face the open water to cast your rod!"
+	elseif reason == "NotOpenWater" then
+		return "You can only cast directly into open water!"
+	elseif reason == "CastBlocked" then
+		return "Something is blocking your cast! Move to a clear spot by the water."
+	end
+	return "Step up to the water's edge and face the water to cast!"
+end
+
+return WaterCheck

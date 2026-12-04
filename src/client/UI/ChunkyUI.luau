@@ -1,7 +1,11 @@
 --!strict
 
--- Chunky Brick Cartoon UI helpers (doc Part 2 §7):
--- Rounded rectangles, thick dark outlines, bright fill, drop shadow, glossy highlight strip, bounce on press.
+-- Vibrant Dark-Slate Simulator UI Helpers (matching reference screenshots):
+-- • Dark charcoal frames with crisp thick black borders
+-- • Diagonal glossy striped headers with bright red [X] close buttons
+-- • Rich gradient glossy buttons with bounce animation
+-- • Chunky square HUD icon tiles with keycap tags & floating badges
+-- • 3D ViewportFrame fish thumbnails & dark silhouettes from ReplicatedStorage.Assets.FishModels
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -10,6 +14,22 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
 
 local ChunkyUI = {}
+
+local function lighten(c: Color3, amt: number): Color3
+	return Color3.new(
+		math.min(1, c.R + (1 - c.R) * amt),
+		math.min(1, c.G + (1 - c.G) * amt),
+		math.min(1, c.B + (1 - c.B) * amt)
+	)
+end
+
+local function darken(c: Color3, amt: number): Color3
+	return Color3.new(
+		math.max(0, c.R * (1 - amt)),
+		math.max(0, c.G * (1 - amt)),
+		math.max(0, c.B * (1 - amt))
+	)
+end
 
 function ChunkyUI.addCorner(inst: GuiObject, radius: UDim?)
 	local corner = Instance.new("UICorner")
@@ -29,11 +49,23 @@ end
 
 function ChunkyUI.addTextStroke(inst: TextLabel | TextButton, thickness: number?, color: Color3?)
 	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = thickness or 2.5
+	stroke.Thickness = thickness or 2.2
 	stroke.Color = color or Palette.Colors.OutlineDark
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
 	stroke.Parent = inst
 	return stroke
+end
+
+function ChunkyUI.addVerticalGradient(inst: GuiObject, baseColor: Color3): UIGradient
+	local grad = Instance.new("UIGradient")
+	grad.Rotation = 90
+	grad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, lighten(baseColor, 0.22)),
+		ColorSequenceKeypoint.new(0.55, baseColor),
+		ColorSequenceKeypoint.new(1, darken(baseColor, 0.24)),
+	})
+	grad.Parent = inst
+	return grad
 end
 
 function ChunkyUI.createPanel(props: {
@@ -50,7 +82,7 @@ function ChunkyUI.createPanel(props: {
 	frame.Size = props.size
 	frame.Position = props.position
 	frame.AnchorPoint = props.anchorPoint or Vector2.new(0, 0)
-	frame.BackgroundColor3 = props.bgColor or Palette.Colors.PanelBg
+	frame.BackgroundColor3 = props.bgColor or Palette.Colors.DarkPanelBg
 	frame.BorderSizePixel = 0
 	frame.ZIndex = props.zIndex or 2
 	frame.Parent = props.parent
@@ -86,36 +118,45 @@ function ChunkyUI.createGlossyButton(props: {
 	btn.Text = props.text
 	btn.TextColor3 = props.textColor or Color3.fromRGB(255, 255, 255)
 	btn.TextScaled = false
-	btn.TextSize = props.textSize or 20
+	btn.TextSize = props.textSize or 18
 	btn.ZIndex = props.zIndex or 4
 	btn.Parent = props.parent
 
-	ChunkyUI.addCorner(btn, Palette.UI.CornerRadius)
-	ChunkyUI.addStroke(btn, Palette.UI.StrokeThickness, Palette.Colors.OutlineDark)
+	ChunkyUI.addCorner(btn, Palette.UI.SmallCornerRadius)
+	ChunkyUI.addStroke(btn, 2.5, Palette.Colors.OutlineDark)
 	ChunkyUI.addTextStroke(btn, 2, Palette.Colors.OutlineDark)
 
-	-- Glossy top highlight strip (Part 2 §7)
+	-- Soft vertical lighting gradient (white-tinted so dynamically changing BackgroundColor3 keeps working!)
+	local grad = Instance.new("UIGradient")
+	grad.Rotation = 90
+	grad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(242, 242, 246)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(192, 196, 208)),
+	})
+	grad.Parent = btn
+
+	-- Subtle top glossy highlight strip
 	local gloss = Instance.new("Frame")
 	gloss.Name = "Gloss"
-	gloss.Size = UDim2.new(1, -12, 0.36, 0)
-	gloss.Position = UDim2.new(0, 6, 0, 4)
+	gloss.Size = UDim2.new(1, -10, 0.34, 0)
+	gloss.Position = UDim2.new(0, 5, 0, 3)
 	gloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	gloss.BackgroundTransparency = 0.72
+	gloss.BackgroundTransparency = 0.78
 	gloss.BorderSizePixel = 0
 	gloss.ZIndex = btn.ZIndex + 1
 	gloss.Parent = btn
-	ChunkyUI.addCorner(gloss, UDim.new(0, 8))
+	ChunkyUI.addCorner(gloss, UDim.new(0, 6))
 
-	-- Scale object for thumb-friendly bounce animation on press
 	local uiScale = Instance.new("UIScale")
 	uiScale.Scale = 1
 	uiScale.Parent = btn
 
 	local bounceDown = TweenInfo.new(0.07, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-	local bounceUp = TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	local bounceUp = TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 
 	btn.MouseButton1Down:Connect(function()
-		TweenService:Create(uiScale, bounceDown, { Scale = 0.92 }):Play()
+		TweenService:Create(uiScale, bounceDown, { Scale = 0.93 }):Play()
 	end)
 	btn.MouseButton1Up:Connect(function()
 		TweenService:Create(uiScale, bounceUp, { Scale = 1.0 }):Play()
@@ -129,6 +170,295 @@ function ChunkyUI.createGlossyButton(props: {
 	end
 
 	return btn
+end
+
+-- Vibrant glossy diagonal-striped modal header + red [X] close button (Reference Images 2 & 3!)
+function ChunkyUI.createStripedHeader(props: {
+	parent: Instance,
+	title: string,
+	headerColor: Color3,
+	height: number?,
+	zIndex: number?,
+	onClose: () -> (),
+}): (Frame, TextLabel)
+	local h = props.height or 50
+	local z = props.zIndex or 26
+
+	local header = Instance.new("Frame")
+	header.Name = "Header"
+	header.Size = UDim2.new(1, 0, 0, h)
+	header.BackgroundColor3 = props.headerColor
+	header.BorderSizePixel = 0
+	header.ClipsDescendants = true
+	header.ZIndex = z
+	header.Parent = props.parent
+	ChunkyUI.addCorner(header, Palette.UI.CornerRadius)
+	ChunkyUI.addStroke(header, 3, Palette.Colors.OutlineDark)
+
+	local grad = Instance.new("UIGradient")
+	grad.Rotation = 90
+	grad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(0.6, Color3.fromRGB(238, 242, 248)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 198, 214)),
+	})
+	grad.Parent = header
+
+	-- Subtle diagonal glossy light sheen bars (signature Pet Index / Simulator header look!)
+	for i, xScale in ipairs({ 0.14, 0.44, 0.72 }) do
+		local stripe = Instance.new("Frame")
+		stripe.Name = "Sheen_" .. tostring(i)
+		stripe.Size = UDim2.new(0, 44, 1.8, 0)
+		stripe.Position = UDim2.fromScale(xScale, 0.5)
+		stripe.AnchorPoint = Vector2.new(0.5, 0.5)
+		stripe.Rotation = 22
+		stripe.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		stripe.BackgroundTransparency = 0.84
+		stripe.BorderSizePixel = 0
+		stripe.ZIndex = z
+		stripe.Parent = header
+	end
+
+	local titleLabel = ChunkyUI.createLabel({
+		name = "Title",
+		text = props.title,
+		size = UDim2.new(1, -68, 1, 0),
+		position = UDim2.new(0, 16, 0, 0),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 22,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = header,
+		zIndex = z + 1,
+		stroke = true,
+	})
+	titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
+
+	ChunkyUI.createGlossyButton({
+		name = "CloseBtn",
+		text = "X",
+		size = UDim2.fromOffset(38, 36),
+		position = UDim2.new(1, -8, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
+		color = Palette.Colors.CloseRed,
+		textSize = 20,
+		parent = header,
+		zIndex = z + 2,
+		onClick = props.onClose,
+	})
+
+	return header, titleLabel
+end
+
+-- Chunky square icon tile for left HUD & Mobile drawer (Reference Image 2 left-side style!)
+function ChunkyUI.createIconTile(props: {
+	name: string,
+	icon: string,
+	label: string,
+	keyHint: string?,
+	color: Color3,
+	size: UDim2?,
+	parent: Instance,
+	zIndex: number?,
+	onClick: () -> (),
+}): (TextButton, TextLabel, TextLabel)
+	local z = props.zIndex or 12
+	local btn = Instance.new("TextButton")
+	btn.Name = props.name
+	btn.Size = props.size or UDim2.fromOffset(58, 58)
+	btn.BackgroundColor3 = props.color
+	btn.BorderSizePixel = 0
+	btn.AutoButtonColor = false
+	btn.Text = ""
+	btn.ZIndex = z
+	btn.Parent = props.parent
+	ChunkyUI.addCorner(btn, UDim.new(0, 12))
+	ChunkyUI.addStroke(btn, 2.8, Palette.Colors.OutlineDark)
+
+	local grad = Instance.new("UIGradient")
+	grad.Rotation = 90
+	grad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(238, 240, 246)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(184, 190, 204)),
+	})
+	grad.Parent = btn
+
+	local gloss = Instance.new("Frame")
+	gloss.Size = UDim2.new(1, -10, 0.36, 0)
+	gloss.Position = UDim2.new(0, 5, 0, 3)
+	gloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	gloss.BackgroundTransparency = 0.78
+	gloss.BorderSizePixel = 0
+	gloss.ZIndex = z + 1
+	gloss.Parent = btn
+	ChunkyUI.addCorner(gloss, UDim.new(0, 6))
+
+	local iconLbl = ChunkyUI.createLabel({
+		name = "Icon",
+		text = props.icon,
+		size = UDim2.new(1, 0, 0, 32),
+		position = UDim2.new(0, 0, 0, 4),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 24,
+		parent = btn,
+		zIndex = z + 2,
+		stroke = true,
+	})
+
+	local titleLbl = ChunkyUI.createLabel({
+		name = "Label",
+		text = props.label,
+		size = UDim2.new(1, -4, 0, 18),
+		position = UDim2.new(0, 2, 1, -20),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 11,
+		parent = btn,
+		zIndex = z + 2,
+		stroke = true,
+	})
+	titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+	if props.keyHint and props.keyHint ~= "" then
+		local kTag = ChunkyUI.createLabel({
+			name = "KeyTag",
+			text = props.keyHint,
+			size = UDim2.fromOffset(18, 16),
+			position = UDim2.new(0, 3, 0, 3),
+			textColor = Color3.fromRGB(255, 255, 255),
+			textSize = 10,
+			parent = btn,
+			zIndex = z + 3,
+			stroke = true,
+		})
+		kTag.BackgroundTransparency = 0.25
+		kTag.BackgroundColor3 = Color3.fromRGB(20, 24, 34)
+		ChunkyUI.addCorner(kTag, UDim.new(0, 5))
+	end
+
+	-- Optional floating notification pill badge (hidden by default!)
+	local badge = ChunkyUI.createLabel({
+		name = "Badge",
+		text = "!",
+		size = UDim2.fromOffset(26, 18),
+		position = UDim2.new(1, 3, 0, -5),
+		anchorPoint = Vector2.new(1, 0),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 11,
+		parent = btn,
+		zIndex = z + 4,
+		stroke = true,
+	})
+	badge.BackgroundTransparency = 0
+	badge.BackgroundColor3 = Palette.Colors.CloseRed
+	badge.Visible = false
+	ChunkyUI.addCorner(badge, UDim.new(1, 0))
+	ChunkyUI.addStroke(badge, 2, Palette.Colors.OutlineDark)
+
+	local uiScale = Instance.new("UIScale")
+	uiScale.Scale = 1
+	uiScale.Parent = btn
+	btn.MouseButton1Down:Connect(function()
+		TweenService:Create(uiScale, TweenInfo.new(0.07, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 0.91 }):Play()
+	end)
+	btn.MouseButton1Up:Connect(function()
+		TweenService:Create(uiScale, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
+	end)
+	btn.MouseLeave:Connect(function()
+		TweenService:Create(uiScale, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
+	end)
+	btn.Activated:Connect(props.onClick)
+
+	return btn, titleLbl, badge
+end
+
+-- 3D Fish ViewportFrame helper (supports full color OR crisp dark silhouette for locked ??? Index cards!)
+function ChunkyUI.createFishViewport(props: {
+	parent: Instance,
+	fishId: string,
+	size: UDim2,
+	position: UDim2?,
+	anchorPoint: Vector2?,
+	silhouette: boolean?,
+	zIndex: number?,
+}): ViewportFrame
+	local vp = Instance.new("ViewportFrame")
+	vp.Name = "FishViewport"
+	vp.Size = props.size
+	vp.Position = props.position or UDim2.fromScale(0.5, 0.5)
+	vp.AnchorPoint = props.anchorPoint or Vector2.new(0.5, 0.5)
+	vp.BackgroundTransparency = 1
+	vp.ZIndex = props.zIndex or 29
+	vp.Parent = props.parent
+
+	ChunkyUI.setViewportFish(vp, props.fishId, props.silhouette == true)
+	return vp
+end
+
+function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette: boolean)
+	vp:ClearAllChildren()
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local fishModels = if assets then assets:FindFirstChild("FishModels") else nil
+	local template = if fishModels then fishModels:FindFirstChild(fishId) else nil
+	if not template then
+		return
+	end
+
+	local world = Instance.new("WorldModel")
+	world.Parent = vp
+
+	local clone = template:Clone()
+	-- Clean out any scripts/prompts/effects inside cloned display model
+	for _, d in ipairs(clone:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			if silhouette then
+				d.Color = Color3.fromRGB(16, 18, 24)
+				d.Material = Enum.Material.SmoothPlastic
+			end
+		elseif d:IsA("Script") or d:IsA("LocalScript") or d:IsA("BillboardGui") or d:IsA("ParticleEmitter") then
+			d:Destroy()
+		end
+	end
+	if clone:IsA("BasePart") then
+		clone.Anchored = true
+		clone.CanCollide = false
+		if silhouette then
+			clone.Color = Color3.fromRGB(16, 18, 24)
+			clone.Material = Enum.Material.SmoothPlastic
+		end
+	end
+	clone.Parent = world
+
+	local cf: CFrame
+	local size: Vector3
+	if clone:IsA("Model") then
+		cf, size = clone:GetBoundingBox()
+	elseif clone:IsA("BasePart") then
+		cf, size = clone.CFrame, clone.Size
+	else
+		return
+	end
+
+	local maxDim = math.max(size.X, size.Y, size.Z, 1.2)
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = 38
+	-- Crisp 3/4 side-angle view so fish silhouette & fins read immediately!
+	local offset = Vector3.new(maxDim * 1.45, maxDim * 0.42, maxDim * 1.15)
+	cam.CFrame = CFrame.lookAt(cf.Position + offset, cf.Position)
+	cam.Parent = vp
+	vp.CurrentCamera = cam
+
+	if silhouette then
+		vp.Ambient = Color3.fromRGB(0, 0, 0)
+		vp.LightColor = Color3.fromRGB(0, 0, 0)
+		vp.ImageColor3 = Color3.fromRGB(24, 26, 34)
+	else
+		vp.Ambient = Color3.fromRGB(190, 200, 218)
+		vp.LightColor = Color3.fromRGB(255, 252, 246)
+		vp.LightDirection = Vector3.new(-1, -1, -0.8)
+		vp.ImageColor3 = Color3.fromRGB(255, 255, 255)
+	end
 end
 
 function ChunkyUI.createLabel(props: {
@@ -153,7 +483,7 @@ function ChunkyUI.createLabel(props: {
 	lbl.BackgroundTransparency = 1
 	lbl.FontFace = props.font or Palette.Fonts.Heading
 	lbl.Text = props.text
-	lbl.TextColor3 = props.textColor or Palette.Colors.OutlineDark
+	lbl.TextColor3 = props.textColor or Color3.fromRGB(255, 255, 255)
 	lbl.TextSize = props.textSize or 18
 	lbl.TextXAlignment = props.xAlign or Enum.TextXAlignment.Center
 	lbl.TextWrapped = true

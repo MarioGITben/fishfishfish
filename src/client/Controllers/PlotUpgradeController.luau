@@ -38,6 +38,8 @@ local PlotUpgradeController = {}
 local ringsFolder: Folder
 local rodRing: any = nil
 local rodRingSpotIndex = 0
+local rodPrompt: ProximityPrompt? = nil
+local boatPrompt: ProximityPrompt? = nil
 local bucketRing: any = nil
 local marketRing: any = nil
 
@@ -52,6 +54,14 @@ local C_AFFORD = Color3.fromRGB(68, 224, 96)
 local C_SAVING = Color3.fromRGB(238, 198, 72)
 
 local function clearRings()
+	if rodPrompt then
+		rodPrompt:Destroy()
+		rodPrompt = nil
+	end
+	if boatPrompt then
+		boatPrompt:Destroy()
+		boatPrompt = nil
+	end
 	if rodRing then
 		rodRing.model:Destroy()
 		rodRing = nil
@@ -116,11 +126,67 @@ local function refreshRings()
 				money >= rodPrice,
 				string.format("AUTO ROD #%d\n%s", nextSpot, Format.money(rodPrice))
 			)
+			-- Wire sleek [E] interaction prompt directly on the next Auto Rod pad!
+			if not rodPrompt or rodPrompt.Parent ~= spotPart then
+				if rodPrompt then
+					rodPrompt:Destroy()
+				end
+				local pr = Instance.new("ProximityPrompt")
+				pr.Name = "PlantAutoRodPrompt"
+				pr.ObjectText = string.format("Auto Rod #%d", nextSpot)
+				pr.ActionText = "Plant " .. Format.money(rodPrice)
+				pr.MaxActivationDistance = 10
+				pr.HoldDuration = 0
+				pr.RequiresLineOfSight = false
+				pr.Style = Enum.ProximityPromptStyle.Custom
+				pr.Parent = spotPart
+				pr.Triggered:Connect(function()
+					Net.get("BuyItem"):FireServer("AutoRod", "Spot_" .. tostring(nextSpot))
+				end)
+				rodPrompt = pr
+			else
+				rodPrompt.ObjectText = string.format("Auto Rod #%d", nextSpot)
+				rodPrompt.ActionText = "Plant " .. Format.money(rodPrice)
+			end
 		end
-	elseif rodRing then
-		rodRing.model:Destroy()
-		rodRing = nil
-		rodRingSpotIndex = 0
+	else
+		if rodPrompt then
+			rodPrompt:Destroy()
+			rodPrompt = nil
+		end
+		if rodRing then
+			rodRing.model:Destroy()
+			rodRing = nil
+			rodRingSpotIndex = 0
+		end
+	end
+
+	-- 1B. Wire sleek [E] interaction prompt on BoatBerth when player owns a boat!
+	if state.equippedBoat then
+		local berth = plot:FindFirstChild("BoatBerth", true)
+		if berth and berth:IsA("BasePart") then
+			if not boatPrompt or boatPrompt.Parent ~= berth then
+				if boatPrompt then
+					boatPrompt:Destroy()
+				end
+				local bp = Instance.new("ProximityPrompt")
+				bp.Name = "BoardBoatPrompt"
+				bp.ObjectText = "Fishing Boat"
+				bp.ActionText = "Board Boat"
+				bp.MaxActivationDistance = 13
+				bp.HoldDuration = 0
+				bp.RequiresLineOfSight = false
+				bp.Style = Enum.ProximityPromptStyle.Custom
+				bp.Parent = berth
+				bp.Triggered:Connect(function()
+					Net.get("BoardBoat"):FireServer()
+				end)
+				boatPrompt = bp
+			end
+		end
+	elseif boatPrompt then
+		boatPrompt:Destroy()
+		boatPrompt = nil
 	end
 
 	-- 2. Bucket upgrade ring (while bucketLevel < 3)
@@ -302,7 +368,7 @@ function PlotUpgradeController.Init()
 		size = UDim2.fromOffset(356, 78),
 		position = UDim2.new(0.5, 0, 1, -74),
 		anchorPoint = Vector2.new(0.5, 1),
-		bgColor = Palette.Colors.PanelBg,
+		bgColor = Palette.Colors.DarkPanelBg or Palette.Colors.PanelDark,
 		parent = gui,
 		zIndex = 12,
 	})
@@ -317,11 +383,12 @@ function PlotUpgradeController.Init()
 		text = "SPRING AUTO ROD #1",
 		size = UDim2.new(1, -162, 0, 30),
 		position = UDim2.new(0, 14, 0, 10),
-		textColor = Palette.Colors.OutlineDark,
-		textSize = 19,
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 18,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = cardFrame,
 		zIndex = 13,
+		stroke = true,
 	})
 
 	subLabel = ChunkyUI.createLabel({
@@ -329,7 +396,7 @@ function PlotUpgradeController.Init()
 		text = "Fishes automatically into your Bucket!",
 		size = UDim2.new(1, -162, 0, 32),
 		position = UDim2.new(0, 14, 0, 40),
-		textColor = Palette.Colors.PanelDark,
+		textColor = Color3.fromRGB(186, 194, 210),
 		textSize = 13,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = cardFrame,

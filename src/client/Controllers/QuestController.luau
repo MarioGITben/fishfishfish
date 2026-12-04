@@ -1,9 +1,10 @@
 --!strict
 
--- Chunky Bouncing 3D Tutorial & Guide Arrow Controller:
--- • Hovering downward-pointing 3D chunky brick arrow bouncing smoothly above the target (replaces stretched Beam!)
--- • When destination is > 45 studs away (e.g. "Where's the Shop?"), also shows a compact horizontal direction chevron
---   above the player pointing toward the target until you arrive (NEVER teleports the player!).
+-- Player-Attached 3D Tutorial & Guide Arrow Controller:
+-- • Attaches a crisp chunky 3D Arrow directly to the player (floating smoothly in front of your character
+--   pointing straight toward the next tutorial target or physical Harbor Shop, pulsing forward/back so you
+--   always know exactly which direction to walk!)
+-- • Also hovers a gentle bouncing 3D downward arrow right over the destination so it's unmistakable on arrival!
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -22,8 +23,8 @@ local QuestController = {}
 
 local arrowFolder: Folder? = nil
 local targetArrowModel: Model? = nil
+local playerFollowArrow: Model? = nil
 local targetPartRef: BasePart? = nil
-local playerChevron: Model? = nil
 local manualGuideTarget: string? = nil
 local lastAnnouncedStep = 0
 local bounceConn: RBXScriptConnection? = nil
@@ -45,45 +46,47 @@ local function makeArrowPart(parent: Instance, name: string, size: Vector3, colo
 	return p
 end
 
--- Builds a crisp chunky downward-pointing 3D brick arrow (shaft + stepped triangular head)
-local function buildBouncingArrow(color: Color3): Model
+-- Chunky downward-pointing 3D arrow hovering over the destination
+local function buildTargetDownArrow(color: Color3): Model
 	local m = Instance.new("Model")
 	m.Name = "BouncingGuideArrow"
 
-	local shaft = makeArrowPart(m, "Shaft", Vector3.new(1.1, 3.0, 1.1), color)
-	shaft.CFrame = CFrame.new(0, 2.2, 0)
+	local shaft = makeArrowPart(m, "Shaft", Vector3.new(0.95, 2.5, 0.95), color)
+	shaft.CFrame = CFrame.new(0, 1.9, 0)
 	m.PrimaryPart = shaft
 
-	-- Stepped chunky downward arrowhead
-	local h1 = makeArrowPart(m, "HeadTop", Vector3.new(3.2, 0.9, 1.3), color)
-	h1.CFrame = CFrame.new(0, 0.45, 0)
-	local h2 = makeArrowPart(m, "HeadMid", Vector3.new(2.1, 0.85, 1.25), color)
-	h2.CFrame = CFrame.new(0, -0.4, 0)
-	local h3 = makeArrowPart(m, "HeadTip", Vector3.new(1.0, 0.8, 1.15), Color3.fromRGB(255, 255, 224))
-	h3.CFrame = CFrame.new(0, -1.2, 0)
+	local h1 = makeArrowPart(m, "HeadTop", Vector3.new(2.7, 0.75, 1.1), color)
+	h1.CFrame = CFrame.new(0, 0.35, 0)
+	local h2 = makeArrowPart(m, "HeadMid", Vector3.new(1.8, 0.7, 1.05), color)
+	h2.CFrame = CFrame.new(0, -0.35, 0)
+	local h3 = makeArrowPart(m, "HeadTip", Vector3.new(0.85, 0.65, 0.95), Color3.fromRGB(255, 255, 224))
+	h3.CFrame = CFrame.new(0, -1.0, 0)
 
 	local pl = Instance.new("PointLight")
 	pl.Color = color
-	pl.Brightness = 2.0
-	pl.Range = 16
+	pl.Brightness = 1.8
+	pl.Range = 14
 	pl.Parent = shaft
 
 	return m
 end
 
--- Builds a compact horizontal forward-pointing chevron hovering above player when destination is far away
-local function buildDirectionChevron(color: Color3): Model
+-- Chunky horizontal 3D arrow attached to the player pointing forward (-Z) directly toward the target!
+local function buildPlayerFollowArrow(color: Color3): Model
 	local m = Instance.new("Model")
-	m.Name = "PlayerDirectionChevron"
+	m.Name = "PlayerFollowArrow"
 
-	local body = makeArrowPart(m, "Body", Vector3.new(0.45, 0.45, 1.6), color)
-	body.CFrame = CFrame.new(0, 0, 0)
-	m.PrimaryPart = body
+	local shaft = makeArrowPart(m, "Shaft", Vector3.new(0.55, 0.35, 1.75), color)
+	shaft.CFrame = CFrame.new(0, 0, 0.45)
+	m.PrimaryPart = shaft
 
-	local leftWing = makeArrowPart(m, "WingL", Vector3.new(0.4, 0.45, 1.1), color)
-	leftWing.CFrame = CFrame.new(-0.42, 0, -0.55) * CFrame.Angles(0, math.rad(-38), 0)
-	local rightWing = makeArrowPart(m, "WingR", Vector3.new(0.4, 0.45, 1.1), color)
-	rightWing.CFrame = CFrame.new(0.42, 0, -0.55) * CFrame.Angles(0, math.rad(38), 0)
+	-- Stepped forward-pointing arrowhead along -Z
+	local h1 = makeArrowPart(m, "HeadBack", Vector3.new(1.65, 0.38, 0.55), color)
+	h1.CFrame = CFrame.new(0, 0, -0.55)
+	local h2 = makeArrowPart(m, "HeadMid", Vector3.new(1.05, 0.38, 0.5), color)
+	h2.CFrame = CFrame.new(0, 0, -1.0)
+	local h3 = makeArrowPart(m, "HeadTip", Vector3.new(0.5, 0.38, 0.45), Color3.fromRGB(255, 255, 224))
+	h3.CFrame = CFrame.new(0, 0, -1.42)
 
 	return m
 end
@@ -97,9 +100,9 @@ local function clearArrow()
 		targetArrowModel:Destroy()
 		targetArrowModel = nil
 	end
-	if playerChevron then
-		playerChevron:Destroy()
-		playerChevron = nil
+	if playerFollowArrow then
+		playerFollowArrow:Destroy()
+		playerFollowArrow = nil
 	end
 	targetPartRef = nil
 end
@@ -157,15 +160,15 @@ local function setArrowTarget(targetName: string?, color: Color3?)
 	local col = color or Palette.Colors.Highlight
 	targetPartRef = targetPart
 
-	local arrow = buildBouncingArrow(col)
-	arrow.Parent = arrowFolder
-	targetArrowModel = arrow
+	local tArrow = buildTargetDownArrow(col)
+	tArrow.Parent = arrowFolder
+	targetArrowModel = tArrow
 
-	local chev = buildDirectionChevron(col)
-	chev.Parent = arrowFolder
-	playerChevron = chev
+	local pArrow = buildPlayerFollowArrow(col)
+	pArrow.Parent = arrowFolder
+	playerFollowArrow = pArrow
 
-	local hoverHeight = math.max(9.0, targetPart.Size.Y * 0.5 + 7.5)
+	local hoverHeight = math.max(8.5, targetPart.Size.Y * 0.5 + 7.0)
 	if targetName == "ShopStall" then
 		hoverHeight = 17.5
 	end
@@ -176,25 +179,28 @@ local function setArrowTarget(targetName: string?, color: Color3?)
 			return
 		end
 		local t = os.clock()
-		local bounceY = math.sin(t * 4.5) * 1.45
-		local spinY = t * 1.6
+		local bounceY = math.sin(t * 4.5) * 1.35
 		local basePos = targetPartRef.Position + Vector3.new(0, hoverHeight + bounceY, 0)
-		targetArrowModel:PivotTo(CFrame.new(basePos) * CFrame.Angles(0, spinY, 0))
+		targetArrowModel:PivotTo(CFrame.new(basePos) * CFrame.Angles(0, t * 1.5, 0))
 
-		-- Show compact directional chevron above player only when target is > 45 studs away
-		if playerChevron then
+		-- Player-attached chunky 3D guide arrow hovering right in front of the player pointing straight at the target!
+		if playerFollowArrow then
 			local char = localPlayer.Character
 			local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 			if hrp then
 				local flatDelta = Vector3.new(targetPartRef.Position.X - hrp.Position.X, 0, targetPartRef.Position.Z - hrp.Position.Z)
-				if flatDelta.Magnitude > 45 then
-					local hoverPos = hrp.Position + Vector3.new(0, 5.2 + math.sin(t * 5.0) * 0.35, 0)
-					playerChevron:PivotTo(CFrame.lookAt(hoverPos, hoverPos + flatDelta.Unit))
-					if playerChevron.Parent == nil then
-						playerChevron.Parent = arrowFolder
+				local dist = flatDelta.Magnitude
+				if dist > 8.5 then
+					local dir = flatDelta.Unit
+					local pulseFwd = 4.6 + math.sin(t * 5.2) * 0.55
+					local bobY = 0.25 + math.sin(t * 5.2) * 0.25
+					local pos = hrp.Position + dir * pulseFwd + Vector3.new(0, bobY, 0)
+					playerFollowArrow:PivotTo(CFrame.lookAt(pos, pos + dir))
+					if playerFollowArrow.Parent == nil then
+						playerFollowArrow.Parent = arrowFolder
 					end
-				elseif playerChevron.Parent ~= nil then
-					playerChevron.Parent = nil
+				elseif playerFollowArrow.Parent ~= nil then
+					playerFollowArrow.Parent = nil
 				end
 			end
 		end
@@ -228,12 +234,12 @@ local function refreshGuide(state: any)
 	setArrowTarget(step.arrowTarget, Palette.Colors.Highlight)
 end
 
--- "Where's the Shop?" — shows bouncing green 3D arrow over physical Harbor Shop + directional chevron (NO teleport!)
+-- "Where's the Shop?" — attaches green 3D guide arrow to player pointing straight to physical Harbor Shop (NO teleport!)
 function QuestController.showShopGuide()
 	manualGuideTarget = "ShopStall"
 	setArrowTarget("ShopStall", Palette.Colors.Success)
 	ToastQueue.push({
-		text = "🧭 Follow the bouncing green arrow to the Harbor Shop!",
+		text = "🧭 Follow the green arrow to the Harbor Shop!",
 		color = Palette.Colors.Success,
 		duration = 2.6,
 		mergeKey = "ShopGuide",
@@ -244,7 +250,7 @@ function QuestController.showPlotGuide()
 	manualGuideTarget = "Plot:MarketCounter"
 	setArrowTarget("Plot:MarketCounter", Palette.Colors.Water)
 	ToastQueue.push({
-		text = "🧭 Follow the bouncing blue arrow to your Harbor Plot!",
+		text = "🧭 Follow the blue arrow to your Harbor Plot!",
 		color = Palette.Colors.Water,
 		duration = 2.4,
 		mergeKey = "PlotGuide",
@@ -269,7 +275,6 @@ function QuestController.mount(_parentGui: ScreenGui?)
 		refreshGuide(State.get())
 	end)
 
-	-- Auto-clear manual guide arrow once player arrives at destination!
 	task.spawn(function()
 		while true do
 			task.wait(0.5)

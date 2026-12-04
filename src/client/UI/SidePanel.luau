@@ -1,10 +1,9 @@
 --!strict
 
--- Reusable Right-Side Slide-In Panel shell (design.md §2, §4, §9, §10):
--- • Keeps the harbor visible on the left instead of blocking center screen
--- • Adapts cleanly from phones (~56% width) to tablets/PC (~36-40% width) via UISizeConstraint
--- • Closes cleanly via large >=48px X button OR tapping the dimmed outside backdrop
--- • Registers with UIState so strictly ONE menu is open at a time and HUD fades smoothly
+-- Unified Dark-Slate Vibrant Modal / Drawer Shell (Reference Images 2 & 3):
+-- • Supports layout = "Center" (Fish Index, Harbor Shop, Missions, Fusion) OR layout = "Right" (Bag, Settings)
+-- • Dark charcoal body (#1A1D26) + vibrant diagonal-sheen striped header + bright red [X] close button
+-- • Smooth pop-in (Center) or slide-in (Right) animations, single-menu UIState integration, tap-outside backdrop close
 
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -32,19 +31,24 @@ function SidePanel.create(props: {
 	title: string,
 	headerColor: Color3,
 	parent: ScreenGui,
+	layout: ("Center" | "Right")?,
 	widthScale: number?,
+	heightScale: number?,
 	maxWidth: number?,
+	maxHeight: number?,
 }): SidePanelHandle
-	local widthScale = props.widthScale or 0.40
-	local maxWidth = props.maxWidth or 460
+	local layoutMode = props.layout or "Center"
+	local widthScale = props.widthScale or (if layoutMode == "Center" then 0.62 else 0.36)
+	local heightScale = props.heightScale or (if layoutMode == "Center" then 0.80 else 0.90)
+	local maxWidth = props.maxWidth or (if layoutMode == "Center" then 660 else 410)
+	local maxHeight = props.maxHeight or (if layoutMode == "Center" then 520 else 680)
 
-	-- Tap-outside backdrop scrim (gentle dim so harbor stays clearly visible!)
 	local backdrop = Instance.new("TextButton")
 	backdrop.Name = props.menuId .. "_Backdrop"
 	backdrop.Size = UDim2.fromScale(1, 1)
 	backdrop.Position = UDim2.fromScale(0, 0)
-	backdrop.BackgroundColor3 = Color3.fromRGB(14, 22, 36)
-	backdrop.BackgroundTransparency = 0.58
+	backdrop.BackgroundColor3 = Color3.fromRGB(10, 12, 18)
+	backdrop.BackgroundTransparency = 0.52
 	backdrop.BorderSizePixel = 0
 	backdrop.Text = ""
 	backdrop.AutoButtonColor = false
@@ -52,64 +56,43 @@ function SidePanel.create(props: {
 	backdrop.ZIndex = 24
 	backdrop.Parent = props.parent
 
+	local panelPos = if layoutMode == "Center" then UDim2.fromScale(0.5, 0.5) else UDim2.new(1, -12, 0.5, 0)
+	local panelAnchor = if layoutMode == "Center" then Vector2.new(0.5, 0.5) else Vector2.new(1, 0.5)
+
 	local panel = ChunkyUI.createPanel({
 		name = props.menuId .. "_SidePanel",
-		size = UDim2.new(widthScale, 0, 1, -20),
-		position = UDim2.new(1, 30, 0.5, 0),
-		anchorPoint = Vector2.new(1, 0.5),
-		bgColor = Palette.Colors.PanelBg,
+		size = UDim2.fromScale(widthScale, heightScale),
+		position = panelPos,
+		anchorPoint = panelAnchor,
+		bgColor = Palette.Colors.DarkPanelBg,
 		parent = backdrop,
 		zIndex = 25,
 	})
 
 	local constraint = Instance.new("UISizeConstraint")
-	constraint.MinSize = Vector2.new(286, 260)
-	constraint.MaxSize = Vector2.new(maxWidth, 820)
+	constraint.MinSize = Vector2.new(296, 260)
+	constraint.MaxSize = Vector2.new(maxWidth, maxHeight)
 	constraint.Parent = panel
 
-	local header = Instance.new("Frame")
-	header.Name = "Header"
-	header.Size = UDim2.new(1, 0, 0, 56)
-	header.BackgroundColor3 = props.headerColor
-	header.BorderSizePixel = 0
-	header.ZIndex = 26
-	header.Parent = panel
-	ChunkyUI.addCorner(header, Palette.UI.CornerRadius)
+	local panelScale = Instance.new("UIScale")
+	panelScale.Scale = 1
+	panelScale.Parent = panel
 
-	local titleLabel = ChunkyUI.createLabel({
-		name = "Title",
-		text = props.title,
-		size = UDim2.new(1, -74, 1, 0),
-		position = UDim2.new(0, 16, 0, 0),
-		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 21,
-		xAlign = Enum.TextXAlignment.Left,
-		parent = header,
-		zIndex = 27,
-		stroke = true,
-	})
-	titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
-
-	-- Large thumb-friendly >= 48x48 X button (design.md §10)
-	ChunkyUI.createGlossyButton({
-		name = "CloseBtn",
-		text = "X",
-		size = UDim2.fromOffset(48, 44),
-		position = UDim2.new(1, -8, 0.5, 0),
-		anchorPoint = Vector2.new(1, 0.5),
-		color = Palette.Colors.DangerAlert,
-		textSize = 21,
-		parent = header,
-		zIndex = 27,
-		onClick = function()
+	local header, titleLabel = ChunkyUI.createStripedHeader({
+		parent = panel,
+		title = props.title,
+		headerColor = props.headerColor,
+		height = 50,
+		zIndex = 26,
+		onClose = function()
 			UIState.closeMenu()
 		end,
 	})
 
 	local body = Instance.new("Frame")
 	body.Name = "Body"
-	body.Size = UDim2.new(1, -16, 1, -66)
-	body.Position = UDim2.new(0, 8, 0, 60)
+	body.Size = UDim2.new(1, -16, 1, -62)
+	body.Position = UDim2.new(0, 8, 0, 56)
 	body.BackgroundTransparency = 1
 	body.ZIndex = 26
 	body.Parent = panel
@@ -126,20 +109,41 @@ function SidePanel.create(props: {
 		isShown = visible
 		if visible then
 			backdrop.Visible = true
-			panel.Position = UDim2.new(1, 460, 0.5, 0)
-			TweenService:Create(panel, TweenInfo.new(0.24, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-				Position = UDim2.new(1, -10, 0.5, 0),
-			}):Play()
+			if layoutMode == "Center" then
+				panel.Position = UDim2.fromScale(0.5, 0.5)
+				panelScale.Scale = 0.86
+				TweenService:Create(panelScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+					Scale = 1.0,
+				}):Play()
+			else
+				panelScale.Scale = 1.0
+				panel.Position = UDim2.new(1, 440, 0.5, 0)
+				TweenService:Create(panel, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+					Position = UDim2.new(1, -12, 0.5, 0),
+				}):Play()
+			end
 		else
-			local tw = TweenService:Create(panel, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-				Position = UDim2.new(1, 480, 0.5, 0),
-			})
-			tw:Play()
-			tw.Completed:Connect(function()
-				if not isShown then
-					backdrop.Visible = false
-				end
-			end)
+			if layoutMode == "Center" then
+				local tw = TweenService:Create(panelScale, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+					Scale = 0.86,
+				})
+				tw:Play()
+				tw.Completed:Connect(function()
+					if not isShown then
+						backdrop.Visible = false
+					end
+				end)
+			else
+				local tw = TweenService:Create(panel, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+					Position = UDim2.new(1, 440, 0.5, 0),
+				})
+				tw:Play()
+				tw.Completed:Connect(function()
+					if not isShown then
+						backdrop.Visible = false
+					end
+				end)
+			end
 		end
 	end
 

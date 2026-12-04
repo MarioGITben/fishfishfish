@@ -18,6 +18,7 @@ local Palette = require(Shared.Config.Palette)
 local RarityConfig = require(Shared.Config.Rarity)
 local MutationsConfig = require(Shared.Config.Mutations)
 local Format = require(Shared.Util.Format)
+local WaterCheck = require(Shared.Util.WaterCheck)
 
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local InputMode = require(script.Parent.Parent.UI.InputMode)
@@ -105,9 +106,104 @@ function FishingController.onPhaseChanged(cb: (Phase) -> ())
 	task.defer(cb, phase)
 end
 
-function FishingController.triggerAction()
+-- Live glowing cyan water target ring preview (shows ONLY when facing valid open water!)
+local castRingFolder: Folder? = nil
+local castRingOuter: Part? = nil
+local castRingInner: Part? = nil
+
+local function ensureCastRing()
+	if castRingFolder and castRingFolder.Parent and castRingOuter and castRingInner then
+		return
+	end
+	local f = Instance.new("Folder")
+	f.Name = "ClientWaterCastRing"
+	f.Parent = workspace
+	castRingFolder = f
+
+	local outer = Instance.new("Part")
+	outer.Name = "OuterRing"
+	outer.Shape = Enum.PartType.Cylinder
+	outer.Size = Vector3.new(0.12, 4.4, 4.4)
+	outer.Color = Color3.fromRGB(72, 232, 255)
+	outer.Material = Enum.Material.Neon
+	outer.Transparency = 0.52
+	outer.Anchored = true
+	outer.CanCollide = false
+	outer.CanQuery = false
+	outer.CanTouch = false
+	outer.CastShadow = false
+	outer.Parent = f
+	castRingOuter = outer
+
+	local inner = Instance.new("Part")
+	inner.Name = "InnerDot"
+	inner.Shape = Enum.PartType.Cylinder
+	inner.Size = Vector3.new(0.16, 1.35, 1.35)
+	inner.Color = Color3.fromRGB(255, 255, 255)
+	inner.Material = Enum.Material.Neon
+	inner.Transparency = 0.25
+	inner.Anchored = true
+	inner.CanCollide = false
+	inner.CanQuery = false
+	inner.CanTouch = false
+	inner.CastShadow = false
+	inner.Parent = f
+	castRingInner = inner
+end
+
+local function hideCastRing()
+	if castRingOuter then
+		castRingOuter.Transparency = 1
+	end
+	if castRingInner then
+		castRingInner.Transparency = 1
+	end
+end
+
+local function raycastMouseToWorld(): Vector3?
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return nil
+	end
+	local mouseLoc = UserInputService:GetMouseLocation()
+	local unitRay = cam:ViewportPointToRay(mouseLoc.X, mouseLoc.Y)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore: { Instance } = {}
+	local char = Players.LocalPlayer.Character
+	if char then
+		table.insert(ignore, char)
+	end
+	if castRingFolder then
+		table.insert(ignore, castRingFolder)
+	end
+	local arrows = workspace:FindFirstChild("ClientGuideArrows")
+	if arrows then
+		table.insert(ignore, arrows)
+	end
+	params.FilterDescendantsInstances = ignore
+	params.IgnoreWater = true
+	local hit = workspace:Raycast(unitRay.Origin, unitRay.Direction * 120, params)
+	if hit then
+		return hit.Position
+	end
+	return nil
+end
+
+function FishingController.triggerAction(aimedWorldPos: Vector3?)
 	if phase == "Idle" then
-		Net.get("Cast"):FireServer()
+		local char = Players.LocalPlayer.Character
+		local check = WaterCheck.validateCast(char, aimedWorldPos)
+		if not check.ok then
+			ToastQueue.push({
+				text = WaterCheck.getReasonMessage(check.reason),
+				color = Palette.Colors.DangerAlert,
+				duration = 2.0,
+				mergeKey = "WaterCheck_" .. tostring(check.reason),
+			})
+			return
+		end
+		Net.get("Cast"):FireServer(check.splashPos)
 	elseif phase == "Biting" and activeBiteToken then
 		local tok = activeBiteToken
 		activeBiteToken = nil
@@ -344,8 +440,42 @@ function FishingController.Init()
 		elseif input.UserInputType == Enum.UserInputType.MouseButton1 and InputMode.isPC() then
 			local char = Players.LocalPlayer.Character
 			local tool = if char then char:FindFirstChildOfClass("Tool") else nil
-			if phase == "Biting" or (tool and tool:GetAttribute("RodId") ~= nil) then
+			if phase == "Biting" then
 				FishingController.triggerAction()
+			elseif tool and tool:GetAttribute("RodId") ~= nil then
+				local aimed = raycastMouseToWorld()
+				FishingController.triggerAction(aimed)
+			end
+		end
+	end)
+
+	-- Live Water Cast Target Ring loop (pulses cleanly on verified open water when idle!)
+	task.spawn(function()
+		while true do
+			task.wait(0.08)
+			if phase ~= "Idle" or UIState.get().hudDimmed then
+				hideCastRing()
+				continue
+			end
+			local char = Players.LocalPlayer.Character
+			local check = WaterCheck.validateCast(char, nil)
+			if check.ok and check.splashPos then
+				ensureCastRing()
+				local t = os.clock()
+				local pulse = 4.0 + math.sin(t * 4.5) * 0.55
+				local pos = check.splashPos + Vector3.new(0, 0.08, 0)
+				local upright = CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90))
+				if castRingOuter then
+					castRingOuter.Size = Vector3.new(0.12, pulse, pulse)
+					castRingOuter.CFrame = upright
+					castRingOuter.Transparency = 0.48
+				end
+				if castRingInner then
+					castRingInner.CFrame = upright
+					castRingInner.Transparency = 0.22
+				end
+			else
+				hideCastRing()
 			end
 		end
 	end)

@@ -19,6 +19,7 @@ local BaitConfig = require(Shared.Config.Bait)
 local HarborConfig = require(Shared.Config.Harbor)
 local RetentionConfig = require(Shared.Config.Retention)
 local Format = require(Shared.Util.Format)
+local WaterCheck = require(Shared.Util.WaterCheck)
 
 local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
@@ -277,8 +278,9 @@ local function evaluateContext(): ActionSpec?
 		end
 	end
 
-	-- 7. Near Fishing Water -> CAST (or Bag Full hint to Stock!)
-	if isNearFishingWater(pos) then
+	-- 7. Strictly Near & Facing Verified Open Fishing Water -> CAST (or Bag Full hint to Stock!)
+	local waterCheck = WaterCheck.validateCast(char, nil)
+	if waterCheck.ok then
 		local bagCap = math.max(1, tonumber(st.bagCapacity) or 5)
 		if bagCount >= bagCap then
 			return {
@@ -375,15 +377,15 @@ function ContextActionController.Init()
 	actionGui.DisplayOrder = 11
 	actionGui.Parent = playerGui
 
-	-- Big thumb-friendly lower-right ACTION button positioned cleanly ABOVE Roblox's Jump button!
+	-- Sleek thumb-friendly lower-right ACTION button positioned cleanly ABOVE Roblox's Jump button!
 	actionBtn = ChunkyUI.createGlossyButton({
 		name = "ContextActionBtn",
 		text = "🎣\nCAST",
-		size = UDim2.fromOffset(92, 86),
-		position = UDim2.new(1, -22, 1, -142),
+		size = UDim2.fromOffset(78, 72),
+		position = UDim2.new(1, -18, 1, -126),
 		anchorPoint = Vector2.new(1, 1),
 		color = Palette.Colors.Water,
-		textSize = 18,
+		textSize = 15,
 		parent = actionGui,
 		zIndex = 11,
 		onClick = function()
@@ -401,12 +403,12 @@ function ContextActionController.Init()
 	-- Compact Bait quick-cycler pill (visible ONLY beside CAST when player owns bait!)
 	baitPillBtn = ChunkyUI.createGlossyButton({
 		name = "ContextualBaitPill",
-		text = "🪱 BAIT: OFF",
-		size = UDim2.fromOffset(118, 44),
-		position = UDim2.new(1, -124, 1, -162),
+		text = "🪱 BAIT",
+		size = UDim2.fromOffset(96, 36),
+		position = UDim2.new(1, -104, 1, -142),
 		anchorPoint = Vector2.new(1, 1),
 		color = Palette.Colors.PanelDark,
-		textSize = 13,
+		textSize = 12,
 		parent = actionGui,
 		zIndex = 11,
 		onClick = function()

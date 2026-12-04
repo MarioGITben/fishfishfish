@@ -137,12 +137,88 @@ function IndexRewardService.claimMilestone(player: Player, milestoneId: any): (b
 	return true, "Claimed " .. targetMs.id
 end
 
+function IndexRewardService.claimAllMilestones(player: Player): (number, number, number)
+	local data = DataService.get(player)
+	if not data then
+		return 0, 0, 0
+	end
+
+	local claimedCount = 0
+	local totalCoins = 0
+	local totalPearls = 0
+	local rodUnlocked: string? = nil
+
+	for _, ms in ipairs(RetentionConfig.IndexMilestones) do
+		local progress = IndexRewardService.evaluateMilestone(data, ms)
+		if progress.complete and not progress.claimed then
+			data.claimedIndexMilestones[ms.id] = true
+			claimedCount += 1
+			if (ms.rewardMoney or 0) > 0 then
+				local amt = math.floor(ms.rewardMoney)
+				data.money += amt
+				data.stats.totalEarned += amt
+				totalCoins += amt
+			end
+			if (ms.rewardPearls or 0) > 0 then
+				local p = math.floor(ms.rewardPearls)
+				data.pearls += p
+				totalPearls += p
+			end
+			if ms.rewardRodId and RodsConfig.ById[ms.rewardRodId] then
+				data.rods[ms.rewardRodId] = true
+				data.equippedRod = ms.rewardRodId
+				RodToolService.giveEquippedRod(player)
+				rodUnlocked = RodsConfig.ById[ms.rewardRodId].displayName
+			end
+		end
+	end
+
+	if claimedCount == 0 then
+		Net.get("ActionError"):FireClient(player, {
+			code = "NothingToClaim",
+			message = "No completed Fish Index rewards ready to claim yet!",
+		})
+		return 0, 0, 0
+	end
+
+	if totalPearls > 0 then
+		Net.get("PearlDropped"):FireClient(player, {
+			amount = totalPearls,
+			source = "IndexMilestone",
+		})
+	end
+
+	DataService.syncClient(player)
+	DataService.saveNow(player)
+
+	local rodStr = if rodUnlocked then (" + " .. rodUnlocked .. "!") else ""
+	Net.get("UpgradeFeedback"):FireClient(player, {
+		category = "IndexMilestone",
+		itemId = "ClaimAll",
+		displayName = string.format(
+			"CLAIMED %d REWARDS! +$%d + %d Pearls%s",
+			claimedCount,
+			totalCoins,
+			totalPearls,
+			rodStr
+		),
+	})
+	return claimedCount, totalCoins, totalPearls
+end
+
 function IndexRewardService.Init()
 	Net.get("ClaimIndexReward").OnServerEvent:Connect(function(player, milestoneId)
 		if not RateLimiter.allow(player, "ClaimIndexReward", 0.5) then
 			return
 		end
 		IndexRewardService.claimMilestone(player, milestoneId)
+	end)
+
+	Net.get("ClaimAllIndexRewards").OnServerEvent:Connect(function(player)
+		if not RateLimiter.allow(player, "ClaimAllIndexRewards", 0.5) then
+			return
+		end
+		IndexRewardService.claimAllMilestones(player)
 	end)
 end
 

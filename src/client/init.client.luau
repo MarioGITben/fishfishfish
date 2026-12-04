@@ -5,6 +5,7 @@ local UI = script.UI
 local Controllers = script.Controllers
 
 local ToastQueue = require(UI.ToastQueue)
+local UiArrowTutorial = require(UI.UiArrowTutorial)
 local EffectsController = require(Controllers.EffectsController)
 local CatchPopupController = require(Controllers.CatchPopupController)
 local CustomPromptController = require(Controllers.CustomPromptController)
@@ -18,6 +19,7 @@ local HudController = require(Controllers.HudController)
 local PcHotbarController = require(Controllers.PcHotbarController)
 
 ToastQueue.Init()
+UiArrowTutorial.Init()
 EffectsController.Init()
 CatchPopupController.Init()
 CustomPromptController.Init()
