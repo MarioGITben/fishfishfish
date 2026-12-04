@@ -328,7 +328,20 @@ function FishingController.Init()
 
 		if payload.source == "Rod" then
 			if isBigMoment then
-				CatchPopupController.show(payload)
+				-- Let the high-rarity water-vortex eruption & hero zoom shine before popping the stats card!
+				local popupDelay = if payload.rarity == "Mythic"
+					then 0.60
+					elseif payload.rarity == "Legendary" then 0.50
+					elseif payload.rarity == "Epic" then 0.28
+					elseif payload.rarity == "Rare" then 0.20
+					else 0
+				if popupDelay > 0 then
+					task.delay(popupDelay, function()
+						CatchPopupController.show(payload)
+					end)
+				else
+					CatchPopupController.show(payload)
+				end
 				local tier = RarityConfig.Tiers[payload.rarity] or RarityConfig.Tiers.Rare
 				ToastQueue.push({
 					text = string.format("★ %s (%s • %s)", tostring(payload.displayName), Format.weight(payload.weight or 1), Format.money(payload.value or 1)),

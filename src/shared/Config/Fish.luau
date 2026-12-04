@@ -14,7 +14,7 @@ export type FishInfo = {
 	nightOnly: boolean?,
 }
 
--- 26 fish: 10 Shallow Dock, 13 Coral Bay, and 3 Night Tide Glow Fish
+-- 27 fish: 10 Shallow Dock, 13 Coral Bay, 3 Night Tide Glow Fish, and 1 Mythic Zone Sovereign
 local List: { FishInfo } = {
 	-- Shallow Dock (10 fish)
 	{
@@ -336,6 +336,20 @@ local List: { FishInfo } = {
 		shape = "Eel",
 		description = "Star-speckled nocturnal legend drawn out by the Night Tide.",
 		nightOnly = true,
+	},
+
+	-- Mythic Zone Sovereign (Poseidon's Sanctuary!)
+	{
+		id = "PoseidonsTridentFish",
+		displayName = "Poseidon's Trident Fish",
+		zone = "MythicZone",
+		rarity = "Mythic",
+		baseValue = 4800,
+		weightRange = { 35.0, 90.0 },
+		bodyColor = Color3.fromRGB(22, 108, 212),
+		accentColor = Color3.fromRGB(238, 186, 56),
+		shape = "Shark",
+		description = "A majestic aquatic ruler inspired by Poseidon, crowned with a glowing golden trident.",
 	},
 }
 

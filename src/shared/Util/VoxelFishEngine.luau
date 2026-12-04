@@ -1,0 +1,582 @@
+--!strict
+
+-- Reusable Chunky Stud-Voxel / LEGO-Brick Model Engine
+-- • 3D integer voxel canvas with X-mirroring, ellipsoids, lines, and fin planes
+-- • Exact 3D greedy cuboid brick merger (compresses ~1,500+ voxels into ~150-250 crisp brick Parts)
+-- • Authentic Roblox stud textures (Plastic + Studs), Neon emissives, and 3D world Highlight outlines
+-- • Semantic palette mutation remapper (Golden, Shiny, Giant, Rainbow, Glitched)
+-- • Articulated TailSegment + TailPivot for smooth swimming tail wag without drift
+
+export type RoleStyle = {
+	color: Color3,
+	material: Enum.Material?,
+	studs: boolean?,
+	transparency: number?,
+	reflectance: number?,
+}
+
+export type PaletteMap = { [string]: RoleStyle }
+
+export type CompileOptions = {
+	name: string,
+	scale: number?,
+	includeHighlight: boolean?,
+	outlineColor: Color3?,
+	tailSplitZ: number?,
+	tailPivotY: number?,
+	glowColor: Color3?,
+	glowBrightness: number?,
+	glowRange: number?,
+	sparkleRate: number?,
+	sparkleColorA: Color3?,
+	sparkleColorB: Color3?,
+}
+
+export type VoxelGrid = {
+	voxelSize: number,
+	cells: { [number]: string },
+	minX: number,
+	maxX: number,
+	minY: number,
+	maxY: number,
+	minZ: number,
+	maxZ: number,
+	set: (self: VoxelGrid, x: number, y: number, z: number, role: string?) -> (),
+	setMirrored: (self: VoxelGrid, x: number, y: number, z: number, role: string?) -> (),
+	get: (self: VoxelGrid, x: number, y: number, z: number) -> string?,
+	clear: (self: VoxelGrid, x: number, y: number, z: number) -> (),
+	fillBox: (self: VoxelGrid, x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, role: string, mirrored: boolean?) -> (),
+	fillEllipsoid: (
+		self: VoxelGrid,
+		cx: number,
+		cy: number,
+		cz: number,
+		rx: number,
+		ry: number,
+		rz: number,
+		role: string,
+		predicate: ((number, number, number, number) -> string?)?
+	) -> (),
+	drawLine: (self: VoxelGrid, x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, role: string, mirrored: boolean?) -> (),
+}
+
+local VoxelFishEngine = {}
+
+local OFFSET = 256
+local STRIDE_Y = 512
+local STRIDE_Z = 512 * 512
+
+local function packKey(x: number, y: number, z: number): number
+	return (x + OFFSET) + (y + OFFSET) * STRIDE_Y + (z + OFFSET) * STRIDE_Z
+end
+
+local function roundInt(n: number): number
+	return math.floor(n + 0.5)
+end
+
+function VoxelFishEngine.createGrid(voxelSize: number): VoxelGrid
+	local grid: any = {
+		voxelSize = voxelSize,
+		cells = {},
+		minX = 9999,
+		maxX = -9999,
+		minY = 9999,
+		maxY = -9999,
+		minZ = 9999,
+		maxZ = -9999,
+	}
+
+	function grid:set(x: number, y: number, z: number, role: string?)
+		local ix = roundInt(x)
+		local iy = roundInt(y)
+		local iz = roundInt(z)
+		local k = packKey(ix, iy, iz)
+		if role == nil then
+			self.cells[k] = nil
+			return
+		end
+		self.cells[k] = role
+		if ix < self.minX then self.minX = ix end
+		if ix > self.maxX then self.maxX = ix end
+		if iy < self.minY then self.minY = iy end
+		if iy > self.maxY then self.maxY = iy end
+		if iz < self.minZ then self.minZ = iz end
+		if iz > self.maxZ then self.maxZ = iz end
+	end
+
+	function grid:setMirrored(x: number, y: number, z: number, role: string?)
+		local ix = roundInt(x)
+		self:set(ix, y, z, role)
+		if ix ~= 0 then
+			self:set(-ix, y, z, role)
+		end
+	end
+
+	function grid:get(x: number, y: number, z: number): string?
+		return self.cells[packKey(roundInt(x), roundInt(y), roundInt(z))]
+	end
+
+	function grid:clear(x: number, y: number, z: number)
+		self.cells[packKey(roundInt(x), roundInt(y), roundInt(z))] = nil
+	end
+
+	function grid:fillBox(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, role: string, mirrored: boolean?)
+		local ax, bx = math.min(roundInt(x1), roundInt(x2)), math.max(roundInt(x1), roundInt(x2))
+		local ay, by = math.min(roundInt(y1), roundInt(y2)), math.max(roundInt(y1), roundInt(y2))
+		local az, bz = math.min(roundInt(z1), roundInt(z2)), math.max(roundInt(z1), roundInt(z2))
+		for ix = ax, bx do
+			for iy = ay, by do
+				for iz = az, bz do
+					if mirrored then
+						self:setMirrored(ix, iy, iz, role)
+					else
+						self:set(ix, iy, iz, role)
+					end
+				end
+			end
+		end
+	end
+
+	function grid:fillEllipsoid(
+		cx: number,
+		cy: number,
+		cz: number,
+		rx: number,
+		ry: number,
+		rz: number,
+		role: string,
+		predicate: ((number, number, number, number) -> string?)?
+	)
+		local x0, x1 = math.floor(cx - rx), math.ceil(cx + rx)
+		local y0, y1 = math.floor(cy - ry), math.ceil(cy + ry)
+		local z0, z1 = math.floor(cz - rz), math.ceil(cz + rz)
+		local invRx = 1 / math.max(0.01, rx)
+		local invRy = 1 / math.max(0.01, ry)
+		local invRz = 1 / math.max(0.01, rz)
+
+		for ix = x0, x1 do
+			local dx = (ix - cx) * invRx
+			local dx2 = dx * dx
+			if dx2 > 1.02 then continue end
+			for iy = y0, y1 do
+				local dy = (iy - cy) * invRy
+				local dxy2 = dx2 + dy * dy
+				if dxy2 > 1.02 then continue end
+				for iz = z0, z1 do
+					local dz = (iz - cz) * invRz
+					local dist2 = dxy2 + dz * dz
+					if dist2 <= 1.0 then
+						if predicate then
+							local chosen = predicate(ix, iy, iz, dist2)
+							if chosen ~= nil then
+								self:set(ix, iy, iz, chosen)
+							end
+						else
+							self:set(ix, iy, iz, role)
+						end
+					end
+				end
+			end
+		end
+	end
+
+	function grid:drawLine(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, role: string, mirrored: boolean?)
+		local dx = x2 - x1
+		local dy = y2 - y1
+		local dz = z2 - z1
+		local steps = math.max(1, math.ceil(math.max(math.abs(dx), math.abs(dy), math.abs(dz)) * 2))
+		for i = 0, steps do
+			local t = i / steps
+			local px = x1 + dx * t
+			local py = y1 + dy * t
+			local pz = z1 + dz * t
+			if mirrored then
+				self:setMirrored(px, py, pz, role)
+			else
+				self:set(px, py, pz, role)
+			end
+		end
+	end
+
+	return grid :: VoxelGrid
+end
+
+-- Transforms semantic color roles cleanly per mutation while keeping sculptural contrast intact!
+function VoxelFishEngine.applyMutationPalette(basePalette: PaletteMap, mutationId: string?): PaletteMap
+	if not mutationId then
+		return basePalette
+	end
+
+	local out: PaletteMap = {}
+	for role, style in pairs(basePalette) do
+		local c = style.color
+		local h, s, v = c:ToHSV()
+		local mat = style.material
+		local studs = style.studs
+		local tr = style.transparency
+		local refl = style.reflectance
+
+		local isGlow = (mat == Enum.Material.Neon)
+		local isDark = (v < 0.28)
+		local isTeeth = (role == "teethWhite" or role == "mouthDark" or role == "mouthCrimson")
+
+		if mutationId == "Golden" then
+			if isTeeth then
+				out[role] = { color = c, material = mat, studs = studs, transparency = tr, reflectance = refl }
+			elseif isGlow then
+				out[role] = { color = Color3.fromRGB(255, 248, 178), material = Enum.Material.Neon, studs = false, transparency = tr }
+			elseif isDark then
+				out[role] = { color = Color3.fromRGB(112, 74, 16), material = Enum.Material.Plastic, studs = true, transparency = tr }
+			else
+				local goldV = math.clamp(0.58 + v * 0.42, 0.55, 1.0)
+				out[role] = {
+					color = Color3.fromHSV(0.125, math.clamp(0.75 + (1 - v) * 0.2, 0.6, 0.96), goldV),
+					material = Enum.Material.Metal,
+					studs = false,
+					reflectance = 0.25,
+					transparency = tr,
+				}
+			end
+		elseif mutationId == "Shiny" then
+			if isTeeth then
+				out[role] = { color = c, material = mat, studs = studs, transparency = tr }
+			elseif isGlow then
+				out[role] = { color = Color3.fromRGB(220, 252, 255), material = Enum.Material.Neon, studs = false, transparency = tr }
+			elseif isDark then
+				out[role] = { color = Color3.fromHSV(h, math.clamp(s * 0.9, 0.2, 1), math.clamp(v + 0.14, 0, 1)), material = Enum.Material.Plastic, studs = true, transparency = tr }
+			else
+				local promoteGlow = (role == "armorGold" or role == "armorGoldBright" or role == "ceruleanLight" or role == "iceWhite")
+				out[role] = {
+					color = Color3.fromHSV(h, math.clamp(s * 0.72, 0.15, 0.95), math.clamp(v + 0.22, 0.45, 1)),
+					material = if promoteGlow then Enum.Material.Neon else Enum.Material.Plastic,
+					studs = not promoteGlow,
+					reflectance = if promoteGlow then 0 else 0.18,
+					transparency = tr,
+				}
+			end
+		elseif mutationId == "Rainbow" then
+			if isTeeth then
+				out[role] = { color = c, material = mat, studs = studs, transparency = tr }
+			elseif isGlow then
+				out[role] = { color = Color3.fromRGB(110, 252, 255), material = Enum.Material.Neon, studs = false, transparency = tr }
+			elseif isDark then
+				out[role] = { color = Color3.fromRGB(48, 18, 86), material = Enum.Material.Plastic, studs = true, transparency = tr }
+			else
+				local shiftedH = (h + 0.42) % 1.0
+				if role == "armorGold" or role == "armorGoldBright" then
+					shiftedH = 0.14 -- vibrant prismatic gold
+				elseif role == "ceruleanLight" or role == "iceWhite" then
+					shiftedH = 0.50 -- electric cyan
+				elseif role == "oceanBlue" or role == "sharkGray" then
+					shiftedH = 0.85 -- vivid magenta-pink
+				elseif role == "deepBlue" then
+					shiftedH = 0.72 -- royal violet
+				end
+				out[role] = {
+					color = Color3.fromHSV(shiftedH, 0.85, math.clamp(v + 0.18, 0.55, 1)),
+					material = if role == "armorGoldBright" then Enum.Material.Neon else Enum.Material.Plastic,
+					studs = role ~= "armorGoldBright",
+					transparency = tr,
+				}
+			end
+		elseif mutationId == "Glitched" then
+			if isTeeth then
+				out[role] = { color = Color3.fromRGB(255, 64, 210), material = Enum.Material.Neon, studs = false, transparency = tr }
+			elseif isGlow then
+				out[role] = { color = Color3.fromRGB(0, 255, 224), material = Enum.Material.Neon, studs = false, transparency = tr }
+			elseif isDark then
+				out[role] = { color = Color3.fromRGB(10, 12, 22), material = Enum.Material.Plastic, studs = true, transparency = tr }
+			else
+				local isAlt = (role == "armorGold" or role == "armorGoldBright" or role == "ceruleanLight" or role == "iceWhite")
+				out[role] = {
+					color = if isAlt then Color3.fromRGB(255, 42, 180) else Color3.fromRGB(0, 228, 206),
+					material = if isAlt then Enum.Material.Neon else Enum.Material.Plastic,
+					studs = not isAlt,
+					transparency = tr,
+				}
+			end
+		else
+			-- Giant or unknown mutation preserves exact base colors
+			out[role] = { color = c, material = mat, studs = studs, transparency = tr, reflectance = refl }
+		end
+	end
+	return out
+end
+
+local function makeBrickPart(name: string, size: Vector3, pos: Vector3, style: RoleStyle): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.CFrame = CFrame.new(pos)
+	p.Color = style.color
+
+	local mat = style.material or Enum.Material.Plastic
+	p.Material = mat
+	p.Transparency = style.transparency or 0
+	p.Reflectance = style.reflectance or 0
+
+	local useStuds = if style.studs ~= nil then style.studs else (mat == Enum.Material.Plastic)
+	if useStuds and mat == Enum.Material.Plastic then
+		p.TopSurface = Enum.SurfaceType.Studs
+		p.FrontSurface = Enum.SurfaceType.Studs
+		p.BackSurface = Enum.SurfaceType.Studs
+		p.LeftSurface = Enum.SurfaceType.Studs
+		p.RightSurface = Enum.SurfaceType.Studs
+		p.BottomSurface = Enum.SurfaceType.Smooth
+	else
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.FrontSurface = Enum.SurfaceType.Smooth
+		p.BackSurface = Enum.SurfaceType.Smooth
+		p.LeftSurface = Enum.SurfaceType.Smooth
+		p.RightSurface = Enum.SurfaceType.Smooth
+	end
+
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = (mat ~= Enum.Material.Neon)
+	return p
+end
+
+local function greedyMergeRegion(
+	grid: VoxelGrid,
+	palette: PaletteMap,
+	zMin: number,
+	zMax: number,
+	scale: number,
+	parent: Instance,
+	prefix: string
+): number
+	if zMin > zMax or grid.minX > grid.maxX then
+		return 0
+	end
+
+	local cells = grid.cells
+	local visited: { [number]: boolean } = {}
+	local step = grid.voxelSize * scale
+	local count = 0
+
+	for iy = grid.minY, grid.maxY do
+		for iz = zMin, zMax do
+			for ix = grid.minX, grid.maxX do
+				local k = packKey(ix, iy, iz)
+				local role = cells[k]
+				if role == nil or visited[k] then
+					continue
+				end
+
+				-- 1. Expand along +X
+				local w = 1
+				while ix + w <= grid.maxX do
+					local nk = packKey(ix + w, iy, iz)
+					if cells[nk] == role and not visited[nk] then
+						w += 1
+					else
+						break
+					end
+				end
+
+				-- 2. Expand along +Z
+				local d = 1
+				while iz + d <= zMax do
+					local okZ = true
+					for ox = 0, w - 1 do
+						local nk = packKey(ix + ox, iy, iz + d)
+						if cells[nk] ~= role or visited[nk] then
+							okZ = false
+							break
+						end
+					end
+					if okZ then
+						d += 1
+					else
+						break
+					end
+				end
+
+				-- 3. Expand along +Y
+				local h = 1
+				while iy + h <= grid.maxY do
+					local okY = true
+					for oz = 0, d - 1 do
+						for ox = 0, w - 1 do
+							local nk = packKey(ix + ox, iy + h, iz + oz)
+							if cells[nk] ~= role or visited[nk] then
+								okY = false
+								break
+							end
+						end
+						if not okY then
+							break
+						end
+					end
+					if okY then
+						h += 1
+					else
+						break
+					end
+				end
+
+				-- Mark cuboid visited
+				for oy = 0, h - 1 do
+					for oz = 0, d - 1 do
+						for ox = 0, w - 1 do
+							visited[packKey(ix + ox, iy + oy, iz + oz)] = true
+						end
+					end
+				end
+
+				local style = palette[role]
+				if style then
+					count += 1
+					local size = Vector3.new(w * step, h * step, d * step)
+					local center = Vector3.new(
+						(ix + (w - 1) * 0.5) * step,
+						(iy + (h - 1) * 0.5) * step,
+						(iz + (d - 1) * 0.5) * step
+					)
+					local part = makeBrickPart(prefix .. "_" .. role .. "_" .. tostring(count), size, center, style)
+					part.Parent = parent
+				end
+			end
+		end
+	end
+
+	return count
+end
+
+function VoxelFishEngine.compile(grid: VoxelGrid, palette: PaletteMap, options: CompileOptions): Model
+	local scale = options.scale or 1.0
+	local step = grid.voxelSize * scale
+
+	local model = Instance.new("Model")
+	model.Name = options.name
+
+	-- Centered PrimaryPart at (0, 0, 0) so PivotTo & scaling match every game system seamlessly
+	local core = Instance.new("Part")
+	core.Name = "BodyCore"
+	core.Size = Vector3.new(0.4 * scale, 0.4 * scale, 0.4 * scale)
+	core.CFrame = CFrame.new(0, 0, 0)
+	core.Transparency = 1
+	core.Anchored = true
+	core.CanCollide = false
+	core.CanQuery = false
+	core.CanTouch = false
+	core.CastShadow = false
+	core.Parent = model
+	model.PrimaryPart = core
+
+	if options.tailSplitZ ~= nil and options.tailSplitZ <= grid.maxZ then
+		local splitZ = roundInt(options.tailSplitZ)
+		greedyMergeRegion(grid, palette, grid.minZ, splitZ - 1, scale, model, "B")
+
+		local pivotY = (options.tailPivotY or 0) * step
+		local pivotZ = (splitZ - 0.5) * step
+		local tailPivot = Instance.new("Part")
+		tailPivot.Name = "TailPivot"
+		tailPivot.Size = Vector3.new(0.2 * scale, 0.2 * scale, 0.2 * scale)
+		tailPivot.CFrame = CFrame.new(0, pivotY, pivotZ)
+		tailPivot.Transparency = 1
+		tailPivot.Anchored = true
+		tailPivot.CanCollide = false
+		tailPivot.CanQuery = false
+		tailPivot.CanTouch = false
+		tailPivot.CastShadow = false
+		tailPivot.Parent = model
+
+		local tailFolder = Instance.new("Folder")
+		tailFolder.Name = "TailSegment"
+		tailFolder.Parent = model
+		greedyMergeRegion(grid, palette, splitZ, grid.maxZ, scale, tailFolder, "T")
+	else
+		greedyMergeRegion(grid, palette, grid.minZ, grid.maxZ, scale, model, "B")
+	end
+
+	-- Crisp dark comic/voxel outline in 3D Workspace (stripped automatically inside UI ViewportFrames)
+	if options.includeHighlight ~= false then
+		local hl = Instance.new("Highlight")
+		hl.Name = "VoxelOutline"
+		hl.FillTransparency = 1
+		hl.OutlineColor = options.outlineColor or Color3.fromRGB(12, 14, 22)
+		hl.OutlineTransparency = 0
+		hl.DepthMode = Enum.HighlightDepthMode.Occluded
+		hl.Adornee = model
+		hl.Parent = model
+	end
+
+	if options.glowColor then
+		local light = Instance.new("PointLight")
+		light.Color = options.glowColor
+		light.Brightness = options.glowBrightness or 2.4
+		light.Range = (options.glowRange or 11) * scale
+		light.Parent = core
+	end
+
+	if options.sparkleRate and options.sparkleRate > 0 then
+		local colA = options.sparkleColorA or options.glowColor or Color3.fromRGB(68, 232, 255)
+		local colB = options.sparkleColorB or Color3.fromRGB(255, 240, 150)
+		local sparkles = Instance.new("ParticleEmitter")
+		sparkles.Name = "RaritySparkles"
+		sparkles.Color = ColorSequence.new(colA, colB)
+		sparkles.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.34 * scale),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		sparkles.Lifetime = NumberRange.new(0.5, 1.0)
+		sparkles.Rate = options.sparkleRate
+		sparkles.Speed = NumberRange.new(1.2, 3.6)
+		sparkles.SpreadAngle = Vector2.new(180, 180)
+		sparkles.LightEmission = 0.85
+		sparkles.Parent = core
+	end
+
+	return model
+end
+
+-- Drift-free articulated tail wag animator for Ocean Sharks & Aquarium Swimmers!
+-- Call AFTER model:PivotTo(...) each frame. Caches each tail brick's un-wagged offset from TailPivot on first call.
+export type TailWagState = {
+	pivot: BasePart,
+	parts: { { part: BasePart, relCF: CFrame } },
+}
+
+function VoxelFishEngine.captureTailWagState(model: Model): TailWagState?
+	local pivot = model:FindFirstChild("TailPivot")
+	local seg = model:FindFirstChild("TailSegment")
+	if not pivot or not pivot:IsA("BasePart") or not seg then
+		return nil
+	end
+	local list: { { part: BasePart, relCF: CFrame } } = {}
+	local invPivot = pivot.CFrame:Inverse()
+	for _, desc in ipairs(seg:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			table.insert(list, {
+				part = desc,
+				relCF = invPivot * desc.CFrame,
+			})
+		end
+	end
+	if #list == 0 then
+		return nil
+	end
+	return {
+		pivot = pivot,
+		parts = list,
+	}
+end
+
+function VoxelFishEngine.applyTailWag(state: TailWagState?, yawRadians: number)
+	if not state or not state.pivot.Parent then
+		return
+	end
+	local swung = state.pivot.CFrame * CFrame.Angles(0, yawRadians, 0)
+	for _, entry in ipairs(state.parts) do
+		if entry.part.Parent then
+			entry.part.CFrame = swung * entry.relCF
+		end
+	end
+end
+
+return VoxelFishEngine

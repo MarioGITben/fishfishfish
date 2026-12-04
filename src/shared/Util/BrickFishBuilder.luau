@@ -8,7 +8,43 @@ local FishConfig = require(Config.Fish)
 local RarityConfig = require(Config.Rarity)
 local MutationsConfig = require(Config.Mutations)
 
+local FishModelsFolder = script.Parent:FindFirstChild("FishModels")
+local PoseidonsTridentFish = if FishModelsFolder and FishModelsFolder:FindFirstChild("PoseidonsTridentFish")
+	then require(FishModelsFolder.PoseidonsTridentFish)
+	else nil
+local GreatWhiteShark = if FishModelsFolder and FishModelsFolder:FindFirstChild("GreatWhiteShark")
+	then require(FishModelsFolder.GreatWhiteShark)
+	else nil
+
 local BrickFishBuilder = {}
+
+-- In-memory template cache per (fishId, mutationId) so stud-voxel spawns take <0.1ms via :Clone()!
+local voxelTemplateCache: { [string]: Model } = {}
+
+type CustomBuilderFn = (scale: number, mutationId: string?) -> Model
+
+local CUSTOM_BUILDERS: { [string]: CustomBuilderFn } = {}
+if PoseidonsTridentFish then
+	CUSTOM_BUILDERS.PoseidonsTridentFish = function(scale: number, mutationId: string?): Model
+		return PoseidonsTridentFish.build(scale, mutationId, true)
+	end
+end
+if GreatWhiteShark then
+	CUSTOM_BUILDERS.GoldenReefShark = function(scale: number, mutationId: string?): Model
+		return GreatWhiteShark.buildGoldenReefShark(scale, mutationId, true)
+	end
+end
+
+function BrickFishBuilder.hasCustomModel(fishId: string): boolean
+	return CUSTOM_BUILDERS[fishId] ~= nil
+end
+
+function BrickFishBuilder.clearCache()
+	for k, mdl in pairs(voxelTemplateCache) do
+		mdl:Destroy()
+		voxelTemplateCache[k] = nil
+	end
+end
 
 local function makePart(name: string, size: Vector3, color: Color3, material: Enum.Material?, shape: Enum.PartType?): Part
 	local part = Instance.new("Part")
@@ -30,6 +66,19 @@ function BrickFishBuilder.build(fishId: string, mutationId: string?): Model
 	local info = FishConfig.ById[fishId] or FishConfig.List[1]
 	local rarity = RarityConfig.Tiers[info.rarity] or RarityConfig.Tiers.Common
 	local mutation = if mutationId then MutationsConfig.ById[mutationId] else nil
+
+	local customFn = CUSTOM_BUILDERS[info.id]
+	if customFn then
+		local mutKey = if mutation then mutation.id else "Base"
+		local cacheKey = info.id .. "::" .. mutKey
+		local cached = voxelTemplateCache[cacheKey]
+		if not cached then
+			local scale = if mutation and mutation.id == "Giant" then (mutation.scale or 2.0) else 1.0
+			cached = customFn(scale, if mutation then mutation.id else nil)
+			voxelTemplateCache[cacheKey] = cached
+		end
+		return cached:Clone()
+	end
 
 	local bodyColor = info.bodyColor
 	local accentColor = info.accentColor

@@ -25,7 +25,7 @@ type BoatRecord = {
 	model: Model,
 	driverSeat: VehicleSeat,
 	allSeats: { BasePart },
-	location: "Home" | "CoralBay" | "Sailing" | "Exploring",
+	location: "Home" | "CoralBay" | "MythicZone" | "Sailing" | "Exploring",
 	anchored: boolean,
 	sailToken: number,
 }
@@ -64,7 +64,24 @@ local function isNearCoralBayDock(pos: Vector3): boolean
 	if dock and dock:IsA("BasePart") then
 		return math.abs(pos.X - dock.Position.X) <= 135 and math.abs(pos.Z - (dock.Position.Z + 40)) <= 95
 	end
-	return pos.Z >= 580
+	return pos.Z >= 580 and pos.X < 30
+end
+
+local function getMythicParkingCFrame(plotId: number): CFrame
+	local island = workspace:FindFirstChild("MythicZoneIsland")
+	local dock = if island then island:FindFirstChild("MythicBoatParking", true) else nil
+	local basePos = if dock and dock:IsA("BasePart") then dock.Position else Vector3.new(190, WATER_Y, 696)
+	local slotOffsetX = ((plotId - 4.5) * 11.5)
+	return CFrame.new(basePos.X + slotOffsetX, WATER_Y, basePos.Z)
+end
+
+local function isNearMythicZoneDock(pos: Vector3): boolean
+	local island = workspace:FindFirstChild("MythicZoneIsland")
+	local dock = if island then island:FindFirstChild("MythicBoatParking", true) else nil
+	if dock and dock:IsA("BasePart") then
+		return math.abs(pos.X - dock.Position.X) <= 115 and math.abs(pos.Z - (dock.Position.Z + 45)) <= 100
+	end
+	return pos.X >= 75 and pos.Z >= 650
 end
 
 local function syncRiderUI(player: Player, rec: BoatRecord?, isSeated: boolean)
@@ -301,7 +318,7 @@ function BoatService.sailBoat(player: Player, destination: any)
 	if not RateLimiter.allow(player, "SailBoat", 1.0) then
 		return
 	end
-	if destination ~= "CoralBay" and destination ~= "Home" then
+	if destination ~= "CoralBay" and destination ~= "MythicZone" and destination ~= "Home" then
 		return
 	end
 
@@ -328,10 +345,61 @@ function BoatService.sailBoat(player: Player, destination: any)
 	local boatInfo = BoatsConfig.ById[rec.boatId] or BoatsConfig.List[1]
 	local speed = boatInfo.speed
 	local waypoints: { Vector3 }
-	if rec.location == "Exploring" and rec.model.PrimaryPart then
-		local curPos = Vector3.new(rec.model.PrimaryPart.Position.X, WATER_Y, rec.model.PrimaryPart.Position.Z)
-		local berthPos = getBerthCFrame(rec.plotId).Position
-		local islandPos = getIslandParkingCFrame(rec.plotId).Position
+	local curPos = if rec.model.PrimaryPart
+		then Vector3.new(rec.model.PrimaryPart.Position.X, WATER_Y, rec.model.PrimaryPart.Position.Z)
+		else getBerthCFrame(rec.plotId).Position
+	local berthPos = getBerthCFrame(rec.plotId).Position
+	local islandPos = getIslandParkingCFrame(rec.plotId).Position
+	local mythicPos = getMythicParkingCFrame(rec.plotId).Position
+
+	if destination == "MythicZone" then
+		if curPos.Z >= 120 then
+			-- Sailing directly across the Deep Ocean from Coral Bay, south plots, or mid-ocean
+			waypoints = {
+				curPos,
+				Vector3.new((curPos.X + mythicPos.X) * 0.5, WATER_Y, math.min(mythicPos.Z - 48, math.max(curPos.Z, 260))),
+				Vector3.new(mythicPos.X, WATER_Y, mythicPos.Z - 42),
+				mythicPos,
+			}
+		else
+			-- From North plots: sail East around Harbor Shop Plaza then straight South to Poseidon's Sanctuary!
+			waypoints = {
+				curPos,
+				Vector3.new(curPos.X, WATER_Y, -108),
+				Vector3.new(210, WATER_Y, -108),
+				Vector3.new(210, WATER_Y, 180),
+				Vector3.new(mythicPos.X, WATER_Y, mythicPos.Z - 42),
+				mythicPos,
+			}
+		end
+	elseif rec.location == "MythicZone" then
+		if destination == "CoralBay" then
+			waypoints = {
+				curPos,
+				Vector3.new(curPos.X, WATER_Y, curPos.Z - 55),
+				Vector3.new(islandPos.X, WATER_Y, islandPos.Z - 55),
+				islandPos,
+			}
+		else
+			-- Returning Home from Mythic Zone
+			if rec.plotId >= 5 then
+				waypoints = {
+					curPos,
+					Vector3.new(curPos.X, WATER_Y, 160),
+					Vector3.new(berthPos.X, WATER_Y, 135),
+					berthPos,
+				}
+			else
+				waypoints = {
+					curPos,
+					Vector3.new(210, WATER_Y, 160),
+					Vector3.new(210, WATER_Y, -108),
+					Vector3.new(berthPos.X, WATER_Y, -108),
+					berthPos,
+				}
+			end
+		end
+	elseif rec.location == "Exploring" and rec.model.PrimaryPart then
 		if destination == "CoralBay" then
 			if curPos.Z >= 95 then
 				waypoints = { curPos, Vector3.new(islandPos.X, WATER_Y, math.min(islandPos.Z - 35, math.max(curPos.Z, 150))), islandPos }
@@ -419,6 +487,7 @@ function BoatService.sailBoat(player: Player, destination: any)
 		-- Park cleanly at final berth / landing dock
 		local finalCF = if destination == "CoralBay"
 			then getIslandParkingCFrame(rec.plotId)
+			elseif destination == "MythicZone" then getMythicParkingCFrame(rec.plotId)
 			else getBerthCFrame(rec.plotId)
 		rec.model:PivotTo(finalCF)
 		rec.location = destination
@@ -426,17 +495,24 @@ function BoatService.sailBoat(player: Player, destination: any)
 		local riders = getSeatedPlayers(rec)
 		for _, rider in ipairs(riders) do
 			if destination == "CoralBay" then
+				DataService.setOnMythicZone(rider, false)
 				CoralBayService.onArriveCoralBay(rider)
+			elseif destination == "MythicZone" then
+				CoralBayService.onReturnHome(rider)
+				DataService.setOnMythicZone(rider, true)
 			else
+				DataService.setOnMythicZone(rider, false)
 				CoralBayService.onReturnHome(rider)
 			end
 			syncRiderUI(rider, rec, true)
 		end
 
-		-- Gently unseat onto the Landing Dock when arriving at Coral Bay so players can fish right away
-		if destination == "CoralBay" then
-			local island = workspace:FindFirstChild("CoralBayIsland")
-			local landSpawn = if island then island:FindFirstChild("IslandLandingSpawn", true) else nil
+		-- Gently unseat onto the Landing Dock when arriving at Coral Bay or Mythic Zone so players can fish right away
+		if destination == "CoralBay" or destination == "MythicZone" then
+			local islandName = if destination == "MythicZone" then "MythicZoneIsland" else "CoralBayIsland"
+			local spawnName = if destination == "MythicZone" then "MythicLandingSpawn" else "IslandLandingSpawn"
+			local island = workspace:FindFirstChild(islandName)
+			local landSpawn = if island then island:FindFirstChild(spawnName, true) else nil
 			task.delay(0.35, function()
 				if rec.sailToken ~= myToken then
 					return
@@ -493,6 +569,7 @@ function BoatService.Init()
 
 	PlotService.onTeleportHome(function(player)
 		-- Safely unseat & return player's boat to home berth when tapping MY HARBOR
+		DataService.setOnMythicZone(player, false)
 		if player.Character then
 			local hum = player.Character:FindFirstChildOfClass("Humanoid")
 			if hum then
@@ -611,11 +688,26 @@ function BoatService.Start()
 							local bobPos = Vector3.new(candidatePos.X, WATER_Y + waveBob, candidatePos.Z)
 							rec.model:PivotTo(CFrame.new(bobPos) * (nextCF - nextCF.Position))
 							movingNow = math.abs(throttle) > 0.08
-							-- Auto-update Coral Bay arrival/departure state as player explores the vast deep ocean!
+							-- Auto-update Coral Bay / Mythic Zone arrival/departure state as player explores the vast deep ocean!
 							local inBay = isNearCoralBayDock(candidatePos)
-							if inBay and rec.location ~= "CoralBay" then
+							local inMythic = isNearMythicZoneDock(candidatePos)
+							if inMythic and rec.location ~= "MythicZone" then
+								rec.location = "MythicZone"
+								for _, r in ipairs(getSeatedPlayers(rec)) do
+									CoralBayService.onReturnHome(r)
+									DataService.setOnMythicZone(r, true)
+									syncRiderUI(r, rec, true)
+								end
+							elseif not inMythic and rec.location == "MythicZone" then
+								rec.location = "Exploring"
+								for _, r in ipairs(getSeatedPlayers(rec)) do
+									DataService.setOnMythicZone(r, false)
+									syncRiderUI(r, rec, true)
+								end
+							elseif inBay and rec.location ~= "CoralBay" then
 								rec.location = "CoralBay"
 								for _, r in ipairs(getSeatedPlayers(rec)) do
+									DataService.setOnMythicZone(r, false)
 									CoralBayService.onArriveCoralBay(r)
 									syncRiderUI(r, rec, true)
 								end

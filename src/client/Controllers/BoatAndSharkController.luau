@@ -6,15 +6,19 @@
 -- • Big thumb-friendly Auto-Sail controls + Return Home button while on Coral Bay
 -- • Routes Achievements & Shark Warnings cleanly to ToastQueue / Overlays layer (DisplayOrder = 35, DeviceSafeInsets)
 
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
 local BoatsConfig = require(Shared.Config.Boats)
 local Format = require(Shared.Util.Format)
+local VoxelFishEngine = require(Shared.Util.VoxelFishEngine)
+local GreatWhiteShark = require(Shared.Util.FishModels.GreatWhiteShark)
 
 local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
@@ -38,63 +42,81 @@ local sharkPopupBody: TextLabel
 local boatHud: Frame
 local boatTitle: TextLabel
 local sailBtn: TextButton
+local mythicSailBtn: TextButton
 local anchorBtn: TextButton
 local resetBoatBtn: TextButton
 local compassPill: Frame
 local compassLabel: TextLabel
 local currentBoatLocation = "Home"
 local isSeatedInBoat = false
+local wasInMythicZone = false
+local mythicColorCorr: ColorCorrectionEffect? = nil
 
 local hotSpotModel: Model? = nil
-local ambientFins: { { part: BasePart, center: Vector3, radius: number, speed: number, angle: number } } = {}
+local ambientSharks: { {
+	model: Model,
+	tailWag: VoxelFishEngine.TailWagState?,
+	center: Vector3,
+	radius: number,
+	speed: number,
+	angle: number,
+} } = {}
 
-local function buildSharkFin(name: string, scale: number, parent: Instance): Part
-	local fin = Instance.new("Part")
-	fin.Name = name
-	fin.Size = Vector3.new(0.65 * scale, 2.6 * scale, 2.4 * scale)
-	fin.Color = Color3.fromRGB(78, 92, 112)
-	fin.Material = Enum.Material.SmoothPlastic
-	fin.Anchored = true
-	fin.CanCollide = false
-	fin.CanQuery = false
-	fin.CanTouch = false
-	fin.Parent = parent
-
-	local stripe = Instance.new("Part")
-	stripe.Name = "FinTip"
-	stripe.Size = Vector3.new(0.7 * scale, 0.9 * scale, 1.3 * scale)
-	stripe.Color = Color3.fromRGB(112, 128, 150)
-	stripe.Material = Enum.Material.SmoothPlastic
-	stripe.Anchored = true
-	stripe.CanCollide = false
-	stripe.CanQuery = false
-	stripe.Parent = fin
-
-	return fin
-end
-
-local function syncFinAccent(fin: BasePart)
-	local tip = fin:FindFirstChild("FinTip")
-	if tip and tip:IsA("BasePart") then
-		tip.CFrame = fin.CFrame * CFrame.new(0, fin.Size.Y * 0.45, 0.2) * CFrame.Angles(math.rad(-25), 0, 0)
+local function attachWaterlineWake(sharkModel: Model, scale: number)
+	local core = sharkModel.PrimaryPart
+	if not core then
+		return
 	end
+	local a0 = Instance.new("Attachment")
+	a0.Name = "WakeLeft"
+	a0.Position = Vector3.new(-0.95 * scale, 1.05 * scale, 0.4 * scale)
+	a0.Parent = core
+
+	local a1 = Instance.new("Attachment")
+	a1.Name = "WakeRight"
+	a1.Position = Vector3.new(0.95 * scale, 1.05 * scale, 0.4 * scale)
+	a1.Parent = core
+
+	local trail = Instance.new("Trail")
+	trail.Name = "SharkFoamWake"
+	trail.Attachment0 = a0
+	trail.Attachment1 = a1
+	trail.Color = ColorSequence.new(Color3.fromRGB(228, 248, 255), Color3.fromRGB(82, 206, 244))
+	trail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.32),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	trail.Lifetime = 1.1
+	trail.MinLength = 0.25
+	trail.LightEmission = 0.25
+	trail.FaceCamera = false
+	trail.Parent = core
 end
 
 local function spawnAmbientSharks()
-	-- Spread circling shark fins across the vast dark-blue Deep Ocean surrounding the harbor & toward distant Coral Bay!
+	-- Spread full armored stud-voxel Great White Sharks patrolling the Deep Ocean toward Coral Bay & Mythic Zone!
+	-- Seated at Y = -1.05 so their tall cyan-veined dorsal fin slices above the waves while their glowing body shows below!
 	local orbits = {
-		{ center = Vector3.new(-320, 0.75, 190), radius = 28, speed = 0.65, angle = 0 },
-		{ center = Vector3.new(-150, 0.75, 290), radius = 34, speed = -0.58, angle = 1.5 },
-		{ center = Vector3.new(-40,  0.75, 420), radius = 32, speed = 0.68, angle = 3.1 },
-		{ center = Vector3.new(-260, 0.75, 480), radius = 30, speed = -0.62, angle = 4.6 },
-		{ center = Vector3.new(-160, 0.75, -240), radius = 36, speed = 0.55, angle = 2.0 },
-		{ center = Vector3.new(310,  0.75, 160), radius = 34, speed = -0.60, angle = 0.8 },
-		{ center = Vector3.new(-520, 0.75, 80),  radius = 34, speed = 0.60, angle = 3.9 },
+		{ center = Vector3.new(-320, -1.05, 190), radius = 28, speed = 0.58, angle = 0 },
+		{ center = Vector3.new(-150, -1.05, 290), radius = 34, speed = -0.52, angle = 1.5 },
+		{ center = Vector3.new(-40,  -1.05, 420), radius = 32, speed = 0.60, angle = 3.1 },
+		{ center = Vector3.new(-260, -1.05, 480), radius = 30, speed = -0.55, angle = 4.6 },
+		{ center = Vector3.new(-160, -1.05, -240), radius = 36, speed = 0.50, angle = 2.0 },
+		{ center = Vector3.new(310,  -1.05, 160), radius = 34, speed = -0.54, angle = 0.8 },
+		{ center = Vector3.new(-520, -1.05, 80),  radius = 34, speed = 0.54, angle = 3.9 },
+		-- 2 Mythic Zone perimeter sentinel sharks
+		{ center = Vector3.new(95,   -1.05, 625), radius = 32, speed = 0.56, angle = 1.1 },
+		{ center = Vector3.new(305,  -1.05, 665), radius = 34, speed = -0.54, angle = 4.2 },
 	}
 	for i, orb in ipairs(orbits) do
-		local fin = buildSharkFin("AmbientSharkFin_" .. i, 1.0, fxFolder)
-		table.insert(ambientFins, {
-			part = fin,
+		local shark = GreatWhiteShark.buildOceanShark(1.0, false)
+		shark.Name = "AmbientGreatWhite_" .. tostring(i)
+		local tailWag = VoxelFishEngine.captureTailWagState(shark)
+		attachWaterlineWake(shark, 1.0)
+		shark.Parent = fxFolder
+		table.insert(ambientSharks, {
+			model = shark,
+			tailWag = tailWag,
 			center = orb.center,
 			radius = orb.radius,
 			speed = orb.speed,
@@ -103,41 +125,74 @@ local function spawnAmbientSharks()
 	end
 
 	RunService.RenderStepped:Connect(function(dt)
-		for _, f in ipairs(ambientFins) do
-			if f.part.Parent then
-				f.angle += f.speed * dt
-				local x = f.center.X + math.cos(f.angle) * f.radius
-				local z = f.center.Z + math.sin(f.angle) * f.radius
-				local nx = f.center.X + math.cos(f.angle + (if f.speed > 0 then 0.1 else -0.1)) * f.radius
-				local nz = f.center.Z + math.sin(f.angle + (if f.speed > 0 then 0.1 else -0.1)) * f.radius
-				local pos = Vector3.new(x, f.center.Y + math.sin(f.angle * 3) * 0.15, z)
-				f.part.CFrame = CFrame.lookAt(pos, Vector3.new(nx, pos.Y, nz)) * CFrame.Angles(math.rad(-18), 0, 0)
-				syncFinAccent(f.part)
+		local tNow = os.clock()
+		for idx, s in ipairs(ambientSharks) do
+			if s.model.Parent then
+				s.angle += s.speed * dt
+				local x = s.center.X + math.cos(s.angle) * s.radius
+				local z = s.center.Z + math.sin(s.angle) * s.radius
+				local stepA = if s.speed > 0 then 0.12 else -0.12
+				local nx = s.center.X + math.cos(s.angle + stepA) * s.radius
+				local nz = s.center.Z + math.sin(s.angle + stepA) * s.radius
+				local bobY = s.center.Y + math.sin(tNow * 2.2 + idx) * 0.18
+				local pos = Vector3.new(x, bobY, z)
+				local swayYaw = math.sin(tNow * 4.2 + idx) * math.rad(4)
+				local bankRoll = (if s.speed > 0 then -1 else 1) * math.rad(6)
+				s.model:PivotTo(CFrame.lookAt(pos, Vector3.new(nx, bobY, nz)) * CFrame.Angles(0, swayYaw, bankRoll))
+				if s.tailWag then
+					VoxelFishEngine.applyTailWag(s.tailWag, math.sin(tNow * 6.0 + idx) * math.rad(18))
+				end
+			end
+		end
+
+		-- Animate rotating glowing cyan & gold rune rings above Poseidon's Sanctuary (MythicZoneIsland)!
+		local mythicIsland = workspace:FindFirstChild("MythicZoneIsland")
+		if mythicIsland then
+			local ringOuter = mythicIsland:FindFirstChild("MythicRuneRingOuter")
+			local ringInner = mythicIsland:FindFirstChild("MythicRuneRingInner")
+			if ringOuter and ringOuter:IsA("BasePart") then
+				ringOuter.CFrame = CFrame.new(ringOuter.Position) * CFrame.Angles(0, tNow * 0.45, math.rad(90))
+			end
+			if ringInner and ringInner:IsA("BasePart") then
+				ringInner.CFrame = CFrame.new(ringInner.Position) * CFrame.Angles(math.sin(tNow * 0.9) * 0.12, -tNow * 0.85, math.rad(90))
 			end
 		end
 	end)
 end
 
+-- Dramatic breaching Great White Shark attack animation with open toothed jaws, wake trail & Highlight!
 local function animateSharkCharge(targetPos: Vector3, duration: number)
-	local fin = buildSharkFin("ChargingSharkFin", 1.35, fxFolder)
-	local startPos = Vector3.new(targetPos.X + 20, 0.8, targetPos.Z + 18)
-	local endPos = Vector3.new(targetPos.X, 1.0, targetPos.Z)
+	local shark = GreatWhiteShark.buildOceanShark(1.25, true)
+	shark.Name = "ChargingGreatWhite"
+	local tailWag = VoxelFishEngine.captureTailWagState(shark)
+	attachWaterlineWake(shark, 1.25)
+	shark.Parent = fxFolder
+
+	local startPos = Vector3.new(targetPos.X + 26, -1.2, targetPos.Z + 22)
+	local endPos = Vector3.new(targetPos.X, 0.9, targetPos.Z)
 	local startTime = os.clock()
 
 	local conn: RBXScriptConnection
 	conn = RunService.RenderStepped:Connect(function()
-		local t = math.clamp((os.clock() - startTime) / duration, 0, 1)
-		if t >= 1 or not fin.Parent then
+		local t = math.clamp((os.clock() - startTime) / math.max(0.25, duration), 0, 1)
+		if t >= 1 or not shark.Parent then
 			conn:Disconnect()
-			EffectsController.spawnSplash(endPos, 2.2)
-			if fin.Parent then
-				fin:Destroy()
+			EffectsController.spawnSplash(endPos, 3.0)
+			if shark.Parent then
+				shark:Destroy()
 			end
 			return
 		end
-		local pos = startPos:Lerp(endPos, t)
-		fin.CFrame = CFrame.lookAt(pos, endPos) * CFrame.Angles(math.rad(-16), 0, 0)
-		syncFinAccent(fin)
+		-- Accelerate into the breach so the shark leaps jaw-first out of the waves at impact!
+		local ease = t * t * (3 - 2 * t)
+		local pos = startPos:Lerp(endPos, ease)
+		local breachY = if t > 0.65 then math.sin(((t - 0.65) / 0.35) * math.pi) * 2.4 else 0
+		pos = Vector3.new(pos.X, pos.Y + breachY, pos.Z)
+		local pitchUp = if t > 0.62 then math.rad(((t - 0.62) / 0.38) * 28) else math.rad(-4)
+		shark:PivotTo(CFrame.lookAt(pos, Vector3.new(endPos.X, pos.Y, endPos.Z)) * CFrame.Angles(pitchUp, 0, 0))
+		if tailWag then
+			VoxelFishEngine.applyTailWag(tailWag, math.sin(t * math.pi * 14) * math.rad(26))
+		end
 	end)
 end
 
@@ -338,7 +393,7 @@ function BoatAndSharkController.Init()
 	-- 2. Compact Interactive Boat Controls HUD (sits cleanly ABOVE the bottom-center Flex Hotbar!)
 	boatHud = ChunkyUI.createPanel({
 		name = "BoatControlsHud",
-		size = UDim2.fromOffset(424, 90),
+		size = UDim2.fromOffset(554, 90),
 		position = UDim2.new(0.5, 0, 1, -78),
 		anchorPoint = Vector2.new(0.5, 1),
 		bgColor = Palette.Colors.DarkPanelBg,
@@ -350,7 +405,7 @@ function BoatAndSharkController.Init()
 	-- 2B. Slim Marine Compass Pill (shown ONLY while boating across the vast Deep Ocean!)
 	compassPill = ChunkyUI.createPanel({
 		name = "MarineCompassPill",
-		size = UDim2.fromOffset(390, 32),
+		size = UDim2.fromOffset(486, 32),
 		position = UDim2.new(0.5, 0, 0, 12),
 		anchorPoint = Vector2.new(0.5, 0),
 		bgColor = Palette.Colors.DarkPanelBg,
@@ -362,7 +417,7 @@ function BoatAndSharkController.Init()
 
 	compassLabel = ChunkyUI.createLabel({
 		name = "CompassText",
-		text = "🌊 Deep Ocean • Coral Bay: South • Harbor: North",
+		text = "🌊 Deep Ocean • Coral Bay: South • Mythic Zone: SE • Harbor: North",
 		size = UDim2.new(1, -16, 1, 0),
 		position = UDim2.new(0, 8, 0, 0),
 		textColor = Color3.fromRGB(224, 244, 255),
@@ -387,11 +442,11 @@ function BoatAndSharkController.Init()
 	sailBtn = ChunkyUI.createGlossyButton({
 		name = "SailBtn",
 		text = "SAIL CORAL BAY",
-		size = UDim2.fromOffset(158, 46),
+		size = UDim2.fromOffset(140, 46),
 		position = UDim2.new(0, 10, 1, -10),
 		anchorPoint = Vector2.new(0, 1),
 		color = Palette.Colors.Success,
-		textSize = 14,
+		textSize = 13,
 		parent = boatHud,
 		zIndex = 31,
 		onClick = function()
@@ -403,11 +458,30 @@ function BoatAndSharkController.Init()
 		end,
 	})
 
+	mythicSailBtn = ChunkyUI.createGlossyButton({
+		name = "MythicSailBtn",
+		text = "🔱 MYTHIC ZONE",
+		size = UDim2.fromOffset(146, 46),
+		position = UDim2.new(0, 156, 1, -10),
+		anchorPoint = Vector2.new(0, 1),
+		color = Color3.fromRGB(36, 162, 242),
+		textSize = 13,
+		parent = boatHud,
+		zIndex = 31,
+		onClick = function()
+			if currentBoatLocation == "MythicZone" then
+				Net.get("SailBoat"):FireServer("Home")
+			else
+				Net.get("SailBoat"):FireServer("MythicZone")
+			end
+		end,
+	})
+
 	anchorBtn = ChunkyUI.createGlossyButton({
 		name = "AnchorFishBtn",
 		text = "⚓ ANCHOR & FISH",
 		size = UDim2.fromOffset(146, 46),
-		position = UDim2.new(0, 176, 1, -10),
+		position = UDim2.new(0, 308, 1, -10),
 		anchorPoint = Vector2.new(0, 1),
 		color = Palette.Colors.HeaderSky,
 		textSize = 13,
@@ -421,7 +495,7 @@ function BoatAndSharkController.Init()
 	resetBoatBtn = ChunkyUI.createGlossyButton({
 		name = "ResetBoatBtn",
 		text = "DOCK",
-		size = UDim2.fromOffset(82, 46),
+		size = UDim2.fromOffset(84, 46),
 		position = UDim2.new(1, -10, 1, -10),
 		anchorPoint = Vector2.new(1, 1),
 		color = Palette.Colors.DockWood,
@@ -504,9 +578,11 @@ function BoatAndSharkController.Init()
 		if not payload.isDriver then
 			sailBtn.Text = "PASSENGER"
 			sailBtn.BackgroundColor3 = Palette.Colors.Water
+			mythicSailBtn.Visible = false
 			anchorBtn.Visible = false
 			resetBoatBtn.Visible = false
 		else
+			mythicSailBtn.Visible = true
 			anchorBtn.Visible = true
 			anchorBtn.Text = if isAnchored then "⛵ RAISE ANCHOR" else "⚓ ANCHOR & FISH"
 			anchorBtn.BackgroundColor3 = if isAnchored then Palette.Colors.Highlight else Palette.Colors.HeaderSky
@@ -514,12 +590,23 @@ function BoatAndSharkController.Init()
 			if currentBoatLocation == "CoralBay" then
 				sailBtn.Text = "SAIL HOME!"
 				sailBtn.BackgroundColor3 = Palette.Colors.Water
+				mythicSailBtn.Text = "🔱 MYTHIC ZONE"
+				mythicSailBtn.BackgroundColor3 = Color3.fromRGB(36, 162, 242)
+			elseif currentBoatLocation == "MythicZone" then
+				sailBtn.Text = "SAIL CORAL BAY"
+				sailBtn.BackgroundColor3 = Palette.Colors.Success
+				mythicSailBtn.Text = "SAIL HOME!"
+				mythicSailBtn.BackgroundColor3 = Palette.Colors.Water
 			elseif currentBoatLocation == "Sailing" then
 				sailBtn.Text = "SAILING..."
 				sailBtn.BackgroundColor3 = Palette.Colors.Highlight
+				mythicSailBtn.Text = "SAILING..."
+				mythicSailBtn.BackgroundColor3 = Palette.Colors.Highlight
 			else
-				sailBtn.Text = "SAIL CORAL BAY!"
+				sailBtn.Text = "SAIL CORAL BAY"
 				sailBtn.BackgroundColor3 = Palette.Colors.Success
+				mythicSailBtn.Text = "🔱 MYTHIC ZONE"
+				mythicSailBtn.BackgroundColor3 = Color3.fromRGB(36, 162, 242)
 			end
 		end
 	end)
@@ -544,7 +631,7 @@ function BoatAndSharkController.Init()
 
 	spawnAmbientSharks()
 
-	-- Live Marine Compass updater while boating
+	-- Live Marine Compass + Mythic Zone Arrival & "Poseidon's Blessing" Ambient Atmosphere loop!
 	task.spawn(function()
 		local function cardinalDir(dx: number, dz: number): string
 			if math.abs(dx) < 25 and math.abs(dz) < 25 then
@@ -556,11 +643,53 @@ function BoatAndSharkController.Init()
 		end
 		while true do
 			task.wait(0.25)
-			if isSeatedInBoat and compassPill.Visible then
-				local char = localPlayer.Character
-				local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-				if hrp then
-					local p = hrp.Position
+			local char = localPlayer.Character
+			local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+			if hrp then
+				local p = hrp.Position
+				local mythicIsland = workspace:FindFirstChild("MythicZoneIsland")
+				local mythicDock = if mythicIsland then mythicIsland:FindFirstChild("MythicBoatParking", true) else nil
+				local mythicPos = if mythicDock and mythicDock:IsA("BasePart") then mythicDock.Position + Vector3.new(0, 0, 50) else Vector3.new(190, 0, 760)
+				local mythicDelta = mythicPos - p
+				local mythicDist = math.floor(Vector3.new(mythicDelta.X, 0, mythicDelta.Z).Magnitude)
+				local inMythicNow = mythicDist < 115
+
+				-- Subtle Poseidon's Blessing biome lighting shift + arrival banner when entering Mythic Zone!
+				if inMythicNow ~= wasInMythicZone then
+					wasInMythicZone = inMythicNow
+					if not mythicColorCorr or not mythicColorCorr.Parent then
+						local cc = Instance.new("ColorCorrectionEffect")
+						cc.Name = "MythicZoneAtmosphere"
+						cc.Saturation = 0
+						cc.Contrast = 0
+						cc.TintColor = Color3.fromRGB(255, 255, 255)
+						cc.Parent = Lighting
+						mythicColorCorr = cc
+					end
+					if inMythicNow then
+						EffectsController.playSound("RareJingle")
+						ToastQueue.push({
+							text = "🔱 Entered Mythic Zone — Boosted Mythic Chances Active!",
+							color = Color3.fromRGB(58, 224, 255),
+							duration = 3.2,
+							channel = "Center",
+							priority = "High",
+						})
+						TweenService:Create(mythicColorCorr :: ColorCorrectionEffect, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+							Saturation = 0.14,
+							Contrast = 0.06,
+							TintColor = Color3.fromRGB(224, 244, 255),
+						}):Play()
+					else
+						TweenService:Create(mythicColorCorr :: ColorCorrectionEffect, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+							Saturation = 0,
+							Contrast = 0,
+							TintColor = Color3.fromRGB(255, 255, 255),
+						}):Play()
+					end
+				end
+
+				if isSeatedInBoat and compassPill.Visible then
 					local inShallow = (p.X >= -385 and p.X <= 175 and p.Z >= -95 and p.Z <= 95)
 					local island = workspace:FindFirstChild("CoralBayIsland")
 					local dock = if island then island:FindFirstChild("IslandBoatParking", true) else nil
@@ -569,13 +698,16 @@ function BoatAndSharkController.Init()
 					local bayDist = math.floor(Vector3.new(bayDelta.X, 0, bayDelta.Z).Magnitude)
 					local homeDelta = Vector3.new(-140, 0, 0) - p
 					local homeDist = math.floor(Vector3.new(homeDelta.X, 0, homeDelta.Z).Magnitude)
-					local zoneTag = if bayDist < 120
-						then "🏝 Coral Bay"
+					local zoneTag = if inMythicNow
+						then "🔱 Mythic Zone"
+						elseif bayDist < 120 then "🏝 Coral Bay"
 						elseif inShallow then "⛵ Harbor Waters"
 						else "🌊 Deep Ocean"
 					compassLabel.Text = string.format(
-						"%s  •  Coral Bay: %dm %s  •  Harbor: %dm %s",
+						"%s  •  🔱 Mythic: %dm %s  •  Coral: %dm %s  •  Home: %dm %s",
 						zoneTag,
+						mythicDist,
+						cardinalDir(mythicDelta.X, mythicDelta.Z),
 						bayDist,
 						cardinalDir(bayDelta.X, bayDelta.Z),
 						homeDist,

@@ -112,6 +112,7 @@ local dataStore: DataStore? = nil
 local useMemoryFallback = false
 local profiles: { [Player]: PlayerData } = {}
 local onCoralBayByPlayer: { [Player]: boolean } = {}
+local onMythicZoneByPlayer: { [Player]: boolean } = {}
 local extraCounterPassByPlayer: { [Player]: boolean } = {}
 local onProfileLoadedCallbacks: { (Player, PlayerData) -> () } = {}
 local onStateSyncedCallbacks: { (Player, PlayerData) -> () } = {}
@@ -528,7 +529,8 @@ function DataService.getPlayerBagCapacity(player: Player): number
 	if not data then
 		return 5
 	end
-	return DataService.getBagCapacity(data, onCoralBayByPlayer[player] == true)
+	local awayAtSea = (onCoralBayByPlayer[player] == true) or (onMythicZoneByPlayer[player] == true)
+	return DataService.getBagCapacity(data, awayAtSea)
 end
 
 function DataService.setOnCoralBay(player: Player, onIsland: boolean)
@@ -543,6 +545,20 @@ end
 
 function DataService.isOnCoralBay(player: Player): boolean
 	return onCoralBayByPlayer[player] == true
+end
+
+function DataService.setOnMythicZone(player: Player, onIsland: boolean)
+	if onMythicZoneByPlayer[player] == onIsland then
+		return
+	end
+	onMythicZoneByPlayer[player] = onIsland
+	if profiles[player] then
+		DataService.syncClient(player)
+	end
+end
+
+function DataService.isOnMythicZone(player: Player): boolean
+	return onMythicZoneByPlayer[player] == true
 end
 
 function DataService.setHasExtraCounterSlot(player: Player, owned: boolean)
@@ -722,7 +738,7 @@ function DataService.syncClient(player: Player)
 		cb(player, data)
 	end
 
-	local onIsland = onCoralBayByPlayer[player] == true
+	local onIsland = (onCoralBayByPlayer[player] == true) or (onMythicZoneByPlayer[player] == true)
 	local bagCap = DataService.getBagCapacity(data, onIsland)
 	local bucketCap = DataService.getBucketCapacity(data)
 	local payload = {
@@ -832,6 +848,7 @@ local function handlePlayerAdded(player: Player)
 
 	profiles[player] = data
 	onCoralBayByPlayer[player] = false
+	onMythicZoneByPlayer[player] = false
 
 	for _, cb in ipairs(onProfileLoadedCallbacks) do
 		cb(player, data)
@@ -844,6 +861,7 @@ local function handlePlayerRemoving(player: Player)
 	local data = profiles[player]
 	profiles[player] = nil
 	onCoralBayByPlayer[player] = nil
+	onMythicZoneByPlayer[player] = nil
 	extraCounterPassByPlayer[player] = nil
 	if data then
 		saveWithLock(player.UserId, data, true)

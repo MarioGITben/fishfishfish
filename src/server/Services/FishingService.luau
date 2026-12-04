@@ -110,8 +110,8 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 	local splashPos = check.splashPos
 
 	-- Every open harbor/ocean water surface ("ShallowDock", "DeepOcean") is fishable;
-	-- only "CoralBay" is gated by arriving via boat!
-	if zoneId ~= "CoralBay" and zoneId ~= "ShallowDock" and zoneId ~= "DeepOcean" and not data.zones[zoneId] then
+	-- "CoralBay" and "MythicZone" are gated by arriving via boat!
+	if zoneId ~= "CoralBay" and zoneId ~= "MythicZone" and zoneId ~= "ShallowDock" and zoneId ~= "DeepOcean" and not data.zones[zoneId] then
 		Net.get("FishEscaped"):FireClient(player, { reason = "ZoneLocked", zoneId = zoneId })
 		sendCastError(player, "ZoneLocked", "Unlock this fishing zone first!")
 		return
@@ -119,6 +119,11 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 	if zoneId == "CoralBay" and not DataService.isOnCoralBay(player) and not (character:GetAttribute("OnBoat") == true) then
 		Net.get("FishEscaped"):FireClient(player, { reason = "NeedBoat" })
 		sendCastError(player, "NeedBoat", "Buy a Boat at the Harbor Shop to sail to Coral Bay!")
+		return
+	end
+	if zoneId == "MythicZone" and not DataService.isOnMythicZone(player) and not (character:GetAttribute("OnBoat") == true) then
+		Net.get("FishEscaped"):FireClient(player, { reason = "NeedBoat" })
+		sendCastError(player, "NeedBoat", "Buy a Boat at the Harbor Shop to sail to the Mythic Zone!")
 		return
 	end
 

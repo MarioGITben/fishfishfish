@@ -21,6 +21,7 @@ local RarityConfig = require(Shared.Config.Rarity)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
+local VoxelFishEngine = require(Shared.Util.VoxelFishEngine)
 local HarborPropBuilder = require(Shared.Util.HarborPropBuilder)
 
 local State = require(script.Parent.Parent.State)
@@ -55,6 +56,7 @@ type PlotVisuals = {
 		swimmers: { {
 			uid: string,
 			model: Model,
+			tailWag: VoxelFishEngine.TailWagState?,
 			phase: number,
 			speed: number,
 			yFrac: number,
@@ -413,6 +415,12 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 					local fishModel = BrickFishBuilder.build(item.fishId, item.mutation)
 					local scaleFactor = math.clamp(0.36 + math.sqrt(tonumber(item.weight) or 1) * 0.045, 0.36, 0.62)
 					scaleModelAroundPrimary(fishModel, scaleFactor)
+					local tailWag = VoxelFishEngine.captureTailWagState(fishModel)
+					-- Strip Highlight on aquarium swimmers so large multi-plot tanks stay well under Roblox's 31-Highlight limit
+					local hl = fishModel:FindFirstChildOfClass("Highlight")
+					if hl then
+						hl:Destroy()
+					end
 					-- Soft sparkle trail on Rare+ / mutated trophy swimmers!
 					if (item.rarity == "Rare" or item.rarity == "Epic" or item.rarity == "Legendary" or item.rarity == "Mythic" or item.mutation) and fishModel.PrimaryPart then
 						local sp = Instance.new("ParticleEmitter")
@@ -429,6 +437,7 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 					table.insert(aq.swimmers, {
 						uid = tostring(item.uid or idx),
 						model = fishModel,
+						tailWag = tailWag,
 						phase = idx * 1.47,
 						speed = 0.62 + (idx % 4) * 0.14,
 						yFrac = -0.68 + frac * 1.36,
@@ -1591,6 +1600,9 @@ function PlotController.Init()
 							local worldNext = centerCF:PointToWorldSpace(Vector3.new(nx, ny, nz))
 							if (worldNext - worldPos).Magnitude > 0.001 then
 								sw.model:PivotTo(CFrame.lookAt(worldPos, worldNext))
+								if sw.tailWag then
+									VoxelFishEngine.applyTailWag(sw.tailWag, math.sin(tNow * 6.5 + sw.phase) * math.rad(16))
+								end
 							end
 						end
 					end

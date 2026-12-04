@@ -5,6 +5,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -18,6 +19,7 @@ local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local CatchPopupController = {}
 
 local popupFrame: Frame
+local popupStroke: UIStroke? = nil
 local popupScale: UIScale
 local bannerLabel: TextLabel
 local fishViewport: ViewportFrame
@@ -28,6 +30,14 @@ local mutationLabel: TextLabel
 local statsLabel: TextLabel
 
 local activeToken = 0
+local spinConn: RBXScriptConnection? = nil
+
+local function stopViewportSpin()
+	if spinConn then
+		spinConn:Disconnect()
+		spinConn = nil
+	end
+end
 
 function CatchPopupController.show(result: any)
 	if result.source ~= "Rod" and result.source ~= "Fusion" then
@@ -50,12 +60,29 @@ function CatchPopupController.show(result: any)
 		table.insert(mutList, result.mutation)
 	end
 
+	stopViewportSpin()
+
+	local rarity = tostring(result.rarity or "Common")
+	local isHighRarity = RarityConfig.RareOrBetter[rarity] == true
+
 	if result.source == "Fusion" then
 		bannerLabel.Text = if result.rolledNewMutation then "⚡ MUTATED FUSION! ⚡" else "⚡ FUSION COMPLETE!"
 		bannerLabel.TextColor3 = Color3.fromRGB(206, 132, 255)
 	elseif result.isFirstCatch then
 		bannerLabel.Text = "FIRST CATCH!"
 		bannerLabel.TextColor3 = Palette.Colors.Highlight
+	elseif rarity == "Mythic" then
+		bannerLabel.Text = "🔱 MYTHIC CATCH! 🔱"
+		bannerLabel.TextColor3 = Color3.fromRGB(92, 240, 255)
+	elseif rarity == "Legendary" then
+		bannerLabel.Text = "★ LEGENDARY CATCH! ★"
+		bannerLabel.TextColor3 = tier.color
+	elseif rarity == "Epic" then
+		bannerLabel.Text = "✦ EPIC CATCH! ✦"
+		bannerLabel.TextColor3 = tier.color
+	elseif rarity == "Rare" then
+		bannerLabel.Text = "★ RARE CATCH! ★"
+		bannerLabel.TextColor3 = tier.color
 	elseif result.isNewIndex then
 		bannerLabel.Text = "NEW FISH DISCOVERED!"
 		bannerLabel.TextColor3 = Palette.Colors.Success
@@ -64,9 +91,32 @@ function CatchPopupController.show(result: any)
 		bannerLabel.TextColor3 = Palette.Colors.HeaderSky
 	end
 
+	if popupStroke then
+		popupStroke.Color = if isHighRarity then tier.color else Palette.Colors.OutlineDark
+		popupStroke.Thickness = if rarity == "Mythic" then 4.5 elseif isHighRarity then 3.5 else 3
+	end
+
 	if type(result.fishId) == "string" and fishViewport then
-		ChunkyUI.setViewportFish(fishViewport, result.fishId, false)
+		local firstMut = if #mutList > 0 then mutList[1] else nil
+		local _, centerPos, maxDim = ChunkyUI.setViewportFish(fishViewport, result.fishId, false, firstMut)
 		fishViewport.Visible = true
+		-- Gently spin the 3D camera around the fish on all High Rarities & Mutated catches!
+		if (isHighRarity or #mutList > 0) and centerPos and maxDim and fishViewport.CurrentCamera then
+			local vpCam = fishViewport.CurrentCamera
+			local startT = os.clock()
+			local radius = maxDim * 1.65
+			local camY = maxDim * 0.36
+			local spinSpeed = if rarity == "Mythic" then 1.55 elseif rarity == "Legendary" then 1.35 else 1.1
+			spinConn = RunService.RenderStepped:Connect(function()
+				if activeToken ~= myToken or not vpCam.Parent then
+					stopViewportSpin()
+					return
+				end
+				local angle = -math.rad(42) + (os.clock() - startT) * spinSpeed
+				local camPos = centerPos + Vector3.new(math.sin(angle) * radius, camY, -math.cos(angle) * radius)
+				vpCam.CFrame = CFrame.lookAt(camPos, centerPos)
+			end)
+		end
 	elseif fishViewport then
 		fishViewport.Visible = false
 	end
@@ -113,7 +163,12 @@ function CatchPopupController.show(result: any)
 		Scale = 1.0,
 	}):Play()
 
-	local holdTime = if result.isFirstCatch then 3.0 else 2.2
+	local holdTime = if rarity == "Mythic"
+		then 3.4
+		elseif rarity == "Legendary" then 2.9
+		elseif result.isFirstCatch then 3.0
+		elseif isHighRarity then 2.5
+		else 2.2
 	task.delay(holdTime, function()
 		if activeToken ~= myToken then
 			return
@@ -124,6 +179,7 @@ function CatchPopupController.show(result: any)
 		hideTween:Play()
 		hideTween.Completed:Connect(function()
 			if activeToken == myToken then
+				stopViewportSpin()
 				popupFrame.Visible = false
 			end
 		end)
@@ -142,14 +198,15 @@ function CatchPopupController.Init()
 
 	popupFrame = ChunkyUI.createPanel({
 		name = "CatchPopup",
-		size = UDim2.fromOffset(336, 224),
-		position = UDim2.new(0.5, 0, 0.36, 0),
+		size = UDim2.fromOffset(356, 250),
+		position = UDim2.new(0.5, 0, 0.34, 0),
 		anchorPoint = Vector2.new(0.5, 0.5),
 		bgColor = Palette.Colors.DarkPanelBg,
 		parent = gui,
 		zIndex = 10,
 	})
 	popupFrame.Visible = false
+	popupStroke = popupFrame:FindFirstChildOfClass("UIStroke")
 
 	popupScale = Instance.new("UIScale")
 	popupScale.Scale = 1
@@ -168,10 +225,10 @@ function CatchPopupController.Init()
 		stroke = true,
 	})
 
-	-- 3D Fish Preview Model inside the Catch Popup!
+	-- Generous 3D Fish Preview Model inside the Catch Popup!
 	local vpFrame = ChunkyUI.createPanel({
 		name = "FishThumbFrame",
-		size = UDim2.fromOffset(82, 56),
+		size = UDim2.fromOffset(116, 80),
 		position = UDim2.new(0.5, 0, 0, 40),
 		anchorPoint = Vector2.new(0.5, 0),
 		bgColor = Palette.Colors.DarkInnerBg,
@@ -192,7 +249,7 @@ function CatchPopupController.Init()
 		name = "FishName",
 		text = "Sunny Minnow",
 		size = UDim2.new(1, -20, 0, 32),
-		position = UDim2.new(0, 10, 0, 100),
+		position = UDim2.new(0, 10, 0, 124),
 		textColor = Color3.fromRGB(255, 255, 255),
 		textSize = 25,
 		parent = popupFrame,
@@ -202,8 +259,8 @@ function CatchPopupController.Init()
 
 	rarityBadge = ChunkyUI.createPanel({
 		name = "RarityBadge",
-		size = UDim2.fromOffset(146, 26),
-		position = UDim2.new(0.5, 0, 0, 136),
+		size = UDim2.fromOffset(156, 26),
+		position = UDim2.new(0.5, 0, 0, 160),
 		anchorPoint = Vector2.new(0.5, 0),
 		bgColor = Palette.Colors.Water,
 		parent = popupFrame,
@@ -225,7 +282,7 @@ function CatchPopupController.Init()
 		name = "Mutation",
 		text = "",
 		size = UDim2.new(1, -20, 0, 22),
-		position = UDim2.new(0, 10, 0, 166),
+		position = UDim2.new(0, 10, 0, 190),
 		textColor = Palette.Colors.Highlight,
 		textSize = 15,
 		parent = popupFrame,
@@ -238,7 +295,7 @@ function CatchPopupController.Init()
 		name = "Stats",
 		text = "1.2 kg • Worth $15",
 		size = UDim2.new(1, -20, 0, 24),
-		position = UDim2.new(0, 10, 0, 192),
+		position = UDim2.new(0, 10, 0, 216),
 		textColor = Color3.fromRGB(216, 244, 228),
 		textSize = 17,
 		parent = popupFrame,

@@ -73,6 +73,14 @@ return {
 			rewardPearls = 4,
 			rewardRodId = "PrismaticIndexRod",
 		},
+		{
+			id = "MythicZoneComplete",
+			title = "Mythic Sanctuary Master (1/1)",
+			kind = "Zone",
+			zone = "MythicZone",
+			rewardMoney = 3000,
+			rewardPearls = 6,
+		},
 	},
 
 	NightTide = {

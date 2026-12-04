@@ -13,6 +13,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
+local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
 
 local ChunkyUI = {}
 
@@ -421,20 +422,23 @@ function ChunkyUI.createFishViewport(props: {
 	return vp
 end
 
-function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette: boolean)
+function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette: boolean, mutationId: string?): (Instance?, Vector3?, number?)
 	vp:ClearAllChildren()
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local fishModels = if assets then assets:FindFirstChild("FishModels") else nil
-	local template = if fishModels then fishModels:FindFirstChild(fishId) else nil
-	if not template then
-		return
+	local template = if fishModels and not mutationId then fishModels:FindFirstChild(fishId) else nil
+
+	local clone: Instance
+	if template then
+		clone = template:Clone()
+	else
+		clone = BrickFishBuilder.build(fishId, mutationId)
 	end
 
 	local world = Instance.new("WorldModel")
 	world.Parent = vp
 
-	local clone = template:Clone()
-	-- Clean out any scripts/prompts/effects inside cloned display model
+	-- Clean out any scripts/prompts/effects/highlights inside cloned display model
 	for _, d in ipairs(clone:GetDescendants()) do
 		if d:IsA("BasePart") then
 			d.Anchored = true
@@ -443,7 +447,7 @@ function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette:
 				d.Color = Color3.fromRGB(16, 18, 24)
 				d.Material = Enum.Material.SmoothPlastic
 			end
-		elseif d:IsA("Script") or d:IsA("LocalScript") or d:IsA("BillboardGui") or d:IsA("ParticleEmitter") then
+		elseif d:IsA("Script") or d:IsA("LocalScript") or d:IsA("BillboardGui") or d:IsA("ParticleEmitter") or d:IsA("Highlight") or d:IsA("PointLight") then
 			d:Destroy()
 		end
 	end
@@ -464,14 +468,14 @@ function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette:
 	elseif clone:IsA("BasePart") then
 		cf, size = clone.CFrame, clone.Size
 	else
-		return
+		return nil, nil, nil
 	end
 
 	local maxDim = math.max(size.X, size.Y, size.Z, 1.2)
 	local cam = Instance.new("Camera")
 	cam.FieldOfView = 38
-	-- Crisp 3/4 side-angle view so fish silhouette & fins read immediately!
-	local offset = Vector3.new(maxDim * 1.45, maxDim * 0.42, maxDim * 1.15)
+	-- Crisp FRONT 3/4 hero angle (-Z is fish head/face!) so trident crown, glowing eyes & fins face the viewer!
+	local offset = Vector3.new(maxDim * 1.28, maxDim * 0.36, -maxDim * 1.12)
 	cam.CFrame = CFrame.lookAt(cf.Position + offset, cf.Position)
 	cam.Parent = vp
 	vp.CurrentCamera = cam
@@ -481,11 +485,13 @@ function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette:
 		vp.LightColor = Color3.fromRGB(0, 0, 0)
 		vp.ImageColor3 = Color3.fromRGB(24, 26, 34)
 	else
-		vp.Ambient = Color3.fromRGB(190, 200, 218)
+		vp.Ambient = Color3.fromRGB(196, 206, 224)
 		vp.LightColor = Color3.fromRGB(255, 252, 246)
-		vp.LightDirection = Vector3.new(-1, -1, -0.8)
+		vp.LightDirection = Vector3.new(-1, -1, 0.8)
 		vp.ImageColor3 = Color3.fromRGB(255, 255, 255)
 	end
+
+	return clone, cf.Position, maxDim
 end
 
 function ChunkyUI.createLabel(props: {

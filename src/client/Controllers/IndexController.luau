@@ -55,6 +55,13 @@ local ZONE_TABS: { ZoneTabDef } = {
 		bgColor = Color3.fromRGB(112, 68, 224),
 		milestoneId = "NightGlowComplete",
 	},
+	{
+		id = "MythicZone",
+		title = "Mythic\nZone",
+		icon = "🔱",
+		bgColor = Color3.fromRGB(36, 158, 232),
+		milestoneId = "MythicZoneComplete",
+	},
 }
 
 local RARITY_TILE_COLORS: { [string]: Color3 } = {

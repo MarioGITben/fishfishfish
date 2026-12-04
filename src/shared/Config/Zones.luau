@@ -11,7 +11,7 @@ export type ZoneInfo = {
 	spawnPosition: Vector3,
 }
 
--- 2 MVP zones positioned east of the Harbor Shop Plaza
+-- 3 fishing zones: Shallow Dock, Coral Bay, and Mythic Zone (Poseidon's Sanctuary)
 local List: { ZoneInfo } = {
 	{
 		id = "ShallowDock",
@@ -33,6 +33,28 @@ local List: { ZoneInfo } = {
 		waterColor = Color3.fromRGB(40, 204, 196),
 		spawnPosition = Vector3.new(215, 6, -6),
 	},
+	{
+		id = "MythicZone",
+		displayName = "Mythic Zone",
+		price = 0,
+		order = 3,
+		theme = "Poseidon's ancient glowing Atlantean sanctuary (+Mythic Chance!)",
+		color = Color3.fromRGB(58, 224, 255),
+		waterColor = Color3.fromRGB(20, 148, 236),
+		spawnPosition = Vector3.new(190, 6, 760),
+	},
+}
+
+-- Strict Mythic drop-rate configuration:
+-- • Outside MythicZone: strictly 0.0001% (1 in 1,000,000)
+-- • Inside MythicZone: boosted 2.5% base up to 6.5% at max luck cap!
+local MythicRates = {
+	OutsideMythicZoneChance = 0.000001, -- 0.0001%
+	MythicZoneBaseChance = 0.025,       -- 2.5%
+	MythicZoneMaxChance = 0.065,        -- 6.5%
+	MythicZoneLuckSlope = 1.15,
+	MythicZoneFeaturedFishId = "PoseidonsTridentFish",
+	MythicZoneFeaturedWeight = 0.60,
 }
 
 local ById: { [string]: ZoneInfo } = {}
@@ -43,4 +65,5 @@ end
 return {
 	List = List,
 	ById = ById,
+	MythicRates = MythicRates,
 }

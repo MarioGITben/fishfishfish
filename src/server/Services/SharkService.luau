@@ -20,6 +20,7 @@ local SharkService = {}
 
 local sharkZones: { BasePart } = {}
 local coralBounds: { BasePart } = {}
+local mythicBounds: { BasePart } = {}
 local eating: { [Player]: boolean } = {}
 local slowedInWater: { [Player]: boolean } = {}
 local lastTeleportWarn: { [Player]: number } = {}
@@ -52,6 +53,15 @@ end
 
 function SharkService.isInCoralBayBounds(position: Vector3): boolean
 	for _, box in ipairs(coralBounds) do
+		if box.Parent and SharkService.isPointInBox(box.CFrame, box.Size, position) then
+			return true
+		end
+	end
+	return false
+end
+
+function SharkService.isInMythicZoneBounds(position: Vector3): boolean
+	for _, box in ipairs(mythicBounds) do
 		if box.Parent and SharkService.isPointInBox(box.CFrame, box.Size, position) then
 			return true
 		end
@@ -190,6 +200,13 @@ function SharkService.Init()
 	CollectionService:GetInstanceRemovedSignal("CoralBayBounds"):Connect(function()
 		refreshTagged("CoralBayBounds", coralBounds)
 	end)
+	refreshTagged("MythicZoneBounds", mythicBounds)
+	CollectionService:GetInstanceAddedSignal("MythicZoneBounds"):Connect(function()
+		refreshTagged("MythicZoneBounds", mythicBounds)
+	end)
+	CollectionService:GetInstanceRemovedSignal("MythicZoneBounds"):Connect(function()
+		refreshTagged("MythicZoneBounds", mythicBounds)
+	end)
 
 	Players.PlayerRemoving:Connect(function(player)
 		eating[player] = nil
@@ -220,12 +237,22 @@ function SharkService.Start()
 
 			local onBoat = isOnBoat(character)
 
-			-- Anti-exploit check: players on Coral Bay must have arrived validly by boat
+			-- Anti-exploit check: players on Coral Bay or Mythic Zone must have arrived validly by boat
 			if not onBoat and not DataService.isOnCoralBay(player) and SharkService.isInCoralBayBounds(root.Position) then
 				local now = os.clock()
 				if (now - (lastTeleportWarn[player] or 0)) > 2 then
 					lastTeleportWarn[player] = now
 					warn("[SharkService] Bounced unauthorized Coral Bay entry for " .. player.Name)
+					Net.get("FishEscaped"):FireClient(player, { reason = "NeedBoat" })
+				end
+				PlotService.teleportToPlot(player)
+				continue
+			end
+			if not onBoat and not DataService.isOnMythicZone(player) and SharkService.isInMythicZoneBounds(root.Position) then
+				local now = os.clock()
+				if (now - (lastTeleportWarn[player] or 0)) > 2 then
+					lastTeleportWarn[player] = now
+					warn("[SharkService] Bounced unauthorized Mythic Zone entry for " .. player.Name)
 					Net.get("FishEscaped"):FireClient(player, { reason = "NeedBoat" })
 				end
 				PlotService.teleportToPlot(player)

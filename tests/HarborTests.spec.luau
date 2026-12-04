@@ -19,6 +19,8 @@ local HarborConfig = require(Shared.Config.Harbor)
 local CustomersConfig = require(Shared.Config.Customers)
 local MutationsConfig = require(Shared.Config.Mutations)
 local RarityConfig = require(Shared.Config.Rarity)
+local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
+local GreatWhiteShark = require(Shared.Util.FishModels.GreatWhiteShark)
 
 local Services = ServerScriptService:WaitForChild("Server"):WaitForChild("Services")
 local DataService = require(Services.DataService)
@@ -50,17 +52,19 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		end
 	end
 
-	test("Config integrity (26 fish, 6 rods, 2 nets, 3 boats, 3 baits, 5 index milestones)", function()
-		assert(#FishConfig.List == 26, "Expected 26 fish, got " .. #FishConfig.List)
+	test("Config integrity (27 fish, 6 rods, 2 nets, 3 boats, 3 baits, 6 index milestones)", function()
+		assert(#FishConfig.List == 27, "Expected 27 fish, got " .. #FishConfig.List)
 		assert(#FishConfig.ByZone.ShallowDock == 10, "Expected 10 Shallow Dock fish")
 		assert(#FishConfig.ByZone.CoralBay == 13, "Expected 13 Coral Bay fish")
 		assert(#FishConfig.ByZone.NightTide == 3, "Expected 3 Night Tide Glow fish")
+		assert(#FishConfig.ByZone.MythicZone == 1, "Expected 1 Mythic Zone fish")
+		assert(FishConfig.ById.PoseidonsTridentFish ~= nil and FishConfig.ById.PoseidonsTridentFish.rarity == "Mythic")
 		assert(#RodsConfig.List == 6, "Expected 6 rods (5 shop + PrismaticIndexRod)")
 		assert((RodsConfig.ById.PrismaticIndexRod :: any).indexRewardOnly == true, "PrismaticIndexRod must be indexRewardOnly")
 		assert(#NetsConfig.List == 2, "Expected 2 nets")
 		assert(#BoatsConfig.List == 3, "Expected 3 boats")
 		assert(#BaitConfig.List == 3, "Expected 3 bait packs")
-		assert(#RetentionConfig.IndexMilestones == 5, "Expected 5 index milestones")
+		assert(#RetentionConfig.IndexMilestones == 6, "Expected 6 index milestones")
 		assert(BoatsConfig.ById.Rowboat.price == 4500 and BoatsConfig.ById.Rowboat.pearlCost == 2)
 		assert(BoatsConfig.ById.Motorboat.price == 18000 and BoatsConfig.ById.Motorboat.pearlCost == 5)
 		assert(BoatsConfig.ById.Trawler.price == 65000 and BoatsConfig.ById.Trawler.pearlCost == 12 and BoatsConfig.ById.Trawler.indexRequired == 12)
@@ -319,6 +323,76 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(MonetizationService.isReceiptProcessed(d, "rcpt_1") == false)
 		MonetizationService.recordReceipt(d, "rcpt_1")
 		assert(MonetizationService.isReceiptProcessed(d, "rcpt_1") == true)
+	end)
+
+	test("Mythic Zone boosted chances vs exact 0.0001% outside-zone rule", function()
+		assert(math.abs(RollService.getMythicChance("ShallowDock", 1.0) - 0.000001) < 1e-10, "ShallowDock Mythic must be exact 0.0001%")
+		assert(math.abs(RollService.getMythicChance("CoralBay", 99.0) - 0.000001) < 1e-10, "CoralBay Mythic must be exact 0.0001%")
+		assert(math.abs(RollService.getMythicChance("DeepOcean", 2.5) - 0.000001) < 1e-10, "DeepOcean Mythic must be exact 0.0001%")
+		assert(math.abs(RollService.getMythicChance("MythicZone", 1.0) - 0.025) < 1e-6, "MythicZone base Mythic must be 2.5%")
+		assert(RollService.getMythicChance("MythicZone", 2.5) > 0.05, "MythicZone luck-boosted Mythic should exceed 5%")
+
+		local rng = Random.new(4242)
+		local mythicHits = 0
+		local poseidonHits = 0
+		for _ = 1, 4000 do
+			local r = RollService.rollCatch("MythicZone", 1.5, rng)
+			if r.rarity == "Mythic" then
+				mythicHits += 1
+				if r.fishId == "PoseidonsTridentFish" then
+					poseidonHits += 1
+				end
+			end
+		end
+		assert(mythicHits >= 80 and mythicHits <= 260, "Expected ~150 Mythics in 4000 MythicZone rolls, got " .. tostring(mythicHits))
+		assert(poseidonHits > mythicHits * 0.4, "Expected Poseidon's Trident Fish to be featured Mythic in MythicZone")
+	end)
+
+	test("Poseidon's Trident Fish & Great White Shark stud-voxel models & mutations build cleanly", function()
+		local ptf = BrickFishBuilder.build("PoseidonsTridentFish")
+		assert(ptf.PrimaryPart ~= nil, "PoseidonsTridentFish missing PrimaryPart")
+		assert(ptf:FindFirstChildOfClass("Highlight") ~= nil, "PoseidonsTridentFish missing Highlight outline")
+		assert(ptf:FindFirstChild("TailPivot") ~= nil and ptf:FindFirstChild("TailSegment") ~= nil, "Missing articulated TailSegment")
+
+		local partCount, studCount, neonCount = 0, 0, 0
+		for _, d in ipairs(ptf:GetDescendants()) do
+			if d:IsA("BasePart") then
+				partCount += 1
+				if d.Material == Enum.Material.Plastic and d.TopSurface == Enum.SurfaceType.Studs then
+					studCount += 1
+				elseif d.Material == Enum.Material.Neon then
+					neonCount += 1
+				end
+			end
+		end
+		assert(partCount > 40 and partCount < 450, "Unexpected PoseidonsTridentFish brick count: " .. tostring(partCount))
+		assert(studCount >= 20, "Expected stud-textured Plastic bricks, got " .. tostring(studCount))
+		assert(neonCount >= 5, "Expected Neon glowing accents, got " .. tostring(neonCount))
+
+		local _, baseSize = ptf:GetBoundingBox()
+		ptf:Destroy()
+
+		-- Verify all 5 mutations build cleanly and Giant doubles bounding box!
+		for _, mutId in ipairs({ "Golden", "Shiny", "Giant", "Rainbow", "Glitched" }) do
+			local m = BrickFishBuilder.build("PoseidonsTridentFish", mutId)
+			assert(m.PrimaryPart ~= nil, "Mutation failed: " .. mutId)
+			if mutId == "Giant" then
+				local _, gSize = m:GetBoundingBox()
+				assert(math.abs((gSize.Z / baseSize.Z) - 2.0) < 0.08, "Giant mutation must be ~2x scale")
+			end
+			m:Destroy()
+		end
+
+		-- Verify Great White Shark & Golden Reef Shark stud-voxel models
+		local oceanShark = GreatWhiteShark.buildOceanShark(1.0, true)
+		assert(oceanShark.PrimaryPart ~= nil and oceanShark:FindFirstChild("TailSegment") ~= nil)
+		local _, sSize = oceanShark:GetBoundingBox()
+		assert(sSize.Z > 8.5, "Ocean Great White Shark should be >=8.5 studs long, got " .. tostring(sSize.Z))
+		oceanShark:Destroy()
+
+		local goldenShark = BrickFishBuilder.build("GoldenReefShark")
+		assert(goldenShark.PrimaryPart ~= nil and goldenShark:FindFirstChild("TailSegment") ~= nil)
+		goldenShark:Destroy()
 	end)
 
 	return {

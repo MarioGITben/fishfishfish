@@ -255,6 +255,15 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 		if type(attr) == "string" and attr ~= "" then
 			return attr
 		end
+		local mythicIsland = workspace:FindFirstChild("MythicZoneIsland")
+		local mythicBounds = if mythicIsland then mythicIsland:FindFirstChild("MythicZoneBounds", true) else nil
+		if mythicBounds and mythicBounds:IsA("BasePart") then
+			local rel = mythicBounds.CFrame:PointToObjectSpace(hitPos)
+			local half = mythicBounds.Size * 0.5
+			if math.abs(rel.X) <= half.X + 45 and math.abs(rel.Z) <= half.Z + 45 then
+				return "MythicZone"
+			end
+		end
 		local island = workspace:FindFirstChild("CoralBayIsland")
 		local bounds = if island then island:FindFirstChild("CoralBayBounds", true) else nil
 		if bounds and bounds:IsA("BasePart") then

@@ -68,10 +68,10 @@ function SprintController.Init()
 		updateSprintState()
 	end)
 
-	-- Smooth FOV ease when actively moving while sprinting
+	-- Smooth FOV ease when actively moving while sprinting (yields cleanly to Catch Zoom!)
 	RunService.RenderStepped:Connect(function(dt)
 		local cam = workspace.CurrentCamera
-		if not cam then
+		if not cam or cam:GetAttribute("CatchZoomActive") == true then
 			return
 		end
 		local char = localPlayer.Character

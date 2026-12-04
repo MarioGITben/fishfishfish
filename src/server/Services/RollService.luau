@@ -10,6 +10,7 @@ local MutationsConfig = require(Shared.Config.Mutations)
 local FishConfig = require(Shared.Config.Fish)
 local RodsConfig = require(Shared.Config.Rods)
 local RetentionConfig = require(Shared.Config.Retention)
+local ZonesConfig = require(Shared.Config.Zones)
 local WeightedRandom = require(Shared.Util.WeightedRandom)
 
 export type RollOptions = {
@@ -116,12 +117,39 @@ function RollService.rollMutation(rng: Random, eventActive: boolean?, chanceMult
 	return nil
 end
 
+-- Exact Mythic drop probability:
+-- • Outside MythicZone: strictly 0.0001% (0.000001 = 1 in 1,000,000)
+-- • Inside MythicZone: boosted 2.5% base scaling cleanly up to 6.5% with Rod/Bait luck!
+function RollService.getMythicChance(zoneId: string, luck: number): number
+	local rates = ZonesConfig.MythicRates
+	if zoneId == "MythicZone" then
+		local clampedLuck = math.clamp(luck, 1.0, RodsConfig.MaxLuckCap)
+		local boosted = rates.MythicZoneBaseChance * (1 + (clampedLuck - 1) * rates.MythicZoneLuckSlope)
+		return math.clamp(boosted, rates.MythicZoneBaseChance, rates.MythicZoneMaxChance)
+	end
+	return rates.OutsideMythicZoneChance
+end
+
 function RollService.rollRarity(zoneId: string, luck: number, rng: Random): string
 	local clampedLuck = math.clamp(luck, 1.0, RodsConfig.MaxLuckCap)
-	local zoneBuckets = FishConfig.ByZoneAndRarity[zoneId] or FishConfig.ByZoneAndRarity.ShallowDock
+	local isMythicZone = (zoneId == "MythicZone")
+	local zoneBuckets = if isMythicZone
+		then FishConfig.ByZoneAndRarity.CoralBay
+		else (FishConfig.ByZoneAndRarity[zoneId] or FishConfig.ByZoneAndRarity.ShallowDock)
+
+	local canRollMythic = isMythicZone or (zoneBuckets.Mythic ~= nil and #zoneBuckets.Mythic > 0)
+	if canRollMythic then
+		local mythicProb = RollService.getMythicChance(zoneId, clampedLuck)
+		if rng:NextNumber() < mythicProb then
+			return "Mythic"
+		end
+	end
 
 	local entries = {}
 	for _, rarityId in ipairs(RarityConfig.Order) do
+		if rarityId == "Mythic" then
+			continue
+		end
 		local bucket = zoneBuckets[rarityId]
 		if bucket and #bucket > 0 then
 			local tier = RarityConfig.Tiers[rarityId]
@@ -139,8 +167,11 @@ end
 
 function RollService.rollCatch(zoneId: string, luck: number, rng: Random, options: RollOptions?): RollResult
 	local opts = options or {}
-	local resolvedZone = if FishConfig.ByZoneAndRarity[zoneId] then zoneId else "ShallowDock"
-	local zoneBuckets = FishConfig.ByZoneAndRarity[resolvedZone]
+	local isMythicZone = (zoneId == "MythicZone")
+	local resolvedZone = if isMythicZone or FishConfig.ByZoneAndRarity[zoneId] then zoneId else "ShallowDock"
+	local zoneBuckets = if isMythicZone
+		then FishConfig.ByZoneAndRarity.CoralBay
+		else FishConfig.ByZoneAndRarity[resolvedZone]
 
 	local rarity: string
 	if opts.commonOnly then
@@ -152,26 +183,43 @@ function RollService.rollCatch(zoneId: string, luck: number, rng: Random, option
 		rarity = RollService.rollRarity(resolvedZone, luck, rng)
 	end
 
-	local pool = {}
-	local rawPool = zoneBuckets[rarity] or zoneBuckets.Common
-	for _, f in ipairs(rawPool) do
-		if not (f :: any).nightOnly or opts.isNight then
-			table.insert(pool, f)
-		end
-	end
-	-- Include universal Night Glow fish of matching rarity during Night Tide
-	if opts.isNight then
+	local fish: FishConfig.FishInfo
+	if isMythicZone and rarity == "Mythic" then
+		-- Inside MythicZone, rolling Mythic features Poseidon's Trident Fish (60%) while keeping all Mythics catchable (40% split)!
+		local rates = ZonesConfig.MythicRates
+		local featured = FishConfig.ById[rates.MythicZoneFeaturedFishId]
+		local otherMythics: { FishConfig.FishInfo } = {}
 		for _, f in ipairs(FishConfig.List) do
-			if (f :: any).nightOnly and f.rarity == rarity then
+			if f.rarity == "Mythic" and f.id ~= rates.MythicZoneFeaturedFishId then
+				table.insert(otherMythics, f)
+			end
+		end
+		if featured and (#otherMythics == 0 or rng:NextNumber() < rates.MythicZoneFeaturedWeight) then
+			fish = featured
+		else
+			fish = WeightedRandom.uniform(otherMythics, rng)
+		end
+	else
+		local pool = {}
+		local rawPool = zoneBuckets[rarity] or zoneBuckets.Common
+		for _, f in ipairs(rawPool) do
+			if not (f :: any).nightOnly or opts.isNight then
 				table.insert(pool, f)
 			end
 		end
+		-- Include universal Night Glow fish of matching rarity during Night Tide
+		if opts.isNight then
+			for _, f in ipairs(FishConfig.List) do
+				if (f :: any).nightOnly and f.rarity == rarity then
+					table.insert(pool, f)
+				end
+			end
+		end
+		if #pool == 0 then
+			pool = rawPool
+		end
+		fish = WeightedRandom.uniform(pool, rng)
 	end
-	if #pool == 0 then
-		pool = rawPool
-	end
-
-	local fish = WeightedRandom.uniform(pool, rng)
 
 	local mutation: string? = nil
 	if not opts.commonOnly then
