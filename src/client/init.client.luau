@@ -19,6 +19,7 @@ local HudController = require(Controllers.HudController)
 local AquariumController = require(Controllers.AquariumController)
 local PcHotbarController = require(Controllers.PcHotbarController)
 local FlexHotbarController = require(Controllers.FlexHotbarController)
+local DioramaMotionController = require(Controllers.DioramaMotionController)
 
 ToastQueue.Init()
 UiArrowTutorial.Init()
@@ -35,6 +36,7 @@ HudController.Init()
 AquariumController.Init()
 PcHotbarController.Init()
 FlexHotbarController.Init()
+DioramaMotionController.Init()
 
 -- Request initial state & plot assignment from server after all controllers are mounted
 State.init()

@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
 local HarborConfig = require(Shared.Config.Harbor)
+local MagicaVoxelKit = require(Shared.Util.MagicaVoxelKit)
 
 local HarborPropBuilder = {}
 
@@ -291,40 +292,61 @@ function HarborPropBuilder.buildBucket(padCFrame: CFrame, level: number?): {
 		size = bodySize,
 		cf = padCFrame * CFrame.new(0, bodySize.Y * 0.5, 0),
 		color = bodyColor,
-		studs = true,
 		canCollide = true,
+		transparency = 1,
 		parent = model,
 	})
 	model.PrimaryPart = base
 
-	-- Level 2+ bright stripe band & side handles
-	if lvl >= 2 then
-		makePart({
-			name = "BucketStripe",
-			size = Vector3.new(bodySize.X + 0.12, 0.85, bodySize.Z + 0.12),
-			cf = padCFrame * CFrame.new(0, bodySize.Y * 0.5, 0),
-			color = if lvl == 3 then Color3.fromRGB(255, 212, 48) else Color3.fromRGB(248, 250, 255),
-			mat = rimMat,
-			parent = model,
-		})
-		for _, side in ipairs({ -1, 1 }) do
-			makePart({
-				name = "Handle_" .. tostring(side),
-				size = Vector3.new(0.45, 0.9, 1.4),
-				cf = padCFrame * CFrame.new(side * (bodySize.X * 0.5 + 0.2), bodySize.Y * 0.72, 0),
-				color = rimColor,
-				mat = rimMat,
-				parent = model,
-			})
+	-- MagicaVoxel Sculpted Octagonal Bait Tub / Harbor Bucket (Lv 1 Cedar -> Lv 2 Iron-Banded -> Lv 3 Royal Gold Tub!)
+	local vg = MagicaVoxelKit.createGrid(0.34)
+	local rad = if lvl == 1 then 4.8 elseif lvl == 2 then 6.2 else 7.4
+	local hVox = if lvl == 1 then 9 elseif lvl == 2 then 10 else 11
+	local staveA = if lvl == 1 then Color3.fromRGB(168, 110, 56) elseif lvl == 2 then Color3.fromRGB(40, 168, 192) else Color3.fromRGB(36, 68, 152)
+	local staveB = if lvl == 1 then Color3.fromRGB(142, 88, 42) elseif lvl == 2 then Color3.fromRGB(28, 136, 164) else Color3.fromRGB(24, 48, 118)
+	local hoopCol = if lvl == 1 then Color3.fromRGB(72, 82, 98) elseif lvl == 2 then Color3.fromRGB(238, 128, 48) else Color3.fromRGB(246, 194, 42)
+
+	vg:fillCylinder(0, 0, 0, 1, rad - 0.5, "baseWood")
+	for y = 1, hVox do
+		local rAtY = rad - 0.4 + (y / hVox) * 0.85
+		local isHoop = (y == 2 or y == hVox - 2 or y == hVox)
+		local rCeil = math.ceil(rAtY)
+		for ix = -rCeil, rCeil do
+			for iz = -rCeil, rCeil do
+				local d = math.sqrt(ix * ix + iz * iz)
+				if d <= rAtY and d >= rAtY - 1.35 then
+					local role = if isHoop then "hoop" elseif ((ix + iz) % 2 == 0) then "staveA" else "staveB"
+					vg:set(ix, y, iz, role)
+				end
+			end
 		end
 	end
+	-- Chunky side rope/metal handles
+	local hX = math.ceil(rad + 0.5)
+	vg:fillBox(hX, hVox - 3, -2, hX, hVox - 1, 2, "hoop", true)
+	vg:fillBox(hX + 1, hVox - 2, -1, hX + 1, hVox - 2, 1, "hoop", true)
+
+	local bucketPal: MagicaVoxelKit.VoxelPalette = {
+		baseWood = { color = staveB },
+		staveA = { color = staveA },
+		staveB = { color = staveB },
+		hoop = { color = hoopCol, material = if lvl == 3 then Enum.Material.Metal else Enum.Material.SmoothPlastic },
+	}
+	MagicaVoxelKit.compile(vg, bucketPal, {
+		name = "MagicaVoxelBucket",
+		originCF = padCFrame * CFrame.new(0, 0.16, 0),
+		parent = model,
+		defaultCanCollide = false,
+		defaultCanQuery = false,
+		tagAsRemodel = false,
+	})
 
 	local rim = makePart({
 		name = "BucketRim",
-		size = Vector3.new(bodySize.X + 0.5, 0.58, bodySize.Z + 0.5),
+		size = Vector3.new(bodySize.X + 0.2, 0.3, bodySize.Z + 0.2),
 		cf = padCFrame * CFrame.new(0, bodySize.Y + 0.05, 0),
 		color = rimColor,
-		mat = rimMat,
+		transparency = 1,
 		parent = model,
 	})
 
@@ -1024,7 +1046,7 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 		parent = model,
 	})
 
-	-- 2. Sandy Aquarium Floor Bed inside tank
+	-- 2. Sandy Aquarium Floor Bed + Sculpted MagicaVoxel Coral & Kelp Decor inside tank!
 	local tankBottomY = cfg.baseH + 0.25
 	makePart({
 		name = "AquariumSand",
@@ -1032,6 +1054,35 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 		cf = anchorCF * CFrame.new(0, tankBottomY + 0.22, 0),
 		color = Color3.fromRGB(238, 214, 146),
 		parent = model,
+	})
+
+	-- MagicaVoxel plinth step moulding & interior underwater reef clusters!
+	local aqG = MagicaVoxelKit.createGrid(0.42)
+	local halfWX = math.floor((cfg.w * 0.46) / 0.42)
+	local halfDZ = math.floor((cfg.d * 0.42) / 0.42)
+	-- Left & right interior voxel coral branches + swaying kelp stalks
+	aqG:drawLine(-halfWX + 2, 1, -halfDZ + 2, -halfWX + 2, 5, -halfDZ + 2, "kelp", false)
+	aqG:drawLine(-halfWX + 3, 1, -halfDZ + 2, -halfWX + 4, 4, -halfDZ + 2, "kelpLight", false)
+	aqG:drawLine(halfWX - 2, 1, halfDZ - 2, halfWX - 2, 4, halfDZ - 2, "coralPink", false)
+	aqG:set(halfWX - 3, 3, halfDZ - 2, "coralPink")
+	aqG:set(halfWX - 2, 5, halfDZ - 2, "coralGlow")
+	aqG:fillBox(-1, 1, 0, 1, 2, 1, "reefStone", false)
+	aqG:set(0, 3, 0, "coralTeal")
+
+	MagicaVoxelKit.compile(aqG, {
+		kelp = { color = Color3.fromRGB(36, 152, 82) },
+		kelpLight = { color = Color3.fromRGB(72, 206, 114) },
+		coralPink = { color = Color3.fromRGB(238, 86, 152) },
+		coralTeal = { color = Color3.fromRGB(48, 218, 214) },
+		coralGlow = { color = Color3.fromRGB(92, 240, 255), material = Enum.Material.Neon },
+		reefStone = { color = Color3.fromRGB(112, 124, 146) },
+	}, {
+		name = "AquariumVoxelReef",
+		originCF = anchorCF * CFrame.new(0, tankBottomY + 0.2, 0),
+		parent = model,
+		defaultCanCollide = false,
+		defaultCanQuery = false,
+		tagAsRemodel = false,
 	})
 
 	-- 3. Glowing Translucent Water Core (interior where 3D fish visibly swim!)

@@ -9,29 +9,34 @@ local RarityConfig = require(Config.Rarity)
 local MutationsConfig = require(Config.Mutations)
 
 local FishModelsFolder = script.Parent:FindFirstChild("FishModels")
-local PoseidonsTridentFish = if FishModelsFolder and FishModelsFolder:FindFirstChild("PoseidonsTridentFish")
-	then require(FishModelsFolder.PoseidonsTridentFish)
-	else nil
-local GreatWhiteShark = if FishModelsFolder and FishModelsFolder:FindFirstChild("GreatWhiteShark")
-	then require(FishModelsFolder.GreatWhiteShark)
-	else nil
 
 local BrickFishBuilder = {}
 
--- In-memory template cache per (fishId, mutationId) so stud-voxel spawns take <0.1ms via :Clone()!
+-- In-memory template cache per (fishId, mutationId) so MagicaVoxel spawns take <0.1ms via :Clone()!
 local voxelTemplateCache: { [string]: Model } = {}
 
 type CustomBuilderFn = (scale: number, mutationId: string?) -> Model
 
 local CUSTOM_BUILDERS: { [string]: CustomBuilderFn } = {}
-if PoseidonsTridentFish then
-	CUSTOM_BUILDERS.PoseidonsTridentFish = function(scale: number, mutationId: string?): Model
-		return PoseidonsTridentFish.build(scale, mutationId, true)
-	end
-end
-if GreatWhiteShark then
-	CUSTOM_BUILDERS.GoldenReefShark = function(scale: number, mutationId: string?): Model
-		return GreatWhiteShark.buildGoldenReefShark(scale, mutationId, true)
+
+-- Auto-discover every MagicaVoxel model ModuleScript under FishModels/ (zero manual wiring for new blueprints!)
+if FishModelsFolder then
+	for _, child in ipairs(FishModelsFolder:GetChildren()) do
+		if child:IsA("ModuleScript") then
+			local ok, mod = pcall(require, child)
+			if ok and type(mod) == "table" then
+				if type(mod.build) == "function" then
+					CUSTOM_BUILDERS[child.Name] = function(scale: number, mutationId: string?): Model
+						return mod.build(scale, mutationId, true)
+					end
+				end
+				if child.Name == "GreatWhiteShark" and type(mod.buildGoldenReefShark) == "function" then
+					CUSTOM_BUILDERS.GoldenReefShark = function(scale: number, mutationId: string?): Model
+						return mod.buildGoldenReefShark(scale, mutationId, true)
+					end
+				end
+			end
+		end
 	end
 end
 

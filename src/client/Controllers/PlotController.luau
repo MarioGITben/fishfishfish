@@ -57,6 +57,7 @@ type PlotVisuals = {
 			uid: string,
 			model: Model,
 			tailWag: VoxelFishEngine.TailWagState?,
+			swimStyle: string,
 			phase: number,
 			speed: number,
 			yFrac: number,
@@ -416,10 +417,17 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 					local scaleFactor = math.clamp(0.36 + math.sqrt(tonumber(item.weight) or 1) * 0.045, 0.36, 0.62)
 					scaleModelAroundPrimary(fishModel, scaleFactor)
 					local tailWag = VoxelFishEngine.captureTailWagState(fishModel)
-					-- Strip Highlight on aquarium swimmers so large multi-plot tanks stay well under Roblox's 31-Highlight limit
+					-- Strip Highlight & PointLight on aquarium swimmers so multi-plot tanks stay clean & 60 FPS
 					local hl = fishModel:FindFirstChildOfClass("Highlight")
 					if hl then
 						hl:Destroy()
+					end
+					if fishModel.PrimaryPart then
+						for _, child in ipairs(fishModel.PrimaryPart:GetChildren()) do
+							if child:IsA("PointLight") then
+								child:Destroy()
+							end
+						end
 					end
 					-- Soft sparkle trail on Rare+ / mutated trophy swimmers!
 					if (item.rarity == "Rare" or item.rarity == "Epic" or item.rarity == "Legendary" or item.rarity == "Mythic" or item.mutation) and fishModel.PrimaryPart then
@@ -433,14 +441,26 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 					end
 					fishModel.Parent = pv.folder
 
+					local swimStyle = tostring(fishModel:GetAttribute("SwimStyle") or "Wiggle")
 					local frac = ((idx - 1) / math.max(1, #decoded))
+					local baseSpeed = 0.62 + (idx % 4) * 0.14
+					local yFrac = -0.68 + frac * 1.36
+					if swimStyle == "FlatGlide" then
+						baseSpeed *= 0.72
+						yFrac = -0.65 + frac * 0.35 -- flatfish hug the lower sandy tank floor!
+					elseif swimStyle == "PuffBob" then
+						baseSpeed *= 0.78
+					elseif swimStyle == "Dart" then
+						baseSpeed *= 1.25
+					end
 					table.insert(aq.swimmers, {
 						uid = tostring(item.uid or idx),
 						model = fishModel,
 						tailWag = tailWag,
+						swimStyle = swimStyle,
 						phase = idx * 1.47,
-						speed = 0.62 + (idx % 4) * 0.14,
-						yFrac = -0.68 + frac * 1.36,
+						speed = baseSpeed,
+						yFrac = yFrac,
 						rx = math.max(1.2, bounds.X * (0.55 + ((idx * 17) % 35) / 100)),
 						rz = math.max(0.8, bounds.Z * (0.48 + ((idx * 23) % 38) / 100)),
 					})
@@ -1588,20 +1608,32 @@ function PlotController.Init()
 						if sw.model.Parent then
 							local a = tNow * sw.speed + sw.phase
 							local aNext = a + 0.12
+							local bobAmp = if sw.swimStyle == "PuffBob" then 0.42 elseif sw.swimStyle == "FlatGlide" then 0.10 else 0.25
+							local bobFreq = if sw.swimStyle == "PuffBob" then 2.8 else 1.6
 							local lx = math.sin(a) * sw.rx
 							local lz = math.sin(a * 2.0) * 0.5 * sw.rz
-							local ly = sw.yFrac * bY + math.sin(a * 1.6) * 0.25
+							local ly = sw.yFrac * bY + math.sin(a * bobFreq) * bobAmp
 
 							local nx = math.sin(aNext) * sw.rx
 							local nz = math.sin(aNext * 2.0) * 0.5 * sw.rz
-							local ny = sw.yFrac * bY + math.sin(aNext * 1.6) * 0.25
+							local ny = sw.yFrac * bY + math.sin(aNext * bobFreq) * bobAmp
 
 							local worldPos = centerCF:PointToWorldSpace(Vector3.new(lx, ly, lz))
 							local worldNext = centerCF:PointToWorldSpace(Vector3.new(nx, ny, nz))
 							if (worldNext - worldPos).Magnitude > 0.001 then
-								sw.model:PivotTo(CFrame.lookAt(worldPos, worldNext))
+								local cf = CFrame.lookAt(worldPos, worldNext)
+								if sw.swimStyle == "FlatGlide" then
+									cf *= CFrame.Angles(math.sin(tNow * 2.2 + sw.phase) * math.rad(6), 0, math.cos(tNow * 2.0 + sw.phase) * math.rad(7))
+								elseif sw.swimStyle == "PuffBob" then
+									cf *= CFrame.Angles(math.sin(tNow * 3.8 + sw.phase) * math.rad(9), 0, 0)
+								elseif sw.swimStyle == "Dart" then
+									cf *= CFrame.Angles(0, 0, math.cos(a * 2.0) * math.rad(12))
+								end
+								sw.model:PivotTo(cf)
 								if sw.tailWag then
-									VoxelFishEngine.applyTailWag(sw.tailWag, math.sin(tNow * 6.5 + sw.phase) * math.rad(16))
+									local wagFreq = if sw.swimStyle == "PuffBob" then 9.0 elseif sw.swimStyle == "Dart" then 8.5 elseif sw.swimStyle == "FlatGlide" then 4.2 else 6.5
+									local wagDeg = if sw.swimStyle == "FlatGlide" then 11 elseif sw.swimStyle == "Dart" then 20 else 16
+									VoxelFishEngine.applyTailWag(sw.tailWag, math.sin(tNow * wagFreq + sw.phase) * math.rad(wagDeg))
 								end
 							end
 						end

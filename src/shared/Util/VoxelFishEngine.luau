@@ -1,9 +1,9 @@
 --!strict
 
--- Reusable Chunky Stud-Voxel / LEGO-Brick Model Engine
--- • 3D integer voxel canvas with X-mirroring, ellipsoids, lines, and fin planes
--- • Exact 3D greedy cuboid brick merger (compresses ~1,500+ voxels into ~150-250 crisp brick Parts)
--- • Authentic Roblox stud textures (Plastic + Studs), Neon emissives, and 3D world Highlight outlines
+-- Reusable Unified MagicaVoxel Model Engine
+-- • 3D integer voxel canvas with X-mirroring, ellipsoids, lines, fin blades, radial spikes & eyes
+-- • Exact 3D greedy cuboid brick merger (compresses ~1,200+ voxels into ~60-180 crisp matte Parts)
+-- • Clean MagicaVoxel matte SmoothPlastic voxels, Neon emissives, and crisp dark 3D Highlight outlines
 -- • Semantic palette mutation remapper (Golden, Shiny, Giant, Rainbow, Glitched)
 -- • Articulated TailSegment + TailPivot for smooth swimming tail wag without drift
 
@@ -30,6 +30,8 @@ export type CompileOptions = {
 	sparkleRate: number?,
 	sparkleColorA: Color3?,
 	sparkleColorB: Color3?,
+	bubbleRate: number?,
+	swimStyle: string?,
 }
 
 export type VoxelGrid = {
@@ -58,6 +60,41 @@ export type VoxelGrid = {
 		predicate: ((number, number, number, number) -> string?)?
 	) -> (),
 	drawLine: (self: VoxelGrid, x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, role: string, mirrored: boolean?) -> (),
+	drawFinBlade: (
+		self: VoxelGrid,
+		zStart: number,
+		zEnd: number,
+		baseYFn: (number) -> number,
+		tipYFn: (number) -> number,
+		xOffset: number,
+		roleFn: (number, number, number, number) -> string?,
+		mirrored: boolean?
+	) -> (),
+	drawConeSpike: (
+		self: VoxelGrid,
+		ox: number,
+		oy: number,
+		oz: number,
+		dx: number,
+		dy: number,
+		dz: number,
+		length: number,
+		baseRadius: number,
+		baseRole: string,
+		tipRole: string,
+		mirrored: boolean?
+	) -> (),
+	drawExpressiveEye: (
+		self: VoxelGrid,
+		cx: number,
+		cy: number,
+		cz: number,
+		pupilRole: string,
+		irisRole: string,
+		sparkleRole: string?,
+		large: boolean?,
+		mirrored: boolean?
+	) -> (),
 }
 
 local VoxelFishEngine = {}
@@ -198,6 +235,143 @@ function VoxelFishEngine.createGrid(voxelSize: number): VoxelGrid
 		end
 	end
 
+	-- Swept vertical fin blade helper: baseYFn(u) -> root Y, tipYFn(u) -> outer Y along u in [0, 1]
+	-- roleFn(u, v, y, z) receives u in [0,1] (front->back) and v in [0,1] (root->tip)
+	function grid:drawFinBlade(
+		zStart: number,
+		zEnd: number,
+		baseYFn: (number) -> number,
+		tipYFn: (number) -> number,
+		xOffset: number,
+		roleFn: (number, number, number, number) -> string?,
+		mirrored: boolean?
+	)
+		local span = math.max(1, math.abs(zEnd - zStart))
+		local stepDir = if zEnd >= zStart then 1 else -1
+		for i = 0, span do
+			local z = zStart + i * stepDir
+			local u = i / span
+			local yBase = roundInt(baseYFn(u))
+			local yTip = roundInt(tipYFn(u))
+			local yDir = if yTip >= yBase then 1 else -1
+			local yLen = math.abs(yTip - yBase)
+			for j = 0, yLen do
+				local y = yBase + j * yDir
+				local v = if yLen == 0 then 1 else (j / yLen)
+				local role = roleFn(u, v, y, z)
+				if role ~= nil then
+					if mirrored then
+						self:setMirrored(xOffset, y, z, role)
+					else
+						self:set(xOffset, y, z, role)
+					end
+				end
+			end
+		end
+	end
+
+	-- 3D stepped conical voxel spike pointing along direction (dx, dy, dz) from (ox, oy, oz)
+	function grid:drawConeSpike(
+		ox: number,
+		oy: number,
+		oz: number,
+		dx: number,
+		dy: number,
+		dz: number,
+		length: number,
+		baseRadius: number,
+		baseRole: string,
+		tipRole: string,
+		mirrored: boolean?
+	)
+		local mag = math.sqrt(dx * dx + dy * dy + dz * dz)
+		if mag < 0.001 then
+			return
+		end
+		local ux, uy, uz = dx / mag, dy / mag, dz / mag
+		local steps = math.max(2, math.ceil(length * 2.5))
+		for i = 0, steps do
+			local t = i / steps
+			local cx = ox + ux * (length * t)
+			local cy = oy + uy * (length * t)
+			local cz = oz + uz * (length * t)
+			local rad = baseRadius * (1 - t)
+			local role = if t >= 0.42 then tipRole else baseRole
+			if rad < 0.55 then
+				if mirrored then
+					self:setMirrored(cx, cy, cz, role)
+				else
+					self:set(cx, cy, cz, role)
+				end
+			else
+				local ir = math.ceil(rad)
+				for rx = -ir, ir do
+					for ry = -ir, ir do
+						for rz = -ir, ir do
+							if rx * rx + ry * ry + rz * rz <= rad * rad + 0.15 then
+								if mirrored then
+									self:setMirrored(cx + rx, cy + ry, cz + rz, role)
+								else
+									self:set(cx + rx, cy + ry, cz + rz, role)
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- Expressive MagicaVoxel eye cluster on +/-X cheek (facing outward along +X, mirrored to -X)
+	function grid:drawExpressiveEye(
+		cx: number,
+		cy: number,
+		cz: number,
+		pupilRole: string,
+		irisRole: string,
+		sparkleRole: string?,
+		large: boolean?,
+		mirrored: boolean?
+	)
+		local place = function(px: number, py: number, pz: number, r: string)
+			if mirrored ~= false then
+				self:setMirrored(px, py, pz, r)
+			else
+				self:set(px, py, pz, r)
+			end
+		end
+
+		if large then
+			-- 3x3 expressive iris + bold 2x2 center pupil + crisp upper-front catchlight
+			for dy = -1, 1 do
+				for dz = -1, 1 do
+					if math.abs(dy) + math.abs(dz) <= 2 then
+						place(cx, cy + dy, cz + dz, irisRole)
+					end
+				end
+			end
+			place(cx + 1, cy, cz, pupilRole)
+			place(cx + 1, cy + 1, cz, pupilRole)
+			place(cx + 1, cy, cz - 1, pupilRole)
+			place(cx + 1, cy - 1, cz, irisRole)
+			place(cx + 1, cy, cz + 1, irisRole)
+			if sparkleRole then
+				place(cx + 1, cy + 1, cz - 1, sparkleRole)
+			end
+		else
+			-- Crisp 2x2 expressive eye: iris ring + dark pupil + optional upper catchlight
+			place(cx, cy, cz, pupilRole)
+			place(cx, cy - 1, cz, irisRole)
+			place(cx, cy, cz + 1, irisRole)
+			place(cx, cy + 1, cz, irisRole)
+			if sparkleRole then
+				place(cx, cy + 1, cz - 1, sparkleRole)
+			else
+				place(cx, cy, cz - 1, irisRole)
+			end
+		end
+	end
+
 	return grid :: VoxelGrid
 end
 
@@ -218,64 +392,64 @@ function VoxelFishEngine.applyMutationPalette(basePalette: PaletteMap, mutationI
 
 		local isGlow = (mat == Enum.Material.Neon)
 		local isDark = (v < 0.28)
-		local isTeeth = (role == "teethWhite" or role == "mouthDark" or role == "mouthCrimson")
+		local isTeeth = (role == "teethWhite" or role == "mouthDark" or role == "mouthCrimson" or role == "mouthCoral" or role == "mortarDark")
 
 		if mutationId == "Golden" then
 			if isTeeth then
-				out[role] = { color = c, material = mat, studs = studs, transparency = tr, reflectance = refl }
+				out[role] = { color = c, material = Enum.Material.SmoothPlastic, studs = false, transparency = tr, reflectance = refl }
 			elseif isGlow then
 				out[role] = { color = Color3.fromRGB(255, 248, 178), material = Enum.Material.Neon, studs = false, transparency = tr }
 			elseif isDark then
-				out[role] = { color = Color3.fromRGB(112, 74, 16), material = Enum.Material.Plastic, studs = true, transparency = tr }
+				out[role] = { color = Color3.fromRGB(112, 74, 16), material = Enum.Material.SmoothPlastic, studs = false, transparency = tr }
 			else
 				local goldV = math.clamp(0.58 + v * 0.42, 0.55, 1.0)
 				out[role] = {
 					color = Color3.fromHSV(0.125, math.clamp(0.75 + (1 - v) * 0.2, 0.6, 0.96), goldV),
 					material = Enum.Material.Metal,
 					studs = false,
-					reflectance = 0.25,
+					reflectance = 0.22,
 					transparency = tr,
 				}
 			end
 		elseif mutationId == "Shiny" then
 			if isTeeth then
-				out[role] = { color = c, material = mat, studs = studs, transparency = tr }
+				out[role] = { color = c, material = Enum.Material.SmoothPlastic, studs = false, transparency = tr }
 			elseif isGlow then
 				out[role] = { color = Color3.fromRGB(220, 252, 255), material = Enum.Material.Neon, studs = false, transparency = tr }
 			elseif isDark then
-				out[role] = { color = Color3.fromHSV(h, math.clamp(s * 0.9, 0.2, 1), math.clamp(v + 0.14, 0, 1)), material = Enum.Material.Plastic, studs = true, transparency = tr }
+				out[role] = { color = Color3.fromHSV(h, math.clamp(s * 0.9, 0.2, 1), math.clamp(v + 0.14, 0, 1)), material = Enum.Material.SmoothPlastic, studs = false, transparency = tr }
 			else
-				local promoteGlow = (role == "armorGold" or role == "armorGoldBright" or role == "ceruleanLight" or role == "iceWhite")
+				local promoteGlow = (role == "armorGold" or role == "armorGoldBright" or role == "goldAccent" or role == "goldTrim" or role == "ceruleanLight" or role == "iceWhite" or role == "sunnyYellow")
 				out[role] = {
 					color = Color3.fromHSV(h, math.clamp(s * 0.72, 0.15, 0.95), math.clamp(v + 0.22, 0.45, 1)),
-					material = if promoteGlow then Enum.Material.Neon else Enum.Material.Plastic,
-					studs = not promoteGlow,
-					reflectance = if promoteGlow then 0 else 0.18,
+					material = if promoteGlow then Enum.Material.Neon else Enum.Material.SmoothPlastic,
+					studs = false,
+					reflectance = if promoteGlow then 0 else 0.16,
 					transparency = tr,
 				}
 			end
 		elseif mutationId == "Rainbow" then
 			if isTeeth then
-				out[role] = { color = c, material = mat, studs = studs, transparency = tr }
+				out[role] = { color = c, material = Enum.Material.SmoothPlastic, studs = false, transparency = tr }
 			elseif isGlow then
 				out[role] = { color = Color3.fromRGB(110, 252, 255), material = Enum.Material.Neon, studs = false, transparency = tr }
 			elseif isDark then
-				out[role] = { color = Color3.fromRGB(48, 18, 86), material = Enum.Material.Plastic, studs = true, transparency = tr }
+				out[role] = { color = Color3.fromRGB(48, 18, 86), material = Enum.Material.SmoothPlastic, studs = false, transparency = tr }
 			else
 				local shiftedH = (h + 0.42) % 1.0
-				if role == "armorGold" or role == "armorGoldBright" then
+				if role == "armorGold" or role == "armorGoldBright" or role == "goldAccent" or role == "goldTrim" then
 					shiftedH = 0.14 -- vibrant prismatic gold
-				elseif role == "ceruleanLight" or role == "iceWhite" then
+				elseif role == "ceruleanLight" or role == "iceWhite" or role == "cloudWhite" then
 					shiftedH = 0.50 -- electric cyan
-				elseif role == "oceanBlue" or role == "sharkGray" then
+				elseif role == "oceanBlue" or role == "sharkGray" or role == "azureBlue" then
 					shiftedH = 0.85 -- vivid magenta-pink
-				elseif role == "deepBlue" then
+				elseif role == "deepBlue" or role == "deepNavy" then
 					shiftedH = 0.72 -- royal violet
 				end
 				out[role] = {
 					color = Color3.fromHSV(shiftedH, 0.85, math.clamp(v + 0.18, 0.55, 1)),
-					material = if role == "armorGoldBright" then Enum.Material.Neon else Enum.Material.Plastic,
-					studs = role ~= "armorGoldBright",
+					material = if role == "armorGoldBright" then Enum.Material.Neon else Enum.Material.SmoothPlastic,
+					studs = false,
 					transparency = tr,
 				}
 			end
@@ -285,19 +459,20 @@ function VoxelFishEngine.applyMutationPalette(basePalette: PaletteMap, mutationI
 			elseif isGlow then
 				out[role] = { color = Color3.fromRGB(0, 255, 224), material = Enum.Material.Neon, studs = false, transparency = tr }
 			elseif isDark then
-				out[role] = { color = Color3.fromRGB(10, 12, 22), material = Enum.Material.Plastic, studs = true, transparency = tr }
+				out[role] = { color = Color3.fromRGB(10, 12, 22), material = Enum.Material.SmoothPlastic, studs = false, transparency = tr }
 			else
-				local isAlt = (role == "armorGold" or role == "armorGoldBright" or role == "ceruleanLight" or role == "iceWhite")
+				local isAlt = (role == "armorGold" or role == "armorGoldBright" or role == "goldAccent" or role == "goldTrim" or role == "ceruleanLight" or role == "iceWhite" or role == "stripeWhite")
 				out[role] = {
 					color = if isAlt then Color3.fromRGB(255, 42, 180) else Color3.fromRGB(0, 228, 206),
-					material = if isAlt then Enum.Material.Neon else Enum.Material.Plastic,
-					studs = not isAlt,
+					material = if isAlt then Enum.Material.Neon else Enum.Material.SmoothPlastic,
+					studs = false,
 					transparency = tr,
 				}
 			end
 		else
-			-- Giant or unknown mutation preserves exact base colors
-			out[role] = { color = c, material = mat, studs = studs, transparency = tr, reflectance = refl }
+			-- Giant or unknown mutation preserves exact base colors (forced clean MagicaVoxel SmoothPlastic unless Neon/Metal)
+			local cleanMat = if mat == Enum.Material.Neon or mat == Enum.Material.Metal then mat else Enum.Material.SmoothPlastic
+			out[role] = { color = c, material = cleanMat, studs = false, transparency = tr, reflectance = refl }
 		end
 	end
 	return out
@@ -310,27 +485,21 @@ local function makeBrickPart(name: string, size: Vector3, pos: Vector3, style: R
 	p.CFrame = CFrame.new(pos)
 	p.Color = style.color
 
-	local mat = style.material or Enum.Material.Plastic
+	-- Unified MagicaVoxel look: always SmoothPlastic matte voxels (except Neon emissives & Metal mutations)
+	local mat = style.material or Enum.Material.SmoothPlastic
+	if mat == Enum.Material.Plastic then
+		mat = Enum.Material.SmoothPlastic
+	end
 	p.Material = mat
 	p.Transparency = style.transparency or 0
 	p.Reflectance = style.reflectance or 0
 
-	local useStuds = if style.studs ~= nil then style.studs else (mat == Enum.Material.Plastic)
-	if useStuds and mat == Enum.Material.Plastic then
-		p.TopSurface = Enum.SurfaceType.Studs
-		p.FrontSurface = Enum.SurfaceType.Studs
-		p.BackSurface = Enum.SurfaceType.Studs
-		p.LeftSurface = Enum.SurfaceType.Studs
-		p.RightSurface = Enum.SurfaceType.Studs
-		p.BottomSurface = Enum.SurfaceType.Smooth
-	else
-		p.TopSurface = Enum.SurfaceType.Smooth
-		p.BottomSurface = Enum.SurfaceType.Smooth
-		p.FrontSurface = Enum.SurfaceType.Smooth
-		p.BackSurface = Enum.SurfaceType.Smooth
-		p.LeftSurface = Enum.SurfaceType.Smooth
-		p.RightSurface = Enum.SurfaceType.Smooth
-	end
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.FrontSurface = Enum.SurfaceType.Smooth
+	p.BackSurface = Enum.SurfaceType.Smooth
+	p.LeftSurface = Enum.SurfaceType.Smooth
+	p.RightSurface = Enum.SurfaceType.Smooth
 
 	p.Anchored = true
 	p.CanCollide = false
@@ -459,6 +628,9 @@ function VoxelFishEngine.compile(grid: VoxelGrid, palette: PaletteMap, options: 
 	core.Name = "BodyCore"
 	core.Size = Vector3.new(0.4 * scale, 0.4 * scale, 0.4 * scale)
 	core.CFrame = CFrame.new(0, 0, 0)
+	core.Material = Enum.Material.SmoothPlastic
+	core.TopSurface = Enum.SurfaceType.Smooth
+	core.BottomSurface = Enum.SurfaceType.Smooth
 	core.Transparency = 1
 	core.Anchored = true
 	core.CanCollide = false
@@ -478,6 +650,9 @@ function VoxelFishEngine.compile(grid: VoxelGrid, palette: PaletteMap, options: 
 		tailPivot.Name = "TailPivot"
 		tailPivot.Size = Vector3.new(0.2 * scale, 0.2 * scale, 0.2 * scale)
 		tailPivot.CFrame = CFrame.new(0, pivotY, pivotZ)
+		tailPivot.Material = Enum.Material.SmoothPlastic
+		tailPivot.TopSurface = Enum.SurfaceType.Smooth
+		tailPivot.BottomSurface = Enum.SurfaceType.Smooth
 		tailPivot.Transparency = 1
 		tailPivot.Anchored = true
 		tailPivot.CanCollide = false
@@ -530,6 +705,33 @@ function VoxelFishEngine.compile(grid: VoxelGrid, palette: PaletteMap, options: 
 		sparkles.SpreadAngle = Vector2.new(180, 180)
 		sparkles.LightEmission = 0.85
 		sparkles.Parent = core
+	end
+
+	if options.bubbleRate and options.bubbleRate > 0 then
+		local bubbles = Instance.new("ParticleEmitter")
+		bubbles.Name = "PufferBubbles"
+		bubbles.Color = ColorSequence.new(Color3.fromRGB(168, 240, 255), Color3.fromRGB(240, 252, 255))
+		bubbles.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.14 * scale),
+			NumberSequenceKeypoint.new(0.7, 0.22 * scale),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		bubbles.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.25),
+			NumberSequenceKeypoint.new(0.8, 0.45),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		bubbles.Lifetime = NumberRange.new(0.75, 1.35)
+		bubbles.Rate = options.bubbleRate
+		bubbles.Speed = NumberRange.new(0.6, 1.4)
+		bubbles.EmissionDirection = Enum.NormalId.Top
+		bubbles.SpreadAngle = Vector2.new(42, 42)
+		bubbles.LightEmission = 0.35
+		bubbles.Parent = core
+	end
+
+	if options.swimStyle then
+		model:SetAttribute("SwimStyle", options.swimStyle)
 	end
 
 	return model

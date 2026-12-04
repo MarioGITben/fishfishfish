@@ -18,15 +18,15 @@ local PoseidonsTridentFish = {}
 local VOXEL_SIZE = 0.15
 
 local BASE_PALETTE: VoxelFishEngine.PaletteMap = {
-	oceanBlue = { color = Color3.fromRGB(18, 82, 184), material = Enum.Material.Plastic, studs = true },
-	ceruleanLight = { color = Color3.fromRGB(44, 136, 228), material = Enum.Material.Plastic, studs = true },
-	deepNavy = { color = Color3.fromRGB(12, 22, 56), material = Enum.Material.Plastic, studs = true },
-	armorGold = { color = Color3.fromRGB(216, 144, 18), material = Enum.Material.Plastic, studs = true, reflectance = 0.08 },
-	armorGoldBright = { color = Color3.fromRGB(248, 192, 42), material = Enum.Material.Plastic, studs = true, reflectance = 0.12 },
+	oceanBlue = { color = Color3.fromRGB(18, 82, 184), material = Enum.Material.SmoothPlastic, studs = false },
+	ceruleanLight = { color = Color3.fromRGB(44, 136, 228), material = Enum.Material.SmoothPlastic, studs = false },
+	deepNavy = { color = Color3.fromRGB(12, 22, 56), material = Enum.Material.SmoothPlastic, studs = false },
+	armorGold = { color = Color3.fromRGB(216, 144, 18), material = Enum.Material.SmoothPlastic, studs = false, reflectance = 0.08 },
+	armorGoldBright = { color = Color3.fromRGB(248, 192, 42), material = Enum.Material.SmoothPlastic, studs = false, reflectance = 0.12 },
 	glowCyan = { color = Color3.fromRGB(48, 226, 255), material = Enum.Material.Neon, studs = false },
 	glowWhite = { color = Color3.fromRGB(210, 248, 255), material = Enum.Material.Neon, studs = false },
-	teethWhite = { color = Color3.fromRGB(242, 246, 252), material = Enum.Material.Plastic, studs = false },
-	mouthDark = { color = Color3.fromRGB(10, 14, 28), material = Enum.Material.Plastic, studs = false },
+	teethWhite = { color = Color3.fromRGB(242, 246, 252), material = Enum.Material.SmoothPlastic, studs = false },
+	mouthDark = { color = Color3.fromRGB(10, 14, 28), material = Enum.Material.SmoothPlastic, studs = false },
 }
 
 local cachedGrid: VoxelFishEngine.VoxelGrid? = nil

@@ -17,25 +17,25 @@ local OCEAN_VOXEL_SIZE = 0.24 -- ~10.8 studs long x ~5.0 studs tall x ~6.0 studs
 local FISH_VOXEL_SIZE = 0.13  -- ~5.8 studs long for catchable GoldenReefShark trophy!
 
 local GREAT_WHITE_PALETTE: VoxelFishEngine.PaletteMap = {
-	sharkGray = { color = Color3.fromRGB(78, 94, 118), material = Enum.Material.Plastic, studs = true },
-	iceWhite = { color = Color3.fromRGB(218, 230, 242), material = Enum.Material.Plastic, studs = true },
-	deepBlue = { color = Color3.fromRGB(22, 44, 88), material = Enum.Material.Plastic, studs = true },
-	darkNavy = { color = Color3.fromRGB(12, 20, 42), material = Enum.Material.Plastic, studs = true },
+	sharkGray = { color = Color3.fromRGB(78, 94, 118), material = Enum.Material.SmoothPlastic, studs = false },
+	iceWhite = { color = Color3.fromRGB(218, 230, 242), material = Enum.Material.SmoothPlastic, studs = false },
+	deepBlue = { color = Color3.fromRGB(22, 44, 88), material = Enum.Material.SmoothPlastic, studs = false },
+	darkNavy = { color = Color3.fromRGB(12, 20, 42), material = Enum.Material.SmoothPlastic, studs = false },
 	neonCyan = { color = Color3.fromRGB(36, 222, 255), material = Enum.Material.Neon, studs = false },
 	glowWhite = { color = Color3.fromRGB(214, 248, 255), material = Enum.Material.Neon, studs = false },
-	teethWhite = { color = Color3.fromRGB(246, 248, 252), material = Enum.Material.Plastic, studs = false },
-	mouthCrimson = { color = Color3.fromRGB(118, 22, 34), material = Enum.Material.Plastic, studs = false },
+	teethWhite = { color = Color3.fromRGB(246, 248, 252), material = Enum.Material.SmoothPlastic, studs = false },
+	mouthCrimson = { color = Color3.fromRGB(118, 22, 34), material = Enum.Material.SmoothPlastic, studs = false },
 }
 
 local GOLDEN_SHARK_PALETTE: VoxelFishEngine.PaletteMap = {
-	sharkGray = { color = Color3.fromRGB(252, 188, 44), material = Enum.Material.Plastic, studs = true, reflectance = 0.12 },
-	iceWhite = { color = Color3.fromRGB(255, 244, 182), material = Enum.Material.Plastic, studs = true },
-	deepBlue = { color = Color3.fromRGB(198, 126, 22), material = Enum.Material.Plastic, studs = true },
-	darkNavy = { color = Color3.fromRGB(92, 54, 14), material = Enum.Material.Plastic, studs = true },
+	sharkGray = { color = Color3.fromRGB(252, 188, 44), material = Enum.Material.SmoothPlastic, studs = false, reflectance = 0.12 },
+	iceWhite = { color = Color3.fromRGB(255, 244, 182), material = Enum.Material.SmoothPlastic, studs = false },
+	deepBlue = { color = Color3.fromRGB(198, 126, 22), material = Enum.Material.SmoothPlastic, studs = false },
+	darkNavy = { color = Color3.fromRGB(92, 54, 14), material = Enum.Material.SmoothPlastic, studs = false },
 	neonCyan = { color = Color3.fromRGB(255, 238, 120), material = Enum.Material.Neon, studs = false },
 	glowWhite = { color = Color3.fromRGB(255, 252, 224), material = Enum.Material.Neon, studs = false },
-	teethWhite = { color = Color3.fromRGB(250, 250, 252), material = Enum.Material.Plastic, studs = false },
-	mouthCrimson = { color = Color3.fromRGB(132, 32, 42), material = Enum.Material.Plastic, studs = false },
+	teethWhite = { color = Color3.fromRGB(250, 250, 252), material = Enum.Material.SmoothPlastic, studs = false },
+	mouthCrimson = { color = Color3.fromRGB(132, 32, 42), material = Enum.Material.SmoothPlastic, studs = false },
 }
 
 local cachedGridBySize: { [number]: VoxelFishEngine.VoxelGrid } = {}

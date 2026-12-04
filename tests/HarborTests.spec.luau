@@ -348,34 +348,62 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(poseidonHits > mythicHits * 0.4, "Expected Poseidon's Trident Fish to be featured Mythic in MythicZone")
 	end)
 
-	test("Poseidon's Trident Fish & Great White Shark stud-voxel models & mutations build cleanly", function()
-		local ptf = BrickFishBuilder.build("PoseidonsTridentFish")
-		assert(ptf.PrimaryPart ~= nil, "PoseidonsTridentFish missing PrimaryPart")
-		assert(ptf:FindFirstChildOfClass("Highlight") ~= nil, "PoseidonsTridentFish missing Highlight outline")
-		assert(ptf:FindFirstChild("TailPivot") ~= nil and ptf:FindFirstChild("TailSegment") ~= nil, "Missing articulated TailSegment")
+	test("Unified MagicaVoxel models (all 12 creatures) & mutations build cleanly with SmoothPlastic finish", function()
+		local allCustomFish = {
+			"PoseidonsTridentFish",
+			"GoldenReefShark",
+			"SunnyMinnow",
+			"ReefClownfish",
+			"BrickPerch",
+			"DockFlounder",
+			"PierBass",
+			"HarborPuffer",
+			"LagoonTrigger",
+			"AzureSnapper",
+			"VioletTuna",
+		}
 
-		local partCount, studCount, neonCount = 0, 0, 0
-		for _, d in ipairs(ptf:GetDescendants()) do
-			if d:IsA("BasePart") then
-				partCount += 1
-				if d.Material == Enum.Material.Plastic and d.TopSurface == Enum.SurfaceType.Studs then
-					studCount += 1
-				elseif d.Material == Enum.Material.Neon then
-					neonCount += 1
+		for _, fishId in ipairs(allCustomFish) do
+			assert(BrickFishBuilder.hasCustomModel(fishId), "Expected auto-discovered custom MagicaVoxel model for " .. fishId)
+			local m = BrickFishBuilder.build(fishId)
+			assert(m.PrimaryPart ~= nil, fishId .. " missing PrimaryPart")
+			assert(m:FindFirstChildOfClass("Highlight") ~= nil, fishId .. " missing Highlight outline")
+			assert(m:FindFirstChild("TailPivot") ~= nil and m:FindFirstChild("TailSegment") ~= nil, fishId .. " missing articulated TailSegment")
+
+			local partCount, smoothCount, studCount = 0, 0, 0
+			for _, d in ipairs(m:GetDescendants()) do
+				if d:IsA("BasePart") then
+					partCount += 1
+					if d.TopSurface == Enum.SurfaceType.Studs then
+						studCount += 1
+					end
+					if d.Material == Enum.Material.SmoothPlastic then
+						smoothCount += 1
+					end
 				end
 			end
+			assert(partCount >= 25 and partCount < 500, fishId .. " unexpected part count: " .. tostring(partCount))
+			assert(smoothCount >= 20, fishId .. " expected SmoothPlastic matte voxels, got " .. tostring(smoothCount))
+			assert(studCount == 0, fishId .. " must have 0 Studs surfaces in unified MagicaVoxel style, got " .. tostring(studCount))
+			if fishId == "HarborPuffer" then
+				assert(m.PrimaryPart:FindFirstChild("PufferBubbles") ~= nil, "HarborPuffer missing PufferBubbles emitter")
+			end
+			m:Destroy()
 		end
-		assert(partCount > 40 and partCount < 450, "Unexpected PoseidonsTridentFish brick count: " .. tostring(partCount))
-		assert(studCount >= 20, "Expected stud-textured Plastic bricks, got " .. tostring(studCount))
-		assert(neonCount >= 5, "Expected Neon glowing accents, got " .. tostring(neonCount))
 
-		local _, baseSize = ptf:GetBoundingBox()
-		ptf:Destroy()
+		-- Verify all 5 mutations build cleanly with SmoothPlastic/Neon/Metal & Giant doubles bounding box!
+		local baseM = BrickFishBuilder.build("SunnyMinnow")
+		local _, baseSize = baseM:GetBoundingBox()
+		baseM:Destroy()
 
-		-- Verify all 5 mutations build cleanly and Giant doubles bounding box!
 		for _, mutId in ipairs({ "Golden", "Shiny", "Giant", "Rainbow", "Glitched" }) do
-			local m = BrickFishBuilder.build("PoseidonsTridentFish", mutId)
+			local m = BrickFishBuilder.build("SunnyMinnow", mutId)
 			assert(m.PrimaryPart ~= nil, "Mutation failed: " .. mutId)
+			for _, d in ipairs(m:GetDescendants()) do
+				if d:IsA("BasePart") then
+					assert(d.TopSurface ~= Enum.SurfaceType.Studs, "Mutation " .. mutId .. " leaked Studs surface!")
+				end
+			end
 			if mutId == "Giant" then
 				local _, gSize = m:GetBoundingBox()
 				assert(math.abs((gSize.Z / baseSize.Z) - 2.0) < 0.08, "Giant mutation must be ~2x scale")
@@ -383,16 +411,17 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			m:Destroy()
 		end
 
-		-- Verify Great White Shark & Golden Reef Shark stud-voxel models
+		-- Verify Great White Shark Ocean variant uses unified MagicaVoxel SmoothPlastic
 		local oceanShark = GreatWhiteShark.buildOceanShark(1.0, true)
 		assert(oceanShark.PrimaryPart ~= nil and oceanShark:FindFirstChild("TailSegment") ~= nil)
 		local _, sSize = oceanShark:GetBoundingBox()
 		assert(sSize.Z > 8.5, "Ocean Great White Shark should be >=8.5 studs long, got " .. tostring(sSize.Z))
+		for _, d in ipairs(oceanShark:GetDescendants()) do
+			if d:IsA("BasePart") then
+				assert(d.TopSurface ~= Enum.SurfaceType.Studs, "Ocean Great White Shark leaked Studs!")
+			end
+		end
 		oceanShark:Destroy()
-
-		local goldenShark = BrickFishBuilder.build("GoldenReefShark")
-		assert(goldenShark.PrimaryPart ~= nil and goldenShark:FindFirstChild("TailSegment") ~= nil)
-		goldenShark:Destroy()
 	end)
 
 	return {
