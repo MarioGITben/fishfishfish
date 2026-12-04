@@ -19,6 +19,7 @@ local BoatsConfig = require(Shared.Config.Boats)
 local BadgesConfig = require(Shared.Config.Badges)
 local RodsConfig = require(Shared.Config.Rods)
 local BaitConfig = require(Shared.Config.Bait)
+local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 local Format = require(Shared.Util.Format)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
@@ -48,11 +49,22 @@ export type PlayerSettings = {
 	shake: boolean,
 }
 
+export type ActiveLuckBoost = {
+	potionId: string,
+	label: string,
+	bonus: number,
+	expiresAt: number,
+}
+
 export type PlayerData = {
 	schemaVersion: number,
 	money: number,
 	pearls: number,
 	firstRarePearlGranted: boolean,
+	dailyStreak: number,
+	lastDailyClaim: number,
+	potions: { [string]: number },
+	activeLuckBoost: ActiveLuckBoost?,
 	bait: { [string]: number },
 	equippedBait: string?,
 	claimedIndexMilestones: { [string]: boolean },
@@ -101,7 +113,7 @@ export type PlayerData = {
 }
 
 local STORE_NAME = "RunAFishingHarbor_v1"
-local CURRENT_SCHEMA_VERSION = 4
+local CURRENT_SCHEMA_VERSION = 5
 local SESSION_LOCK_TIMEOUT = 180
 local AUTOSAVE_INTERVAL = 60
 
@@ -135,6 +147,13 @@ function DataService.createDefaultData(): PlayerData
 		money = 100,
 		pearls = 0,
 		firstRarePearlGranted = false,
+		dailyStreak = 0,
+		lastDailyClaim = 0,
+		potions = {
+			LuckPotion = 0,
+			MegaLuckPotion = 0,
+		},
+		activeLuckBoost = nil,
 		bait = {},
 		equippedBait = nil,
 		claimedIndexMilestones = {},
@@ -249,6 +268,7 @@ function DataService.reconcile(saved: any): PlayerData
 					or key == "missions"
 					or key == "autoRodRods"
 					or key == "rodLevels"
+					or key == "potions"
 				then
 					merged[key] = deepCopy(value)
 				else
@@ -261,6 +281,8 @@ function DataService.reconcile(saved: any): PlayerData
 			end
 		elseif key == "bounty" and type(value) == "table" then
 			merged.bounty = deepCopy(value)
+		elseif key == "activeLuckBoost" and type(value) == "table" then
+			merged.activeLuckBoost = deepCopy(value)
 		elseif key == "equippedBoat" and type(value) == "string" then
 			merged.equippedBoat = value
 		elseif key == "equippedBait" and type(value) == "string" then
@@ -301,7 +323,31 @@ function DataService.reconcile(saved: any): PlayerData
 		merged.marketPressure = if type(merged.marketPressure) == "table" then merged.marketPressure else {}
 	end
 
+	-- Migration v4 -> v5: Daily Rewards Streak & Luck Potions
+	if savedVersion < 5 then
+		merged.dailyStreak = math.clamp(math.floor(tonumber(merged.dailyStreak) or 0), 0, #DailyRewardsConfig.Days)
+		merged.lastDailyClaim = math.max(0, math.floor(tonumber(merged.lastDailyClaim) or 0))
+		merged.potions = if type(merged.potions) == "table" then merged.potions else {}
+	end
+
 	merged.schemaVersion = CURRENT_SCHEMA_VERSION
+	merged.dailyStreak = math.clamp(math.floor(tonumber(merged.dailyStreak) or 0), 0, #DailyRewardsConfig.Days)
+	merged.lastDailyClaim = math.max(0, math.floor(tonumber(merged.lastDailyClaim) or 0))
+	local cleanPotions: { [string]: number } = {}
+	local rawPotions = if type(merged.potions) == "table" then merged.potions else {}
+	for _, pDef in ipairs(DailyRewardsConfig.Potions) do
+		cleanPotions[pDef.id] = math.max(0, math.floor(tonumber(rawPotions[pDef.id]) or 0))
+	end
+	merged.potions = cleanPotions
+	if type(merged.activeLuckBoost) == "table" then
+		local exp = math.floor(tonumber(merged.activeLuckBoost.expiresAt) or 0)
+		local bon = tonumber(merged.activeLuckBoost.bonus) or 0
+		if exp <= os.time() or bon <= 0 then
+			merged.activeLuckBoost = nil
+		end
+	else
+		merged.activeLuckBoost = nil
+	end
 	merged.seenHints = if type(merged.seenHints) == "table" then merged.seenHints else {}
 	merged.processedReceipts = if type(merged.processedReceipts) == "table" then merged.processedReceipts else {}
 	if type(merged.missions) ~= "table" then
@@ -624,6 +670,19 @@ function DataService.getRodLevel(data: PlayerData, rodId: string): number
 	return 1
 end
 
+function DataService.getActiveLuckBonus(data: PlayerData, now: number?): number
+	local boost = data.activeLuckBoost
+	if type(boost) ~= "table" then
+		return 0
+	end
+	local t = now or os.time()
+	if (tonumber(boost.expiresAt) or 0) <= t then
+		data.activeLuckBoost = nil
+		return 0
+	end
+	return math.max(0, tonumber(boost.bonus) or 0)
+end
+
 function DataService.getAutoRodSpotInfo(data: PlayerData, spotIndex: number): any
 	local rodId = if type(data.autoRodRods) == "table" then data.autoRodRods[spotIndex] else nil
 	local base = if type(rodId) == "string" and HarborConfig.AutoRod.byRodId[rodId]
@@ -772,9 +831,16 @@ function DataService.syncClient(player: Player)
 	local onIsland = (onCoralBayByPlayer[player] == true) or (onMythicZoneByPlayer[player] == true)
 	local bagCap = DataService.getBagCapacity(data, onIsland)
 	local bucketCap = DataService.getBucketCapacity(data)
+	local activeLuckBonus = DataService.getActiveLuckBonus(data)
+	player:SetAttribute("ActiveLuckBoost", activeLuckBonus > 0)
 	local payload = {
 		money = data.money,
 		pearls = data.pearls,
+		dailyStreak = data.dailyStreak or 0,
+		lastDailyClaim = data.lastDailyClaim or 0,
+		potions = data.potions or {},
+		activeLuckBoost = data.activeLuckBoost,
+		serverTime = os.time(),
 		bait = data.bait,
 		equippedBait = data.equippedBait,
 		claimedIndexMilestones = data.claimedIndexMilestones,

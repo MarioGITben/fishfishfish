@@ -27,6 +27,8 @@ local IndexController = require(script.Parent.IndexController)
 local QuestController = require(script.Parent.QuestController)
 local SprintController = require(script.Parent.SprintController)
 local HudController = require(script.Parent.HudController)
+local DailyRewardController = require(script.Parent.DailyRewardController)
+local AutoRodController = require(script.Parent.AutoRodController)
 
 local PcHotbarController = {}
 
@@ -41,6 +43,7 @@ local missionTileBtn: TextButton
 local missionBadge: TextLabel
 local plotTileBtn: TextButton
 local plotTileLabel: TextLabel
+local dailyBadge: TextLabel
 
 local function refreshVisibility()
 	if not pcGui then
@@ -79,6 +82,13 @@ local function refreshState(st: any)
 
 	plotTileLabel.Text = if st.onCoralBay then "Return" else "My Plot"
 	plotTileBtn.BackgroundColor3 = if st.onCoralBay then Palette.Colors.HeaderGold else Palette.Colors.Success
+
+	if dailyBadge then
+		local ready = DailyRewardController.isClaimable(st)
+		dailyBadge.Visible = ready
+		dailyBadge.Text = "1!"
+		dailyBadge.BackgroundColor3 = Palette.Colors.Success
+	end
 end
 
 function PcHotbarController.Init()
@@ -104,10 +114,10 @@ function PcHotbarController.Init()
 	pcGui.DisplayOrder = 11
 	pcGui.Parent = playerGui
 
-	-- 1. LEFT-SIDE 2-COLUMN CHUNKY ICON-TILE GRID (Reference Image 2 Left HUD Style!)
+	-- 1. LEFT-SIDE 2-COLUMN CHUNKY ICON-TILE GRID (2x4 = 8 sleek tiles including Daily & Auto Rods!)
 	leftRail = Instance.new("Frame")
 	leftRail.Name = "PcLeftMenuTabs"
-	leftRail.Size = UDim2.fromOffset(128, 198)
+	leftRail.Size = UDim2.fromOffset(128, 264)
 	leftRail.Position = UDim2.new(0, 12, 0.5, 10)
 	leftRail.AnchorPoint = Vector2.new(0, 0.5)
 	leftRail.BackgroundTransparency = 1
@@ -209,6 +219,36 @@ function PcHotbarController.Init()
 	})
 	settingsBtn.LayoutOrder = 6
 
+	local dailyBtn, _dLbl, dBadge = ChunkyUI.createIconTile({
+		name = "PcTabDaily",
+		icon = "🎁",
+		label = "Daily",
+		keyHint = "V",
+		color = Color3.fromRGB(242, 168, 38),
+		parent = leftRail,
+		zIndex = 12,
+		onClick = function()
+			UIState.openMenu("Daily")
+		end,
+	})
+	dailyBtn.LayoutOrder = 7
+	dailyBadge = dBadge
+	local _3 = _dLbl
+
+	local autoBtn = ChunkyUI.createIconTile({
+		name = "PcTabAutoRods",
+		icon = "⚡",
+		label = "Auto",
+		keyHint = "R",
+		color = Color3.fromRGB(238, 134, 48),
+		parent = leftRail,
+		zIndex = 12,
+		onClick = function()
+			AutoRodController.openToSpot(1)
+		end,
+	})
+	autoBtn.LayoutOrder = 8
+
 	-- PC Keyboard Hotkeys (guarded against Roblox chat! Bottom-center is strictly Flex Hotbar only — zero bottom pills!)
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if gameProcessed then
@@ -223,6 +263,10 @@ function PcHotbarController.Init()
 			UIState.openMenu("Quests")
 		elseif kc == Enum.KeyCode.M then
 			UIState.openMenu("Settings")
+		elseif kc == Enum.KeyCode.V then
+			UIState.openMenu("Daily")
+		elseif kc == Enum.KeyCode.R then
+			AutoRodController.openToSpot(1)
 		elseif kc == Enum.KeyCode.H and not UIState.get().hudDimmed then
 			Net.get("TeleportHome"):FireServer()
 		elseif kc == Enum.KeyCode.G and not UIState.get().hudDimmed then

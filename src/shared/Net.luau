@@ -43,6 +43,8 @@ local REMOTE_NAMES = {
 	"CallVipCash",
 	"RequestCallVipRobux",
 	"RequestExtraCounterPass",
+	"ClaimDailyReward",
+	"UsePotion",
 
 	-- Server -> Client
 	"CastAccepted",
@@ -71,6 +73,8 @@ local REMOTE_NAMES = {
 	"ActionError",
 	"PromptProductPurchase",
 	"PromptPassPurchase",
+	"RewardClaimed",
+	"PlayerFishingFx",
 }
 
 local Net = {}

@@ -4,7 +4,7 @@
 -- Guarantees strictly ONE menu open at a time, dims/fades HUD while a menu is open,
 -- and tracks fishing / boat / cutscene states across all ScreenGui layers.
 
-export type MenuId = "Bag" | "Index" | "Quests" | "Shop" | "Fusion" | "Aquarium" | "Settings"
+export type MenuId = "Bag" | "Index" | "Quests" | "Shop" | "Fusion" | "Aquarium" | "Settings" | "Daily" | "AutoRods"
 
 export type Snapshot = {
 	activeMenu: MenuId?,

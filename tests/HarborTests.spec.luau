@@ -484,6 +484,51 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(cMythicMax.effectiveTaps < cMythicStarter.effectiveTaps, "Upgraded Prismatic Rod must need fewer taps than Starter")
 		assert(cMythicMax.holdChancePct == 100 and cMythicMax.holdChancePct > cMythicStarter.holdChancePct, "Better rod must raise Hook Hold % to 100%")
 		assert(cMythicMax.windowSeconds > cMythicStarter.windowSeconds, "Better rod must grant a wider catch window")
+		assert(cMythicStarter.autoTapInterval > 0.85, "Starter Rod Auto-Tap must be slow enough that Mythic needs manual tapping")
+		assert(cMythicMax.autoTapInterval < cMythicStarter.autoTapInterval, "Upgraded Prismatic Rod must auto-tap faster than Starter Rod")
+	end)
+
+	test("Phase 6: Daily Rewards, CatchRates %, Tutorial Auto-Reconcile & Schema v5", function()
+		local DailyRewardsConfig = require(Shared.Config.DailyRewards)
+		local CatchRates = require(Shared.Util.CatchRates)
+		local DailyRewardService = require(ServerScriptService.Server.Services.DailyRewardService)
+		local QuestService = require(ServerScriptService.Server.Services.QuestService)
+
+		-- 1. Daily Rewards scale up to $1,000 + Luck Potions & respect 24h cooldown / 48h streak grace
+		assert(#DailyRewardsConfig.Days == 7, "Expected 7 daily reward days")
+		assert(DailyRewardsConfig.Days[7].cash == 1000, "Day 7 cash reward must be $1,000")
+		local can1, day1, rem1 = DailyRewardService.evaluateClaimStatus(0, 0, 100000)
+		assert(can1 == true and day1 == 1 and rem1 == 0, "Brand-new player must be able to claim Day 1 immediately")
+		local canCd, dayCd, remCd = DailyRewardService.evaluateClaimStatus(1, 100000, 103600)
+		assert(canCd == false and dayCd == 2 and remCd > 80000, "Must enforce 24h cooldown after claiming Day 1")
+		local can2, day2 = DailyRewardService.evaluateClaimStatus(1, 100000, 100000 + 90000)
+		assert(can2 == true and day2 == 2, "Must advance to Day 2 after 24h within grace window")
+		local canReset, dayReset = DailyRewardService.evaluateClaimStatus(4, 100000, 100000 + 200000)
+		assert(canReset == true and dayReset == 1, "Must reset streak to Day 1 after 48h grace expires")
+
+		-- 2. CatchRates exact % probabilities across ShallowDock, CoralBay, NightTide & MythicZone
+		local minnowBase = CatchRates.getFishChance("SunnyMinnow", "ShallowDock", 1.0, false)
+		local snapperBase = CatchRates.getFishChance("AzureSnapper", "ShallowDock", 1.0, false)
+		local snapperHighLuck = CatchRates.getFishChance("AzureSnapper", "ShallowDock", 3.5, false)
+		local poseidonMythic = CatchRates.getFishChance("PoseidonsTridentFish", "MythicZone", 1.0, false)
+		assert(minnowBase > 0.10 and minnowBase < 0.35, "SunnyMinnow base chance out of range: " .. tostring(minnowBase))
+		assert(snapperHighLuck > snapperBase, "Higher luck must raise Rare fish % chance")
+		assert(math.abs(poseidonMythic - (0.025 * 0.60)) < 0.002, "Poseidon MythicZone base chance mismatch: " .. tostring(poseidonMythic))
+
+		-- 3. Early-player Tutorial Auto-Reconciliation never gets stuck on already-owned Bag or AutoRod!
+		local stuckData = DataService.createDefaultData()
+		stuckData.questStep = 1
+		stuckData.bag = "CanvasSack"
+		local recStep = QuestService.computeReconciledStep(stuckData)
+		assert(recStep == 5, "Player who already owns CanvasSack must auto-advance straight to Step 5, got " .. tostring(recStep))
+		stuckData.autoRods = 1
+		local recDone = QuestService.computeReconciledStep(stuckData)
+		assert(recDone == 6, "Player who already owns Bag + AutoRod must auto-complete tutorial, got " .. tostring(recDone))
+
+		-- 4. Schema v4 -> v5 migration preserves data & initializes dailyStreak/potions
+		local v4Legacy = { schemaVersion = 4, money = 777, bag = "CanvasSack", rods = { StarterRod = true } }
+		local migrated = DataService.reconcile(v4Legacy)
+		assert(migrated.schemaVersion == 5 and migrated.money == 777 and migrated.potions.LuckPotion == 0, "v4->v5 migration failed")
 	end)
 
 	return {

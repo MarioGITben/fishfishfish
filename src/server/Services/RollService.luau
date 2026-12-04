@@ -9,6 +9,7 @@ local RarityConfig = require(Shared.Config.Rarity)
 local MutationsConfig = require(Shared.Config.Mutations)
 local FishConfig = require(Shared.Config.Fish)
 local RodsConfig = require(Shared.Config.Rods)
+local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 local RetentionConfig = require(Shared.Config.Retention)
 local ZonesConfig = require(Shared.Config.Zones)
 local WeightedRandom = require(Shared.Util.WeightedRandom)
@@ -123,7 +124,8 @@ end
 function RollService.getMythicChance(zoneId: string, luck: number): number
 	local rates = ZonesConfig.MythicRates
 	if zoneId == "MythicZone" then
-		local clampedLuck = math.clamp(luck, 1.0, RodsConfig.MaxLuckCap)
+		local maxCap = DailyRewardsConfig.MaxPotionLuckCap or RodsConfig.MaxLuckCap
+		local clampedLuck = math.clamp(luck, 1.0, maxCap)
 		local boosted = rates.MythicZoneBaseChance * (1 + (clampedLuck - 1) * rates.MythicZoneLuckSlope)
 		return math.clamp(boosted, rates.MythicZoneBaseChance, rates.MythicZoneMaxChance)
 	end
@@ -131,7 +133,8 @@ function RollService.getMythicChance(zoneId: string, luck: number): number
 end
 
 function RollService.rollRarity(zoneId: string, luck: number, rng: Random): string
-	local clampedLuck = math.clamp(luck, 1.0, RodsConfig.MaxLuckCap)
+	local maxCap = DailyRewardsConfig.MaxPotionLuckCap or RodsConfig.MaxLuckCap
+	local clampedLuck = math.clamp(luck, 1.0, maxCap)
 	local isMythicZone = (zoneId == "MythicZone")
 	local zoneBuckets = if isMythicZone
 		then FishConfig.ByZoneAndRarity.CoralBay

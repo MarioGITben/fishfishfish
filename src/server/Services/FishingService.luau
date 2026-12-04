@@ -35,6 +35,7 @@ type CastState = {
 	progress: number,
 	holdChance: number,
 	extraPearlChance: number,
+	lastTapBroadcast: number,
 }
 
 local BITE_WINDOW_NORMAL = 1.9
@@ -58,9 +59,18 @@ local function nextGeneration(player: Player): number
 	return gen
 end
 
-local function clearState(player: Player)
+local function broadcastFishingFx(player: Player, payload: { [string]: any })
+	payload.userId = player.UserId
+	Net.get("PlayerFishingFx"):FireAllClients(payload)
+end
+
+local function clearState(player: Player, silent: boolean?)
 	nextGeneration(player)
+	local had = states[player] ~= nil
 	states[player] = nil
+	if had and not silent then
+		broadcastFishingFx(player, { phase = "End" })
+	end
 end
 
 local function sendCastError(player: Player, code: string, message: string)
@@ -157,6 +167,7 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 		progress = 0,
 		holdChance = 1.0,
 		extraPearlChance = 0,
+		lastTapBroadcast = 0,
 	}
 	states[player] = state
 
@@ -164,6 +175,11 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 		zoneId = zoneId,
 		splashPos = splashPos,
 		isFirstCatch = isFirstCatch,
+	})
+	broadcastFishingFx(player, {
+		phase = "Cast",
+		splashPos = splashPos,
+		rodId = data.equippedRod,
 	})
 
 	-- Wait for bite on server, then pre-roll the hooked fish so rarity drives multi-tap struggle & Rod Power!
@@ -180,7 +196,7 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 
 		local liveLvl = DataService.getRodLevel(liveData, liveData.equippedRod)
 		local liveStats = RodsConfig.getRodStats(liveData.equippedRod, liveLvl)
-		local effectiveLuck = liveStats.luck
+		local effectiveLuck = liveStats.luck + DataService.getActiveLuckBonus(liveData)
 		local mutMult = liveStats.mutationMultiplier
 		local extraPearlChance = liveStats.pearlChanceBonus
 		local valueMult = 1.0
@@ -227,6 +243,12 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 			tapPower = challenge.tapPower,
 			effectiveTaps = challenge.effectiveTaps,
 			holdChancePct = challenge.holdChancePct,
+			autoTapInterval = challenge.autoTapInterval,
+		})
+		broadcastFishingFx(player, {
+			phase = "Bite",
+			splashPos = current.waterPoint,
+			rarity = roll.rarity,
 		})
 
 		-- Timeout if player doesn't finish reeling in time
@@ -273,6 +295,14 @@ function FishingService.handleReel(player: Player, token: any)
 	-- Accumulate multi-tap progress scaled by Rod Power!
 	current.progress += current.tapPower
 	if current.progress < (current.tapsRequired - 0.001) then
+		local nowT = os.clock()
+		if (nowT - current.lastTapBroadcast) >= 0.14 then
+			current.lastTapBroadcast = nowT
+			broadcastFishingFx(player, {
+				phase = "ReelTap",
+				progressFrac = math.clamp(current.progress / math.max(0.1, current.tapsRequired), 0, 1),
+			})
+		end
 		return
 	end
 
@@ -281,7 +311,7 @@ function FishingService.handleReel(player: Player, token: any)
 	local isFirstCatch = current.isFirstCatch
 	local holdChance = current.holdChance
 	local extraPearlChance = current.extraPearlChance
-	clearState(player)
+	clearState(player, true)
 
 	local data = DataService.get(player)
 	if not data or not roll then
@@ -290,6 +320,7 @@ function FishingService.handleReel(player: Player, token: any)
 
 	-- Hook Hold % check: under-geared rods can snap on Rare+/Mythic; better/upgraded rods climb to 100%!
 	if holdChance < 0.999 and rng:NextNumber() > holdChance then
+		broadcastFishingFx(player, { phase = "End" })
 		Net.get("FishEscaped"):FireClient(player, {
 			reason = "LineSnapped",
 			rarity = roll.rarity,
@@ -300,6 +331,7 @@ function FishingService.handleReel(player: Player, token: any)
 
 	local added, _, isNewIndex, leveledUp = InventoryService.addCatch(player, roll, "Rod")
 	if not added then
+		broadcastFishingFx(player, { phase = "End" })
 		Net.get("FishEscaped"):FireClient(player, { reason = "BagFull" })
 		return
 	end
@@ -333,6 +365,15 @@ function FishingService.handleReel(player: Player, token: any)
 		splashPos = splashPos,
 		source = "Rod",
 	})
+	broadcastFishingFx(player, {
+		phase = "Catch",
+		splashPos = splashPos,
+		fishId = roll.fishId,
+		displayName = roll.displayName,
+		rarity = roll.rarity,
+		mutation = roll.mutation,
+		weight = roll.weight,
+	})
 
 	-- Server-wide announcement for Legendary & Mythic catches (doc Part 2 §8)
 	local tier = RarityConfig.Tiers[roll.rarity]
@@ -357,6 +398,9 @@ function FishingService.Init()
 	end)
 
 	Players.PlayerRemoving:Connect(function(player)
+		if states[player] ~= nil then
+			broadcastFishingFx(player, { phase = "End" })
+		end
 		states[player] = nil
 		generationByPlayer[player] = nil
 	end)

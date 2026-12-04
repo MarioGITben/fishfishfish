@@ -38,12 +38,15 @@ local SidePanel = require(script.Parent.Parent.UI.SidePanel)
 local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
 local UiArrowTutorial = require(script.Parent.Parent.UI.UiArrowTutorial)
 local RareSaleGuard = require(script.Parent.Parent.UI.RareSaleGuard)
+local RewardClaimModal = require(script.Parent.Parent.UI.RewardClaimModal)
 
 local BagController = require(script.Parent.BagController)
 local IndexController = require(script.Parent.IndexController)
 local FusionController = require(script.Parent.FusionController)
 local QuestController = require(script.Parent.QuestController)
 local EffectsController = require(script.Parent.EffectsController)
+local DailyRewardController = require(script.Parent.DailyRewardController)
+local AutoRodController = require(script.Parent.AutoRodController)
 
 local HudController = {}
 
@@ -54,12 +57,15 @@ local hudRoot: Frame
 local moneyLabel: TextLabel
 local pearlsPill: Frame
 local pearlsLabel: TextLabel
+local potionPill: Frame
+local potionLabel: TextLabel
 local tideChipBtn: TextButton
 local menuBtn: TextButton
 local menuBadge: TextLabel
 local menuDock: Frame
 local dockIndexBadge: TextLabel
 local dockMissionBadge: TextLabel
+local dockDailyBadge: TextLabel
 
 local bagBarBtn: TextButton
 local bagFill: Frame
@@ -333,12 +339,7 @@ local function rebuildShopItems()
 	local order = 0
 	local disabledCol = Color3.fromRGB(74, 82, 98)
 
-	-- Unified Active/Inactive Tab Polish + Actionable Notification Dots!
-	local eqRodId = tostring(state.equippedRod or "StarterRod")
-	local eqRodLvl = math.clamp(math.floor(tonumber((state.rodLevels or {})[eqRodId]) or 1), 1, RodsConfig.MaxUpgradeLevel)
-	local eqUpgCost = RodsConfig.getUpgradeCost(eqRodId, eqRodLvl)
-	local canAffordUpg = (eqUpgCost ~= nil) and (money >= eqUpgCost.coins) and (pearls >= eqUpgCost.pearls)
-
+	-- Unified Active/Inactive Tab Polish + Actionable Notification Dots (Rod Upgrades now live in Inventory -> Rods!)
 	local curBagInfo = BagsConfig.ById[state.bag]
 	local curBagOrd = if curBagInfo then curBagInfo.order else 1
 	local canAffordBag = false
@@ -352,9 +353,7 @@ local function rebuildShopItems()
 	for tId, btn in pairs(shopTabButtons) do
 		local accent = shopTabColors[tId] or Palette.Colors.HeaderSky
 		ChunkyUI.styleTabButton(btn, tId == activeShopTab, accent, "Left")
-		if tId == "Upgrades" then
-			ChunkyUI.setTabDot(btn, canAffordUpg, Palette.Colors.Success)
-		elseif tId == "Bags" then
+		if tId == "Bags" then
 			ChunkyUI.setTabDot(btn, canAffordBag, Palette.Colors.Highlight)
 		else
 			ChunkyUI.setTabDot(btn, false)
@@ -374,7 +373,7 @@ local function rebuildShopItems()
 
 			if equipped then
 				createShopRow(shopScroll, order, rod.displayName .. lvlTag, sub, "EQUIPPED", disabledCol, function()
-					showClientError(rod.displayName .. " is already equipped! Open ⚡ Upgrades to level it up.")
+					showClientError(rod.displayName .. " is already equipped! Open Inventory → Rods to upgrade it.")
 				end)
 			elseif owned then
 				createShopRow(shopScroll, order, rod.displayName .. lvlTag, sub, "EQUIP", Palette.Colors.HeaderSky, function()
@@ -476,82 +475,6 @@ local function rebuildShopItems()
 					if canAfford then Palette.Colors.Success else disabledCol,
 					function()
 						requestShopBuy("Boat", boat.id, boat.displayName, boat.price)
-					end
-				)
-			end
-		end
-	elseif activeShopTab == "Upgrades" then
-		-- Permanent Per-Rod Upgrades (Lv.1 -> Lv.5 MAX), replacing consumable Bait!
-		-- Pin currently equipped rod to the very top for instant access!
-		local rodLevels = state.rodLevels or {}
-		local pearls = tonumber(state.pearls) or 0
-		local orderedRods = {}
-		for _, rod in ipairs(RodsConfig.List) do
-			if state.rods and state.rods[rod.id] then
-				table.insert(orderedRods, rod)
-			end
-		end
-		table.sort(orderedRods, function(a, b)
-			local aEq = (state.equippedRod == a.id)
-			local bEq = (state.equippedRod == b.id)
-			if aEq ~= bEq then
-				return aEq
-			end
-			return a.order < b.order
-		end)
-
-		for _, rod in ipairs(orderedRods) do
-			order += 1
-			local curLvl = math.clamp(math.floor(tonumber(rodLevels[rod.id]) or 1), 1, RodsConfig.MaxUpgradeLevel)
-			local curStats = RodsConfig.getRodStats(rod.id, curLvl)
-			local cost = RodsConfig.getUpgradeCost(rod.id, curLvl)
-			local eqTag = if state.equippedRod == rod.id then " [EQUIPPED]" else ""
-
-			if not cost then
-				local maxSub = string.format(
-					"Luck x%.2f • +%d%% Speed • %.2fx Mut • +%d%% Pearl",
-					curStats.luck,
-					math.floor((1 - curStats.biteSpeedMult) * 100 + 0.5),
-					curStats.mutationMultiplier,
-					math.floor(curStats.pearlChanceBonus * 100 + 0.5)
-				)
-				createShopRow(
-					shopScroll,
-					order,
-					string.format("★ %s (MAX)%s", rod.displayName, eqTag),
-					maxSub,
-					"★ MAX",
-					Palette.Colors.HeaderGold,
-					function()
-						showClientError(rod.displayName .. " is already MAX Level!")
-					end
-				)
-			else
-				local nextStats = RodsConfig.getRodStats(rod.id, cost.nextLevel)
-				local title = string.format("%s  Lv.%d → Lv.%d%s", rod.displayName, curLvl, cost.nextLevel, eqTag)
-				local sub = string.format(
-					"Luck %.2f→%.2f • Speed +%d%% • Mut %.2fx • Pearl +%d%%",
-					curStats.luck,
-					nextStats.luck,
-					math.floor((1 - nextStats.biteSpeedMult) * 100 + 0.5),
-					nextStats.mutationMultiplier,
-					math.floor(nextStats.pearlChanceBonus * 100 + 0.5)
-				)
-				local canAfford = (money >= cost.coins) and (pearls >= cost.pearls)
-				local btnTxt = Format.money(cost.coins) .. (if cost.pearls > 0 then ("\n+" .. tostring(cost.pearls) .. "🦪") else "")
-				createShopRow(
-					shopScroll,
-					order,
-					title,
-					sub,
-					btnTxt,
-					if canAfford then Palette.Colors.Success else disabledCol,
-					function()
-						if pearls < cost.pearls then
-							showClientError(string.format("Need %d Pearls (%d/%d) to upgrade %s to Lv.%d!", cost.pearls, pearls, cost.pearls, rod.displayName, cost.nextLevel))
-							return
-						end
-						requestShopBuy("RodUpgrade", rod.id, string.format("%s Lv.%d", rod.displayName, cost.nextLevel), cost.coins)
 					end
 				)
 			end
@@ -658,7 +581,6 @@ local function buildShopSidePanel()
 
 	local tabs = {
 		{ id = "Rods", label = "🎣 Rods", color = Palette.Colors.HeaderSky },
-		{ id = "Upgrades", label = "⚡ Upgrades", color = Color3.fromRGB(238, 134, 48) },
 		{ id = "Bags", label = "🎒 Bags", color = Palette.Colors.DockWood },
 		{ id = "Boats", label = "⛵ Boats", color = Palette.Colors.Success },
 		{ id = "Nets", label = "🕸 Nets", color = Palette.Colors.HeaderGold },
@@ -960,7 +882,20 @@ local function rebuildMissionsPanel(state: any)
 			parent = row,
 			zIndex = 28,
 			onClick = function()
-				Net.get("ClaimMission"):FireServer(m.id)
+				if ready then
+					RewardClaimModal.confirm({
+						title = "Claim Mission Reward?",
+						rewardText = rewardStr,
+						subtitle = m.title .. " completed! Tap CLAIM NOW to collect & restart.",
+						icon = "⭐",
+						accentColor = Palette.Colors.Success,
+						onConfirm = function()
+							Net.get("ClaimMission"):FireServer(m.id)
+						end,
+					})
+				else
+					Net.get("ClaimMission"):FireServer(m.id)
+				end
 			end,
 		})
 		if ready and not registeredClaimArrow then
@@ -1288,13 +1223,19 @@ local function updateHud(state: any)
 		end
 	end
 
-	-- Unified Menu Badges (Index claimables + Mission claimables + active tutorial indicator!)
+	-- Unified Menu Badges (Index claimables + Mission claimables + Daily Reward ready + active tutorial indicator!)
 	local claimableIdx = IndexController.getClaimableCount(state)
 	local claimableMiss = HudController.getClaimableMissionCount(state)
-	local totalNotif = claimableIdx + claimableMiss
+	local dailyReady = if DailyRewardController.isClaimable(state) then 1 else 0
+	local totalNotif = claimableIdx + claimableMiss + dailyReady
 	if menuBadge then
 		menuBadge.Visible = totalNotif > 0
 		menuBadge.Text = tostring(totalNotif) .. "!"
+	end
+	if dockDailyBadge then
+		dockDailyBadge.Visible = dailyReady > 0
+		dockDailyBadge.Text = "1!"
+		dockDailyBadge.BackgroundColor3 = Palette.Colors.Success
 	end
 	if dockIndexBadge then
 		dockIndexBadge.Visible = claimableIdx > 0
@@ -1404,7 +1345,7 @@ local function wirePrompt(prompt: ProximityPrompt)
 	elseif prompt.Name == "UpgradeAutoRodPrompt" then
 		prompt.Triggered:Connect(function()
 			local spotIdx = tonumber(prompt:GetAttribute("SpotIndex")) or 1
-			BagController.openToTab("Rods", spotIdx)
+			AutoRodController.openToSpot(spotIdx)
 		end)
 	elseif prompt.Name == "CollectBucketPrompt" then
 		prompt.Triggered:Connect(function()
@@ -1442,7 +1383,7 @@ function HudController.Init()
 	-- TOP BAR: Slim centered pill row (zero overlap with CoreUI or Leaderboard!)
 	local topRow = Instance.new("Frame")
 	topRow.Name = "TopBar"
-	topRow.Size = UDim2.fromOffset(268, 38)
+	topRow.Size = UDim2.fromOffset(386, 38)
 	topRow.Position = UDim2.new(0.5, 0, 0, 6)
 	topRow.AnchorPoint = Vector2.new(0.5, 0)
 	topRow.BackgroundTransparency = 1
@@ -1523,6 +1464,32 @@ function HudController.Init()
 	})
 	tideChipBtn.LayoutOrder = 3
 
+	-- Live Active Luck Potion Countdown Pill (auto-shown while a Luck Potion is active!)
+	potionPill = ChunkyUI.createPanel({
+		name = "PotionPill",
+		size = UDim2.fromOffset(108, 36),
+		position = UDim2.new(0, 0, 0, 0),
+		bgColor = Color3.fromRGB(22, 46, 36),
+		parent = topRow,
+		zIndex = 10,
+	})
+	potionPill.LayoutOrder = 4
+	potionPill.Visible = false
+	ChunkyUI.addStroke(potionPill, 2.4, Color3.fromRGB(62, 224, 134))
+
+	potionLabel = ChunkyUI.createLabel({
+		name = "PotionText",
+		text = "🧪 +35% 5:00",
+		size = UDim2.new(1, -8, 1, 0),
+		position = UDim2.new(0, 4, 0, 0),
+		textColor = Color3.fromRGB(152, 255, 184),
+		textSize = 12,
+		font = Palette.Fonts.Banner,
+		parent = potionPill,
+		zIndex = 11,
+		stroke = true,
+	})
+
 	-- MOBILE LEFT-EDGE POP-OUT MENU TAB (compact 52x44 pill -> pops out sleek 2x3 Chunky Icon-Tile drawer! Hidden on PC!)
 	menuBtn = ChunkyUI.createGlossyButton({
 		name = "MenuBtn",
@@ -1558,10 +1525,10 @@ function HudController.Init()
 	ChunkyUI.addCorner(menuBadge, UDim.new(1, 0))
 	ChunkyUI.addStroke(menuBadge, 2, Palette.Colors.OutlineDark)
 
-	-- Mobile 2x3 Chunky Icon-Tile Pop-Out Drawer (dark charcoal panel + vibrant icon tiles!)
+	-- Mobile 4x2 Chunky Icon-Tile Pop-Out Drawer (dark charcoal panel + vibrant icon tiles!)
 	menuDock = ChunkyUI.createPanel({
 		name = "MenuDock",
-		size = UDim2.fromOffset(212, 146),
+		size = UDim2.fromOffset(280, 146),
 		position = UDim2.new(0, 66, 0.44, 0),
 		anchorPoint = Vector2.new(0, 0.5),
 		bgColor = Palette.Colors.DarkPanelBg,
@@ -1617,6 +1584,13 @@ function HudController.Init()
 	end)
 	addDockTile("DockSettings", "⚙", "Setup", Palette.Colors.PanelDark, function()
 		UIState.openMenu("Settings")
+	end)
+	local _, dBadge = addDockTile("DockDaily", "🎁", "Daily", Color3.fromRGB(242, 168, 38), function()
+		UIState.openMenu("Daily")
+	end)
+	dockDailyBadge = dBadge
+	addDockTile("DockAutoRods", "⚡", "Auto", Color3.fromRGB(238, 134, 48), function()
+		AutoRodController.openToSpot(1)
 	end)
 
 	-- MOBILE BOTTOM-CENTER BAG BAR (hidden on PC!)
@@ -1723,6 +1697,8 @@ function HudController.Init()
 	BagController.mount(menusGui)
 	IndexController.mount(menusGui)
 	FusionController.mount(menusGui)
+	DailyRewardController.mount(menusGui)
+	AutoRodController.mount(menusGui)
 	QuestController.mount(hudGui)
 
 	local function applyInputLayout()
@@ -1858,6 +1834,24 @@ function HudController.Init()
 	updateTideChip()
 	workspace:GetAttributeChangedSignal("IsNightTide"):Connect(updateTideChip)
 	workspace:GetAttributeChangedSignal("NightTideRemaining"):Connect(updateTideChip)
+
+	-- Live 1-second Luck Potion timer updater for top HUD pill
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			if potionPill and potionLabel then
+				local st = State.get()
+				local boost = st.activeLuckBoost
+				local rem = if type(boost) == "table" then math.floor((tonumber(boost.expiresAt) or 0) - os.time()) else 0
+				if rem > 0 then
+					potionPill.Visible = true
+					potionLabel.Text = string.format("🧪 %s %d:%02d", tostring(boost.label or "+Luck"), math.floor(rem / 60), rem % 60)
+				else
+					potionPill.Visible = false
+				end
+			end
+		end
+	end)
 
 	State.onChanged(updateHud)
 end

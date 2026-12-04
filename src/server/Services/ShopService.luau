@@ -103,12 +103,11 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		return false, "Profile not loaded"
 	end
 
-	-- Physical Harbor Shop categories
+	-- Physical Harbor Shop categories (RodUpgrade now lives inside Inventory -> Rods so it works anywhere!)
 	if
 		category == "Rod"
 		or category == "Bag"
 		or category == "Boat"
-		or category == "RodUpgrade"
 		or category == "Net"
 		or category == "OfflineCap"
 		or category == "Zone"

@@ -6,6 +6,7 @@ local Controllers = script.Controllers
 
 local ToastQueue = require(UI.ToastQueue)
 local UiArrowTutorial = require(UI.UiArrowTutorial)
+local RewardClaimModal = require(UI.RewardClaimModal)
 local EffectsController = require(Controllers.EffectsController)
 local CatchPopupController = require(Controllers.CatchPopupController)
 local CustomPromptController = require(Controllers.CustomPromptController)
@@ -23,6 +24,7 @@ local DioramaMotionController = require(Controllers.DioramaMotionController)
 
 ToastQueue.Init()
 UiArrowTutorial.Init()
+RewardClaimModal.Init()
 EffectsController.Init()
 CatchPopupController.Init()
 CustomPromptController.Init()

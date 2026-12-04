@@ -1028,12 +1028,12 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 	local model = Instance.new("Model")
 	model.Name = "AquariumTank_Lv" .. tostring(lvl)
 
-	-- Dimensions & palette evolve across all 4 tiers!
+	-- Big, show-stopping Aquarium dimensions evolving cleanly across all 4 tiers so swimming fish look huge!
 	local dims = {
-		[1] = { w = 8.6,  h = 4.6, d = 5.0, baseH = 2.0, baseCol = Color3.fromRGB(168, 110, 56),  trimCol = Color3.fromRGB(116, 72, 34),  trimMat = Enum.Material.SmoothPlastic, waterCol = Color3.fromRGB(48, 204, 238) },
-		[2] = { w = 11.0, h = 5.6, d = 5.8, baseH = 2.2, baseCol = Color3.fromRGB(164, 174, 188), trimCol = Color3.fromRGB(48, 198, 226), trimMat = Enum.Material.SmoothPlastic, waterCol = Color3.fromRGB(36, 212, 244) },
-		[3] = { w = 13.4, h = 6.8, d = 6.6, baseH = 2.4, baseCol = Color3.fromRGB(54, 48, 56),    trimCol = Color3.fromRGB(42, 186, 176), trimMat = Enum.Material.Marble,        waterCol = Color3.fromRGB(28, 196, 242) },
-		[4] = { w = 15.8, h = 8.0, d = 7.4, baseH = 2.6, baseCol = Color3.fromRGB(26, 46, 98),    trimCol = Color3.fromRGB(255, 198, 42), trimMat = Enum.Material.Metal,         waterCol = Color3.fromRGB(32, 218, 255) },
+		[1] = { w = 13.0, h = 6.8,  d = 7.6,  baseH = 2.2, baseCol = Color3.fromRGB(168, 110, 56),  trimCol = Color3.fromRGB(116, 72, 34),  trimMat = Enum.Material.SmoothPlastic, waterCol = Color3.fromRGB(42, 184, 218) },
+		[2] = { w = 15.6, h = 8.0,  d = 8.6,  baseH = 2.4, baseCol = Color3.fromRGB(148, 160, 176), trimCol = Color3.fromRGB(42, 178, 206), trimMat = Enum.Material.SmoothPlastic, waterCol = Color3.fromRGB(32, 192, 224) },
+		[3] = { w = 18.4, h = 9.4,  d = 9.6,  baseH = 2.6, baseCol = Color3.fromRGB(54, 48, 56),    trimCol = Color3.fromRGB(38, 168, 160), trimMat = Enum.Material.Marble,        waterCol = Color3.fromRGB(28, 178, 220) },
+		[4] = { w = 21.4, h = 10.8, d = 10.6, baseH = 2.8, baseCol = Color3.fromRGB(26, 46, 98),    trimCol = Color3.fromRGB(238, 184, 42), trimMat = Enum.Material.Metal,         waterCol = Color3.fromRGB(32, 196, 232) },
 	}
 	local cfg = dims[lvl]
 
@@ -1106,14 +1106,14 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 		cf = waterCenterCF,
 		color = cfg.waterCol,
 		mat = Enum.Material.Glass,
-		transparency = 0.72,
+		transparency = 0.84,
 		parent = model,
 	})
 
 	local tankLight = Instance.new("PointLight")
-	tankLight.Color = if lvl >= 4 then Color3.fromRGB(140, 242, 255) else Color3.fromRGB(82, 224, 255)
-	tankLight.Brightness = 1.2 + lvl * 0.3
-	tankLight.Range = 14 + lvl * 4
+	tankLight.Color = if lvl >= 4 then Color3.fromRGB(140, 232, 248) else Color3.fromRGB(82, 204, 236)
+	tankLight.Brightness = 0.60 + lvl * 0.12
+	tankLight.Range = 16 + lvl * 4
 	tankLight.Parent = waterCore
 
 	-- 4. Clear Glass Walls (inset cleanly between corner posts so zero glass-vs-post Z-fighting!)
@@ -1130,9 +1130,9 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 			name = side[1],
 			size = side[2],
 			cf = anchorCF * CFrame.new(side[3]),
-			color = Color3.fromRGB(205, 246, 255),
+			color = Color3.fromRGB(196, 236, 248),
 			mat = Enum.Material.Glass,
-			transparency = 0.76,
+			transparency = 0.86,
 			canCollide = true,
 			parent = model,
 		})
@@ -1166,8 +1166,8 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 		name = "TopGlowBar",
 		size = Vector3.new(cfg.w - 1.2, 0.22, 0.5),
 		cf = anchorCF * CFrame.new(0, topY - 0.32, 0),
-		color = if lvl >= 4 then Color3.fromRGB(255, 232, 134) else Color3.fromRGB(168, 246, 255),
-		mat = Enum.Material.Neon,
+		color = if lvl >= 4 then Color3.fromRGB(236, 206, 118) else Color3.fromRGB(132, 214, 232),
+		mat = Enum.Material.SmoothPlastic,
 		parent = model,
 	})
 
@@ -1306,7 +1306,7 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 		level = lvl,
 		promptPart = base,
 		waterCenterCF = waterCenterCF,
-		swimBounds = Vector3.new((cfg.w - 2.4) * 0.5, (cfg.h - 2.2) * 0.5, (cfg.d - 2.0) * 0.5),
+		swimBounds = Vector3.new((cfg.w - 3.2) * 0.5, (cfg.h - 2.6) * 0.5, (cfg.d - 2.8) * 0.5),
 		signLabel = signLabel,
 	}
 end

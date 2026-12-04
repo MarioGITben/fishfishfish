@@ -29,6 +29,7 @@ local orderedServices = {
 	require(ServicesFolder.IdleService),
 	require(ServicesFolder.WorldCycleService),
 	require(ServicesFolder.IndexRewardService),
+	require(ServicesFolder.DailyRewardService),
 	require(ServicesFolder.FusionService),
 	require(ServicesFolder.SprintService),
 	require(ServicesFolder.MonetizationService),

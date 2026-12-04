@@ -369,8 +369,8 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 	end
 
 	if not pv.aquarium then
-		-- Placed cleanly on the wide-open LEFT-side lawn (as viewed from pier facing stall!)
-		local tankCF = counter.CFrame * CFrame.new(33.5, -1.65, -2.0) * CFrame.Angles(0, math.rad(-15), 0)
+		-- Placed cleanly on the wide-open LEFT-side lawn with generous clearance for the bigger Aquarium tiers!
+		local tankCF = counter.CFrame * CFrame.new(35.5, -1.65, -2.5) * CFrame.Angles(0, math.rad(-15), 0)
 		local built = HarborPropBuilder.buildAquariumTank(tankCF, lvl)
 		built.model.Parent = pv.folder
 
@@ -421,13 +421,15 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 			for idx, item in ipairs(decoded) do
 				if type(item) == "table" and type(item.fishId) == "string" then
 					local fishModel = BrickFishBuilder.build(item.fishId, item.mutation)
-					local scaleFactor = math.clamp(0.36 + math.sqrt(tonumber(item.weight) or 1) * 0.045, 0.36, 0.62)
+					-- Big, vibrant Aquarium showcase scale (~2.1x larger than before!) so every fish stands out boldly!
+					local scaleFactor = math.clamp(0.78 + math.sqrt(tonumber(item.weight) or 1) * 0.095, 0.78, 1.32)
 					scaleModelAroundPrimary(fishModel, scaleFactor)
 					local tailWag = VoxelFishEngine.captureTailWagState(fishModel)
-					-- Strip Highlight & PointLight on aquarium swimmers so multi-plot tanks stay clean & 60 FPS
+					-- Strip PointLight on aquarium swimmers (keeps lighting soft & clean; keep subtle Highlight for crisp fish silhouette!)
 					local hl = fishModel:FindFirstChildOfClass("Highlight")
 					if hl then
-						hl:Destroy()
+						hl.FillTransparency = 1
+						hl.OutlineTransparency = 0.35
 					end
 					if fishModel.PrimaryPart then
 						for _, child in ipairs(fishModel.PrimaryPart:GetChildren()) do
@@ -440,7 +442,7 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 					if (item.rarity == "Rare" or item.rarity == "Epic" or item.rarity == "Legendary" or item.rarity == "Mythic" or item.mutation) and fishModel.PrimaryPart then
 						local sp = Instance.new("ParticleEmitter")
 						sp.Color = ColorSequence.new(Color3.fromRGB(255, 240, 146), Color3.fromRGB(134, 242, 255))
-						sp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.18), NumberSequenceKeypoint.new(1, 0) })
+						sp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.24), NumberSequenceKeypoint.new(1, 0) })
 						sp.Lifetime = NumberRange.new(0.45, 0.85)
 						sp.Rate = 5
 						sp.Speed = NumberRange.new(0.2, 0.6)
@@ -449,27 +451,30 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 					fishModel.Parent = pv.folder
 
 					local swimStyle = tostring(fishModel:GetAttribute("SwimStyle") or "Wiggle")
-					local frac = ((idx - 1) / math.max(1, #decoded))
-					local baseSpeed = 0.62 + (idx % 4) * 0.14
-					local yFrac = -0.68 + frac * 1.36
+					-- Collision-free depth & height swim lanes so big fish never clip through glass or overlap each other!
+					local totalSwimmers = math.max(1, #decoded)
+					local frac = if totalSwimmers == 1 then 0.5 else ((idx - 1) / (totalSwimmers - 1))
+					local baseSpeed = 0.54 + (idx % 4) * 0.11
+					local yFrac = -0.62 + frac * 1.24
 					if swimStyle == "FlatGlide" then
 						baseSpeed *= 0.72
-						yFrac = -0.65 + frac * 0.35 -- flatfish hug the lower sandy tank floor!
+						yFrac = -0.68 + frac * 0.28 -- flatfish hug the lower sandy tank floor!
 					elseif swimStyle == "PuffBob" then
 						baseSpeed *= 0.78
 					elseif swimStyle == "Dart" then
-						baseSpeed *= 1.25
+						baseSpeed *= 1.22
 					end
+					local laneDepthFrac = 0.38 + ((idx % 3) * 0.18)
 					table.insert(aq.swimmers, {
 						uid = tostring(item.uid or idx),
 						model = fishModel,
 						tailWag = tailWag,
 						swimStyle = swimStyle,
-						phase = idx * 1.47,
+						phase = idx * 1.73,
 						speed = baseSpeed,
 						yFrac = yFrac,
-						rx = math.max(1.2, bounds.X * (0.55 + ((idx * 17) % 35) / 100)),
-						rz = math.max(0.8, bounds.Z * (0.48 + ((idx * 23) % 38) / 100)),
+						rx = math.max(1.6, bounds.X * (0.46 + ((idx * 17) % 34) / 100)),
+						rz = math.max(1.0, bounds.Z * laneDepthFrac),
 					})
 				end
 			end
@@ -518,39 +523,39 @@ end
 
 local STALL_PALETTES = {
 	[1] = {
-		counter = Color3.fromRGB(204, 134, 68),
+		counter = Color3.fromRGB(186, 122, 62),
 		counterMat = Enum.Material.SmoothPlastic,
-		post = Color3.fromRGB(164, 98, 44),
+		post = Color3.fromRGB(148, 88, 40),
 		postMat = Enum.Material.SmoothPlastic,
-		stripeA = Color3.fromRGB(232, 62, 56),
-		stripeB = Color3.fromRGB(250, 252, 255),
+		stripeA = Color3.fromRGB(214, 62, 56),
+		stripeB = Color3.fromRGB(224, 218, 206),
 		awningMat = Enum.Material.SmoothPlastic,
 	},
 	[2] = {
-		counter = Color3.fromRGB(206, 218, 232),
+		counter = Color3.fromRGB(182, 194, 208),
 		counterMat = Enum.Material.Concrete,
-		post = Color3.fromRGB(246, 250, 255),
+		post = Color3.fromRGB(218, 222, 228),
 		postMat = Enum.Material.SmoothPlastic,
-		stripeA = Color3.fromRGB(36, 152, 236),
-		stripeB = Color3.fromRGB(250, 252, 255),
+		stripeA = Color3.fromRGB(36, 142, 216),
+		stripeB = Color3.fromRGB(224, 218, 206),
 		awningMat = Enum.Material.SmoothPlastic,
 	},
 	[3] = {
-		counter = Color3.fromRGB(112, 62, 38),
+		counter = Color3.fromRGB(108, 60, 38),
 		counterMat = Enum.Material.WoodPlanks,
-		post = Color3.fromRGB(78, 44, 28),
+		post = Color3.fromRGB(76, 42, 26),
 		postMat = Enum.Material.SmoothPlastic,
-		stripeA = Color3.fromRGB(26, 168, 162),
-		stripeB = Color3.fromRGB(255, 204, 48),
+		stripeA = Color3.fromRGB(26, 156, 150),
+		stripeB = Color3.fromRGB(232, 186, 52),
 		awningMat = Enum.Material.SmoothPlastic,
 	},
 	[4] = {
-		counter = Color3.fromRGB(26, 48, 108),
+		counter = Color3.fromRGB(26, 48, 104),
 		counterMat = Enum.Material.Marble,
-		post = Color3.fromRGB(255, 204, 42),
+		post = Color3.fromRGB(232, 186, 46),
 		postMat = Enum.Material.Metal,
-		stripeA = Color3.fromRGB(28, 62, 148),
-		stripeB = Color3.fromRGB(255, 204, 42),
+		stripeA = Color3.fromRGB(28, 60, 140),
+		stripeB = Color3.fromRGB(232, 186, 46),
 		awningMat = Enum.Material.Metal,
 	},
 }

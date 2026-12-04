@@ -10,8 +10,8 @@
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Format = require(Shared.Util.Format)
@@ -22,9 +22,10 @@ local UIState = require(script.Parent.Parent.UI.UIState)
 
 local CustomPromptController = {}
 
-local promptGui: ScreenGui
-local activeBillboard: BillboardGui? = nil
+local promptScreenGui: ScreenGui
+local activeCard: TextButton? = nil
 local activePrompt: ProximityPrompt? = nil
+local activeAdornee: Instance? = nil
 local activeObjectLabel: TextLabel? = nil
 local activeActionLabel: TextLabel? = nil
 local activeKeyScale: UIScale? = nil
@@ -32,6 +33,7 @@ local activeKeyBox: Frame? = nil
 local holdConnBegan: RBXScriptConnection? = nil
 local holdConnEnded: RBXScriptConnection? = nil
 local trigConn: RBXScriptConnection? = nil
+local followConn: RBXScriptConnection? = nil
 -- Track all currently in-range prompts so closing Aquarium/Shop/Fusion/Bag ALWAYS restores the interaction UI!
 local inRangePrompts: { [ProximityPrompt]: Enum.ProximityPromptInputType } = {}
 local lastKnownInputType: Enum.ProximityPromptInputType = Enum.ProximityPromptInputType.Keyboard
@@ -139,19 +141,72 @@ local function disconnectPromptConns()
 		trigConn:Disconnect()
 		trigConn = nil
 	end
+	if followConn then
+		followConn:Disconnect()
+		followConn = nil
+	end
 end
 
 local function clearActivePrompt()
 	disconnectPromptConns()
-	if activeBillboard then
-		activeBillboard:Destroy()
-		activeBillboard = nil
+	if activeCard then
+		activeCard:Destroy()
+		activeCard = nil
 	end
 	activePrompt = nil
+	activeAdornee = nil
 	activeObjectLabel = nil
 	activeActionLabel = nil
 	activeKeyScale = nil
 	activeKeyBox = nil
+end
+
+local function getAdorneeWorldAnchor(adornee: Instance?): Vector3?
+	if not adornee then
+		return nil
+	end
+	if adornee:IsA("BasePart") then
+		local lift = math.clamp(adornee.Size.Y * 0.5 + 2.2, 2.8, 5.2)
+		return adornee.Position + Vector3.new(0, lift, 0)
+	elseif adornee:IsA("Attachment") then
+		return adornee.WorldPosition + Vector3.new(0, 2.8, 0)
+	elseif adornee:IsA("Model") then
+		local cf, sz = adornee:GetBoundingBox()
+		return cf.Position + Vector3.new(0, math.clamp(sz.Y * 0.5 + 1.4, 2.6, 5.2), 0)
+	end
+	return nil
+end
+
+local MAX_CAMERA_DISTANCE = 32
+
+local function positionPromptCard(card: TextButton, adornee: Instance?)
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	local vp = cam.ViewportSize
+	if vp.X <= 0 or vp.Y <= 0 then
+		return
+	end
+	local worldPos = getAdorneeWorldAnchor(adornee)
+	if worldPos then
+		-- Revert/hide interaction card when camera zooms too far away (> 32 studs), reappearing smoothly on zoom-in!
+		if (cam.CFrame.Position - worldPos).Magnitude > MAX_CAMERA_DISTANCE then
+			card.Visible = false
+			return
+		end
+		card.Visible = true
+		local screenPt, _ = cam:WorldToViewportPoint(worldPos)
+		if screenPt.Z > 0.5 then
+			local cx = math.clamp(screenPt.X, 126, math.max(126, vp.X - 126))
+			local cy = math.clamp(screenPt.Y, 92, math.max(92, vp.Y - 124))
+			card.Position = UDim2.fromOffset(math.round(cx), math.round(cy))
+			return
+		end
+	end
+	card.Visible = true
+	-- Fallback if player turned camera away while standing in range: clean bottom-center above hotbar
+	card.Position = UDim2.new(0.5, 0, 1, -132)
 end
 
 local function pulseKeycap(pressed: boolean)
@@ -185,6 +240,7 @@ local function showCustomPrompt(prompt: ProximityPrompt, inputType: Enum.Proximi
 	end
 
 	activePrompt = prompt
+	activeAdornee = adornee
 	local objText, actText = resolveDynamicLabels(prompt)
 
 	local isTouch = (inputType == Enum.ProximityPromptInputType.Touch) or InputMode.isTouch()
@@ -193,27 +249,19 @@ local function showCustomPrompt(prompt: ProximityPrompt, inputType: Enum.Proximi
 		elseif isTouch then "TAP"
 		else (prompt.KeyboardKeyCode.Name ~= "" and prompt.KeyboardKeyCode.Name or "E")
 
-	local bb = Instance.new("BillboardGui")
-	bb.Name = "ModernPromptBill"
-	bb.Adornee = adornee
-	bb.Size = UDim2.fromOffset(216, 66)
-	bb.StudsOffset = Vector3.new(0, 3.2, 0)
-	bb.AlwaysOnTop = true
-	bb.MaxDistance = 24
-	bb.Active = true
-	bb.Parent = promptGui
-
-	-- Sleek dark rounded interaction card with crisp border & subtle inner highlight
+	-- Sleek dark rounded interaction card projected cleanly into ScreenGui (immune to 3D BillboardGui occlusion/AlwaysOnTop quirks)
 	local card = Instance.new("TextButton")
-	card.Name = "PromptCard"
-	card.Size = UDim2.fromScale(1, 1)
+	card.Name = "ModernPromptCard"
+	card.Size = UDim2.fromOffset(228, 68)
+	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.BackgroundColor3 = Color3.fromRGB(24, 28, 36)
 	card.BackgroundTransparency = 0.04
 	card.BorderSizePixel = 0
 	card.Text = ""
 	card.AutoButtonColor = false
 	card.ZIndex = 16
-	card.Parent = bb
+	card.Parent = promptScreenGui
+	positionPromptCard(card, adornee)
 
 	local cardCorner = Instance.new("UICorner")
 	cardCorner.CornerRadius = UDim.new(0, 14)
@@ -348,18 +396,27 @@ local function showCustomPrompt(prompt: ProximityPrompt, inputType: Enum.Proximi
 		Scale = 1.0,
 	}):Play()
 
-	activeBillboard = bb
+	activeCard = card
+	followConn = RunService.RenderStepped:Connect(function()
+		if not activeCard or not activePrompt or not activePrompt.Parent or not activePrompt.Enabled then
+			clearActivePrompt()
+			return
+		end
+		positionPromptCard(activeCard, activeAdornee)
+	end)
 end
 
 function CustomPromptController.Init()
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 
-	promptGui = Instance.new("ScreenGui")
-	promptGui.Name = "HarborPromptsGui"
-	promptGui.ResetOnSpawn = false
-	promptGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-	promptGui.DisplayOrder = 16
-	promptGui.Parent = playerGui
+	-- ScreenGui projected via WorldToViewportPoint: guaranteed 100% visible, always on top, crisp, and clickable on desktop & mobile!
+	promptScreenGui = Instance.new("ScreenGui")
+	promptScreenGui.Name = "HarborPromptsGui"
+	promptScreenGui.ResetOnSpawn = false
+	promptScreenGui.DisplayOrder = 15
+	promptScreenGui.IgnoreGuiInset = true
+	promptScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	promptScreenGui.Parent = playerGui
 
 	for _, d in ipairs(workspace:GetDescendants()) do
 		if d:IsA("ProximityPrompt") then

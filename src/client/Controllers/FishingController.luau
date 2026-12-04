@@ -39,6 +39,7 @@ local phaseListeners: { (Phase) -> () } = {}
 local biteBarGui: ScreenGui
 local biteBarBtn: TextButton
 local biteBarScale: UIScale
+local autoTapToggleBtn: TextButton
 local biteHeaderLabel: TextLabel
 local bitePromptLabel: TextLabel
 local biteProgressFill: Frame
@@ -47,7 +48,7 @@ local biteWindowEnd = 0
 local biteWindowDur = 1.9
 local biteConn: RBXScriptConnection? = nil
 
--- Active multi-tap struggle state
+-- Active multi-tap struggle + Rod-Dependent Auto-Tap state
 local biteRarity = "Common"
 local biteTapsRequired = 1
 local biteTapPower = 1
@@ -55,6 +56,9 @@ local biteEffectiveTaps = 1
 local biteProgress = 0
 local biteTapCount = 0
 local biteHoldPct = 100
+local biteAutoTapInterval = 0.95
+local autoTapEnabled = true
+local autoTapAccum = 0
 local biteSplashPos: Vector3? = nil
 local lastLocalTapAt = 0
 
@@ -79,6 +83,19 @@ local function hideBiteBar()
 	end
 end
 
+local function updateAutoTapChip()
+	if not autoTapToggleBtn then
+		return
+	end
+	if autoTapEnabled then
+		autoTapToggleBtn.Text = string.format("🤖 AUTO: ON (%.2fs)", biteAutoTapInterval)
+		autoTapToggleBtn.BackgroundColor3 = Palette.Colors.HeaderSky
+	else
+		autoTapToggleBtn.Text = "🤖 AUTO: OFF"
+		autoTapToggleBtn.BackgroundColor3 = Palette.Colors.PanelDark
+	end
+end
+
 local function refreshBiteBarProgress()
 	if not biteProgressFill or not bitePromptLabel then
 		return
@@ -88,14 +105,52 @@ local function refreshBiteBarProgress()
 		Size = UDim2.fromScale(math.max(0.02, frac), 1),
 	}):Play()
 
+	local isHighRarity = RarityConfig.RareOrBetter[biteRarity] == true
 	if biteEffectiveTaps <= 1 then
-		bitePromptLabel.Text = "🎣  TAP REEL NOW!  !"
+		bitePromptLabel.Text = if autoTapEnabled then "🤖 AUTO / TAP REEL!" else "🎣  TAP REEL NOW!  !"
 	else
 		local remTaps = math.max(0, biteEffectiveTaps - biteTapCount)
-		bitePromptLabel.Text = string.format("🎣  TAP FAST!  (%d / %d)", math.min(biteTapCount, biteEffectiveTaps), biteEffectiveTaps)
 		if remTaps == 1 then
 			bitePromptLabel.Text = "🎣  FINAL PULL!  !"
+		elseif autoTapEnabled and isHighRarity then
+			bitePromptLabel.Text = string.format("🤖 AUTO + TAP FAST! (%d / %d)", math.min(biteTapCount, biteEffectiveTaps), biteEffectiveTaps)
+		else
+			bitePromptLabel.Text = string.format("🎣  TAP FAST!  (%d / %d)", math.min(biteTapCount, biteEffectiveTaps), biteEffectiveTaps)
 		end
+	end
+end
+
+local function applyReelTap(isAuto: boolean)
+	if phase ~= "Biting" or not activeBiteToken then
+		return
+	end
+	local now = os.clock()
+	if not isAuto and (now - lastLocalTapAt < 0.055) then
+		return
+	end
+	if not isAuto then
+		lastLocalTapAt = now
+	end
+
+	local tok = activeBiteToken
+	biteTapCount += 1
+	biteProgress += biteTapPower
+	local frac = math.clamp(biteProgress / math.max(0.1, biteTapsRequired), 0, 1)
+	refreshBiteBarProgress()
+
+	-- Distinguish soft cyan Auto-Tap tick vs punchy gold/white manual tap + stronger rod yank!
+	if biteBarScale then
+		biteBarScale.Scale = if isAuto then 1.025 else 1.08
+		TweenService:Create(biteBarScale, TweenInfo.new(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Scale = 1.0,
+		}):Play()
+	end
+	EffectsController.onReelTap(frac, biteSplashPos, biteRarity, isAuto)
+	Net.get("Reel"):FireServer(tok)
+
+	if biteProgress >= (biteTapsRequired - 0.001) then
+		activeBiteToken = nil
+		hideBiteBar()
 	end
 end
 
@@ -111,8 +166,10 @@ local function showBiteBar(payload: any)
 	biteTapPower = math.max(0.5, tonumber(payload.tapPower) or 1)
 	biteEffectiveTaps = math.max(1, tonumber(payload.effectiveTaps) or math.ceil(biteTapsRequired / biteTapPower))
 	biteHoldPct = math.clamp(math.floor(tonumber(payload.holdChancePct) or 100), 1, 100)
+	biteAutoTapInterval = math.max(0.28, tonumber(payload.autoTapInterval) or 0.95)
 	biteProgress = 0
 	biteTapCount = 0
+	autoTapAccum = 0
 	biteSplashPos = payload.splashPos
 
 	local tier = RarityConfig.Tiers[biteRarity] or RarityConfig.Tiers.Common
@@ -121,6 +178,7 @@ local function showBiteBar(payload: any)
 	local rarIcon = if biteRarity == "Mythic" then "👑" elseif biteRarity == "Legendary" then "🌟" elseif biteRarity == "Epic" then "⚡" elseif biteRarity == "Rare" then "💎" else "🐟"
 	biteHeaderLabel.Text = string.format("%s %s BITE!  •  %d%% HOOK HOLD", rarIcon, string.upper(biteRarity), biteHoldPct)
 	biteHeaderLabel.TextColor3 = tier.color
+	updateAutoTapChip()
 	refreshBiteBarProgress()
 
 	biteFill.Size = UDim2.fromScale(1, 1)
@@ -131,7 +189,7 @@ local function showBiteBar(payload: any)
 		Position = UDim2.new(0.5, 0, 1, -78),
 	}):Play()
 
-	biteConn = RunService.RenderStepped:Connect(function()
+	biteConn = RunService.RenderStepped:Connect(function(dt)
 		local rem = math.max(0, biteWindowEnd - os.clock())
 		local frac = math.clamp(rem / biteWindowDur, 0, 1)
 		biteFill.Size = UDim2.fromScale(frac, 1)
@@ -144,6 +202,15 @@ local function showBiteBar(payload: any)
 		end
 		if rem <= 0 then
 			hideBiteBar()
+			return
+		end
+		-- Rod-dependent Auto-Tap assist: fires automatically at rod's interval; manual taps stack on top!
+		if autoTapEnabled and activeBiteToken then
+			autoTapAccum += dt
+			if autoTapAccum >= biteAutoTapInterval then
+				autoTapAccum -= biteAutoTapInterval
+				applyReelTap(true)
+			end
 		end
 	end)
 end
@@ -257,32 +324,7 @@ function FishingController.triggerAction(aimedWorldPos: Vector3?)
 		end
 		Net.get("Cast"):FireServer(check.splashPos)
 	elseif phase == "Biting" and activeBiteToken then
-		local now = os.clock()
-		if now - lastLocalTapAt < 0.055 then
-			return
-		end
-		lastLocalTapAt = now
-
-		local tok = activeBiteToken
-		biteTapCount += 1
-		biteProgress += biteTapPower
-		local frac = math.clamp(biteProgress / math.max(0.1, biteTapsRequired), 0, 1)
-		refreshBiteBarProgress()
-
-		-- Juicy bar punch + character arm yank + bobber reel-in pull!
-		if biteBarScale then
-			biteBarScale.Scale = 1.07
-			TweenService:Create(biteBarScale, TweenInfo.new(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-				Scale = 1.0,
-			}):Play()
-		end
-		EffectsController.onReelTap(frac, biteSplashPos, biteRarity)
-		Net.get("Reel"):FireServer(tok)
-
-		if biteProgress >= (biteTapsRequired - 0.001) then
-			activeBiteToken = nil
-			hideBiteBar()
-		end
+		applyReelTap(false)
 	elseif phase == "Casting" then
 		Net.get("Reel"):FireServer("")
 	end
@@ -305,7 +347,7 @@ function FishingController.Init()
 	biteBarBtn = ChunkyUI.createGlossyButton({
 		name = "BiteTimingBar",
 		text = "",
-		size = UDim2.fromOffset(324, 86),
+		size = UDim2.fromOffset(352, 90),
 		position = UDim2.new(0.5, 0, 1, -78),
 		anchorPoint = Vector2.new(0.5, 1),
 		color = Palette.Colors.DarkPanelBg,
@@ -318,6 +360,25 @@ function FishingController.Init()
 	})
 	biteBarBtn.Visible = false
 	biteBarScale = biteBarBtn:FindFirstChildOfClass("UIScale") :: UIScale
+
+	-- Toggleable Rod-Dependent Auto-Tap pill anchored cleanly on top-right edge of Bite Bar!
+	autoTapToggleBtn = ChunkyUI.createGlossyButton({
+		name = "AutoTapToggle",
+		text = "🤖 AUTO: ON",
+		size = UDim2.fromOffset(128, 24),
+		position = UDim2.new(1, -6, 0, -28),
+		anchorPoint = Vector2.new(1, 0),
+		color = Palette.Colors.HeaderSky,
+		textSize = 11,
+		parent = biteBarBtn,
+		zIndex = 16,
+		onClick = function()
+			autoTapEnabled = not autoTapEnabled
+			autoTapAccum = 0
+			updateAutoTapChip()
+			refreshBiteBarProgress()
+		end,
+	})
 
 	-- Top Rarity + Hook Hold % header pill
 	biteHeaderLabel = ChunkyUI.createLabel({

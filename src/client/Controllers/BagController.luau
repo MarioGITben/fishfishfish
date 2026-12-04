@@ -20,6 +20,7 @@ local BagsConfig = require(Shared.Config.Bags)
 local BoatsConfig = require(Shared.Config.Boats)
 local NetsConfig = require(Shared.Config.Nets)
 local HarborConfig = require(Shared.Config.Harbor)
+local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
 
@@ -325,178 +326,170 @@ function BagController.refresh(state: any)
 		emptyLbl.Visible = false
 		local order = 0
 		local money = tonumber(state.money) or 0
-		local autoRods = tonumber(state.autoRods) or 0
-		local spotRods = if type(state.autoRodRods) == "table" then state.autoRodRods else {}
-		selectedAutoSpot = math.clamp(selectedAutoSpot, 1, HarborConfig.AutoRod.maxSpots)
+		local pearls = tonumber(state.pearls) or 0
+		local rodLevels = state.rodLevels or {}
 
-		-- Per-Spot Auto Rod Selector Bar (pick Spot #1, #2, or #3 individually — upgrade to ANY owned rod in ANY order!)
+		-- Active Total Luck summary banner (Equipped Rod + Permanent Upgrade + Active Luck Potion!)
+		local eqId = tostring(state.equippedRod or "StarterRod")
+		local eqLvl = math.clamp(math.floor(tonumber(rodLevels[eqId]) or 1), 1, RodsConfig.MaxUpgradeLevel)
+		local eqStats = RodsConfig.getRodStats(eqId, eqLvl)
+		local activeBoost = state.activeLuckBoost
+		local potBonus = if type(activeBoost) == "table" and (tonumber(activeBoost.expiresAt) or 0) > os.time()
+			then math.max(0, tonumber(activeBoost.bonus) or 0)
+			else 0
 		order += 1
-		local spotPanel = ChunkyUI.createPanel({
-			name = "AutoSpotSelector",
-			size = UDim2.new(1, -6, 0, 74),
+		local luckBanner = ChunkyUI.createPanel({
+			name = "TotalLuckBanner",
+			size = UDim2.new(1, -6, 0, 38),
 			position = UDim2.new(0, 0, 0, 0),
 			bgColor = Palette.Colors.DarkInnerBg,
 			parent = scroll,
 			zIndex = 27,
 		})
-		spotPanel.LayoutOrder = order
-		ChunkyUI.addStroke(spotPanel, 2.2, Palette.Colors.Highlight)
-
+		luckBanner.LayoutOrder = order
+		ChunkyUI.addStroke(luckBanner, 2.0, if potBonus > 0 then Color3.fromRGB(62, 224, 134) else Palette.Colors.HeaderSky)
+		local potStr = if potBonus > 0 then string.format(" (+%.2f 🧪 Potion!)", potBonus) else ""
 		ChunkyUI.createLabel({
-			name = "SpotHeader",
-			text = "⚡ Pick an Auto Rod Spot to upgrade individually (uses Bucket):",
-			size = UDim2.new(1, -12, 0, 20),
-			position = UDim2.new(0, 6, 0, 4),
-			textColor = Palette.Colors.Highlight,
+			name = "LuckText",
+			text = string.format("🍀 Total Luck: x%.2f%s  •  Upgrade owned rods below!", eqStats.luck + potBonus, potStr),
+			size = UDim2.new(1, -16, 1, 0),
+			position = UDim2.new(0, 8, 0, 0),
+			textColor = if potBonus > 0 then Color3.fromRGB(142, 255, 178) else Color3.fromRGB(196, 232, 255),
 			textSize = 11,
-			xAlign = Enum.TextXAlignment.Left,
-			parent = spotPanel,
+			parent = luckBanner,
 			zIndex = 28,
 			stroke = true,
 		})
 
-		local spotRow = Instance.new("Frame")
-		spotRow.Size = UDim2.new(1, -12, 0, 40)
-		spotRow.Position = UDim2.new(0, 6, 0, 28)
-		spotRow.BackgroundTransparency = 1
-		spotRow.ZIndex = 28
-		spotRow.Parent = spotPanel
-		local sLay = Instance.new("UIListLayout")
-		sLay.FillDirection = Enum.FillDirection.Horizontal
-		sLay.Padding = UDim.new(0, 6)
-		sLay.HorizontalAlignment = Enum.HorizontalAlignment.Center
-		sLay.Parent = spotRow
-
-		for sIdx = 1, HarborConfig.AutoRod.maxSpots do
-			local planted = sIdx <= autoRods
-			local assignedId = tostring(spotRods[sIdx] or "StarterRod")
-			local aRod = RodsConfig.ById[assignedId] or RodsConfig.List[1]
-			local shortName = aRod.displayName:match("^%S+") or "Wood"
-			local isSel = (sIdx == selectedAutoSpot)
-			local sBtn = ChunkyUI.createGlossyButton({
-				name = "SpotBtn_" .. tostring(sIdx),
-				text = if planted then string.format("#%d: %s", sIdx, shortName) else string.format("#%d: Empty", sIdx),
-				size = UDim2.new(0.315, 0, 0, 36),
-				color = if isSel then Palette.Colors.HeaderSky elseif planted then Palette.Colors.DarkCardBg else Color3.fromRGB(48, 52, 64),
-				textSize = 11,
-				parent = spotRow,
-				zIndex = 29,
-				onClick = function()
-					selectedAutoSpot = sIdx
-					BagController.refresh(State.get())
-				end,
-			})
-			local st = sBtn:FindFirstChildOfClass("UIStroke")
-			if st and isSel then
-				st.Color = Color3.fromRGB(255, 255, 255)
-				st.Thickness = 3
-			end
-		end
-
-		-- Owned Fishing Rods: Equip in hand OR apply directly to the selected Auto Rod Spot (in ANY order!)
-		local spotPlanted = selectedAutoSpot <= autoRods
-		local curSpotRodId = tostring(spotRods[selectedAutoSpot] or "StarterRod")
+		-- Pin equipped rod first, then sort by rod order; each row has EQUIP + permanent LV UPGRADE!
+		local ownedRods = {}
 		for _, rod in ipairs(RodsConfig.List) do
 			if state.rods and state.rods[rod.id] then
-				order += 1
-				local eq = state.equippedRod == rod.id
-				local rodLevels = state.rodLevels or {}
-				local rLvl = math.clamp(math.floor(tonumber(rodLevels[rod.id]) or 1), 1, RodsConfig.MaxUpgradeLevel)
-				local rStats = RodsConfig.getRodStats(rod.id, rLvl)
-				local lvlBadge = if rLvl >= RodsConfig.MaxUpgradeLevel then " ★MAX" elseif rLvl > 1 then string.format(" Lv.%d", rLvl) else ""
-				local autoInfo = HarborConfig.AutoRod.byRodId[rod.id]
-				local alreadyOnSpot = spotPlanted and (curSpotRodId == rod.id)
-				local upgPrice = if autoInfo then autoInfo.price else 0
+				table.insert(ownedRods, rod)
+			end
+		end
+		table.sort(ownedRods, function(a, b)
+			local aEq = (state.equippedRod == a.id)
+			local bEq = (state.equippedRod == b.id)
+			if aEq ~= bEq then
+				return aEq
+			end
+			return a.order < b.order
+		end)
 
-				local row = ChunkyUI.createPanel({
-					name = "RodRow_" .. rod.id,
-					size = UDim2.new(1, -6, 0, 74),
-					position = UDim2.new(0, 0, 0, 0),
-					bgColor = Palette.Colors.DarkCardBg,
-					parent = scroll,
-					zIndex = 27,
-				})
-				row.LayoutOrder = order
-				if eq then
-					ChunkyUI.addStroke(row, 2.4, Palette.Colors.HeaderSky)
-				end
+		for _, rod in ipairs(ownedRods) do
+			order += 1
+			local eq = state.equippedRod == rod.id
+			local rLvl = math.clamp(math.floor(tonumber(rodLevels[rod.id]) or 1), 1, RodsConfig.MaxUpgradeLevel)
+			local rStats = RodsConfig.getRodStats(rod.id, rLvl)
+			local rChallenge = RodsConfig.getCatchChallenge("Epic", rod.id, rLvl, false)
+			local upgCost = RodsConfig.getUpgradeCost(rod.id, rLvl)
+			local lvlBadge = if rLvl >= RodsConfig.MaxUpgradeLevel then " ★MAX" else string.format(" Lv.%d", rLvl)
 
-				ChunkyUI.createLabel({
-					name = "Title",
-					text = "🎣 " .. rod.displayName .. lvlBadge,
-					size = UDim2.new(1, -186, 0, 22),
-					position = UDim2.new(0, 10, 0, 7),
-					textColor = if rLvl >= RodsConfig.MaxUpgradeLevel then Palette.Colors.HeaderGold else Color3.fromRGB(255, 255, 255),
-					textSize = 14,
-					xAlign = Enum.TextXAlignment.Left,
-					parent = row,
-					zIndex = 28,
-					stroke = true,
-				})
+			local row = ChunkyUI.createPanel({
+				name = "RodRow_" .. rod.id,
+				size = UDim2.new(1, -6, 0, 78),
+				position = UDim2.new(0, 0, 0, 0),
+				bgColor = Palette.Colors.DarkCardBg,
+				parent = scroll,
+				zIndex = 27,
+			})
+			row.LayoutOrder = order
+			if eq then
+				ChunkyUI.addStroke(row, 2.4, Palette.Colors.HeaderSky)
+			end
 
-				local effAutoInterval = if autoInfo then math.max(1.2, math.floor(autoInfo.interval * rStats.biteSpeedMult * 10 + 0.5) / 10) else 0
-				local autoSub = if autoInfo
-					then string.format("Luck x%.2f • Mut %.2fx • Auto #%d: %.1fs", rStats.luck, rStats.mutationMultiplier, selectedAutoSpot, effAutoInterval)
-					else string.format("Luck x%.2f • Mut %.2fx • Bite %.1f-%.1fs", rStats.luck, rStats.mutationMultiplier, rStats.biteMin, rStats.biteMax)
-				ChunkyUI.createLabel({
-					name = "Sub",
-					text = autoSub,
-					size = UDim2.new(1, -186, 0, 32),
-					position = UDim2.new(0, 10, 0, 32),
-					textColor = Palette.Colors.DarkMutedText,
-					textSize = 11,
-					xAlign = Enum.TextXAlignment.Left,
-					parent = row,
-					zIndex = 28,
-				})
+			local titleLbl = ChunkyUI.createLabel({
+				name = "Title",
+				text = "🎣 " .. rod.displayName .. lvlBadge,
+				size = UDim2.new(1, -184, 0, 22),
+				position = UDim2.new(0, 10, 0, 6),
+				textColor = if rLvl >= RodsConfig.MaxUpgradeLevel then Palette.Colors.HeaderGold else Color3.fromRGB(255, 255, 255),
+				textSize = 14,
+				xAlign = Enum.TextXAlignment.Left,
+				parent = row,
+				zIndex = 28,
+				stroke = true,
+			})
+			titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
-				-- Equip in hand button
+			local subTxt: string
+			if upgCost then
+				local nextStats = RodsConfig.getRodStats(rod.id, upgCost.nextLevel)
+				subTxt = string.format(
+					"Luck %.2f→%.2f • Mut %.2fx • Auto %.2fs/tap",
+					rStats.luck,
+					nextStats.luck,
+					rStats.mutationMultiplier,
+					rChallenge.autoTapInterval
+				)
+			else
+				subTxt = string.format(
+					"Luck x%.2f • Mut %.2fx • Pearl +%d%% • Auto %.2fs/tap",
+					rStats.luck,
+					rStats.mutationMultiplier,
+					math.floor(rStats.pearlChanceBonus * 100 + 0.5),
+					rChallenge.autoTapInterval
+				)
+			end
+			local subLbl = ChunkyUI.createLabel({
+				name = "Sub",
+				text = subTxt,
+				size = UDim2.new(1, -184, 0, 38),
+				position = UDim2.new(0, 10, 0, 30),
+				textColor = Palette.Colors.DarkMutedText,
+				textSize = 11,
+				xAlign = Enum.TextXAlignment.Left,
+				parent = row,
+				zIndex = 28,
+			})
+			subLbl.TextWrapped = true
+
+			-- Equip in hand button
+			ChunkyUI.createGlossyButton({
+				name = "EquipHandBtn",
+				text = if eq then "IN HAND" else "EQUIP",
+				size = UDim2.fromOffset(72, 42),
+				position = UDim2.new(1, -100, 0.5, 0),
+				anchorPoint = Vector2.new(1, 0.5),
+				color = if eq then disabledCol else Palette.Colors.HeaderSky,
+				textSize = 11,
+				parent = row,
+				zIndex = 28,
+				onClick = if eq then nil else function()
+					Net.get("EquipRod"):FireServer(rod.id)
+				end,
+			})
+
+			-- Permanent Rod Upgrade button (Lv.1 -> Lv.5 MAX) right inside Inventory -> Rods!
+			if not upgCost then
 				ChunkyUI.createGlossyButton({
-					name = "EquipHandBtn",
-					text = if eq then "IN HAND" else "EQUIP",
-					size = UDim2.fromOffset(76, 40),
-					position = UDim2.new(1, -96, 0.5, 0),
-					anchorPoint = Vector2.new(1, 0.5),
-					color = if eq then disabledCol else Palette.Colors.HeaderSky,
-					textSize = 11,
-					parent = row,
-					zIndex = 28,
-					onClick = if eq then nil else function()
-						Net.get("EquipRod"):FireServer(rod.id)
-					end,
-				})
-
-				-- Per-Spot Auto Rod Upgrade button (any owned rod, no forced order!)
-				local autoBtnTxt: string
-				local autoBtnCol: Color3
-				if not spotPlanted then
-					autoBtnTxt = "PLANT #" .. tostring(selectedAutoSpot)
-					autoBtnCol = disabledCol
-				elseif alreadyOnSpot then
-					autoBtnTxt = "ON #" .. tostring(selectedAutoSpot)
-					autoBtnCol = Palette.Colors.Success
-				elseif upgPrice <= 0 then
-					autoBtnTxt = "SET #" .. tostring(selectedAutoSpot)
-					autoBtnCol = Palette.Colors.DockWood
-				else
-					autoBtnTxt = string.format("#%d %s", selectedAutoSpot, Format.money(upgPrice))
-					autoBtnCol = if money >= upgPrice then Palette.Colors.HeaderGold else disabledCol
-				end
-				ChunkyUI.createGlossyButton({
-					name = "SetAutoBtn",
-					text = autoBtnTxt,
-					size = UDim2.fromOffset(82, 40),
+					name = "UpgradeRodBtn",
+					text = "★ MAX",
+					size = UDim2.fromOffset(86, 42),
 					position = UDim2.new(1, -8, 0.5, 0),
 					anchorPoint = Vector2.new(1, 0.5),
-					color = autoBtnCol,
+					color = Palette.Colors.HeaderGold,
+					textSize = 11,
+					parent = row,
+					zIndex = 28,
+					onClick = nil,
+				})
+			else
+				local canAfford = (money >= upgCost.coins) and (pearls >= upgCost.pearls)
+				local costTxt = "⚡ " .. Format.money(upgCost.coins) .. (if upgCost.pearls > 0 then ("\n+" .. tostring(upgCost.pearls) .. "🦪") else "")
+				ChunkyUI.createGlossyButton({
+					name = "UpgradeRodBtn",
+					text = costTxt,
+					size = UDim2.fromOffset(86, 42),
+					position = UDim2.new(1, -8, 0.5, 0),
+					anchorPoint = Vector2.new(1, 0.5),
+					color = if canAfford then Palette.Colors.Success else disabledCol,
 					textSize = 11,
 					parent = row,
 					zIndex = 28,
 					onClick = function()
-						Net.get("BuyItem"):FireServer("AutoRodSpotUpgrade", {
-							spotIndex = selectedAutoSpot,
-							rodId = rod.id,
-						})
+						Net.get("BuyItem"):FireServer("RodUpgrade", rod.id)
 					end,
 				})
 			end
@@ -571,6 +564,24 @@ function BagController.refresh(state: any)
 			nil,
 			nil
 		)
+
+		-- Drinkable Luck Potions stored from Daily Rewards!
+		local potions = if type(state.potions) == "table" then state.potions else {}
+		for _, pDef in ipairs(DailyRewardsConfig.Potions) do
+			local cnt = math.max(0, math.floor(tonumber(potions[pDef.id]) or 0))
+			order += 1
+			makeActionRow(
+				order,
+				string.format("%s %s (x%d)", pDef.icon, pDef.displayName, cnt),
+				pDef.description,
+				if cnt > 0 then "DRINK" else "NONE",
+				if cnt > 0 then pDef.color else disabledCol,
+				if cnt > 0 then pDef.color else nil,
+				if cnt > 0 then function()
+					Net.get("UsePotion"):FireServer(pDef.id)
+				end else nil
+			)
+		end
 	end
 end
 

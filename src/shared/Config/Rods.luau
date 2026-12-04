@@ -208,9 +208,18 @@ local BASE_HOLD_BY_RARITY: { [string]: number } = {
 	Mythic = 0.55,
 }
 
--- Tiered Multi-Tap Catching & Rod Power / Catch Chance Resolver:
+local BASE_AUTO_TAP_BY_ORDER: { [number]: number } = {
+	[1] = 0.95, -- Wooden Pier Rod: effortless Common/Uncommon, needs manual taps for Rare+!
+	[2] = 0.78, -- Teal Spinner Rod
+	[3] = 0.64, -- Coral Striker Rod
+	[4] = 0.52, -- Harbor Captain Rod
+	[5] = 0.44, -- Golden Brick Rod
+	[6] = 0.38, -- Prismatic Index Rod
+}
+
+-- Tiered Multi-Tap Catching, Rod-Dependent Auto-Tap & Rod Power / Catch Chance Resolver:
 -- Higher rarity -> more taps needed; better & higher-level rods deal more progress per tap,
--- extend the struggle window, and raise Hook Hold % up to 100%!
+-- auto-tap faster, extend the struggle window, and raise Hook Hold % up to 100%!
 local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number?, isFirstCatch: boolean?): {
 	tapsRequired: number,
 	tapPower: number,
@@ -218,6 +227,7 @@ local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number
 	windowSeconds: number,
 	holdChance: number,
 	holdChancePct: number,
+	autoTapInterval: number,
 }
 	if isFirstCatch then
 		return {
@@ -227,6 +237,7 @@ local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number
 			windowSeconds = 3.0,
 			holdChance = 1.0,
 			holdChancePct = 100,
+			autoTapInterval = 0.75,
 		}
 	end
 
@@ -246,6 +257,11 @@ local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number
 	local holdBonus = (rod.order - 1) * 0.06 + (lvl - 1) * 0.04
 	local holdChance = math.clamp(baseHold + holdBonus, 0.45, 1.0)
 
+	-- Rod-dependent Auto-Tap cadence: higher rods & upgrade levels auto-tap faster,
+	-- while higher-rarity fish still strongly reward active manual tapping!
+	local baseAuto = BASE_AUTO_TAP_BY_ORDER[rod.order] or 0.95
+	local autoTapInterval = math.max(0.28, math.floor((baseAuto * (1 - (lvl - 1) * 0.06)) * 100 + 0.5) / 100)
+
 	return {
 		tapsRequired = baseTaps,
 		tapPower = tapPower,
@@ -253,6 +269,7 @@ local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number
 		windowSeconds = windowSeconds,
 		holdChance = holdChance,
 		holdChancePct = math.floor(holdChance * 100 + 0.5),
+		autoTapInterval = autoTapInterval,
 	}
 end
 

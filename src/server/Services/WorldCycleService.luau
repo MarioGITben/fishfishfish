@@ -21,12 +21,12 @@ export type CycleState = {
 
 local WorldCycleService = {}
 
-local DAY_AMBIENT = Color3.fromRGB(132, 146, 168)
-local DAY_OUTDOOR = Color3.fromRGB(152, 168, 190)
-local SUNSET_AMBIENT = Color3.fromRGB(168, 118, 102)
-local SUNSET_OUTDOOR = Color3.fromRGB(224, 148, 106)
-local NIGHT_AMBIENT = Color3.fromRGB(84, 108, 168)
-local NIGHT_OUTDOOR = Color3.fromRGB(96, 128, 198)
+local DAY_AMBIENT = Color3.fromRGB(94, 106, 124)
+local DAY_OUTDOOR = Color3.fromRGB(114, 128, 148)
+local SUNSET_AMBIENT = Color3.fromRGB(132, 92, 80)
+local SUNSET_OUTDOOR = Color3.fromRGB(178, 118, 86)
+local NIGHT_AMBIENT = Color3.fromRGB(68, 88, 138)
+local NIGHT_OUTDOOR = Color3.fromRGB(78, 104, 162)
 
 local cycleStartTime = os.clock()
 
@@ -47,7 +47,7 @@ function WorldCycleService.computeCycleState(elapsedSeconds: number): CycleState
 			clockTime = clockTime,
 			ambient = DAY_AMBIENT:Lerp(SUNSET_AMBIENT, sunsetBlend),
 			outdoorAmbient = DAY_OUTDOOR:Lerp(SUNSET_OUTDOOR, sunsetBlend),
-			brightness = 2.6 - 0.55 * sunsetBlend,
+			brightness = 1.75 - 0.40 * sunsetBlend,
 		}
 	else
 		local nightElapsed = t - dayDur
@@ -61,7 +61,7 @@ function WorldCycleService.computeCycleState(elapsedSeconds: number): CycleState
 			clockTime = clockTime,
 			ambient = NIGHT_AMBIENT,
 			outdoorAmbient = NIGHT_OUTDOOR,
-			brightness = 1.65,
+			brightness = 1.25,
 		}
 	end
 end
@@ -79,8 +79,27 @@ local function applyState(st: CycleState)
 	Lighting.Brightness = st.brightness
 end
 
+local function tunePostProcessing()
+	-- Balanced cozy harbor daylight: prevents washed-out white stalls/shops/boardwalk!
+	Lighting.ExposureCompensation = -0.18
+	Lighting.EnvironmentDiffuseScale = 0.65
+	Lighting.EnvironmentSpecularScale = 0.45
+	for _, c in ipairs(Lighting:GetChildren()) do
+		if c:IsA("BloomEffect") then
+			c.Intensity = 0.08
+			c.Threshold = 2.0
+			c.Size = 14
+		elseif c:IsA("ColorCorrectionEffect") then
+			c.Brightness = -0.02
+			c.Contrast = 0.05
+			c.Saturation = 0.10
+		end
+	end
+end
+
 function WorldCycleService.Init()
 	cycleStartTime = os.clock()
+	tunePostProcessing()
 	applyState(WorldCycleService.computeCycleState(0))
 end
 

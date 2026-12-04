@@ -77,13 +77,42 @@ local bobberIsBiting = false
 local bobberBiteRarity = "Common"
 local bobberLastRipple = 0
 
--- Procedural R15/R6 Fishing Arm Animation State (zero external animation IDs, always restores cleanly!)
-local armAnimConn: RBXScriptConnection? = nil
-local armMotor: Motor6D? = nil
-local armBaseC0: CFrame? = nil
-local armPhase: "None" | "Cast" | "Hold" | "Biting" | "Land" = "None"
-local armPhaseStart = 0
-local armYankImpulse = 0
+-- Multi-Joint Procedural R15/R6 Fishing Rig Animator (works for BOTH local player AND all nearby remote players!):
+type RigMotorMap = {
+	rShoulder: Motor6D?,
+	rShoulderC0: CFrame?,
+	rElbow: Motor6D?,
+	rElbowC0: CFrame?,
+	rWrist: Motor6D?,
+	rWristC0: CFrame?,
+	lShoulder: Motor6D?,
+	lShoulderC0: CFrame?,
+	waist: Motor6D?,
+	waistC0: CFrame?,
+	isR6: boolean,
+}
+
+type FishingRigState = {
+	character: Model,
+	motors: RigMotorMap,
+	phase: "None" | "Cast" | "Hold" | "Biting" | "Land",
+	phaseStart: number,
+	yankImpulse: number,
+	celebrateRarity: string,
+	bobber: Model?,
+	bobberRoot: Part?,
+	line: Beam?,
+	landPos: Vector3,
+	pullFrac: number,
+	isBiting: boolean,
+	biteRarity: string,
+	castStartTime: number,
+	castStartPos: Vector3,
+}
+
+local localRigState: FishingRigState? = nil
+local remoteFishers: { [number]: FishingRigState } = {}
+local rigAnimConn: RBXScriptConnection? = nil
 local isMuted = false
 local isMusicMuted = false
 local shakeEnabled = true
@@ -209,111 +238,372 @@ function EffectsController.spawnFloatingText(position: Vector3, text: string, co
 	end)
 end
 
-local function restoreFishingArm()
-	if armAnimConn then
-		armAnimConn:Disconnect()
-		armAnimConn = nil
-	end
-	if armMotor and armMotor.Parent and armBaseC0 then
-		armMotor.C0 = armBaseC0
-	end
-	armMotor = nil
-	armBaseC0 = nil
-	armPhase = "None"
-	armYankImpulse = 0
-end
-
-local function findRightShoulderMotor(): Motor6D?
-	local char = localPlayer.Character
+local function captureRigMotors(char: Model?): RigMotorMap?
 	if not char then
 		return nil
 	end
 	local rua = char:FindFirstChild("RightUpperArm")
 	if rua then
-		local m = rua:FindFirstChild("RightShoulder")
-		if m and m:IsA("Motor6D") then
-			return m
+		local rs = rua:FindFirstChild("RightShoulder")
+		if rs and rs:IsA("Motor6D") then
+			local rla = char:FindFirstChild("RightLowerArm")
+			local re = if rla then rla:FindFirstChild("RightElbow") else nil
+			local rh = char:FindFirstChild("RightHand")
+			local rw = if rh then rh:FindFirstChild("RightWrist") else nil
+			local lua = char:FindFirstChild("LeftUpperArm")
+			local ls = if lua then lua:FindFirstChild("LeftShoulder") else nil
+			local ut = char:FindFirstChild("UpperTorso")
+			local waist = if ut then ut:FindFirstChild("Waist") else nil
+			return {
+				rShoulder = rs,
+				rShoulderC0 = rs.C0,
+				rElbow = if re and re:IsA("Motor6D") then re else nil,
+				rElbowC0 = if re and re:IsA("Motor6D") then re.C0 else nil,
+				rWrist = if rw and rw:IsA("Motor6D") then rw else nil,
+				rWristC0 = if rw and rw:IsA("Motor6D") then rw.C0 else nil,
+				lShoulder = if ls and ls:IsA("Motor6D") then ls else nil,
+				lShoulderC0 = if ls and ls:IsA("Motor6D") then ls.C0 else nil,
+				waist = if waist and waist:IsA("Motor6D") then waist else nil,
+				waistC0 = if waist and waist:IsA("Motor6D") then waist.C0 else nil,
+				isR6 = false,
+			}
 		end
 	end
 	local torso = char:FindFirstChild("Torso")
 	if torso then
-		local m = torso:FindFirstChild("Right Shoulder")
-		if m and m:IsA("Motor6D") then
-			return m
+		local rs = torso:FindFirstChild("Right Shoulder")
+		if rs and rs:IsA("Motor6D") then
+			local ls = torso:FindFirstChild("Left Shoulder")
+			local hrp = char:FindFirstChild("HumanoidRootPart")
+			local rj = if hrp then hrp:FindFirstChild("RootJoint") else nil
+			return {
+				rShoulder = rs,
+				rShoulderC0 = rs.C0,
+				rElbow = nil,
+				rElbowC0 = nil,
+				rWrist = nil,
+				rWristC0 = nil,
+				lShoulder = if ls and ls:IsA("Motor6D") then ls else nil,
+				lShoulderC0 = if ls and ls:IsA("Motor6D") then ls.C0 else nil,
+				waist = if rj and rj:IsA("Motor6D") then rj else nil,
+				waistC0 = if rj and rj:IsA("Motor6D") then rj.C0 else nil,
+				isR6 = true,
+			}
 		end
 	end
 	return nil
 end
 
-local function setFishingArmPhase(nextPhase: "None" | "Cast" | "Hold" | "Biting" | "Land")
+local function restoreRigMotors(m: RigMotorMap)
+	if m.rShoulder and m.rShoulder.Parent and m.rShoulderC0 then
+		m.rShoulder.C0 = m.rShoulderC0
+	end
+	if m.rElbow and m.rElbow.Parent and m.rElbowC0 then
+		m.rElbow.C0 = m.rElbowC0
+	end
+	if m.rWrist and m.rWrist.Parent and m.rWristC0 then
+		m.rWrist.C0 = m.rWristC0
+	end
+	if m.lShoulder and m.lShoulder.Parent and m.lShoulderC0 then
+		m.lShoulder.C0 = m.lShoulderC0
+	end
+	if m.waist and m.waist.Parent and m.waistC0 then
+		m.waist.C0 = m.waistC0
+	end
+end
+
+-- Brief glowing air-whoosh Trail off the RodTip during the overhead whip throw!
+local function flashRodThrowTrail(char: Model?)
+	if not char then
+		return
+	end
+	local tool = char:FindFirstChildOfClass("Tool")
+	if not tool then
+		return
+	end
+	local tip = tool:FindFirstChild("Tip", true)
+	if not (tip and tip:IsA("BasePart")) then
+		return
+	end
+	local a0 = Instance.new("Attachment")
+	a0.Position = Vector3.new(0, 0.25, 0)
+	a0.Parent = tip
+	local a1 = Instance.new("Attachment")
+	a1.Position = Vector3.new(0, -0.25, 0)
+	a1.Parent = tip
+	local trail = Instance.new("Trail")
+	trail.Name = "RodCastWhoosh"
+	trail.Attachment0 = a0
+	trail.Attachment1 = a1
+	trail.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(92, 232, 255)),
+	})
+	trail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.15),
+		NumberSequenceKeypoint.new(1, 1.0),
+	})
+	trail.Lifetime = 0.22
+	trail.LightEmission = 0.7
+	trail.Parent = tip
+	task.delay(0.42, function()
+		if trail.Parent then
+			trail.Enabled = false
+		end
+	end)
+	task.delay(0.70, function()
+		if trail.Parent then trail:Destroy() end
+		if a0.Parent then a0:Destroy() end
+		if a1.Parent then a1:Destroy() end
+	end)
+end
+
+local function stepFishingRig(rig: FishingRigState, dt: number): boolean
+	local m = rig.motors
+	if not rig.character.Parent or not m.rShoulder or not m.rShoulder.Parent then
+		restoreRigMotors(m)
+		return false
+	end
+
+	local now = os.clock()
+	local elapsed = now - rig.phaseStart
+	rig.yankImpulse = math.max(0, rig.yankImpulse - dt * 5.2)
+
+	local rPitch = 0
+	local rRoll = 0
+	local elbowPitch = 0
+	local wristPitch = 0
+	local lPitch = 0
+	local lRoll = 0
+	local torsoYaw = 0
+	local torsoLean = 0
+
+	if rig.phase == "Cast" then
+		-- Expressive 3-stage full upper-body overhead rod throw animation!
+		if elapsed < 0.14 then
+			-- Stage 1: Coil torso back & raise rod high overhead!
+			local f = math.sin((elapsed / 0.14) * math.pi * 0.5)
+			rPitch = math.rad(132 * f)
+			elbowPitch = math.rad(42 * f)
+			wristPitch = math.rad(22 * f)
+			lPitch = math.rad(34 * f)
+			torsoYaw = math.rad(24 * f)
+			torsoLean = math.rad(-10 * f)
+		elseif elapsed < 0.28 then
+			-- Stage 2: Explosive forward whip throw + wrist snap!
+			local f = (elapsed - 0.14) / 0.14
+			local ease = 1 - (1 - f) ^ 3
+			rPitch = math.rad(132 - 96 * ease)
+			elbowPitch = math.rad(42 * (1 - ease))
+			wristPitch = math.rad(22 - 52 * ease)
+			lPitch = math.rad(34 - 50 * ease)
+			torsoYaw = math.rad(24 - 42 * ease)
+			torsoLean = math.rad(-10 + 22 * ease)
+		elseif elapsed < 0.46 then
+			-- Stage 3: Smooth spring follow-through into natural fishing hold!
+			local f = (elapsed - 0.28) / 0.18
+			rPitch = math.rad(36 + 24 * f)
+			wristPitch = math.rad(-30 * (1 - f))
+			lPitch = math.rad(-16 + 24 * f)
+			torsoYaw = math.rad(-18 * (1 - f))
+			torsoLean = math.rad(12 * (1 - f))
+		else
+			rig.phase = "Hold"
+			rig.phaseStart = now
+			rPitch = math.rad(60)
+			lPitch = math.rad(8)
+		end
+	elseif rig.phase == "Hold" then
+		local sway = math.sin(now * 2.4)
+		rPitch = math.rad(60 + sway * 4)
+		elbowPitch = math.rad(10 + sway * 2)
+		lPitch = math.rad(8 - sway * 2)
+		torsoYaw = math.rad(sway * 2.5)
+	elseif rig.phase == "Biting" then
+		-- Tense fight struggle tremor + dramatic upward yank pulse on every reel tap!
+		local struggle = math.sin(now * 22) * 5.5
+		rPitch = math.rad(56 + struggle + rig.yankImpulse * 44)
+		rRoll = math.rad(math.cos(now * 19) * 4.5)
+		elbowPitch = math.rad(18 + rig.yankImpulse * 28)
+		lPitch = math.rad(24 + rig.yankImpulse * 24)
+		torsoYaw = math.rad(math.sin(now * 16) * 4 + rig.yankImpulse * 12)
+		torsoLean = math.rad(-6 - rig.yankImpulse * 10)
+	elseif rig.phase == "Land" then
+		local isBigCatch = RarityConfig.RareOrBetter[rig.celebrateRarity] == true
+		local holdEnd = if isBigCatch then 0.85 else 0.42
+		if elapsed < 0.18 then
+			local f = elapsed / 0.18
+			rPitch = math.rad(60 + 76 * f)
+			lPitch = if isBigCatch then math.rad(125 * f) else math.rad(30 * f)
+			lRoll = if isBigCatch then math.rad(-18 * f) else 0
+			rRoll = if isBigCatch then math.rad(18 * f) else 0
+			torsoLean = math.rad(-12 * f)
+		elseif elapsed < holdEnd then
+			local f = (elapsed - 0.18) / math.max(0.05, holdEnd - 0.18)
+			if isBigCatch and f < 0.65 then
+				-- Celebratory double-arm victory cheer pump!
+				local pump = math.sin(elapsed * 16) * 10
+				rPitch = math.rad(136 + pump)
+				lPitch = math.rad(125 - pump)
+				rRoll = math.rad(18)
+				lRoll = math.rad(-18)
+				torsoLean = math.rad(-10)
+			else
+				local dec = if isBigCatch then ((f - 0.65) / 0.35) else f
+				rPitch = math.rad(136 * (1 - dec))
+				lPitch = math.rad((if isBigCatch then 125 else 30) * (1 - dec))
+				torsoLean = math.rad(-10 * (1 - dec))
+			end
+		else
+			restoreRigMotors(m)
+			return false
+		end
+	else
+		restoreRigMotors(m)
+		return false
+	end
+
+	if m.isR6 then
+		if m.rShoulder and m.rShoulderC0 then
+			m.rShoulder.C0 = m.rShoulderC0 * CFrame.Angles(0, 0, rPitch)
+		end
+		if m.lShoulder and m.lShoulderC0 then
+			m.lShoulder.C0 = m.lShoulderC0 * CFrame.Angles(0, 0, -lPitch)
+		end
+		if m.waist and m.waistC0 then
+			m.waist.C0 = m.waistC0 * CFrame.Angles(torsoLean, 0, torsoYaw)
+		end
+	else
+		if m.rShoulder and m.rShoulderC0 then
+			m.rShoulder.C0 = m.rShoulderC0 * CFrame.Angles(rPitch, 0, rRoll)
+		end
+		if m.rElbow and m.rElbowC0 then
+			m.rElbow.C0 = m.rElbowC0 * CFrame.Angles(elbowPitch, 0, 0)
+		end
+		if m.rWrist and m.rWristC0 then
+			m.rWrist.C0 = m.rWristC0 * CFrame.Angles(wristPitch, 0, 0)
+		end
+		if m.lShoulder and m.lShoulderC0 then
+			m.lShoulder.C0 = m.lShoulderC0 * CFrame.Angles(lPitch, 0, lRoll)
+		end
+		if m.waist and m.waistC0 then
+			m.waist.C0 = m.waistC0 * CFrame.Angles(torsoLean, torsoYaw, 0)
+		end
+	end
+
+	return true
+end
+
+local function cleanupRemoteFisher(userId: number)
+	local rf = remoteFishers[userId]
+	if not rf then
+		return
+	end
+	restoreRigMotors(rf.motors)
+	if rf.line then rf.line:Destroy() end
+	if rf.bobber then rf.bobber:Destroy() end
+	remoteFishers[userId] = nil
+end
+
+local function ensureRigAnimLoop()
+	if rigAnimConn then
+		return
+	end
+	rigAnimConn = RunService.RenderStepped:Connect(function(dt)
+		local anyActive = false
+		if localRigState then
+			if stepFishingRig(localRigState, dt) then
+				anyActive = true
+			else
+				localRigState = nil
+			end
+		end
+		local now = os.clock()
+		for uid, rf in pairs(remoteFishers) do
+			if not stepFishingRig(rf, dt) then
+				cleanupRemoteFisher(uid)
+			else
+				anyActive = true
+				-- Animate remote angler's MagicaVoxel bobber in the water!
+				if rf.bobber and rf.bobberRoot then
+					local flyT = math.clamp((now - rf.castStartTime) / 0.30, 0, 1)
+					local curPos: Vector3
+					if flyT < 1 then
+						local arcY = math.sin(flyT * math.pi) * 4.5
+						curPos = rf.castStartPos:Lerp(rf.landPos, flyT) + Vector3.new(0, arcY, 0)
+					else
+						local hrp = rf.character:FindFirstChild("HumanoidRootPart") :: BasePart?
+						local basePos = rf.landPos
+						if hrp and rf.pullFrac > 0 then
+							local pullDir = Vector3.new(hrp.Position.X - rf.landPos.X, 0, hrp.Position.Z - rf.landPos.Z)
+							if pullDir.Magnitude > 0.5 then
+								basePos = rf.landPos + pullDir * math.min(0.60, rf.pullFrac * 0.60)
+							end
+						end
+						local bobY = if rf.isBiting then (-0.42 + math.sin(now * 20) * 0.24) else (math.sin(now * 3.1 + uid) * 0.14)
+						curPos = basePos + Vector3.new(0, 0.16 + bobY, 0)
+					end
+					rf.bobber:PivotTo(CFrame.new(curPos))
+				end
+			end
+		end
+		if not anyActive and rigAnimConn then
+			rigAnimConn:Disconnect()
+			rigAnimConn = nil
+		end
+	end)
+end
+
+local function restoreFishingArm()
+	if localRigState then
+		restoreRigMotors(localRigState.motors)
+		localRigState = nil
+	end
+end
+
+local function setFishingArmPhase(nextPhase: "None" | "Cast" | "Hold" | "Biting" | "Land", rarityHint: string?)
 	if nextPhase == "None" then
 		restoreFishingArm()
 		return
 	end
-	local m = findRightShoulderMotor()
-	if not m then
+	local char = localPlayer.Character
+	if not char then
 		return
 	end
-	if armMotor ~= m then
+	if not localRigState or localRigState.character ~= char then
 		restoreFishingArm()
-		armMotor = m
-		armBaseC0 = m.C0
+		local motors = captureRigMotors(char)
+		if not motors then
+			return
+		end
+		localRigState = {
+			character = char,
+			motors = motors,
+			phase = nextPhase,
+			phaseStart = os.clock(),
+			yankImpulse = 0,
+			celebrateRarity = rarityHint or "Common",
+			bobber = nil,
+			bobberRoot = nil,
+			line = nil,
+			landPos = Vector3.zero,
+			pullFrac = 0,
+			isBiting = false,
+			biteRarity = "Common",
+			castStartTime = os.clock(),
+			castStartPos = Vector3.zero,
+		}
+	else
+		localRigState.phase = nextPhase
+		localRigState.phaseStart = os.clock()
+		if rarityHint then
+			localRigState.celebrateRarity = rarityHint
+		end
 	end
-	armPhase = nextPhase
-	armPhaseStart = os.clock()
-
-	if not armAnimConn then
-		armAnimConn = RunService.RenderStepped:Connect(function(dt)
-			if not armMotor or not armMotor.Parent or not armBaseC0 then
-				restoreFishingArm()
-				return
-			end
-			local elapsed = os.clock() - armPhaseStart
-			armYankImpulse = math.max(0, armYankImpulse - dt * 5.2)
-
-			local pitchRad = 0
-			local rollRad = 0
-			if armPhase == "Cast" then
-				if elapsed < 0.11 then
-					-- Crisp windup backward
-					local f = elapsed / 0.11
-					pitchRad = math.rad(56 * f)
-				elseif elapsed < 0.28 then
-					-- Whip forward!
-					local f = (elapsed - 0.11) / 0.17
-					pitchRad = math.rad(56 - 92 * (1 - (1 - f) ^ 2))
-				elseif elapsed < 0.48 then
-					-- Settle smoothly into waiting hold
-					local f = (elapsed - 0.28) / 0.20
-					pitchRad = math.rad(-36 + 52 * f)
-				else
-					armPhase = "Hold"
-					armPhaseStart = os.clock()
-					pitchRad = math.rad(16)
-				end
-			elseif armPhase == "Hold" then
-				pitchRad = math.rad(16 + math.sin(os.clock() * 2.4) * 3.5)
-			elseif armPhase == "Biting" then
-				-- Tense struggle shake + upward yank pulse per tap!
-				local struggle = math.sin(os.clock() * 22) * 4.5
-				pitchRad = math.rad(18 + struggle + armYankImpulse * 36)
-				rollRad = math.rad(math.cos(os.clock() * 19) * 3.5)
-			elseif armPhase == "Land" then
-				if elapsed < 0.16 then
-					local f = elapsed / 0.16
-					pitchRad = math.rad(18 + 46 * f)
-				elseif elapsed < 0.42 then
-					local f = (elapsed - 0.16) / 0.26
-					pitchRad = math.rad(64 * (1 - f))
-				else
-					restoreFishingArm()
-					return
-				end
-			end
-
-			armMotor.C0 = armBaseC0 * CFrame.Angles(pitchRad, 0, rollRad)
-		end)
+	if nextPhase == "Cast" then
+		flashRodThrowTrail(char)
 	end
+	ensureRigAnimLoop()
 end
 
 local function clearBobber()
@@ -394,8 +684,7 @@ local function buildMagicaVoxelBobber(startCF: CFrame): (Model, Part, Attachment
 	return rig, root, att
 end
 
-local function getRodTipAttachment(): Attachment?
-	local char = localPlayer.Character
+local function getRodTipAttachmentForChar(char: Model?): Attachment?
 	if not char then
 		return nil
 	end
@@ -415,6 +704,10 @@ local function getRodTipAttachment(): Attachment?
 		return hrp:FindFirstChildOfClass("Attachment")
 	end
 	return nil
+end
+
+local function getRodTipAttachment(): Attachment?
+	return getRodTipAttachmentForChar(localPlayer.Character)
 end
 
 local function restoreCatchCamera(expectedToken: number?)
@@ -1158,17 +1451,19 @@ function EffectsController.onBite(splashPos: Vector3, rarity: string?)
 end
 
 -- Called on every tap during a multi-tap struggle: yanks rod arm, pulls bobber closer & plays escalating ratchet click!
-function EffectsController.onReelTap(progressFrac: number, splashPos: Vector3?, rarity: string?)
+function EffectsController.onReelTap(progressFrac: number, splashPos: Vector3?, rarity: string?, isAuto: boolean?)
 	bobberPullFrac = math.clamp(progressFrac, 0, 1)
-	armYankImpulse = 1.0
+	if localRigState then
+		localRigState.yankImpulse = if isAuto then 0.52 else 1.0
+	end
 
-	-- Escalating reel click pitch so rapid tapping builds real tension!
+	-- Escalating reel click pitch so rapid manual tapping builds real tension (softer click on Auto-Tap)!
 	if not isMuted then
 		pcall(function()
 			local s = Instance.new("Sound")
 			s.SoundId = "rbxasset://sounds/button.wav"
-			s.Volume = 0.34
-			s.PlaybackSpeed = 1.05 + bobberPullFrac * 0.68
+			s.Volume = if isAuto then 0.18 else 0.34
+			s.PlaybackSpeed = (if isAuto then 0.95 else 1.05) + bobberPullFrac * 0.68
 			s.Parent = SoundService
 			s:Play()
 			task.delay(0.5, function()
@@ -1177,19 +1472,22 @@ function EffectsController.onReelTap(progressFrac: number, splashPos: Vector3?, 
 		end)
 	end
 
-	shakeCamera(0.16, 0.09)
+	shakeCamera(if isAuto then 0.06 else 0.16, 0.09)
 	local pos = if activeBobberRoot then activeBobberRoot.Position else splashPos
 	if pos then
 		local tier = if rarity then RarityConfig.Tiers[rarity] else nil
-		local col = if tier and RarityConfig.RareOrBetter[rarity or ""] then tier.color else Color3.fromRGB(204, 244, 255)
-		spawnBurstParticles(pos + Vector3.new(0, 0.3, 0), ColorSequence.new(col, Color3.fromRGB(255, 255, 255)), 10, 0.28)
+		local col = if isAuto
+			then Color3.fromRGB(116, 224, 255)
+			elseif tier and RarityConfig.RareOrBetter[rarity or ""] then tier.color
+			else Color3.fromRGB(204, 244, 255)
+		spawnBurstParticles(pos + Vector3.new(0, 0.3, 0), ColorSequence.new(col, Color3.fromRGB(255, 255, 255)), if isAuto then 5 else 10, if isAuto then 0.22 else 0.28)
 	end
 end
 
 function EffectsController.onCatch(result: any)
 	if result.source == "Rod" then
 		clearBobber()
-		setFishingArmPhase("Land")
+		setFishingArmPhase("Land", tostring(result.rarity or "Common"))
 	end
 
 	local char = localPlayer.Character
@@ -1619,6 +1917,286 @@ function EffectsController.Init()
 			end)
 		end
 	end)
+
+	-- World-space High-Rarity Catch Spectacle for remote anglers (and celebratory aura around the angler!)
+	local function spawnRemoteCatchSpectacle(char: Model, splashPos: Vector3, fishId: string, displayName: string, rarity: string, mutation: string?)
+		local tier = RarityConfig.Tiers[rarity] or RarityConfig.Tiers.Common
+		local isRarePlus = RarityConfig.RareOrBetter[rarity] == true
+		spawnSplash(splashPos, if rarity == "Mythic" then 2.4 elseif rarity == "Legendary" then 2.0 elseif isRarePlus then 1.5 else 1.0)
+
+		-- Jumping 3D fish arc from the water toward the angler!
+		local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local endPos = if hrp then (hrp.Position + Vector3.new(0, 3.4, 0)) else (splashPos + Vector3.new(0, 5.5, 0))
+		local okBuild, fishModel = pcall(BrickFishBuilder.build, fishId, mutation)
+		if okBuild and fishModel then
+			fishModel.Name = "RemoteCaughtFish"
+			fishModel.Parent = effectsFolder
+			local tStart = os.clock()
+			local arcDur = if rarity == "Mythic" then 1.35 elseif rarity == "Legendary" then 1.15 else 0.80
+			local peakH = if rarity == "Mythic" then 9.5 elseif rarity == "Legendary" then 8.0 elseif isRarePlus then 6.2 else 4.2
+			local c: RBXScriptConnection
+			c = RunService.RenderStepped:Connect(function()
+				local u = (os.clock() - tStart) / arcDur
+				if u >= 1 or not fishModel.Parent then
+					c:Disconnect()
+					if fishModel.Parent then fishModel:Destroy() end
+					return
+				end
+				local p = splashPos:Lerp(endPos, u) + Vector3.new(0, math.sin(u * math.pi) * peakH, 0)
+				fishModel:PivotTo(CFrame.new(p) * CFrame.Angles(0, u * math.pi * 2.5, math.sin(u * math.pi) * 0.4))
+			end)
+		end
+
+		if not isRarePlus then
+			return
+		end
+
+		-- Dramatic Sky-Pillar Beam + Expanding Shockwave Rings + Angler Aura for Rare / Epic / Legendary / Mythic!
+		local pillarH = if rarity == "Mythic" then 48 elseif rarity == "Legendary" then 36 elseif rarity == "Epic" then 24 else 16
+		local pillarW = if rarity == "Mythic" then 3.2 elseif rarity == "Legendary" then 2.4 else 1.6
+		local pillar = Instance.new("Part")
+		pillar.Name = "RaritySkyPillar"
+		pillar.Shape = Enum.PartType.Cylinder
+		pillar.Size = Vector3.new(pillarH, pillarW, pillarW)
+		pillar.CFrame = CFrame.new(splashPos + Vector3.new(0, pillarH * 0.5, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		pillar.Color = tier.color
+		pillar.Material = Enum.Material.Neon
+		pillar.Transparency = 0.25
+		pillar.Anchored = true
+		pillar.CanCollide = false
+		pillar.CanQuery = false
+		pillar.CastShadow = false
+		pillar.Parent = effectsFolder
+		TweenService:Create(pillar, TweenInfo.new(if rarity == "Mythic" then 1.6 else 1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.new(pillarH * 1.15, pillarW * 2.2, pillarW * 2.2),
+			Transparency = 1,
+		}):Play()
+		task.delay(1.7, function()
+			if pillar.Parent then pillar:Destroy() end
+		end)
+
+		local ringCount = if rarity == "Mythic" then 3 elseif rarity == "Legendary" then 2 else 1
+		for r = 1, ringCount do
+			task.delay((r - 1) * 0.14, function()
+				local ring = Instance.new("Part")
+				ring.Name = "RarityShockRing"
+				ring.Shape = Enum.PartType.Cylinder
+				ring.Size = Vector3.new(0.28, 2.5, 2.5)
+				ring.CFrame = CFrame.new(splashPos + Vector3.new(0, 0.35 + (r - 1) * 0.4, 0)) * CFrame.Angles(0, 0, math.rad(90))
+				ring.Color = if rarity == "Mythic" and r == 2 then Color3.fromRGB(116, 242, 255) else tier.color
+				ring.Material = Enum.Material.Neon
+				ring.Transparency = 0.15
+				ring.Anchored = true
+				ring.CanCollide = false
+				ring.CanQuery = false
+				ring.CastShadow = false
+				ring.Parent = effectsFolder
+				TweenService:Create(ring, TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					Size = Vector3.new(0.12, 14 + r * 5, 14 + r * 5),
+					Transparency = 1,
+				}):Play()
+				task.delay(0.95, function()
+					if ring.Parent then ring:Destroy() end
+				end)
+			end)
+		end
+
+		if hrp then
+			spawnFloatingText(hrp.Position + Vector3.new(0, 4.6, 0), string.format("★ %s %s!", string.upper(rarity), displayName), tier.color)
+			-- Celebratory particle burst around the angler!
+			local aura = Instance.new("ParticleEmitter")
+			aura.Color = ColorSequence.new(tier.color, Color3.fromRGB(255, 255, 255))
+			aura.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.55), NumberSequenceKeypoint.new(1, 0) })
+			aura.Lifetime = NumberRange.new(0.6, 1.1)
+			aura.Speed = NumberRange.new(6, 13)
+			aura.SpreadAngle = Vector2.new(180, 180)
+			aura.LightEmission = 0.9
+			aura.Rate = 0
+			aura.Parent = hrp
+			aura:Emit(if rarity == "Mythic" then 36 elseif rarity == "Legendary" then 26 else 16)
+			task.delay(1.3, function()
+				if aura.Parent then aura:Destroy() end
+			end)
+		end
+	end
+
+	-- Multiplayer Fishing Animation & High-Rarity VFX Listener (all nearby anglers visible to each other!)
+	Net.get("PlayerFishingFx").OnClientEvent:Connect(function(payload)
+		if type(payload) ~= "table" then
+			return
+		end
+		local uid = tonumber(payload.userId)
+		if not uid or uid == localPlayer.UserId then
+			return
+		end
+		local otherPlayer = Players:GetPlayerByUserId(uid)
+		local char = if otherPlayer then otherPlayer.Character else nil
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		local cam = workspace.CurrentCamera
+		if not char or not hrp then
+			cleanupRemoteFisher(uid)
+			return
+		end
+		if cam and (cam.CFrame.Position - hrp.Position).Magnitude > 180 then
+			cleanupRemoteFisher(uid)
+			return
+		end
+
+		local ph = tostring(payload.phase or "")
+		if ph == "End" then
+			cleanupRemoteFisher(uid)
+			return
+		elseif ph == "Cast" then
+			cleanupRemoteFisher(uid)
+			local motors = captureRigMotors(char)
+			if not motors then
+				return
+			end
+			local splashPos = if typeof(payload.splashPos) == "Vector3" then payload.splashPos else (hrp.Position + hrp.CFrame.LookVector * 12)
+			local tipAtt = getRodTipAttachmentForChar(char)
+			local startPos = if tipAtt then tipAtt.WorldPosition else (hrp.Position + Vector3.new(0, 2, 0))
+			local bobRig, bobRoot, bobAtt = buildMagicaVoxelBobber(CFrame.new(startPos))
+			local beam: Beam? = nil
+			if tipAtt then
+				local b = Instance.new("Beam")
+				b.Name = "RemoteFishingLine"
+				b.Attachment0 = tipAtt
+				b.Attachment1 = bobAtt
+				b.Color = ColorSequence.new(Color3.fromRGB(240, 248, 255))
+				b.Width0 = 0.055
+				b.Width1 = 0.055
+				b.FaceCamera = true
+				b.CurveSize0 = -1.2
+				b.CurveSize1 = 1.2
+				b.Parent = bobRoot
+				beam = b
+			end
+			remoteFishers[uid] = {
+				character = char,
+				motors = motors,
+				phase = "Cast",
+				phaseStart = os.clock(),
+				yankImpulse = 0,
+				celebrateRarity = "Common",
+				bobber = bobRig,
+				bobberRoot = bobRoot,
+				line = beam,
+				landPos = splashPos,
+				pullFrac = 0,
+				isBiting = false,
+				biteRarity = "Common",
+				castStartTime = os.clock(),
+				castStartPos = startPos,
+			}
+			flashRodThrowTrail(char)
+			ensureRigAnimLoop()
+			task.delay(0.30, function()
+				if remoteFishers[uid] then
+					spawnSplash(splashPos, 0.9)
+				end
+			end)
+		elseif ph == "Bite" then
+			local rf = remoteFishers[uid]
+			if rf then
+				rf.phase = "Biting"
+				rf.phaseStart = os.clock()
+				rf.isBiting = true
+				rf.biteRarity = tostring(payload.rarity or "Common")
+				if rf.line then
+					local tier = RarityConfig.Tiers[rf.biteRarity] or RarityConfig.Tiers.Common
+					rf.line.Color = ColorSequence.new(tier.color)
+					rf.line.Width0 = 0.09
+					rf.line.Width1 = 0.09
+				end
+			end
+		elseif ph == "ReelTap" then
+			local rf = remoteFishers[uid]
+			if rf then
+				rf.yankImpulse = 1.0
+				rf.pullFrac = math.clamp(tonumber(payload.progressFrac) or 0, 0, 1)
+			end
+		elseif ph == "Catch" then
+			local rf = remoteFishers[uid]
+			local rar = tostring(payload.rarity or "Common")
+			local splash = if typeof(payload.splashPos) == "Vector3" then payload.splashPos else (hrp.Position + hrp.CFrame.LookVector * 10)
+			if rf then
+				if rf.line then rf.line:Destroy(); rf.line = nil end
+				if rf.bobber then rf.bobber:Destroy(); rf.bobber = nil end
+				rf.phase = "Land"
+				rf.phaseStart = os.clock()
+				rf.celebrateRarity = rar
+			end
+			spawnRemoteCatchSpectacle(
+				char,
+				splash,
+				tostring(payload.fishId or "SunnyMinnow"),
+				tostring(payload.displayName or "Fish"),
+				rar,
+				if type(payload.mutation) == "string" then payload.mutation else nil
+			)
+		end
+	end)
+
+	Players.PlayerRemoving:Connect(function(plr)
+		cleanupRemoteFisher(plr.UserId)
+	end)
+
+	-- Active Luck Potion Rod-Tip Shimmer (visible on your own rod AND other players' rods!)
+	local function syncPlayerPotionShimmer(plr: Player)
+		local active = plr:GetAttribute("ActiveLuckBoost") == true
+		local char = plr.Character
+		if not char then
+			return
+		end
+		local tool = char:FindFirstChildOfClass("Tool")
+		if not tool then
+			return
+		end
+		local tip = tool:FindFirstChild("Tip", true)
+		if not (tip and tip:IsA("BasePart")) then
+			return
+		end
+		local existing = tip:FindFirstChild("LuckPotionShimmer") :: ParticleEmitter?
+		if active and not existing then
+			local em = Instance.new("ParticleEmitter")
+			em.Name = "LuckPotionShimmer"
+			em.Color = ColorSequence.new(Color3.fromRGB(72, 244, 148), Color3.fromRGB(255, 224, 88))
+			em.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.24), NumberSequenceKeypoint.new(1, 0) })
+			em.Lifetime = NumberRange.new(0.45, 0.85)
+			em.Rate = 10
+			em.Speed = NumberRange.new(0.8, 1.8)
+			em.SpreadAngle = Vector2.new(180, 180)
+			em.LightEmission = 0.85
+			em.Parent = tip
+		elseif not active and existing then
+			existing:Destroy()
+		end
+	end
+	local function watchPlayerPotion(plr: Player)
+		plr:GetAttributeChangedSignal("ActiveLuckBoost"):Connect(function()
+			syncPlayerPotionShimmer(plr)
+		end)
+		plr.CharacterAdded:Connect(function(ch)
+			ch.ChildAdded:Connect(function(child)
+				if child:IsA("Tool") then
+					task.defer(syncPlayerPotionShimmer, plr)
+				end
+			end)
+			task.delay(0.5, syncPlayerPotionShimmer, plr)
+		end)
+		if plr.Character then
+			plr.Character.ChildAdded:Connect(function(child)
+				if child:IsA("Tool") then
+					task.defer(syncPlayerPotionShimmer, plr)
+				end
+			end)
+			syncPlayerPotionShimmer(plr)
+		end
+	end
+	for _, p in ipairs(Players:GetPlayers()) do
+		watchPlayerPotion(p)
+	end
+	Players.PlayerAdded:Connect(watchPlayerPotion)
 end
 
 return EffectsController
