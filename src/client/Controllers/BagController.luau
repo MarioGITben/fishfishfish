@@ -8,6 +8,7 @@
 -- • Tab 4 (🪱 Bait): Equip / Unequip owned Bait packs
 -- • Tab 5 (🎒 Gear): Snapshot of Bag, Market Stall Tier (5/10/15/25), Bucket, Auto Rods & Nets!
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -21,6 +22,7 @@ local BoatsConfig = require(Shared.Config.Boats)
 local NetsConfig = require(Shared.Config.Nets)
 local HarborConfig = require(Shared.Config.Harbor)
 local DailyRewardsConfig = require(Shared.Config.DailyRewards)
+local TitlesConfig = require(Shared.Config.Titles)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
 
@@ -31,7 +33,7 @@ local UIState = require(script.Parent.Parent.UI.UIState)
 local UiArrowTutorial = require(script.Parent.Parent.UI.UiArrowTutorial)
 local RareSaleGuard = require(script.Parent.Parent.UI.RareSaleGuard)
 
-type InvTab = "Fish" | "Rods" | "Boats" | "Gear"
+type InvTab = "Fish" | "Rods" | "Boats" | "Gear" | "Titles"
 
 local BagController = {}
 
@@ -144,15 +146,20 @@ function BagController.refresh(state: any)
 		return
 	end
 
-	-- Unified sleek Active / Inactive Tab Styling across Fish | Rods | Boats | Gear
+	-- Unified sleek Active / Inactive Tab Styling across Fish | Rods | Boats | Gear | Titles
 	local tabAccentById: { [string]: Color3 } = {
 		Fish = Palette.Colors.HeaderSky,
 		Rods = Palette.Colors.DockWood,
 		Boats = Palette.Colors.Success,
 		Gear = Palette.Colors.HeaderPurple,
+		Titles = Palette.Colors.HeaderGold,
 	}
+	local hasNewTitle = Players.LocalPlayer:GetAttribute("HasNewTitle") == true
 	for tId, btn in pairs(tabButtons) do
 		ChunkyUI.styleTabButton(btn, tId == activeTab, tabAccentById[tId] or Palette.Colors.HeaderSky, "Bottom")
+		if tId == "Titles" then
+			ChunkyUI.setTabDot(btn, hasNewTitle and activeTab ~= "Titles", Palette.Colors.Success)
+		end
 	end
 
 	local cap = math.max(1, tonumber(state.bagCapacity) or 5)
@@ -183,6 +190,81 @@ function BagController.refresh(state: any)
 		totalValueLbl.Text = string.format("Bag Value: %s", Format.money(totalValue))
 		emptyLbl.Visible = (#sorted == 0)
 		emptyLbl.Text = "Your Fish Bag is empty!\nFace open water at your pier & cast your rod."
+
+		-- Compact Rarity Catch Filter card (unlocked exclusively on CaptainRod & above!)
+		local eqRodId = tostring(state.equippedRod or "StarterRod")
+		local canFilter = RodsConfig.canUseCatchFilter(eqRodId)
+		if canFilter then
+			local filterCard = ChunkyUI.createPanel({
+				name = "CatchFilterCard",
+				size = UDim2.new(1, -6, 0, 88),
+				position = UDim2.new(0, 0, 0, 0),
+				bgColor = Palette.Colors.DarkInnerBg,
+				parent = scroll,
+				zIndex = 27,
+			})
+			filterCard.LayoutOrder = 0
+			ChunkyUI.addStroke(filterCard, 2.0, Palette.Colors.HeaderGold)
+
+			ChunkyUI.createLabel({
+				name = "FilterHdr",
+				text = "🎯 Rarity Catch Filter  (Unchecked tiers auto-skip!)",
+				size = UDim2.new(1, -12, 0, 20),
+				position = UDim2.new(0, 6, 0, 4),
+				textColor = Color3.fromRGB(255, 224, 112),
+				textSize = 11,
+				xAlign = Enum.TextXAlignment.Left,
+				parent = filterCard,
+				zIndex = 28,
+				stroke = true,
+			})
+
+			local filterMap = if type(state.catchFilter) == "table" then state.catchFilter else {}
+			for idx, rarityName in ipairs(RarityConfig.Order) do
+				local tierDef = RarityConfig.Tiers[rarityName]
+				local isOn = filterMap[rarityName] ~= false
+				local col = (idx - 1) % 3
+				local rowIdx = math.floor((idx - 1) / 3)
+				local pillBtn = ChunkyUI.createGlossyButton({
+					name = "FilterToggle_" .. rarityName,
+					text = (if isOn then "✓ " else "✗ ") .. rarityName,
+					size = UDim2.new(0.315, 0, 0, 26),
+					position = UDim2.new(0.015 + col * 0.33, 0, 0, 26 + rowIdx * 30),
+					color = if isOn then tierDef.color else Color3.fromRGB(48, 54, 68),
+					textSize = 10,
+					parent = filterCard,
+					zIndex = 29,
+					onClick = function()
+						Net.get("UpdateCatchFilter"):FireServer(rarityName, not isOn)
+					end,
+				})
+				if not isOn then
+					pillBtn.TextColor3 = Color3.fromRGB(168, 178, 196)
+				end
+			end
+		else
+			local teaser = ChunkyUI.createPanel({
+				name = "CatchFilterTeaser",
+				size = UDim2.new(1, -6, 0, 42),
+				position = UDim2.new(0, 0, 0, 0),
+				bgColor = Color3.fromRGB(22, 28, 42),
+				parent = scroll,
+				zIndex = 27,
+			})
+			teaser.LayoutOrder = 0
+			ChunkyUI.addStroke(teaser, 1.8, Color3.fromRGB(96, 114, 148))
+
+			ChunkyUI.createLabel({
+				name = "TeaserText",
+				text = "🔒 Rarity Catch Filter — Equip Harbor Captain Rod+ to filter tiers!",
+				size = UDim2.new(1, -14, 1, 0),
+				position = UDim2.new(0, 7, 0, 0),
+				textColor = Color3.fromRGB(196, 212, 238),
+				textSize = 11,
+				parent = teaser,
+				zIndex = 28,
+			})
+		end
 
 		local foundSelected = false
 		for i, item in ipairs(sorted) do
@@ -242,13 +324,12 @@ function BagController.refresh(state: any)
 			})
 			nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
-			local warnTag = if isRarePlus and not isLocked then " • ⚠ Drops Index" else ""
 			local metaLbl = ChunkyUI.createLabel({
 				name = "Meta",
-				text = string.format("%s%s • %s%s", formatMutTag(item), tier.displayName, Format.weight(item.weight or 0), warnTag),
+				text = string.format("%s%s • %s", formatMutTag(item), tier.displayName, Format.weight(item.weight or 0)),
 				size = UDim2.new(1, -172, 0, 28),
 				position = UDim2.new(0, 62, 0, 28),
-				textColor = if isRarePlus and not isLocked then Color3.fromRGB(255, 206, 98) else Palette.Colors.DarkMutedText,
+				textColor = if isRarePlus then tier.color else Palette.Colors.DarkMutedText,
 				textSize = 11,
 				xAlign = Enum.TextXAlignment.Left,
 				parent = btn,
@@ -582,6 +663,100 @@ function BagController.refresh(state: any)
 				end else nil
 			)
 		end
+	elseif activeTab == "Titles" then
+		emptyLbl.Visible = false
+		local order = 0
+		local eqTitleId = tostring(state.equippedTitle or "NoviceAngler")
+		local eqDef = TitlesConfig.ById[eqTitleId] or TitlesConfig.ById.NoviceAngler
+
+		order += 1
+		local banner = ChunkyUI.createPanel({
+			name = "EquippedTitleBanner",
+			size = UDim2.new(1, -6, 0, 40),
+			position = UDim2.new(0, 0, 0, 0),
+			bgColor = Palette.Colors.DarkInnerBg,
+			parent = scroll,
+			zIndex = 27,
+		})
+		banner.LayoutOrder = order
+		ChunkyUI.addStroke(banner, 2.2, eqDef.color)
+
+		ChunkyUI.createLabel({
+			name = "EqTitleLbl",
+			text = string.format("Overhead Title: %s %s", eqDef.icon, eqDef.displayName),
+			size = UDim2.new(1, -16, 1, 0),
+			position = UDim2.new(0, 8, 0, 0),
+			textColor = eqDef.color,
+			textSize = 14,
+			parent = banner,
+			zIndex = 28,
+			stroke = true,
+		})
+
+		for _, def in ipairs(TitlesConfig.List) do
+			order += 1
+			local unlocked = TitlesConfig.isUnlocked(def.id, state)
+			local isEq = (eqTitleId == def.id)
+			local row = ChunkyUI.createPanel({
+				name = "TitleRow_" .. def.id,
+				size = UDim2.new(1, -6, 0, 64),
+				position = UDim2.new(0, 0, 0, 0),
+				bgColor = Palette.Colors.DarkCardBg,
+				parent = scroll,
+				zIndex = 27,
+			})
+			row.LayoutOrder = order
+			if isEq then
+				ChunkyUI.addStroke(row, 2.6, def.color)
+			elseif unlocked then
+				ChunkyUI.addStroke(row, 1.8, def.accentColor)
+			end
+
+			local tLbl = ChunkyUI.createLabel({
+				name = "Title",
+				text = string.format("%s %s", def.icon, def.displayName),
+				size = UDim2.new(1, -118, 0, 22),
+				position = UDim2.new(0, 10, 0, 7),
+				textColor = if unlocked then def.color else Color3.fromRGB(146, 156, 174),
+				textSize = 15,
+				xAlign = Enum.TextXAlignment.Left,
+				parent = row,
+				zIndex = 28,
+				stroke = true,
+			})
+			tLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+			local progTxt = TitlesConfig.getProgressText(def.id, state)
+			local sLbl = ChunkyUI.createLabel({
+				name = "Sub",
+				text = if unlocked then def.requirementText else progTxt,
+				size = UDim2.new(1, -118, 0, 28),
+				position = UDim2.new(0, 10, 0, 30),
+				textColor = if unlocked then Color3.fromRGB(168, 236, 186) else Palette.Colors.DarkMutedText,
+				textSize = 11,
+				xAlign = Enum.TextXAlignment.Left,
+				parent = row,
+				zIndex = 28,
+			})
+			sLbl.TextWrapped = true
+
+			local btnTxt = if isEq then "EQUIPPED" elseif unlocked then "EQUIP" else "LOCKED"
+			local btnCol = if isEq then Palette.Colors.HeaderGold elseif unlocked then Palette.Colors.Success else disabledCol
+			ChunkyUI.createGlossyButton({
+				name = "EquipTitleBtn",
+				text = btnTxt,
+				size = UDim2.fromOffset(96, 40),
+				position = UDim2.new(1, -8, 0.5, 0),
+				anchorPoint = Vector2.new(1, 0.5),
+				color = btnCol,
+				textSize = 12,
+				parent = row,
+				zIndex = 28,
+				onClick = if unlocked and not isEq then function()
+					Net.get("EquipTitle"):FireServer(def.id)
+				end else nil,
+			})
+		end
 	end
 end
 
@@ -596,7 +771,7 @@ function BagController.mount(menusGui: ScreenGui)
 		maxWidth = 436,
 	})
 
-	-- Top 4-Tab Bar (Fish | Rods | Boats | Gear — Bait replaced by Rod Upgrades!)
+	-- Top 5-Tab Bar (Fish | Rods | Boats | Gear | Titles)
 	local tabBar = Instance.new("Frame")
 	tabBar.Name = "InventoryTabs"
 	tabBar.Size = UDim2.new(1, 0, 0, 36)
@@ -607,7 +782,8 @@ function BagController.mount(menusGui: ScreenGui)
 
 	local tabLayout = Instance.new("UIListLayout")
 	tabLayout.FillDirection = Enum.FillDirection.Horizontal
-	tabLayout.Padding = UDim.new(0, 6)
+	tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	tabLayout.Padding = UDim.new(0, 4)
 	tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	tabLayout.Parent = tabBar
 
@@ -616,14 +792,15 @@ function BagController.mount(menusGui: ScreenGui)
 		{ id = "Rods", label = "🎣 Rods", color = Palette.Colors.DockWood },
 		{ id = "Boats", label = "⛵ Boats", color = Palette.Colors.Success },
 		{ id = "Gear", label = "🎒 Gear", color = Palette.Colors.HeaderPurple },
+		{ id = "Titles", label = "🏅 Titles", color = Palette.Colors.HeaderGold },
 	}
-	for _, t in ipairs(tabDefs) do
+	for i, t in ipairs(tabDefs) do
 		local b = ChunkyUI.createGlossyButton({
 			name = "InvTab_" .. t.id,
 			text = t.label,
-			size = UDim2.new(0.235, 0, 0, 34),
+			size = UDim2.new(0.188, 0, 0, 34),
 			color = t.color,
-			textSize = 11,
+			textSize = 10,
 			parent = tabBar,
 			zIndex = 27,
 			onClick = function()
@@ -631,6 +808,7 @@ function BagController.mount(menusGui: ScreenGui)
 				BagController.refresh(State.get())
 			end,
 		})
+		b.LayoutOrder = i
 		tabButtons[t.id] = b
 	end
 

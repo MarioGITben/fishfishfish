@@ -212,10 +212,12 @@ function QuestService.claimMission(player: Player, missionId: any): (boolean, st
 		pearlTxt = " + " .. tostring(mCfg.rewardPearls) .. "🦪"
 	end
 	DataService.syncClient(player)
-	Net.get("UpgradeFeedback"):FireClient(player, {
-		category = "Mission",
-		itemId = missionId,
-		displayName = string.format("MISSION CLAIMED! +$%d%s", mCfg.rewardMoney, pearlTxt),
+	DataService.saveNow(player)
+	Net.get("RewardClaimed"):FireClient(player, {
+		title = "Mission Reward Claimed!",
+		rewardText = string.format("+$%d%s", mCfg.rewardMoney, pearlTxt),
+		icon = "⭐",
+		subtitle = mCfg.title .. " completed! Mission restarted.",
 	})
 	return true, "Claimed " .. missionId
 end

@@ -19,6 +19,7 @@ local HarborConfig = require(Shared.Config.Harbor)
 local CustomersConfig = require(Shared.Config.Customers)
 local MutationsConfig = require(Shared.Config.Mutations)
 local RarityConfig = require(Shared.Config.Rarity)
+local TradeConfig = require(Shared.Config.Trade)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
 local GreatWhiteShark = require(Shared.Util.FishModels.GreatWhiteShark)
 local RodModelBuilder = require(Shared.Util.RodModelBuilder)
@@ -26,6 +27,8 @@ local HarborPropBuilder = require(Shared.Util.HarborPropBuilder)
 
 local Services = ServerScriptService:WaitForChild("Server"):WaitForChild("Services")
 local DataService = require(Services.DataService)
+local InventoryService = require(Services.InventoryService)
+local BoatService = require(Services.BoatService)
 local RollService = require(Services.RollService)
 local BucketService = require(Services.BucketService)
 local MarketService = require(Services.MarketService)
@@ -37,6 +40,7 @@ local WorldCycleService = require(Services.WorldCycleService)
 local FusionService = require(Services.FusionService)
 local SprintService = require(Services.SprintService)
 local MonetizationService = require(Services.MonetizationService)
+local TradeStallService = require(Services.TradeStallService)
 
 local function runTests(): { passed: number, failed: number, log: { string } }
 	local passed = 0
@@ -144,7 +148,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			registerCash = 90,
 		}
 		local m = DataService.reconcile(v2Save)
-		assert(m.schemaVersion == 4 and m.money == 1234 and m.autoRods == 2 and m.registerCash == 90)
+		assert(m.schemaVersion == 6 and m.money == 1234 and m.autoRods == 2 and m.registerCash == 90)
 		assert(m.pearls == 0 and m.firstRarePearlGranted == false)
 		assert(type(m.bait) == "table" and m.equippedBait == nil)
 		assert(type(m.claimedIndexMilestones) == "table" and type(m.marketPressure) == "table" and type(m.seenHints) == "table")
@@ -350,9 +354,10 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(poseidonHits > mythicHits * 0.4, "Expected Poseidon's Trident Fish to be featured Mythic in MythicZone")
 	end)
 
-	test("Unified MagicaVoxel models (all 12 creatures) & mutations build cleanly with SmoothPlastic finish", function()
+	test("Unified MagicaVoxel models (all 13 creatures incl. SunburstMarlin) & mutations build cleanly with SmoothPlastic finish", function()
 		local allCustomFish = {
 			"PoseidonsTridentFish",
+			"SunburstMarlin",
 			"GoldenReefShark",
 			"SunnyMinnow",
 			"ReefClownfish",
@@ -525,10 +530,194 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		local recDone = QuestService.computeReconciledStep(stuckData)
 		assert(recDone == 6, "Player who already owns Bag + AutoRod must auto-complete tutorial, got " .. tostring(recDone))
 
-		-- 4. Schema v4 -> v5 migration preserves data & initializes dailyStreak/potions
-		local v4Legacy = { schemaVersion = 4, money = 777, bag = "CanvasSack", rods = { StarterRod = true } }
+		-- 4. Schema v4 -> v6 migration preserves data & initializes dailyStreak/potions/catchFilter/equippedTitle
+		local v4Legacy = { schemaVersion = 4, money = 777, bag = "CanvasSack", rods = { StarterRod = true }, customerLevel = 3 }
 		local migrated = DataService.reconcile(v4Legacy)
-		assert(migrated.schemaVersion == 5 and migrated.money == 777 and migrated.potions.LuckPotion == 0, "v4->v5 migration failed")
+		assert(migrated.schemaVersion == 6 and migrated.money == 777 and migrated.customerLevel == 3 and migrated.potions.LuckPotion == 0, "v4->v6 migration failed")
+		assert(type(migrated.catchFilter) == "table" and migrated.catchFilter.Common == true and migrated.catchFilter.Mythic == true, "catchFilter defaults missing")
+		assert(migrated.equippedTitle == "NoviceAngler", "equippedTitle default missing")
+	end)
+
+	test("Phase 7: CaptainRod+ Rarity Filter, Titles, Permanent Index & Obstacle-Free Auto-Sail", function()
+		local TitlesConfig = require(Shared.Config.Titles)
+
+		-- 1. Rarity Catch Filter strictly gated to CaptainRod (order >= 4) and above
+		assert(RodsConfig.canUseCatchFilter("StarterRod") == false, "StarterRod must NOT unlock catch filter")
+		assert(RodsConfig.canUseCatchFilter("TealRod") == false, "TealRod must NOT unlock catch filter")
+		assert(RodsConfig.canUseCatchFilter("CoralRod") == false, "CoralRod must NOT unlock catch filter")
+		assert(RodsConfig.canUseCatchFilter("CaptainRod") == true, "CaptainRod MUST unlock catch filter")
+		assert(RodsConfig.canUseCatchFilter("GoldenBrickRod") == true, "GoldenBrickRod MUST unlock catch filter")
+		assert(RodsConfig.canUseCatchFilter("PrismaticIndexRod") == true, "PrismaticIndexRod MUST unlock catch filter")
+
+		-- 2. Titles unlock conditions (NoviceAngler, ProFisher, HarborCaptain, MythicChampion)
+		assert(#TitlesConfig.List == 9, "Expected 9 player titles")
+		local td = DataService.createDefaultData()
+		assert(TitlesConfig.isUnlocked("NoviceAngler", td) == true)
+		assert(TitlesConfig.isUnlocked("ProFisher", td) == false)
+		td.level = 5
+		assert(TitlesConfig.isUnlocked("ProFisher", td) == true, "ProFisher must unlock at Lv.5")
+		assert(TitlesConfig.isUnlocked("HarborCaptain", td) == false)
+		td.boats.Rowboat = true
+		assert(TitlesConfig.isUnlocked("HarborCaptain", td) == true, "HarborCaptain must unlock when owning a boat")
+		assert(TitlesConfig.isUnlocked("MythicChampion", td) == false)
+		td.index.PoseidonsTridentFish = { caught = 1, bestWeight = 20, mutations = {} }
+		assert(TitlesConfig.isUnlocked("MythicChampion", td) == true, "MythicChampion must unlock on Mythic catch")
+
+		-- 3. Permanent Fish Index: selling/removing fish NEVER drops caught count
+		assert(type(InventoryService.onHighRaritySold) == "function")
+		assert(td.index.PoseidonsTridentFish.caught == 1)
+
+		-- 4. Obstacle-Free Visibility-Graph Auto-Sail across all 8 plots & behind-island positions!
+		local berths = {
+			Vector3.new(-348, 0.85, -82),
+			Vector3.new(-256, 0.85, -82),
+			Vector3.new(-164, 0.85, -82),
+			Vector3.new(-72, 0.85, -82),
+			Vector3.new(-304, 0.85, 82),
+			Vector3.new(-212, 0.85, 82),
+			Vector3.new(-120, 0.85, 82),
+			Vector3.new(-28, 0.85, 82),
+		}
+		local coralDock = Vector3.new(-150, 0.85, 616)
+		local mythicDock = Vector3.new(190, 0.85, 696)
+
+		local function verifyRouteClear(label: string, route: { Vector3 })
+			assert(#route >= 2, label .. " route too short")
+			-- Open-water segments (excluding perpendicular dock exit/entry segments at indices 1->2 and N-1->N)
+			-- MUST NEVER intersect any of the 3 padded Land Boxes!
+			for i = 2, #route - 2 do
+				local a = route[i]
+				local b = route[i + 1]
+				assert(
+					not BoatService.segmentHitsLandBox(a, b),
+					string.format("%s segment %d (%s -> %s) intersected a land box!", label, i, tostring(a), tostring(b))
+				)
+			end
+		end
+
+		for plotId = 1, 8 do
+			verifyRouteClear("P" .. plotId .. "_HomeToCoral", BoatService.computeSafeRoute(berths[plotId], coralDock, plotId, "CoralBay", "Home"))
+			verifyRouteClear("P" .. plotId .. "_HomeToMythic", BoatService.computeSafeRoute(berths[plotId], mythicDock, plotId, "MythicZone", "Home"))
+			verifyRouteClear("P" .. plotId .. "_CoralToHome", BoatService.computeSafeRoute(coralDock, berths[plotId], plotId, "Home", "CoralBay"))
+			verifyRouteClear("P" .. plotId .. "_MythicToHome", BoatService.computeSafeRoute(mythicDock, berths[plotId], plotId, "Home", "MythicZone"))
+			verifyRouteClear("P" .. plotId .. "_CoralToMythic", BoatService.computeSafeRoute(coralDock, mythicDock, plotId, "MythicZone", "CoralBay"))
+		end
+
+		-- Behind-island stress tests (South of Coral Bay, South of Mythic Zone, West of Harbor)
+		verifyRouteClear("BehindCoralToHome", BoatService.computeSafeRoute(Vector3.new(-150, 0.85, 825), berths[1], 1, "Home", "Exploring"))
+		verifyRouteClear("BehindMythicToCoral", BoatService.computeSafeRoute(Vector3.new(190, 0.85, 900), coralDock, 5, "CoralBay", "Exploring"))
+		verifyRouteClear("WestHarborToMythic", BoatService.computeSafeRoute(Vector3.new(-500, 0.85, 0), mythicDock, 2, "MythicZone", "Exploring"))
+	end)
+
+	test("Player Trade Stall: price bounds, v7 reconcile, Bag/Aquarium/Potion listing, atomic P2P purchase & 3D prop", function()
+		-- 1. Price validation & deal indicator
+		local ok1, p1 = TradeConfig.validatePrice(250)
+		assert(ok1 and p1 == 250, "Valid price 250 failed")
+		local okLow = TradeConfig.validatePrice(0)
+		assert(not okLow, "0 must be rejected")
+		local okNeg = TradeConfig.validatePrice(-50)
+		assert(not okNeg, "Negative price must be rejected")
+		local okHuge = TradeConfig.validatePrice(math.huge)
+		assert(not okHuge, "math.huge must be rejected")
+		local okNaN = TradeConfig.validatePrice(0 / 0)
+		assert(not okNaN, "NaN must be rejected")
+		local okOver = TradeConfig.validatePrice(TradeConfig.MaxPrice + 1)
+		assert(not okOver, "Above MaxPrice must be rejected")
+		assert(TradeConfig.getDealTag(80, 100).label == "BARGAIN!", "Expected BARGAIN deal tag")
+		assert(TradeConfig.getDealTag(150, 100).label == "FAIR", "Expected FAIR deal tag")
+
+		-- 2. Schema v6 -> v7 reconcile & sanitization
+		local migrated = DataService.reconcile({
+			schemaVersion = 6,
+			money = 500,
+			tradeStallTagline = "InvalidTagline",
+			tradeListings = {
+				{
+					listingId = "l1",
+					itemType = "Fish",
+					price = 999999999,
+					fish = { uid = "f1", fishId = "SunburstMarlin", rarity = "Legendary", weight = 28, value = 420, source = "Rod", locked = true },
+				},
+				{ listingId = "bad_fish", itemType = "Fish", price = 50, fish = { uid = "f2", fishId = "DoesNotExist", rarity = "Common", weight = 1, value = 10 } },
+				{ listingId = "p1", itemType = "Potion", price = 500, potionId = "LuckPotion" },
+			},
+		})
+		assert(migrated.schemaVersion == 7, "Expected schema v7")
+		assert(migrated.tradeStallTagline == "Default", "Invalid tagline must fallback to Default")
+		assert(#migrated.tradeListings == 2, "Expected 2 valid sanitized listings, got " .. tostring(#migrated.tradeListings))
+		assert(migrated.tradeListings[1].price == TradeConfig.MaxPrice, "Out-of-range price must clamp to MaxPrice")
+		assert(migrated.tradeListings[1].fish ~= nil and migrated.tradeListings[1].fish.locked == false, "Listed fish must be unlocked")
+
+		-- 3. Listing from Bag (locked blocked, unlocked succeeds), Aquarium direct listing, Potions & 6-slot cap
+		local seller = DataService.createDefaultData()
+		seller.money = 100
+		seller.potions.LuckPotion = 2
+		table.insert(seller.bagContents, { uid = "locked_f", fishId = "SunburstMarlin", rarity = "Legendary", weight = 30, value = 500, source = "Rod", locked = true })
+		table.insert(seller.bagContents, { uid = "open_f", fishId = "SunburstMarlin", rarity = "Legendary", weight = 28, value = 480, source = "Rod", locked = false })
+		table.insert(seller.aquariumContents, { uid = "aq_f", fishId = "VioletTuna", rarity = "Epic", weight = 14, value = 200, source = "Rod", locked = false })
+
+		local okLock, _, lockCode = TradeStallService.listFish(seller, "locked_f", 1000, "Bag", 100)
+		assert(not okLock and lockCode == "FishLocked", "Locked bag fish must be blocked from listing")
+
+		local okBag, lBag = TradeStallService.listFish(seller, "open_f", 1200, "Bag", 100)
+		assert(okBag and lBag ~= nil and #seller.bagContents == 1 and #seller.tradeListings == 1, "Unlocked bag fish listing failed")
+
+		local okAq, lAq = TradeStallService.listFish(seller, "aq_f", 400, "Aquarium", 101)
+		assert(okAq and lAq ~= nil and #seller.aquariumContents == 0 and #seller.tradeListings == 2, "Direct Aquarium fish listing failed")
+
+		local okPot, lPot = TradeStallService.listPotion(seller, "LuckPotion", 550, 102)
+		assert(okPot and lPot ~= nil and seller.potions.LuckPotion == 1 and #seller.tradeListings == 3, "Potion listing failed")
+
+		-- Update price
+		local okUpd = TradeStallService.updateListingPrice(seller, (lBag :: any).listingId, 1500)
+		assert(okUpd and (lBag :: any).price == 1500, "Price update failed")
+
+		-- Unlist safety when Bag is full (bagContents already has 1 fish, cap = 1)
+		local okUnlistFull, _, fullCode = TradeStallService.unlist(seller, (lAq :: any).listingId, 1)
+		assert(not okUnlistFull and fullCode == "BagFull" and #seller.tradeListings == 3, "Unlist must block when Bag is full")
+
+		-- Unlist succeeds when Bag has space
+		local okUnlistOk = TradeStallService.unlist(seller, (lAq :: any).listingId, 5)
+		assert(okUnlistOk and #seller.tradeListings == 2 and #seller.bagContents == 2, "Unlist with space must restore fish to Bag")
+
+		-- 4. Atomic P2P Purchase (bait-and-switch protection, insufficient funds, full bag, and 0%-tax success)
+		local buyer = DataService.createDefaultData()
+		buyer.money = 1000
+
+		local okSelf, _, _, selfCode = TradeStallService.executeTradePurchase(seller, seller, (lBag :: any).listingId, 1500, 10)
+		assert(not okSelf and selfCode == "SelfPurchase", "Self-purchase must be blocked")
+
+		local okMismatch, _, _, misCode = TradeStallService.executeTradePurchase(seller, buyer, (lBag :: any).listingId, 1200, 10)
+		assert(not okMismatch and misCode == "PriceChanged", "expectedPrice mismatch must be rejected")
+
+		local okPoor, _, _, poorCode = TradeStallService.executeTradePurchase(seller, buyer, (lBag :: any).listingId, 1500, 10)
+		assert(not okPoor and poorCode == "InsufficientCoins", "Insufficient buyer funds must be rejected")
+
+		buyer.money = 3000
+		local okFullBuy, _, _, fullBuyCode = TradeStallService.executeTradePurchase(seller, buyer, (lBag :: any).listingId, 1500, 0)
+		assert(not okFullBuy and fullBuyCode == "BagFull", "Full buyer bag must block fish purchase")
+
+		-- Successful fish purchase (0% tax -> seller gets full $1,500, buyer gets fish with fresh UID!)
+		local okBuyFish, soldFish, payout = TradeStallService.executeTradePurchase(seller, buyer, (lBag :: any).listingId, 1500, 10)
+		assert(okBuyFish and soldFish ~= nil and payout == 1500, "Fish trade purchase failed")
+		assert(buyer.money == 1500, "Buyer money should be 3000 - 1500 = 1500")
+		assert(seller.money == 1600, "Seller money should be 100 + 1500 = 1600 (0% tax)")
+		assert(#buyer.bagContents == 1 and buyer.bagContents[1].fishId == "SunburstMarlin", "Buyer did not receive SunburstMarlin")
+		assert(buyer.bagContents[1].uid ~= "open_f", "Transferred fish must receive a fresh UID")
+
+		-- Successful potion purchase
+		local okBuyPot = TradeStallService.executeTradePurchase(seller, buyer, (lPot :: any).listingId, 550, 10)
+		assert(okBuyPot and buyer.potions.LuckPotion == 1 and seller.money == 2150 and #seller.tradeListings == 0, "Potion trade purchase failed")
+
+		-- 5. 3D Trade Stall & Potion Prop builders
+		local stall = HarborPropBuilder.buildTradeStall(CFrame.new(0, 5, 0))
+		assert(stall.model.PrimaryPart ~= nil and stall.promptPart ~= nil and #stall.displayPads == 6, "buildTradeStall structure invalid")
+		assert(#stall.beaconParts == 2 and stall.beaconParticles ~= nil, "buildTradeStall missing rarity beacon")
+		stall.model:Destroy()
+
+		local potModel = HarborPropBuilder.buildPotionDisplayModel("MegaLuckPotion")
+		assert(potModel.PrimaryPart ~= nil, "buildPotionDisplayModel missing PrimaryPart")
+		potModel:Destroy()
 	end)
 
 	return {

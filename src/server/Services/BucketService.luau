@@ -159,6 +159,11 @@ function BucketService.Start()
 								eventActive = false,
 								isNight = isNight,
 							})
+							-- Auto-Rods equipped with CaptainRod+ also respect the player's Rarity Catch Filter!
+							local spotRodId = spotInfo.rodId or data.equippedRod
+							if RodsConfig.canUseCatchFilter(spotRodId) and type(data.catchFilter) == "table" and data.catchFilter[roll.rarity] == false then
+								continue
+							end
 							local added = InventoryService.addCatch(player, roll, "AutoRod", "Bucket")
 							if added then
 								if plotId then

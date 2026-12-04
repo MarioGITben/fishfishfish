@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
 local HarborConfig = require(Shared.Config.Harbor)
+local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 local MagicaVoxelKit = require(Shared.Util.MagicaVoxelKit)
 local RodModelBuilder = require(Shared.Util.RodModelBuilder)
 
@@ -1308,6 +1309,299 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 		waterCenterCF = waterCenterCF,
 		swimBounds = Vector3.new((cfg.w - 3.2) * 0.5, (cfg.h - 2.6) * 0.5, (cfg.d - 2.8) * 0.5),
 		signLabel = signLabel,
+	}
+end
+
+-- Chunky 3D glowing Luck Potion bottle model for the Player Trade Stall counter pads
+function HarborPropBuilder.buildPotionDisplayModel(potionId: string): Model
+	local pInfo = DailyRewardsConfig.PotionById[potionId]
+	local liquidColor = if pInfo then pInfo.color else Color3.fromRGB(62, 224, 134)
+	local isMega = (potionId == "MegaLuckPotion")
+
+	local model = Instance.new("Model")
+	model.Name = "TradePotion_" .. tostring(potionId)
+
+	local core = makePart({
+		name = "BottleCore",
+		size = Vector3.new(0.95, 1.05, 0.95),
+		cf = CFrame.new(0, 0.55, 0),
+		color = Color3.fromRGB(218, 242, 255),
+		mat = Enum.Material.Glass,
+		transparency = 0.48,
+		parent = model,
+	})
+	model.PrimaryPart = core
+
+	-- Glowing potion liquid inside
+	local liquid = makePart({
+		name = "Liquid",
+		size = Vector3.new(0.76, 0.72, 0.76),
+		cf = CFrame.new(0, 0.44, 0),
+		color = liquidColor,
+		mat = Enum.Material.Neon,
+		parent = model,
+	})
+	-- Bottle neck + wooden cork stopper
+	makePart({
+		name = "BottleNeck",
+		size = Vector3.new(0.42, 0.34, 0.42),
+		cf = CFrame.new(0, 1.22, 0),
+		color = Color3.fromRGB(218, 242, 255),
+		mat = Enum.Material.Glass,
+		transparency = 0.42,
+		parent = model,
+	})
+	makePart({
+		name = "BottleRim",
+		size = Vector3.new(0.54, 0.12, 0.54),
+		cf = CFrame.new(0, 1.38, 0),
+		color = if isMega then Color3.fromRGB(255, 206, 52) else Color3.fromRGB(204, 218, 232),
+		mat = if isMega then Enum.Material.Metal else Enum.Material.SmoothPlastic,
+		parent = model,
+	})
+	makePart({
+		name = "Cork",
+		size = Vector3.new(0.32, 0.24, 0.32),
+		cf = CFrame.new(0, 1.54, 0),
+		color = Color3.fromRGB(168, 112, 62),
+		parent = model,
+	})
+
+	if isMega then
+		local sp = Instance.new("ParticleEmitter")
+		sp.Color = ColorSequence.new(liquidColor, Color3.fromRGB(255, 250, 198))
+		sp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.22), NumberSequenceKeypoint.new(1, 0) })
+		sp.Lifetime = NumberRange.new(0.45, 0.85)
+		sp.Rate = 6
+		sp.Speed = NumberRange.new(0.5, 1.2)
+		sp.SpreadAngle = Vector2.new(180, 180)
+		sp.LightEmission = 0.85
+		sp.Parent = liquid
+	end
+
+	return model
+end
+
+-- Dedicated Royal Purple & Gold Player-to-Player Trade Stall (sits right near every plot's Fish Aquarium!)
+-- Returns { model, promptPart, signLabel, signStroke, beaconParts, beaconLight, beaconParticles, displayPads }
+function HarborPropBuilder.buildTradeStall(anchorCF: CFrame): {
+	model: Model,
+	promptPart: BasePart,
+	signLabel: TextLabel,
+	signStroke: UIStroke,
+	beaconParts: { BasePart },
+	beaconLight: PointLight,
+	beaconParticles: ParticleEmitter,
+	displayPads: { CFrame },
+}
+	local model = Instance.new("Model")
+	model.Name = "PlayerTradeStall"
+
+	local C_ROYAL_PURPLE = Color3.fromRGB(98, 52, 168)
+	local C_DARK_PURPLE = Color3.fromRGB(48, 28, 86)
+	local C_GOLD = Color3.fromRGB(246, 194, 48)
+	local C_CREAM = Color3.fromRGB(244, 238, 224)
+	local C_WOOD = Color3.fromRGB(134, 82, 44)
+
+	-- 1. Main Counter Body + Trim Plinth (9.0 x 3.0 x 3.4 studs)
+	local counter = makePart({
+		name = "TradeCounter",
+		size = Vector3.new(9.0, 2.8, 3.2),
+		cf = anchorCF * CFrame.new(0, 1.4, 0),
+		color = C_DARK_PURPLE,
+		canCollide = true,
+		parent = model,
+	})
+	counter.CanQuery = true
+	model.PrimaryPart = counter
+
+	-- Plinth skirt & tabletop slab
+	makePart({
+		name = "CounterBase",
+		size = Vector3.new(9.4, 0.36, 3.6),
+		cf = anchorCF * CFrame.new(0, 0.18, 0),
+		color = C_WOOD,
+		parent = model,
+	})
+	makePart({
+		name = "CounterTop",
+		size = Vector3.new(9.4, 0.34, 3.6),
+		cf = anchorCF * CFrame.new(0, 2.95, 0),
+		color = C_GOLD,
+		mat = Enum.Material.Metal,
+		canCollide = true,
+		parent = model,
+	})
+	-- Front decorative purple inset panel + crisp physical "🤝 TRADE STALL" faceplate
+	local frontSign = makePart({
+		name = "FrontSignPlate",
+		size = Vector3.new(6.8, 1.45, 0.18),
+		cf = anchorCF * CFrame.new(0, 1.45, 1.65),
+		color = Color3.fromRGB(24, 20, 42),
+		parent = model,
+	})
+	local frontGui = Instance.new("SurfaceGui")
+	frontGui.Face = Enum.NormalId.Front
+	frontGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	frontGui.PixelsPerStud = 42
+	frontGui.Parent = frontSign
+	local frontLbl = Instance.new("TextLabel")
+	frontLbl.Size = UDim2.fromScale(1, 1)
+	frontLbl.BackgroundTransparency = 1
+	frontLbl.FontFace = Palette.Fonts.Banner
+	frontLbl.Text = "🤝 PLAYER TRADE STALL"
+	frontLbl.TextColor3 = Color3.fromRGB(255, 218, 78)
+	frontLbl.TextScaled = true
+	frontLbl.Parent = frontGui
+
+	-- 2. 4 Corner Support Posts + Royal Purple & Gold Striped Canopy Awning
+	for _, px in ipairs({ -4.3, 4.3 }) do
+		for _, pz in ipairs({ -1.4, 1.4 }) do
+			makePart({
+				name = "TradePost",
+				size = Vector3.new(0.45, 4.6, 0.45),
+				cf = anchorCF * CFrame.new(px, 5.2, pz),
+				color = C_GOLD,
+				mat = Enum.Material.Metal,
+				parent = model,
+			})
+		end
+	end
+
+	-- 7 alternating purple & cream/gold awning slats tilted slightly forward toward the boulevard (+Z)
+	local stripeCount = 7
+	local stripeW = 9.8 / stripeCount
+	for i = 0, stripeCount - 1 do
+		local xOff = -4.9 + stripeW * (i + 0.5)
+		local col = if (i % 2 == 0) then C_ROYAL_PURPLE else C_CREAM
+		makePart({
+			name = "TradeAwning_" .. tostring(i),
+			size = Vector3.new(stripeW - 0.04, 0.36, 4.6),
+			cf = anchorCF * CFrame.new(xOff, 7.65, 0.15) * CFrame.Angles(math.rad(10), 0, 0),
+			color = col,
+			parent = model,
+		})
+	end
+	-- Gold roof fascia trim bar
+	local roofTrim = makePart({
+		name = "RoofTrim",
+		size = Vector3.new(9.9, 0.34, 0.28),
+		cf = anchorCF * CFrame.new(0, 7.22, 2.38),
+		color = C_GOLD,
+		mat = Enum.Material.Metal,
+		parent = model,
+	})
+
+	-- 3. Twin Hanging Rarity Beacon Lanterns (glow dynamically when Rare/Legendary/Mythic/Mutated items are listed!)
+	local beaconParts: { BasePart } = {}
+	for _, lx in ipairs({ -3.85, 3.85 }) do
+		makePart({
+			name = "LanternChain",
+			size = Vector3.new(0.12, 0.65, 0.12),
+			cf = anchorCF * CFrame.new(lx, 6.75, 1.95),
+			color = C_GOLD,
+			mat = Enum.Material.Metal,
+			parent = model,
+		})
+		local bulb = makePart({
+			name = "BeaconLantern",
+			size = Vector3.new(0.68, 0.78, 0.68),
+			cf = anchorCF * CFrame.new(lx, 6.18, 1.95),
+			color = Color3.fromRGB(168, 126, 238),
+			mat = Enum.Material.Neon,
+			parent = model,
+		})
+		table.insert(beaconParts, bulb)
+	end
+
+	local beaconLight = Instance.new("PointLight")
+	beaconLight.Color = Color3.fromRGB(196, 146, 255)
+	beaconLight.Brightness = 0.5
+	beaconLight.Range = 14
+	beaconLight.Parent = roofTrim
+
+	local beaconParticles = Instance.new("ParticleEmitter")
+	beaconParticles.Name = "RarityBeaconSparkles"
+	beaconParticles.Color = ColorSequence.new(Color3.fromRGB(255, 224, 72), Color3.fromRGB(186, 124, 255))
+	beaconParticles.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.32), NumberSequenceKeypoint.new(1, 0) })
+	beaconParticles.Lifetime = NumberRange.new(0.9, 1.6)
+	beaconParticles.Rate = 0 -- enabled dynamically when Legendary/Mythic/Mutated items are listed!
+	beaconParticles.Speed = NumberRange.new(1.2, 2.6)
+	beaconParticles.EmissionDirection = Enum.NormalId.Top
+	beaconParticles.SpreadAngle = Vector2.new(35, 35)
+	beaconParticles.LightEmission = 0.85
+	beaconParticles.Parent = roofTrim
+
+	-- 4. 6 Illuminated Display Pads (2 rows x 3 cols) on the CounterTop
+	local displayPads: { CFrame } = {}
+	for i = 1, 6 do
+		local col = (i - 1) % 3
+		local row = math.floor((i - 1) / 3)
+		local px = -2.8 + col * 2.8
+		local pz = -0.75 + row * 1.5
+		local padCF = anchorCF * CFrame.new(px, 3.16, pz)
+		makePart({
+			name = "TradePad_" .. tostring(i),
+			size = Vector3.new(1.8, 0.12, 1.15),
+			cf = padCF,
+			color = Color3.fromRGB(40, 32, 68),
+			parent = model,
+		})
+		makePart({
+			name = "TradePadRim_" .. tostring(i),
+			size = Vector3.new(1.92, 0.06, 1.27),
+			cf = padCF * CFrame.new(0, -0.02, 0),
+			color = Color3.fromRGB(168, 126, 255),
+			mat = Enum.Material.Neon,
+			parent = model,
+		})
+		table.insert(displayPads, padCF * CFrame.new(0, 0.72, 0))
+	end
+
+	-- 5. Overhead Live Trade Stall Billboard (visible to ALL players walking down the Harbor Boulevard!)
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "TradeStallSign"
+	bb.Size = UDim2.fromOffset(238, 54)
+	bb.StudsOffset = Vector3.new(0, 8.6, 0)
+	bb.MaxDistance = 44
+	bb.AlwaysOnTop = false
+	bb.Parent = counter
+
+	local bg = Instance.new("Frame")
+	bg.Size = UDim2.fromScale(1, 1)
+	bg.BackgroundColor3 = Color3.fromRGB(24, 20, 40)
+	bg.BackgroundTransparency = 0.08
+	bg.BorderSizePixel = 0
+	bg.Parent = bb
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 10)
+	c.Parent = bg
+	local signStroke = Instance.new("UIStroke")
+	signStroke.Thickness = 2.4
+	signStroke.Color = Color3.fromRGB(168, 118, 255)
+	signStroke.Parent = bg
+
+	local signLabel = Instance.new("TextLabel")
+	signLabel.Name = "TradeSignLabel"
+	signLabel.Size = UDim2.new(1, -12, 1, -4)
+	signLabel.Position = UDim2.new(0, 6, 0, 2)
+	signLabel.BackgroundTransparency = 1
+	signLabel.FontFace = Palette.Fonts.Heading
+	signLabel.Text = "🤝 TRADE STALL"
+	signLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	signLabel.TextSize = 12
+	signLabel.TextWrapped = true
+	signLabel.Parent = bg
+
+	return {
+		model = model,
+		promptPart = counter,
+		signLabel = signLabel,
+		signStroke = signStroke,
+		beaconParts = beaconParts,
+		beaconLight = beaconLight,
+		beaconParticles = beaconParticles,
+		displayPads = displayPads,
 	}
 end
 

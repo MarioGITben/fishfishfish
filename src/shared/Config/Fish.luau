@@ -120,10 +120,10 @@ local List: { FishInfo } = {
 		rarity = "Legendary",
 		baseValue = 420,
 		weightRange = { 18.0, 38.0 },
-		bodyColor = Color3.fromRGB(255, 174, 34),
-		accentColor = Color3.fromRGB(255, 240, 118),
+		bodyColor = Color3.fromRGB(24, 62, 152),
+		accentColor = Color3.fromRGB(255, 206, 48),
 		shape = "Shark",
-		description = "A golden legend that leaps out of the harbor.",
+		description = "A radiant marlin that spears the seas with sunlight.",
 	},
 	{
 		id = "HarborKingKoi",

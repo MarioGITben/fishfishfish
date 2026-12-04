@@ -124,11 +124,15 @@ function IdleService.Init()
 		local rod = RodsConfig.ById[data.equippedRod] or RodsConfig.List[1]
 		local addedCount = 0
 
+		local filterActive = RodsConfig.canUseCatchFilter(data.equippedRod) and type(data.catchFilter) == "table"
 		for _ = 1, summary.rodCatches do
 			if InventoryService.isBucketFull(player) then
 				break
 			end
 			local roll = RollService.rollCatch(zoneId, rod.luck, rng, { eventActive = false })
+			if filterActive and data.catchFilter[roll.rarity] == false then
+				continue
+			end
 			if InventoryService.addCatch(player, roll, "AutoRod", "Bucket") then
 				addedCount += 1
 			end

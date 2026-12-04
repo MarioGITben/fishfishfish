@@ -42,6 +42,7 @@ local PROMPT_META: { [string]: { object: string, action: string } } = {
 	OpenShopPrompt = { object = "Harbor Shop", action = "Open Shop" },
 	BagMerchantPrompt = { object = "Bag Merchant", action = "Buy Bags" },
 	AquariumPrompt = { object = "Fish Aquarium", action = "Open Tank" },
+	TradeStallPrompt = { object = "Player Trade Stall", action = "Open Stall" },
 	FusionPrompt = { object = "Fish Fusion", action = "Fuse Fish" },
 	CollectBucketPrompt = { object = "Harbor Bucket", action = "Collect Fish" },
 	StockMarketPrompt = { object = "Market Stall", action = "Stock Fish" },
@@ -94,6 +95,17 @@ local function resolveDynamicLabels(prompt: ProximityPrompt): (string, string)
 		local aqCap = math.max(1, tonumber(st.aquariumCapacity) or 4)
 		obj = string.format("Aquarium (%d/%d)", aqCount, aqCap)
 		act = "Open Tank"
+	elseif prompt.Name == "TradeStallPrompt" then
+		local isOwn = prompt:GetAttribute("IsOwner") == true
+		local cnt = tonumber(prompt:GetAttribute("ListingCount")) or 0
+		local oName = tostring(prompt:GetAttribute("OwnerName") or "")
+		if isOwn then
+			obj = string.format("Your Trade Stall (%d/6)", cnt)
+			act = "Manage Stall"
+		else
+			obj = string.format("%s's Trade Stall (%d/6)", if oName ~= "" then oName else "Player", cnt)
+			act = if cnt > 0 then "Browse & Buy" else "View Stall"
+		end
 	elseif prompt.Name == "ReturnBoatPrompt" then
 		obj = "Landing Dock"
 		act = "Return Home"
@@ -107,6 +119,7 @@ local WIDE_RANGE_PROMPTS = {
 	FusionPrompt = 16,
 	BagMerchantPrompt = 15,
 	AquariumPrompt = 16,
+	TradeStallPrompt = 12,
 	BoardBoatPrompt = 18,
 	IslandSellPrompt = 15,
 	TreasureChestPrompt = 15,

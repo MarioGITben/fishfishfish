@@ -1,8 +1,8 @@
 --!strict
 
--- Reusable Reward Claim Confirmation & Celebration Modal (DisplayOrder = 34):
--- Prompts players to confirm before claiming Daily Rewards, Missions, and Index Milestones,
--- and displays a crisp Reward Claimed celebration card when server confirms a Daily claim.
+-- Streamlined Reward Pop-Up Modal (DisplayOrder = 34):
+-- Displays a crisp celebratory pop-up modal with a single CLOSE button whenever a player claims
+-- a Daily Reward, Harbor Mission, or Fish Index Milestone (zero extra pre-claim confirmation dialogs!).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -35,14 +35,9 @@ local headerTitle: TextLabel
 local iconLabel: TextLabel
 local rewardLabel: TextLabel
 local subLabel: TextLabel
-local cancelBtn: TextButton
-local confirmBtn: TextButton
-local okOnlyBtn: TextButton
-
-local pendingCallback: (() -> ())? = nil
+local closeBtn: TextButton
 
 local function hide()
-	pendingCallback = nil
 	if backdrop then
 		backdrop.Visible = false
 	end
@@ -56,38 +51,22 @@ local function popIn()
 	}):Play()
 end
 
+-- Instant claim passthrough: no pre-claim confirmation dialog needed — reward pop-up shows upon server claim!
 function RewardClaimModal.confirm(opts: ConfirmOptions)
-	if not backdrop then
+	if opts and opts.onConfirm then
 		opts.onConfirm()
-		return
 	end
-	pendingCallback = opts.onConfirm
-	local accent = opts.accentColor or Palette.Colors.HeaderGold
-	headerBar.BackgroundColor3 = accent
-	headerTitle.Text = opts.title
-	iconLabel.Text = opts.icon or "🎁"
-	rewardLabel.Text = opts.rewardText
-	subLabel.Text = opts.subtitle or "Are you sure you want to claim this reward now?"
-	cancelBtn.Visible = true
-	confirmBtn.Visible = true
-	confirmBtn.Text = opts.confirmLabel or "CLAIM NOW!"
-	okOnlyBtn.Visible = false
-	popIn()
 end
 
 function RewardClaimModal.showClaimed(title: string, rewardText: string, icon: string?, subtitle: string?)
 	if not backdrop then
 		return
 	end
-	pendingCallback = nil
 	headerBar.BackgroundColor3 = Palette.Colors.Success
 	headerTitle.Text = title
-	iconLabel.Text = icon or "🎉"
+	iconLabel.Text = icon or "🎁"
 	rewardLabel.Text = rewardText
 	subLabel.Text = subtitle or "Added directly to your Harbor account!"
-	cancelBtn.Visible = false
-	confirmBtn.Visible = false
-	okOnlyBtn.Visible = true
 	popIn()
 end
 
@@ -139,16 +118,16 @@ function RewardClaimModal.Init()
 	headerBar = Instance.new("Frame")
 	headerBar.Name = "Header"
 	headerBar.Size = UDim2.new(1, 0, 0, 46)
-	headerBar.BackgroundColor3 = Palette.Colors.HeaderGold
+	headerBar.BackgroundColor3 = Palette.Colors.Success
 	headerBar.BorderSizePixel = 0
 	headerBar.ZIndex = 43
 	headerBar.Parent = card
 	ChunkyUI.addCorner(headerBar, UDim.new(0, 12))
-	ChunkyUI.addVerticalGradient(headerBar, Palette.Colors.HeaderGold)
+	ChunkyUI.addVerticalGradient(headerBar, Palette.Colors.Success)
 
 	headerTitle = ChunkyUI.createLabel({
 		name = "Title",
-		text = "Confirm Reward Claim",
+		text = "Reward Claimed!",
 		size = UDim2.new(1, -24, 1, 0),
 		position = UDim2.new(0, 12, 0, 0),
 		textColor = Color3.fromRGB(255, 255, 255),
@@ -184,7 +163,7 @@ function RewardClaimModal.Init()
 
 	subLabel = ChunkyUI.createLabel({
 		name = "SubText",
-		text = "Are you sure you want to claim this reward?",
+		text = "Added directly to your Harbor account!",
 		size = UDim2.new(1, -28, 0, 34),
 		position = UDim2.new(0, 14, 0, 142),
 		textColor = Palette.Colors.DarkMutedText,
@@ -194,41 +173,9 @@ function RewardClaimModal.Init()
 	})
 	subLabel.TextWrapped = true
 
-	cancelBtn = ChunkyUI.createGlossyButton({
-		name = "CancelBtn",
-		text = "CANCEL",
-		size = UDim2.fromOffset(132, 46),
-		position = UDim2.new(0, 18, 1, -16),
-		anchorPoint = Vector2.new(0, 1),
-		color = Palette.Colors.PanelDark,
-		textSize = 15,
-		parent = card,
-		zIndex = 44,
-		onClick = hide,
-	})
-
-	confirmBtn = ChunkyUI.createGlossyButton({
-		name = "ConfirmBtn",
-		text = "CLAIM NOW!",
-		size = UDim2.fromOffset(214, 46),
-		position = UDim2.new(1, -18, 1, -16),
-		anchorPoint = Vector2.new(1, 1),
-		color = Palette.Colors.Success,
-		textSize = 16,
-		parent = card,
-		zIndex = 44,
-		onClick = function()
-			local cb = pendingCallback
-			hide()
-			if cb then
-				cb()
-			end
-		end,
-	})
-
-	okOnlyBtn = ChunkyUI.createGlossyButton({
-		name = "AwesomeBtn",
-		text = "AWESOME!",
+	closeBtn = ChunkyUI.createGlossyButton({
+		name = "CloseBtn",
+		text = "CLOSE",
 		size = UDim2.fromOffset(224, 46),
 		position = UDim2.new(0.5, 0, 1, -16),
 		anchorPoint = Vector2.new(0.5, 1),
@@ -238,7 +185,6 @@ function RewardClaimModal.Init()
 		zIndex = 44,
 		onClick = hide,
 	})
-	okOnlyBtn.Visible = false
 
 	Net.get("RewardClaimed").OnClientEvent:Connect(function(payload)
 		if type(payload) ~= "table" then
@@ -247,8 +193,10 @@ function RewardClaimModal.Init()
 		RewardClaimModal.showClaimed(
 			tostring(payload.title or "Reward Claimed!"),
 			tostring(payload.rewardText or ""),
-			tostring(payload.icon or "🎉"),
-			"Enjoy your harbor bonus!"
+			tostring(payload.icon or "🎁"),
+			if type(payload.subtitle) == "string" and payload.subtitle ~= ""
+				then payload.subtitle
+				else "Added directly to your Harbor account!"
 		)
 	end)
 end

@@ -10,6 +10,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local HarborConfig = require(Shared.Config.Harbor)
+local RarityConfig = require(Shared.Config.Rarity)
+local TradeConfig = require(Shared.Config.Trade)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -46,6 +48,9 @@ local function resetPlotAttributes(plotModel: Model)
 	plotModel:SetAttribute("AutoRod1Id", "StarterRod")
 	plotModel:SetAttribute("AutoRod2Id", "StarterRod")
 	plotModel:SetAttribute("AutoRod3Id", "StarterRod")
+	plotModel:SetAttribute("AutoRod1Level", 1)
+	plotModel:SetAttribute("AutoRod2Level", 1)
+	plotModel:SetAttribute("AutoRod3Level", 1)
 	plotModel:SetAttribute("BucketLevel", 1)
 	plotModel:SetAttribute("BucketCount", 0)
 	plotModel:SetAttribute("BucketCapacity", HarborConfig.Bucket.levels[1].capacity)
@@ -54,6 +59,15 @@ local function resetPlotAttributes(plotModel: Model)
 	plotModel:SetAttribute("StockCapacity", HarborConfig.Market.customerLevels[1].stockCapacity)
 	plotModel:SetAttribute("StockIds", "[]")
 	plotModel:SetAttribute("RegisterCash", 0)
+	plotModel:SetAttribute("AquariumLevel", 1)
+	plotModel:SetAttribute("AquariumCount", 0)
+	plotModel:SetAttribute("AquariumCapacity", HarborConfig.Aquarium.levels[1].capacity)
+	plotModel:SetAttribute("AquariumBonusPct", 0)
+	plotModel:SetAttribute("AquariumFishJson", "[]")
+	plotModel:SetAttribute("TradeListingCount", 0)
+	plotModel:SetAttribute("TradeListingsJson", "[]")
+	plotModel:SetAttribute("TradeTagline", "")
+	plotModel:SetAttribute("TradeTopRarity", "")
 	setNameplate(plotModel, "")
 end
 
@@ -212,6 +226,64 @@ function PlotService.updatePlotAttributes(player: Player, data: DataService.Play
 	end
 	local aqOk, aqEncoded = pcall(HttpService.JSONEncode, HttpService, swimList)
 	plot:SetAttribute("AquariumFishJson", if aqOk then aqEncoded else "[]")
+
+	-- Replicate Player Trade Stall listings, preset tagline, and top rarity beacon to all clients!
+	local tradeList = data.tradeListings or {}
+	local tradePayload = {}
+	local bestTierIdx = 0
+	local topRarity = ""
+	local hasMutated = false
+	for _, listing in ipairs(tradeList) do
+		if type(listing) == "table" and type(listing.listingId) == "string" then
+			if listing.itemType == "Fish" and type(listing.fish) == "table" then
+				local f = listing.fish
+				local tierInfo = RarityConfig.Tiers[f.rarity]
+				local tIdx = if tierInfo then tierInfo.tierIndex else 1
+				if tIdx > bestTierIdx then
+					bestTierIdx = tIdx
+					topRarity = f.rarity
+				end
+				if (type(f.mutation) == "string" and f.mutation ~= "") or (type(f.mutations) == "table" and #f.mutations > 0) then
+					hasMutated = true
+				end
+				table.insert(tradePayload, {
+					listingId = listing.listingId,
+					itemType = "Fish",
+					price = listing.price,
+					listedAt = listing.listedAt,
+					fish = {
+						uid = f.uid,
+						fishId = f.fishId,
+						rarity = f.rarity,
+						mutation = f.mutation,
+						mutations = f.mutations,
+						weight = f.weight,
+						value = f.value,
+					},
+				})
+			elseif listing.itemType == "Potion" and type(listing.potionId) == "string" then
+				if listing.potionId == "MegaLuckPotion" and bestTierIdx < 4 then
+					bestTierIdx = 4
+					topRarity = "Epic"
+				end
+				table.insert(tradePayload, {
+					listingId = listing.listingId,
+					itemType = "Potion",
+					price = listing.price,
+					listedAt = listing.listedAt,
+					potionId = listing.potionId,
+				})
+			end
+		end
+	end
+	if topRarity ~= "Mythic" and topRarity ~= "Legendary" and hasMutated then
+		topRarity = "Mutated"
+	end
+	local trOk, trEncoded = pcall(HttpService.JSONEncode, HttpService, tradePayload)
+	plot:SetAttribute("TradeListingCount", #tradePayload)
+	plot:SetAttribute("TradeListingsJson", if trOk then trEncoded else "[]")
+	plot:SetAttribute("TradeTagline", TradeConfig.resolveTaglineText(data.tradeStallTagline))
+	plot:SetAttribute("TradeTopRarity", topRarity)
 end
 
 local function assignPlot(player: Player, data: DataService.PlayerData)
@@ -251,10 +323,11 @@ local function assignPlot(player: Player, data: DataService.PlayerData)
 	ownerByPlotId[chosenId] = player
 	plotIdByPlayer[player] = chosenId
 
-	plot:SetAttribute("OwnerUserId", player.UserId)
-	plot:SetAttribute("OwnerName", player.DisplayName)
-	setNameplate(plot, player.DisplayName .. "'s Harbor")
+	-- Populate ALL saved tier attributes (Stall/Bucket/AutoRods/Aquarium) BEFORE OwnerUserId so clients render exact saved tiers atomically on join/relog!
 	PlotService.updatePlotAttributes(player, data)
+	plot:SetAttribute("OwnerName", player.DisplayName)
+	plot:SetAttribute("OwnerUserId", player.UserId)
+	setNameplate(plot, player.DisplayName .. "'s Harbor")
 
 	Net.get("PlotAssigned"):FireClient(player, {
 		plotId = chosenId,

@@ -16,7 +16,6 @@ local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local SidePanel = require(script.Parent.Parent.UI.SidePanel)
 local UIState = require(script.Parent.Parent.UI.UIState)
 local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
-local RewardClaimModal = require(script.Parent.Parent.UI.RewardClaimModal)
 
 local DailyRewardController = {}
 
@@ -211,16 +210,7 @@ local function rebuild(state: any)
 
 		if isToday then
 			card.Activated:Connect(function()
-				RewardClaimModal.confirm({
-					title = string.format("Claim Day %d Daily Reward?", def.day),
-					rewardText = def.title,
-					subtitle = def.subtitle .. " Tap CLAIM NOW to collect!",
-					icon = def.icon,
-					accentColor = def.accentColor,
-					onConfirm = function()
-						Net.get("ClaimDailyReward"):FireServer()
-					end,
-				})
+				Net.get("ClaimDailyReward"):FireServer()
 			end)
 		end
 	end

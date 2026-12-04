@@ -238,7 +238,7 @@ function RareSaleGuard.confirmOrExecute(
 	end
 	local extra = if #endangered > 3 then string.format(" +%d more", #endangered - 3) else ""
 	bodyLabel.Text = string.format(
-		"You are about to stock/sell unlocked Rare+ fish:\n%s%s\n\nSelling your last copy drops its Fish Index back to 0!",
+		"You are about to stock/sell unlocked Rare+ fish:\n%s%s\n\nYour Fish Index stays safe forever — 🔒 Lock trophies you want to save for your Aquarium or Fusion!",
 		table.concat(names, ", "),
 		extra
 	)

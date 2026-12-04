@@ -176,7 +176,8 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		data.equippedRod = rod.id
 		RodToolService.giveEquippedRod(player)
 		DataService.syncClient(player)
-		local extra = if data.autoRods >= 1 then " (New Auto Rod upgrade unlocked in Inventory!)" else ""
+		DataService.saveNow(player)
+		local extra = if data.autoRods >= 1 then " (New Auto Rod upgrade unlocked in Auto Rods!)" else ""
 		notifyPurchase(player, "Rod", rod.id, rod.displayName .. extra)
 		return true, "Purchased " .. rod.displayName
 	elseif category == "Bag" then
@@ -197,6 +198,7 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		end
 		data.bag = bag.id
 		DataService.syncClient(player)
+		DataService.saveNow(player)
 		notifyPurchase(player, "Bag", bag.id, bag.displayName)
 		return true, "Upgraded to " .. bag.displayName
 	elseif category == "AutoRod" then
@@ -219,6 +221,7 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		end
 		data.autoRodRods[nextSpot] = "StarterRod"
 		DataService.syncClient(player)
+		DataService.saveNow(player)
 		notifyPurchase(
 			player,
 			"AutoRod",
@@ -262,6 +265,7 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		end
 		data.autoRodRods[spotIndex] = targetRodId
 		DataService.syncClient(player)
+		DataService.saveNow(player)
 		notifyPurchase(
 			player,
 			"AutoRodSpotUpgrade",
@@ -285,6 +289,7 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		end
 		data.bucketLevel = nextLevel
 		DataService.syncClient(player)
+		DataService.saveNow(player)
 		notifyPurchase(player, "BucketUpgrade", tostring(nextLevel), info.label)
 		return true, "Upgraded bucket to " .. tostring(info.capacity)
 	elseif category == "CustomerUpgrade" then
@@ -302,7 +307,9 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			return false, "Not enough coins"
 		end
 		data.customerLevel = nextLevel
+		PlotService.updatePlotAttributes(player, data)
 		DataService.syncClient(player)
+		DataService.saveNow(player)
 		notifyPurchase(player, "CustomerUpgrade", tostring(nextLevel), string.format("Stall Upgraded: %s (Stack %d Fish!)", info.label, info.stockCapacity or 10))
 		return true, "Upgraded stall: " .. info.label
 	elseif category == "Net" then
@@ -322,6 +329,7 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		end
 		data.nets[netInfo.id] = true
 		DataService.syncClient(player)
+		DataService.saveNow(player)
 		notifyPurchase(player, "Net", netInfo.id, netInfo.displayName)
 		return true, "Purchased " .. netInfo.displayName
 	elseif category == "OfflineCap" then
@@ -341,6 +349,7 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		end
 		data.offlineCapHours = nextUpgrade.hours
 		DataService.syncClient(player)
+		DataService.saveNow(player)
 		notifyPurchase(player, "OfflineCap", tostring(nextUpgrade.hours), nextUpgrade.label)
 		return true, "Offline cap raised to " .. tostring(nextUpgrade.hours) .. "h"
 	elseif category == "Boat" then
@@ -453,6 +462,7 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		end
 		data.zones[zone.id] = true
 		DataService.syncClient(player)
+		DataService.saveNow(player)
 		notifyPurchase(player, "Zone", zone.id, zone.displayName)
 		return true, "Unlocked " .. zone.displayName
 	end

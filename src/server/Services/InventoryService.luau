@@ -183,9 +183,8 @@ function InventoryService.takeFromBag(
 	return taken
 end
 
--- High-Rarity Index Risk-Reward:
--- Selling a Rare / Epic / Legendary / Mythic fish updates its Fish Index count to the player's
--- remaining owned copies (across bag, bucket, and stall) — dropping it back to 0 if you sell your last copy!
+-- Permanent Fish Index Policy:
+-- Once a species is captured, it stays permanently recorded in data.index even if all copies are sold, stocked, or fused!
 function InventoryService.countOwnedSpecies(data: DataService.PlayerData, fishId: string): number
 	local n = 0
 	for _, list in ipairs({ data.bagContents, data.bucketContents, data.marketStock, data.aquariumContents }) do
@@ -197,27 +196,19 @@ function InventoryService.countOwnedSpecies(data: DataService.PlayerData, fishId
 			end
 		end
 	end
+	if type(data.tradeListings) == "table" then
+		for _, listing in ipairs(data.tradeListings) do
+			if type(listing) == "table" and listing.itemType == "Fish" and type(listing.fish) == "table" and listing.fish.fishId == fishId then
+				n += 1
+			end
+		end
+	end
 	return n
 end
 
-function InventoryService.onHighRaritySold(player: Player?, data: DataService.PlayerData, soldFish: DataService.CaughtFish)
-	if type(soldFish) ~= "table" or not RarityConfig.RareOrBetter[soldFish.rarity] then
-		return
-	end
-	local idxEntry = data.index and data.index[soldFish.fishId]
-	if not idxEntry then
-		return
-	end
-	local remaining = InventoryService.countOwnedSpecies(data, soldFish.fishId)
-	idxEntry.caught = remaining
-	if remaining == 0 and player and player.Parent then
-		local fInfo = FishConfig.ById[soldFish.fishId]
-		local name = if fInfo then fInfo.displayName else soldFish.fishId
-		Net.get("ActionError"):FireClient(player, {
-			code = "IndexDropped",
-			message = string.format("Sold %s (%s) — its Fish Index is now 0! Catch another or 🔒 Lock next time.", name, soldFish.rarity),
-		})
-	end
+-- No-op preserved for backward compatibility: selling Rare+ fish NEVER erases Fish Index discovery!
+function InventoryService.onHighRaritySold(_player: Player?, _data: DataService.PlayerData, _soldFish: DataService.CaughtFish)
+	return
 end
 
 function InventoryService.Init()

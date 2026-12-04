@@ -402,10 +402,10 @@ function BoatAndSharkController.Init()
 	})
 	boatHud.Visible = false
 
-	-- 2B. Slim Marine Compass Pill (shown ONLY while boating across the vast Deep Ocean!)
+	-- 2B. Slim Marine Compass & Speedometer Pill (shown ONLY while boating across the vast Deep Ocean!)
 	compassPill = ChunkyUI.createPanel({
 		name = "MarineCompassPill",
-		size = UDim2.fromOffset(486, 32),
+		size = UDim2.fromOffset(564, 34),
 		position = UDim2.new(0.5, 0, 0, 12),
 		anchorPoint = Vector2.new(0.5, 0),
 		bgColor = Palette.Colors.DarkPanelBg,
@@ -571,7 +571,11 @@ function BoatAndSharkController.Init()
 		isSeatedInBoat = true
 		currentBoatLocation = tostring(payload.location or "Home")
 		local isAnchored = payload.anchored == true
-		boatTitle.Text = string.upper(tostring(payload.boatName or "YOUR BOAT")) .. (if isAnchored then "  •  ⚓ ANCHORED (CAST TO FISH!)" else "  •  WASD to Explore or Auto-Sail!")
+		local statusSuffix = if isAnchored
+			then "  •  ⚓ ANCHORED (CAST TO FISH!)"
+			elseif currentBoatLocation == "Sailing" then "  •  ⛵ AUTO-SAILING (WASD to take helm!)"
+			else "  •  WASD to Explore or Auto-Sail!"
+		boatTitle.Text = string.upper(tostring(payload.boatName or "YOUR BOAT")) .. statusSuffix
 		boatHud.Visible = true
 		compassPill.Visible = true
 
@@ -703,8 +707,15 @@ function BoatAndSharkController.Init()
 						elseif bayDist < 120 then "🏝 Coral Bay"
 						elseif inShallow then "⛵ Harbor Waters"
 						else "🌊 Deep Ocean"
+					local knots = 0
+					local boatsFolder = workspace:FindFirstChild("PlayerBoats")
+					local myBoat = if boatsFolder then boatsFolder:FindFirstChild("Boat_" .. tostring(localPlayer.UserId)) else nil
+					if myBoat and myBoat:IsA("Model") and myBoat.PrimaryPart then
+						knots = tonumber(myBoat.PrimaryPart:GetAttribute("SpeedKnots")) or 0
+					end
 					compassLabel.Text = string.format(
-						"%s  •  🔱 Mythic: %dm %s  •  Coral: %dm %s  •  Home: %dm %s",
+						"⛵ %d kts  •  %s  •  🔱 Mythic: %dm %s  •  Coral: %dm %s  •  Home: %dm %s",
+						knots,
 						zoneTag,
 						mythicDist,
 						cardinalDir(mythicDelta.X, mythicDelta.Z),

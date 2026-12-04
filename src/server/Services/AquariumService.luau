@@ -106,6 +106,7 @@ function AquariumService.deposit(player: Player, uidOrMode: any): (boolean, stri
 	if fish then
 		table.insert(data.aquariumContents, fish)
 		DataService.syncClient(player)
+		DataService.saveNow(player)
 		local fInfo = FishConfig.ById[fish.fishId]
 		local name = if fInfo then fInfo.displayName else fish.fishId
 		local bonusPct = math.floor(DataService.getAquariumMarketBonus(data) * 100 + 0.5)
@@ -154,6 +155,7 @@ function AquariumService.withdraw(player: Player, fishUid: any): (boolean, strin
 	if fish then
 		table.insert(data.bagContents, fish)
 		DataService.syncClient(player)
+		DataService.saveNow(player)
 		local fInfo = FishConfig.ById[fish.fishId]
 		local name = if fInfo then fInfo.displayName else fish.fishId
 		Net.get("UpgradeFeedback"):FireClient(player, {
@@ -199,6 +201,7 @@ function AquariumService.upgrade(player: Player): (boolean, string?)
 
 	data.aquariumLevel = nextLvl.level
 	DataService.syncClient(player)
+	DataService.saveNow(player)
 	Net.get("UpgradeFeedback"):FireClient(player, {
 		category = "Aquarium",
 		itemId = "Lv" .. tostring(nextLvl.level),

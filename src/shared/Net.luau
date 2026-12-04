@@ -45,6 +45,13 @@ local REMOTE_NAMES = {
 	"RequestExtraCounterPass",
 	"ClaimDailyReward",
 	"UsePotion",
+	"UpdateCatchFilter",
+	"EquipTitle",
+	"TradeListItem",
+	"TradeUnlistItem",
+	"TradeUpdatePrice",
+	"TradeBuyListing",
+	"TradeSetTagline",
 
 	-- Server -> Client
 	"CastAccepted",
@@ -75,6 +82,8 @@ local REMOTE_NAMES = {
 	"PromptPassPurchase",
 	"RewardClaimed",
 	"PlayerFishingFx",
+	"FilterSkipped",
+	"TradeNotification",
 }
 
 local Net = {}

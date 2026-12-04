@@ -124,15 +124,21 @@ function IndexRewardService.claimMilestone(player: Player, milestoneId: any): (b
 	DataService.syncClient(player)
 	DataService.saveNow(player)
 
-	Net.get("UpgradeFeedback"):FireClient(player, {
-		category = "IndexMilestone",
-		itemId = targetMs.id,
-		displayName = string.format(
-			"INDEX REWARD! +$%d + %d Pearls%s",
-			targetMs.rewardMoney or 0,
-			targetMs.rewardPearls or 0,
-			rodMsg
-		),
+	local rewardParts = {}
+	if (targetMs.rewardMoney or 0) > 0 then
+		table.insert(rewardParts, "+$" .. tostring(targetMs.rewardMoney))
+	end
+	if (targetMs.rewardPearls or 0) > 0 then
+		table.insert(rewardParts, "+" .. tostring(targetMs.rewardPearls) .. " Pearls")
+	end
+	if rodMsg ~= "" then
+		table.insert(rewardParts, RodsConfig.ById[targetMs.rewardRodId].displayName)
+	end
+	Net.get("RewardClaimed"):FireClient(player, {
+		title = "Fish Index Reward!",
+		rewardText = table.concat(rewardParts, " + "),
+		icon = "📖",
+		subtitle = targetMs.title .. " milestone completed!",
 	})
 	return true, "Claimed " .. targetMs.id
 end
@@ -191,17 +197,12 @@ function IndexRewardService.claimAllMilestones(player: Player): (number, number,
 	DataService.syncClient(player)
 	DataService.saveNow(player)
 
-	local rodStr = if rodUnlocked then (" + " .. rodUnlocked .. "!") else ""
-	Net.get("UpgradeFeedback"):FireClient(player, {
-		category = "IndexMilestone",
-		itemId = "ClaimAll",
-		displayName = string.format(
-			"CLAIMED %d REWARDS! +$%d + %d Pearls%s",
-			claimedCount,
-			totalCoins,
-			totalPearls,
-			rodStr
-		),
+	local rodStr = if rodUnlocked then (" + " .. rodUnlocked) else ""
+	Net.get("RewardClaimed"):FireClient(player, {
+		title = string.format("Claimed %d Index Reward%s!", claimedCount, if claimedCount == 1 then "" else "s"),
+		rewardText = string.format("+$%d + %d Pearls%s", totalCoins, totalPearls, rodStr),
+		icon = "🏆",
+		subtitle = "All ready Fish Index milestones collected!",
 	})
 	return claimedCount, totalCoins, totalPearls
 end

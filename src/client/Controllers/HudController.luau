@@ -47,6 +47,7 @@ local QuestController = require(script.Parent.QuestController)
 local EffectsController = require(script.Parent.EffectsController)
 local DailyRewardController = require(script.Parent.DailyRewardController)
 local AutoRodController = require(script.Parent.AutoRodController)
+local TradeStallController = require(script.Parent.TradeStallController)
 
 local HudController = {}
 
@@ -882,20 +883,7 @@ local function rebuildMissionsPanel(state: any)
 			parent = row,
 			zIndex = 28,
 			onClick = function()
-				if ready then
-					RewardClaimModal.confirm({
-						title = "Claim Mission Reward?",
-						rewardText = rewardStr,
-						subtitle = m.title .. " completed! Tap CLAIM NOW to collect & restart.",
-						icon = "⭐",
-						accentColor = Palette.Colors.Success,
-						onConfirm = function()
-							Net.get("ClaimMission"):FireServer(m.id)
-						end,
-					})
-				else
-					Net.get("ClaimMission"):FireServer(m.id)
-				end
+				Net.get("ClaimMission"):FireServer(m.id)
 			end,
 		})
 		if ready and not registeredClaimArrow then
@@ -1341,6 +1329,13 @@ local function wirePrompt(prompt: ProximityPrompt)
 	elseif prompt.Name == "AquariumPrompt" then
 		prompt.Triggered:Connect(function()
 			UIState.openMenu("Aquarium")
+		end)
+	elseif prompt.Name == "TradeStallPrompt" then
+		prompt.Triggered:Connect(function()
+			local plotId = tonumber(prompt:GetAttribute("PlotId")) or 0
+			if plotId > 0 then
+				TradeStallController.openForPlot(plotId)
+			end
 		end)
 	elseif prompt.Name == "UpgradeAutoRodPrompt" then
 		prompt.Triggered:Connect(function()

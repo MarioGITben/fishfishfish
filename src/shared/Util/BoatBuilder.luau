@@ -309,6 +309,39 @@ function BoatBuilder.build(boatId: string, originCF: CFrame): Model
 		makeSeat("PassengerSeat3", originCF * CFrame.new(2.0, 1.35, 5.2), C_DARK, model)
 	end
 
+	-- Add stern water foam wake Trail (toggled live by BoatService based on speed!)
+	local primary = model.PrimaryPart
+	if primary then
+		local halfW = primary.Size.X * 0.42
+		local halfL = primary.Size.Z * 0.48
+		local aPort = Instance.new("Attachment")
+		aPort.Name = "WakePort"
+		aPort.Position = Vector3.new(-halfW, -0.35, halfL)
+		aPort.Parent = primary
+
+		local aStbd = Instance.new("Attachment")
+		aStbd.Name = "WakeStarboard"
+		aStbd.Position = Vector3.new(halfW, -0.35, halfL)
+		aStbd.Parent = primary
+
+		local wake = Instance.new("Trail")
+		wake.Name = "BoatWakeTrail"
+		wake.Attachment0 = aPort
+		wake.Attachment1 = aStbd
+		wake.Color = ColorSequence.new(Color3.fromRGB(240, 250, 255), Color3.fromRGB(116, 218, 255))
+		wake.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.24),
+			NumberSequenceKeypoint.new(0.6, 0.62),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		wake.Lifetime = 1.25
+		wake.MinLength = 0.25
+		wake.LightEmission = 0.18
+		wake.FaceCamera = false
+		wake.Enabled = false
+		wake.Parent = primary
+	end
+
 	-- Add Board Boat ProximityPrompt on PrimaryPart (styled by CustomPromptController!)
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "BoardBoatPrompt"

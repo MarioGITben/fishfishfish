@@ -273,6 +273,15 @@ local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number
 	}
 end
 
+-- Rarity Catch Filter perk: exclusively unlocked on Harbor Captain Rod (order >= 4) and above!
+local function canUseCatchFilter(rodId: string?): boolean
+	if type(rodId) ~= "string" then
+		return false
+	end
+	local rod = ById[rodId]
+	return rod ~= nil and rod.order >= 4
+end
+
 return {
 	List = List,
 	ById = ById,
@@ -282,4 +291,5 @@ return {
 	getRodStats = getRodStats,
 	getUpgradeCost = getUpgradeCost,
 	getCatchChallenge = getCatchChallenge,
+	canUseCatchFilter = canUseCatchFilter,
 }

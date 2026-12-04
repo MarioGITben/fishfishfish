@@ -17,6 +17,7 @@ local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
 local HarborConfig = require(Shared.Config.Harbor)
 local RetentionConfig = require(Shared.Config.Retention)
+local TradeConfig = require(Shared.Config.Trade)
 local Format = require(Shared.Util.Format)
 local WaterCheck = require(Shared.Util.WaterCheck)
 
@@ -26,6 +27,7 @@ local InputMode = require(script.Parent.Parent.UI.InputMode)
 local UIState = require(script.Parent.Parent.UI.UIState)
 local RareSaleGuard = require(script.Parent.Parent.UI.RareSaleGuard)
 local FishingController = require(script.Parent.FishingController)
+local TradeStallController = require(script.Parent.TradeStallController)
 
 export type ActionSpec = {
 	key: string,
@@ -181,6 +183,37 @@ local function evaluateContext(): ActionSpec?
 				UIState.openMenu("Fusion")
 			end,
 		}
+	end
+
+	-- 4B. Nearby Player Trade Stall (any occupied plot — owner OR visitor!)
+	local plotsFolder = workspace:FindFirstChild("Plots")
+	if plotsFolder then
+		local nearestPlotId: number? = nil
+		local nearestDist = 14
+		for _, plotChild in ipairs(plotsFolder:GetChildren()) do
+			if plotChild:IsA("Model") and (tonumber(plotChild:GetAttribute("OwnerUserId")) or 0) ~= 0 then
+				local mc = plotChild:FindFirstChild("MarketCounter", true)
+				if mc and mc:IsA("BasePart") then
+					local stallPos = (mc.CFrame * TradeConfig.StallOffsetFromCounter).Position
+					local d = (pos - stallPos).Magnitude
+					if d <= nearestDist then
+						nearestDist = d
+						nearestPlotId = tonumber(plotChild:GetAttribute("PlotId")) or tonumber(string.match(plotChild.Name, "^Plot(%d+)$"))
+					end
+				end
+			end
+		end
+		if nearestPlotId then
+			local targetId = nearestPlotId
+			return {
+				key = "TradeStall_" .. tostring(targetId),
+				label = "🤝\nTRADE",
+				color = Palette.Colors.HeaderPurple,
+				execute = function()
+					TradeStallController.openForPlot(targetId)
+				end,
+			}
+		end
 	end
 
 	-- 5. Own Harbor Plot Stations (Cashout -> Stock -> Collect -> Board Boat)

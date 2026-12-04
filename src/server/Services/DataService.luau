@@ -20,6 +20,10 @@ local BadgesConfig = require(Shared.Config.Badges)
 local RodsConfig = require(Shared.Config.Rods)
 local BaitConfig = require(Shared.Config.Bait)
 local DailyRewardsConfig = require(Shared.Config.DailyRewards)
+local RarityConfig = require(Shared.Config.Rarity)
+local TitlesConfig = require(Shared.Config.Titles)
+local FishConfig = require(Shared.Config.Fish)
+local TradeConfig = require(Shared.Config.Trade)
 local Format = require(Shared.Util.Format)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
@@ -56,6 +60,15 @@ export type ActiveLuckBoost = {
 	expiresAt: number,
 }
 
+export type TradeListing = {
+	listingId: string,
+	itemType: "Fish" | "Potion",
+	price: number,
+	listedAt: number,
+	fish: CaughtFish?,
+	potionId: string?,
+}
+
 export type PlayerData = {
 	schemaVersion: number,
 	money: number,
@@ -65,6 +78,8 @@ export type PlayerData = {
 	lastDailyClaim: number,
 	potions: { [string]: number },
 	activeLuckBoost: ActiveLuckBoost?,
+	catchFilter: { [string]: boolean },
+	equippedTitle: string,
 	bait: { [string]: number },
 	equippedBait: string?,
 	claimedIndexMilestones: { [string]: boolean },
@@ -91,6 +106,8 @@ export type PlayerData = {
 	bucketContents: { CaughtFish },
 	aquariumLevel: number,
 	aquariumContents: { CaughtFish },
+	tradeListings: { TradeListing },
+	tradeStallTagline: string,
 	marketStock: { CaughtFish },
 	registerCash: number,
 	customerLevel: number,
@@ -113,7 +130,7 @@ export type PlayerData = {
 }
 
 local STORE_NAME = "RunAFishingHarbor_v1"
-local CURRENT_SCHEMA_VERSION = 5
+local CURRENT_SCHEMA_VERSION = 7
 local SESSION_LOCK_TIMEOUT = 180
 local AUTOSAVE_INTERVAL = 60
 
@@ -154,6 +171,15 @@ function DataService.createDefaultData(): PlayerData
 			MegaLuckPotion = 0,
 		},
 		activeLuckBoost = nil,
+		catchFilter = {
+			Common = true,
+			Uncommon = true,
+			Rare = true,
+			Epic = true,
+			Legendary = true,
+			Mythic = true,
+		},
+		equippedTitle = "NoviceAngler",
 		bait = {},
 		equippedBait = nil,
 		claimedIndexMilestones = {},
@@ -188,6 +214,8 @@ function DataService.createDefaultData(): PlayerData
 		bucketContents = {},
 		aquariumLevel = 1,
 		aquariumContents = {},
+		tradeListings = {},
+		tradeStallTagline = "Default",
 		marketStock = {},
 		registerCash = 0,
 		customerLevel = 1,
@@ -239,6 +267,54 @@ local function sanitizeFishArray(raw: any): { CaughtFish }
 	return clean
 end
 
+local function sanitizeTradeListings(raw: any): { TradeListing }
+	local clean: { TradeListing } = {}
+	if type(raw) ~= "table" then
+		return clean
+	end
+	local seenIds: { [string]: boolean } = {}
+	for _, entry in ipairs(raw) do
+		if #clean >= TradeConfig.MaxListings then
+			break
+		end
+		if type(entry) ~= "table" then
+			continue
+		end
+		local okPrice, intPrice = TradeConfig.validatePrice(entry.price)
+		local finalPrice = if okPrice then intPrice else math.clamp(math.floor(tonumber(entry.price) or TradeConfig.MinPrice), TradeConfig.MinPrice, TradeConfig.MaxPrice)
+		local listingId = if type(entry.listingId) == "string" and entry.listingId ~= "" and not seenIds[entry.listingId]
+			then entry.listingId
+			else HttpService:GenerateGUID(false)
+		seenIds[listingId] = true
+		local listedAt = math.max(0, math.floor(tonumber(entry.listedAt) or os.time()))
+
+		if entry.itemType == "Fish" and type(entry.fish) == "table" and type(entry.fish.fishId) == "string" and FishConfig.ById[entry.fish.fishId] then
+			local sanitizedFish = sanitizeFishArray({ entry.fish })[1]
+			if sanitizedFish then
+				sanitizedFish.locked = false
+				table.insert(clean, {
+					listingId = listingId,
+					itemType = "Fish",
+					price = finalPrice,
+					listedAt = listedAt,
+					fish = sanitizedFish,
+					potionId = nil,
+				})
+			end
+		elseif entry.itemType == "Potion" and type(entry.potionId) == "string" and DailyRewardsConfig.PotionById[entry.potionId] then
+			table.insert(clean, {
+				listingId = listingId,
+				itemType = "Potion",
+				price = finalPrice,
+				listedAt = listedAt,
+				fish = nil,
+				potionId = entry.potionId,
+			})
+		end
+	end
+	return clean
+end
+
 -- Pure reconciler + v1 -> v2 -> v3 schema migration (unit-tested)
 function DataService.reconcile(saved: any): PlayerData
 	local defaultData = DataService.createDefaultData()
@@ -255,6 +331,8 @@ function DataService.reconcile(saved: any): PlayerData
 				if
 					key == "bagContents"
 					or key == "bucketContents"
+					or key == "aquariumContents"
+					or key == "tradeListings"
 					or key == "marketStock"
 					or key == "index"
 					or key == "nets"
@@ -269,6 +347,7 @@ function DataService.reconcile(saved: any): PlayerData
 					or key == "autoRodRods"
 					or key == "rodLevels"
 					or key == "potions"
+					or key == "catchFilter"
 				then
 					merged[key] = deepCopy(value)
 				else
@@ -328,6 +407,27 @@ function DataService.reconcile(saved: any): PlayerData
 		merged.dailyStreak = math.clamp(math.floor(tonumber(merged.dailyStreak) or 0), 0, #DailyRewardsConfig.Days)
 		merged.lastDailyClaim = math.max(0, math.floor(tonumber(merged.lastDailyClaim) or 0))
 		merged.potions = if type(merged.potions) == "table" then merged.potions else {}
+	end
+
+	-- Migration v5 -> v6: Rarity Catch Filter & Equippable Player Titles
+	local cleanFilter: { [string]: boolean } = {}
+	local rawFilter = if type(merged.catchFilter) == "table" then merged.catchFilter else {}
+	local enabledTiers = 0
+	for _, rId in ipairs(RarityConfig.Order) do
+		local v = if rawFilter[rId] == nil then true else (rawFilter[rId] == true)
+		cleanFilter[rId] = v
+		if v then
+			enabledTiers += 1
+		end
+	end
+	if enabledTiers == 0 then
+		for _, rId in ipairs(RarityConfig.Order) do
+			cleanFilter[rId] = true
+		end
+	end
+	merged.catchFilter = cleanFilter
+	if type(merged.equippedTitle) ~= "string" or not TitlesConfig.ById[merged.equippedTitle] then
+		merged.equippedTitle = "NoviceAngler"
 	end
 
 	merged.schemaVersion = CURRENT_SCHEMA_VERSION
@@ -395,6 +495,10 @@ function DataService.reconcile(saved: any): PlayerData
 	merged.bucketContents = sanitizeFishArray(merged.bucketContents)
 	merged.aquariumContents = sanitizeFishArray(merged.aquariumContents)
 	merged.marketStock = sanitizeFishArray(merged.marketStock)
+	merged.tradeListings = sanitizeTradeListings(merged.tradeListings)
+	if type(merged.tradeStallTagline) ~= "string" or not TradeConfig.TaglinesById[merged.tradeStallTagline] then
+		merged.tradeStallTagline = "Default"
+	end
 
 	if merged.equippedBoat and (not BoatsConfig.ById[merged.equippedBoat] or not merged.boats[merged.equippedBoat]) then
 		merged.equippedBoat = nil
@@ -840,6 +944,8 @@ function DataService.syncClient(player: Player)
 		lastDailyClaim = data.lastDailyClaim or 0,
 		potions = data.potions or {},
 		activeLuckBoost = data.activeLuckBoost,
+		catchFilter = data.catchFilter or {},
+		equippedTitle = data.equippedTitle or "NoviceAngler",
 		serverTime = os.time(),
 		bait = data.bait,
 		equippedBait = data.equippedBait,
@@ -871,6 +977,8 @@ function DataService.syncClient(player: Player)
 		aquariumCount = #(data.aquariumContents or {}),
 		aquariumCapacity = DataService.getAquariumCapacity(data),
 		aquariumBonusPct = math.floor(DataService.getAquariumMarketBonus(data) * 100 + 0.5),
+		tradeListings = data.tradeListings or {},
+		tradeStallTagline = data.tradeStallTagline or "Default",
 		stockCount = #data.marketStock,
 		stockCapacity = DataService.getMarketStockCapacity(data),
 		registerCash = data.registerCash,
@@ -1015,6 +1123,52 @@ function DataService.Init()
 		end
 		data.seenHints = {}
 		DataService.syncClient(player)
+	end)
+
+	-- Rarity Catch Filter Toggle (exclusively unlocked when equipping CaptainRod or above!)
+	Net.get("UpdateCatchFilter").OnServerEvent:Connect(function(player, rarityId, enabled)
+		if not RateLimiter.allow(player, "UpdateCatchFilter", 0.12) or type(rarityId) ~= "string" or type(enabled) ~= "boolean" then
+			return
+		end
+		if not RarityConfig.Tiers[rarityId] then
+			return
+		end
+		local data = profiles[player]
+		if not data then
+			return
+		end
+		if not RodsConfig.canUseCatchFilter(data.equippedRod) then
+			Net.get("ActionError"):FireClient(player, {
+				code = "FilterRequiresCaptainRod",
+				message = "🔒 Equip Harbor Captain Rod (or higher) to use Rarity Catch Filter!",
+			})
+			return
+		end
+		if type(data.catchFilter) ~= "table" then
+			data.catchFilter = {}
+			for _, r in ipairs(RarityConfig.Order) do
+				data.catchFilter[r] = true
+			end
+		end
+		-- Enforce at least 1 rarity tier stays enabled so player can never block 100% of catches!
+		if not enabled then
+			local othersOn = 0
+			for _, r in ipairs(RarityConfig.Order) do
+				if r ~= rarityId and data.catchFilter[r] ~= false then
+					othersOn += 1
+				end
+			end
+			if othersOn == 0 then
+				Net.get("ActionError"):FireClient(player, {
+					code = "FilterNeedOne",
+					message = "At least 1 rarity tier must stay enabled in your Catch Filter!",
+				})
+				return
+			end
+		end
+		data.catchFilter[rarityId] = enabled
+		DataService.syncClient(player)
+		DataService.saveNow(player)
 	end)
 end
 

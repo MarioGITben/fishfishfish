@@ -530,6 +530,23 @@ function FishingController.Init()
 		end
 	end)
 
+	Net.get("FilterSkipped").OnClientEvent:Connect(function(payload)
+		if type(payload) ~= "table" then
+			return
+		end
+		local rar = tostring(payload.rarity or "Common")
+		if typeof(payload.splashPos) == "Vector3" then
+			EffectsController.spawnSplash(payload.splashPos, 0.7)
+		end
+		ToastQueue.push({
+			text = string.format("🎯 Skipped %s fish (Filter OFF — waiting for next bite...)", rar),
+			color = Color3.fromRGB(162, 186, 214),
+			duration = 1.5,
+			channel = "Side",
+			mergeKey = "FilterSkipped",
+		})
+	end)
+
 	Net.get("FishEscaped").OnClientEvent:Connect(function(payload)
 		local wasInWater = (phase == "Casting" or phase == "Biting")
 		activeBiteToken = nil

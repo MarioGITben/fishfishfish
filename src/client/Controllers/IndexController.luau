@@ -26,7 +26,6 @@ local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local SidePanel = require(script.Parent.Parent.UI.SidePanel)
 local UIState = require(script.Parent.Parent.UI.UIState)
 local UiArrowTutorial = require(script.Parent.Parent.UI.UiArrowTutorial)
-local RewardClaimModal = require(script.Parent.Parent.UI.RewardClaimModal)
 
 type ZoneTabDef = {
 	id: string,
@@ -255,7 +254,7 @@ local function refreshInspector(state: any)
 		previewNameLbl.Text = fish.displayName
 		previewNameLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
 		previewStatsLbl.Text = string.format(
-			"Logged: x%d  •  Best: %s\nBase: %s  •  Zone: %s",
+			"Lifetime Caught: x%d  •  Best: %s\nBase: %s  •  Zone: %s",
 			entry.caught or 1,
 			Format.weight(entry.bestWeight or 0),
 			Format.money(fish.baseValue),
@@ -877,22 +876,8 @@ function IndexController.mount(menusGui: ScreenGui)
 		zIndex = 29,
 		onClick = function()
 			local msId = zoneClaimBtn:GetAttribute("MilestoneId")
-			local isReady = zoneClaimBtn:GetAttribute("MilestoneReady") == true
 			if type(msId) == "string" then
-				if isReady then
-					RewardClaimModal.confirm({
-						title = "Claim Index Milestone?",
-						rewardText = tostring(zoneClaimBtn:GetAttribute("MilestoneReward") or "Index Reward"),
-						subtitle = tostring(zoneClaimBtn:GetAttribute("MilestoneTitle") or "Milestone") .. " completed!",
-						icon = "📖",
-						accentColor = Palette.Colors.HeaderSky,
-						onConfirm = function()
-							Net.get("ClaimIndexReward"):FireServer(msId)
-						end,
-					})
-				else
-					Net.get("ClaimIndexReward"):FireServer(msId)
-				end
+				Net.get("ClaimIndexReward"):FireServer(msId)
 			end
 		end,
 	})
@@ -908,21 +893,7 @@ function IndexController.mount(menusGui: ScreenGui)
 		parent = panelHandle.body,
 		zIndex = 28,
 		onClick = function()
-			local cnt = IndexController.getClaimableCount(State.get())
-			if cnt > 0 then
-				RewardClaimModal.confirm({
-					title = string.format("Claim %d Index Reward%s?", cnt, if cnt == 1 then "" else "s"),
-					rewardText = string.format("All %d ready Fish Index Milestones!", cnt),
-					subtitle = "Tap CLAIM NOW to collect all ready Cash, Pearls & Rods!",
-					icon = "🏆",
-					accentColor = Palette.Colors.Success,
-					onConfirm = function()
-						Net.get("ClaimAllIndexRewards"):FireServer()
-					end,
-				})
-			else
-				Net.get("ClaimAllIndexRewards"):FireServer()
-			end
+			Net.get("ClaimAllIndexRewards"):FireServer()
 		end,
 	})
 
