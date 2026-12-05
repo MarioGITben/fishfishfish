@@ -47,6 +47,8 @@ local REMOTE_NAMES = {
 	"UsePotion",
 	"UpdateCatchFilter",
 	"EquipTitle",
+	"RequestLeaderboard",
+	"TeleportStation",
 
 	-- Server -> Client
 	"CastAccepted",
@@ -79,6 +81,8 @@ local REMOTE_NAMES = {
 	"PlayerFishingFx",
 	"FilterSkipped",
 	"LevelUp",
+	"LeaderboardSync",
+	"ReelProgress",
 }
 
 local Net = {}

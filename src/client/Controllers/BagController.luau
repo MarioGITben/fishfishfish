@@ -498,23 +498,26 @@ function BagController.refresh(state: any)
 			local subTxt: string
 			local playerLevel = math.max(1, math.floor(tonumber(state.level) or 1))
 			local upgLockMsg = if upgCost then Progression.describeLock("RodUpgrade", upgCost.nextLevel, playerLevel) else nil
+			local autoLabel = if rChallenge.canAutoTap and rChallenge.autoTapInterval
+				then string.format("🤖 Auto %.2fs/tap", rChallenge.autoTapInterval)
+				else "Manual Tap"
 			if upgCost then
 				local nextStats = RodsConfig.getRodStats(rod.id, upgCost.nextLevel)
 				subTxt = string.format(
-					"Luck %.2f→%.2f • Mut %.2fx • Auto %.2fs/tap%s",
+					"Luck %.2f→%.2f • Mut %.2fx • %s%s",
 					rStats.luck,
 					nextStats.luck,
 					rStats.mutationMultiplier,
-					rChallenge.autoTapInterval,
+					autoLabel,
 					if upgLockMsg then (" • 🔒 " .. upgLockMsg) else ""
 				)
 			else
 				subTxt = string.format(
-					"Luck x%.2f • Mut %.2fx • Pearl +%d%% • Auto %.2fs/tap",
+					"Luck x%.2f • Mut %.2fx • Pearl +%d%% • %s",
 					rStats.luck,
 					rStats.mutationMultiplier,
 					math.floor(rStats.pearlChanceBonus * 100 + 0.5),
-					rChallenge.autoTapInterval
+					autoLabel
 				)
 			end
 			local subLbl = ChunkyUI.createLabel({

@@ -114,10 +114,10 @@ function PcHotbarController.Init()
 	pcGui.DisplayOrder = 11
 	pcGui.Parent = playerGui
 
-	-- 1. LEFT-SIDE 2-COLUMN CHUNKY ICON-TILE GRID (2x4 = 8 sleek tiles including Daily & Auto Rods!)
+	-- 1. LEFT-SIDE 2-COLUMN CHUNKY ICON-TILE GRID (2x5 = 10 sleek tiles including Travel & Leaderboards!)
 	leftRail = Instance.new("Frame")
 	leftRail.Name = "PcLeftMenuTabs"
-	leftRail.Size = UDim2.fromOffset(128, 264)
+	leftRail.Size = UDim2.fromOffset(128, 332)
 	leftRail.Position = UDim2.new(0, 12, 0.5, 10)
 	leftRail.AnchorPoint = Vector2.new(0, 0.5)
 	leftRail.BackgroundTransparency = 1
@@ -191,33 +191,33 @@ function PcHotbarController.Init()
 	})
 	plotTileBtn.LayoutOrder = 4
 
-	local shopPathBtn = ChunkyUI.createIconTile({
-		name = "PcTabShopPath",
+	local travelBtn = ChunkyUI.createIconTile({
+		name = "PcTabTravel",
 		icon = "🧭",
-		label = "Shop",
-		keyHint = "G",
-		color = Color3.fromRGB(52, 184, 96),
+		label = "Travel",
+		keyHint = "T",
+		color = Palette.Colors.HeaderSky,
 		parent = leftRail,
 		zIndex = 12,
 		onClick = function()
-			QuestController.showShopGuide()
+			UIState.openMenu("Teleport")
 		end,
 	})
-	shopPathBtn.LayoutOrder = 5
+	travelBtn.LayoutOrder = 5
 
-	local settingsBtn = ChunkyUI.createIconTile({
-		name = "PcTabSettings",
-		icon = "⚙",
-		label = "Setup",
-		keyHint = "M",
-		color = Palette.Colors.PanelDark,
+	local ranksBtn = ChunkyUI.createIconTile({
+		name = "PcTabRanks",
+		icon = "🏆",
+		label = "Ranks",
+		keyHint = "L",
+		color = Color3.fromRGB(232, 168, 34),
 		parent = leftRail,
 		zIndex = 12,
 		onClick = function()
-			UIState.openMenu("Settings")
+			UIState.openMenu("Leaderboard")
 		end,
 	})
-	settingsBtn.LayoutOrder = 6
+	ranksBtn.LayoutOrder = 6
 
 	local dailyBtn, _dLbl, dBadge = ChunkyUI.createIconTile({
 		name = "PcTabDaily",
@@ -249,6 +249,34 @@ function PcHotbarController.Init()
 	})
 	autoBtn.LayoutOrder = 8
 
+	local shopPathBtn = ChunkyUI.createIconTile({
+		name = "PcTabShopPath",
+		icon = "📍",
+		label = "Guide",
+		keyHint = "G",
+		color = Color3.fromRGB(52, 184, 96),
+		parent = leftRail,
+		zIndex = 12,
+		onClick = function()
+			QuestController.showShopGuide()
+		end,
+	})
+	shopPathBtn.LayoutOrder = 9
+
+	local settingsBtn = ChunkyUI.createIconTile({
+		name = "PcTabSettings",
+		icon = "⚙",
+		label = "Setup",
+		keyHint = "M",
+		color = Palette.Colors.PanelDark,
+		parent = leftRail,
+		zIndex = 12,
+		onClick = function()
+			UIState.openMenu("Settings")
+		end,
+	})
+	settingsBtn.LayoutOrder = 10
+
 	-- PC Keyboard Hotkeys (guarded against Roblox chat! Bottom-center is strictly Flex Hotbar only — zero bottom pills!)
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if gameProcessed then
@@ -267,6 +295,10 @@ function PcHotbarController.Init()
 			UIState.openMenu("Daily")
 		elseif kc == Enum.KeyCode.R then
 			AutoRodController.openToSpot(1)
+		elseif kc == Enum.KeyCode.T then
+			UIState.openMenu("Teleport")
+		elseif kc == Enum.KeyCode.L then
+			UIState.openMenu("Leaderboard")
 		elseif kc == Enum.KeyCode.H and not UIState.get().hudDimmed then
 			Net.get("TeleportHome"):FireServer()
 		elseif kc == Enum.KeyCode.G and not UIState.get().hudDimmed then

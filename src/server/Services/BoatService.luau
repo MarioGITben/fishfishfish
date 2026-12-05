@@ -34,8 +34,11 @@ type BoatRecord = {
 	model: Model,
 	driverSeat: VehicleSeat,
 	allSeats: { BasePart },
+	linVel: LinearVelocity?,
+	alignOri: AlignOrientation?,
 	wakeTrail: Trail?,
 	location: "Home" | "CoralBay" | "MythicZone" | "Sailing" | "Exploring",
+	mode: "Idle" | "Manual" | "AutoSail" | "Anchored",
 	anchored: boolean,
 	sailToken: number,
 	currentSpeed: number,
@@ -492,6 +495,60 @@ local function setBoatSpeedVisuals(rec: BoatRecord, speed: number)
 	end
 end
 
+local function setBoatPhysicsMode(rec: BoatRecord, mode: "Idle" | "Manual" | "AutoSail" | "Anchored")
+	if rec.mode == mode then
+		return
+	end
+	rec.mode = mode
+	rec.model:SetAttribute("BoatMode", mode)
+	local hull = rec.model.PrimaryPart
+	if not hull then
+		return
+	end
+
+	if mode == "Idle" or mode == "Anchored" then
+		if rec.linVel then
+			rec.linVel.VectorVelocity = Vector3.zero
+			rec.linVel.Enabled = false
+		end
+		if rec.alignOri then
+			rec.alignOri.Enabled = false
+		end
+		hull.AssemblyLinearVelocity = Vector3.zero
+		hull.AssemblyAngularVelocity = Vector3.zero
+		hull.Anchored = true
+		pcall(function()
+			hull:SetNetworkOwner(nil)
+		end)
+	elseif mode == "Manual" then
+		hull.Anchored = false
+		if rec.alignOri then
+			rec.alignOri.CFrame = CFrame.Angles(0, extractYaw(hull.CFrame), 0)
+			rec.alignOri.Enabled = true
+		end
+		if rec.linVel then
+			rec.linVel.VectorVelocity = Vector3.zero
+			rec.linVel.Enabled = true
+		end
+		pcall(function()
+			hull:SetNetworkOwner(rec.owner)
+		end)
+	elseif mode == "AutoSail" then
+		hull.Anchored = false
+		pcall(function()
+			hull:SetNetworkOwner(nil)
+		end)
+		if rec.alignOri then
+			rec.alignOri.CFrame = CFrame.Angles(0, extractYaw(hull.CFrame), 0)
+			rec.alignOri.Enabled = true
+		end
+		if rec.linVel then
+			rec.linVel.VectorVelocity = Vector3.zero
+			rec.linVel.Enabled = true
+		end
+	end
+end
+
 function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPurchase: boolean?)
 	local plotId = PlotService.getPlotId(owner)
 	if not plotId then
@@ -501,10 +558,15 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 	destroyBoat(owner)
 
 	local berthCF = getBerthCFrame(plotId)
+	local boatInfo = BoatsConfig.ById[boatId] or BoatsConfig.List[1]
 	local model = BoatBuilder.build(boatId, berthCF)
 	model.Name = "Boat_" .. tostring(owner.UserId)
 	model:SetAttribute("OwnerUserId", owner.UserId)
 	model:SetAttribute("BoatId", boatId)
+	model:SetAttribute("PlotId", plotId)
+	model:SetAttribute("BoatMode", "Idle")
+	model:SetAttribute("MaxFwdSpeed", boatInfo.speed * 0.92)
+	model:SetAttribute("MaxRevSpeed", boatInfo.speed * 0.42)
 	model.Parent = boatsFolder
 
 	local driverSeat = model:FindFirstChild("DriverSeat") :: VehicleSeat
@@ -514,7 +576,10 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 			table.insert(allSeats, d)
 		end
 	end
-	local wakeTrail = if model.PrimaryPart then model.PrimaryPart:FindFirstChild("BoatWakeTrail") :: Trail? else nil
+	local primary = model.PrimaryPart
+	local linVel = if primary then primary:FindFirstChild("BoatLinVel") :: LinearVelocity? else nil
+	local alignOri = if primary then primary:FindFirstChild("BoatAlignOri") :: AlignOrientation? else nil
+	local wakeTrail = if primary then primary:FindFirstChild("BoatWakeTrail") :: Trail? else nil
 
 	local rec: BoatRecord = {
 		owner = owner,
@@ -523,8 +588,11 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 		model = model,
 		driverSeat = driverSeat,
 		allSeats = allSeats,
+		linVel = linVel,
+		alignOri = alignOri,
 		wakeTrail = wakeTrail,
 		location = "Home",
+		mode = "Idle",
 		anchored = false,
 		sailToken = 0,
 		currentSpeed = 0,
@@ -670,23 +738,26 @@ function BoatService.sailBoat(player: Player, destination: any)
 	rec.manualOverrideHold = 0
 	rec.sailToken += 1
 	local myToken = rec.sailToken
+	rec.currentYaw = extractYaw(rec.model.PrimaryPart.CFrame)
+	setBoatPhysicsMode(rec, "AutoSail")
 
 	for _, rider in ipairs(getSeatedPlayers(rec)) do
 		syncRiderUI(rider, rec, true)
 	end
 
-	-- Butter-smooth obstacle-free Auto-Sail loop with smooth yaw cornering, banking roll, gentle docking slowdown & WASD override!
+	-- Butter-smooth obstacle-free physics Auto-Sail loop (unanchored LinearVelocity + AlignOrientation = native 60-144 FPS client interpolation!)
 	task.spawn(function()
 		local wpIdx = 2
-		local pos = curPos
 
 		while wpIdx <= #waypoints do
 			local dt = RunService.Heartbeat:Wait()
-			if rec.sailToken ~= myToken or not rec.model.Parent or not rec.model.PrimaryPart then
+			local hull = rec.model.PrimaryPart
+			if rec.sailToken ~= myToken or not rec.model.Parent or not hull then
 				return
 			end
+			local pos = Vector3.new(hull.Position.X, WATER_Y, hull.Position.Z)
 
-			-- Instant manual W/A/S/D override: if owner steers or throttles > 0.16s, hand off smoothly to manual helm!
+			-- Instant manual W/A/S/D override: if owner steers or throttles > 0.16s, hand off smoothly to client-owned manual helm!
 			local seat = rec.driverSeat
 			local driverOcc = seat and seat.Occupant
 			if driverOcc and driverOcc.Parent and Players:GetPlayerFromCharacter(driverOcc.Parent) == player then
@@ -695,6 +766,7 @@ function BoatService.sailBoat(player: Player, destination: any)
 					if rec.manualOverrideHold >= 0.16 then
 						rec.sailToken += 1
 						rec.location = "Exploring"
+						setBoatPhysicsMode(rec, "Manual")
 						for _, rider in ipairs(getSeatedPlayers(rec)) do
 							syncRiderUI(rider, rec, true)
 						end
@@ -714,7 +786,7 @@ function BoatService.sailBoat(player: Player, destination: any)
 			local toTarget = Vector3.new(targetPt.X - pos.X, 0, targetPt.Z - pos.Z)
 			local distToWp = toTarget.Magnitude
 			local isFinalWp = (wpIdx == #waypoints)
-			local arriveRadius = if isFinalWp then 2.8 else 12.0
+			local arriveRadius = if isFinalWp then 3.2 else 12.5
 
 			if distToWp <= arriveRadius then
 				wpIdx += 1
@@ -722,7 +794,7 @@ function BoatService.sailBoat(player: Player, destination: any)
 			end
 
 			local desiredDir = toTarget.Unit
-			-- Live Layer-2 forward lookahead avoidance (skip on final 18 studs of docking so boat enters berth cleanly!)
+			-- Live Layer-2 forward lookahead avoidance (skip on final 22 studs of docking so boat enters berth cleanly!)
 			if not isFinalWp or distToWp > 22 then
 				if isForwardPathBlocked(rec.model, pos, desiredDir, 22) then
 					local leftDir = (CFrame.Angles(0, math.rad(32), 0):VectorToWorldSpace(desiredDir)).Unit
@@ -735,38 +807,24 @@ function BoatService.sailBoat(player: Player, destination: any)
 				end
 			end
 
-			-- Smooth yaw steering & banking roll into turns
+			-- Smooth yaw steering & docking slowdown via LinearVelocity + AlignOrientation (client BoatMotionController layers wave roll/pitch!)
 			local targetYaw = math.atan2(-desiredDir.X, -desiredDir.Z)
-			local prevYaw = rec.currentYaw
 			rec.currentYaw = lerpAngle(rec.currentYaw, targetYaw, math.min(1, dt * 4.4))
-			local yawDelta = wrapAngle(rec.currentYaw - prevYaw)
-			local angVel = yawDelta / math.max(dt, 0.008)
 
-			-- Smooth launch acceleration & gentle docking slowdown on final approach
 			local desiredSpeed = cruiseSpeed
-			if isFinalWp and distToWp < 30 then
-				desiredSpeed = math.max(7.5, cruiseSpeed * (distToWp / 30))
+			if isFinalWp and distToWp < 32 then
+				desiredSpeed = math.max(8.0, cruiseSpeed * (distToWp / 32))
 			end
 			rec.currentSpeed += (desiredSpeed - rec.currentSpeed) * math.min(1, dt * 3.0)
 
 			local moveDir = Vector3.new(-math.sin(rec.currentYaw), 0, -math.cos(rec.currentYaw))
-			local step = math.min(distToWp, rec.currentSpeed * dt)
-			pos = Vector3.new(pos.X + moveDir.X * step, WATER_Y, pos.Z + moveDir.Z * step)
-
-			local speedFrac = math.clamp(rec.currentSpeed / math.max(1, cruiseSpeed), 0, 1)
-			local targetRoll = math.clamp(-angVel * 0.14, -math.rad(6.5), math.rad(6.5)) * speedFrac
-			local targetPitch = math.rad(2.2) * speedFrac
-			rec.currentRoll += (targetRoll - rec.currentRoll) * math.min(1, dt * 5.0)
-			rec.currentPitch += (targetPitch - rec.currentPitch) * math.min(1, dt * 4.0)
-
-			local tNow = os.clock()
-			local waveBob = math.sin(tNow * 2.3 + rec.plotId) * 0.14
-			local waveRoll = math.sin(tNow * 1.5 + rec.plotId) * math.rad(1.1)
-			local cf = CFrame.new(pos.X, WATER_Y + waveBob, pos.Z)
-				* CFrame.Angles(0, rec.currentYaw, 0)
-				* CFrame.Angles(rec.currentPitch, 0, rec.currentRoll + waveRoll)
-
-			rec.model:PivotTo(cf)
+			local yVel = (WATER_Y - hull.Position.Y) * 14
+			if rec.linVel then
+				rec.linVel.VectorVelocity = Vector3.new(moveDir.X * rec.currentSpeed, yVel, moveDir.Z * rec.currentSpeed)
+			end
+			if rec.alignOri then
+				rec.alignOri.CFrame = CFrame.Angles(0, rec.currentYaw, 0)
+			end
 			setBoatSpeedVisuals(rec, rec.currentSpeed)
 		end
 
@@ -780,6 +838,7 @@ function BoatService.sailBoat(player: Player, destination: any)
 		rec.currentRoll = 0
 		rec.currentPitch = 0
 		rec.currentYaw = extractYaw(targetCF)
+		setBoatPhysicsMode(rec, "Idle")
 		rec.model:PivotTo(targetCF)
 		setBoatSpeedVisuals(rec, 0)
 		rec.location = destination
@@ -842,6 +901,7 @@ function BoatService.resetBoatToHome(player: Player)
 	unseatAll(rec)
 	local berthCF = getBerthCFrame(rec.plotId)
 	rec.currentYaw = extractYaw(berthCF)
+	setBoatPhysicsMode(rec, "Idle")
 	rec.model:PivotTo(berthCF)
 	setBoatSpeedVisuals(rec, 0)
 	rec.location = "Home"
@@ -940,7 +1000,15 @@ function BoatService.Init()
 		if rec.anchored then
 			rec.currentSpeed = 0
 			rec.currentTurnRate = 0
+			setBoatPhysicsMode(rec, "Anchored")
 			setBoatSpeedVisuals(rec, 0)
+		else
+			local occ = rec.driverSeat and rec.driverSeat.Occupant
+			if occ and occ.Parent and Players:GetPlayerFromCharacter(occ.Parent) == player then
+				setBoatPhysicsMode(rec, "Manual")
+			else
+				setBoatPhysicsMode(rec, "Idle")
+			end
 		end
 		for _, rider in ipairs(getSeatedPlayers(rec)) do
 			syncRiderUI(rider, rec, true)
@@ -973,24 +1041,23 @@ function BoatService.Init()
 end
 
 function BoatService.Start()
-	-- Butter-smooth momentum steering, gentle wave heave, dock wall-sliding & deck-standing Shark protection loop!
-	RunService.Heartbeat:Connect(function(dt)
-		local safeDt = math.min(dt, 0.08)
-		local tNow = os.clock()
-
+	-- Server-authoritative Boat Monitor:
+	-- • Grants owner network ownership in "Manual" mode so client BoatMotionController runs silky 60-144 FPS helm physics!
+	-- • Enforces ocean bounds, speed caps, Mythic Zone Lv.25 gate, Coral Bay / Mythic arrival, and deck Shark protection!
+	RunService.Heartbeat:Connect(function()
 		for owner, rec in pairs(boatByOwner) do
 			if not rec.model.Parent or not rec.model.PrimaryPart then
 				continue
 			end
 			local hull = rec.model.PrimaryPart
-			local movingNow = (rec.location == "Sailing")
+			local boatInfo = BoatsConfig.ById[rec.boatId] or BoatsConfig.List[1]
+			local maxAllowedSpeed = boatInfo.speed * 1.35
+
+			local vel = hull.AssemblyLinearVelocity
+			local horizSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+			local movingNow = (rec.location == "Sailing") or (horizSpeed > 3.0)
 
 			if rec.location ~= "Sailing" then
-				local boatInfo = BoatsConfig.ById[rec.boatId] or BoatsConfig.List[1]
-				local maxFwdSpeed = boatInfo.speed * 0.92
-				local maxRevSpeed = boatInfo.speed * 0.42
-				local maxTurnRate = 1.72
-
 				local seat = rec.driverSeat
 				local occ = seat and seat.Occupant
 				local hasDriver = (not rec.anchored)
@@ -998,135 +1065,87 @@ function BoatService.Start()
 					and occ.Parent ~= nil
 					and Players:GetPlayerFromCharacter(occ.Parent) == owner
 
-				local throttle = if hasDriver then seat.ThrottleFloat else 0
-				local steer = if hasDriver then seat.SteerFloat else 0
-
-				-- Smooth momentum acceleration & natural water drag coasting
-				local targetSpeed = 0
-				if throttle > 0.05 then
-					targetSpeed = throttle * maxFwdSpeed
-				elseif throttle < -0.05 then
-					targetSpeed = throttle * maxRevSpeed
-				end
-				local speedLerp = if math.abs(targetSpeed) > math.abs(rec.currentSpeed) then 2.8 else 2.2
 				if rec.anchored then
-					speedLerp = 7.0
-				end
-				rec.currentSpeed += (targetSpeed - rec.currentSpeed) * math.min(1, safeDt * speedLerp)
-				if math.abs(rec.currentSpeed) < 0.12 and math.abs(targetSpeed) < 0.05 then
-					rec.currentSpeed = 0
-				end
-
-				-- Smooth yaw steering inertia (reverses intuitively when backing up!)
-				local turnSign = if rec.currentSpeed < -1.5 then -1 else 1
-				local targetTurn = -steer * maxTurnRate * turnSign
-				rec.currentTurnRate += (targetTurn - rec.currentTurnRate) * math.min(1, safeDt * 5.6)
-				if math.abs(rec.currentTurnRate) < 0.01 and math.abs(steer) < 0.05 then
-					rec.currentTurnRate = 0
-				end
-
-				local moved = math.abs(rec.currentSpeed) > 0.15 or math.abs(rec.currentTurnRate) > 0.015
-				if moved then
-					local curPos = Vector3.new(hull.Position.X, WATER_Y, hull.Position.Z)
-					local nextYaw = wrapAngle(rec.currentYaw + rec.currentTurnRate * safeDt)
-					local fwdDir = Vector3.new(-math.sin(nextYaw), 0, -math.cos(nextYaw))
-					local delta = fwdDir * (rec.currentSpeed * safeDt)
-					local finalPos = curPos
-					local accepted = false
-
-					-- Try full move first, then smooth X-only or Z-only dock wall-sliding!
-					local fullCandidate = CFrame.new(curPos + delta) * CFrame.Angles(0, nextYaw, 0)
-					if isBoatWaterClear(rec.model, fullCandidate) then
-						finalPos = curPos + delta
-						rec.currentYaw = nextYaw
-						accepted = true
-					else
-						local slideX = Vector3.new(curPos.X + delta.X * 0.65, WATER_Y, curPos.Z)
-						local slideZ = Vector3.new(curPos.X, WATER_Y, curPos.Z + delta.Z * 0.65)
-						if math.abs(delta.X) > 0.01 and isBoatWaterClear(rec.model, CFrame.new(slideX) * CFrame.Angles(0, nextYaw, 0)) then
-							finalPos = slideX
-							rec.currentYaw = nextYaw
-							rec.currentSpeed *= 0.85
-							accepted = true
-						elseif math.abs(delta.Z) > 0.01 and isBoatWaterClear(rec.model, CFrame.new(slideZ) * CFrame.Angles(0, nextYaw, 0)) then
-							finalPos = slideZ
-							rec.currentYaw = nextYaw
-							rec.currentSpeed *= 0.85
-							accepted = true
-						elseif isBoatWaterClear(rec.model, CFrame.new(curPos) * CFrame.Angles(0, nextYaw, 0)) then
-							rec.currentYaw = nextYaw
-							rec.currentSpeed *= 0.45
-							accepted = true
-						else
-							rec.currentSpeed *= 0.35
-						end
+					setBoatPhysicsMode(rec, "Anchored")
+					setBoatSpeedVisuals(rec, 0)
+				elseif hasDriver then
+					if rec.mode ~= "Manual" then
+						setBoatPhysicsMode(rec, "Manual")
+					end
+					-- Server anti-cheat bounds, Y clamp & speed cap
+					local p = hull.Position
+					if p.X < -1680 or p.X > 1440 or p.Z < -1320 or p.Z > 1780 or math.abs(p.Y - WATER_Y) > 6 then
+						local clamped = Vector3.new(math.clamp(p.X, -1660, 1420), WATER_Y, math.clamp(p.Z, -1300, 1760))
+						rec.model:PivotTo(CFrame.new(clamped) * CFrame.Angles(0, extractYaw(hull.CFrame), 0))
+						hull.AssemblyLinearVelocity = Vector3.zero
+					elseif horizSpeed > maxAllowedSpeed then
+						local capped = Vector3.new(vel.X, 0, vel.Z).Unit * maxAllowedSpeed
+						hull.AssemblyLinearVelocity = Vector3.new(capped.X, 0, capped.Z)
 					end
 
-					-- Dynamic banking roll into turns & subtle bow lift pitch under throttle
-					local speedFrac = math.clamp(rec.currentSpeed / math.max(1, maxFwdSpeed), -0.5, 1)
-					local targetRoll = math.clamp(-rec.currentTurnRate * 0.068, -math.rad(6.2), math.rad(6.2)) * math.max(0.25, math.abs(speedFrac))
-					local targetPitch = math.rad(2.8) * math.max(0, speedFrac)
-					rec.currentRoll += (targetRoll - rec.currentRoll) * math.min(1, safeDt * 5.2)
-					rec.currentPitch += (targetPitch - rec.currentPitch) * math.min(1, safeDt * 4.2)
+					rec.currentSpeed = horizSpeed
+					rec.currentYaw = extractYaw(hull.CFrame)
+					setBoatSpeedVisuals(rec, horizSpeed)
 
-					local waveBob = math.sin(tNow * 2.3 + rec.plotId) * 0.14
-					local waveRoll = math.sin(tNow * 1.45 + rec.plotId) * math.rad(1.1)
-					local nextCF = CFrame.new(finalPos.X, WATER_Y + waveBob, finalPos.Z)
-						* CFrame.Angles(0, rec.currentYaw, 0)
-						* CFrame.Angles(rec.currentPitch, 0, rec.currentRoll + waveRoll)
+					-- Server-authoritative Zone arrival & Mythic Lv.25 enforcement
+					local pos = Vector3.new(hull.Position.X, WATER_Y, hull.Position.Z)
+					local inBay = isNearCoralBayDock(pos)
+					local inMythic = isNearMythicZoneDock(pos)
 
-					rec.model:PivotTo(nextCF)
-					setBoatSpeedVisuals(rec, rec.currentSpeed)
-					movingNow = math.abs(rec.currentSpeed) > 3.0
-
-					if accepted and (finalPos - curPos).Magnitude > 0.02 then
-						local inBay = isNearCoralBayDock(finalPos)
-						local inMythic = isNearMythicZoneDock(finalPos)
-						if inMythic and rec.location ~= "MythicZone" then
+					if inMythic then
+						local data = DataService.get(owner)
+						local pLvl = if data then data.level else 1
+						local lockMsg = Progression.describeLock("Zone", "MythicZone", pLvl)
+						if lockMsg then
+							-- Bounce under-leveled player cleanly back outside Mythic perimeter
+							local pushBack = Vector3.new(pos.X, WATER_Y, math.min(pos.Z, 610))
+							rec.model:PivotTo(CFrame.new(pushBack) * CFrame.Angles(0, math.pi, 0))
+							hull.AssemblyLinearVelocity = Vector3.zero
+							Net.get("ActionError"):FireClient(owner, {
+								code = "LevelLocked",
+								message = "Mythic Zone " .. string.lower(lockMsg) .. "!",
+							})
+						elseif rec.location ~= "MythicZone" then
 							rec.location = "MythicZone"
 							for _, r in ipairs(getSeatedPlayers(rec)) do
 								CoralBayService.onReturnHome(r)
 								DataService.setOnMythicZone(r, true)
 								syncRiderUI(r, rec, true)
 							end
-						elseif not inMythic and rec.location == "MythicZone" then
-							rec.location = "Exploring"
-							for _, r in ipairs(getSeatedPlayers(rec)) do
-								DataService.setOnMythicZone(r, false)
-								syncRiderUI(r, rec, true)
-							end
-						elseif inBay and rec.location ~= "CoralBay" then
-							rec.location = "CoralBay"
-							for _, r in ipairs(getSeatedPlayers(rec)) do
-								DataService.setOnMythicZone(r, false)
-								CoralBayService.onArriveCoralBay(r)
-								syncRiderUI(r, rec, true)
-							end
-						elseif not inBay and rec.location == "CoralBay" then
-							rec.location = "Exploring"
-							for _, r in ipairs(getSeatedPlayers(rec)) do
-								CoralBayService.onReturnHome(r)
-								syncRiderUI(r, rec, true)
-							end
-						elseif rec.location == "Home" and math.abs(rec.currentSpeed) > 2.5 then
-							rec.location = "Exploring"
-							for _, r in ipairs(getSeatedPlayers(rec)) do
-								syncRiderUI(r, rec, true)
-							end
+						end
+					elseif not inMythic and rec.location == "MythicZone" then
+						rec.location = "Exploring"
+						for _, r in ipairs(getSeatedPlayers(rec)) do
+							DataService.setOnMythicZone(r, false)
+							syncRiderUI(r, rec, true)
+						end
+					elseif inBay and rec.location ~= "CoralBay" then
+						rec.location = "CoralBay"
+						for _, r in ipairs(getSeatedPlayers(rec)) do
+							DataService.setOnMythicZone(r, false)
+							CoralBayService.onArriveCoralBay(r)
+							syncRiderUI(r, rec, true)
+						end
+					elseif not inBay and rec.location == "CoralBay" then
+						rec.location = "Exploring"
+						for _, r in ipairs(getSeatedPlayers(rec)) do
+							CoralBayService.onReturnHome(r)
+							syncRiderUI(r, rec, true)
+						end
+					elseif rec.location == "Home" and horizSpeed > 2.5 then
+						rec.location = "Exploring"
+						for _, r in ipairs(getSeatedPlayers(rec)) do
+							syncRiderUI(r, rec, true)
 						end
 					end
 				else
-					-- Smoothly level out banking/pitch when settled at rest
-					if math.abs(rec.currentRoll) > 0.004 or math.abs(rec.currentPitch) > 0.004 then
-						rec.currentRoll *= math.max(0, 1 - safeDt * 5)
-						rec.currentPitch *= math.max(0, 1 - safeDt * 5)
-						local curPos = hull.Position
-						local cf = CFrame.new(curPos.X, WATER_Y, curPos.Z)
-							* CFrame.Angles(0, rec.currentYaw, 0)
-							* CFrame.Angles(rec.currentPitch, 0, rec.currentRoll)
-						rec.model:PivotTo(cf)
+					-- No driver seated: coast briefly or anchor cleanly in place so boat never drifts away
+					if rec.mode == "Manual" and horizSpeed < 1.8 then
+						setBoatPhysicsMode(rec, "Idle")
+						setBoatSpeedVisuals(rec, 0)
+					elseif rec.mode == "Idle" then
+						setBoatSpeedVisuals(rec, 0)
 					end
-					setBoatSpeedVisuals(rec, 0)
 				end
 			end
 

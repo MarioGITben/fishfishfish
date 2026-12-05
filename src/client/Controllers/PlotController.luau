@@ -19,6 +19,7 @@ local HarborConfig = require(Shared.Config.Harbor)
 local RodsConfig = require(Shared.Config.Rods)
 local CustomersConfig = require(Shared.Config.Customers)
 local RarityConfig = require(Shared.Config.Rarity)
+local StationsConfig = require(Shared.Config.Stations)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
@@ -26,6 +27,7 @@ local VoxelFishEngine = require(Shared.Util.VoxelFishEngine)
 local HarborPropBuilder = require(Shared.Util.HarborPropBuilder)
 
 local State = require(script.Parent.Parent.State)
+local UIState = require(script.Parent.Parent.UI.UIState)
 local EffectsController = require(script.Parent.EffectsController)
 
 type BuiltRod = {
@@ -85,6 +87,13 @@ type PlotVisuals = {
 	berthRing: Part?,
 	ownGlowBar: Part?,
 	dockTier: number,
+	rodRackModel: Model?,
+	rodRackKey: string,
+	trophyPedestalModel: Model?,
+	trophySpinner: Model?,
+	trophySpinnerBaseCF: CFrame?,
+	trophyKey: string,
+	sideStandModel: Model?,
 	displayFishByUid: { [string]: { model: Model, slotIndex: number } },
 	usedSlots: { [number]: string },
 }
@@ -200,6 +209,22 @@ local function clearPlotDynamicProps(pv: PlotVisuals)
 		pv.ownGlowBar = nil
 	end
 	pv.dockTier = 0
+	if pv.rodRackModel then
+		pv.rodRackModel:Destroy()
+		pv.rodRackModel = nil
+	end
+	pv.rodRackKey = ""
+	if pv.trophyPedestalModel then
+		pv.trophyPedestalModel:Destroy()
+		pv.trophyPedestalModel = nil
+	end
+	pv.trophySpinner = nil
+	pv.trophySpinnerBaseCF = nil
+	pv.trophyKey = ""
+	if pv.sideStandModel then
+		pv.sideStandModel:Destroy()
+		pv.sideStandModel = nil
+	end
 	for uid, info in pairs(pv.displayFishByUid) do
 		if info.model.Parent then
 			info.model:Destroy()
@@ -840,6 +865,54 @@ local function refreshPlotVisuals(pv: PlotVisuals)
 		restyleBaseStallParts(pv.plotModel, 1)
 		syncOwnerMarkers(pv, false)
 		return
+	end
+
+	-- Side-space decorative figurines & themed display stands (strictly outside Patch 1.1 Trade Stall zone (+34.5, -1.65, +8.2)!)
+	if counter then
+		local topRodsJson = tostring(pv.plotModel:GetAttribute("TopOwnedRodsJson") or "[]")
+		if pv.rodRackKey ~= topRodsJson or not pv.rodRackModel or not pv.rodRackModel.Parent then
+			if pv.rodRackModel then
+				pv.rodRackModel:Destroy()
+				pv.rodRackModel = nil
+			end
+			pv.rodRackKey = topRodsJson
+			local okR, decodedRods = pcall(HttpService.JSONDecode, HttpService, topRodsJson)
+			local rodList = if okR and type(decodedRods) == "table" then decodedRods else {}
+			local rackCF = counter.CFrame * CFrame.new(-34.5, -1.65, -9.5) * CFrame.Angles(0, math.rad(18), 0)
+			local rack = HarborPropBuilder.buildPlotRodRack(rackCF, rodList)
+			rack.Parent = pv.folder
+			pv.rodRackModel = rack
+		end
+
+		local ownerLvl = math.max(1, math.floor(tonumber(pv.plotModel:GetAttribute("OwnerLevel")) or 1))
+		local trophyFishId = tostring(pv.plotModel:GetAttribute("TrophyFishId") or "")
+		local trophyTier = if ownerLvl >= 22 or trophyFishId == "PoseidonsTridentFish" or trophyFishId == "SunburstMarlin" or trophyFishId == "GoldenReefShark" or trophyFishId == "HarborKingKoi" or trophyFishId == "PrismaticLeviathan"
+			then 3
+			elseif ownerLvl >= 10 then 2
+			else 1
+		local tKey = string.format("%d::%s", trophyTier, trophyFishId)
+		if pv.trophyKey ~= tKey or not pv.trophyPedestalModel or not pv.trophyPedestalModel.Parent then
+			if pv.trophyPedestalModel then
+				pv.trophyPedestalModel:Destroy()
+				pv.trophyPedestalModel = nil
+			end
+			pv.trophySpinner = nil
+			pv.trophySpinnerBaseCF = nil
+			pv.trophyKey = tKey
+			local pedCF = counter.CFrame * CFrame.new(-35.0, -1.65, -25.0) * CFrame.Angles(0, math.rad(28), 0)
+			local builtTrophy = HarborPropBuilder.buildPlotTrophyFigurine(pedCF, trophyTier, if trophyFishId ~= "" then trophyFishId else nil)
+			builtTrophy.model.Parent = pv.folder
+			pv.trophyPedestalModel = builtTrophy.model
+			pv.trophySpinner = builtTrophy.spinnerModel
+			pv.trophySpinnerBaseCF = builtTrophy.spinnerBaseCF
+		end
+
+		if not pv.sideStandModel or not pv.sideStandModel.Parent then
+			local standCF = counter.CFrame * CFrame.new(-22.5, -1.65, 7.5) * CFrame.Angles(0, math.rad(-12), 0)
+			local stand = HarborPropBuilder.buildSideNauticalStand(standCF)
+			stand.Parent = pv.folder
+			pv.sideStandModel = stand
+		end
 	end
 
 	local autoRods = tonumber(pv.plotModel:GetAttribute("AutoRods")) or 0
@@ -1538,6 +1611,13 @@ local function bindPlot(plotModel: Model)
 		berthRing = nil,
 		ownGlowBar = nil,
 		dockTier = 0,
+		rodRackModel = nil,
+		rodRackKey = "",
+		trophyPedestalModel = nil,
+		trophySpinner = nil,
+		trophySpinnerBaseCF = nil,
+		trophyKey = "",
+		sideStandModel = nil,
 		displayFishByUid = {},
 		usedSlots = {},
 	}
@@ -1637,6 +1717,12 @@ function PlotController.Init()
 						local sway = math.sin(tNow * 1.1 + pv.plotId) * math.rad(5)
 						rig:PivotTo(pv.bagMerchantBaseCF * CFrame.new(0, 3.0 + bob, 0) * CFrame.Angles(0, sway, 0))
 					end
+				end
+
+				-- Smoothly spin Tier-3 Trophy Fish Figurine above the plot's shoreline pedestal!
+				if pv.trophySpinner and pv.trophySpinner.Parent and pv.trophySpinnerBaseCF then
+					local hover = math.sin(tNow * 2.2 + pv.plotId) * 0.28
+					pv.trophySpinner:PivotTo(pv.trophySpinnerBaseCF * CFrame.new(0, hover, 0) * CFrame.Angles(0, tNow * 0.95 + pv.plotId, 0))
 				end
 
 				local aq = pv.aquarium
@@ -1754,6 +1840,70 @@ function PlotController.Init()
 				end)
 			end)
 			task.wait(0.25)
+		end
+	end)
+
+	-- Spawn Public Harbor Plaza Side-Space Showcase Pedestals (Shop Rod Stands & Fusion Crystal Figurines!)
+	task.spawn(function()
+		task.wait(1.0)
+		local plazaFolder = Instance.new("Folder")
+		plazaFolder.Name = "PlazaSideDisplays"
+		plazaFolder.Parent = visualsRoot
+
+		local shopRef = workspace:FindFirstChild("ShopStall", true)
+		local shopPos: Vector3
+		if shopRef and shopRef:IsA("BasePart") then
+			shopPos = shopRef.Position
+		elseif shopRef and shopRef:IsA("Model") then
+			shopPos = shopRef:GetPivot().Position
+		else
+			shopPos = Vector3.new(38.5, 5.6, 0.0)
+		end
+		local groundY = 3.55
+		-- Prestige Rod Showcase Stands flanking the Harbor Shop entrance!
+		HarborPropBuilder.buildPlazaRodPedestal(CFrame.new(shopPos.X - 11.5, groundY, shopPos.Z - 14.5), "CaptainRod", "⚓ Harbor Captain Rod").Parent = plazaFolder
+		HarborPropBuilder.buildPlazaRodPedestal(CFrame.new(shopPos.X - 11.5, groundY, shopPos.Z + 14.5), "GoldenBrickRod", "★ Golden Brick Rod").Parent = plazaFolder
+		HarborPropBuilder.buildPlazaRodPedestal(CFrame.new(shopPos.X - 17.5, groundY, shopPos.Z - 16.5), "PrismaticIndexRod", "🌈 Prismatic Index Rod").Parent = plazaFolder
+
+		-- Arcane Crystal Fish Figurines flanking the Fish Fusion Station!
+		local fusionRef = workspace:FindFirstChild("FusionStation", true)
+		if fusionRef then
+			local fPos = if fusionRef:IsA("BasePart") then fusionRef.Position elseif fusionRef:IsA("Model") then fusionRef:GetPivot().Position else Vector3.new(18, 5.6, 18)
+			HarborPropBuilder.buildFusionCrystalPedestal(CFrame.new(fPos.X - 9.5, groundY, fPos.Z - 6.5), "SunburstMarlin", "Golden").Parent = plazaFolder
+			HarborPropBuilder.buildFusionCrystalPedestal(CFrame.new(fPos.X + 9.5, groundY, fPos.Z - 6.5), "PoseidonsTridentFish", "Rainbow").Parent = plazaFolder
+		end
+
+		-- Flush Visual Harbor Teleport Pads at all 4 public Harbor Stations (with walk-up [E] Harbor Travel prompt!)
+		for _, st in ipairs(StationsConfig.List) do
+			if st.id ~= "MyPlot" then
+				local padPos = st.fallbackPos
+				if st.landmarkName then
+					local lm = workspace:FindFirstChild(st.landmarkName, true)
+					if lm then
+						local basePos = if lm:IsA("BasePart") then lm.Position elseif lm:IsA("Model") then lm:GetPivot().Position else nil
+						if basePos then
+							padPos = Vector3.new(basePos.X + st.frontOffset.X, groundY, basePos.Z + st.frontOffset.Z)
+						end
+					end
+				end
+				-- Align pad cleanly onto surface height
+				local padY = if st.id == "ShallowDock" then 3.55 else groundY
+				local builtPad = HarborPropBuilder.buildTeleportPad(CFrame.new(padPos.X, padY, padPos.Z), st.color, st.displayName)
+				builtPad.model.Parent = plazaFolder
+
+				local prompt = Instance.new("ProximityPrompt")
+				prompt.Name = "TeleportPadPrompt"
+				prompt.ObjectText = st.displayName
+				prompt.ActionText = "Harbor Travel"
+				prompt.MaxActivationDistance = 12
+				prompt.HoldDuration = 0
+				prompt.RequiresLineOfSight = false
+				prompt.Style = Enum.ProximityPromptStyle.Custom
+				prompt.Parent = builtPad.promptPart
+				prompt.Triggered:Connect(function()
+					UIState.openMenu("Teleport")
+				end)
+			end
 		end
 	end)
 

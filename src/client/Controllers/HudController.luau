@@ -48,6 +48,8 @@ local QuestController = require(script.Parent.QuestController)
 local EffectsController = require(script.Parent.EffectsController)
 local DailyRewardController = require(script.Parent.DailyRewardController)
 local AutoRodController = require(script.Parent.AutoRodController)
+local LeaderboardController = require(script.Parent.LeaderboardController)
+local TeleportController = require(script.Parent.TeleportController)
 
 local HudController = {}
 
@@ -107,6 +109,7 @@ local settingsPanel: SidePanel.SidePanelHandle
 local sfxToggleBtn: TextButton
 local musicToggleBtn: TextButton
 local shakeToggleBtn: TextButton
+local autoTapSettingBtn: TextButton
 
 -- Big Offline Reward Overlay (DisplayOrder = 35)
 local offlineGui: ScreenGui
@@ -375,7 +378,8 @@ local function rebuildShopItems()
 			local rLvl = math.clamp(math.floor(tonumber(rodLevels[rod.id]) or 1), 1, RodsConfig.MaxUpgradeLevel)
 			local rStats = RodsConfig.getRodStats(rod.id, rLvl)
 			local lvlTag = if owned and rLvl >= RodsConfig.MaxUpgradeLevel then " [★MAX]" elseif owned and rLvl > 1 then string.format(" [Lv.%d]", rLvl) else ""
-			local sub = string.format("Luck x%.2f • %s", if owned then rStats.luck else rod.luck, rod.description)
+			local autoTag = if RodsConfig.canUseAutoTap(rod.id) then " • 🤖 Auto-Tap" else ""
+			local sub = string.format("Luck x%.2f%s • %s", if owned then rStats.luck else rod.luck, autoTag, rod.description)
 
 			if equipped then
 				createShopRow(shopScroll, order, rod.displayName .. lvlTag, sub, "EQUIPPED", disabledCol, function()
@@ -1118,11 +1122,26 @@ local function buildSettingsSidePanel()
 		end,
 	})
 
+	autoTapSettingBtn = ChunkyUI.createGlossyButton({
+		name = "AutoTapSettingToggle",
+		text = "AUTO-TAP (CAPTAIN+): ON",
+		size = UDim2.new(1, 0, 0, 48),
+		position = UDim2.new(0, 0, 0, 178),
+		color = Palette.Colors.HeaderSky,
+		textSize = 14,
+		parent = settingsPanel.body,
+		zIndex = 27,
+		onClick = function()
+			local s = State.get().settings or { autoTap = true }
+			Net.get("UpdateSettings"):FireServer({ autoTap = not (s.autoTap ~= false) })
+		end,
+	})
+
 	ChunkyUI.createGlossyButton({
 		name = "ResetTutorialsBtn",
 		text = "REPLAY TUTORIAL HINTS",
 		size = UDim2.new(1, 0, 0, 48),
-		position = UDim2.new(0, 0, 0, 188),
+		position = UDim2.new(0, 0, 0, 244),
 		color = Palette.Colors.HeaderSky,
 		textSize = 14,
 		parent = settingsPanel.body,
@@ -1350,6 +1369,11 @@ local function updateHud(state: any)
 		if shakeToggleBtn then
 			shakeToggleBtn.Text = if shakeOn then "SCREEN SHAKE: ON" else "SCREEN SHAKE: OFF"
 			shakeToggleBtn.BackgroundColor3 = if shakeOn then Palette.Colors.Success else Palette.Colors.PanelDark
+		end
+		if autoTapSettingBtn then
+			local autoOn = s.autoTap ~= false
+			autoTapSettingBtn.Text = if autoOn then "🤖 AUTO-TAP (CAPTAIN+): ON" else "🤖 AUTO-TAP (CAPTAIN+): OFF"
+			autoTapSettingBtn.BackgroundColor3 = if autoOn then Palette.Colors.HeaderSky else Palette.Colors.PanelDark
 		end
 	end
 
@@ -1644,10 +1668,10 @@ function HudController.Init()
 	ChunkyUI.addCorner(menuBadge, UDim.new(1, 0))
 	ChunkyUI.addStroke(menuBadge, 2, Palette.Colors.OutlineDark)
 
-	-- Mobile 4x2 Chunky Icon-Tile Pop-Out Drawer (dark charcoal panel + vibrant icon tiles!)
+	-- Mobile 5x2 Chunky Icon-Tile Pop-Out Drawer (dark charcoal panel + vibrant icon tiles!)
 	menuDock = ChunkyUI.createPanel({
 		name = "MenuDock",
-		size = UDim2.fromOffset(280, 146),
+		size = UDim2.fromOffset(348, 146),
 		position = UDim2.new(0, 66, 0.44, 0),
 		anchorPoint = Vector2.new(0, 0.5),
 		bgColor = Palette.Colors.DarkPanelBg,
@@ -1698,8 +1722,11 @@ function HudController.Init()
 	addDockTile("DockMyPlot", "🏠", "Plot", Palette.Colors.Success, function()
 		Net.get("TeleportHome"):FireServer()
 	end)
-	addDockTile("DockShopPath", "🧭", "Shop", Color3.fromRGB(52, 184, 96), function()
-		QuestController.showShopGuide()
+	addDockTile("DockTravel", "🧭", "Travel", Palette.Colors.HeaderSky, function()
+		UIState.openMenu("Teleport")
+	end)
+	addDockTile("DockRanks", "🏆", "Ranks", Palette.Colors.HeaderGold, function()
+		UIState.openMenu("Leaderboard")
 	end)
 	addDockTile("DockSettings", "⚙", "Setup", Palette.Colors.PanelDark, function()
 		UIState.openMenu("Settings")
@@ -1710,6 +1737,9 @@ function HudController.Init()
 	dockDailyBadge = dBadge
 	addDockTile("DockAutoRods", "⚡", "Auto", Color3.fromRGB(238, 134, 48), function()
 		AutoRodController.openToSpot(1)
+	end)
+	addDockTile("DockShopPath", "📍", "Guide", Color3.fromRGB(52, 184, 96), function()
+		QuestController.showShopGuide()
 	end)
 
 	-- MOBILE BOTTOM-CENTER BAG BAR (hidden on PC!)
@@ -1818,6 +1848,8 @@ function HudController.Init()
 	FusionController.mount(menusGui)
 	DailyRewardController.mount(menusGui)
 	AutoRodController.mount(menusGui)
+	LeaderboardController.mount(menusGui)
+	TeleportController.mount(menusGui)
 	QuestController.mount(hudGui)
 
 	local function applyInputLayout()

@@ -7,12 +7,15 @@
 -- 4. Market Register Cash Pile with tiered brick stacks and $ billboard.
 -- 5. Color-coded glowing radius upgrade ring (Green = affordable, Soft Yellow/Grey = saving up).
 
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
 local HarborConfig = require(Shared.Config.Harbor)
+local RodsConfig = require(Shared.Config.Rods)
 local MagicaVoxelKit = require(Shared.Util.MagicaVoxelKit)
 local RodModelBuilder = require(Shared.Util.RodModelBuilder)
+local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
 
 local HarborPropBuilder = {}
 
@@ -1308,6 +1311,708 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 		waterCenterCF = waterCenterCF,
 		swimBounds = Vector3.new((cfg.w - 3.2) * 0.5, (cfg.h - 2.6) * 0.5, (cfg.d - 2.8) * 0.5),
 		signLabel = signLabel,
+	}
+end
+
+-- Helper: uniformly scales an anchored Model around its PrimaryPart
+local function scaleAnchoredModel(model: Model, factor: number)
+	local primary = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
+	if not primary then
+		return
+	end
+	local origin = primary.CFrame
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+			d.Size *= factor
+			local rel = origin:ToObjectSpace(d.CFrame)
+			d.CFrame = origin * CFrame.new(rel.Position * factor) * (rel - rel.Position)
+		end
+	end
+end
+
+-- 8. Plot Side-Space Rod Display Rack (showcases up to 3 of the owner's highest-tier owned rods!)
+function HarborPropBuilder.buildPlotRodRack(anchorCF: CFrame, ownedRods: { { id: string, level: number } }): Model
+	local model = Instance.new("Model")
+	model.Name = "PlotRodDisplayRack"
+
+	local g = MagicaVoxelKit.createGrid(0.45)
+	local pal: MagicaVoxelKit.VoxelPalette = {
+		woodDark = { color = Color3.fromRGB(98, 62, 34) },
+		woodMid = { color = Color3.fromRGB(146, 94, 48) },
+		woodLight = { color = Color3.fromRGB(194, 140, 82) },
+		brass = { color = Color3.fromRGB(224, 178, 62), material = Enum.Material.Metal },
+		velvet = { color = Color3.fromRGB(34, 58, 108) },
+		rope = { color = Color3.fromRGB(218, 194, 138) },
+		lantern = { color = Color3.fromRGB(255, 224, 128), material = Enum.Material.Neon, nightLantern = true },
+	}
+	-- Stepped deck plinth & navy velvet mat
+	g:fillBox(-6, 1, -3, 6, 1, 3, "woodDark", false)
+	g:fillBox(-5, 2, -2, 5, 2, 2, "woodMid", false)
+	g:fillBox(-4, 2, -1, 4, 2, 1, "velvet", false)
+	-- Twin upright timber posts + upper brass crossbeam + display cradle notches
+	g:fillBox(-5, 3, -1, -5, 11, 0, "woodDark", false)
+	g:fillBox(5, 3, -1, 5, 11, 0, "woodDark", false)
+	g:fillBox(-6, 11, -1, 6, 12, 0, "woodMid", false)
+	g:fillBox(-4, 12, -1, 4, 12, 0, "brass", false)
+	-- Lower & upper cradle bars
+	g:fillBox(-4, 4, 0, 4, 4, 0, "woodLight", false)
+	g:fillBox(-4, 8, -1, 4, 8, -1, "brass", false)
+	-- Warm brass lantern mounted atop right post + coiled rope on left
+	g:set(5, 13, 0, "brass")
+	g:set(5, 14, 0, "lantern")
+	g:set(5, 15, 0, "brass")
+	g:fillBox(-5, 3, 2, -4, 4, 2, "rope", false)
+
+	local compiled = MagicaVoxelKit.compile(g, pal, {
+		name = "RodRackVoxels",
+		originCF = anchorCF,
+		parent = model,
+		defaultCanCollide = false,
+		defaultCanQuery = false,
+		lightColor = Color3.fromRGB(255, 214, 118),
+		lightOffset = Vector3.new(2.2, 6.2, 0),
+		lightRange = 14,
+		lightDayBrightness = 0.25,
+		lightNightBrightness = 1.6,
+		tagAsRemodel = false,
+	})
+	model.PrimaryPart = compiled.PrimaryPart
+
+	-- Mount up to 3 scaled MagicaVoxel showcase rods standing cleanly in the rack slots!
+	local list = if #ownedRods > 0 then ownedRods else { { id = "StarterRod", level = 1 } }
+	local slotXs = if #list == 1 then { 0 } elseif #list == 2 then { -1.35, 1.35 } else { -1.85, 0, 1.85 }
+	for i = 1, math.min(#list, 3) do
+		local entry = list[i]
+		local rodModel = RodModelBuilder.buildShowcaseModel(entry.id, entry.level, false)
+		rodModel.Name = "DisplayRod_" .. tostring(i)
+		scaleAnchoredModel(rodModel, 0.62)
+		-- Tilt upward cleanly resting against the rack crossbeam!
+		local rodCF = anchorCF * CFrame.new(slotXs[i], 1.75, 0.28) * CFrame.Angles(math.rad(76), 0, 0)
+		rodModel:PivotTo(rodCF)
+		rodModel.Parent = model
+	end
+
+	return model
+end
+
+-- 9. Plot Shoreline Evolving Figurine / Trophy Pedestal (Tier 1 Anchor -> Tier 2 Lighthouse -> Tier 3 Rotating Trophy Fish!)
+function HarborPropBuilder.buildPlotTrophyFigurine(anchorCF: CFrame, tier: number, trophyFishId: string?): {
+	model: Model,
+	spinnerModel: Model?,
+	spinnerBaseCF: CFrame?,
+}
+	local model = Instance.new("Model")
+	model.Name = "PlotTrophyFigurine"
+	local tLvl = math.clamp(math.floor(tier or 1), 1, 3)
+
+	local g = MagicaVoxelKit.createGrid(0.45)
+	local pal: MagicaVoxelKit.VoxelPalette = {
+		stoneDark = { color = Color3.fromRGB(84, 92, 108) },
+		stoneLight = { color = Color3.fromRGB(168, 176, 192) },
+		gold = { color = Color3.fromRGB(246, 198, 56), material = Enum.Material.Metal },
+		wood = { color = Color3.fromRGB(142, 92, 48) },
+		navy = { color = Color3.fromRGB(32, 62, 128) },
+		red = { color = Color3.fromRGB(228, 62, 56) },
+		white = { color = Color3.fromRGB(246, 248, 255) },
+		glow = { color = Color3.fromRGB(108, 236, 255), material = Enum.Material.Neon, nightLantern = true },
+		amber = { color = Color3.fromRGB(255, 224, 118), material = Enum.Material.Neon, nightLantern = true },
+	}
+	-- Stepped octagonal stone-and-gold pedestal plinth
+	g:fillBox(-4, 1, -4, 4, 1, 4, "stoneDark", false)
+	g:fillBox(-3, 2, -3, 3, 4, 3, "stoneLight", false)
+	g:fillBox(-3, 5, -3, 3, 5, 3, if tLvl >= 3 then "gold" else "stoneDark", false)
+	g:fillBox(-2, 6, -2, 2, 6, 2, if tLvl >= 3 then "navy" else "gold", false)
+
+	if tLvl == 1 then
+		-- Tier 1: Sculpted Brass & Timber Nautical Anchor Figurine
+		g:fillBox(0, 7, 0, 0, 14, 0, "gold", false)
+		g:fillBox(-2, 12, 0, 2, 12, 0, "wood", false)
+		g:fillBox(-3, 7, 0, 3, 8, 0, "gold", false)
+		g:set(-3, 9, 0, "gold")
+		g:set(3, 9, 0, "gold")
+		g:set(0, 15, 0, "amber")
+	elseif tLvl == 2 then
+		-- Tier 2: Miniature Striped Harbor Lighthouse Figurine
+		g:fillBox(-2, 7, -2, 2, 9, 2, "white", false)
+		g:fillBox(-2, 10, -2, 2, 11, 2, "red", false)
+		g:fillBox(-1, 12, -1, 1, 13, 1, "white", false)
+		g:fillBox(-1, 14, -1, 1, 15, 1, "amber", false)
+		g:fillBox(-2, 16, -2, 2, 16, 2, "red", false)
+		g:set(0, 17, 0, "gold")
+	else
+		-- Tier 3: Illuminated Royal Crown Pedestal (hosts rotating 3D MagicaVoxel Trophy Fish above!)
+		g:setMirrored(2, 7, -2, "gold")
+		g:setMirrored(2, 7, 2, "gold")
+		g:fillBox(-1, 7, -1, 1, 7, 1, "glow", false)
+	end
+
+	local compiled = MagicaVoxelKit.compile(g, pal, {
+		name = "TrophyPedestalVoxels",
+		originCF = anchorCF,
+		parent = model,
+		defaultCanCollide = false,
+		defaultCanQuery = false,
+		lightColor = if tLvl >= 3 then Color3.fromRGB(118, 236, 255) else Color3.fromRGB(255, 214, 112),
+		lightOffset = Vector3.new(0, 6.2, 0),
+		lightRange = 14,
+		lightDayBrightness = 0.25,
+		lightNightBrightness = 1.6,
+		tagAsRemodel = false,
+	})
+	model.PrimaryPart = compiled.PrimaryPart
+
+	local spinnerModel: Model? = nil
+	local spinnerBaseCF: CFrame? = nil
+	if tLvl >= 3 then
+		local fishId = if type(trophyFishId) == "string" and trophyFishId ~= "" then trophyFishId else "SunburstMarlin"
+		local ok, fish = pcall(BrickFishBuilder.build, fishId, "Golden")
+		if ok and fish then
+			fish.Name = "TrophyFishFigurine"
+			scaleAnchoredModel(fish, 0.72)
+			local baseCF = anchorCF * CFrame.new(0, 4.9, 0)
+			fish:PivotTo(baseCF)
+			fish.Parent = model
+			spinnerModel = fish
+			spinnerBaseCF = baseCF
+		end
+	end
+
+	return {
+		model = model,
+		spinnerModel = spinnerModel,
+		spinnerBaseCF = spinnerBaseCF,
+	}
+end
+
+-- 10. Plot Boulevard Side Nautical Crate & Mini Fish Figurine Stand
+function HarborPropBuilder.buildSideNauticalStand(anchorCF: CFrame): Model
+	local model = Instance.new("Model")
+	model.Name = "SideNauticalStand"
+
+	local g = MagicaVoxelKit.createGrid(0.42)
+	local pal: MagicaVoxelKit.VoxelPalette = {
+		woodDark = { color = Color3.fromRGB(108, 66, 36) },
+		woodLight = { color = Color3.fromRGB(186, 134, 78) },
+		brass = { color = Color3.fromRGB(224, 178, 62), material = Enum.Material.Metal },
+		rope = { color = Color3.fromRGB(224, 198, 142) },
+		teal = { color = Color3.fromRGB(52, 198, 214) },
+		lantern = { color = Color3.fromRGB(255, 224, 128), material = Enum.Material.Neon, nightLantern = true },
+	}
+	-- Wooden shipping crate + harbor barrel + brass miniature fish figurine + dock lantern
+	g:fillBox(-3, 1, -2, 1, 5, 2, "woodLight", false)
+	g:fillBox(-3, 1, -2, 1, 1, 2, "woodDark", false)
+	g:fillBox(-3, 5, -2, 1, 5, 2, "woodDark", false)
+	-- Side barrel with brass hoops
+	g:fillBox(2, 1, -1, 4, 4, 1, "woodDark", false)
+	g:fillBox(2, 2, -1, 4, 2, 1, "brass", false)
+	g:fillBox(2, 4, -1, 4, 4, 1, "rope", false)
+	-- Miniature brass & teal fish figurine perched atop the crate
+	g:fillBox(-2, 6, 0, 0, 6, 0, "brass", false)
+	g:fillBox(-2, 7, 0, 0, 8, 0, "teal", false)
+	g:set(-3, 7, 0, "brass")
+	g:set(1, 8, 0, "brass")
+	-- Warm dock lantern beside figurine
+	g:set(3, 5, 0, "brass")
+	g:set(3, 6, 0, "lantern")
+	g:set(3, 7, 0, "brass")
+
+	local compiled = MagicaVoxelKit.compile(g, pal, {
+		name = "NauticalStandVoxels",
+		originCF = anchorCF,
+		parent = model,
+		defaultCanCollide = false,
+		defaultCanQuery = false,
+		lightColor = Color3.fromRGB(255, 212, 114),
+		lightOffset = Vector3.new(1.2, 3.0, 0),
+		lightRange = 12,
+		lightDayBrightness = 0.2,
+		lightNightBrightness = 1.4,
+		tagAsRemodel = false,
+	})
+	model.PrimaryPart = compiled.PrimaryPart
+	return model
+end
+
+-- 11. Harbor Shop Plaza Rod Showcase Pedestal (displays prestige rods flanking the physical Shop!)
+function HarborPropBuilder.buildPlazaRodPedestal(anchorCF: CFrame, rodId: string, labelText: string?): Model
+	local model = Instance.new("Model")
+	model.Name = "PlazaRodPedestal_" .. rodId
+	local rodInfo = RodsConfig.ById[rodId] or RodsConfig.ById.CaptainRod
+
+	local g = MagicaVoxelKit.createGrid(0.45)
+	local pal: MagicaVoxelKit.VoxelPalette = {
+		marble = { color = Color3.fromRGB(234, 238, 246) },
+		navy = { color = Color3.fromRGB(28, 46, 86) },
+		gold = { color = Color3.fromRGB(246, 198, 56), material = Enum.Material.Metal },
+		glow = { color = rodInfo.color, material = Enum.Material.Neon, nightLantern = true },
+	}
+	g:fillBox(-3, 1, -3, 3, 1, 3, "navy", false)
+	g:fillBox(-2, 2, -2, 2, 5, 2, "marble", false)
+	g:fillBox(-3, 6, -3, 3, 6, 3, "gold", false)
+	g:fillBox(-2, 7, -2, 2, 7, 2, "navy", false)
+	g:fillBox(-1, 7, -1, 1, 7, 1, "glow", false)
+
+	local compiled = MagicaVoxelKit.compile(g, pal, {
+		name = "PedestalBase",
+		originCF = anchorCF,
+		parent = model,
+		defaultCanCollide = false,
+		defaultCanQuery = false,
+		lightColor = rodInfo.color,
+		lightOffset = Vector3.new(0, 4.5, 0),
+		lightRange = 12,
+		lightDayBrightness = 0.25,
+		lightNightBrightness = 1.5,
+		tagAsRemodel = false,
+	})
+	model.PrimaryPart = compiled.PrimaryPart
+
+	local rodShowcase = RodModelBuilder.buildShowcaseModel(rodId, 5, true)
+	rodShowcase.Name = "ShowcaseRod_" .. rodId
+	scaleAnchoredModel(rodShowcase, 0.72)
+	rodShowcase:PivotTo(anchorCF * CFrame.new(0, 5.4, 0) * CFrame.Angles(math.rad(65), 0, 0))
+	rodShowcase.Parent = model
+	CollectionService:AddTag(rodShowcase, "FusionSpinner")
+
+	if labelText and compiled.PrimaryPart then
+		local bb = Instance.new("BillboardGui")
+		bb.Size = UDim2.fromOffset(156, 30)
+		bb.StudsOffset = Vector3.new(0, 9.6, 0)
+		bb.MaxDistance = 32
+		bb.AlwaysOnTop = false
+		bb.Parent = compiled.PrimaryPart
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.fromScale(1, 1)
+		lbl.BackgroundColor3 = Color3.fromRGB(20, 26, 38)
+		lbl.BackgroundTransparency = 0.12
+		lbl.FontFace = Palette.Fonts.Heading
+		lbl.Text = labelText
+		lbl.TextColor3 = rodInfo.accentColor
+		lbl.TextSize = 12
+		lbl.Parent = bb
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, 8)
+		c.Parent = lbl
+		local s = Instance.new("UIStroke")
+		s.Thickness = 2
+		s.Color = rodInfo.color
+		s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		s.Parent = lbl
+	end
+
+	return model
+end
+
+-- 12. Fusion Station Side-Space Crystal Fish Figurine Pedestal
+function HarborPropBuilder.buildFusionCrystalPedestal(anchorCF: CFrame, fishId: string, mutationId: string?): Model
+	local model = Instance.new("Model")
+	model.Name = "FusionCrystalPedestal_" .. fishId
+
+	local g = MagicaVoxelKit.createGrid(0.45)
+	local pal: MagicaVoxelKit.VoxelPalette = {
+		slate = { color = Color3.fromRGB(48, 54, 74) },
+		violet = { color = Color3.fromRGB(168, 92, 248), material = Enum.Material.Neon, nightLantern = true },
+		cyan = { color = Color3.fromRGB(92, 236, 255), material = Enum.Material.Neon, nightLantern = true },
+		gold = { color = Color3.fromRGB(246, 198, 56), material = Enum.Material.Metal },
+	}
+	g:fillBox(-3, 1, -3, 3, 1, 3, "slate", false)
+	g:fillBox(-2, 2, -2, 2, 4, 2, "slate", false)
+	g:setMirrored(2, 5, -2, "violet")
+	g:setMirrored(2, 5, 2, "cyan")
+	g:fillBox(-1, 5, -1, 1, 5, 1, "gold", false)
+
+	local compiled = MagicaVoxelKit.compile(g, pal, {
+		name = "CrystalPlinth",
+		originCF = anchorCF,
+		parent = model,
+		defaultCanCollide = false,
+		defaultCanQuery = false,
+		lightColor = Color3.fromRGB(168, 112, 255),
+		lightOffset = Vector3.new(0, 4.2, 0),
+		lightRange = 12,
+		lightDayBrightness = 0.25,
+		lightNightBrightness = 1.6,
+		tagAsRemodel = false,
+	})
+	model.PrimaryPart = compiled.PrimaryPart
+
+	local ok, fish = pcall(BrickFishBuilder.build, fishId, mutationId)
+	if ok and fish then
+		fish.Name = "CrystalFigurine_" .. fishId
+		scaleAnchoredModel(fish, 0.72)
+		fish:PivotTo(anchorCF * CFrame.new(0, 4.4, 0))
+		fish.Parent = model
+		CollectionService:AddTag(fish, "FusionSpinner")
+	end
+
+	return model
+end
+
+-- 13. Grand MagicaVoxel 3D Harbor Leaderboard Pavilion (3 Live SurfaceGui Boards + Top-3 Gold/Silver/Bronze Avatar Podiums + Prompt!)
+function HarborPropBuilder.buildLeaderboardPavilion(anchorCF: CFrame): {
+	model: Model,
+	promptPart: BasePart,
+	boards: { [string]: { rows: { TextLabel }, titleLabel: TextLabel } },
+	podiumAnchors: { CFrame },
+	podiumLabels: { TextLabel },
+}
+	local model = Instance.new("Model")
+	model.Name = "HarborLeaderboardPavilion"
+
+	local g = MagicaVoxelKit.createGrid(0.6)
+	local pal: MagicaVoxelKit.VoxelPalette = {
+		stone = { color = Color3.fromRGB(86, 94, 112) },
+		woodDark = { color = Color3.fromRGB(78, 50, 30) },
+		woodMid = { color = Color3.fromRGB(128, 82, 44) },
+		navy = { color = Color3.fromRGB(26, 44, 84) },
+		gold = { color = Color3.fromRGB(246, 198, 54), material = Enum.Material.Metal },
+		lantern = { color = Color3.fromRGB(255, 224, 122), material = Enum.Material.Neon, nightLantern = true },
+	}
+	-- Wide stepped stone terrace + 4 timber columns + overhanging navy-and-gold harbor roof
+	g:fillBox(-22, 1, -4, 22, 1, 4, "stone", false)
+	g:fillBox(-20, 2, -3, 20, 2, 3, "woodDark", false)
+	for _, px in ipairs({ -19, -7, 7, 19 }) do
+		g:fillBox(px, 3, -1, px, 17, 0, "woodDark", false)
+		g:set(px, 16, 1, "gold")
+		g:set(px, 15, 1, "lantern")
+	end
+	-- Backing wall & overhanging roof canopy
+	g:fillBox(-19, 3, -2, 19, 16, -2, "woodMid", false)
+	g:fillBox(-21, 17, -4, 21, 18, 3, "navy", false)
+	g:fillBox(-22, 17, 3, 22, 17, 3, "gold", false)
+	g:fillBox(-18, 19, -2, 18, 19, 1, "gold", false)
+
+	local compiled = MagicaVoxelKit.compile(g, pal, {
+		name = "PavilionVoxels",
+		originCF = anchorCF,
+		parent = model,
+		defaultCanCollide = true,
+		defaultCanQuery = true,
+		lightColor = Color3.fromRGB(255, 214, 118),
+		lightOffset = Vector3.new(0, 10.5, 2.5),
+		lightRange = 28,
+		lightDayBrightness = 0.35,
+		lightNightBrightness = 2.0,
+		tagAsRemodel = false,
+	})
+
+	-- Invisible collision-free center anchor for prompt & PrimaryPart
+	local centerBase = makePart({
+		name = "PavilionAnchor",
+		size = Vector3.new(4, 1, 4),
+		cf = anchorCF * CFrame.new(0, 1.2, 2.2),
+		color = Color3.fromRGB(255, 255, 255),
+		transparency = 1,
+		canCollide = false,
+		parent = model,
+	})
+	model.PrimaryPart = centerBase
+
+	local boardSpecs = {
+		{ key = "TotalEarned", title = "💰 RICHEST HARBORS", accent = Color3.fromRGB(72, 224, 128), x = -7.8 },
+		{ key = "TotalCatches", title = "🐟 MASTER ANGLERS", accent = Color3.fromRGB(72, 198, 255), x = 0.0 },
+		{ key = "Level", title = "⭐ TOP CAPTAINS", accent = Color3.fromRGB(255, 206, 56), x = 7.8 },
+	}
+	local boards: { [string]: { rows: { TextLabel }, titleLabel: TextLabel } } = {}
+
+	for _, spec in ipairs(boardSpecs) do
+		local screen = makePart({
+			name = "Board_" .. spec.key,
+			size = Vector3.new(6.8, 7.6, 0.3),
+			cf = anchorCF * CFrame.new(spec.x, 5.8, -0.85),
+			color = Color3.fromRGB(18, 22, 32),
+			mat = Enum.Material.SmoothPlastic,
+			parent = model,
+		})
+
+		local sg = Instance.new("SurfaceGui")
+		sg.Name = "LeaderboardSurface"
+		sg.Face = Enum.NormalId.Back -- Faces +Z toward the Boulevard!
+		sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		sg.PixelsPerStud = 42
+		sg.LightInfluence = 0.15
+		sg.Parent = screen
+
+		local bg = Instance.new("Frame")
+		bg.Size = UDim2.fromScale(1, 1)
+		bg.BackgroundColor3 = Color3.fromRGB(20, 24, 34)
+		bg.BorderSizePixel = 0
+		bg.Parent = sg
+
+		local header = Instance.new("Frame")
+		header.Size = UDim2.new(1, 0, 0, 44)
+		header.BackgroundColor3 = spec.accent
+		header.BorderSizePixel = 0
+		header.Parent = bg
+
+		local titleLbl = Instance.new("TextLabel")
+		titleLbl.Name = "Title"
+		titleLbl.Size = UDim2.new(1, -12, 1, 0)
+		titleLbl.Position = UDim2.new(0, 6, 0, 0)
+		titleLbl.BackgroundTransparency = 1
+		titleLbl.FontFace = Palette.Fonts.Banner
+		titleLbl.Text = spec.title
+		titleLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+		titleLbl.TextScaled = true
+		titleLbl.Parent = header
+		local ts = Instance.new("UIStroke")
+		ts.Thickness = 2
+		ts.Color = Color3.fromRGB(12, 16, 24)
+		ts.Parent = titleLbl
+
+		local rows: { TextLabel } = {}
+		for r = 1, 10 do
+			local rowLbl = Instance.new("TextLabel")
+			rowLbl.Name = "Row_" .. tostring(r)
+			rowLbl.Size = UDim2.new(1, -14, 0, 25)
+			rowLbl.Position = UDim2.new(0, 7, 0, 48 + (r - 1) * 26)
+			rowLbl.BackgroundColor3 = if r == 1
+				then Color3.fromRGB(72, 58, 22)
+				elseif r == 2 then Color3.fromRGB(54, 58, 68)
+				elseif r == 3 then Color3.fromRGB(64, 44, 30)
+				elseif r % 2 == 0 then Color3.fromRGB(26, 32, 46)
+				else Color3.fromRGB(22, 27, 38)
+			rowLbl.BackgroundTransparency = 0.08
+			rowLbl.BorderSizePixel = 0
+			rowLbl.FontFace = Palette.Fonts.Heading
+			rowLbl.TextXAlignment = Enum.TextXAlignment.Left
+			rowLbl.TextColor3 = if r == 1
+				then Color3.fromRGB(255, 224, 92)
+				elseif r == 2 then Color3.fromRGB(226, 234, 248)
+				elseif r == 3 then Color3.fromRGB(246, 174, 112)
+				else Color3.fromRGB(220, 228, 240)
+			rowLbl.TextSize = 15
+			rowLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			rowLbl.Text = string.format(" #%d  ---", r)
+			rowLbl.Parent = bg
+			local rc = Instance.new("UICorner")
+			rc.CornerRadius = UDim.new(0, 5)
+			rc.Parent = rowLbl
+			table.insert(rows, rowLbl)
+		end
+
+		boards[spec.key] = {
+			rows = rows,
+			titleLabel = titleLbl,
+		}
+	end
+
+	-- Top-3 Gold / Silver / Bronze MagicaVoxel Avatar Podiums standing cleanly in front of the Pavilion terrace!
+	local podiumDefs = {
+		{ rank = 1, x = 0.0, z = 5.2, h = 2.4, topCol = Color3.fromRGB(246, 198, 52), baseCol = Color3.fromRGB(168, 128, 34), badge = "🥇 #1" },
+		{ rank = 2, x = -5.2, z = 5.2, h = 1.75, topCol = Color3.fromRGB(204, 214, 228), baseCol = Color3.fromRGB(118, 128, 146), badge = "🥈 #2" },
+		{ rank = 3, x = 5.2, z = 5.2, h = 1.35, topCol = Color3.fromRGB(214, 142, 78), baseCol = Color3.fromRGB(132, 82, 46), badge = "🥉 #3" },
+	}
+	local podiumAnchors: { CFrame } = {}
+	local podiumLabels: { TextLabel } = {}
+
+	for _, pd in ipairs(podiumDefs) do
+		local pedBase = makePart({
+			name = "PodiumBase_" .. tostring(pd.rank),
+			size = Vector3.new(3.8, pd.h, 3.4),
+			cf = anchorCF * CFrame.new(pd.x, pd.h * 0.5 + 0.1, pd.z),
+			color = pd.baseCol,
+			mat = Enum.Material.SmoothPlastic,
+			canCollide = true,
+			parent = model,
+		})
+		makePart({
+			name = "PodiumCap_" .. tostring(pd.rank),
+			size = Vector3.new(4.1, 0.32, 3.7),
+			cf = anchorCF * CFrame.new(pd.x, pd.h + 0.16, pd.z),
+			color = pd.topCol,
+			mat = Enum.Material.Metal,
+			canCollide = false,
+			parent = model,
+		})
+
+		-- Crisp front Brass Stat Plaque ("🥇 Name • $125.4K") facing +Z toward Boulevard
+		local plaque = makePart({
+			name = "PodiumPlaque_" .. tostring(pd.rank),
+			size = Vector3.new(3.4, 1.05, 0.14),
+			cf = anchorCF * CFrame.new(pd.x, math.max(0.75, pd.h * 0.52), pd.z + 1.74),
+			color = Color3.fromRGB(24, 28, 40),
+			mat = Enum.Material.SmoothPlastic,
+			parent = model,
+		})
+		local psg = Instance.new("SurfaceGui")
+		psg.Name = "PlaqueGui"
+		psg.Face = Enum.NormalId.Back
+		psg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		psg.PixelsPerStud = 60
+		psg.LightInfluence = 0.15
+		psg.Parent = plaque
+
+		local pBg = Instance.new("Frame")
+		pBg.Size = UDim2.fromScale(1, 1)
+		pBg.BackgroundColor3 = Color3.fromRGB(20, 24, 34)
+		pBg.BorderSizePixel = 0
+		pBg.Parent = psg
+		local pStroke = Instance.new("UIStroke")
+		pStroke.Thickness = 4
+		pStroke.Color = pd.topCol
+		pStroke.Parent = pBg
+
+		local pLbl = Instance.new("TextLabel")
+		pLbl.Name = "PlaqueText"
+		pLbl.Size = UDim2.new(1, -10, 1, -6)
+		pLbl.Position = UDim2.new(0, 5, 0, 3)
+		pLbl.BackgroundTransparency = 1
+		pLbl.FontFace = Palette.Fonts.Banner
+		pLbl.Text = pd.badge .. "\n---"
+		pLbl.TextColor3 = pd.topCol
+		pLbl.TextScaled = true
+		pLbl.TextWrapped = true
+		pLbl.Parent = pBg
+
+		-- Standing CFrame atop the podium facing +Z (toward Boulevard)
+		podiumAnchors[pd.rank] = anchorCF * CFrame.new(pd.x, pd.h + 0.34, pd.z) * CFrame.Angles(0, math.pi, 0)
+		podiumLabels[pd.rank] = pLbl
+
+		-- Subtle rotating Golden Crown Halo floating above #1 Podium!
+		if pd.rank == 1 then
+			local haloModel = Instance.new("Model")
+			haloModel.Name = "PodiumCrownHalo"
+			local haloCenter = makePart({
+				name = "HaloCore",
+				size = Vector3.new(0.3, 0.3, 0.3),
+				cf = anchorCF * CFrame.new(pd.x, pd.h + 6.9, pd.z),
+				color = pd.topCol,
+				transparency = 1,
+				parent = haloModel,
+			})
+			haloModel.PrimaryPart = haloCenter
+			for b = 0, 5 do
+				local a = math.rad(b * 60)
+				makePart({
+					name = "CrownGem_" .. tostring(b + 1),
+					size = Vector3.new(0.45, 0.36, 0.24),
+					cf = haloCenter.CFrame * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, 1.35),
+					color = if b % 2 == 0 then Color3.fromRGB(255, 224, 82) else Color3.fromRGB(118, 242, 255),
+					mat = Enum.Material.Neon,
+					parent = haloModel,
+				})
+			end
+			haloModel.Parent = model
+			CollectionService:AddTag(haloModel, "FusionSpinner")
+		end
+		local _ = pedBase
+	end
+
+	return {
+		model = model,
+		promptPart = centerBase,
+		boards = boards,
+		podiumAnchors = podiumAnchors,
+		podiumLabels = podiumLabels,
+	}
+end
+
+-- 14. Flush Matte MagicaVoxel Harbor Station Teleport Pad (0 Studs, non-blocking walk-over ring + interactive prompt anchor!)
+function HarborPropBuilder.buildTeleportPad(anchorCF: CFrame, accentColor: Color3, labelText: string): {
+	model: Model,
+	promptPart: BasePart,
+}
+	local model = Instance.new("Model")
+	model.Name = "HarborTeleportPad_" .. labelText:gsub("%s+", "")
+
+	-- Outer stone-and-brass flat ring (flush with ground so players walk effortlessly over it!)
+	local outer = makePart({
+		name = "PadStoneRing",
+		size = Vector3.new(0.24, 6.8, 6.8),
+		cf = anchorCF * CFrame.new(0, 0.12, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		color = Color3.fromRGB(64, 72, 92),
+		mat = Enum.Material.SmoothPlastic,
+		shape = Enum.PartType.Cylinder,
+		canCollide = false,
+		parent = model,
+	})
+	model.PrimaryPart = outer
+
+	makePart({
+		name = "PadBrassRim",
+		size = Vector3.new(0.28, 5.7, 5.7),
+		cf = anchorCF * CFrame.new(0, 0.14, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		color = Color3.fromRGB(232, 186, 62),
+		mat = Enum.Material.Metal,
+		shape = Enum.PartType.Cylinder,
+		canCollide = false,
+		parent = model,
+	})
+
+	local glowRing = makePart({
+		name = "PadNeonCore",
+		size = Vector3.new(0.30, 4.6, 4.6),
+		cf = anchorCF * CFrame.new(0, 0.16, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		color = accentColor,
+		mat = Enum.Material.Neon,
+		shape = Enum.PartType.Cylinder,
+		transparency = 0.25,
+		canCollide = false,
+		parent = model,
+	})
+	CollectionService:AddTag(glowRing, "NightLantern")
+	glowRing:SetAttribute("DayColor", accentColor)
+
+	makePart({
+		name = "PadInnerDeck",
+		size = Vector3.new(0.32, 3.4, 3.4),
+		cf = anchorCF * CFrame.new(0, 0.17, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		color = Color3.fromRGB(26, 32, 46),
+		mat = Enum.Material.SmoothPlastic,
+		shape = Enum.PartType.Cylinder,
+		canCollide = false,
+		parent = model,
+	})
+
+	-- Soft upward waypoint sparkles
+	local sp = Instance.new("ParticleEmitter")
+	sp.Name = "TeleportPadSparkles"
+	sp.Color = ColorSequence.new(accentColor, Color3.fromRGB(255, 255, 255))
+	sp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.22), NumberSequenceKeypoint.new(1, 0) })
+	sp.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(1, 1) })
+	sp.Lifetime = NumberRange.new(0.8, 1.4)
+	sp.Rate = 5
+	sp.Speed = NumberRange.new(1.2, 2.4)
+	sp.EmissionDirection = Enum.NormalId.Right -- Cylinder's +X axis points upward when rotated 90 deg on Z!
+	sp.LightEmission = 0.85
+	sp.Parent = glowRing
+
+	-- Close-range floating station waypoint tag (max 24 studs per design.md!)
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "TeleportPadSign"
+	bb.Size = UDim2.fromOffset(150, 28)
+	bb.StudsOffset = Vector3.new(0, 4.2, 0)
+	bb.MaxDistance = 24
+	bb.AlwaysOnTop = false
+	bb.Parent = outer
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundColor3 = Color3.fromRGB(20, 26, 38)
+	lbl.BackgroundTransparency = 0.16
+	lbl.FontFace = Palette.Fonts.Heading
+	lbl.Text = "🧭 " .. labelText
+	lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+	lbl.TextSize = 12
+	lbl.Parent = bb
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 8)
+	c.Parent = lbl
+	local s = Instance.new("UIStroke")
+	s.Thickness = 2
+	s.Color = accentColor
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = lbl
+
+	return {
+		model = model,
+		promptPart = outer,
 	}
 end
 

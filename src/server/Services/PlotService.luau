@@ -10,6 +10,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local HarborConfig = require(Shared.Config.Harbor)
+local RodsConfig = require(Shared.Config.Rods)
+local FishConfig = require(Shared.Config.Fish)
+local RarityConfig = require(Shared.Config.Rarity)
+local StationsConfig = require(Shared.Config.Stations)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -62,6 +66,9 @@ local function resetPlotAttributes(plotModel: Model)
 	plotModel:SetAttribute("AquariumCapacity", HarborConfig.Aquarium.levels[1].capacity)
 	plotModel:SetAttribute("AquariumBonusPct", 0)
 	plotModel:SetAttribute("AquariumFishJson", "[]")
+	plotModel:SetAttribute("OwnerLevel", 1)
+	plotModel:SetAttribute("TopOwnedRodsJson", "[]")
+	plotModel:SetAttribute("TrophyFishId", "")
 	setNameplate(plotModel, "")
 end
 
@@ -153,6 +160,74 @@ function PlotService.teleportToPlot(player: Player)
 	end
 end
 
+function PlotService.resolveStationCFrame(player: Player, stationId: string): CFrame?
+	local info = StationsConfig.ById[stationId]
+	if not info then
+		return nil
+	end
+	if stationId == "MyPlot" then
+		local spawnPart = PlotService.getPlotPart(player, "PlotSpawn")
+		if spawnPart then
+			return spawnPart.CFrame + Vector3.new(0, 3.2, 0)
+		end
+		return CFrame.new(info.fallbackPos)
+	end
+
+	local targetPos = info.fallbackPos
+	local lookTarget = info.lookAtPos
+	if info.landmarkName then
+		local lm = workspace:FindFirstChild(info.landmarkName, true)
+		if lm then
+			local basePos = if lm:IsA("BasePart") then lm.Position elseif lm:IsA("Model") then lm:GetPivot().Position else nil
+			if basePos then
+				targetPos = Vector3.new(basePos.X + info.frontOffset.X, math.max(6.8, basePos.Y + info.frontOffset.Y), basePos.Z + info.frontOffset.Z)
+				lookTarget = Vector3.new(basePos.X, targetPos.Y, basePos.Z)
+			end
+		end
+	end
+
+	if lookTarget and (lookTarget - targetPos).Magnitude > 0.5 then
+		return CFrame.lookAt(targetPos, lookTarget)
+	end
+	return CFrame.new(targetPos)
+end
+
+function PlotService.teleportToStation(player: Player, stationId: any): boolean
+	if not StationsConfig.isValidStation(stationId) then
+		Net.get("ActionError"):FireClient(player, {
+			code = "InvalidStation",
+			message = "Unknown Harbor station! Sail your Boat to visit islands.",
+		})
+		return false
+	end
+
+	local id = stationId :: string
+	local targetCF = PlotService.resolveStationCFrame(player, id)
+	if not targetCF then
+		return false
+	end
+
+	for _, cb in ipairs(onTeleportHomeCallbacks) do
+		cb(player)
+	end
+
+	local char = player.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	if not hrp then
+		return false
+	end
+	hrp.AssemblyLinearVelocity = Vector3.zero
+	hrp.CFrame = targetCF
+
+	local info = StationsConfig.ById[id]
+	Net.get("UpgradeFeedback"):FireClient(player, {
+		category = "Teleport",
+		itemId = id,
+		displayName = string.format("%s Arrived at %s!", info.icon, info.displayName),
+	})
+	return true
+end
+
 function PlotService.updatePlotAttributes(player: Player, data: DataService.PlayerData)
 	local plot = PlotService.getPlot(player)
 	if not plot then
@@ -220,6 +295,43 @@ function PlotService.updatePlotAttributes(player: Player, data: DataService.Play
 	end
 	local aqOk, aqEncoded = pcall(HttpService.JSONEncode, HttpService, swimList)
 	plot:SetAttribute("AquariumFishJson", if aqOk then aqEncoded else "[]")
+
+	-- Replicate owner level, top 3 owned rods (for Plot Rod Rack), and rarest discovered species (for Shoreline Trophy Figurine!)
+	plot:SetAttribute("OwnerLevel", math.max(1, math.floor(tonumber(data.level) or 1)))
+	local topRods: { { id: string, level: number } } = {}
+	for i = #RodsConfig.List, 1, -1 do
+		local r = RodsConfig.List[i]
+		if data.rods and data.rods[r.id] then
+			table.insert(topRods, {
+				id = r.id,
+				level = DataService.getRodLevel(data, r.id),
+			})
+			if #topRods >= 3 then
+				break
+			end
+		end
+	end
+	local rodsOk, rodsEncoded = pcall(HttpService.JSONEncode, HttpService, topRods)
+	plot:SetAttribute("TopOwnedRodsJson", if rodsOk then rodsEncoded else "[]")
+
+	local bestFishId = ""
+	local bestRank = 0
+	if type(data.index) == "table" then
+		for fId, entry in pairs(data.index) do
+			if type(entry) == "table" and (tonumber(entry.caught) or 0) > 0 then
+				local fInfo = FishConfig.ById[fId]
+				if fInfo then
+					local tier = RarityConfig.Tiers[fInfo.rarity]
+					local rank = (if tier then tier.order else 1) * 10000 + (fInfo.baseValue or 0)
+					if rank > bestRank then
+						bestRank = rank
+						bestFishId = fId
+					end
+				end
+			end
+		end
+	end
+	plot:SetAttribute("TrophyFishId", bestFishId)
 end
 
 local function assignPlot(player: Player, data: DataService.PlayerData)
@@ -326,6 +438,17 @@ function PlotService.Init()
 		if plotIdByPlayer[player] then
 			PlotService.teleportToPlot(player)
 		end
+	end)
+
+	Net.get("TeleportStation").OnServerEvent:Connect(function(player, stationId)
+		if not RateLimiter.allow(player, "TeleportStation", HarborConfig.Interaction.teleportHomeCooldown) then
+			Net.get("ActionError"):FireClient(player, {
+				code = "TeleportCooldown",
+				message = "Station travel cooling down — wait a moment!",
+			})
+			return
+		end
+		PlotService.teleportToStation(player, stationId)
 	end)
 
 	Players.PlayerRemoving:Connect(releasePlot)

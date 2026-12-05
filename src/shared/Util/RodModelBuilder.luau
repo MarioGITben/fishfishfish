@@ -7,6 +7,7 @@
 -- 3. Studio Showcase Models (RodModelBuilder.buildShowcaseModel)
 -- Supports Permanent Rod Upgrade visual perks (Lv.3 glowing tip, Lv.4 glowing guide cores, Lv.5 MAX sparkle aura)!
 
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RodsConfig = require(Shared.Config.Rods)
@@ -44,6 +45,9 @@ export type RodTheme = {
 	sparkleColorA: Color3?,
 	sparkleColorB: Color3?,
 	baseSparkles: number?,
+	trailColorA: Color3?,
+	trailColorB: Color3?,
+	tipLightRange: number?,
 	outlineColor: Color3,
 }
 
@@ -73,6 +77,12 @@ local THEMES: { [string]: RodTheme } = {
 		guideBind = Color3.fromRGB(166, 98, 52),
 		tipColor = Color3.fromRGB(154, 164, 176),
 		glowColor = Color3.fromRGB(118, 242, 224),
+		sparkleColorA = Color3.fromRGB(232, 198, 128),
+		sparkleColorB = Color3.fromRGB(168, 242, 232),
+		baseSparkles = 0,
+		trailColorA = Color3.fromRGB(255, 248, 224),
+		trailColorB = Color3.fromRGB(128, 222, 212),
+		tipLightRange = 6,
 		outlineColor = Color3.fromRGB(18, 14, 12),
 	},
 
@@ -102,6 +112,12 @@ local THEMES: { [string]: RodTheme } = {
 		guideBind = Color3.fromRGB(118, 246, 224),
 		tipColor = Color3.fromRGB(204, 214, 226),
 		glowColor = Color3.fromRGB(118, 246, 224),
+		sparkleColorA = Color3.fromRGB(72, 226, 248),
+		sparkleColorB = Color3.fromRGB(218, 252, 255),
+		baseSparkles = 4,
+		trailColorA = Color3.fromRGB(118, 246, 224),
+		trailColorB = Color3.fromRGB(46, 198, 226),
+		tipLightRange = 7,
 		outlineColor = Color3.fromRGB(10, 22, 26),
 	},
 
@@ -130,6 +146,12 @@ local THEMES: { [string]: RodTheme } = {
 		guideBind = Color3.fromRGB(244, 114, 28),
 		tipColor = Color3.fromRGB(200, 210, 222),
 		glowColor = Color3.fromRGB(255, 138, 92),
+		sparkleColorA = Color3.fromRGB(255, 114, 152),
+		sparkleColorB = Color3.fromRGB(255, 178, 72),
+		baseSparkles = 6,
+		trailColorA = Color3.fromRGB(255, 108, 166),
+		trailColorB = Color3.fromRGB(255, 168, 62),
+		tipLightRange = 8,
 		outlineColor = Color3.fromRGB(28, 12, 16),
 	},
 
@@ -159,6 +181,12 @@ local THEMES: { [string]: RodTheme } = {
 		guideBind = Color3.fromRGB(214, 174, 86),
 		tipColor = Color3.fromRGB(178, 186, 198),
 		glowColor = Color3.fromRGB(246, 206, 102),
+		sparkleColorA = Color3.fromRGB(76, 152, 255),
+		sparkleColorB = Color3.fromRGB(255, 218, 72),
+		baseSparkles = 8,
+		trailColorA = Color3.fromRGB(68, 146, 255),
+		trailColorB = Color3.fromRGB(255, 214, 62),
+		tipLightRange = 9,
 		outlineColor = Color3.fromRGB(12, 16, 28),
 	},
 
@@ -191,7 +219,10 @@ local THEMES: { [string]: RodTheme } = {
 		glowColor = Color3.fromRGB(255, 222, 86),
 		sparkleColorA = Color3.fromRGB(255, 214, 62),
 		sparkleColorB = Color3.fromRGB(255, 248, 186),
-		baseSparkles = 10,
+		baseSparkles = 12,
+		trailColorA = Color3.fromRGB(255, 204, 42),
+		trailColorB = Color3.fromRGB(255, 250, 198),
+		tipLightRange = 11,
 		outlineColor = Color3.fromRGB(28, 18, 10),
 	},
 
@@ -224,7 +255,10 @@ local THEMES: { [string]: RodTheme } = {
 		glowColor = Color3.fromRGB(122, 242, 255),
 		sparkleColorA = Color3.fromRGB(112, 240, 255),
 		sparkleColorB = Color3.fromRGB(216, 148, 255),
-		baseSparkles = 16,
+		baseSparkles = 18,
+		trailColorA = Color3.fromRGB(112, 240, 255),
+		trailColorB = Color3.fromRGB(216, 148, 255),
+		tipLightRange = 13,
 		outlineColor = Color3.fromRGB(14, 18, 32),
 	},
 }
@@ -489,13 +523,32 @@ local function assembleRod(
 					mat = theme.blankUpperMat
 				end
 			end
-			attachPart(
+			local blankPart = attachPart(
 				root,
 				makeVoxelPart(string.format("Blank_%d_%d", sIdx, sub), Vector3.new(sW, sW, subLen), col, mat, anchored),
 				subCenter,
 				parent,
 				anchored
 			)
+			if isPrismatic and mat == Enum.Material.Neon then
+				CollectionService:AddTag(blankPart, "PrismaticRodNeon")
+			end
+			-- Lv.4+ secondary mid-blank shimmer aura (stage 3)
+			if sIdx == 3 and sub == 0 and (rodLevel >= 4 or isGold or isPrismatic) then
+				local midAura = Instance.new("ParticleEmitter")
+				midAura.Name = "RodBlankShimmer"
+				midAura.Color = ColorSequence.new(theme.sparkleColorA or theme.glowColor, theme.sparkleColorB or Color3.fromRGB(255, 252, 224))
+				midAura.Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.16),
+					NumberSequenceKeypoint.new(1, 0),
+				})
+				midAura.Lifetime = NumberRange.new(0.35, 0.70)
+				midAura.Rate = if rodLevel >= 5 then 10 elseif rodLevel >= 4 then 6 else 4
+				midAura.Speed = NumberRange.new(0.3, 1.0)
+				midAura.SpreadAngle = Vector2.new(180, 180)
+				midAura.LightEmission = 0.85
+				midAura.Parent = blankPart
+			end
 		end
 
 		-- Ferrule joint collar at end of stages 1..3
@@ -537,16 +590,33 @@ local function assembleRod(
 	-- Required `Tip` Part + `RodTip` Attachment (used by EffectsController.getRodTipAttachment!)
 	local tipPart = makeVoxelPart("Tip", Vector3.new(0.20, 0.20, 0.20), tipCol, tipMat, anchored, 0.1)
 	attachPart(root, tipPart, curCF * CFrame.new(0, guideDirY * 0.07, -0.22), parent, anchored)
+	if isPrismatic then
+		CollectionService:AddTag(tipPart, "PrismaticRodNeon")
+	end
 
 	local tipAtt = Instance.new("Attachment")
 	tipAtt.Name = "RodTip"
 	tipAtt.Position = Vector3.new(0, 0, -0.08)
 	tipAtt.Parent = tipPart
 
-	-- Prestige sparkles on GoldenBrickRod, PrismaticIndexRod, OR any rod upgraded to Lv.5 MAX!
+	-- Soft luminous PointLight on high-tier rods (Captain/Golden/Prismatic) OR any rod Lv.3+
+	local hasTipLight = (rodLevel >= 3) or (rodInfo.order >= 4)
+	if hasTipLight then
+		local pl = Instance.new("PointLight")
+		pl.Name = "RodTipGlow"
+		pl.Color = theme.glowColor
+		pl.Brightness = if rodLevel >= 5 then 1.4 elseif rodInfo.order >= 5 then 1.15 else 0.8
+		pl.Range = (theme.tipLightRange or 8) + (rodLevel - 1) * 1.2
+		pl.Parent = tipPart
+	end
+
+	-- Tier-signature & upgrade-scaled tip particles (TealSpinner+, CaptainRod, GoldenBrickRod, PrismaticIndexRod, or any rod Lv.3+)
 	local sparkleRate = theme.baseSparkles or 0
+	if rodLevel >= 3 then
+		sparkleRate += (rodLevel - 2) * 4
+	end
 	if rodLevel >= 5 then
-		sparkleRate = math.max(sparkleRate + 8, 14)
+		sparkleRate = math.max(sparkleRate + 4, 14)
 	end
 	if sparkleRate > 0 then
 		local colA = theme.sparkleColorA or theme.glowColor
@@ -564,10 +634,10 @@ local function assembleRod(
 			sparkles.Color = ColorSequence.new(colA, colB)
 		end
 		sparkles.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.24),
+			NumberSequenceKeypoint.new(0, if rodLevel >= 5 or isPrismatic then 0.28 else 0.22),
 			NumberSequenceKeypoint.new(1, 0),
 		})
-		sparkles.Lifetime = NumberRange.new(0.42, 0.85)
+		sparkles.Lifetime = NumberRange.new(0.42, 0.88)
 		sparkles.Rate = sparkleRate
 		sparkles.Speed = NumberRange.new(0.8, 2.2)
 		sparkles.SpreadAngle = Vector2.new(180, 180)

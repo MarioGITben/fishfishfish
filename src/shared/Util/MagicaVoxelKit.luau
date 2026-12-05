@@ -382,6 +382,8 @@ function MagicaVoxelKit.compile(grid: VoxelCanvas, palette: VoxelPalette, option
 		col.Size = options.colliderBox.size
 		col.CFrame = originCF * CFrame.new(options.colliderBox.offset or Vector3.new(0, options.colliderBox.size.Y * 0.5, 0))
 		col.Transparency = 1
+		col.TopSurface = Enum.SurfaceType.Smooth
+		col.BottomSurface = Enum.SurfaceType.Smooth
 		col.Anchored = true
 		col.CanCollide = true
 		col.CanQuery = true
@@ -400,6 +402,8 @@ function MagicaVoxelKit.compile(grid: VoxelCanvas, palette: VoxelPalette, option
 		host.Size = Vector3.new(0.4, 0.4, 0.4)
 		host.CFrame = originCF * CFrame.new(options.lightOffset or Vector3.new(0, 4, 0))
 		host.Transparency = 1
+		host.TopSurface = Enum.SurfaceType.Smooth
+		host.BottomSurface = Enum.SurfaceType.Smooth
 		host.Anchored = true
 		host.CanCollide = false
 		host.CanQuery = false

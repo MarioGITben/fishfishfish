@@ -23,6 +23,7 @@ local Pool = require(Shared.Util.Pool)
 local Format = require(Shared.Util.Format)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
 local VoxelFishEngine = require(Shared.Util.VoxelFishEngine)
+local RodModelBuilder = require(Shared.Util.RodModelBuilder)
 
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
@@ -312,7 +313,7 @@ local function restoreRigMotors(m: RigMotorMap)
 	end
 end
 
--- Brief glowing air-whoosh Trail off the RodTip during the overhead whip throw!
+-- Rod-themed glowing air-whoosh Trail off the RodTip during the overhead whip throw!
 local function flashRodThrowTrail(char: Model?)
 	if not char then
 		return
@@ -325,36 +326,140 @@ local function flashRodThrowTrail(char: Model?)
 	if not (tip and tip:IsA("BasePart")) then
 		return
 	end
+	local rodId = tostring(tool:GetAttribute("RodId") or "StarterRod")
+	local rodLvl = math.clamp(math.floor(tonumber(tool:GetAttribute("RodLevel")) or 1), 1, 5)
+	local theme = RodModelBuilder.getTheme(rodId)
+	local halfW = 0.22 + (rodLvl - 1) * 0.055 + (if theme.prismaticBlank then 0.08 else 0)
+
 	local a0 = Instance.new("Attachment")
-	a0.Position = Vector3.new(0, 0.25, 0)
+	a0.Position = Vector3.new(0, halfW, 0)
 	a0.Parent = tip
 	local a1 = Instance.new("Attachment")
-	a1.Position = Vector3.new(0, -0.25, 0)
+	a1.Position = Vector3.new(0, -halfW, 0)
 	a1.Parent = tip
 	local trail = Instance.new("Trail")
 	trail.Name = "RodCastWhoosh"
 	trail.Attachment0 = a0
 	trail.Attachment1 = a1
-	trail.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(92, 232, 255)),
-	})
+	if theme.prismaticBlank then
+		trail.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(112, 240, 255)),
+			ColorSequenceKeypoint.new(0.35, Color3.fromRGB(216, 148, 255)),
+			ColorSequenceKeypoint.new(0.70, Color3.fromRGB(142, 248, 224)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 224, 92)),
+		})
+	else
+		trail.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, theme.trailColorA or Color3.fromRGB(255, 255, 255)),
+			ColorSequenceKeypoint.new(1, theme.trailColorB or theme.glowColor),
+		})
+	end
 	trail.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.15),
+		NumberSequenceKeypoint.new(0, 0.12),
 		NumberSequenceKeypoint.new(1, 1.0),
 	})
-	trail.Lifetime = 0.22
-	trail.LightEmission = 0.7
+	trail.Lifetime = 0.22 + (rodLvl - 1) * 0.025
+	trail.LightEmission = 0.85
 	trail.Parent = tip
-	task.delay(0.42, function()
+	task.delay(0.44, function()
 		if trail.Parent then
 			trail.Enabled = false
 		end
 	end)
-	task.delay(0.70, function()
+	task.delay(0.75, function()
 		if trail.Parent then trail:Destroy() end
 		if a0.Parent then a0:Destroy() end
 		if a1.Parent then a1:Destroy() end
+	end)
+end
+
+-- Rarity-tinted active Bite-Charge aura on the held rod tip while struggling with a fish!
+local function clearRodBiteCharge(char: Model?)
+	if not char then
+		return
+	end
+	local tool = char:FindFirstChildOfClass("Tool")
+	if not tool then
+		return
+	end
+	local tip = tool:FindFirstChild("Tip", true)
+	if not tip then
+		return
+	end
+	for _, n in ipairs({ "RodBiteChargeFx", "RodBiteChargeLight" }) do
+		local old = tip:FindFirstChild(n)
+		if old then
+			old:Destroy()
+		end
+	end
+end
+
+local function attachRodBiteCharge(char: Model?, rarity: string)
+	clearRodBiteCharge(char)
+	if not char then
+		return
+	end
+	local tool = char:FindFirstChildOfClass("Tool")
+	if not tool then
+		return
+	end
+	local tip = tool:FindFirstChild("Tip", true)
+	if not (tip and tip:IsA("BasePart")) then
+		return
+	end
+	local tier = RarityConfig.Tiers[rarity] or RarityConfig.Tiers.Common
+	local isHigh = RarityConfig.RareOrBetter[rarity] == true
+
+	local em = Instance.new("ParticleEmitter")
+	em.Name = "RodBiteChargeFx"
+	em.Color = ColorSequence.new(tier.color, Color3.fromRGB(255, 255, 255))
+	em.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, if isHigh then 0.34 else 0.20),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	em.Lifetime = NumberRange.new(0.25, 0.55)
+	em.Rate = if rarity == "Mythic" then 36 elseif rarity == "Legendary" then 28 elseif isHigh then 18 else 8
+	em.Speed = NumberRange.new(2.0, if isHigh then 5.5 else 3.2)
+	em.SpreadAngle = Vector2.new(180, 180)
+	em.LightEmission = 1
+	em.Parent = tip
+
+	if isHigh then
+		local pl = Instance.new("PointLight")
+		pl.Name = "RodBiteChargeLight"
+		pl.Color = tier.color
+		pl.Brightness = if rarity == "Mythic" then 2.6 elseif rarity == "Legendary" then 2.2 else 1.5
+		pl.Range = if rarity == "Mythic" then 16 else 12
+		pl.Parent = tip
+	end
+end
+
+-- Brief luminous energy bead zipping from RodTip down the line on each reel tap!
+local function spawnLineTensionSpark(startPos: Vector3, endPos: Vector3, color: Color3)
+	local orb = Instance.new("Part")
+	orb.Name = "ReelLineSpark"
+	orb.Shape = Enum.PartType.Ball
+	orb.Size = Vector3.new(0.32, 0.32, 0.32)
+	orb.Color = color
+	orb.Material = Enum.Material.Neon
+	orb.Anchored = true
+	orb.CanCollide = false
+	orb.CanQuery = false
+	orb.CanTouch = false
+	orb.CastShadow = false
+	orb.CFrame = CFrame.new(startPos)
+	orb.Parent = effectsFolder
+
+	local tw = TweenService:Create(orb, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		CFrame = CFrame.new(endPos),
+		Size = Vector3.new(0.08, 0.08, 0.08),
+		Transparency = 1,
+	})
+	tw:Play()
+	tw.Completed:Connect(function()
+		if orb.Parent then
+			orb:Destroy()
+		end
 	end)
 end
 
@@ -429,30 +534,45 @@ local function stepFishingRig(rig: FishingRigState, dt: number): boolean
 		torsoYaw = math.rad(math.sin(now * 16) * 4 + rig.yankImpulse * 12)
 		torsoLean = math.rad(-6 - rig.yankImpulse * 10)
 	elseif rig.phase == "Land" then
-		local isBigCatch = RarityConfig.RareOrBetter[rig.celebrateRarity] == true
-		local holdEnd = if isBigCatch then 0.85 else 0.42
+		local rar = rig.celebrateRarity
+		local isBigCatch = RarityConfig.RareOrBetter[rar] == true
+		local isCinematic = (rar == "Legendary" or rar == "Mythic")
+		local holdEnd = if rar == "Mythic" then 1.85 elseif rar == "Legendary" then 1.45 elseif rar == "Epic" then 1.05 elseif isBigCatch then 0.85 else 0.42
 		if elapsed < 0.18 then
 			local f = elapsed / 0.18
-			rPitch = math.rad(60 + 76 * f)
-			lPitch = if isBigCatch then math.rad(125 * f) else math.rad(30 * f)
-			lRoll = if isBigCatch then math.rad(-18 * f) else 0
-			rRoll = if isBigCatch then math.rad(18 * f) else 0
-			torsoLean = math.rad(-12 * f)
+			rPitch = math.rad(60 + (if isCinematic then 98 else 76) * f)
+			lPitch = if isCinematic then math.rad(154 * f) elseif isBigCatch then math.rad(128 * f) else math.rad(30 * f)
+			lRoll = if isCinematic then math.rad(-26 * f) elseif isBigCatch then math.rad(-18 * f) else 0
+			rRoll = if isCinematic then math.rad(26 * f) elseif isBigCatch then math.rad(18 * f) else 0
+			elbowPitch = if isCinematic then math.rad(22 * f) else 0
+			torsoLean = math.rad((if isCinematic then -16 else -12) * f)
 		elseif elapsed < holdEnd then
 			local f = (elapsed - 0.18) / math.max(0.05, holdEnd - 0.18)
-			if isBigCatch and f < 0.65 then
-				-- Celebratory double-arm victory cheer pump!
-				local pump = math.sin(elapsed * 16) * 10
+			if isCinematic and f < 0.78 then
+				-- Legendary / Mythic Heroic Trophy Hoist Pose (skyward arms + proud chest sway!)
+				local sway = math.sin(elapsed * 7.5) * 6
+				local cheer = math.sin(elapsed * 14) * 5
+				rPitch = math.rad(158 + cheer)
+				lPitch = math.rad(154 - cheer)
+				rRoll = math.rad(26 + sway * 0.4)
+				lRoll = math.rad(-26 + sway * 0.4)
+				elbowPitch = math.rad(22)
+				torsoYaw = math.rad(sway)
+				torsoLean = math.rad(-14)
+			elseif isBigCatch and f < 0.68 then
+				-- Rare / Epic Celebratory double-arm victory cheer pump!
+				local pump = math.sin(elapsed * 16) * 11
 				rPitch = math.rad(136 + pump)
-				lPitch = math.rad(125 - pump)
+				lPitch = math.rad(128 - pump)
 				rRoll = math.rad(18)
 				lRoll = math.rad(-18)
 				torsoLean = math.rad(-10)
 			else
-				local dec = if isBigCatch then ((f - 0.65) / 0.35) else f
-				rPitch = math.rad(136 * (1 - dec))
-				lPitch = math.rad((if isBigCatch then 125 else 30) * (1 - dec))
-				torsoLean = math.rad(-10 * (1 - dec))
+				local decStart = if isCinematic then 0.78 elseif isBigCatch then 0.68 else 0
+				local dec = math.clamp((f - decStart) / math.max(0.05, 1 - decStart), 0, 1)
+				rPitch = math.rad((if isCinematic then 158 else 136) * (1 - dec))
+				lPitch = math.rad((if isCinematic then 154 elseif isBigCatch then 128 else 30) * (1 - dec))
+				torsoLean = math.rad(-12 * (1 - dec))
 			end
 		else
 			restoreRigMotors(m)
@@ -1063,6 +1183,142 @@ local function spawnOrbitHalos(focusGetter: () -> Vector3?, colorA: Color3, colo
 	end)
 end
 
+-- Dramatic 3-layer Water Geyser eruption for Epic / Legendary / Mythic fish breaches!
+local function spawnWaterGeyser(splashPos: Vector3, tierColor: Color3, scale: number, duration: number)
+	local cols = {
+		{ r = 2.8 * scale, h = 11.5 * scale, col = Color3.fromRGB(224, 248, 255), trans = 0.35 },
+		{ r = 1.9 * scale, h = 15.0 * scale, col = tierColor, trans = 0.42 },
+		{ r = 4.2 * scale, h = 4.5 * scale, col = Color3.fromRGB(255, 255, 255), trans = 0.28 },
+	}
+	for idx, spec in ipairs(cols) do
+		local cyl = Instance.new("Part")
+		cyl.Name = "CatchGeyser_" .. tostring(idx)
+		cyl.Shape = Enum.PartType.Cylinder
+		cyl.Size = Vector3.new(0.4, spec.r, spec.r)
+		cyl.Color = spec.col
+		cyl.Material = Enum.Material.Neon
+		cyl.Transparency = spec.trans
+		cyl.Anchored = true
+		cyl.CanCollide = false
+		cyl.CanQuery = false
+		cyl.CanTouch = false
+		cyl.CastShadow = false
+		cyl.CFrame = CFrame.new(splashPos + Vector3.new(0, 0.2, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		cyl.Parent = effectsFolder
+
+		local riseDur = duration * 0.38
+		local fallDur = duration * 0.62
+		local rise = TweenService:Create(cyl, TweenInfo.new(riseDur, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
+			Size = Vector3.new(spec.h, spec.r * 1.15, spec.r * 1.15),
+			CFrame = CFrame.new(splashPos + Vector3.new(0, spec.h * 0.5, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		})
+		rise:Play()
+		rise.Completed:Connect(function()
+			if not cyl.Parent then
+				return
+			end
+			local fade = TweenService:Create(cyl, TweenInfo.new(fallDur, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+				Size = Vector3.new(spec.h * 0.6, spec.r * 0.25, spec.r * 0.25),
+				CFrame = CFrame.new(splashPos + Vector3.new(0, spec.h * 0.22, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+				Transparency = 1,
+			})
+			fade:Play()
+			fade.Completed:Connect(function()
+				if cyl.Parent then
+					cyl:Destroy()
+				end
+			end)
+		end)
+	end
+end
+
+-- Rotating 3D Neon Sunburst Rays behind hovering Legendary & Mythic fish!
+local function spawnSunburstRays(focusGetter: () -> Vector3?, colorA: Color3, colorB: Color3, rayLen: number, duration: number, count: number)
+	local rays: { Part } = {}
+	for i = 1, count do
+		local r = Instance.new("Part")
+		r.Name = "SunburstRay_" .. tostring(i)
+		r.Size = Vector3.new(0.24, rayLen, 0.24)
+		r.Color = if i % 2 == 1 then colorA else colorB
+		r.Material = Enum.Material.Neon
+		r.Transparency = 0.28
+		r.Anchored = true
+		r.CanCollide = false
+		r.CanQuery = false
+		r.CanTouch = false
+		r.CastShadow = false
+		r.Parent = effectsFolder
+		table.insert(rays, r)
+	end
+
+	local startT = os.clock()
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		local t = math.clamp((os.clock() - startT) / math.max(0.1, duration), 0, 1)
+		local center = focusGetter()
+		local cam = workspace.CurrentCamera
+		if t >= 1 or not center or not cam then
+			conn:Disconnect()
+			for _, r in ipairs(rays) do
+				if r.Parent then
+					r:Destroy()
+				end
+			end
+			return
+		end
+		local fade = if t > 0.72 then (t - 0.72) / 0.28 else 0
+		local pop = math.clamp(t / 0.16, 0, 1)
+		local faceCam = CFrame.lookAt(center, cam.CFrame.Position)
+		for i, r in ipairs(rays) do
+			if r.Parent then
+				local ang = ((i - 1) / count) * math.pi + t * math.pi * 1.4
+				r.Size = Vector3.new(0.22, math.max(0.5, rayLen * pop), 0.22)
+				r.CFrame = faceCam * CFrame.Angles(0, 0, ang)
+				r.Transparency = 0.28 + fade * 0.72
+			end
+		end
+	end)
+end
+
+-- Glowing concentric ground aura ring beneath the angler during Epic+ trophy hoists!
+local function spawnGroundAuraRing(pos: Vector3, color: Color3, duration: number)
+	local ring = Instance.new("Part")
+	ring.Name = "CatchGroundAura"
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Size = Vector3.new(0.16, 2.5, 2.5)
+	ring.Color = color
+	ring.Material = Enum.Material.Neon
+	ring.Transparency = 0.22
+	ring.Anchored = true
+	ring.CanCollide = false
+	ring.CanQuery = false
+	ring.CanTouch = false
+	ring.CastShadow = false
+	ring.CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90))
+	ring.Parent = effectsFolder
+
+	local expand = TweenService:Create(ring, TweenInfo.new(duration * 0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Size = Vector3.new(0.16, 10.5, 10.5),
+		Transparency = 0.35,
+	})
+	expand:Play()
+	expand.Completed:Connect(function()
+		if not ring.Parent then
+			return
+		end
+		local fade = TweenService:Create(ring, TweenInfo.new(duration * 0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.new(0.10, 14.0, 14.0),
+			Transparency = 1,
+		})
+		fade:Play()
+		fade.Completed:Connect(function()
+			if ring.Parent then
+				ring:Destroy()
+			end
+		end)
+	end)
+end
+
 -- 6-Tier Escalating Fish Leap & Showcase Animation (with live articulated tail wag!)
 local function spawnJumpingFish(fishId: string, mutation: string?, startPos: Vector3, rarity: string)
 	local char = localPlayer.Character
@@ -1109,6 +1365,28 @@ local function spawnJumpingFish(fishId: string, mutation: string?, startPos: Vec
 	end)
 
 	local tier = RarityConfig.Tiers[rarity] or RarityConfig.Tiers.Common
+	-- Attach a glowing motion-ribbon Trail to Rare+ leaping fish during their breach!
+	if isHighRarity and fishModel.PrimaryPart then
+		local t0 = Instance.new("Attachment")
+		t0.Position = Vector3.new(0, 0.55, 0)
+		t0.Parent = fishModel.PrimaryPart
+		local t1 = Instance.new("Attachment")
+		t1.Position = Vector3.new(0, -0.55, 0)
+		t1.Parent = fishModel.PrimaryPart
+		local ribbon = Instance.new("Trail")
+		ribbon.Name = "FishLeapRibbon"
+		ribbon.Attachment0 = t0
+		ribbon.Attachment1 = t1
+		ribbon.Color = ColorSequence.new(tier.color, Color3.fromRGB(255, 255, 255))
+		ribbon.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.15),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		ribbon.Lifetime = if isCinematic then 0.45 else 0.30
+		ribbon.LightEmission = 0.9
+		ribbon.Parent = fishModel.PrimaryPart
+	end
+
 	if isEpicPlus then
 		local haloB = if rarity == "Mythic"
 			then Color3.fromRGB(58, 232, 255)
@@ -1118,6 +1396,12 @@ local function spawnJumpingFish(fishId: string, mutation: string?, startPos: Vec
 		spawnOrbitHalos(function()
 			return currentFocusPos
 		end, tier.color, haloB, math.max(3.6, fishMaxDim * 1.15), duration * 0.85, haloCount)
+
+		if isCinematic then
+			spawnSunburstRays(function()
+				return currentFocusPos
+			end, tier.color, haloB, math.max(6.5, fishMaxDim * 2.2), duration * 0.86, if rarity == "Mythic" then 6 else 4)
+		end
 	end
 
 	local startTime = os.clock()
@@ -1412,6 +1696,7 @@ function EffectsController.onBite(splashPos: Vector3, rarity: string?)
 	bobberBiteRarity = rar
 	bobberLastRipple = os.clock()
 	setFishingArmPhase("Biting")
+	attachRodBiteCharge(localPlayer.Character, rar)
 
 	playSound("Bite")
 	playSound("BiteSplash")
@@ -1481,12 +1766,17 @@ function EffectsController.onReelTap(progressFrac: number, splashPos: Vector3?, 
 			elseif tier and RarityConfig.RareOrBetter[rarity or ""] then tier.color
 			else Color3.fromRGB(204, 244, 255)
 		spawnBurstParticles(pos + Vector3.new(0, 0.3, 0), ColorSequence.new(col, Color3.fromRGB(255, 255, 255)), if isAuto then 5 else 10, if isAuto then 0.22 else 0.28)
+		local tipAtt = getRodTipAttachment()
+		if tipAtt then
+			spawnLineTensionSpark(tipAtt.WorldPosition, pos + Vector3.new(0, 0.2, 0), col)
+		end
 	end
 end
 
 function EffectsController.onCatch(result: any)
 	if result.source == "Rod" then
 		clearBobber()
+		clearRodBiteCharge(localPlayer.Character)
 		setFishingArmPhase("Land", tostring(result.rarity or "Common"))
 	end
 
@@ -1502,6 +1792,13 @@ function EffectsController.onCatch(result: any)
 		local function launchFishAndTierFx()
 			spawnSplash(splashPos, if rarity == "Mythic" then 3.2 elseif rarity == "Legendary" then 2.5 elseif rarity == "Epic" then 2.0 elseif rarity == "Rare" then 1.7 else 1.4)
 			playSound("BiteSplash")
+			if rarity == "Epic" or rarity == "Legendary" or rarity == "Mythic" then
+				local gScale = if rarity == "Mythic" then 1.35 elseif rarity == "Legendary" then 1.1 else 0.85
+				spawnWaterGeyser(splashPos, tier.color, gScale, if rarity == "Mythic" then 1.05 else 0.78)
+				if hrp then
+					spawnGroundAuraRing(hrp.Position - Vector3.new(0, 2.7, 0), tier.color, if rarity == "Mythic" then 1.55 else 1.05)
+				end
+			end
 			spawnJumpingFish(result.fishId, result.mutation, splashPos, rarity)
 
 			if rarity == "Mythic" then
@@ -1622,6 +1919,7 @@ end
 
 function EffectsController.onEscape(wasInWater: boolean?)
 	clearBobber()
+	clearRodBiteCharge(localPlayer.Character)
 	setFishingArmPhase("None")
 	if wasInWater then
 		playSound("Escape")
@@ -1813,9 +2111,20 @@ function EffectsController.Init()
 			local cat = tostring(payload.category or "Upgrade")
 			local sfxOverride = if cat == "Market" then "Stock" else nil
 			EffectsController.onUpgrade(payload.displayName, sfxOverride)
+			if cat == "Teleport" then
+				local ch = localPlayer.Character
+				local hrp = if ch then ch:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+				if hrp then
+					local feetPos = hrp.Position - Vector3.new(0, 2.5, 0)
+					spawnShockwaveRing(feetPos, Color3.fromRGB(72, 224, 255), 1.6, 11.5, 0.55)
+					task.delay(0.10, function()
+						spawnShockwaveRing(feetPos + Vector3.new(0, 0.25, 0), Color3.fromRGB(255, 214, 72), 1.2, 8.5, 0.48)
+					end)
+				end
+			end
 			ToastQueue.push({
 				text = tostring(payload.displayName),
-				color = if cat == "Bucket" then Palette.Colors.Water else Palette.Colors.Success,
+				color = if cat == "Bucket" or cat == "Teleport" then Palette.Colors.Water else Palette.Colors.Success,
 				duration = 2.4,
 				channel = "Center",
 				priority = "High",
@@ -1925,6 +2234,9 @@ function EffectsController.Init()
 		local tier = RarityConfig.Tiers[rarity] or RarityConfig.Tiers.Common
 		local isRarePlus = RarityConfig.RareOrBetter[rarity] == true
 		spawnSplash(splashPos, if rarity == "Mythic" then 2.4 elseif rarity == "Legendary" then 2.0 elseif isRarePlus then 1.5 else 1.0)
+		if rarity == "Epic" or rarity == "Legendary" or rarity == "Mythic" then
+			spawnWaterGeyser(splashPos, tier.color, if rarity == "Mythic" then 1.15 else 0.85, 0.75)
+		end
 
 		-- Jumping 3D fish arc from the water toward the angler!
 		local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -2199,6 +2511,27 @@ function EffectsController.Init()
 		watchPlayerPotion(p)
 	end
 	Players.PlayerAdded:Connect(watchPlayerPotion)
+
+	-- Live iridescent rainbow shimmer on all Prismatic Index Rod neon segments (~20Hz throttled)!
+	local prismAccum = 0
+	RunService.Heartbeat:Connect(function(dt)
+		prismAccum += dt
+		if prismAccum < 0.05 then
+			return
+		end
+		prismAccum = 0
+		local cam = workspace.CurrentCamera
+		local camPos = if cam then cam.CFrame.Position else nil
+		local tNow = os.clock()
+		for idx, inst in ipairs(CollectionService:GetTagged("PrismaticRodNeon")) do
+			if inst:IsA("BasePart") and inst.Parent then
+				if not camPos or (camPos - inst.Position).Magnitude <= 140 then
+					local hue = (tNow * 0.24 + idx * 0.11) % 1
+					inst.Color = Color3.fromHSV(hue, 0.68, 1.0)
+				end
+			end
+		end
+	end)
 end
 
 return EffectsController

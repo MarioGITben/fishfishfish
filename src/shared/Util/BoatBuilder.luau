@@ -22,11 +22,38 @@ local function makeHullBase(size: Vector3, cf: CFrame, color: Color3, parent: In
 	p.BottomSurface = Enum.SurfaceType.Smooth
 	p.Anchored = true
 	p.CanCollide = true
+	p.CustomPhysicalProperties = PhysicalProperties.new(0.8, 0.0, 0.0, 1.0, 1.0)
 	p.Parent = parent
+
+	local centerAtt = Instance.new("Attachment")
+	centerAtt.Name = "HullCenterAtt"
+	centerAtt.Parent = p
+
+	local linVel = Instance.new("LinearVelocity")
+	linVel.Name = "BoatLinVel"
+	linVel.Attachment0 = centerAtt
+	linVel.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+	linVel.RelativeTo = Enum.ActuatorRelativeTo.World
+	linVel.MaxForce = 1e7
+	linVel.VectorVelocity = Vector3.zero
+	linVel.Enabled = false
+	linVel.Parent = p
+
+	local alignOri = Instance.new("AlignOrientation")
+	alignOri.Name = "BoatAlignOri"
+	alignOri.Attachment0 = centerAtt
+	alignOri.Mode = Enum.OrientationAlignmentMode.OneAttachment
+	alignOri.RigidityEnabled = false
+	alignOri.MaxTorque = 1e7
+	alignOri.Responsiveness = 22
+	alignOri.CFrame = cf - cf.Position
+	alignOri.Enabled = false
+	alignOri.Parent = p
+
 	return p
 end
 
-local function makeSeat(name: string, cf: CFrame, color: Color3, parent: Instance, isDriver: boolean?): Seat | VehicleSeat
+local function makeSeat(name: string, cf: CFrame, color: Color3, parent: Instance, hull: BasePart, isDriver: boolean?): Seat | VehicleSeat
 	local seat: any = Instance.new(if isDriver then "VehicleSeat" else "Seat")
 	seat.Name = name
 	seat.Size = Vector3.new(2.2, 0.7, 2.2)
@@ -35,7 +62,8 @@ local function makeSeat(name: string, cf: CFrame, color: Color3, parent: Instanc
 	seat.Material = Enum.Material.SmoothPlastic
 	seat.TopSurface = Enum.SurfaceType.Smooth
 	seat.BottomSurface = Enum.SurfaceType.Smooth
-	seat.Anchored = true
+	seat.Anchored = false
+	seat.Massless = true
 	seat.CanCollide = true
 	seat.Disabled = false
 	if isDriver then
@@ -44,7 +72,133 @@ local function makeSeat(name: string, cf: CFrame, color: Color3, parent: Instanc
 		seat.Torque = 0
 	end
 	seat.Parent = parent
+
+	local w = Instance.new("WeldConstraint")
+	w.Part0 = hull
+	w.Part1 = seat
+	w.Parent = seat
 	return seat
+end
+
+local function weldTreeToRoot(tree: Instance, root: BasePart)
+	for _, desc in ipairs(tree:GetDescendants()) do
+		if desc:IsA("BasePart") and desc ~= root then
+			desc.Anchored = false
+			desc.Massless = true
+			local w = Instance.new("WeldConstraint")
+			w.Part0 = root
+			w.Part1 = desc
+			w.Parent = desc
+		end
+	end
+end
+
+-- Articulated Rowboat Oars attached to BoatVisualRoot via Motor6D (animated smoothly at 60-144 FPS on client!)
+local function attachAnimatedOars(visualRoot: BasePart, parent: Instance)
+	local woodDark = Color3.fromRGB(118, 66, 30)
+	local woodLight = Color3.fromRGB(214, 162, 102)
+	for _, side in ipairs({ { name = "OarPivotL", sign = -1 }, { name = "OarPivotR", sign = 1 } }) do
+		local s = side.sign
+		local hub = Instance.new("Part")
+		hub.Name = side.name .. "_Hub"
+		hub.Size = Vector3.new(0.4, 0.4, 0.4)
+		hub.Color = Color3.fromRGB(236, 186, 58)
+		hub.Material = Enum.Material.Metal
+		hub.Anchored = false
+		hub.Massless = true
+		hub.CanCollide = false
+		hub.CanQuery = false
+		hub.CanTouch = false
+		hub.CFrame = visualRoot.CFrame * CFrame.new(s * 3.05, 1.55, 0.0)
+		hub.Parent = parent
+
+		local shaft = Instance.new("Part")
+		shaft.Name = side.name .. "_Shaft"
+		shaft.Size = Vector3.new(3.8, 0.24, 0.24)
+		shaft.Color = woodDark
+		shaft.Material = Enum.Material.SmoothPlastic
+		shaft.Anchored = false
+		shaft.Massless = true
+		shaft.CanCollide = false
+		shaft.CanQuery = false
+		shaft.CanTouch = false
+		shaft.CFrame = hub.CFrame * CFrame.new(s * 1.8, -0.45, 0.65) * CFrame.Angles(0, s * math.rad(-18), s * math.rad(-16))
+		shaft.Parent = parent
+
+		local blade = Instance.new("Part")
+		blade.Name = side.name .. "_Blade"
+		blade.Size = Vector3.new(1.5, 0.16, 0.68)
+		blade.Color = woodLight
+		blade.Material = Enum.Material.SmoothPlastic
+		blade.Anchored = false
+		blade.Massless = true
+		blade.CanCollide = false
+		blade.CanQuery = false
+		blade.CanTouch = false
+		blade.CFrame = shaft.CFrame * CFrame.new(s * 2.1, 0, 0)
+		blade.Parent = parent
+
+		for _, part in ipairs({ shaft, blade }) do
+			local w = Instance.new("WeldConstraint")
+			w.Part0 = hub
+			w.Part1 = part
+			w.Parent = part
+		end
+
+		local m6d = Instance.new("Motor6D")
+		m6d.Name = side.name
+		m6d.Part0 = visualRoot
+		m6d.Part1 = hub
+		m6d.C0 = CFrame.new(s * 3.05, 1.55, 0.0)
+		m6d.C1 = CFrame.new()
+		m6d.Parent = visualRoot
+	end
+end
+
+-- Articulated Brass Stern Propeller attached to BoatVisualRoot via Motor6D (Motorboat & Trawler)
+local function attachAnimatedPropeller(visualRoot: BasePart, parent: Instance, zOffset: number, scale: number)
+	local hub = Instance.new("Part")
+	hub.Name = "PropellerHub"
+	hub.Shape = Enum.PartType.Cylinder
+	hub.Size = Vector3.new(0.75 * scale, 0.48 * scale, 0.48 * scale)
+	hub.Color = Color3.fromRGB(236, 186, 58)
+	hub.Material = Enum.Material.Metal
+	hub.Anchored = false
+	hub.Massless = true
+	hub.CanCollide = false
+	hub.CanQuery = false
+	hub.CanTouch = false
+	hub.CFrame = visualRoot.CFrame * CFrame.new(0, -0.55, zOffset) * CFrame.Angles(0, math.rad(90), 0)
+	hub.Parent = parent
+
+	for b = 0, 2 do
+		local ang = math.rad(b * 120)
+		local blade = Instance.new("Part")
+		blade.Name = "PropBlade_" .. tostring(b + 1)
+		blade.Size = Vector3.new(0.14 * scale, 1.1 * scale, 0.42 * scale)
+		blade.Color = Color3.fromRGB(246, 206, 78)
+		blade.Material = Enum.Material.Metal
+		blade.Anchored = false
+		blade.Massless = true
+		blade.CanCollide = false
+		blade.CanQuery = false
+		blade.CanTouch = false
+		blade.CFrame = hub.CFrame * CFrame.Angles(ang, 0, 0) * CFrame.new(0, 0.52 * scale, 0)
+		blade.Parent = parent
+
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = hub
+		w.Part1 = blade
+		w.Parent = blade
+	end
+
+	local m6d = Instance.new("Motor6D")
+	m6d.Name = "PropellerPivot"
+	m6d.Part0 = visualRoot
+	m6d.Part1 = hub
+	m6d.C0 = CFrame.new(0, -0.55, zOffset) * CFrame.Angles(0, math.rad(90), 0)
+	m6d.C1 = CFrame.new()
+	m6d.Parent = visualRoot
 end
 
 local function buildRowboatVoxels(originCF: CFrame, info: any, parent: Instance)
@@ -97,10 +251,8 @@ local function buildRowboatVoxels(originCF: CFrame, info: any, parent: Instance)
 	g:fillBox(-4, 2, -6, 4, 2, -5, "woodLight", false)
 	g:fillBox(-5, 2, 6, 5, 2, 7, "woodLight", false)
 
-	-- Brass oarlocks & stepped MagicaVoxel oars extending outward
+	-- Brass oarlocks (articulated Motor6D oars are mounted dynamically in BoatBuilder.build!)
 	g:setMirrored(6, 4, 0, "trimBrass")
-	g:drawLine(6, 4, 0, 12, 2, 3, "woodDark", true)
-	g:fillBox(11, 2, 3, 13, 2, 4, "woodLight", true)
 
 	MagicaVoxelKit.compile(g, pal, {
 		name = "RowboatVoxels",
@@ -288,28 +440,66 @@ function BoatBuilder.build(boatId: string, originCF: CFrame): Model
 	local C_WOOD_DARK = Color3.fromRGB(132, 74, 34)
 	local C_YELLOW = Color3.fromRGB(246, 196, 48)
 
+	local hull: Part
+	local visualContainer = Instance.new("Folder")
+	visualContainer.Name = "BoatVisuals"
+	visualContainer.Parent = model
+
 	if info.id == "Rowboat" then
-		local hull = makeHullBase(Vector3.new(5.8, 1.1, 10.6), originCF, Color3.fromRGB(154, 96, 48), model)
+		hull = makeHullBase(Vector3.new(5.8, 1.1, 10.6), originCF, Color3.fromRGB(154, 96, 48), model)
 		model.PrimaryPart = hull
-		buildRowboatVoxels(originCF, info, model)
-		makeSeat("DriverSeat", originCF * CFrame.new(0, 1.1, 0.4), C_WOOD_DARK, model, true)
+		buildRowboatVoxels(originCF, info, visualContainer)
+		makeSeat("DriverSeat", originCF * CFrame.new(0, 1.1, 0.4), C_WOOD_DARK, model, hull, true)
 	elseif info.id == "Motorboat" then
-		local hull = makeHullBase(Vector3.new(7.4, 1.2, 13.0), originCF, Color3.fromRGB(184, 134, 76), model)
+		hull = makeHullBase(Vector3.new(7.4, 1.2, 13.0), originCF, Color3.fromRGB(184, 134, 76), model)
 		model.PrimaryPart = hull
-		buildMotorboatVoxels(originCF, info, model)
-		makeSeat("DriverSeat", originCF * CFrame.new(-1.5, 1.15, -0.2), C_DARK, model, true)
-		makeSeat("PassengerSeat1", originCF * CFrame.new(1.5, 1.15, -0.2), C_DARK, model)
+		buildMotorboatVoxels(originCF, info, visualContainer)
+		makeSeat("DriverSeat", originCF * CFrame.new(-1.5, 1.15, -0.2), C_DARK, model, hull, true)
+		makeSeat("PassengerSeat1", originCF * CFrame.new(1.5, 1.15, -0.2), C_DARK, model, hull)
 	else
-		local hull = makeHullBase(Vector3.new(9.2, 1.4, 17.0), originCF, Color3.fromRGB(168, 114, 62), model)
+		hull = makeHullBase(Vector3.new(9.2, 1.4, 17.0), originCF, Color3.fromRGB(168, 114, 62), model)
 		model.PrimaryPart = hull
-		buildTrawlerVoxels(originCF, info, model)
-		makeSeat("DriverSeat", originCF * CFrame.new(-2.0, 1.35, 2.0), C_YELLOW, model, true)
-		makeSeat("PassengerSeat1", originCF * CFrame.new(2.0, 1.35, 2.0), C_DARK, model)
-		makeSeat("PassengerSeat2", originCF * CFrame.new(-2.0, 1.35, 5.2), C_DARK, model)
-		makeSeat("PassengerSeat3", originCF * CFrame.new(2.0, 1.35, 5.2), C_DARK, model)
+		buildTrawlerVoxels(originCF, info, visualContainer)
+		makeSeat("DriverSeat", originCF * CFrame.new(-2.0, 1.35, 2.0), C_YELLOW, model, hull, true)
+		makeSeat("PassengerSeat1", originCF * CFrame.new(2.0, 1.35, 2.0), C_DARK, model, hull)
+		makeSeat("PassengerSeat2", originCF * CFrame.new(-2.0, 1.35, 5.2), C_DARK, model, hull)
+		makeSeat("PassengerSeat3", originCF * CFrame.new(2.0, 1.35, 5.2), C_DARK, model, hull)
 	end
 
-	-- Add stern water foam wake Trail (toggled live by BoatService based on speed!)
+	-- Invisible BoatVisualRoot coupled to HullBase via Motor6D ("HullMotionJoint") so client RenderStepped
+	-- smoothly animates wave bob, banking roll, bow pitch, oars & propeller at 60-144 FPS with zero network jitter!
+	local visualRoot = Instance.new("Part")
+	visualRoot.Name = "BoatVisualRoot"
+	visualRoot.Size = Vector3.new(1, 1, 1)
+	visualRoot.Transparency = 1
+	visualRoot.Anchored = false
+	visualRoot.Massless = true
+	visualRoot.CanCollide = false
+	visualRoot.CanQuery = false
+	visualRoot.CanTouch = false
+	visualRoot.CastShadow = false
+	visualRoot.CFrame = originCF
+	visualRoot.Parent = model
+
+	local motionJoint = Instance.new("Motor6D")
+	motionJoint.Name = "HullMotionJoint"
+	motionJoint.Part0 = hull
+	motionJoint.Part1 = visualRoot
+	motionJoint.C0 = CFrame.new()
+	motionJoint.C1 = CFrame.new()
+	motionJoint.Parent = hull
+
+	weldTreeToRoot(visualContainer, visualRoot)
+
+	if info.id == "Rowboat" then
+		attachAnimatedOars(visualRoot, visualContainer)
+	elseif info.id == "Motorboat" then
+		attachAnimatedPropeller(visualRoot, visualContainer, 8.6, 1.0)
+	else
+		attachAnimatedPropeller(visualRoot, visualContainer, 9.6, 1.35)
+	end
+
+	-- Add stern water foam wake Trail + bow water spray ParticleEmitter (driven smoothly by BoatMotionController!)
 	local primary = model.PrimaryPart
 	if primary then
 		local halfW = primary.Size.X * 0.42
@@ -340,6 +530,30 @@ function BoatBuilder.build(boatId: string, originCF: CFrame): Model
 		wake.FaceCamera = false
 		wake.Enabled = false
 		wake.Parent = primary
+
+		local bowAtt = Instance.new("Attachment")
+		bowAtt.Name = "BowSprayAtt"
+		bowAtt.Position = Vector3.new(0, -0.15, -halfL)
+		bowAtt.Parent = primary
+
+		local spray = Instance.new("ParticleEmitter")
+		spray.Name = "BowSpray"
+		spray.Color = ColorSequence.new(Color3.fromRGB(238, 250, 255), Color3.fromRGB(142, 224, 255))
+		spray.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.35),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		spray.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.25),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		spray.Lifetime = NumberRange.new(0.35, 0.65)
+		spray.Speed = NumberRange.new(4, 10)
+		spray.SpreadAngle = Vector2.new(48, 32)
+		spray.Acceleration = Vector3.new(0, -24, 0)
+		spray.EmissionDirection = Enum.NormalId.Top
+		spray.Rate = 0
+		spray.Parent = bowAtt
 	end
 
 	-- Add Board Boat ProximityPrompt on PrimaryPart (styled by CustomPromptController!)

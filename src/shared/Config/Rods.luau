@@ -211,18 +211,24 @@ local BASE_HOLD_BY_RARITY: { [string]: number } = {
 	Mythic = 0.55,
 }
 
+-- Auto-Tap assist is exclusively unlocked on high-tier rods (order >= 4: Harbor Captain Rod, Golden Brick Rod, Prismatic Index Rod)!
 local BASE_AUTO_TAP_BY_ORDER: { [number]: number } = {
-	[1] = 0.95, -- Wooden Pier Rod: effortless Common/Uncommon, needs manual taps for Rare+!
-	[2] = 0.78, -- Teal Spinner Rod
-	[3] = 0.64, -- Coral Striker Rod
 	[4] = 0.52, -- Harbor Captain Rod
 	[5] = 0.44, -- Golden Brick Rod
 	[6] = 0.38, -- Prismatic Index Rod
 }
 
--- Tiered Multi-Tap Catching, Rod-Dependent Auto-Tap & Rod Power / Catch Chance Resolver:
+local function canUseAutoTap(rodId: string?): boolean
+	if type(rodId) ~= "string" then
+		return false
+	end
+	local rod = ById[rodId]
+	return rod ~= nil and rod.order >= 4
+end
+
+-- Tiered Multi-Tap Catching, High-Tier Auto-Tap & Rod Power / Catch Chance Resolver:
 -- Higher rarity -> more taps needed; better & higher-level rods deal more progress per tap,
--- auto-tap faster, extend the struggle window, and raise Hook Hold % up to 100%!
+-- extend the struggle window, raise Hook Hold % up to 100%, and (Captain Rod+) unlock Auto-Tap!
 local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number?, isFirstCatch: boolean?): {
 	tapsRequired: number,
 	tapPower: number,
@@ -230,7 +236,8 @@ local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number
 	windowSeconds: number,
 	holdChance: number,
 	holdChancePct: number,
-	autoTapInterval: number,
+	canAutoTap: boolean,
+	autoTapInterval: number?,
 }
 	if isFirstCatch then
 		return {
@@ -240,7 +247,8 @@ local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number
 			windowSeconds = 3.0,
 			holdChance = 1.0,
 			holdChancePct = 100,
-			autoTapInterval = 0.75,
+			canAutoTap = false,
+			autoTapInterval = nil,
 		}
 	end
 
@@ -260,10 +268,13 @@ local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number
 	local holdBonus = (rod.order - 1) * 0.06 + (lvl - 1) * 0.04
 	local holdChance = math.clamp(baseHold + holdBonus, 0.45, 1.0)
 
-	-- Rod-dependent Auto-Tap cadence: higher rods & upgrade levels auto-tap faster,
-	-- while higher-rarity fish still strongly reward active manual tapping!
-	local baseAuto = BASE_AUTO_TAP_BY_ORDER[rod.order] or 0.95
-	local autoTapInterval = math.max(0.28, math.floor((baseAuto * (1 - (lvl - 1) * 0.06)) * 100 + 0.5) / 100)
+	-- High-Tier Auto-Tap cadence (CaptainRod, GoldenBrickRod, PrismaticIndexRod only):
+	local baseAuto = BASE_AUTO_TAP_BY_ORDER[rod.order]
+	local hasAutoTap = baseAuto ~= nil
+	local autoTapInterval: number? = nil
+	if baseAuto then
+		autoTapInterval = math.max(0.28, math.floor((baseAuto * (1 - (lvl - 1) * 0.06)) * 100 + 0.5) / 100)
+	end
 
 	return {
 		tapsRequired = baseTaps,
@@ -272,6 +283,7 @@ local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number
 		windowSeconds = windowSeconds,
 		holdChance = holdChance,
 		holdChancePct = math.floor(holdChance * 100 + 0.5),
+		canAutoTap = hasAutoTap,
 		autoTapInterval = autoTapInterval,
 	}
 end
@@ -294,5 +306,6 @@ return {
 	getRodStats = getRodStats,
 	getUpgradeCost = getUpgradeCost,
 	getCatchChallenge = getCatchChallenge,
+	canUseAutoTap = canUseAutoTap,
 	canUseCatchFilter = canUseCatchFilter,
 }

@@ -489,8 +489,8 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(cMythicMax.effectiveTaps < cMythicStarter.effectiveTaps, "Upgraded Prismatic Rod must need fewer taps than Starter")
 		assert(cMythicMax.holdChancePct == 100 and cMythicMax.holdChancePct > cMythicStarter.holdChancePct, "Better rod must raise Hook Hold % to 100%")
 		assert(cMythicMax.windowSeconds > cMythicStarter.windowSeconds, "Better rod must grant a wider catch window")
-		assert(cMythicStarter.autoTapInterval > 0.85, "Starter Rod Auto-Tap must be slow enough that Mythic needs manual tapping")
-		assert(cMythicMax.autoTapInterval < cMythicStarter.autoTapInterval, "Upgraded Prismatic Rod must auto-tap faster than Starter Rod")
+		assert(cMythicStarter.canAutoTap == false and cMythicStarter.autoTapInterval == nil, "Starter Rod must NOT unlock Auto-Tap")
+		assert(cMythicMax.canAutoTap == true and cMythicMax.autoTapInterval ~= nil and cMythicMax.autoTapInterval < 0.40, "Upgraded Prismatic Rod must unlock fast Auto-Tap")
 	end)
 
 	test("Phase 6: Daily Rewards, CatchRates %, Tutorial Auto-Reconcile & Schema v5", function()
@@ -716,6 +716,129 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 
 		local tunaRate = CatchRates.getFishChance("VioletTuna", "ShallowDock", 1.0, false)
 		assert(math.abs(tunaRate - 0.01994) < 0.002, "CatchRates VioletTuna (Epic) must match RollService ~2.0%, got " .. tostring(tunaRate))
+	end)
+
+	test("Phase 9: High-Tier Auto-Tap, Rod FX, Smooth Boat Rig, Side Figurines, Leaderboards & Station Teleports", function()
+		local RodsConfig = require(Shared.Config.Rods)
+		local StationsConfig = require(Shared.Config.Stations)
+		local RodModelBuilder = require(Shared.Util.RodModelBuilder)
+		local BoatBuilder = require(Shared.Util.BoatBuilder)
+		local HarborPropBuilder = require(Shared.Util.HarborPropBuilder)
+		local LeaderboardService = require(ServerScriptService.Server.Services.LeaderboardService)
+
+		-- 1. High-Tier-Only Auto-Tap (CaptainRod, GoldenBrickRod, PrismaticIndexRod)
+		assert(RodsConfig.canUseAutoTap("StarterRod") == false)
+		assert(RodsConfig.canUseAutoTap("TealSpinner") == false)
+		assert(RodsConfig.canUseAutoTap("CoralStriker") == false)
+		assert(RodsConfig.canUseAutoTap("CaptainRod") == true)
+		assert(RodsConfig.canUseAutoTap("GoldenBrickRod") == true)
+		assert(RodsConfig.canUseAutoTap("PrismaticIndexRod") == true)
+		local cCap = RodsConfig.getCatchChallenge("Rare", "CaptainRod", 1, false)
+		local cGold = RodsConfig.getCatchChallenge("Rare", "GoldenBrickRod", 3, false)
+		assert(cCap.canAutoTap == true and (cCap.autoTapInterval :: number) <= 0.55)
+		assert(cGold.canAutoTap == true and (cGold.autoTapInterval :: number) < (cCap.autoTapInterval :: number))
+
+		-- 2. All 6 Rod Models build cleanly across Lv.1 & Lv.5 with expected Tip/RodTip & tier/level FX
+		for _, rod in ipairs(RodsConfig.List) do
+			local t1 = RodModelBuilder.buildRodTool(rod.id, 1)
+			local t5 = RodModelBuilder.buildRodTool(rod.id, 5)
+			local tip5 = t5:FindFirstChild("Tip", true)
+			assert(tip5 ~= nil and tip5:FindFirstChild("RodTip") ~= nil, "Missing Tip/RodTip on " .. rod.id)
+			assert(tip5:FindFirstChild("RodTipGlow") ~= nil, "Lv.5 rod must include RodTipGlow PointLight: " .. rod.id)
+			assert(tip5:FindFirstChild("RodMasterySparkles") ~= nil, "Lv.5 rod must include RodMasterySparkles: " .. rod.id)
+			t1:Destroy()
+			t5:Destroy()
+		end
+
+		-- 3. Smooth Physics Boat Rigs (HullMotionJoint, BoatLinVel, BoatAlignOri, OarPivots / PropellerPivot, BowSpray)
+		for _, boatId in ipairs({ "Rowboat", "Motorboat", "Trawler" }) do
+			local bm = BoatBuilder.build(boatId, CFrame.new(0, 0.85, 0))
+			local hull = bm.PrimaryPart
+			assert(hull ~= nil and hull.Name == "HullBase")
+			assert(hull:FindFirstChild("HullMotionJoint") ~= nil, boatId .. " missing HullMotionJoint")
+			assert(hull:FindFirstChild("BoatLinVel") ~= nil, boatId .. " missing BoatLinVel")
+			assert(hull:FindFirstChild("BoatAlignOri") ~= nil, boatId .. " missing BoatAlignOri")
+			assert(hull:FindFirstChild("BowSpray", true) ~= nil, boatId .. " missing BowSpray")
+			local vr = bm:FindFirstChild("BoatVisualRoot")
+			assert(vr ~= nil, boatId .. " missing BoatVisualRoot")
+			if boatId == "Rowboat" then
+				assert(vr:FindFirstChild("OarPivotL") ~= nil and vr:FindFirstChild("OarPivotR") ~= nil, "Rowboat missing animated oars")
+			else
+				assert(vr:FindFirstChild("PropellerPivot") ~= nil, boatId .. " missing PropellerPivot")
+			end
+			bm:Destroy()
+		end
+
+		-- 4. Side-Space Figurines, Display Stands & 3D Leaderboard Pavilion build cleanly with 0 Studs surfaces
+		local function assertZeroStuds(inst: Instance, label: string)
+			for _, d in ipairs(inst:GetDescendants()) do
+				if d:IsA("BasePart") then
+					assert(d.TopSurface ~= Enum.SurfaceType.Studs, label .. " has Studs TopSurface")
+				end
+			end
+		end
+		local rack = HarborPropBuilder.buildPlotRodRack(CFrame.new(), { { id = "CaptainRod", level = 3 }, { id = "PrismaticIndexRod", level = 5 } })
+		assertZeroStuds(rack, "PlotRodRack")
+		rack:Destroy()
+
+		for tier = 1, 3 do
+			local tr = HarborPropBuilder.buildPlotTrophyFigurine(CFrame.new(), tier, "SunburstMarlin")
+			assertZeroStuds(tr.model, "PlotTrophy_" .. tostring(tier))
+			if tier == 3 then
+				assert(tr.spinnerModel ~= nil, "Tier 3 Trophy Pedestal must include rotating fish figurine")
+			end
+			tr.model:Destroy()
+		end
+
+		local stand = HarborPropBuilder.buildSideNauticalStand(CFrame.new())
+		assertZeroStuds(stand, "SideNauticalStand")
+		stand:Destroy()
+
+		local plazaPed = HarborPropBuilder.buildPlazaRodPedestal(CFrame.new(), "GoldenBrickRod", "Golden")
+		assertZeroStuds(plazaPed, "PlazaRodPedestal")
+		plazaPed:Destroy()
+
+		local fusPed = HarborPropBuilder.buildFusionCrystalPedestal(CFrame.new(), "PoseidonsTridentFish", "Rainbow")
+		assertZeroStuds(fusPed, "FusionCrystalPedestal")
+		fusPed:Destroy()
+
+		local pav = HarborPropBuilder.buildLeaderboardPavilion(CFrame.new())
+		assert(pav.boards.TotalEarned ~= nil and pav.boards.TotalCatches ~= nil and pav.boards.Level ~= nil, "Pavilion must have 3 boards")
+		assert(#pav.podiumAnchors == 3 and #pav.podiumLabels == 3, "Pavilion must include Top-3 podium anchors and plaques")
+		assertZeroStuds(pav.model, "LeaderboardPavilion")
+		pav.model:Destroy()
+
+		local pad = HarborPropBuilder.buildTeleportPad(CFrame.new(), Color3.fromRGB(52, 186, 246), "Harbor Shop")
+		assert(pad.promptPart ~= nil, "Teleport pad must expose promptPart")
+		assertZeroStuds(pad.model, "TeleportPad")
+		pad.model:Destroy()
+
+		-- 5. Deterministic Leaderboard sorting
+		local board = LeaderboardService.buildServerBoard({
+			{ userId = 200, name = "Bob", totalEarned = 500, totalCatches = 10, level = 5 },
+			{ userId = 100, name = "Alice", totalEarned = 2500, totalCatches = 42, level = 12 },
+			{ userId = 150, name = "Cara", totalEarned = 2500, totalCatches = 18, level = 8 },
+		}, "TotalEarned")
+		assert(#board == 3 and board[1].userId == 100 and board[2].userId == 150 and board[3].userId == 200, "Leaderboard must sort descending with deterministic userId tiebreak")
+
+		-- 6. Station Teleport whitelist (Harbor stations only — islands strictly rejected!)
+		assert(#StationsConfig.List == 5, "Expected 5 Harbor teleport stations")
+		assert(StationsConfig.isValidStation("MyPlot") == true)
+		assert(StationsConfig.isValidStation("HarborShop") == true)
+		assert(StationsConfig.isValidStation("FusionStation") == true)
+		assert(StationsConfig.isValidStation("ShallowDock") == true)
+		assert(StationsConfig.isValidStation("LeaderboardPlaza") == true)
+		assert(StationsConfig.isValidStation("CoralBay") == false, "CoralBay must NOT be teleportable (boat-only)")
+		assert(StationsConfig.isValidStation("MythicZone") == false, "MythicZone must NOT be teleportable (boat-only)")
+
+		-- 7. Saved settings.autoTap reconciliation & separate Auto-Reel cadence validation
+		local FishingService = require(ServerScriptService.Server.Services.FishingService)
+		local defRec = DataService.reconcile({ schemaVersion = 7, settings = { sfx = true, music = true, shake = true } })
+		assert(defRec.settings.autoTap == true, "Missing settings.autoTap must default to true")
+		local offRec = DataService.reconcile({ schemaVersion = 7, settings = { sfx = true, music = true, shake = true, autoTap = false } })
+		assert(offRec.settings.autoTap == false, "Saved settings.autoTap = false must be preserved")
+		assert(math.abs(FishingService.getAutoReelMinInterval(0.52) - 0.416) < 0.005, "Auto-reel min interval must scale cleanly")
+		assert(FishingService.getAutoReelMinInterval(0.10) >= 0.22, "Auto-reel min interval must enforce 0.22s floor")
 	end)
 
 	return {

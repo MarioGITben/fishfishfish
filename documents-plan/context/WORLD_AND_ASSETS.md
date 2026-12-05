@@ -5,8 +5,9 @@
 ## 1. World Structure & Key Coordinates (`Workspace`)
 
 - **`Workspace.HarborWorld`** (Persistent):
-  - `ShopStall` (Physical Harbor Shop): `(38.5, 5.6, 0.0)` — `harborShopRange = 26`
-  - `FusionStation`: Harbor Shop plaza — `stationRange = 20`
+  - `ShopStall` (Physical Harbor Shop): `(38.5, 5.6, 0.0)` — `harborShopRange = 26` (flanked by 3 client-rendered prestige Rod Showcase Pedestals)
+  - `FusionStation`: Harbor Shop plaza — `stationRange = 20` (flanked by 2 Crystal Fish Figurine Pedestals)
+  - `HarborLeaderboardPavilion`: `(18, 3.55, -26)` facing `+Z` Boulevard — 3 live `SurfaceGui` Global Leaderboard boards + `LeaderboardPrompt`
   - `MarketDemandBoard`: displays rotating `+50%` In-Demand fish (`DemandBoardText`)
   - `WestSpawnPlaza`, `PublicHub`, `HarborBoulevard` (runs along `Z = 0`), `ShallowDock` (spawn `(95, 6, -6)`), `Ocean`, `OceanChannelBuoys`, `SharkZones`, `SharkWaterVisuals`, `BoulevardDecor`, `BlockyClouds`.
 - **`Workspace.CoralBayIsland`**: Dock at `(-150, 0.85, 616)`, fishing spawn `(215, 6, -6)` / island bounds; contains `IslandSellStall` (70% quick-sell), `TreasureChest` (10m CD), `ReturnBoatPost`, 12 rotating Hot Spots.
@@ -36,6 +37,9 @@
 | `RodSpot1 / 2 / 3` | `(+6 / +19 / +32, -1.6, -29)` | Shoreline Spring Auto-Rod pads facing `-Z` water |
 | `NpcEntrance` / `NpcExit` | `(-24 / +28, -1.6, +14.5)` | Boulevard sidewalk waypoints for NPC shoppers |
 | **Fish Aquarium (`Lv.1–4`)** | `(+35.5, -1.65, -2.5)` | Rotated `-15°` Y; Lv.4 max size `21.4 × 10.8 × 10.6`; `AquariumPrompt` (owner-only, range `16`). *(Open front boulevard space at `(+34.5, -1.65, +8.2)` reserved for Patch 1.1 Player Trade Stall!)* |
+| `PlotRodDisplayRack` | `(-34.5, -1.65, -9.5)` | Rotated `+18°` Y; showcases owner's top 3 owned 3D rods |
+| `PlotTrophyFigurine` | `(-35.0, -1.65, -25.0)` | Rotated `+28°` Y; evolves Tier 1 Anchor → Tier 2 Lighthouse → Tier 3 Rotating Trophy Fish |
+| `SideNauticalStand` | `(-22.5, -1.65, +7.5)` | Rotated `-12°` Y; dockside crate, bronze fish figurine & `NightLantern` |
 | `BoatBerth` | Shore water (`Z ≈ ±82` world) | Owner floating cyan ring + `BoardBoatPrompt` |
 
 ---
@@ -47,9 +51,9 @@
 | `VoxelFishEngine.luau` | Unified 3D integer voxel grid (`createGrid`, `set`, `setMirrored`, `fillBox`, `fillEllipsoid`, `drawLine`, `drawFinBlade`, `drawConeSpike`, `drawExpressiveEye`), greedy cuboid merger (`compile`), semantic mutation remapper (`applyMutationPalette`), drift-free `captureTailWagState` / `applyTailWag`. |
 | `BrickFishBuilder.luau` | **Auto-discovers** every ModuleScript under `src/shared/Util/FishModels/` by exact `FishConfig` ID (plus `GreatWhiteShark.buildGoldenReefShark` → `GoldenReefShark`). Caches templates per `fishId::mutationId` (`<0.1ms` clone). Falls back to simple brick fish for non-remodeled species. |
 | `MagicaVoxelKit.luau` | Shared voxel compiler for matte architecture/props (`createGrid`, `compile`, single-box collision, auto `"NightLantern"` tagging). |
-| `RodModelBuilder.luau` | All **6/6** MagicaVoxel fishing rods (`getTheme`, `buildRodTool`, `buildShowcaseModel`) + Lv.3–5 upgrade glow/sparkle perks. |
-| `BoatBuilder.luau` | All **3/3** MagicaVoxel boats (`Rowboat`, `Motorboat`, `Trawler`); preserves `HullBase`, seats, `-Z` bow. |
-| `HarborPropBuilder.luau` | Plot props: `buildSpringAutoRod`, `buildBucket` (Lv.1–3), `buildMarketUpgrades` (Lv.2–4), `buildCashPile`, `buildRadiusRing`, `buildBagMerchantStand`, `buildAquariumTank` (Lv.1–4). |
+| `RodModelBuilder.luau` | All **6/6** MagicaVoxel fishing rods (`getTheme`, `buildRodTool`, `buildShowcaseModel`) + tier/Lv.1–5 glow, `PointLight`, blank shimmer & `PrismaticRodNeon` tags. |
+| `BoatBuilder.luau` | All **3/3** MagicaVoxel boats (`Rowboat`, `Motorboat`, `Trawler`); welded physics rig (`HullBase`, `BoatLinVel`, `BoatAlignOri`, `HullMotionJoint`, animated `OarPivotL/R` or `PropellerPivot`, `BowSpray`). |
+| `HarborPropBuilder.luau` | Plot & Plaza props: `buildSpringAutoRod`, `buildBucket` (Lv.1–3), `buildMarketUpgrades` (Lv.2–4), `buildCashPile`, `buildRadiusRing`, `buildBagMerchantStand`, `buildAquariumTank` (Lv.1–4), `buildPlotRodRack`, `buildPlotTrophyFigurine`, `buildSideNauticalStand`, `buildPlazaRodPedestal`, `buildFusionCrystalPedestal`, `buildLeaderboardPavilion`. |
 
 ### Mandatory MagicaVoxel Fish Blueprint Rules (Verified by `HarborTests.spec.luau`)
 - File path: `src/shared/Util/FishModels/<FishId>.luau`, exporting `build(scale?, mutationId?, includeHighlight?) -> Model`.

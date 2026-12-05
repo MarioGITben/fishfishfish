@@ -25,9 +25,11 @@ local bannerLabel: TextLabel
 local fishViewport: ViewportFrame
 local nameLabel: TextLabel
 local rarityBadge: Frame
+local rarityBadgeScale: UIScale? = nil
 local rarityText: TextLabel
 local mutationLabel: TextLabel
 local statsLabel: TextLabel
+local sunburstFrame: Frame? = nil
 
 local activeToken = 0
 local spinConn: RBXScriptConnection? = nil
@@ -36,6 +38,14 @@ local function stopViewportSpin()
 	if spinConn then
 		spinConn:Disconnect()
 		spinConn = nil
+	end
+end
+
+function CatchPopupController.hide()
+	activeToken += 1
+	stopViewportSpin()
+	if popupFrame then
+		popupFrame.Visible = false
 	end
 end
 
@@ -100,7 +110,16 @@ function CatchPopupController.show(result: any)
 		local firstMut = if #mutList > 0 then mutList[1] else nil
 		local _, centerPos, maxDim = ChunkyUI.setViewportFish(fishViewport, result.fishId, false, firstMut)
 		fishViewport.Visible = true
-		-- Gently spin the 3D camera around the fish on all High Rarities & Mutated catches!
+		local showSunburst = (rarity == "Epic" or rarity == "Legendary" or rarity == "Mythic")
+		if sunburstFrame then
+			sunburstFrame.Visible = showSunburst
+			for _, ray in ipairs(sunburstFrame:GetChildren()) do
+				if ray:IsA("Frame") then
+					ray.BackgroundColor3 = if rarity == "Mythic" then Color3.fromRGB(92, 240, 255) else tier.color
+				end
+			end
+		end
+		-- Gently spin the 3D camera around the fish (and rotate sunburst rays) on all High Rarities & Mutated catches!
 		if (isHighRarity or #mutList > 0) and centerPos and maxDim and fishViewport.CurrentCamera then
 			local vpCam = fishViewport.CurrentCamera
 			local startT = os.clock()
@@ -112,13 +131,20 @@ function CatchPopupController.show(result: any)
 					stopViewportSpin()
 					return
 				end
-				local angle = -math.rad(42) + (os.clock() - startT) * spinSpeed
+				local dtSince = os.clock() - startT
+				local angle = -math.rad(42) + dtSince * spinSpeed
 				local camPos = centerPos + Vector3.new(math.sin(angle) * radius, camY, -math.cos(angle) * radius)
 				vpCam.CFrame = CFrame.lookAt(camPos, centerPos)
+				if sunburstFrame and sunburstFrame.Visible then
+					sunburstFrame.Rotation = (dtSince * (if rarity == "Mythic" then 42 else 28)) % 360
+				end
 			end)
 		end
 	elseif fishViewport then
 		fishViewport.Visible = false
+		if sunburstFrame then
+			sunburstFrame.Visible = false
+		end
 	end
 
 	nameLabel.Text = tostring(result.displayName)
@@ -155,13 +181,44 @@ function CatchPopupController.show(result: any)
 		mutationLabel.Visible = false
 	end
 
-	statsLabel.Text = string.format("%s  •  Worth %s", Format.weight(result.weight or 1), Format.money(result.value or 1))
+	local finalVal = math.max(1, math.floor(tonumber(result.value) or 1))
+	local weightStr = Format.weight(result.weight or 1)
+	if isHighRarity then
+		statsLabel.Text = string.format("%s  •  Worth $0", weightStr)
+		task.spawn(function()
+			local steps = 16
+			for s = 1, steps do
+				if activeToken ~= myToken then
+					return
+				end
+				local frac = 1 - (1 - s / steps) ^ 2
+				local curVal = math.max(1, math.floor(finalVal * frac + 0.5))
+				statsLabel.Text = string.format("%s  •  Worth %s", weightStr, Format.money(curVal))
+				task.wait(0.028)
+			end
+			if activeToken == myToken then
+				statsLabel.Text = string.format("%s  •  Worth %s", weightStr, Format.money(finalVal))
+			end
+		end)
+	else
+		statsLabel.Text = string.format("%s  •  Worth %s", weightStr, Format.money(finalVal))
+	end
 
 	popupFrame.Visible = true
 	popupScale.Scale = 0.2
 	TweenService:Create(popupScale, TweenInfo.new(0.30, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
 		Scale = 1.0,
 	}):Play()
+	if rarityBadgeScale and isHighRarity then
+		rarityBadgeScale.Scale = 0.4
+		task.delay(0.14, function()
+			if activeToken == myToken and rarityBadgeScale then
+				TweenService:Create(rarityBadgeScale, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+					Scale = 1.0,
+				}):Play()
+			end
+		end)
+	end
 
 	local holdTime = if rarity == "Mythic"
 		then 3.4
@@ -198,7 +255,7 @@ function CatchPopupController.Init()
 
 	popupFrame = ChunkyUI.createPanel({
 		name = "CatchPopup",
-		size = UDim2.fromOffset(356, 250),
+		size = UDim2.fromOffset(356, 264),
 		position = UDim2.new(0.5, 0, 0.34, 0),
 		anchorPoint = Vector2.new(0.5, 0.5),
 		bgColor = Palette.Colors.DarkPanelBg,
@@ -225,7 +282,7 @@ function CatchPopupController.Init()
 		stroke = true,
 	})
 
-	-- Generous 3D Fish Preview Model inside the Catch Popup!
+	-- Generous 3D Fish Preview Model inside the Catch Popup + rotating Sunburst Glow for Epic+!
 	local vpFrame = ChunkyUI.createPanel({
 		name = "FishThumbFrame",
 		size = UDim2.fromOffset(116, 80),
@@ -235,6 +292,32 @@ function CatchPopupController.Init()
 		parent = popupFrame,
 		zIndex = 11,
 	})
+	vpFrame.ClipsDescendants = true
+
+	local burst = Instance.new("Frame")
+	burst.Name = "SunburstRays"
+	burst.Size = UDim2.fromOffset(150, 150)
+	burst.Position = UDim2.fromScale(0.5, 0.5)
+	burst.AnchorPoint = Vector2.new(0.5, 0.5)
+	burst.BackgroundTransparency = 1
+	burst.Visible = false
+	burst.ZIndex = 11
+	burst.Parent = vpFrame
+	for rIdx = 0, 5 do
+		local ray = Instance.new("Frame")
+		ray.Name = "Ray_" .. tostring(rIdx)
+		ray.Size = UDim2.fromOffset(14, 146)
+		ray.Position = UDim2.fromScale(0.5, 0.5)
+		ray.AnchorPoint = Vector2.new(0.5, 0.5)
+		ray.Rotation = rIdx * 30
+		ray.BackgroundColor3 = Palette.Colors.Highlight
+		ray.BackgroundTransparency = 0.72
+		ray.BorderSizePixel = 0
+		ray.ZIndex = 11
+		ray.Parent = burst
+	end
+	sunburstFrame = burst
+
 	fishViewport = Instance.new("ViewportFrame")
 	fishViewport.Name = "CatchFishViewport"
 	fishViewport.Size = UDim2.fromScale(0.95, 0.95)
@@ -266,6 +349,10 @@ function CatchPopupController.Init()
 		parent = popupFrame,
 		zIndex = 12,
 	})
+	local rbs = Instance.new("UIScale")
+	rbs.Scale = 1
+	rbs.Parent = rarityBadge
+	rarityBadgeScale = rbs
 
 	rarityText = ChunkyUI.createLabel({
 		name = "RarityText",
@@ -302,6 +389,29 @@ function CatchPopupController.Init()
 		zIndex = 12,
 		stroke = true,
 	})
+
+	-- Subtle "Tap card to close" cue + click/tap fast-dismiss!
+	ChunkyUI.createLabel({
+		name = "DismissHint",
+		text = "Tap card or cast to close",
+		size = UDim2.new(1, -20, 0, 16),
+		position = UDim2.new(0, 10, 1, -18),
+		textColor = Palette.Colors.DarkMutedText,
+		textSize = 11,
+		parent = popupFrame,
+		zIndex = 12,
+	})
+
+	local tapDismiss = Instance.new("TextButton")
+	tapDismiss.Name = "TapDismiss"
+	tapDismiss.Size = UDim2.fromScale(1, 1)
+	tapDismiss.BackgroundTransparency = 1
+	tapDismiss.Text = ""
+	tapDismiss.ZIndex = 20
+	tapDismiss.Parent = popupFrame
+	tapDismiss.Activated:Connect(function()
+		CatchPopupController.hide()
+	end)
 end
 
 return CatchPopupController

@@ -17,6 +17,7 @@ local WaterCheck = require(Shared.Util.WaterCheck)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
+local PlotService = require(script.Parent.PlotService)
 local RollService = require(script.Parent.RollService)
 local InventoryService = require(script.Parent.InventoryService)
 local RodToolService = require(script.Parent.RodToolService)
@@ -35,6 +36,8 @@ type CastState = {
 	tapPower: number,
 	progress: number,
 	holdChance: number,
+	canAutoTap: boolean,
+	autoTapInterval: number,
 	extraPearlChance: number,
 	lastTapBroadcast: number,
 }
@@ -59,6 +62,11 @@ function FishingService.getCastCooldownRemaining(lastEndAt: number?, now: number
 	end
 	local rem = Progression.Wait.CastCooldownSeconds - (now - lastEndAt)
 	return if rem > 0 then rem else 0
+end
+
+-- Pure, unit-tested server-authoritative minimum cadence for Auto-Tap reel ticks
+function FishingService.getAutoReelMinInterval(interval: number?): number
+	return math.max(0.22, (interval or 0.52) * 0.80)
 end
 
 function FishingService.setCoralBonusProvider(fn: (Player, Vector3) -> (number, number))
@@ -198,6 +206,8 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 		tapPower = 1,
 		progress = 0,
 		holdChance = 1.0,
+		canAutoTap = false,
+		autoTapInterval = 0.52,
 		extraPearlChance = 0,
 		lastTapBroadcast = 0,
 	}
@@ -283,6 +293,8 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 			current.tapPower = challenge.tapPower
 			current.progress = 0
 			current.holdChance = challenge.holdChance
+			current.canAutoTap = challenge.canAutoTap == true
+			current.autoTapInterval = challenge.autoTapInterval or 0.52
 			current.extraPearlChance = extraPearlChance
 
 			-- Send only rarity + struggle parameters to client (never leaks exact fish species before catch!)
@@ -296,6 +308,7 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				tapPower = challenge.tapPower,
 				effectiveTaps = challenge.effectiveTaps,
 				holdChancePct = challenge.holdChancePct,
+				canAutoTap = challenge.canAutoTap,
 				autoTapInterval = challenge.autoTapInterval,
 			})
 			broadcastFishingFx(player, {
@@ -318,26 +331,38 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 	scheduleBite(biteDelay)
 end
 
-function FishingService.handleReel(player: Player, token: any)
-	-- Fast cadence (0.055s) supports responsive multi-tap struggles while blocking impossible macros
-	if not RateLimiter.allow(player, "Reel", 0.055) then
-		return
-	end
-
+function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 	local current = states[player]
 	if not current then
 		return
 	end
 
-	-- Pulling early before a bite cancels cast
+	-- Pulling early before a bite cancels cast (only for manual pulls; ignore stray late auto ticks)
+	local isAuto = (isAutoArg == true)
 	if current.phase ~= "Biting" then
-		clearState(player)
-		Net.get("FishEscaped"):FireClient(player, { reason = "TooEarly" })
+		if not isAuto then
+			clearState(player)
+			Net.get("FishEscaped"):FireClient(player, { reason = "TooEarly" })
+		end
 		return
 	end
 
 	if type(token) ~= "string" or token ~= current.token then
 		return -- invalid / forged token rejected silently
+	end
+
+	-- Separate rate-limit buckets for Manual vs Auto-Tap so simultaneous manual + auto taps NEVER collide or silently drop!
+	if isAuto then
+		if not current.canAutoTap then
+			return -- server-authoritative guard: low-tier rods cannot spoof auto-tap
+		end
+		if not RateLimiter.allow(player, "ReelAuto", FishingService.getAutoReelMinInterval(current.autoTapInterval)) then
+			return
+		end
+	else
+		if not RateLimiter.allow(player, "ReelManual", 0.045) then
+			return
+		end
 	end
 
 	local elapsed = os.clock() - current.biteStartTime
@@ -351,6 +376,13 @@ function FishingService.handleReel(player: Player, token: any)
 	-- Accumulate multi-tap progress scaled by Rod Power!
 	current.progress += current.tapPower
 	if current.progress < (current.tapsRequired - 0.001) then
+		-- Sync exact authoritative progress back to the angler so bite bar stays 100% locked to server truth!
+		Net.get("ReelProgress"):FireClient(player, {
+			token = current.token,
+			progress = current.progress,
+			tapsRequired = current.tapsRequired,
+			tapPower = current.tapPower,
+		})
 		local nowT = os.clock()
 		if (nowT - current.lastTapBroadcast) >= 0.14 then
 			current.lastTapBroadcast = nowT
@@ -456,8 +488,15 @@ function FishingService.Init()
 		FishingService.handleCast(player, aimedPos)
 	end)
 
-	Net.get("Reel").OnServerEvent:Connect(function(player, token)
-		FishingService.handleReel(player, token)
+	Net.get("Reel").OnServerEvent:Connect(function(player, token, isAuto)
+		FishingService.handleReel(player, token, isAuto)
+	end)
+
+	PlotService.onTeleportHome(function(player)
+		if states[player] ~= nil then
+			clearState(player)
+			Net.get("FishEscaped"):FireClient(player, { reason = "Teleported" })
+		end
 	end)
 
 	Players.PlayerRemoving:Connect(function(player)

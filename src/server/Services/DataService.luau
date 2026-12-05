@@ -50,6 +50,7 @@ export type PlayerSettings = {
 	sfx: boolean,
 	music: boolean,
 	shake: boolean,
+	autoTap: boolean?,
 }
 
 export type ActiveLuckBoost = {
@@ -198,6 +199,7 @@ function DataService.createDefaultData(): PlayerData
 			sfx = true,
 			music = true,
 			shake = true,
+			autoTap = true,
 		},
 		autoRods = 0,
 		autoRodTier = 1,
@@ -487,6 +489,15 @@ function DataService.reconcile(saved: any): PlayerData
 	end
 	merged.offlineCapHours = math.clamp(tonumber(merged.offlineCapHours) or 2, 2, 4)
 
+	-- Sanitize player comfort/assist settings (preserving saved values, defaulting missing autoTap to true!)
+	local rawSettings = if type(merged.settings) == "table" then merged.settings else {}
+	merged.settings = {
+		sfx = rawSettings.sfx ~= false,
+		music = rawSettings.music ~= false,
+		shake = rawSettings.shake ~= false,
+		autoTap = rawSettings.autoTap ~= false,
+	}
+
 	-- Migration v6 -> v7: slower XP curve + level gates. Convert lifetime XP from the OLD curve to the
 	-- NEW curve, then lift to the legacy floor so owners never sit below the gates of items they own.
 	if savedVersion < 7 then
@@ -646,6 +657,10 @@ local function updateLeaderstats(player: Player, data: PlayerData)
 		local catches = Instance.new("IntValue")
 		catches.Name = "Catches"
 		catches.Parent = ls
+
+		local lvl = Instance.new("IntValue")
+		lvl.Name = "Level"
+		lvl.Parent = ls
 	end
 
 	local coinsVal = ls:FindFirstChild("Coins") :: IntValue?
@@ -655,6 +670,10 @@ local function updateLeaderstats(player: Player, data: PlayerData)
 	local catchesVal = ls:FindFirstChild("Catches") :: IntValue?
 	if catchesVal then
 		catchesVal.Value = data.stats.totalCatches
+	end
+	local lvlVal = ls:FindFirstChild("Level") :: IntValue?
+	if lvlVal then
+		lvlVal.Value = math.max(1, math.floor(data.level or 1))
 	end
 end
 
@@ -1203,6 +1222,9 @@ function DataService.Init()
 		end
 		if type(patch.shake) == "boolean" then
 			data.settings.shake = patch.shake
+		end
+		if type(patch.autoTap) == "boolean" then
+			data.settings.autoTap = patch.autoTap
 		end
 		DataService.syncClient(player)
 	end)

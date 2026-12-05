@@ -51,6 +51,8 @@ local PROMPT_META: { [string]: { object: string, action: string } } = {
 	PlantAutoRodPrompt = { object = "Spring Auto Rod", action = "Plant Rod" },
 	UpgradeAutoRodPrompt = { object = "Spring Auto Rod", action = "Upgrade Rod" },
 	BoardBoatPrompt = { object = "Fishing Boat", action = "Board Boat" },
+	LeaderboardPrompt = { object = "Harbor Rankings", action = "View Leaderboard" },
+	TeleportPadPrompt = { object = "Station Waypoint", action = "Harbor Travel" },
 }
 
 local function resolveDynamicLabels(prompt: ProximityPrompt): (string, string)
@@ -110,6 +112,7 @@ local WIDE_RANGE_PROMPTS = {
 	BoardBoatPrompt = 18,
 	IslandSellPrompt = 15,
 	TreasureChestPrompt = 15,
+	LeaderboardPrompt = 16,
 }
 
 local function convertPrompt(prompt: ProximityPrompt)
