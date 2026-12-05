@@ -212,8 +212,8 @@ return {
 				interval = 5.0,
 				stockCapacity = 5,
 				price = 0,
-				label = "Rustic Wood Stand",
-				designDesc = "Starter wood stall • Stack up to 5 fish",
+				label = "Harbor Fish Stall",
+				designDesc = "Classic blue-striped harbor canopy & crushed-ice stall • Stack up to 5 fish",
 			},
 			{
 				level = 2,

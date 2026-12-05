@@ -550,77 +550,42 @@ local function syncBucket(pv: PlotVisuals, count: number, capacity: number, buck
 	end
 end
 
-local STALL_PALETTES = {
-	[1] = {
-		counter = Color3.fromRGB(186, 122, 62),
-		counterMat = Enum.Material.SmoothPlastic,
-		post = Color3.fromRGB(148, 88, 40),
-		postMat = Enum.Material.SmoothPlastic,
-		stripeA = Color3.fromRGB(214, 62, 56),
-		stripeB = Color3.fromRGB(224, 218, 206),
-		awningMat = Enum.Material.SmoothPlastic,
-	},
-	[2] = {
-		counter = Color3.fromRGB(182, 194, 208),
-		counterMat = Enum.Material.Concrete,
-		post = Color3.fromRGB(218, 222, 228),
-		postMat = Enum.Material.SmoothPlastic,
-		stripeA = Color3.fromRGB(36, 142, 216),
-		stripeB = Color3.fromRGB(224, 218, 206),
-		awningMat = Enum.Material.SmoothPlastic,
-	},
-	[3] = {
-		counter = Color3.fromRGB(108, 60, 38),
-		counterMat = Enum.Material.WoodPlanks,
-		post = Color3.fromRGB(76, 42, 26),
-		postMat = Enum.Material.SmoothPlastic,
-		stripeA = Color3.fromRGB(26, 156, 150),
-		stripeB = Color3.fromRGB(232, 186, 52),
-		awningMat = Enum.Material.SmoothPlastic,
-	},
-	[4] = {
-		counter = Color3.fromRGB(26, 48, 104),
-		counterMat = Enum.Material.Marble,
-		post = Color3.fromRGB(232, 186, 46),
-		postMat = Enum.Material.Metal,
-		stripeA = Color3.fromRGB(28, 60, 140),
-		stripeB = Color3.fromRGB(232, 186, 46),
-		awningMat = Enum.Material.Metal,
-	},
-}
-
-local function restyleBaseStallParts(plotModel: Model, level: number): boolean
-	local theme = STALL_PALETTES[math.clamp(level, 1, 4)] or STALL_PALETTES[1]
-	local styledAny = false
+-- Hide legacy boxy base stall visuals (MarketCounter stays invisible collider + StockMarketPrompt anchor!)
+local function hideLegacyBaseStallParts(plotModel: Model)
 	for _, desc in ipairs(plotModel:GetDescendants()) do
 		if desc:IsA("BasePart") then
-			if desc.Name == "MarketCounter" then
-				desc.Color = theme.counter
-				desc.Material = theme.counterMat
-				styledAny = true
-			elseif string.sub(desc.Name, 1, 9) == "StallPost" then
-				desc.Color = theme.post
-				desc.Material = theme.postMat
-				styledAny = true
-			elseif string.sub(desc.Name, 1, 7) == "Awning_" then
-				local idx = tonumber(string.sub(desc.Name, 8)) or 0
-				desc.Color = if (idx % 2 == 0) then theme.stripeA else theme.stripeB
-				desc.Material = theme.awningMat
-				styledAny = true
+			local n = desc.Name
+			if n == "MarketCounter" then
+				desc.Transparency = 1
+				desc.CastShadow = false
+			elseif string.sub(n, 1, 9) == "StallPost" or string.sub(n, 1, 7) == "Awning_" then
+				desc.Transparency = 1
+				desc.CanCollide = false
+				desc.CanQuery = false
+				desc.CastShadow = false
+			end
+		elseif desc:IsA("Model") and desc.Name == "MV_PlotStallTrim" then
+			for _, sub in ipairs(desc:GetDescendants()) do
+				if sub:IsA("BasePart") then
+					sub.Transparency = 1
+					sub.CanCollide = false
+					sub.CanQuery = false
+					sub.CastShadow = false
+				elseif sub:IsA("Light") then
+					sub.Enabled = false
+				end
 			end
 		end
 	end
-	return styledAny
 end
 
 local function syncMarketUpgrades(pv: PlotVisuals, customerLevel: number)
 	local safeLvl = math.clamp(customerLevel, 1, 4)
 	local counter = getPart(pv.plotModel, "MarketCounter")
-	-- Always restyle base stall parts if present (prevents StreamingEnabled from leaving base parts stuck on Tier 1 after relog!)
 	if counter then
-		restyleBaseStallParts(pv.plotModel, safeLvl)
+		hideLegacyBaseStallParts(pv.plotModel)
 	end
-	if pv.marketUpgradeLevel == safeLvl and (safeLvl <= 1 or (pv.marketUpgradeProps and pv.marketUpgradeProps.Parent)) then
+	if pv.marketUpgradeLevel == safeLvl and pv.marketUpgradeProps and pv.marketUpgradeProps.Parent then
 		return
 	end
 	if pv.marketUpgradeProps then
@@ -633,12 +598,10 @@ local function syncMarketUpgrades(pv: PlotVisuals, customerLevel: number)
 		return
 	end
 	pv.marketUpgradeLevel = safeLvl
-	if safeLvl > 1 then
-		local built = HarborPropBuilder.buildMarketUpgrades(counter.CFrame, safeLvl)
-		if built then
-			built.Parent = pv.folder
-			pv.marketUpgradeProps = built
-		end
+	local built = HarborPropBuilder.buildMarketUpgrades(counter.CFrame, safeLvl)
+	if built then
+		built.Parent = pv.folder
+		pv.marketUpgradeProps = built
 	end
 end
 
@@ -871,7 +834,7 @@ local function refreshPlotVisuals(pv: PlotVisuals)
 
 	if ownerId == 0 then
 		clearPlotDynamicProps(pv)
-		restyleBaseStallParts(pv.plotModel, 1)
+		syncMarketUpgrades(pv, 1)
 		syncOwnerMarkers(pv, false)
 		return
 	end

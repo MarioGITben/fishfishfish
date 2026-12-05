@@ -24,7 +24,7 @@
   - `src/client` → `StarterPlayer.StarterPlayerScripts.Client` (`init.client.luau`, `State.luau`, `Controllers/`, `UI/`)
   - `tests/HarborTests.spec.luau` → `ServerStorage.Tests` (via `test.project.json`)
 - **Workspace Settings**: `StreamingEnabled = true`, `Lighting.Technology = ShadowMap`.
-- **Module Counts**: `25` server services (`24` booted + `RollService`), `23` client controllers, `8` UI helpers, `20` shared configs (incl. `Progression.luau`, `Stations.luau`), **`27` MagicaVoxel fish blueprints (`28` creatures incl. Ocean Great White Shark — 100% complete!)**, `11` shared utils, plus `tools/pacing_sim.py` economy simulator.
+- **Module Counts**: `25` server services (`24` booted + `RollService`), `23` client controllers, `8` UI helpers, `20` shared configs (incl. `Progression.luau`, `Stations.luau`), **`27` MagicaVoxel fish blueprints (`28` creatures incl. Ocean Great White Shark — 100% complete!)**, `12` shared utils (incl. `MarketStallBuilder.luau`), plus `tools/pacing_sim.py` economy simulator.
 
 ---
 

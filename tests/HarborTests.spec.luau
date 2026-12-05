@@ -857,6 +857,40 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(flexTool:FindFirstChild("HeldFishTailJoint", true) ~= nil, "Held Flex Fish tool must include live HeldFishTailJoint Motor6D")
 		assert(flexTool:FindFirstChildWhichIsA("Highlight", true) == nil, "Held Flex Fish tool must have zero Highlight outlines")
 		flexTool:Destroy()
+
+		-- 9. Remodeled MagicaVoxel Market Stall (Lv.1 Harbor Fish Stall + tier registry Lv.1-4)
+		local CollectionService = game:GetService("CollectionService")
+		local MarketStallBuilder = require(Shared.Util.MarketStallBuilder)
+		assert(HarborConfig.Market.customerLevels[1].label == "Harbor Fish Stall", "Lv.1 Market Stall label must be Harbor Fish Stall")
+		for lvl = 1, 4 do
+			local stall = HarborPropBuilder.buildMarketUpgrades(CFrame.new(), lvl)
+			assert(stall ~= nil, "Market stall must build for tier " .. tostring(lvl))
+			assert(stall.PrimaryPart ~= nil and stall.PrimaryPart.Name == "StallPivot", "Stall must expose StallPivot PrimaryPart")
+			assertZeroStuds(stall, "MarketStall_Lv" .. tostring(lvl))
+			assert(stall:FindFirstChildWhichIsA("Highlight", true) == nil, "MarketStall must have zero Highlight outlines")
+			local partCount = 0
+			local hasLanternTag = false
+			local hasLanternLight = false
+			for _, d in ipairs(stall:GetDescendants()) do
+				if d:IsA("BasePart") then
+					partCount += 1
+					if CollectionService:HasTag(d, "NightLantern") then
+						hasLanternTag = true
+					end
+				elseif d:IsA("PointLight") and CollectionService:HasTag(d, "NightLanternLight") then
+					hasLanternLight = true
+				end
+			end
+			assert(partCount >= 40 and partCount < 480, string.format("MarketStall Lv.%d partCount %d outside [40, 480)", lvl, partCount))
+			assert(hasLanternTag and hasLanternLight, "MarketStall Lv." .. tostring(lvl) .. " must include NightLantern & NightLanternLight tags")
+			local cf, size = stall:GetBoundingBox()
+			local minX, maxX = cf.Position.X - size.X * 0.5, cf.Position.X + size.X * 0.5
+			local minZ, maxZ = cf.Position.Z - size.Z * 0.5, cf.Position.Z + size.Z * 0.5
+			assert(minX >= -11.2 and maxX <= 11.2, string.format("MarketStall Lv.%d X bounds [%.2f, %.2f] exceed walkway clearance", lvl, minX, maxX))
+			assert(minZ >= -5.2 and maxZ <= 5.0, string.format("MarketStall Lv.%d Z bounds [%.2f, %.2f] exceed walkway clearance", lvl, minZ, maxZ))
+			stall:Destroy()
+		end
+		MarketStallBuilder.clearCache()
 	end)
 
 	return {
