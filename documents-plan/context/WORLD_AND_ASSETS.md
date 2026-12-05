@@ -36,7 +36,7 @@
 | `BucketPad` | `(+20, -1.55, -16)` | `6.4 × 0.4 × 6.4`; `CollectBucketPrompt` |
 | `RodSpot1 / 2 / 3` | `(+6 / +19 / +32, -1.6, -29)` | Shoreline Spring Auto-Rod pads facing `-Z` water |
 | `NpcEntrance` / `NpcExit` | `(-24 / +28, -1.6, +14.5)` | Boulevard sidewalk waypoints for NPC shoppers |
-| **Fish Aquarium (`Lv.1–4`)** | `(+35.5, -1.65, -2.5)` | Rotated `-15°` Y; Lv.4 max size `21.4 × 10.8 × 10.6`; `AquariumPrompt` (owner-only, range `16`). *(Open front boulevard space at `(+34.5, -1.65, +8.2)` reserved for Patch 1.1 Player Trade Stall!)* |
+| **Fish Aquarium (`Lv.1–4`)** | `(+36.0, -1.65, -4.2)` | Rotated `-15°` Y; upscaled Lv.4 max size `25.0 × 13.2 × 12.2`; ultra-clear glass (`0.90`) & water (`0.88`); `AquariumPrompt` (owner-only, range `16`). *(Open front boulevard space at `(+34.5, -1.65, +8.2)` remains `>6 studs` clear for Patch 1.1 Player Trade Stall!)* |
 | `PlotRodDisplayRack` | `(-34.5, -1.65, -9.5)` | Rotated `+18°` Y; showcases owner's top 3 owned 3D rods |
 | `PlotTrophyFigurine` | `(-35.0, -1.65, -25.0)` | Rotated `+28°` Y; evolves Tier 1 Anchor → Tier 2 Lighthouse → Tier 3 Rotating Trophy Fish |
 | `SideNauticalStand` | `(-22.5, -1.65, +7.5)` | Rotated `-12°` Y; dockside crate, bronze fish figurine & `NightLantern` |
@@ -51,38 +51,24 @@
 | `VoxelFishEngine.luau` | Unified 3D integer voxel grid (`createGrid`, `set`, `setMirrored`, `fillBox`, `fillEllipsoid`, `drawLine`, `drawFinBlade`, `drawConeSpike`, `drawExpressiveEye`), greedy cuboid merger (`compile`), semantic mutation remapper (`applyMutationPalette`), drift-free `captureTailWagState` / `applyTailWag`. |
 | `BrickFishBuilder.luau` | **Auto-discovers** every ModuleScript under `src/shared/Util/FishModels/` by exact `FishConfig` ID (plus `GreatWhiteShark.buildGoldenReefShark` → `GoldenReefShark`). Caches templates per `fishId::mutationId` (`<0.1ms` clone). Falls back to simple brick fish for non-remodeled species. |
 | `MagicaVoxelKit.luau` | Shared voxel compiler for matte architecture/props (`createGrid`, `compile`, single-box collision, auto `"NightLantern"` tagging). |
-| `RodModelBuilder.luau` | All **6/6** MagicaVoxel fishing rods (`getTheme`, `buildRodTool`, `buildShowcaseModel`) + tier/Lv.1–5 glow, `PointLight`, blank shimmer & `PrismaticRodNeon` tags. |
+| `RodModelBuilder.luau` | All **6/6** MagicaVoxel fishing rods (`getTheme`, `buildRodTool`, `buildShowcaseModel`), zero black `Highlight` outlines, tier/Lv.1–5 glow & `PointLight`, plus `PrismaticIndexRod` unique glowing VFX suite (`PrismaticBlankAura` beam, 3 orbiting Neon crystal shards, spinning 4-gem `PrismaticTipHalo`, `PrismaticAuraMotes`, cycling `PrismaticRodLight`). |
 | `BoatBuilder.luau` | All **3/3** MagicaVoxel boats (`Rowboat`, `Motorboat`, `Trawler`); welded physics rig (`HullBase`, `BoatLinVel`, `BoatAlignOri`, `HullMotionJoint`, animated `OarPivotL/R` or `PropellerPivot`, `BowSpray`). |
 | `HarborPropBuilder.luau` | Plot & Plaza props: `buildSpringAutoRod`, `buildBucket` (Lv.1–3), `buildMarketUpgrades` (Lv.2–4), `buildCashPile`, `buildRadiusRing`, `buildBagMerchantStand`, `buildAquariumTank` (Lv.1–4), `buildPlotRodRack`, `buildPlotTrophyFigurine`, `buildSideNauticalStand`, `buildPlazaRodPedestal`, `buildFusionCrystalPedestal`, `buildLeaderboardPavilion`. |
 
 ### Mandatory MagicaVoxel Fish Blueprint Rules (Verified by `HarborTests.spec.luau`)
 - File path: `src/shared/Util/FishModels/<FishId>.luau`, exporting `build(scale?, mutationId?, includeHighlight?) -> Model`.
 - Coordinate convention: **Nose faces `-Z`**, **Tail extends toward `+Z`**, **Up is `+Y`**, mirrored symmetrically on `±X`.
-- `compile` requirements: `SmoothPlastic` matte voxels (only `Neon` emissives / `Metal` mutations allowed), **`0` Studs surfaces**, `Highlight` outline, `tailSplitZ` set so `TailPivot` + `TailSegment` exist, merged part count strictly `25 <= parts < 500` (`smoothCount >= 20`).
-- Optional `swimStyle`: `"Wiggle"` (default) | `"Dart"` | `"FlatGlide"` | `"PuffBob"` (drives Aquarium swimmer animations in `PlotController`).
+- `compile` requirements: `SmoothPlastic` matte voxels (only `Neon` emissives / `Metal` mutations allowed), **`0` Studs surfaces**, **zero `Highlight` outlines**, `tailSplitZ` set so `TailPivot` + `TailSegment` exist, merged part count strictly `25 <= parts < 500` (`smoothCount >= 20`).
+- Optional `swimStyle`: `"Wiggle"` (default) | `"Dart"` | `"FlatGlide"` | `"PuffBob"` | `"Graceful"` | `"Serpent"` (drives Aquarium swimmers & live held Flex Fish tail wiggle!).
 
 ---
 
-## 4. Fish MagicaVoxel Remodel Tracker (`12` Blueprints / `13` Creatures Done, `15` Remaining)
+## 4. Fish MagicaVoxel Remodel Tracker (**`27 / 27` = 100% Complete!** + Ocean Great White Shark)
 
-### Completed Custom MagicaVoxel Blueprints (`src/shared/Util/FishModels/`)
-1. `SunnyMinnow` (ShallowDock, Common)
-2. `BrickPerch` (ShallowDock, Common)
-3. `DockFlounder` (ShallowDock, Uncommon, `FlatGlide`)
-4. `PierBass` (ShallowDock, Uncommon)
-5. `AzureSnapper` (ShallowDock, Rare)
-6. `HarborPuffer` (ShallowDock, Rare, `PuffBob` + bubbles)
-7. `VioletTuna` (ShallowDock, Epic, `Dart`)
-8. `SunburstMarlin` (ShallowDock, Legendary, `Dart`)
-9. `ReefClownfish` (CoralBay, Common)
-10. `LagoonTrigger` (CoralBay, Uncommon)
-11. `GoldenReefShark` (CoralBay, Legendary — via `GreatWhiteShark.buildGoldenReefShark`; `GreatWhiteShark.buildOceanShark` powers ocean patrol sharks)
-12. `PoseidonsTridentFish` (MythicZone, Mythic)
+All **27** catchable fish species across **ShallowDock (10)**, **CoralBay (13)**, **NightTide (3)**, and **MythicZone (1)** now have dedicated handcrafted MagicaVoxel blueprints under `src/shared/Util/FishModels/`:
 
-### Remaining `15` Fish Still Using Generic Fallback (`BrickFishBuilder`)
-
-| Zone | Remaining Fish IDs (Rarity, Fallback Shape) |
-|---|---|
-| **ShallowDock (2)** | `HarborSardine` (Common, Long), `HarborKingKoi` (Mythic, Round) |
-| **CoralBay (10)** | `CoralTang` (Common, Flat), `PinkParrotfish` (Common, Round), `EmeraldMoray` (Uncommon, Eel), `CoralPufferfish` (Uncommon, Puffer), `SapphireLionfish` (Rare, Puffer), `TealBarracuda` (Rare, Long), `RainbowParrotfish` (Rare, Round), `AmethystManta` (Epic, Flat), `StarlightSeahorse` (Epic, Eel), `PrismaticLeviathan` ("Prismatic Coral Dragon", Mythic, Eel) |
-| **NightTide (3)** | `LanternTetra` (Uncommon, Round), `MoonlightJelly` (Rare, Puffer), `AbyssalStarfin` (Epic, Eel) |
+- **ShallowDock (10/10)**: `SunnyMinnow`, `HarborSardine` (`Dart`), `BrickPerch`, `DockFlounder` (`FlatGlide`), `PierBass`, `AzureSnapper`, `HarborPuffer` (`PuffBob`), `VioletTuna` (`Dart`), `SunburstMarlin` (`Dart`), `HarborKingKoi` (Mythic, `Graceful`)
+- **CoralBay (13/13)**: `ReefClownfish`, `CoralTang`, `PinkParrotfish`, `LagoonTrigger`, `EmeraldMoray` (`Serpent`), `CoralPufferfish` (`PuffBob`), `SapphireLionfish` (`Graceful`), `TealBarracuda` (`Dart`), `RainbowParrotfish`, `AmethystManta` (`FlatGlide`), `StarlightSeahorse` (`Graceful`), `GoldenReefShark` (via `GreatWhiteShark.buildGoldenReefShark`), `PrismaticLeviathan` ("Prismatic Coral Dragon", Mythic, `Serpent`)
+- **NightTide (3/3)**: `LanternTetra` (`Dart`), `MoonlightJelly` (`PuffBob`), `AbyssalStarfin` (`Graceful`)
+- **MythicZone (1/1)**: `PoseidonsTridentFish` (Mythic)
+- **Ocean Patrol Creature**: `GreatWhiteShark.buildOceanShark`

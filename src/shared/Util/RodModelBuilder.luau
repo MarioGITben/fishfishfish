@@ -428,7 +428,14 @@ local function assembleRod(
 
 	-- Foregrip ahead of reel seat
 	attachPart(root, makeVoxelPart("ForegripA", Vector3.new(0.36, 0.36, 0.24), theme.gripColorA, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, -0.98), parent, anchored)
-	attachPart(root, makeVoxelPart("ForegripCollar", Vector3.new(0.38, 0.38, 0.10), theme.ferruleColor, theme.ferruleMat, anchored, 0.12), CFrame.new(0, 0, -1.14), parent, anchored)
+	local foreCollar = attachPart(root, makeVoxelPart("ForegripCollar", Vector3.new(0.38, 0.38, 0.10), theme.ferruleColor, theme.ferruleMat, anchored, 0.12), CFrame.new(0, 0, -1.14), parent, anchored)
+	local auraBaseAtt: Attachment? = nil
+	if isPrismatic then
+		local att = Instance.new("Attachment")
+		att.Name = "AuraBase"
+		att.Parent = foreCollar
+		auraBaseAtt = att
+	end
 
 	------------------------------------------------------------------------
 	-- 3. HANDCRAFTED SPINNING OR TOP-MOUNTED BAITCASTER REEL!
@@ -605,9 +612,134 @@ local function assembleRod(
 		local pl = Instance.new("PointLight")
 		pl.Name = "RodTipGlow"
 		pl.Color = theme.glowColor
-		pl.Brightness = if rodLevel >= 5 then 1.4 elseif rodInfo.order >= 5 then 1.15 else 0.8
-		pl.Range = (theme.tipLightRange or 8) + (rodLevel - 1) * 1.2
+		pl.Brightness = if isPrismatic then 2.2 elseif rodLevel >= 5 then 1.45 elseif rodInfo.order >= 5 then 1.2 else 0.85
+		pl.Range = (if isPrismatic then 18 else (theme.tipLightRange or 8)) + (rodLevel - 1) * 1.2
 		pl.Parent = tipPart
+		if isPrismatic then
+			CollectionService:AddTag(pl, "PrismaticRodLight")
+		end
+	end
+
+	-- UNIQUE ENDGAME GLOWING FX SUITE FOR PRISMATIC INDEX ROD:
+	-- 1. Luminous Prismatic Blank Energy Aura Beam wrapping the shaft
+	-- 2. 3 Large Floating Orbiting Neon Prism Shards (Motor6D helix animated at 60 FPS on client!)
+	-- 3. Prominent Spinning Prismatic Crystal Tip Halo Ring
+	-- 4. Rising Iridescent Aura Motes along the rod shaft
+	if isPrismatic then
+		if auraBaseAtt then
+			local auraBeam = Instance.new("Beam")
+			auraBeam.Name = "PrismaticBlankAura"
+			auraBeam.Attachment0 = auraBaseAtt
+			auraBeam.Attachment1 = tipAtt
+			auraBeam.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(92, 238, 255)),
+				ColorSequenceKeypoint.new(0.35, Color3.fromRGB(214, 128, 255)),
+				ColorSequenceKeypoint.new(0.70, Color3.fromRGB(118, 252, 212)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 224, 96)),
+			})
+			auraBeam.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.55),
+				NumberSequenceKeypoint.new(0.5, 0.24),
+				NumberSequenceKeypoint.new(1, 0.30),
+			})
+			auraBeam.Width0 = 0.54
+			auraBeam.Width1 = 0.36
+			auraBeam.LightEmission = 1
+			auraBeam.FaceCamera = true
+			auraBeam.Parent = tipPart
+		end
+
+		-- 3 Large Floating Orbiting Neon Prism Crystal Shards along the upper blank & tip!
+		local shardColors = {
+			Color3.fromRGB(96, 240, 255),
+			Color3.fromRGB(216, 132, 255),
+			Color3.fromRGB(255, 224, 96),
+		}
+		for sIdx = 1, 3 do
+			local zDist = -(2.8 + sIdx * 2.15)
+			local baseOff = CFrame.new(0, 0.15 * sIdx, zDist)
+			local shard = makeVoxelPart(
+				"PrismaticOrbitShard_" .. tostring(sIdx),
+				Vector3.new(0.32, 0.68, 0.32),
+				shardColors[sIdx],
+				Enum.Material.Neon,
+				anchored
+			)
+			shard.CFrame = root.CFrame * baseOff * CFrame.new(0.92, 0, 0) * CFrame.Angles(math.rad(35), 0, math.rad(45))
+			shard.Parent = parent
+			CollectionService:AddTag(shard, "PrismaticRodNeon")
+
+			if not anchored then
+				local j = Instance.new("Motor6D")
+				j.Name = "PrismaticOrbitJoint_" .. tostring(sIdx)
+				j.Part0 = root
+				j.Part1 = shard
+				j.C0 = baseOff * CFrame.new(0.92, 0, 0) * CFrame.Angles(math.rad(35), 0, math.rad(45))
+				j.C1 = CFrame.new()
+				j:SetAttribute("BaseZ", zDist)
+				j:SetAttribute("BaseY", 0.15 * sIdx)
+				j:SetAttribute("ShardIndex", sIdx)
+				j.Parent = root
+				CollectionService:AddTag(j, "PrismaticOrbitShard")
+			end
+		end
+
+		-- Prominent Spinning Glowing Crystal Tip Halo Ring (4 Neon crystal arcs welded to a Motor6D hub!)
+		local haloHub = makeVoxelPart("PrismaticTipHalo", Vector3.new(0.18, 0.18, 0.18), Color3.fromRGB(255, 255, 255), Enum.Material.Neon, anchored)
+		haloHub.Transparency = 1
+		local haloRestCF = curCF * CFrame.new(0, guideDirY * 0.07, -0.22)
+		haloHub.CFrame = root.CFrame * haloRestCF
+		haloHub.Parent = parent
+		local haloRadius = 0.78
+		for hIdx = 1, 4 do
+			local ang = math.rad((hIdx - 1) * 90)
+			local gem = makeVoxelPart(
+				"PrismaticHaloGem_" .. tostring(hIdx),
+				Vector3.new(0.56, 0.16, 0.16),
+				if hIdx % 2 == 1 then Color3.fromRGB(108, 242, 255) else Color3.fromRGB(224, 146, 255),
+				Enum.Material.Neon,
+				anchored
+			)
+			gem.CFrame = haloHub.CFrame * CFrame.Angles(0, 0, ang) * CFrame.new(0, haloRadius, 0)
+			gem.Parent = parent
+			CollectionService:AddTag(gem, "PrismaticRodNeon")
+			if not anchored then
+				local w = Instance.new("WeldConstraint")
+				w.Part0 = haloHub
+				w.Part1 = gem
+				w.Parent = gem
+			end
+		end
+		if not anchored then
+			local haloJoint = Instance.new("Motor6D")
+			haloJoint.Name = "PrismaticHaloJoint"
+			haloJoint.Part0 = tipPart
+			haloJoint.Part1 = haloHub
+			haloJoint.C0 = CFrame.new()
+			haloJoint.C1 = CFrame.new()
+			haloJoint.Parent = tipPart
+			CollectionService:AddTag(haloJoint, "PrismaticTipHalo")
+		end
+
+		-- Rising iridescent aura motes drifting off the rod shaft
+		local motes = Instance.new("ParticleEmitter")
+		motes.Name = "PrismaticAuraMotes"
+		motes.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(96, 240, 255)),
+			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(216, 132, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 232, 112)),
+		})
+		motes.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.28),
+			NumberSequenceKeypoint.new(0.6, 0.18),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		motes.Lifetime = NumberRange.new(0.55, 1.05)
+		motes.Rate = 14
+		motes.Speed = NumberRange.new(0.8, 2.0)
+		motes.SpreadAngle = Vector2.new(180, 180)
+		motes.LightEmission = 1
+		motes.Parent = tipPart
 	end
 
 	-- Tier-signature & upgrade-scaled tip particles (TealSpinner+, CaptainRod, GoldenBrickRod, PrismaticIndexRod, or any rod Lv.3+)
@@ -634,29 +766,19 @@ local function assembleRod(
 			sparkles.Color = ColorSequence.new(colA, colB)
 		end
 		sparkles.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, if rodLevel >= 5 or isPrismatic then 0.28 else 0.22),
+			NumberSequenceKeypoint.new(0, if rodLevel >= 5 or isPrismatic then 0.34 else 0.22),
 			NumberSequenceKeypoint.new(1, 0),
 		})
 		sparkles.Lifetime = NumberRange.new(0.42, 0.88)
 		sparkles.Rate = sparkleRate
-		sparkles.Speed = NumberRange.new(0.8, 2.2)
+		sparkles.Speed = NumberRange.new(0.8, 2.4)
 		sparkles.SpreadAngle = Vector2.new(180, 180)
-		sparkles.LightEmission = 0.85
+		sparkles.LightEmission = 0.95
 		sparkles.Parent = tipPart
 	end
 
-	-- Crisp dark MagicaVoxel outline on held/showcase rods
-	if includeHighlight then
-		local hl = Instance.new("Highlight")
-		hl.Name = "RodOutline"
-		hl.FillTransparency = 1
-		hl.OutlineColor = theme.outlineColor
-		hl.OutlineTransparency = 0
-		hl.DepthMode = Enum.HighlightDepthMode.Occluded
-		hl.Adornee = parent
-		hl.Parent = parent
-	end
-
+	-- Clean matte MagicaVoxel finish (zero black Highlight outlines!)
+	local _ = includeHighlight
 	return tipPart
 end
 

@@ -505,7 +505,7 @@ local function makeBrickPart(name: string, size: Vector3, pos: Vector3, style: R
 	p.CanCollide = false
 	p.CanQuery = false
 	p.CanTouch = false
-	p.CastShadow = (mat ~= Enum.Material.Neon)
+	p.CastShadow = (mat ~= Enum.Material.Neon) and (math.max(size.X, size.Y, size.Z) > 0.25)
 	return p
 end
 
@@ -669,18 +669,7 @@ function VoxelFishEngine.compile(grid: VoxelGrid, palette: PaletteMap, options: 
 		greedyMergeRegion(grid, palette, grid.minZ, grid.maxZ, scale, model, "B")
 	end
 
-	-- Crisp dark comic/voxel outline in 3D Workspace (stripped automatically inside UI ViewportFrames)
-	if options.includeHighlight ~= false then
-		local hl = Instance.new("Highlight")
-		hl.Name = "VoxelOutline"
-		hl.FillTransparency = 1
-		hl.OutlineColor = options.outlineColor or Color3.fromRGB(12, 14, 22)
-		hl.OutlineTransparency = 0
-		hl.DepthMode = Enum.HighlightDepthMode.Occluded
-		hl.Adornee = model
-		hl.Parent = model
-	end
-
+	-- Clean matte MagicaVoxel finish (no black Highlight outlines; preserves crisp voxel color & saves GPU Highlight slots!)
 	if options.glowColor then
 		local light = Instance.new("PointLight")
 		light.Color = options.glowColor

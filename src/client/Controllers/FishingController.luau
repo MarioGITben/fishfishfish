@@ -71,6 +71,7 @@ local lastManualTapAt = 0
 local lastAutoTapAt = 0
 local lastLandingRetryAt = 0
 local lastLocalAutoToggleAt = 0
+local castAcceptedAt = 0
 
 -- Client-side Cast Cooldown visual state (mirrors Progression.Wait.CastCooldownSeconds; server remains authoritative)
 local castCooldownEndsAt = 0
@@ -126,28 +127,6 @@ local function startCastCooldown(durationSec: number?)
 	end)
 end
 
-local function setPhase(nextPhase: Phase)
-	if phase == nextPhase then
-		return
-	end
-	phase = nextPhase
-	UIState.setFishing(phase ~= "Idle")
-	updateAutoTapChip()
-	for _, cb in ipairs(phaseListeners) do
-		task.spawn(cb, phase)
-	end
-end
-
-local function hideBiteBar()
-	if biteConn then
-		biteConn:Disconnect()
-		biteConn = nil
-	end
-	if biteBarBtn then
-		biteBarBtn.Visible = false
-	end
-end
-
 local function getHeldHighTierAutoInterval(): (boolean, number)
 	if not heldRodId or not RodsConfig.canUseAutoTap(heldRodId) then
 		return false, 0
@@ -192,6 +171,28 @@ local function updateAutoTapChip()
 		-- Mobile/Tablet: sit cleanly above the FlexHotbar right edge, clear of BagBarBtn & Jump button!
 		autoTapToggleBtn.AnchorPoint = Vector2.new(0.5, 1)
 		autoTapToggleBtn.Position = UDim2.new(0.5, 0, 1, -76)
+	end
+end
+
+local function setPhase(nextPhase: Phase)
+	if phase == nextPhase then
+		return
+	end
+	phase = nextPhase
+	UIState.setFishing(phase ~= "Idle")
+	pcall(updateAutoTapChip)
+	for _, cb in ipairs(phaseListeners) do
+		task.spawn(cb, phase)
+	end
+end
+
+local function hideBiteBar()
+	if biteConn then
+		biteConn:Disconnect()
+		biteConn = nil
+	end
+	if biteBarBtn then
+		biteBarBtn.Visible = false
 	end
 end
 
@@ -483,6 +484,10 @@ function FishingController.triggerAction(aimedWorldPos: Vector3?)
 	elseif phase == "Biting" and activeBiteToken then
 		applyReelTap(false)
 	elseif phase == "Casting" then
+		-- 0.55s mid-throw grace prevents accidental double-click/double-tap casts from cancelling mid-air!
+		if (os.clock() - castAcceptedAt) < 0.55 then
+			return
+		end
 		Net.get("Reel"):FireServer("")
 	end
 end
@@ -660,9 +665,14 @@ function FishingController.Init()
 		end
 		CatchPopupController.hide()
 		activeBiteToken = nil
+		castAcceptedAt = os.clock()
 		setPhase("Casting")
 		if payload.splashPos then
-			EffectsController.onCastAccepted(payload.splashPos)
+			EffectsController.onCastAccepted(
+				payload.splashPos,
+				if type(payload.rodId) == "string" then payload.rodId else heldRodId,
+				tonumber(payload.rodLevel) or heldRodLevel
+			)
 		end
 		if payload.isFirstCatch then
 			ToastQueue.push({

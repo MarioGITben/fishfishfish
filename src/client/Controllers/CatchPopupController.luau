@@ -30,6 +30,7 @@ local rarityText: TextLabel
 local mutationLabel: TextLabel
 local statsLabel: TextLabel
 local sunburstFrame: Frame? = nil
+local prismaticPill: Frame? = nil
 
 local activeToken = 0
 local spinConn: RBXScriptConnection? = nil
@@ -74,6 +75,11 @@ function CatchPopupController.show(result: any)
 
 	local rarity = tostring(result.rarity or "Common")
 	local isHighRarity = RarityConfig.RareOrBetter[rarity] == true
+	local isPrismaticRodCatch = (result.rodId == "PrismaticIndexRod") and isHighRarity
+
+	if prismaticPill then
+		prismaticPill.Visible = isPrismaticRodCatch
+	end
 
 	if result.source == "Fusion" then
 		bannerLabel.Text = if result.rolledNewMutation then "⚡ MUTATED FUSION! ⚡" else "⚡ FUSION COMPLETE!"
@@ -268,6 +274,34 @@ function CatchPopupController.Init()
 	popupScale = Instance.new("UIScale")
 	popupScale.Scale = 1
 	popupScale.Parent = popupFrame
+
+	-- Sleek Tier 4 Prismatic Rod prestige pill (shown on Rare+ catches landed with PrismaticIndexRod!)
+	local pPill = Instance.new("Frame")
+	pPill.Name = "PrismaticRodBadge"
+	pPill.Size = UDim2.fromOffset(174, 20)
+	pPill.Position = UDim2.new(0.5, 0, 0, -11)
+	pPill.AnchorPoint = Vector2.new(0.5, 0.5)
+	pPill.BackgroundColor3 = Color3.fromRGB(112, 240, 255)
+	pPill.BorderSizePixel = 0
+	pPill.ZIndex = 16
+	pPill.Visible = false
+	pPill.Parent = popupFrame
+	ChunkyUI.addCorner(pPill, UDim.new(1, 0))
+	ChunkyUI.addStroke(pPill, 2, Palette.Colors.OutlineDark)
+	ChunkyUI.addRainbowGradient(pPill)
+
+	ChunkyUI.createLabel({
+		name = "Label",
+		text = "🌈 PRISMATIC ROD CATCH",
+		size = UDim2.fromScale(1, 1),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 11,
+		font = Palette.Fonts.Banner,
+		parent = pPill,
+		zIndex = 17,
+		stroke = true,
+	})
+	prismaticPill = pPill
 
 	bannerLabel = ChunkyUI.createLabel({
 		name = "Banner",

@@ -394,8 +394,8 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 	end
 
 	if not pv.aquarium then
-		-- Placed cleanly on the wide-open LEFT-side lawn with generous clearance for the bigger Aquarium tiers!
-		local tankCF = counter.CFrame * CFrame.new(35.5, -1.65, -2.5) * CFrame.Angles(0, math.rad(-15), 0)
+		-- Placed cleanly on the wide-open LEFT-side lawn, shifted slightly shoreward so upscaled Lv.4 stays >6 studs clear of Patch 1.1 Trade Stall (+34.5, -1.65, +8.2)!
+		local tankCF = counter.CFrame * CFrame.new(36.0, -1.65, -4.2) * CFrame.Angles(0, math.rad(-15), 0)
 		local built = HarborPropBuilder.buildAquariumTank(tankCF, lvl)
 		built.model.Parent = pv.folder
 
@@ -446,50 +446,54 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 			for idx, item in ipairs(decoded) do
 				if type(item) == "table" and type(item.fishId) == "string" then
 					local fishModel = BrickFishBuilder.build(item.fishId, item.mutation)
-					-- Big, vibrant Aquarium showcase scale (~2.1x larger than before!) so every fish stands out boldly!
-					local scaleFactor = math.clamp(0.78 + math.sqrt(tonumber(item.weight) or 1) * 0.095, 0.78, 1.32)
+					-- Bold, upscaled Aquarium showcase scale (~35-45% larger!) so every fish stands out unmistakably!
+					local rarityBoost = if item.rarity == "Mythic" then 0.24 elseif item.rarity == "Legendary" then 0.16 elseif item.rarity == "Epic" then 0.09 elseif item.rarity == "Rare" then 0.04 else 0
+					local scaleFactor = math.clamp(1.08 + math.sqrt(tonumber(item.weight) or 1) * 0.12 + rarityBoost, 1.08, 1.95)
 					scaleModelAroundPrimary(fishModel, scaleFactor)
-					local tailWag = VoxelFishEngine.captureTailWagState(fishModel)
-					-- Strip PointLight on aquarium swimmers (keeps lighting soft & clean; keep subtle Highlight for crisp fish silhouette!)
-					local hl = fishModel:FindFirstChildOfClass("Highlight")
-					if hl then
-						hl.FillTransparency = 1
-						hl.OutlineTransparency = 0.35
-					end
-					if fishModel.PrimaryPart then
-						for _, child in ipairs(fishModel.PrimaryPart:GetChildren()) do
-							if child:IsA("PointLight") then
-								child:Destroy()
-							end
+					-- Strip shadow casting & heavy PointLights on Aquarium swimmers for crisp performance & soft underwater lighting!
+					for _, desc in ipairs(fishModel:GetDescendants()) do
+						if desc:IsA("BasePart") then
+							desc.CastShadow = false
+						elseif desc:IsA("PointLight") then
+							desc:Destroy()
 						end
 					end
-					-- Soft sparkle trail on Rare+ / mutated trophy swimmers!
+					local tailWag = VoxelFishEngine.captureTailWagState(fishModel)
+					-- Luminous shimmer trail on Rare+ / mutated trophy swimmers (extra vibrant for Legendary & Mythic!)
 					if (item.rarity == "Rare" or item.rarity == "Epic" or item.rarity == "Legendary" or item.rarity == "Mythic" or item.mutation) and fishModel.PrimaryPart then
+						local isTop = (item.rarity == "Legendary" or item.rarity == "Mythic")
 						local sp = Instance.new("ParticleEmitter")
-						sp.Color = ColorSequence.new(Color3.fromRGB(255, 240, 146), Color3.fromRGB(134, 242, 255))
-						sp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.24), NumberSequenceKeypoint.new(1, 0) })
-						sp.Lifetime = NumberRange.new(0.45, 0.85)
-						sp.Rate = 5
-						sp.Speed = NumberRange.new(0.2, 0.6)
+						sp.Color = if item.rarity == "Mythic"
+							then ColorSequence.new({
+								ColorSequenceKeypoint.new(0, Color3.fromRGB(96, 240, 255)),
+								ColorSequenceKeypoint.new(0.5, Color3.fromRGB(224, 134, 255)),
+								ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 224, 92)),
+							})
+							else ColorSequence.new(Color3.fromRGB(255, 240, 146), Color3.fromRGB(134, 242, 255))
+						sp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, if isTop then 0.34 else 0.24), NumberSequenceKeypoint.new(1, 0) })
+						sp.Lifetime = NumberRange.new(0.5, 0.95)
+						sp.Rate = if isTop then 9 else 5
+						sp.Speed = NumberRange.new(0.25, 0.75)
+						sp.LightEmission = 0.85
 						sp.Parent = fishModel.PrimaryPart
 					end
 					fishModel.Parent = pv.folder
 
 					local swimStyle = tostring(fishModel:GetAttribute("SwimStyle") or "Wiggle")
-					-- Collision-free depth & height swim lanes so big fish never clip through glass or overlap each other!
+					-- Collision-free spaced vertical & depth swim lanes so upscaled fish never clip through glass or overlap!
 					local totalSwimmers = math.max(1, #decoded)
 					local frac = if totalSwimmers == 1 then 0.5 else ((idx - 1) / (totalSwimmers - 1))
-					local baseSpeed = 0.54 + (idx % 4) * 0.11
-					local yFrac = -0.62 + frac * 1.24
+					local baseSpeed = 0.50 + (idx % 4) * 0.10
+					local yFrac = -0.66 + frac * 1.32
 					if swimStyle == "FlatGlide" then
 						baseSpeed *= 0.72
-						yFrac = -0.68 + frac * 0.28 -- flatfish hug the lower sandy tank floor!
+						yFrac = -0.72 + frac * 0.28 -- flatfish hug the lower sandy tank floor!
 					elseif swimStyle == "PuffBob" then
 						baseSpeed *= 0.78
 					elseif swimStyle == "Dart" then
 						baseSpeed *= 1.22
 					end
-					local laneDepthFrac = 0.38 + ((idx % 3) * 0.18)
+					local laneDepthFrac = 0.32 + ((idx % 3) * 0.22)
 					table.insert(aq.swimmers, {
 						uid = tostring(item.uid or idx),
 						model = fishModel,
@@ -498,8 +502,8 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 						phase = idx * 1.73,
 						speed = baseSpeed,
 						yFrac = yFrac,
-						rx = math.max(1.6, bounds.X * (0.46 + ((idx * 17) % 34) / 100)),
-						rz = math.max(1.0, bounds.Z * laneDepthFrac),
+						rx = math.max(1.8, bounds.X * (0.48 + ((idx * 17) % 32) / 100)),
+						rz = math.max(1.2, bounds.Z * laneDepthFrac),
 					})
 				end
 			end
@@ -723,7 +727,12 @@ local function syncStockDisplay(pv: PlotVisuals, stockJson: string)
 			end
 
 			local fishModel = BrickFishBuilder.build(item.fishId, item.mutation)
-			scaleModelAroundPrimary(fishModel, 0.42)
+			scaleModelAroundPrimary(fishModel, 0.48)
+			for _, desc in ipairs(fishModel:GetDescendants()) do
+				if desc:IsA("BasePart") then
+					desc.CastShadow = false
+				end
+			end
 			fishModel:PivotTo(targetCF)
 			fishModel.Parent = pv.folder
 
@@ -1694,7 +1703,9 @@ function PlotController.Init()
 	end
 	CollectionService:GetInstanceAddedSignal("AnimatedWaterTexture"):Connect(trackWaterTex)
 
+	local aqFrameCounter = 0
 	RunService.RenderStepped:Connect(function(dt)
+		aqFrameCounter += 1
 		for i = #waterTextures, 1, -1 do
 			local tex = waterTextures[i]
 			if not tex.Parent then
@@ -1705,8 +1716,10 @@ function PlotController.Init()
 			end
 		end
 
-		-- Smoothly animate 3D Aquarium fish & gentle Bag Merchant idle breathing bob!
+		-- Smoothly animate 3D Aquarium fish (distance-throttled for 60 FPS!) & gentle Bag Merchant idle breathing bob!
 		local tNow = os.clock()
+		local cam = workspace.CurrentCamera
+		local camPos = if cam then cam.CFrame.Position else nil
 		for _, pv in pairs(plotsById) do
 			if isPlotWithinRenderDistance(pv.plotModel) then
 				-- Gentle idle sway/bob for the friendly Bag Merchant NPC so they feel alive!
@@ -1727,38 +1740,43 @@ function PlotController.Init()
 
 				local aq = pv.aquarium
 				if aq and #aq.swimmers > 0 then
-					local centerCF = aq.waterCenterCF
-					local bY = aq.swimBounds.Y
-					for _, sw in ipairs(aq.swimmers) do
-						if sw.model.Parent then
-							local a = tNow * sw.speed + sw.phase
-							local aNext = a + 0.12
-							local bobAmp = if sw.swimStyle == "PuffBob" then 0.42 elseif sw.swimStyle == "FlatGlide" then 0.10 else 0.25
-							local bobFreq = if sw.swimStyle == "PuffBob" then 2.8 else 1.6
-							local lx = math.sin(a) * sw.rx
-							local lz = math.sin(a * 2.0) * 0.5 * sw.rz
-							local ly = sw.yFrac * bY + math.sin(a * bobFreq) * bobAmp
+					local aqDist = if camPos then (camPos - aq.waterCenterCF.Position).Magnitude else 0
+					-- Distance-throttled Aquarium swim step: 60Hz <= 55 studs, 30Hz 55..135 studs, paused > 135 studs!
+					local shouldStepAq = (aqDist <= 55) or (aqDist <= 135 and ((aqFrameCounter + pv.plotId) % 2 == 0))
+					if shouldStepAq then
+						local centerCF = aq.waterCenterCF
+						local bY = aq.swimBounds.Y
+						for _, sw in ipairs(aq.swimmers) do
+							if sw.model.Parent then
+								local a = tNow * sw.speed + sw.phase
+								local aNext = a + 0.12
+								local bobAmp = if sw.swimStyle == "PuffBob" then 0.42 elseif sw.swimStyle == "FlatGlide" then 0.10 else 0.25
+								local bobFreq = if sw.swimStyle == "PuffBob" then 2.8 else 1.6
+								local lx = math.sin(a) * sw.rx
+								local lz = math.sin(a * 2.0) * 0.5 * sw.rz
+								local ly = sw.yFrac * bY + math.sin(a * bobFreq) * bobAmp
 
-							local nx = math.sin(aNext) * sw.rx
-							local nz = math.sin(aNext * 2.0) * 0.5 * sw.rz
-							local ny = sw.yFrac * bY + math.sin(aNext * bobFreq) * bobAmp
+								local nx = math.sin(aNext) * sw.rx
+								local nz = math.sin(aNext * 2.0) * 0.5 * sw.rz
+								local ny = sw.yFrac * bY + math.sin(aNext * bobFreq) * bobAmp
 
-							local worldPos = centerCF:PointToWorldSpace(Vector3.new(lx, ly, lz))
-							local worldNext = centerCF:PointToWorldSpace(Vector3.new(nx, ny, nz))
-							if (worldNext - worldPos).Magnitude > 0.001 then
-								local cf = CFrame.lookAt(worldPos, worldNext)
-								if sw.swimStyle == "FlatGlide" then
-									cf *= CFrame.Angles(math.sin(tNow * 2.2 + sw.phase) * math.rad(6), 0, math.cos(tNow * 2.0 + sw.phase) * math.rad(7))
-								elseif sw.swimStyle == "PuffBob" then
-									cf *= CFrame.Angles(math.sin(tNow * 3.8 + sw.phase) * math.rad(9), 0, 0)
-								elseif sw.swimStyle == "Dart" then
-									cf *= CFrame.Angles(0, 0, math.cos(a * 2.0) * math.rad(12))
-								end
-								sw.model:PivotTo(cf)
-								if sw.tailWag then
-									local wagFreq = if sw.swimStyle == "PuffBob" then 9.0 elseif sw.swimStyle == "Dart" then 8.5 elseif sw.swimStyle == "FlatGlide" then 4.2 else 6.5
-									local wagDeg = if sw.swimStyle == "FlatGlide" then 11 elseif sw.swimStyle == "Dart" then 20 else 16
-									VoxelFishEngine.applyTailWag(sw.tailWag, math.sin(tNow * wagFreq + sw.phase) * math.rad(wagDeg))
+								local worldPos = centerCF:PointToWorldSpace(Vector3.new(lx, ly, lz))
+								local worldNext = centerCF:PointToWorldSpace(Vector3.new(nx, ny, nz))
+								if (worldNext - worldPos).Magnitude > 0.001 then
+									local cf = CFrame.lookAt(worldPos, worldNext)
+									if sw.swimStyle == "FlatGlide" then
+										cf *= CFrame.Angles(math.sin(tNow * 2.2 + sw.phase) * math.rad(6), 0, math.cos(tNow * 2.0 + sw.phase) * math.rad(7))
+									elseif sw.swimStyle == "PuffBob" then
+										cf *= CFrame.Angles(math.sin(tNow * 3.8 + sw.phase) * math.rad(9), 0, 0)
+									elseif sw.swimStyle == "Dart" then
+										cf *= CFrame.Angles(0, 0, math.cos(a * 2.0) * math.rad(12))
+									end
+									sw.model:PivotTo(cf)
+									if sw.tailWag then
+										local wagFreq = if sw.swimStyle == "PuffBob" then 9.0 elseif sw.swimStyle == "Dart" then 8.5 elseif sw.swimStyle == "FlatGlide" then 4.2 else 6.5
+										local wagDeg = if sw.swimStyle == "FlatGlide" then 11 elseif sw.swimStyle == "Dart" then 20 else 16
+										VoxelFishEngine.applyTailWag(sw.tailWag, math.sin(tNow * wagFreq + sw.phase) * math.rad(wagDeg))
+									end
 								end
 							end
 						end

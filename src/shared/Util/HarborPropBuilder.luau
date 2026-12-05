@@ -159,7 +159,7 @@ function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY:
 
 	-- 2-stage tapered MagicaVoxel upper blank + 2 stepped line guides!
 	local upperBaseCF = pivotCF * CFrame.new(0, 0.88, -2.75) * CFrame.Angles(math.rad(8), 0, 0)
-	makePart({
+	local upperA = makePart({
 		name = "UpperShaftA",
 		size = Vector3.new(0.20, 0.20, 2.15),
 		cf = upperBaseCF * CFrame.new(0, 0, 1.02),
@@ -167,7 +167,7 @@ function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY:
 		mat = if isPrismatic then Enum.Material.Neon else Enum.Material.SmoothPlastic,
 		parent = tipPivot,
 	})
-	makePart({
+	local upperB = makePart({
 		name = "UpperShaftB",
 		size = Vector3.new(0.14, 0.14, 2.15),
 		cf = upperBaseCF * CFrame.new(0, 0, -1.06),
@@ -175,6 +175,10 @@ function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY:
 		mat = if isPrismatic then Enum.Material.Neon else Enum.Material.SmoothPlastic,
 		parent = tipPivot,
 	})
+	if isPrismatic then
+		CollectionService:AddTag(upperA, "PrismaticRodNeon")
+		CollectionService:AddTag(upperB, "PrismaticRodNeon")
+	end
 	makePart({
 		name = "UpperFerrule",
 		size = Vector3.new(0.24, 0.24, 0.14),
@@ -206,6 +210,16 @@ function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY:
 		mat = if tipGlow then Enum.Material.Neon else Enum.Material.Metal,
 		parent = tipPivot,
 	})
+	if isPrismatic then
+		CollectionService:AddTag(tipPart, "PrismaticRodNeon")
+		local pl = Instance.new("PointLight")
+		pl.Name = "PrismaticAutoLight"
+		pl.Color = theme.glowColor
+		pl.Brightness = 1.6
+		pl.Range = 14
+		pl.Parent = tipPart
+		CollectionService:AddTag(pl, "PrismaticRodLight")
+	end
 
 	if tierIdx >= 5 or lvl >= 5 then
 		local sp = Instance.new("ParticleEmitter")
@@ -1031,12 +1045,12 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 	local model = Instance.new("Model")
 	model.Name = "AquariumTank_Lv" .. tostring(lvl)
 
-	-- Big, show-stopping Aquarium dimensions evolving cleanly across all 4 tiers so swimming fish look huge!
+	-- Big, show-stopping upscaled Aquarium dimensions (~22-28% larger across all 4 tiers!) so big fish swim in style!
 	local dims = {
-		[1] = { w = 13.0, h = 6.8,  d = 7.6,  baseH = 2.2, baseCol = Color3.fromRGB(168, 110, 56),  trimCol = Color3.fromRGB(116, 72, 34),  trimMat = Enum.Material.SmoothPlastic, waterCol = Color3.fromRGB(42, 184, 218) },
-		[2] = { w = 15.6, h = 8.0,  d = 8.6,  baseH = 2.4, baseCol = Color3.fromRGB(148, 160, 176), trimCol = Color3.fromRGB(42, 178, 206), trimMat = Enum.Material.SmoothPlastic, waterCol = Color3.fromRGB(32, 192, 224) },
-		[3] = { w = 18.4, h = 9.4,  d = 9.6,  baseH = 2.6, baseCol = Color3.fromRGB(54, 48, 56),    trimCol = Color3.fromRGB(38, 168, 160), trimMat = Enum.Material.Marble,        waterCol = Color3.fromRGB(28, 178, 220) },
-		[4] = { w = 21.4, h = 10.8, d = 10.6, baseH = 2.8, baseCol = Color3.fromRGB(26, 46, 98),    trimCol = Color3.fromRGB(238, 184, 42), trimMat = Enum.Material.Metal,         waterCol = Color3.fromRGB(32, 196, 232) },
+		[1] = { w = 15.6, h = 8.4,  d = 8.8,  baseH = 2.4, baseCol = Color3.fromRGB(168, 110, 56),  trimCol = Color3.fromRGB(116, 72, 34),  trimMat = Enum.Material.SmoothPlastic, waterCol = Color3.fromRGB(42, 184, 218) },
+		[2] = { w = 18.4, h = 9.8,  d = 9.8,  baseH = 2.6, baseCol = Color3.fromRGB(148, 160, 176), trimCol = Color3.fromRGB(42, 178, 206), trimMat = Enum.Material.SmoothPlastic, waterCol = Color3.fromRGB(32, 192, 224) },
+		[3] = { w = 21.6, h = 11.4, d = 11.0, baseH = 2.8, baseCol = Color3.fromRGB(54, 48, 56),    trimCol = Color3.fromRGB(38, 168, 160), trimMat = Enum.Material.Marble,        waterCol = Color3.fromRGB(28, 178, 220) },
+		[4] = { w = 25.0, h = 13.2, d = 12.2, baseH = 3.0, baseCol = Color3.fromRGB(26, 46, 98),    trimCol = Color3.fromRGB(238, 184, 42), trimMat = Enum.Material.Metal,         waterCol = Color3.fromRGB(32, 196, 232) },
 	}
 	local cfg = dims[lvl]
 
@@ -1109,7 +1123,7 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 		cf = waterCenterCF,
 		color = cfg.waterCol,
 		mat = Enum.Material.Glass,
-		transparency = 0.84,
+		transparency = 0.88,
 		parent = model,
 	})
 
@@ -1135,7 +1149,7 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 			cf = anchorCF * CFrame.new(side[3]),
 			color = Color3.fromRGB(196, 236, 248),
 			mat = Enum.Material.Glass,
-			transparency = 0.86,
+			transparency = 0.90,
 			canCollide = true,
 			parent = model,
 		})
@@ -1309,7 +1323,7 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 		level = lvl,
 		promptPart = base,
 		waterCenterCF = waterCenterCF,
-		swimBounds = Vector3.new((cfg.w - 3.2) * 0.5, (cfg.h - 2.6) * 0.5, (cfg.d - 2.8) * 0.5),
+		swimBounds = Vector3.new((cfg.w - 4.4) * 0.5, (cfg.h - 3.2) * 0.5, (cfg.d - 3.8) * 0.5),
 		signLabel = signLabel,
 	}
 end

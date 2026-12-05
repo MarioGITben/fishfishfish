@@ -3,6 +3,7 @@
 -- Builds oversized chunky brick-style fishing rod Tools (doc Part 1 §1 & Part 2 §6)
 -- and ensures players spawn holding their equipped rod.
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -86,12 +87,12 @@ function RodToolService.buildFlexFishTool(fish: DataService.CaughtFish): Tool
 	handle.Parent = tool
 
 	local fishModel = BrickFishBuilder.build(fish.fishId, fish.mutation)
-	-- Scale held 3D fish dynamically by actual caught weight so trophies look HUGE when flexing!
+	-- Bold, upscaled held 3D fish (~35-40% bigger!) scaled dynamically by caught weight & rarity so trophies look HUGE in hand!
 	local minW = if fInfo then fInfo.weightRange[1] else 1
 	local maxW = if fInfo then fInfo.weightRange[2] else 10
 	local weightFrac = math.clamp(((fish.weight or minW) - minW) / math.max(0.1, maxW - minW), 0, 1)
-	local rarityBonus = if fish.rarity == "Mythic" then 0.45 elseif fish.rarity == "Legendary" then 0.32 elseif fish.rarity == "Epic" then 0.20 elseif fish.rarity == "Rare" then 0.12 else 0
-	local scaleFactor = 0.62 + weightFrac * 0.48 + rarityBonus
+	local rarityBonus = if fish.rarity == "Mythic" then 0.62 elseif fish.rarity == "Legendary" then 0.44 elseif fish.rarity == "Epic" then 0.28 elseif fish.rarity == "Rare" then 0.16 else 0
+	local scaleFactor = 0.90 + weightFrac * 0.62 + rarityBonus
 
 	local primary = fishModel.PrimaryPart or fishModel:FindFirstChildWhichIsA("BasePart", true)
 	if primary then
@@ -108,21 +109,49 @@ function RodToolService.buildFlexFishTool(fish: DataService.CaughtFish): Tool
 				d.CanTouch = false
 			end
 		end
-		fishModel:PivotTo(handle.CFrame * CFrame.new(0, 0.35, -0.55) * CFrame.Angles(0, math.rad(90), math.rad(10)))
+		-- Dynamic forward torso clearance so oversized fish sit proudly in front of the player without clipping!
+		fishModel:PivotTo(handle.CFrame * CFrame.new(0, 0.42 + scaleFactor * 0.18, -0.68 - scaleFactor * 0.28) * CFrame.Angles(0, math.rad(90), math.rad(10)))
+
+		-- Keep TailPivot / TailSegment articulated via a Motor6D so the held fish wags its tail LIVE in your hands!
+		local tailPivotInst = fishModel:FindFirstChild("TailPivot", true)
+		local tailPivot: BasePart? = if tailPivotInst and tailPivotInst:IsA("BasePart") then tailPivotInst else nil
+		local tailSeg = fishModel:FindFirstChild("TailSegment", true)
+
+		if tailPivot then
+			local tailJoint = Instance.new("Motor6D")
+			tailJoint.Name = "HeldFishTailJoint"
+			tailJoint.Part0 = handle
+			tailJoint.Part1 = tailPivot
+			tailJoint.C0 = handle.CFrame:ToObjectSpace(tailPivot.CFrame)
+			tailJoint.C1 = CFrame.new()
+			tailJoint:SetAttribute("SwimStyle", tostring(fishModel:GetAttribute("SwimStyle") or "Wiggle"))
+			tailJoint.Parent = handle
+			CollectionService:AddTag(tailJoint, "HeldFishTailJoint")
+		end
+
 		for _, d in ipairs(fishModel:GetDescendants()) do
 			if d:IsA("BasePart") then
-				local w = Instance.new("WeldConstraint")
-				w.Part0 = handle
-				w.Part1 = d
-				w.Parent = d
+				if tailPivot and d == tailPivot then
+					-- Connected via HeldFishTailJoint Motor6D above!
+				elseif tailPivot and tailSeg and d:IsDescendantOf(tailSeg) then
+					local w = Instance.new("WeldConstraint")
+					w.Part0 = tailPivot
+					w.Part1 = d
+					w.Parent = d
+				else
+					local w = Instance.new("WeldConstraint")
+					w.Part0 = handle
+					w.Part1 = d
+					w.Parent = d
+				end
 			end
 		end
 
 		-- Close-range Flex Overhead Tag ("★ Golden Snapper • 12.4 kg")
 		local bb = Instance.new("BillboardGui")
 		bb.Name = "FlexFishTag"
-		bb.Size = UDim2.fromOffset(170, 38)
-		bb.StudsOffset = Vector3.new(0, 1.8 * scaleFactor + 0.6, 0)
+		bb.Size = UDim2.fromOffset(176, 40)
+		bb.StudsOffset = Vector3.new(0, 1.9 * scaleFactor + 0.75, 0)
 		bb.MaxDistance = 32
 		bb.AlwaysOnTop = false
 		bb.Parent = primary

@@ -441,15 +441,19 @@ end
 
 function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette: boolean, mutationId: string?): (Instance?, Vector3?, number?)
 	vp:ClearAllChildren()
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local fishModels = if assets then assets:FindFirstChild("FishModels") else nil
-	local template = if fishModels and not mutationId then fishModels:FindFirstChild(fishId) else nil
-
+	-- Always prefer live cached MagicaVoxel blueprints (27/27 fish) over any legacy Studio Asset placeholders!
 	local clone: Instance
-	if template then
-		clone = template:Clone()
-	else
+	if BrickFishBuilder.hasCustomModel(fishId) or mutationId then
 		clone = BrickFishBuilder.build(fishId, mutationId)
+	else
+		local assets = ReplicatedStorage:FindFirstChild("Assets")
+		local fishModels = if assets then assets:FindFirstChild("FishModels") else nil
+		local template = if fishModels then fishModels:FindFirstChild(fishId) else nil
+		if template then
+			clone = template:Clone()
+		else
+			clone = BrickFishBuilder.build(fishId, mutationId)
+		end
 	end
 
 	local world = Instance.new("WorldModel")
@@ -488,12 +492,21 @@ function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette:
 		return nil, nil, nil
 	end
 
+	-- Auto-framed bounding-sphere camera distance so wide (AmethystManta), tall (StarlightSeahorse), and long (PrismaticLeviathan) silhouettes NEVER clip!
 	local maxDim = math.max(size.X, size.Y, size.Z, 1.2)
 	local cam = Instance.new("Camera")
 	cam.FieldOfView = 38
-	-- Crisp FRONT 3/4 hero angle (-Z is fish head/face!) so trident crown, glowing eyes & fins face the viewer!
-	local offset = Vector3.new(maxDim * 1.28, maxDim * 0.36, -maxDim * 1.12)
-	cam.CFrame = CFrame.lookAt(cf.Position + offset, cf.Position)
+	local tanHalf = math.tan(math.rad(cam.FieldOfView * 0.5))
+	local sphereDist = (size.Magnitude * 0.5) / tanHalf * 0.86
+	local frameDist = math.max(maxDim * 1.66, sphereDist)
+
+	-- Elevated 3/4 view for wide flat swimmers (Manta / Flounder) so their broad wingspan shines; classic front 3/4 hero angle for all other fish!
+	local viewDir = if size.X > size.Y * 1.85
+		then Vector3.new(0.64, 0.56, -0.74).Unit
+		elseif size.Y > size.Z * 1.25
+		then Vector3.new(0.76, 0.14, -0.62).Unit
+		else Vector3.new(0.74, 0.22, -0.64).Unit
+	cam.CFrame = CFrame.lookAt(cf.Position + viewDir * frameDist, cf.Position)
 	cam.Parent = vp
 	vp.CurrentCamera = cam
 

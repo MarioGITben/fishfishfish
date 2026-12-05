@@ -322,7 +322,7 @@ function PlotService.updatePlotAttributes(player: Player, data: DataService.Play
 				local fInfo = FishConfig.ById[fId]
 				if fInfo then
 					local tier = RarityConfig.Tiers[fInfo.rarity]
-					local rank = (if tier then tier.order else 1) * 10000 + (fInfo.baseValue or 0)
+					local rank = ((if tier then (tier.tierIndex or 0) else 0) + 1) * 10000 + (fInfo.baseValue or 0)
 					if rank > bestRank then
 						bestRank = rank
 						bestFishId = fId

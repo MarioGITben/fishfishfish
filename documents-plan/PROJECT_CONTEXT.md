@@ -7,7 +7,7 @@
 | Task Type | Attach Sub-Document | What's Inside |
 |---|---|---|
 | Systems, remotes, DataStore, services, UI menus/prompts | [ARCHITECTURE_AND_DATA.md](context/ARCHITECTURE_AND_DATA.md) | `PlayerData` v7 schema (level-curve migration + legacy floor), replicated attributes, `Net.luau` remotes, all `25` server services (`24` booted + `RollService`), `23` client controllers, `8` UI helpers, `11` shared utils, `DisplayOrder` stack. |
-| 3D models, MagicaVoxel fish remodels, plot placement, map | [WORLD_AND_ASSETS.md](context/WORLD_AND_ASSETS.md) | World landmarks, `Plot1..8` geometry, exact `MarketCounter`-local CFrame offsets, MagicaVoxel pipeline rules, **Fish Remodel Tracker** (`13` done / `15` remaining). |
+| 3D models, MagicaVoxel fish remodels, plot placement, map | [WORLD_AND_ASSETS.md](context/WORLD_AND_ASSETS.md) | World landmarks, `Plot1..8` geometry, exact `MarketCounter`-local CFrame offsets, MagicaVoxel pipeline rules, **Fish Remodel Tracker** (**`27 / 27` = 100% Complete!**). |
 | Prices, drop rates, fish catalog, rods, boats, progression | [CONTENT_AND_ECONOMY.md](context/CONTENT_AND_ECONOMY.md) | All `27` fish, `6` rarities (+ bad-luck ramp), `5` mutations, `Progression.luau` level gates & wait knobs, `6` rods + Lv.1–5 upgrades, `5` bags, `3` boats, `2` nets, Aquarium/Market/Fusion/Quests/Daily/Titles/Monetization. |
 | Pre-launch deploy, private IDs, security & future patches | [DEPLOY_PLAN.md](DEPLOY_PLAN.md) | Creator Dashboard IDs checklist (`Monetization.luau`, `Badges.luau`), Studio API settings, security hardening status, QA checklist, Patch 1.1 Trading System roadmap. |
 | UX principles & mobile/PC visual rules | [design.md](design.md) | Existing harbor UX/UI design principles (3 UI layers, world-first clutter rules, thumb zones, safe areas). |
@@ -24,7 +24,7 @@
   - `src/client` → `StarterPlayer.StarterPlayerScripts.Client` (`init.client.luau`, `State.luau`, `Controllers/`, `UI/`)
   - `tests/HarborTests.spec.luau` → `ServerStorage.Tests` (via `test.project.json`)
 - **Workspace Settings**: `StreamingEnabled = true`, `Lighting.Technology = ShadowMap`.
-- **Module Counts**: `25` server services (`24` booted + `RollService`), `23` client controllers, `8` UI helpers, `20` shared configs (incl. `Progression.luau`, `Stations.luau`), `12` MagicaVoxel fish blueprints (`13` creatures), `11` shared utils, plus `tools/pacing_sim.py` economy simulator.
+- **Module Counts**: `25` server services (`24` booted + `RollService`), `23` client controllers, `8` UI helpers, `20` shared configs (incl. `Progression.luau`, `Stations.luau`), **`27` MagicaVoxel fish blueprints (`28` creatures incl. Ocean Great White Shark — 100% complete!)**, `11` shared utils, plus `tools/pacing_sim.py` economy simulator.
 
 ---
 
@@ -37,7 +37,7 @@
    - Strictly **one** modal menu open at a time (`UIState.openMenu` dims HUD & disables world prompts).
    - Strictly **one** custom world prompt (`CustomPromptController`, range ≤ 12–18 studs) and non-queuing immediate toasts (`ToastQueue.push`).
    - `InputMode` locks cleanly into `"Touch"` on phones/tablets/Studio Mobile Emulator and `"PC"` on desktop (no flickering).
-5. **Unified MagicaVoxel Standard**: All custom voxel fish (`VoxelFishEngine`) and architecture (`MagicaVoxelKit`) use **matte `SmoothPlastic`** (plus `Neon` emissives / `Metal` mutations), **`0` Studs surfaces**, dark `Highlight` outline, articulated `TailPivot` + `TailSegment`, and `25 <= parts < 500`.
+5. **Unified MagicaVoxel Standard**: All custom voxel fish (`VoxelFishEngine`), rods (`RodModelBuilder`), and architecture (`MagicaVoxelKit`) use **matte `SmoothPlastic`** (plus `Neon` emissives / `Metal` mutations), **`0` Studs surfaces**, **zero black `Highlight` outlines**, articulated `TailPivot` + `TailSegment`, and `25 <= parts < 500`.
 6. **Testing & Studio MCP Caveat**:
    - Automated unit suite lives in `tests/HarborTests.spec.luau` (tests pure functions without needing live Players/Remotes).
    - **Important**: Roblox Studio's `Edit` DataModel caches `require()`d modules across edits. Always verify edited/new modules via fresh Play Solo (`start_stop_play` → `execute_luau` on `Server` DataModel), and note that `execute_luau` runs in command-bar identity with a separate module cache from `init.server.luau`.

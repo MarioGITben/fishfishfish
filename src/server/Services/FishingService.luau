@@ -217,6 +217,8 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 		zoneId = zoneId,
 		splashPos = splashPos,
 		isFirstCatch = isFirstCatch,
+		rodId = data.equippedRod,
+		rodLevel = rodLevel,
 	})
 	broadcastFishingFx(player, {
 		phase = "Cast",
@@ -315,6 +317,7 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				phase = "Bite",
 				splashPos = current.waterPoint,
 				rarity = roll.rarity,
+				rodId = liveData.equippedRod,
 			})
 
 			-- Timeout if player doesn't finish reeling in time
@@ -458,6 +461,7 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 		isNewIndex = isNewIndex,
 		leveledUp = leveledUp,
 		splashPos = splashPos,
+		rodId = data.equippedRod,
 		source = "Rod",
 	})
 	broadcastFishingFx(player, {
@@ -468,6 +472,7 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 		rarity = roll.rarity,
 		mutation = roll.mutation,
 		weight = roll.weight,
+		rodId = data.equippedRod,
 	})
 
 	-- Server-wide announcement for Legendary & Mythic catches (doc Part 2 §8)

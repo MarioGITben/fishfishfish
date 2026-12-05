@@ -354,27 +354,15 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(poseidonHits > mythicHits * 0.4, "Expected Poseidon's Trident Fish to be featured Mythic in MythicZone")
 	end)
 
-	test("Unified MagicaVoxel models (all 13 creatures incl. SunburstMarlin) & mutations build cleanly with SmoothPlastic finish", function()
-		local allCustomFish = {
-			"PoseidonsTridentFish",
-			"SunburstMarlin",
-			"GoldenReefShark",
-			"SunnyMinnow",
-			"ReefClownfish",
-			"BrickPerch",
-			"DockFlounder",
-			"PierBass",
-			"HarborPuffer",
-			"LagoonTrigger",
-			"AzureSnapper",
-			"VioletTuna",
-		}
+	test("Unified MagicaVoxel models (all 27/27 fish + Ocean Shark) & mutations build cleanly with zero Highlight outlines", function()
+		assert(#FishConfig.List == 27, "Expected 27 fish species in FishConfig.List")
 
-		for _, fishId in ipairs(allCustomFish) do
+		for _, info in ipairs(FishConfig.List) do
+			local fishId = info.id
 			assert(BrickFishBuilder.hasCustomModel(fishId), "Expected auto-discovered custom MagicaVoxel model for " .. fishId)
 			local m = BrickFishBuilder.build(fishId)
 			assert(m.PrimaryPart ~= nil, fishId .. " missing PrimaryPart")
-			assert(m:FindFirstChildOfClass("Highlight") ~= nil, fishId .. " missing Highlight outline")
+			assert(m:FindFirstChildOfClass("Highlight") == nil, fishId .. " must NOT have a black Highlight outline")
 			assert(m:FindFirstChild("TailPivot") ~= nil and m:FindFirstChild("TailSegment") ~= nil, fishId .. " missing articulated TailSegment")
 
 			local partCount, smoothCount, studCount = 0, 0, 0
@@ -447,10 +435,17 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			for _, lvl in ipairs({ 1, 5 }) do
 				local tool = RodModelBuilder.buildRodTool(rod.id, lvl)
 				assert(tool:FindFirstChild("Handle") ~= nil, rod.id .. " missing Handle")
+				assert(tool:FindFirstChildOfClass("Highlight") == nil, rod.id .. " must NOT have a black Highlight outline")
 				local tip = tool:FindFirstChild("Tip", true)
 				assert(tip ~= nil and tip:FindFirstChild("RodTip") ~= nil, rod.id .. " missing Tip.RodTip attachment")
 				if lvl == 5 then
 					assert(tip:FindFirstChild("RodMasterySparkles") ~= nil, rod.id .. " Lv.5 missing mastery sparkles")
+				end
+				if rod.id == "PrismaticIndexRod" then
+					assert(tip:FindFirstChild("PrismaticBlankAura") ~= nil, "PrismaticIndexRod missing PrismaticBlankAura Beam")
+					assert(tip:FindFirstChild("PrismaticAuraMotes") ~= nil, "PrismaticIndexRod missing PrismaticAuraMotes")
+					assert(tool:FindFirstChild("PrismaticTipHalo") ~= nil, "PrismaticIndexRod missing PrismaticTipHalo")
+					assert(tool:FindFirstChild("PrismaticOrbitShard_1") ~= nil and tool:FindFirstChild("PrismaticOrbitShard_3") ~= nil, "PrismaticIndexRod missing orbiting crystal shards")
 				end
 				local parts, studs = 0, 0
 				for _, d in ipairs(tool:GetDescendants()) do
@@ -460,7 +455,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 						if d.TopSurface == Enum.SurfaceType.Studs then studs += 1 end
 					end
 				end
-				assert(parts >= 25 and parts <= 90, rod.id .. " unexpected part count: " .. tostring(parts))
+				assert(parts >= 25 and parts <= 115, rod.id .. " unexpected part count: " .. tostring(parts))
 				assert(studs == 0, rod.id .. " leaked Studs surfaces: " .. tostring(studs))
 				tool:Destroy()
 			end
@@ -839,6 +834,29 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(offRec.settings.autoTap == false, "Saved settings.autoTap = false must be preserved")
 		assert(math.abs(FishingService.getAutoReelMinInterval(0.52) - 0.416) < 0.005, "Auto-reel min interval must scale cleanly")
 		assert(FishingService.getAutoReelMinInterval(0.10) >= 0.22, "Auto-reel min interval must enforce 0.22s floor")
+		-- 8. Upscaled Aquariums (Lv.1-4) & Live Articulated Held Flex Fish Tool
+		local RodToolService = require(ServerScriptService.Server.Services.RodToolService)
+		local aq4 = HarborPropBuilder.buildAquariumTank(CFrame.new(), 4)
+		local aqBase = aq4.model:FindFirstChild("TankBase") :: BasePart?
+		local aqWater = aq4.model:FindFirstChild("AquariumWater") :: BasePart?
+		local aqGlass = aq4.model:FindFirstChild("GlassFront") :: BasePart?
+		assert(aqBase ~= nil and aqBase.Size.X > 25, "Upscaled Aquarium Lv.4 must be >25 studs wide")
+		assert(aqWater ~= nil and aqWater.Transparency >= 0.87, "Aquarium water should be crystal-clear (>=0.87)")
+		assert(aqGlass ~= nil and aqGlass.Transparency >= 0.89, "Aquarium glass should be ultra-clear (>=0.89)")
+		assertZeroStuds(aq4.model, "AquariumTank_Lv4")
+		aq4.model:Destroy()
+
+		local flexTool = RodToolService.buildFlexFishTool({
+			uid = "test_flex_1",
+			fishId = "PrismaticLeviathan",
+			rarity = "Mythic",
+			weight = 65.0,
+			value = 3400,
+			source = "Rod",
+		})
+		assert(flexTool:FindFirstChild("HeldFishTailJoint", true) ~= nil, "Held Flex Fish tool must include live HeldFishTailJoint Motor6D")
+		assert(flexTool:FindFirstChildWhichIsA("Highlight", true) == nil, "Held Flex Fish tool must have zero Highlight outlines")
+		flexTool:Destroy()
 	end)
 
 	return {
