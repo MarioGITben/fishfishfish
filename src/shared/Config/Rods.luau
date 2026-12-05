@@ -1,5 +1,7 @@
 --!strict
 
+local Progression = require(script.Parent.Progression)
+
 export type RodInfo = {
 	id: string,
 	displayName: string,
@@ -33,7 +35,7 @@ local List: { RodInfo } = {
 	{
 		id = "TealSpinner",
 		displayName = "Teal Spinner Rod",
-		price = 120,
+		price = 300,
 		luck = 1.25,
 		biteMin = 1.7,
 		biteMax = 3.4,
@@ -46,7 +48,7 @@ local List: { RodInfo } = {
 	{
 		id = "CoralStriker",
 		displayName = "Coral Striker Rod",
-		price = 420,
+		price = 1400,
 		luck = 1.55,
 		biteMin = 1.5,
 		biteMax = 3.0,
@@ -59,7 +61,7 @@ local List: { RodInfo } = {
 	{
 		id = "CaptainRod",
 		displayName = "Harbor Captain Rod",
-		price = 1250,
+		price = 7500,
 		luck = 1.95,
 		biteMin = 1.2,
 		biteMax = 2.5,
@@ -72,7 +74,7 @@ local List: { RodInfo } = {
 	{
 		id = "GoldenBrickRod",
 		displayName = "Golden Brick Rod",
-		price = 3600,
+		price = 45000,
 		luck = 2.5,
 		biteMin = 1.0,
 		biteMax = 2.1,
@@ -144,15 +146,15 @@ local function getRodStats(rodId: string, level: number?): {
 		label = tier.label,
 		luck = rod.luck + tier.luckBonus,
 		luckBonus = tier.luckBonus,
-		biteMin = math.max(0.45, rod.biteMin * tier.biteSpeedMult),
-		biteMax = math.max(0.95, rod.biteMax * tier.biteSpeedMult),
+		biteMin = math.max(Progression.Wait.BiteDelayFloorMin, rod.biteMin * tier.biteSpeedMult * Progression.Wait.BiteDelayScale),
+		biteMax = math.max(Progression.Wait.BiteDelayFloorMax, rod.biteMax * tier.biteSpeedMult * Progression.Wait.BiteDelayScale),
 		biteSpeedMult = tier.biteSpeedMult,
 		mutationMultiplier = tier.mutationMultiplier,
 		pearlChanceBonus = tier.pearlChanceBonus,
 	}
 end
 
-local function getUpgradeCost(rodId: string, currentLevel: number?): { coins: number, pearls: number, nextLevel: number, nextLabel: string }?
+local function getUpgradeCost(rodId: string, currentLevel: number?): { coins: number, pearls: number, nextLevel: number, nextLabel: string, requiredLevel: number }?
 	local rod = ById[rodId]
 	if not rod then
 		return nil
@@ -162,7 +164,7 @@ local function getUpgradeCost(rodId: string, currentLevel: number?): { coins: nu
 		return nil
 	end
 	local nextTier = UpgradeTiers[lvl + 1]
-	local baseCost = if rod.indexRewardOnly then 1800 else math.max(85, math.floor(rod.price * 0.45 + 0.5))
+	local baseCost = if rod.indexRewardOnly then 20000 else math.max(85, math.floor(rod.price * 0.35 + 0.5))
 	local coins = math.max(50, math.floor((baseCost * nextTier.costMult) / 5 + 0.5) * 5)
 	local pearls = 0
 	if nextTier.pearlCost > 0 then
@@ -178,25 +180,26 @@ local function getUpgradeCost(rodId: string, currentLevel: number?): { coins: nu
 		pearls = pearls,
 		nextLevel = nextTier.level,
 		nextLabel = nextTier.label,
+		requiredLevel = Progression.getRequiredLevel("RodUpgrade", nextTier.level),
 	}
 end
 
 local BASE_TAPS_BY_RARITY: { [string]: number } = {
-	Common = 1,
-	Uncommon = 2,
-	Rare = 3,
-	Epic = 5,
-	Legendary = 7,
-	Mythic = 10,
+	Common = 2,
+	Uncommon = 3,
+	Rare = 4,
+	Epic = 7,
+	Legendary = 10,
+	Mythic = 14,
 }
 
 local BASE_WINDOW_BY_RARITY: { [string]: number } = {
-	Common = 1.9,
-	Uncommon = 2.4,
-	Rare = 3.0,
-	Epic = 3.7,
-	Legendary = 4.5,
-	Mythic = 5.5,
+	Common = 2.4,
+	Uncommon = 2.9,
+	Rare = 3.5,
+	Epic = 4.2,
+	Legendary = 5.0,
+	Mythic = 6.5,
 }
 
 local BASE_HOLD_BY_RARITY: { [string]: number } = {

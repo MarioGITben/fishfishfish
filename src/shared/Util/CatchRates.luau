@@ -114,6 +114,7 @@ function CatchRates.getFishChance(fishId: string, zoneId: string, luck: number, 
 	end
 
 	-- Non-Mythic rarity share
+	local luckSlope = RarityConfig.LuckSlope or 0.30
 	local totalWeight = 0
 	local targetTierWeight = 0
 	for _, rarityId in ipairs(RarityConfig.Order) do
@@ -123,7 +124,7 @@ function CatchRates.getFishChance(fishId: string, zoneId: string, luck: number, 
 		local bucket = zoneBuckets[rarityId]
 		if bucket and #bucket > 0 then
 			local tier = RarityConfig.Tiers[rarityId]
-			local w = tier.weight * (1 + (clampedLuck - 1) * tier.tierIndex * 0.45)
+			local w = tier.weight * (1 + (clampedLuck - 1) * tier.tierIndex * luckSlope)
 			totalWeight += w
 			if rarityId == fish.rarity then
 				targetTierWeight = w

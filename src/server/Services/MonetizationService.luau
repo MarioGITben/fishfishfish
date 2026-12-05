@@ -171,13 +171,20 @@ function MonetizationService.processReceipt(receiptInfo: any): Enum.ProductPurch
 	end
 
 	if receiptInfo.ProductId == MonetizationConfig.CallVipProductId and MonetizationConfig.CallVipProductId > 0 then
+		local spawned, spawnErr = MarketService.spawnGuaranteedVipForPlayer(player)
+		if not spawned then
+			sendError(player, "VipDeferred", spawnErr or "Stock 1 fish on your Market Stall to receive your VIP Buyer!")
+			return Enum.ProductPurchaseDecision.NotProcessedYet
+		end
 		data.lastVipCall = os.time()
-		MarketService.spawnGuaranteedVipForPlayer(player)
 		if purchaseId ~= "" then
 			MonetizationService.recordReceipt(data, purchaseId)
 		end
+		local savedOk = DataService.saveNowBlocking(player)
+		if not savedOk then
+			return Enum.ProductPurchaseDecision.NotProcessedYet
+		end
 		DataService.syncClient(player)
-		DataService.saveNow(player)
 		Net.get("UpgradeFeedback"):FireClient(player, {
 			category = "VipBuyer",
 			itemId = "Robux",

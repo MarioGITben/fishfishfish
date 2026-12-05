@@ -1,0 +1,84 @@
+# World Layout, Coordinates & MagicaVoxel Asset Pipeline
+
+> Attach alongside `@documents-plan/PROJECT_CONTEXT.md` when remodeling fish/props in MagicaVoxel, placing buildings/stalls, or editing 3D plot visuals.
+
+## 1. World Structure & Key Coordinates (`Workspace`)
+
+- **`Workspace.HarborWorld`** (Persistent):
+  - `ShopStall` (Physical Harbor Shop): `(38.5, 5.6, 0.0)` — `harborShopRange = 26`
+  - `FusionStation`: Harbor Shop plaza — `stationRange = 20`
+  - `MarketDemandBoard`: displays rotating `+50%` In-Demand fish (`DemandBoardText`)
+  - `WestSpawnPlaza`, `PublicHub`, `HarborBoulevard` (runs along `Z = 0`), `ShallowDock` (spawn `(95, 6, -6)`), `Ocean`, `OceanChannelBuoys`, `SharkZones`, `SharkWaterVisuals`, `BoulevardDecor`, `BlockyClouds`.
+- **`Workspace.CoralBayIsland`**: Dock at `(-150, 0.85, 616)`, fishing spawn `(215, 6, -6)` / island bounds; contains `IslandSellStall` (70% quick-sell), `TreasureChest` (10m CD), `ReturnBoatPost`, 12 rotating Hot Spots.
+- **`Workspace.MythicZoneIsland`**: Dock at `(190, 0.85, 696)`, spawn `(190, 6, 760)` — Poseidon's Sanctuary (boosted Mythic drop rates; requires Boat + **Player Lv.25**).
+
+---
+
+## 2. Harbor Plots (`Workspace.Plots.Plot1..Plot8`)
+
+- **Assignment Order**: `{ 4, 8, 3, 7, 2, 6, 1, 5 }` (closest to Harbor Shop first, facing across the boulevard).
+- **Spacing & Symmetry**:
+  - `Plot1..4` (North side, `Z < 0`, identity rotation): `MarketCounter` at `X = -328, -236, -144, -52`, `Y = 5.2`, `Z = -20` (`92`-stud spacing; `8`-stud gap between plots).
+  - `Plot5..8` (South side, `Z > 0`, **rotated `180°` around Y**): `MarketCounter` at `Z = +20`.
+  - **Rule**: Always position procedural plot props via `MarketCounter.CFrame * CFrame.new(x, y, z)` so `Plot5..8` mirror automatically with `+Z` facing the central Harbor Boulevard!
+- **`PlotSand` Bounds (Local to `MarketCounter`)**: `Size = (84, 4, 44)`, top surface `Y = -1.7` (`-1.65` for props), `X ∈ [-40, +44]`, `Z ∈ [-33, +11]`.
+
+### Exact Per-Plot Station Offsets (Local to `MarketCounter.CFrame`)
+
+| Station / Prop | Local Offset `(X, Y, Z)` | Size / Notes |
+|---|---|---|
+| `MarketCounter` (NPC Stall) | `(0, 0, 0)` | `15 × 3.4 × 4.8`; 12 `DisplaySlot_1..12`; `MarketPatio` `X: -18..+26, Z: -9..+9` |
+| `CashRegister` | `(+15.5, -0.1, 0)` | `4.4 × 3.2 × 3.8`; `CollectCashPrompt` |
+| `Nameplate` | `(-30, +3.2, +8.6)` | Physical SurfaceGui owner signboard |
+| `BagMerchantStand` | `(-36.5, -1.65, +4.8)` | Rotated `-32°` Y; R15 NPC + `BagMerchantPrompt` (owner-only) |
+| `PlotSpawn` | `(-20, -1.5, -22)` | Respawn & Teleport Home pad |
+| `BucketPad` | `(+20, -1.55, -16)` | `6.4 × 0.4 × 6.4`; `CollectBucketPrompt` |
+| `RodSpot1 / 2 / 3` | `(+6 / +19 / +32, -1.6, -29)` | Shoreline Spring Auto-Rod pads facing `-Z` water |
+| `NpcEntrance` / `NpcExit` | `(-24 / +28, -1.6, +14.5)` | Boulevard sidewalk waypoints for NPC shoppers |
+| **Fish Aquarium (`Lv.1–4`)** | `(+35.5, -1.65, -2.5)` | Rotated `-15°` Y; Lv.4 max size `21.4 × 10.8 × 10.6`; `AquariumPrompt` (owner-only, range `16`). *(Open front boulevard space at `(+34.5, -1.65, +8.2)` reserved for Patch 1.1 Player Trade Stall!)* |
+| `BoatBerth` | Shore water (`Z ≈ ±82` world) | Owner floating cyan ring + `BoardBoatPrompt` |
+
+---
+
+## 3. MagicaVoxel 3D Asset Pipeline (`src/shared/Util/`)
+
+| Utility | Purpose & Key Exports |
+|---|---|
+| `VoxelFishEngine.luau` | Unified 3D integer voxel grid (`createGrid`, `set`, `setMirrored`, `fillBox`, `fillEllipsoid`, `drawLine`, `drawFinBlade`, `drawConeSpike`, `drawExpressiveEye`), greedy cuboid merger (`compile`), semantic mutation remapper (`applyMutationPalette`), drift-free `captureTailWagState` / `applyTailWag`. |
+| `BrickFishBuilder.luau` | **Auto-discovers** every ModuleScript under `src/shared/Util/FishModels/` by exact `FishConfig` ID (plus `GreatWhiteShark.buildGoldenReefShark` → `GoldenReefShark`). Caches templates per `fishId::mutationId` (`<0.1ms` clone). Falls back to simple brick fish for non-remodeled species. |
+| `MagicaVoxelKit.luau` | Shared voxel compiler for matte architecture/props (`createGrid`, `compile`, single-box collision, auto `"NightLantern"` tagging). |
+| `RodModelBuilder.luau` | All **6/6** MagicaVoxel fishing rods (`getTheme`, `buildRodTool`, `buildShowcaseModel`) + Lv.3–5 upgrade glow/sparkle perks. |
+| `BoatBuilder.luau` | All **3/3** MagicaVoxel boats (`Rowboat`, `Motorboat`, `Trawler`); preserves `HullBase`, seats, `-Z` bow. |
+| `HarborPropBuilder.luau` | Plot props: `buildSpringAutoRod`, `buildBucket` (Lv.1–3), `buildMarketUpgrades` (Lv.2–4), `buildCashPile`, `buildRadiusRing`, `buildBagMerchantStand`, `buildAquariumTank` (Lv.1–4). |
+
+### Mandatory MagicaVoxel Fish Blueprint Rules (Verified by `HarborTests.spec.luau`)
+- File path: `src/shared/Util/FishModels/<FishId>.luau`, exporting `build(scale?, mutationId?, includeHighlight?) -> Model`.
+- Coordinate convention: **Nose faces `-Z`**, **Tail extends toward `+Z`**, **Up is `+Y`**, mirrored symmetrically on `±X`.
+- `compile` requirements: `SmoothPlastic` matte voxels (only `Neon` emissives / `Metal` mutations allowed), **`0` Studs surfaces**, `Highlight` outline, `tailSplitZ` set so `TailPivot` + `TailSegment` exist, merged part count strictly `25 <= parts < 500` (`smoothCount >= 20`).
+- Optional `swimStyle`: `"Wiggle"` (default) | `"Dart"` | `"FlatGlide"` | `"PuffBob"` (drives Aquarium swimmer animations in `PlotController`).
+
+---
+
+## 4. Fish MagicaVoxel Remodel Tracker (`12` Blueprints / `13` Creatures Done, `15` Remaining)
+
+### Completed Custom MagicaVoxel Blueprints (`src/shared/Util/FishModels/`)
+1. `SunnyMinnow` (ShallowDock, Common)
+2. `BrickPerch` (ShallowDock, Common)
+3. `DockFlounder` (ShallowDock, Uncommon, `FlatGlide`)
+4. `PierBass` (ShallowDock, Uncommon)
+5. `AzureSnapper` (ShallowDock, Rare)
+6. `HarborPuffer` (ShallowDock, Rare, `PuffBob` + bubbles)
+7. `VioletTuna` (ShallowDock, Epic, `Dart`)
+8. `SunburstMarlin` (ShallowDock, Legendary, `Dart`)
+9. `ReefClownfish` (CoralBay, Common)
+10. `LagoonTrigger` (CoralBay, Uncommon)
+11. `GoldenReefShark` (CoralBay, Legendary — via `GreatWhiteShark.buildGoldenReefShark`; `GreatWhiteShark.buildOceanShark` powers ocean patrol sharks)
+12. `PoseidonsTridentFish` (MythicZone, Mythic)
+
+### Remaining `15` Fish Still Using Generic Fallback (`BrickFishBuilder`)
+
+| Zone | Remaining Fish IDs (Rarity, Fallback Shape) |
+|---|---|
+| **ShallowDock (2)** | `HarborSardine` (Common, Long), `HarborKingKoi` (Mythic, Round) |
+| **CoralBay (10)** | `CoralTang` (Common, Flat), `PinkParrotfish` (Common, Round), `EmeraldMoray` (Uncommon, Eel), `CoralPufferfish` (Uncommon, Puffer), `SapphireLionfish` (Rare, Puffer), `TealBarracuda` (Rare, Long), `RainbowParrotfish` (Rare, Round), `AmethystManta` (Epic, Flat), `StarlightSeahorse` (Epic, Eel), `PrismaticLeviathan` ("Prismatic Coral Dragon", Mythic, Eel) |
+| **NightTide (3)** | `LanternTetra` (Uncommon, Round), `MoonlightJelly` (Rare, Puffer), `AbyssalStarfin` (Epic, Eel) |

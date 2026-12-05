@@ -20,6 +20,7 @@ export type RollOptions = {
 	guaranteedFirstCatch: boolean?,
 	isNight: boolean?,
 	mutationChanceMultiplier: number?,
+	rareBoost: number?, -- Optional bad-luck protection multiplier applied to Rare/Epic weights
 }
 
 export type RollResult = {
@@ -132,7 +133,7 @@ function RollService.getMythicChance(zoneId: string, luck: number): number
 	return rates.OutsideMythicZoneChance
 end
 
-function RollService.rollRarity(zoneId: string, luck: number, rng: Random): string
+function RollService.rollRarity(zoneId: string, luck: number, rng: Random, rareBoost: number?): string
 	local maxCap = DailyRewardsConfig.MaxPotionLuckCap or RodsConfig.MaxLuckCap
 	local clampedLuck = math.clamp(luck, 1.0, maxCap)
 	local isMythicZone = (zoneId == "MythicZone")
@@ -148,6 +149,8 @@ function RollService.rollRarity(zoneId: string, luck: number, rng: Random): stri
 		end
 	end
 
+	local luckSlope = RarityConfig.LuckSlope or 0.30
+	local boost = if rareBoost and rareBoost > 1 then rareBoost else 1
 	local entries = {}
 	for _, rarityId in ipairs(RarityConfig.Order) do
 		if rarityId == "Mythic" then
@@ -157,7 +160,10 @@ function RollService.rollRarity(zoneId: string, luck: number, rng: Random): stri
 		if bucket and #bucket > 0 then
 			local tier = RarityConfig.Tiers[rarityId]
 			-- Luck gently shifts weight toward higher tiers without inverting tier rarity order
-			local boostedWeight = tier.weight * (1 + (clampedLuck - 1) * tier.tierIndex * 0.45)
+			local boostedWeight = tier.weight * (1 + (clampedLuck - 1) * tier.tierIndex * luckSlope)
+			if (rarityId == "Rare" or rarityId == "Epic") and boost > 1 then
+				boostedWeight *= boost
+			end
 			table.insert(entries, {
 				item = rarityId,
 				weight = boostedWeight,
@@ -183,7 +189,7 @@ function RollService.rollCatch(zoneId: string, luck: number, rng: Random, option
 		-- First catch is always a bright Common/Uncommon starter fish so the celebration hits fast
 		rarity = if rng:NextNumber() < 0.35 then "Uncommon" else "Common"
 	else
-		rarity = RollService.rollRarity(resolvedZone, luck, rng)
+		rarity = RollService.rollRarity(resolvedZone, luck, rng, opts.rareBoost)
 	end
 
 	local fish: FishConfig.FishInfo

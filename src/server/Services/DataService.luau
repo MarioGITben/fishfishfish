@@ -22,8 +22,7 @@ local BaitConfig = require(Shared.Config.Bait)
 local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 local RarityConfig = require(Shared.Config.Rarity)
 local TitlesConfig = require(Shared.Config.Titles)
-local FishConfig = require(Shared.Config.Fish)
-local TradeConfig = require(Shared.Config.Trade)
+local Progression = require(Shared.Config.Progression)
 local Format = require(Shared.Util.Format)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
@@ -58,15 +57,6 @@ export type ActiveLuckBoost = {
 	label: string,
 	bonus: number,
 	expiresAt: number,
-}
-
-export type TradeListing = {
-	listingId: string,
-	itemType: "Fish" | "Potion",
-	price: number,
-	listedAt: number,
-	fish: CaughtFish?,
-	potionId: string?,
 }
 
 export type PlayerData = {
@@ -106,8 +96,6 @@ export type PlayerData = {
 	bucketContents: { CaughtFish },
 	aquariumLevel: number,
 	aquariumContents: { CaughtFish },
-	tradeListings: { TradeListing },
-	tradeStallTagline: string,
 	marketStock: { CaughtFish },
 	registerCash: number,
 	customerLevel: number,
@@ -133,6 +121,12 @@ local STORE_NAME = "RunAFishingHarbor_v1"
 local CURRENT_SCHEMA_VERSION = 7
 local SESSION_LOCK_TIMEOUT = 180
 local AUTOSAVE_INTERVAL = 60
+local MIN_SAVE_INTERVAL = 6.2 -- Respects Roblox's 6s per-key DataStore write cooldown
+
+local VALID_HINT_IDS: { [string]: boolean } = {
+	SharkBump = true,
+	SharkChomp = true,
+}
 
 local SESSION_ID = if game.JobId ~= "" then game.JobId else ("Studio_" .. HttpService:GenerateGUID(false))
 
@@ -141,6 +135,8 @@ local DataService = {}
 local dataStore: DataStore? = nil
 local useMemoryFallback = false
 local profiles: { [Player]: PlayerData } = {}
+local lastSaveAtByUserId: { [number]: number } = {}
+local pendingSaveByUserId: { [number]: thread } = {}
 local onCoralBayByPlayer: { [Player]: boolean } = {}
 local onMythicZoneByPlayer: { [Player]: boolean } = {}
 local extraCounterPassByPlayer: { [Player]: boolean } = {}
@@ -214,8 +210,6 @@ function DataService.createDefaultData(): PlayerData
 		bucketContents = {},
 		aquariumLevel = 1,
 		aquariumContents = {},
-		tradeListings = {},
-		tradeStallTagline = "Default",
 		marketStock = {},
 		registerCash = 0,
 		customerLevel = 1,
@@ -267,52 +261,30 @@ local function sanitizeFishArray(raw: any): { CaughtFish }
 	return clean
 end
 
-local function sanitizeTradeListings(raw: any): { TradeListing }
-	local clean: { TradeListing } = {}
-	if type(raw) ~= "table" then
-		return clean
-	end
-	local seenIds: { [string]: boolean } = {}
-	for _, entry in ipairs(raw) do
-		if #clean >= TradeConfig.MaxListings then
-			break
-		end
-		if type(entry) ~= "table" then
-			continue
-		end
-		local okPrice, intPrice = TradeConfig.validatePrice(entry.price)
-		local finalPrice = if okPrice then intPrice else math.clamp(math.floor(tonumber(entry.price) or TradeConfig.MinPrice), TradeConfig.MinPrice, TradeConfig.MaxPrice)
-		local listingId = if type(entry.listingId) == "string" and entry.listingId ~= "" and not seenIds[entry.listingId]
-			then entry.listingId
-			else HttpService:GenerateGUID(false)
-		seenIds[listingId] = true
-		local listedAt = math.max(0, math.floor(tonumber(entry.listedAt) or os.time()))
+function DataService.isValidHintId(hintId: any): boolean
+	return type(hintId) == "string" and VALID_HINT_IDS[hintId] == true
+end
 
-		if entry.itemType == "Fish" and type(entry.fish) == "table" and type(entry.fish.fishId) == "string" and FishConfig.ById[entry.fish.fishId] then
-			local sanitizedFish = sanitizeFishArray({ entry.fish })[1]
-			if sanitizedFish then
-				sanitizedFish.locked = false
-				table.insert(clean, {
-					listingId = listingId,
-					itemType = "Fish",
-					price = finalPrice,
-					listedAt = listedAt,
-					fish = sanitizedFish,
-					potionId = nil,
-				})
-			end
-		elseif entry.itemType == "Potion" and type(entry.potionId) == "string" and DailyRewardsConfig.PotionById[entry.potionId] then
-			table.insert(clean, {
-				listingId = listingId,
-				itemType = "Potion",
-				price = finalPrice,
-				listedAt = listedAt,
-				fish = nil,
-				potionId = entry.potionId,
-			})
-		end
+-- Pure, unit-tested v6 -> v7 level conversion (mutates + returns `data`)
+function DataService.migrateLevelToV7(data: any): any
+	local oldLevel = math.max(1, math.floor(tonumber(data.level) or 1))
+	local total = math.max(0, math.floor(tonumber(data.xp) or 0))
+	for l = 1, oldLevel - 1 do
+		total += 60 + (l - 1) * 45 -- OLD curve
 	end
-	return clean
+	local level = 1
+	while level < Progression.MaxLevel and total >= Progression.xpForNextLevel(level) do
+		total -= Progression.xpForNextLevel(level)
+		level += 1
+	end
+	local legacyFloor = Progression.computeLegacyLevelFloor(data)
+	if level < legacyFloor then
+		level = legacyFloor
+		total = 0
+	end
+	data.level = level
+	data.xp = if level >= Progression.MaxLevel then 0 else total
+	return data
 end
 
 -- Pure reconciler + v1 -> v2 -> v3 schema migration (unit-tested)
@@ -332,7 +304,6 @@ function DataService.reconcile(saved: any): PlayerData
 					key == "bagContents"
 					or key == "bucketContents"
 					or key == "aquariumContents"
-					or key == "tradeListings"
 					or key == "marketStock"
 					or key == "index"
 					or key == "nets"
@@ -448,7 +419,15 @@ function DataService.reconcile(saved: any): PlayerData
 	else
 		merged.activeLuckBoost = nil
 	end
-	merged.seenHints = if type(merged.seenHints) == "table" then merged.seenHints else {}
+	local cleanHints: { [string]: boolean } = {}
+	if type(merged.seenHints) == "table" then
+		for k, v in pairs(merged.seenHints) do
+			if VALID_HINT_IDS[k] and v == true then
+				cleanHints[k] = true
+			end
+		end
+	end
+	merged.seenHints = cleanHints
 	merged.processedReceipts = if type(merged.processedReceipts) == "table" then merged.processedReceipts else {}
 	if type(merged.missions) ~= "table" then
 		merged.missions = { Catch10 = 0, Sell10 = 0, CatchRare = 0 }
@@ -495,10 +474,6 @@ function DataService.reconcile(saved: any): PlayerData
 	merged.bucketContents = sanitizeFishArray(merged.bucketContents)
 	merged.aquariumContents = sanitizeFishArray(merged.aquariumContents)
 	merged.marketStock = sanitizeFishArray(merged.marketStock)
-	merged.tradeListings = sanitizeTradeListings(merged.tradeListings)
-	if type(merged.tradeStallTagline) ~= "string" or not TradeConfig.TaglinesById[merged.tradeStallTagline] then
-		merged.tradeStallTagline = "Default"
-	end
 
 	if merged.equippedBoat and (not BoatsConfig.ById[merged.equippedBoat] or not merged.boats[merged.equippedBoat]) then
 		merged.equippedBoat = nil
@@ -511,6 +486,14 @@ function DataService.reconcile(saved: any): PlayerData
 		merged.rods.StarterRod = true
 	end
 	merged.offlineCapHours = math.clamp(tonumber(merged.offlineCapHours) or 2, 2, 4)
+
+	-- Migration v6 -> v7: slower XP curve + level gates. Convert lifetime XP from the OLD curve to the
+	-- NEW curve, then lift to the legacy floor so owners never sit below the gates of items they own.
+	if savedVersion < 7 then
+		DataService.migrateLevelToV7(merged)
+	end
+	merged.level = math.clamp(math.floor(tonumber(merged.level) or 1), 1, Progression.MaxLevel)
+	merged.xp = math.max(0, math.floor(tonumber(merged.xp) or 0))
 
 	return merged :: PlayerData
 end
@@ -602,21 +585,24 @@ local function loadWithLock(userId: number): (PlayerData?, boolean)
 	return nil, false
 end
 
-local function saveWithLock(userId: number, data: PlayerData, releaseLock: boolean)
+local function saveWithLock(userId: number, data: PlayerData, releaseLock: boolean): boolean
 	local store = getStore()
 	if not store then
-		return
+		lastSaveAtByUserId[userId] = os.clock()
+		return true
 	end
 
 	local key = "player_" .. tostring(userId)
 	data.lastOnline = os.time()
 	local snapshot: any = deepCopy(data)
+	local lockConflict = false
 
 	local ok, err = pcall(function()
 		store:UpdateAsync(key, function(oldRecord: any)
 			if type(oldRecord) == "table" and type(oldRecord._sessionLock) == "table" then
 				local lock = oldRecord._sessionLock
 				if lock.sessionId ~= nil and lock.sessionId ~= SESSION_ID then
+					lockConflict = true
 					return nil
 				end
 			end
@@ -633,9 +619,17 @@ local function saveWithLock(userId: number, data: PlayerData, releaseLock: boole
 		end)
 	end)
 
+	if ok and not lockConflict then
+		lastSaveAtByUserId[userId] = os.clock()
+		return true
+	end
+
 	if not ok then
 		warn("[DataService] Save failed for " .. tostring(userId) .. ": " .. tostring(err))
+	elseif lockConflict then
+		warn("[DataService] Save skipped due to session lock conflict for " .. tostring(userId))
 	end
+	return false
 end
 
 local function updateLeaderstats(player: Player, data: PlayerData)
@@ -664,8 +658,16 @@ local function updateLeaderstats(player: Player, data: PlayerData)
 	end
 end
 
+-- Pure, testable: XP gained for a catch from `source` (Rod 100%, AutoRod 40%, Net 25%)
+function DataService.computeXpGain(rarity: string, source: string?): number
+	local tier = RarityConfig.Tiers[rarity]
+	local base = if tier then tier.xpReward else 10
+	local mult = Progression.XpMultiplierBySource[source or "Rod"] or 1.0
+	return math.max(1, math.floor(base * mult + 0.5))
+end
+
 function DataService.getXpForNextLevel(level: number): number
-	return 60 + (level - 1) * 45
+	return Progression.xpForNextLevel(level)
 end
 
 function DataService.getBoatCoolerBonus(data: PlayerData): number
@@ -794,13 +796,15 @@ function DataService.getAutoRodSpotInfo(data: PlayerData, spotIndex: number): an
 		else HarborConfig.AutoRod.byRodId.StarterRod
 	local lvl = DataService.getRodLevel(data, base.rodId)
 	local stats = RodsConfig.getRodStats(base.rodId, lvl)
-	-- Auto-Rods inherit your permanent Rod Upgrade speed & visual level!
+	-- Auto-Rods inherit your permanent Rod Upgrade speed & visual level, scaled by Progression.Wait!
+	local scaledInterval = base.interval * stats.biteSpeedMult * Progression.Wait.AutoRodIntervalScale
 	return {
 		tier = base.tier,
 		rodId = base.rodId,
 		rodLevel = lvl,
 		label = base.label,
-		interval = math.max(1.2, math.floor(base.interval * stats.biteSpeedMult * 10 + 0.5) / 10),
+		interval = math.max(Progression.Wait.AutoRodMinInterval, math.floor(scaledInterval * 10 + 0.5) / 10),
+		luck = stats.luck,
 		shaftColor = base.shaftColor,
 		accentColor = base.accentColor,
 	}
@@ -820,38 +824,71 @@ function DataService.getIndexCount(data: PlayerData): number
 	return n
 end
 
--- Dynamically computes Next Goal Tracker directly from live config prices (never drifts out of sync!)
+-- Dynamically computes Next Goal Tracker directly from live config prices & level gates!
 function DataService.computeNextGoal(data: PlayerData): string
+	local lvl = math.max(1, math.floor(tonumber(data.level) or 1))
+	local function lvlSuffix(category: string, key: any): string
+		local req = Progression.getRequiredLevel(category, key)
+		if lvl < req then
+			return string.format(" • Needs Lv.%d", req)
+		end
+		return ""
+	end
+
 	if data.bag == "PocketBucket" then
 		local sack = BagsConfig.ById.CanvasSack
-		return string.format("Next: %s (%s at Harbor Shop)", sack.displayName, Format.money(sack.price))
+		return string.format("Next: %s (%s%s)", sack.displayName, Format.money(sack.price), lvlSuffix("Bag", "CanvasSack"))
 	end
 	if data.autoRods < 1 then
-		return string.format("Next: Spring Auto Rod #1 (%s on orange pad)", Format.money(HarborConfig.AutoRod.spotPrices[1]))
+		return string.format("Next: Spring Auto Rod #1 (%s%s)", Format.money(HarborConfig.AutoRod.spotPrices[1]), lvlSuffix("AutoRod", 1))
 	end
 	if not data.boats.Rowboat then
 		local rb = BoatsConfig.ById.Rowboat
-		return string.format("Next: %s (%s + %d Pearls • You: %d)", rb.displayName, Format.money(rb.price), rb.pearlCost, data.pearls)
+		return string.format(
+			"Next: %s (%s + %d Pearls%s)",
+			rb.displayName,
+			Format.money(rb.price),
+			rb.pearlCost,
+			lvlSuffix("Boat", "Rowboat")
+		)
 	end
 	if data.autoRods < 2 then
-		return string.format("Next: Spring Auto Rod #2 (%s on orange pad)", Format.money(HarborConfig.AutoRod.spotPrices[2]))
+		return string.format("Next: Spring Auto Rod #2 (%s%s)", Format.money(HarborConfig.AutoRod.spotPrices[2]), lvlSuffix("AutoRod", 2))
 	end
 	if data.bucketLevel < 2 then
 		local b2 = HarborConfig.Bucket.levels[2]
-		return string.format("Next: %s (%s on Bucket pad)", b2.label, Format.money(b2.price))
+		return string.format("Next: %s (%s%s)", b2.label, Format.money(b2.price), lvlSuffix("BucketUpgrade", 2))
 	end
 	if not data.boats.Motorboat then
 		local mb = BoatsConfig.ById.Motorboat
-		return string.format("Next: %s (%s + %d Pearls • %d/%d)", mb.displayName, Format.money(mb.price), mb.pearlCost, data.pearls, mb.pearlCost)
+		return string.format(
+			"Next: %s (%s + %d Pearls%s)",
+			mb.displayName,
+			Format.money(mb.price),
+			mb.pearlCost,
+			lvlSuffix("Boat", "Motorboat")
+		)
 	end
 	if not data.boats.Trawler then
 		local tr = BoatsConfig.ById.Trawler
 		local idx = DataService.getIndexCount(data)
-		return string.format("Next: %s (%s + %d Pearls + %d/%d Index)", tr.displayName, Format.money(tr.price), tr.pearlCost, idx, tr.indexRequired)
+		return string.format(
+			"Next: %s (%s + %d🦪 + %d/%d Index%s)",
+			tr.displayName,
+			Format.money(tr.price),
+			tr.pearlCost,
+			idx,
+			tr.indexRequired,
+			lvlSuffix("Boat", "Trawler")
+		)
 	end
 	if not data.rods.PrismaticIndexRod then
 		local idx = DataService.getIndexCount(data)
 		return string.format("Next: Prismatic Index Rod (%d/20 Unique Fish!)", idx)
+	end
+	local nextLvl, unlocks = Progression.getNextUnlock(lvl)
+	if nextLvl and unlocks and #unlocks > 0 then
+		return string.format("Next Unlock: Lv.%d → %s", nextLvl, unlocks[1])
 	end
 	return "Harbor Legend! Fuse duplicates at the Fusion Station!"
 end
@@ -877,11 +914,51 @@ function DataService.spendPearls(player: Player, amount: number): boolean
 	return true
 end
 
+-- Coalesced non-blocking save respecting Roblox's 6s per-key DataStore write limit
 function DataService.saveNow(player: Player)
 	local data = profiles[player]
-	if data then
-		task.spawn(saveWithLock, player.UserId, data, false)
+	if not data then
+		return
 	end
+	local userId = player.UserId
+	local now = os.clock()
+	local last = lastSaveAtByUserId[userId] or 0
+	local elapsed = now - last
+
+	if elapsed >= MIN_SAVE_INTERVAL then
+		local pending = pendingSaveByUserId[userId]
+		if pending then
+			pcall(task.cancel, pending)
+			pendingSaveByUserId[userId] = nil
+		end
+		lastSaveAtByUserId[userId] = now
+		task.spawn(saveWithLock, userId, data, false)
+	elseif not pendingSaveByUserId[userId] then
+		local waitSec = math.max(0.1, MIN_SAVE_INTERVAL - elapsed)
+		pendingSaveByUserId[userId] = task.delay(waitSec, function()
+			pendingSaveByUserId[userId] = nil
+			local liveData = profiles[player]
+			if liveData and player.Parent then
+				lastSaveAtByUserId[userId] = os.clock()
+				saveWithLock(userId, liveData, false)
+			end
+		end)
+	end
+end
+
+-- Synchronous blocking save (strictly for critical Robux ProcessReceipt persistence before returning PurchaseGranted)
+function DataService.saveNowBlocking(player: Player): boolean
+	local data = profiles[player]
+	if not data then
+		return false
+	end
+	local userId = player.UserId
+	local pending = pendingSaveByUserId[userId]
+	if pending then
+		pcall(task.cancel, pending)
+		pendingSaveByUserId[userId] = nil
+	end
+	return saveWithLock(userId, data, false)
 end
 
 function DataService.awardBadge(player: Player, badgeId: string): boolean
@@ -977,8 +1054,6 @@ function DataService.syncClient(player: Player)
 		aquariumCount = #(data.aquariumContents or {}),
 		aquariumCapacity = DataService.getAquariumCapacity(data),
 		aquariumBonusPct = math.floor(DataService.getAquariumMarketBonus(data) * 100 + 0.5),
-		tradeListings = data.tradeListings or {},
-		tradeStallTagline = data.tradeStallTagline or "Default",
 		stockCount = #data.marketStock,
 		stockCapacity = DataService.getMarketStockCapacity(data),
 		registerCash = data.registerCash,
@@ -1028,12 +1103,33 @@ function DataService.addXp(player: Player, amount: number): boolean
 	if not data or amount <= 0 then
 		return false
 	end
+	if data.level >= Progression.MaxLevel then
+		data.xp = 0
+		return false
+	end
 	data.xp += math.floor(amount)
 	local leveledUp = false
-	while data.xp >= DataService.getXpForNextLevel(data.level) do
+	local coinsTotal, pearlsTotal = 0, 0
+	while data.level < Progression.MaxLevel and data.xp >= DataService.getXpForNextLevel(data.level) do
 		data.xp -= DataService.getXpForNextLevel(data.level)
 		data.level += 1
 		leveledUp = true
+		local coins, pearls = Progression.getLevelUpReward(data.level)
+		coinsTotal += coins
+		pearlsTotal += pearls
+	end
+	if data.level >= Progression.MaxLevel then
+		data.xp = 0
+	end
+	if leveledUp then
+		data.money += coinsTotal
+		data.pearls += pearlsTotal
+		Net.get("LevelUp"):FireClient(player, {
+			level = data.level,
+			coins = coinsTotal,
+			pearls = pearlsTotal,
+			unlocks = Progression.getUnlocksAtLevel(data.level),
+		})
 	end
 	return leveledUp
 end
@@ -1064,18 +1160,28 @@ local function handlePlayerAdded(player: Player)
 end
 
 local function handlePlayerRemoving(player: Player)
+	local userId = player.UserId
+	local pending = pendingSaveByUserId[userId]
+	if pending then
+		pcall(task.cancel, pending)
+		pendingSaveByUserId[userId] = nil
+	end
 	local data = profiles[player]
 	profiles[player] = nil
 	onCoralBayByPlayer[player] = nil
 	onMythicZoneByPlayer[player] = nil
 	extraCounterPassByPlayer[player] = nil
 	if data then
-		saveWithLock(player.UserId, data, true)
+		saveWithLock(userId, data, true)
 	end
+	lastSaveAtByUserId[userId] = nil
 end
 
 function DataService.Init()
 	Net.get("RequestState").OnServerEvent:Connect(function(player)
+		if not RateLimiter.allow(player, "RequestState", 2.0) then
+			return
+		end
 		if profiles[player] then
 			DataService.syncClient(player)
 		end
@@ -1102,14 +1208,14 @@ function DataService.Init()
 	end)
 
 	Net.get("MarkHintSeen").OnServerEvent:Connect(function(player, hintId)
-		if not RateLimiter.allow(player, "MarkHintSeen", 0.2) or type(hintId) ~= "string" or #hintId > 40 then
+		if not RateLimiter.allow(player, "MarkHintSeen", 0.2) or not DataService.isValidHintId(hintId) then
 			return
 		end
 		local data = profiles[player]
 		if not data then
 			return
 		end
-		data.seenHints[hintId] = true
+		data.seenHints[hintId :: string] = true
 		DataService.syncClient(player)
 	end)
 
@@ -1194,6 +1300,10 @@ function DataService.Start()
 	game:BindToClose(function()
 		if RunService:IsStudio() and useMemoryFallback then
 			return
+		end
+		for userId, pending in pairs(pendingSaveByUserId) do
+			pcall(task.cancel, pending)
+			pendingSaveByUserId[userId] = nil
 		end
 		local remaining = 0
 		for player, data in pairs(profiles) do

@@ -28,6 +28,7 @@ local MonetizationConfig = require(Shared.Config.Monetization)
 local HarborConfig = require(Shared.Config.Harbor)
 local FishConfig = require(Shared.Config.Fish)
 local QuestConfig = require(Shared.Config.Quest)
+local Progression = require(Shared.Config.Progression)
 local Format = require(Shared.Util.Format)
 
 local State = require(script.Parent.Parent.State)
@@ -47,7 +48,6 @@ local QuestController = require(script.Parent.QuestController)
 local EffectsController = require(script.Parent.EffectsController)
 local DailyRewardController = require(script.Parent.DailyRewardController)
 local AutoRodController = require(script.Parent.AutoRodController)
-local TradeStallController = require(script.Parent.TradeStallController)
 
 local HudController = {}
 
@@ -56,6 +56,9 @@ local menusGui: ScreenGui
 local hudRoot: Frame
 
 local moneyLabel: TextLabel
+local levelPill: Frame
+local levelLabel: TextLabel
+local levelXpFill: Frame
 local pearlsPill: Frame
 local pearlsLabel: TextLabel
 local potionPill: Frame
@@ -141,23 +144,24 @@ end
 local function isNextGoalAffordable(state: any): boolean
 	local m = tonumber(state.money) or 0
 	local p = tonumber(state.pearls) or 0
+	local lvl = math.max(1, math.floor(tonumber(state.level) or 1))
 	if state.bag == "PocketBucket" then
-		return m >= BagsConfig.ById.CanvasSack.price
+		return m >= BagsConfig.ById.CanvasSack.price and Progression.isUnlocked("Bag", "CanvasSack", lvl)
 	end
 	if (tonumber(state.autoRods) or 0) < 1 then
-		return m >= HarborConfig.AutoRod.spotPrices[1]
+		return m >= HarborConfig.AutoRod.spotPrices[1] and Progression.isUnlocked("AutoRod", 1, lvl)
 	end
 	if not (state.boats and state.boats.Rowboat) then
 		local rb = BoatsConfig.ById.Rowboat
-		return m >= rb.price and p >= rb.pearlCost
+		return m >= rb.price and p >= rb.pearlCost and Progression.isUnlocked("Boat", "Rowboat", lvl)
 	end
 	if not (state.boats and state.boats.Motorboat) then
 		local mb = BoatsConfig.ById.Motorboat
-		return m >= mb.price and p >= mb.pearlCost
+		return m >= mb.price and p >= mb.pearlCost and Progression.isUnlocked("Boat", "Motorboat", lvl)
 	end
 	if not (state.boats and state.boats.Trawler) then
 		local tr = BoatsConfig.ById.Trawler
-		return m >= tr.price and p >= tr.pearlCost and countDiscoveredFish(state) >= tr.indexRequired
+		return m >= tr.price and p >= tr.pearlCost and countDiscoveredFish(state) >= tr.indexRequired and Progression.isUnlocked("Boat", "Trawler", lvl)
 	end
 	return false
 end
@@ -339,13 +343,14 @@ local function rebuildShopItems()
 	local pearls = tonumber(state.pearls) or 0
 	local order = 0
 	local disabledCol = Color3.fromRGB(74, 82, 98)
+	local playerLevel = math.max(1, math.floor(tonumber(state.level) or 1))
 
 	-- Unified Active/Inactive Tab Polish + Actionable Notification Dots (Rod Upgrades now live in Inventory -> Rods!)
 	local curBagInfo = BagsConfig.ById[state.bag]
 	local curBagOrd = if curBagInfo then curBagInfo.order else 1
 	local canAffordBag = false
 	for _, b in ipairs(BagsConfig.List) do
-		if b.order == curBagOrd + 1 and money >= b.price then
+		if b.order == curBagOrd + 1 and money >= b.price and Progression.isUnlocked("Bag", b.id, playerLevel) then
 			canAffordBag = true
 			break
 		end
@@ -394,18 +399,34 @@ local function rebuildShopItems()
 					end
 				)
 			else
-				local canAfford = money >= rod.price
-				createShopRow(
-					shopScroll,
-					order,
-					rod.displayName,
-					sub,
-					Format.money(rod.price),
-					if canAfford then Palette.Colors.Success else disabledCol,
-					function()
-						requestShopBuy("Rod", rod.id, rod.displayName, rod.price)
-					end
-				)
+				local reqLvl = Progression.getRequiredLevel("Rod", rod.id)
+				local lockMsg = Progression.describeLock("Rod", rod.id, playerLevel)
+				if lockMsg then
+					createShopRow(
+						shopScroll,
+						order,
+						rod.displayName,
+						"🔒 " .. lockMsg .. " • " .. Format.money(rod.price),
+						string.format("🔒 LV.%d", reqLvl),
+						disabledCol,
+						function()
+							showClientError(lockMsg .. "!")
+						end
+					)
+				else
+					local canAfford = money >= rod.price
+					createShopRow(
+						shopScroll,
+						order,
+						rod.displayName,
+						sub,
+						Format.money(rod.price),
+						if canAfford then Palette.Colors.Success else disabledCol,
+						function()
+							requestShopBuy("Rod", rod.id, rod.displayName, rod.price)
+						end
+					)
+				end
 			end
 		end
 	elseif activeShopTab == "Bags" then
@@ -420,20 +441,37 @@ local function rebuildShopItems()
 					showClientError("You already own " .. bag.displayName .. " or better!")
 				end)
 			else
-				local canAfford = money >= bag.price
+				local reqLvl = Progression.getRequiredLevel("Bag", bag.id)
+				local lockMsg = Progression.describeLock("Bag", bag.id, playerLevel)
 				local arrowKey = if bag.id == "CanvasSack" then "ShopBuy_CanvasSack" else nil
-				createShopRow(
-					shopScroll,
-					order,
-					bag.displayName,
-					sub,
-					Format.money(bag.price),
-					if canAfford then Palette.Colors.Success else disabledCol,
-					function()
-						requestShopBuy("Bag", bag.id, bag.displayName, bag.price)
-					end,
-					arrowKey
-				)
+				if lockMsg then
+					createShopRow(
+						shopScroll,
+						order,
+						bag.displayName,
+						"🔒 " .. lockMsg .. " • " .. Format.money(bag.price),
+						string.format("🔒 LV.%d", reqLvl),
+						disabledCol,
+						function()
+							showClientError(lockMsg .. "!")
+						end,
+						arrowKey
+					)
+				else
+					local canAfford = money >= bag.price
+					createShopRow(
+						shopScroll,
+						order,
+						bag.displayName,
+						sub,
+						Format.money(bag.price),
+						if canAfford then Palette.Colors.Success else disabledCol,
+						function()
+							requestShopBuy("Bag", bag.id, bag.displayName, bag.price)
+						end,
+						arrowKey
+					)
+				end
 			end
 		end
 	elseif activeShopTab == "Boats" then
@@ -443,8 +481,13 @@ local function rebuildShopItems()
 			order += 1
 			local owned = state.boats and state.boats[boat.id]
 			local equipped = state.equippedBoat == boat.id
+			local reqLvl = Progression.getRequiredLevel("Boat", boat.id)
+			local lockMsg = Progression.describeLock("Boat", boat.id, playerLevel)
 
 			local missing = {}
+			if lockMsg then
+				table.insert(missing, "🔒 " .. lockMsg)
+			end
 			if money < boat.price then
 				table.insert(missing, Format.money(boat.price - money) .. " more")
 			end
@@ -465,6 +508,18 @@ local function rebuildShopItems()
 				createShopRow(shopScroll, order, boat.displayName, boat.description, "EQUIP", Palette.Colors.HeaderSky, function()
 					Net.get("EquipBoat"):FireServer(boat.id)
 				end)
+			elseif lockMsg then
+				createShopRow(
+					shopScroll,
+					order,
+					boat.displayName,
+					sub,
+					string.format("🔒 LV.%d", reqLvl),
+					disabledCol,
+					function()
+						showClientError(lockMsg .. "!")
+					end
+				)
 			else
 				local btnTxt = Format.money(boat.price) .. (if boat.pearlCost > 0 then ("\n+" .. tostring(boat.pearlCost) .. "🦪") else "")
 				createShopRow(
@@ -489,17 +544,33 @@ local function rebuildShopItems()
 					showClientError(netInfo.displayName .. " is already hauling fish for you!")
 				end)
 			else
-				createShopRow(
-					shopScroll,
-					order,
-					netInfo.displayName,
-					netInfo.description,
-					Format.money(netInfo.price),
-					if money >= netInfo.price then Palette.Colors.Success else disabledCol,
-					function()
-						requestShopBuy("Net", netInfo.id, netInfo.displayName, netInfo.price)
-					end
-				)
+				local reqLvl = Progression.getRequiredLevel("Net", netInfo.id)
+				local lockMsg = Progression.describeLock("Net", netInfo.id, playerLevel)
+				if lockMsg then
+					createShopRow(
+						shopScroll,
+						order,
+						netInfo.displayName,
+						"🔒 " .. lockMsg .. " • " .. Format.money(netInfo.price),
+						string.format("🔒 LV.%d", reqLvl),
+						disabledCol,
+						function()
+							showClientError(lockMsg .. "!")
+						end
+					)
+				else
+					createShopRow(
+						shopScroll,
+						order,
+						netInfo.displayName,
+						netInfo.description,
+						Format.money(netInfo.price),
+						if money >= netInfo.price then Palette.Colors.Success else disabledCol,
+						function()
+							requestShopBuy("Net", netInfo.id, netInfo.displayName, netInfo.price)
+						end
+					)
+				end
 			end
 		end
 
@@ -1153,6 +1224,22 @@ end
 local function updateHud(state: any)
 	targetMoney = tonumber(state.money) or 0
 
+	-- Live Player Level + XP Progress Pill
+	local pLvl = math.max(1, math.floor(tonumber(state.level) or 1))
+	local pXp = math.max(0, math.floor(tonumber(state.xp) or 0))
+	local pNeed = math.max(1, math.floor(tonumber(state.xpNeeded) or Progression.xpForNextLevel(pLvl)))
+	if levelLabel and levelXpFill then
+		if pLvl >= Progression.MaxLevel then
+			levelLabel.Text = string.format("★ LV.%d MAX", pLvl)
+			levelXpFill.Size = UDim2.fromScale(1, 1)
+			levelXpFill.BackgroundColor3 = Palette.Colors.HeaderGold
+		else
+			levelLabel.Text = string.format("⭐ LV.%d  %d/%d", pLvl, pXp, pNeed)
+			levelXpFill.Size = UDim2.fromScale(math.clamp(pXp / pNeed, 0, 1), 1)
+			levelXpFill.BackgroundColor3 = Palette.Colors.Highlight
+		end
+	end
+
 	local pearls = tonumber(state.pearls) or 0
 	local showPearls = pearls > 0 or (tonumber(state.autoRods) or 0) >= 1 or (state.boats and state.boats.Rowboat == true)
 	if pearlsPill then
@@ -1189,7 +1276,7 @@ local function updateHud(state: any)
 			nextGoalText.Text = string.format("⭐ Step %d/%d: %s (%d/%d)", stepIdx, #QuestConfig.Steps, curStep.title, pVal, curStep.target)
 		else
 			nextGoalFill.Visible = false
-			local goalText = tostring(state.nextGoal or "Next: Canvas Sack ($120)")
+			local goalText = tostring(state.nextGoal or "Next: Canvas Sack ($200 • Needs Lv.2)")
 			local affordNow = isNextGoalAffordable(state)
 			if goalCollapsed then
 				nextGoalText.Text = "🎯 Goal"
@@ -1330,13 +1417,6 @@ local function wirePrompt(prompt: ProximityPrompt)
 		prompt.Triggered:Connect(function()
 			UIState.openMenu("Aquarium")
 		end)
-	elseif prompt.Name == "TradeStallPrompt" then
-		prompt.Triggered:Connect(function()
-			local plotId = tonumber(prompt:GetAttribute("PlotId")) or 0
-			if plotId > 0 then
-				TradeStallController.openForPlot(plotId)
-			end
-		end)
 	elseif prompt.Name == "UpgradeAutoRodPrompt" then
 		prompt.Triggered:Connect(function()
 			local spotIdx = tonumber(prompt:GetAttribute("SpotIndex")) or 1
@@ -1415,6 +1495,50 @@ function HudController.Init()
 		stroke = true,
 	})
 
+	levelPill = ChunkyUI.createPanel({
+		name = "LevelPill",
+		size = UDim2.fromOffset(124, 36),
+		position = UDim2.new(0, 0, 0, 0),
+		bgColor = Palette.Colors.DarkPanelBg,
+		parent = topRow,
+		zIndex = 10,
+	})
+	levelPill.LayoutOrder = 2
+	ChunkyUI.addStroke(levelPill, 2.6, Palette.Colors.HeaderGold)
+
+	levelLabel = ChunkyUI.createLabel({
+		name = "LevelText",
+		text = "⭐ LV.1  0/80",
+		size = UDim2.new(1, -10, 0, 22),
+		position = UDim2.new(0, 5, 0, 2),
+		textColor = Palette.Colors.Highlight,
+		textSize = 13,
+		font = Palette.Fonts.Banner,
+		parent = levelPill,
+		zIndex = 11,
+		stroke = true,
+	})
+
+	local xpTrack = Instance.new("Frame")
+	xpTrack.Name = "XpTrack"
+	xpTrack.Size = UDim2.new(1, -14, 0, 6)
+	xpTrack.Position = UDim2.new(0, 7, 1, -9)
+	xpTrack.BackgroundColor3 = Palette.Colors.OutlineDark
+	xpTrack.BorderSizePixel = 0
+	xpTrack.ClipsDescendants = true
+	xpTrack.ZIndex = 11
+	xpTrack.Parent = levelPill
+	ChunkyUI.addCorner(xpTrack, UDim.new(1, 0))
+
+	levelXpFill = Instance.new("Frame")
+	levelXpFill.Name = "XpFill"
+	levelXpFill.Size = UDim2.fromScale(0, 1)
+	levelXpFill.BackgroundColor3 = Palette.Colors.Highlight
+	levelXpFill.BorderSizePixel = 0
+	levelXpFill.ZIndex = 12
+	levelXpFill.Parent = xpTrack
+	ChunkyUI.addCorner(levelXpFill, UDim.new(1, 0))
+
 	pearlsPill = ChunkyUI.createPanel({
 		name = "PearlsPill",
 		size = UDim2.fromOffset(66, 36),
@@ -1423,7 +1547,7 @@ function HudController.Init()
 		parent = topRow,
 		zIndex = 10,
 	})
-	pearlsPill.LayoutOrder = 2
+	pearlsPill.LayoutOrder = 3
 	pearlsPill.Visible = false
 	ChunkyUI.addStroke(pearlsPill, 2.6, Palette.Colors.HeaderPurple)
 
@@ -1457,7 +1581,7 @@ function HudController.Init()
 			})
 		end,
 	})
-	tideChipBtn.LayoutOrder = 3
+	tideChipBtn.LayoutOrder = 4
 
 	-- Live Active Luck Potion Countdown Pill (auto-shown while a Luck Potion is active!)
 	potionPill = ChunkyUI.createPanel({
@@ -1468,7 +1592,7 @@ function HudController.Init()
 		parent = topRow,
 		zIndex = 10,
 	})
-	potionPill.LayoutOrder = 4
+	potionPill.LayoutOrder = 5
 	potionPill.Visible = false
 	ChunkyUI.addStroke(potionPill, 2.4, Color3.fromRGB(62, 224, 134))
 
@@ -1725,6 +1849,39 @@ function HudController.Init()
 	UIState.onChanged(applyInputLayout)
 	InputMode.onChanged(applyInputLayout)
 	applyInputLayout()
+
+	-- Level-Up celebratory toast (includes coin/pearl bonus & newly unlocked items!)
+	Net.get("LevelUp").OnClientEvent:Connect(function(payload)
+		if type(payload) ~= "table" then
+			return
+		end
+		EffectsController.playSound("RareJingle")
+		local lvl = tonumber(payload.level) or 2
+		local coins = tonumber(payload.coins) or 0
+		local pearls = tonumber(payload.pearls) or 0
+		local parts = { string.format("⭐ LEVEL UP! Lv.%d", lvl) }
+		if coins > 0 or pearls > 0 then
+			local bonus = {}
+			if coins > 0 then
+				table.insert(bonus, "+" .. Format.money(coins))
+			end
+			if pearls > 0 then
+				table.insert(bonus, "+" .. tostring(pearls) .. "🦪")
+			end
+			table.insert(parts, "(" .. table.concat(bonus, " ") .. ")")
+		end
+		if type(payload.unlocks) == "table" and #payload.unlocks > 0 then
+			table.insert(parts, "Unlocked: " .. table.concat(payload.unlocks, ", "))
+		end
+		ToastQueue.push({
+			text = table.concat(parts, " • "),
+			color = Palette.Colors.HeaderGold,
+			duration = 3.8,
+			channel = "Center",
+			priority = "High",
+			mergeKey = "LevelUpToast",
+		})
+	end)
 
 	-- Offline reward popup
 	Net.get("OfflineReady").OnClientEvent:Connect(function(summary)

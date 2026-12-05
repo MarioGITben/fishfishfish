@@ -10,7 +10,7 @@ return {
 
 	AutoRod = {
 		intervalSeconds = 8, -- base Lv1 interval (upgraded tiers fish faster!)
-		spotPrices = { 450, 1800, 6500 }, -- rod spots #1, #2, #3
+		spotPrices = { 800, 5000, 24000 }, -- rod spots #1, #2, #3
 		maxSpots = 3,
 		displayName = "Spring Auto Rod",
 		description = "Planted on your shore! Catches fish into your Bucket automatically.",
@@ -30,7 +30,7 @@ return {
 				tier = 2,
 				rodId = "TealSpinner",
 				label = "Teal Spinner Auto Rod",
-				price = 300,
+				price = 900,
 				interval = 7.0,
 				luck = 1.25,
 				shaftColor = Color3.fromRGB(46, 198, 226),
@@ -40,7 +40,7 @@ return {
 				tier = 3,
 				rodId = "CoralStriker",
 				label = "Coral Striker Auto Rod",
-				price = 850,
+				price = 3000,
 				interval = 6.0,
 				luck = 1.55,
 				shaftColor = Color3.fromRGB(255, 108, 166),
@@ -50,7 +50,7 @@ return {
 				tier = 4,
 				rodId = "CaptainRod",
 				label = "Harbor Captain Auto Rod",
-				price = 2200,
+				price = 10000,
 				interval = 5.0,
 				luck = 1.95,
 				shaftColor = Color3.fromRGB(44, 88, 178),
@@ -60,7 +60,7 @@ return {
 				tier = 5,
 				rodId = "GoldenBrickRod",
 				label = "Golden Brick Auto Rod",
-				price = 5500,
+				price = 40000,
 				interval = 4.0,
 				luck = 2.5,
 				shaftColor = Color3.fromRGB(255, 196, 36),
@@ -70,7 +70,7 @@ return {
 				tier = 6,
 				rodId = "PrismaticIndexRod",
 				label = "Prismatic Master Auto Rod",
-				price = 8000,
+				price = 36000,
 				interval = 3.4,
 				luck = 2.85,
 				shaftColor = Color3.fromRGB(216, 92, 255),
@@ -92,7 +92,7 @@ return {
 				tier = 2,
 				rodId = "TealSpinner",
 				label = "Teal Spinner Auto Rod",
-				price = 300,
+				price = 900,
 				interval = 7.0,
 				luck = 1.25,
 				shaftColor = Color3.fromRGB(46, 198, 226),
@@ -102,7 +102,7 @@ return {
 				tier = 3,
 				rodId = "CoralStriker",
 				label = "Coral Striker Auto Rod",
-				price = 850,
+				price = 3000,
 				interval = 6.0,
 				luck = 1.55,
 				shaftColor = Color3.fromRGB(255, 108, 166),
@@ -112,7 +112,7 @@ return {
 				tier = 4,
 				rodId = "CaptainRod",
 				label = "Harbor Captain Auto Rod",
-				price = 2200,
+				price = 10000,
 				interval = 5.0,
 				luck = 1.95,
 				shaftColor = Color3.fromRGB(44, 88, 178),
@@ -122,7 +122,7 @@ return {
 				tier = 5,
 				rodId = "GoldenBrickRod",
 				label = "Golden Brick Auto Rod",
-				price = 5500,
+				price = 40000,
 				interval = 4.0,
 				luck = 2.5,
 				shaftColor = Color3.fromRGB(255, 196, 36),
@@ -132,7 +132,7 @@ return {
 				tier = 6,
 				rodId = "PrismaticIndexRod",
 				label = "Prismatic Master Auto Rod",
-				price = 8000,
+				price = 36000,
 				interval = 3.4,
 				luck = 2.85,
 				shaftColor = Color3.fromRGB(216, 92, 255),
@@ -144,8 +144,8 @@ return {
 	Bucket = {
 		levels = {
 			{ level = 1, capacity = 10, price = 0, label = "Small Harbor Bucket (10)" },
-			{ level = 2, capacity = 20, price = 900, label = "Striped Bait Tub (20)" },
-			{ level = 3, capacity = 40, price = 3200, label = "Golden Mega Fish Tub (40)" },
+			{ level = 2, capacity = 20, price = 2500, label = "Striped Bait Tub (20)" },
+			{ level = 3, capacity = 40, price = 12000, label = "Golden Mega Fish Tub (40)" },
 		},
 	},
 
@@ -173,7 +173,7 @@ return {
 			{
 				level = 2,
 				capacity = 8,
-				price = 800,
+				price = 2500,
 				maxBonus = 0.20, -- up to +20%
 				label = "Reef Aquarium",
 				desc = "Holds 8 fish • Coral & bubbles • Up to +20% Market Bonus",
@@ -181,7 +181,7 @@ return {
 			{
 				level = 3,
 				capacity = 14,
-				price = 2800,
+				price = 11000,
 				maxBonus = 0.35, -- up to +35%
 				label = "Grand Coral Tank",
 				desc = "Holds 14 fish • Sunken chest & kelp • Up to +35% Market Bonus",
@@ -189,7 +189,7 @@ return {
 			{
 				level = 4,
 				capacity = 24,
-				price = 8500,
+				price = 80000,
 				maxBonus = 0.50, -- up to +50%
 				label = "Royal Oceanarium",
 				desc = "Holds 24 fish • Golden oceanarium • Up to +50% Market Bonus",
@@ -219,7 +219,7 @@ return {
 				level = 2,
 				interval = 3.8,
 				stockCapacity = 10,
-				price = 550,
+				price = 1800,
 				label = "Coastal Ice Market",
 				designDesc = "Blue canopy & ice tray design • Stack 10 fish • 3.8s customers!",
 			},
@@ -227,7 +227,7 @@ return {
 				level = 3,
 				interval = 2.8,
 				stockCapacity = 15,
-				price = 1800,
+				price = 7500,
 				label = "Harbor Bistro Pavilion",
 				designDesc = "Teal & gold double-roof pavilion + lanterns • Stack 15 fish • 2.8s!",
 			},
@@ -235,7 +235,7 @@ return {
 				level = 4,
 				interval = 2.0,
 				stockCapacity = 25,
-				price = 5500,
+				price = 45000,
 				label = "Golden Admiral Emporium",
 				designDesc = "Royal navy & gold marble emporium + statue • Stack 25 fish • 2.0s!",
 			},

@@ -12,6 +12,7 @@ local Net = require(Shared.Net)
 local RodsConfig = require(Shared.Config.Rods)
 local RarityConfig = require(Shared.Config.Rarity)
 local BaitConfig = require(Shared.Config.Bait)
+local Progression = require(Shared.Config.Progression)
 local WaterCheck = require(Shared.Util.WaterCheck)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
@@ -46,8 +47,19 @@ local FishingService = {}
 
 local states: { [Player]: CastState } = {}
 local generationByPlayer: { [Player]: number } = {}
+local lastCastEnd: { [Player]: number } = {}
+local dryStreakByPlayer: { [Player]: number } = {}
 local rng = Random.new()
 local coralBonusProvider: ((Player, Vector3) -> (number, number))? = nil
+
+-- Pure, unit-tested cast cooldown check (seconds left, 0 when ready)
+function FishingService.getCastCooldownRemaining(lastEndAt: number?, now: number): number
+	if not lastEndAt then
+		return 0
+	end
+	local rem = Progression.Wait.CastCooldownSeconds - (now - lastEndAt)
+	return if rem > 0 then rem else 0
+end
 
 function FishingService.setCoralBonusProvider(fn: (Player, Vector3) -> (number, number))
 	coralBonusProvider = fn
@@ -68,8 +80,11 @@ local function clearState(player: Player, silent: boolean?)
 	nextGeneration(player)
 	local had = states[player] ~= nil
 	states[player] = nil
-	if had and not silent then
-		broadcastFishingFx(player, { phase = "End" })
+	if had then
+		lastCastEnd[player] = os.clock()
+		if not silent then
+			broadcastFishingFx(player, { phase = "End" })
+		end
 	end
 end
 
@@ -92,6 +107,15 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 
 	if states[player] ~= nil then
 		return
+	end
+
+	-- Server-authoritative cast cooldown (skipped on very first catch so onboarding stays instant)
+	if data.stats.totalCatches > 0 then
+		local cdRem = FishingService.getCastCooldownRemaining(lastCastEnd[player], os.clock())
+		if cdRem > 0.05 then
+			sendCastError(player, "CastCooldown", string.format("Re-baiting your hook... (%.1fs)", cdRem))
+			return
+		end
 	end
 
 	if InventoryService.isBagFull(player) then
@@ -141,6 +165,14 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 		Net.get("FishEscaped"):FireClient(player, { reason = "NeedBoat" })
 		sendCastError(player, "NeedBoat", "Buy a Boat at the Harbor Shop to sail to the Mythic Zone!")
 		return
+	end
+	if zoneId == "MythicZone" then
+		local mythicLock = Progression.describeLock("Zone", "MythicZone", data.level)
+		if mythicLock then
+			Net.get("FishEscaped"):FireClient(player, { reason = "LevelLocked" })
+			sendCastError(player, "LevelLocked", "Mythic Zone " .. string.lower(mythicLock) .. "!")
+			return
+		end
 	end
 
 	local rodLevel = DataService.getRodLevel(data, data.equippedRod)
@@ -213,11 +245,13 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 			end
 
 			local isNight = workspace:GetAttribute("IsNightTide") == true
+			local rareBoost = Progression.getBadLuckMultiplier(dryStreakByPlayer[player] or 0)
 			local roll = RollService.rollCatch(current.zoneId, effectiveLuck, rng, {
 				guaranteedFirstCatch = current.isFirstCatch,
 				eventActive = false,
 				isNight = isNight,
 				mutationChanceMultiplier = mutMult,
+				rareBoost = rareBoost,
 			})
 			if valueMult > 1.0 then
 				roll.value = math.max(1, math.floor(roll.value * valueMult + 0.5))
@@ -226,11 +260,16 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 			-- Rarity Catch Filter (unlocked exclusively on CaptainRod and above!)
 			if not current.isFirstCatch and RodsConfig.canUseCatchFilter(liveData.equippedRod) then
 				if type(liveData.catchFilter) == "table" and liveData.catchFilter[roll.rarity] == false then
+					lastCastEnd[player] = os.clock()
 					Net.get("FilterSkipped"):FireClient(player, {
 						rarity = roll.rarity,
 						splashPos = current.waterPoint,
 					})
-					scheduleBite(rng:NextNumber(0.75, 1.35))
+					local skipDelay = math.max(
+						Progression.Wait.CastCooldownSeconds,
+						rng:NextNumber(0.75, 1.35) * Progression.Wait.BiteDelayScale
+					)
+					scheduleBite(skipDelay)
 					return
 				end
 			end
@@ -353,6 +392,13 @@ function FishingService.handleReel(player: Player, token: any)
 		return
 	end
 
+	-- Bad-luck protection streak: reset on Rare+, otherwise increment
+	if RarityConfig.RareOrBetter[roll.rarity] then
+		dryStreakByPlayer[player] = 0
+	else
+		dryStreakByPlayer[player] = (dryStreakByPlayer[player] or 0) + 1
+	end
+
 	-- Roll Pearl drop on Rare+ catches (guarantees 1 Pearl on very first Rare+ catch!)
 	local isFirstRare = RarityConfig.RareOrBetter[roll.rarity] == true and not data.firstRarePearlGranted
 	local pearlsWon = RollService.rollPearlDrop(roll.rarity, extraPearlChance, isFirstRare, rng)
@@ -420,6 +466,8 @@ function FishingService.Init()
 		end
 		states[player] = nil
 		generationByPlayer[player] = nil
+		lastCastEnd[player] = nil
+		dryStreakByPlayer[player] = nil
 	end)
 end
 

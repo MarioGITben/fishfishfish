@@ -1,0 +1,114 @@
+# Architecture, Data Schema, Remotes & UI Stack
+
+> Attach alongside `@documents-plan/PROJECT_CONTEXT.md` when working on server services, persistence, remotes, client controllers, or UI.
+
+## 1. PlayerData Schema (`DataService.luau` — Schema v7)
+
+- **Store**: `DataStoreService:GetDataStore("RunAFishingHarbor_v1")`, key `"player_" .. UserId`, `UpdateAsync` session lock (`180s` timeout, `60s` autosave, `6.2s` coalesced `saveNow`, synchronous `saveNowBlocking` for Robux `ProcessReceipt`, memory fallback if Studio API access disabled).
+- **Schema v6 → v7 Migration (`DataService.migrateLevelToV7`)**: Converts lifetime XP from the legacy linear curve (`60 + (l-1)*45`) onto the steeper `Progression.xpForNextLevel` curve (`MaxLevel = 40`), then lifts `level` to at least `Progression.computeLegacyLevelFloor(data)` (highest gate among items already owned). All existing owned rods/boats/bags/upgrades remain usable; gates apply only to future purchases (except `MythicZone`, which requires Lv.25 for everyone).
+- **Sub-types**:
+  - `CaughtFish`: `{ uid, fishId, rarity, mutation?, mutations?: {string}?, weight, value, source: "Rod"|"AutoRod"|"Net", locked?: boolean }`
+  - `BountyData`: `{ fishId, rarity, reward, completedCount }`
+  - `ActiveLuckBoost`: `{ potionId, label, bonus, expiresAt }`
+- **Top-Level `PlayerData` Fields**:
+  - Currency/Progress: `schemaVersion (7)`, `money (100)`, `pearls (0)`, `firstRarePearlGranted`, `xp`, `level (1..40)`, `stats = { totalCatches, totalEarned }`, `lastOnline`, `offlineCapHours (2..4)`
+  - Gear/Unlocks: `rods`, `rodLevels (1..5)`, `equippedRod ("StarterRod")`, `boats`, `equippedBoat`, `nets`, `bag ("PocketBucket")`, `zones`, `badges`, `equippedTitle ("NoviceAngler")`
+  - Containers: `bagContents`, `bucketLevel (1..3)`, `bucketContents`, `aquariumLevel (1..4)`, `aquariumContents`, `marketStock`, `registerCash`, `customerLevel (1..4)`, `hasEverStocked`
+  - Auto-Fishing: `autoRods (0..3)`, `autoRodTier`, `autoRodRods = { [1..3]: rodId }`
+  - Retention/Prefs: `index`, `claimedIndexMilestones`, `questStep (1..6)`, `questProgress`, `missions = { Catch10, Sell10, CatchRare }`, `bounty`, `dailyStreak`, `lastDailyClaim`, `potions = { LuckPotion, MegaLuckPotion }`, `activeLuckBoost`, `catchFilter`, `marketPressure`, `seenHints` (whitelisted: `SharkBump`, `SharkChomp`), `processedReceipts`, `lastVipCall`, `sharkWarned`, `sharkDeaths`, `lastTreasureClaim`, `settings = { sfx, music, shake }` (legacy `bait`/`equippedBait` deprecated).
+- **Hooks**: `DataService.onProfileLoaded(cb)`, `DataService.onStateSynced(cb)` (automatically invokes `PlotService.updatePlotAttributes`).
+
+---
+
+## 2. Replicated World & Plot Attributes
+
+- **Per-Plot (`Workspace.Plots.Plot1..Plot8`, set by `PlotService.updatePlotAttributes`)**:
+  - Ownership: `PlotId`, `OwnerUserId`, `OwnerName`
+  - Auto-Rods & Bucket: `AutoRods`, `AutoRodTier`, `AutoRod1Id..3Id`, `AutoRod1Level..3Level`, `BucketLevel`, `BucketCount`, `BucketCapacity`
+  - NPC Market Stall: `CustomerLevel`, `StockCount`, `StockCapacity`, `StockIds` (JSON, max 12 display fish), `RegisterCash`
+  - Aquarium: `AquariumLevel`, `AquariumCount`, `AquariumCapacity`, `AquariumBonusPct`, `AquariumFishJson` (JSON, max 14 swimmers)
+- **Global (`workspace`)**: `InDemandFishId`, `InDemandEndsAt`, `IsNightTide`, `NightTideRemaining`.
+- **Player attributes**: `ActiveLuckBoost`, `HasNewTitle` (client).
+
+---
+
+## 3. Networking Contract (`src/shared/Net.luau`)
+
+| Domain | Client → Server | Server → Client |
+|---|---|---|
+| **Core / State** | `RequestState`, `UpdateSettings`, `MarkHintSeen`, `ResetHints`, `SetSprint` | `StateSync`, `PlotAssigned`, `ActionError`, `UpgradeFeedback`, `RewardClaimed`, `AchievementUnlocked`, `LevelUp` |
+| **Fishing** | `Cast`, `Reel`, `UpdateCatchFilter`, `EquipFlexItem` | `CastAccepted`, `Bite`, `CatchResult`, `FishEscaped`, `PlayerFishingFx`, `RareAnnouncement`, `PearlDropped`, `FilterSkipped`, `AutoRodCatch` |
+| **Plot / NPC Market** | `CollectBucket`, `StockAll`, `StockHeld`, `CollectCash`, `TeleportHome` | `SellFeedback`, `CustomerSpawn`, `CustomerPurchase`, `OfflineReady` |
+| **Aquarium** | `AquariumDeposit`, `AquariumWithdraw`, `UpgradeAquarium` | *(via `StateSync`, `UpgradeFeedback`, `ActionError`)* |
+| **Shop / Inventory** | `BuyItem`, `EquipRod`, `EquipBoat`, `EquipBait`, `ToggleFishLock`, `LockAllRare`, `EquipTitle`, `FuseFish` | `FusionResult` |
+| **Boats / Islands** | `BoardBoat`, `SailBoat`, `ResetBoat`, `BoatAnchorToggle`, `IslandQuickSell`, `ClaimTreasure` | `BoatDropped`, `BoatStateSync`, `SharkWarning`, `SharkBump`, `SharkChomp`, `HotSpotChanged` |
+| **Quests / Daily / VIP** | `ClaimIndexReward`, `ClaimAllIndexRewards`, `ClaimMission`, `ClaimDailyReward`, `UsePotion`, `CallVipCash`, `RequestCallVipRobux`, `RequestExtraCounterPass` | `BountyCompleted`, `PromptProductPurchase`, `PromptPassPurchase` |
+
+---
+
+## 4. Server Services (`src/server/Services/`, 24 Files: 23 Booted + `RollService`)
+
+Booted sequentially in `src/server/init.server.luau` (`Init()` all → `Start()` all):
+
+1. `DataService` — Profile load/save, schema v7 reconcile (`migrateLevelToV7` + legacy level floor), currency/source-scaled XP (`computeXpGain`, `addXp` with level-up rewards & `LevelUp` event)/capacity/bonus helpers, level-aware `computeNextGoal`, scaled `getAutoRodSpotInfo`, `syncClient`.
+2. `PlotService` — Assigns `Plot1..8`, teleports on spawn/home, syncs replicated plot attributes & nameplates.
+3. `CustomerRigService` — Builds 16 R15 catalog avatar rigs + VIP rig in `ReplicatedStorage.Assets.CustomerRigs`.
+4. `RodToolService` — Equips 3D MagicaVoxel fishing rod Tools & Flex Hotbar 3D held fish Tools.
+5. `InventoryService` — `addCatch` (updates Bag/Bucket, Index, source-scaled XP via `DataService.computeXpGain`, hooks), `countOwnedSpecies`, fish locking.
+6. `ShopService` — `buyItem` with server-authoritative `Progression` level gates (`LevelLocked`) across Harbor Shop (Rod/Bag/Boat/Net/OfflineCap/Zone), On-plot (AutoRod/AutoRodSpotUpgrade/BucketUpgrade/CustomerUpgrade), and Anywhere (`RodUpgrade`), plus equip handlers.
+7. `FishingService` — Server-validated Cast (via `WaterCheck`, `1.5s` `CastCooldown`, Mythic Zone Lv.25 gate) → Bite (`×1.75` delay, scaled filter re-bite, per-player bad-luck `dryStreak` ramp) → multi-tap Reel loop.
+8. `CoralBayService` — Rotating 5m Hot Spot (`+50%` luck), fading arrival luck (`+35%`), Trawler lagoon bonus, 70% quick-sell, 10m Treasure Cove chest.
+9. `SharkService` — Shark water first-bump warning, cartoon chomp respawn (zero loss), anti-teleport Coral Bay / Mythic Zone bounds checks.
+10. `BoatService` — Boat spawning, physics, visibility-graph obstacle-free Auto-Sail (`computeSafeRoute`, `segmentHitsLandBox`), Mythic Zone Lv.25 sailing gate, anchoring, auto-redock.
+11. `BucketService` — Auto-Rod (1..3, `×1.6` interval) & Common-only Net (`×1.5` interval) haul loops filling `bucketContents` + `collectBucket`.
+12. `AquariumService` — Deposit (`uid` or `"AllRare"`), Withdraw, 4-tier Aquarium upgrades near plot tank with `Progression` level gates (`Lv.8 / 17 / 27`).
+13. `MarketService` — `stockFishFromBag`, NPC customer spawn/purchase loop (`executeCustomerPurchase`, Market Pressure, In-Demand `+50%`, Aquarium prestige bonus, VIP `+25%`), `collectRegisterCash`.
+14. `QuestService` — Sequential 5-step starter tutorial + 3 repeatable Harbor Missions (`Catch10`, `Sell10`, `CatchRare`).
+15. `BountyService` — Rotating Rare+ Fish Bounty (manual/auto rods only; awards Coins + 1 Pearl).
+16. `IdleService` — Offline earnings (`2h`–`4h` cap; `240s`/rod catch, `300s`/net haul) filling Harbor Bucket with Auto-Rod/Net fish.
+17. `WorldCycleService` — `7m` Day / `3m` Night Tide lighting cycle (`1.5×` net speed + 3 Night Glow fish).
+18. `IndexRewardService` — 6 Fish Index milestones (Coins, Pearls, exclusive `PrismaticIndexRod`).
+19. `DailyRewardService` — 7-day calendar (24h cooldown / 48h grace) & drinkable Luck Potion activation.
+20. `FusionService` — Atomic 3-identical-fish fusion (`70%` avg weight floor, `18%` non-event mutation roll, max 2 stacked).
+21. `SprintService` — WalkSpeed `16 ↔ 26` (clamped to `9` in Shark Water, `16` in boat).
+22. `TitleService` — Overhead player title pills & unlock detection.
+23. `MonetizationService` — `CallVipCash` (`$1,500`) / Robux `ProcessReceipt` (blocking save + spawn verify) + `ExtraCounterSlot` Game Pass (`3→4` NPC slots).
+
+*Pure Server Logic & Utility*:
+- `src/server/Services/RollService.luau` — Pure roll math (`rollCatch`, `rollRarity` with shared `RarityConfig.LuckSlope = 0.30` & optional `rareBoost`, `rollMutation`, `rollPearlDrop`, `computeValue`, `computeMutationMultiplier`, `getMythicChance`).
+- `src/server/Util/RateLimiter.luau` — `RateLimiter.allow(player, key, cooldownSec)`.
+
+*Shared Utilities (`src/shared/Util/`, 11 Files)*:
+- Logic/Helpers: `CatchRates.luau` (mirrors `RollService` for UI % chances), `WaterCheck.luau` (6-layer open-water cast validator), `Format.luau` (`money`/`weight`/`duration`), `WeightedRandom.luau` (`pick`/`uniform`), `Pool.luau` (generic object pool).
+- 3D Asset Builders *(details in `WORLD_AND_ASSETS.md`)*: `VoxelFishEngine.luau`, `BrickFishBuilder.luau`, `MagicaVoxelKit.luau`, `RodModelBuilder.luau`, `BoatBuilder.luau`, `HarborPropBuilder.luau`.
+
+---
+
+## 5. Client Controllers (`20`), State & UI Architecture
+
+### Entry & State
+- `src/client/init.client.luau` — Initializes all UI modules & controllers, then calls `State.init()`.
+- `src/client/State.luau` — Reactive client mirror of `StateSync` & `PlotAssigned` (`State.get()`, `getPlotId()`, `getOwnPlotModel()`, `onChanged`).
+
+### Client Controllers (`src/client/Controllers/`)
+- **Core HUD & Prompts**: `HudController` (HUD w/ `LevelPill` + XP bar, `LevelUp` toast, level-gated Shop rows, Missions, Settings, `wirePrompt`), `PcHotbarController` (PC-only left icon grid + bottom strip), `ContextActionController` (mobile thumb action button w/ cast cooldown fill), `CustomPromptController` (dark card `[E]`/`TAP` prompts), `FlexHotbarController` (`[1]` Rod + `[2..5]` top caught 3D fish).
+- **Fishing & Movement**: `FishingController` (bite timing bar, tap/auto-tap reel, `1.5s` `CastCooldownPill` re-baiting bar), `CatchPopupController` (3D fish catch modal), `SprintController` (Left/RightShift), `BoatAndSharkController` (auto-sail HUD w/ `🔒 MYTHIC LV.25` badge, shark tutorial).
+- **Plot & World Visuals**: `PlotController` (all 8 plots' 3D Auto-Rods, Bag Merchant, Aquarium swimmers, Bucket, Market upgrades, Cash pile, pooled NPC customers, ambient townsfolk), `PlotUpgradeController` (level-aware radius rings + upgrade card), `DioramaMotionController` (lanterns, lighthouse beam, wave bobbers, clouds), `EffectsController` (pooled VFX/SFX, merged `ActionError` toasts, splash, bobber, camera shake, floating text).
+- **Feature Panels**: `BagController` (Fish/Rods w/ level-gated upgrades/Boats/Gear/Titles tabs + Catch Filter), `IndexController` (4-zone 3D silhouette index + live % chance inspector), `AquariumController` (level-gated tank upgrades), `AutoRodController`, `FusionController`, `DailyRewardController`, `QuestController` (player-attached 3D guide arrow).
+
+### UI Helpers (`src/client/UI/`) & `DisplayOrder` Stack
+
+| `DisplayOrder` | ScreenGui / Module | Role |
+|---|---|---|
+| `10` | `HudController` (`HarborHudGui`) | Always-on top pills, tutorial/goal chip, mobile drawer |
+| `13` | `ContextActionController` | Mobile lower-right thumb action button |
+| `15` | `CustomPromptController` / `PlotUpgradeController` | World `[E]`/`TAP` prompt card & radius upgrade card |
+| `22` | `ToastQueue` | Dual-channel (`Center` / `Side`) non-queuing immediate toasts |
+| `25`–`26` | `SidePanel` (`HarborMenusGui`, `Aquarium`, etc.) | Unified modal shell (`layout = "Center" | "Right"`) |
+| `30` | `UiArrowTutorial` | Single non-interactive 2D bouncing tutorial pointer |
+| `34` | `RewardClaimModal` | Post-claim celebratory reward pop-up |
+| `35` | `BoatAndSharkController` overlays | Achievement & Shark tutorial overlays |
+| `36` | `RareSaleGuard` | Rare+ sale protection dialog + Inventory Lock coach mark |
+
+- **`UIState.MenuId`**: `"Bag" | "Index" | "Quests" | "Shop" | "Fusion" | "Aquarium" | "Settings" | "Daily" | "AutoRods"`.
+- **UI Styling (`ChunkyUI.luau`, `Palette.luau`)**: Dark-slate panels (`DarkPanelBg`, `DarkCardBg`), diagonal striped headers, glossy bounce buttons, `ViewportFrame` fish thumbnails (`ChunkyUI.setViewportFish`), `InputMode.isPC()` / `isTouch()` auto-switching.

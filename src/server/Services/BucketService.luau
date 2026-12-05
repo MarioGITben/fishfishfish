@@ -14,6 +14,7 @@ local RodsConfig = require(Shared.Config.Rods)
 local ZonesConfig = require(Shared.Config.Zones)
 local RarityConfig = require(Shared.Config.Rarity)
 local RetentionConfig = require(Shared.Config.Retention)
+local Progression = require(Shared.Config.Progression)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -201,7 +202,7 @@ function BucketService.Start()
 				for _, netInfo in ipairs(NetsConfig.List) do
 					if data.nets[netInfo.id] and not InventoryService.isBucketFull(player) then
 						local lastNet = pNets[netInfo.id]
-						local effectiveNetInterval = netInfo.intervalSeconds / netSpeedMult
+						local effectiveNetInterval = (netInfo.intervalSeconds * Progression.Wait.NetIntervalScale) / netSpeedMult
 						if not lastNet then
 							pNets[netInfo.id] = now
 						elseif (now - lastNet) >= effectiveNetInterval then

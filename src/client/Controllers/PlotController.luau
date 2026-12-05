@@ -19,7 +19,6 @@ local HarborConfig = require(Shared.Config.Harbor)
 local RodsConfig = require(Shared.Config.Rods)
 local CustomersConfig = require(Shared.Config.Customers)
 local RarityConfig = require(Shared.Config.Rarity)
-local TradeConfig = require(Shared.Config.Trade)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
@@ -67,18 +66,6 @@ type PlotVisuals = {
 			rz: number,
 		} },
 		lastFishJson: string,
-	}?,
-	tradeStall: {
-		model: Model,
-		prompt: ProximityPrompt,
-		signLabel: TextLabel,
-		signStroke: UIStroke,
-		beaconParts: { BasePart },
-		beaconLight: PointLight,
-		beaconParticles: ParticleEmitter,
-		displayPads: { CFrame },
-		displayItems: { { model: Model, baseCF: CFrame, phase: number } },
-		lastListingsJson: string,
 	}?,
 	bucket: {
 		model: Model,
@@ -190,15 +177,6 @@ local function clearPlotDynamicProps(pv: PlotVisuals)
 		end
 		pv.aquarium.model:Destroy()
 		pv.aquarium = nil
-	end
-	if pv.tradeStall then
-		for _, item in ipairs(pv.tradeStall.displayItems) do
-			if item.model.Parent then
-				item.model:Destroy()
-			end
-		end
-		pv.tradeStall.model:Destroy()
-		pv.tradeStall = nil
 	end
 	if pv.bucket then
 		pv.bucket.model:Destroy()
@@ -497,166 +475,6 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 						yFrac = yFrac,
 						rx = math.max(1.6, bounds.X * (0.46 + ((idx * 17) % 34) / 100)),
 						rz = math.max(1.0, bounds.Z * laneDepthFrac),
-					})
-				end
-			end
-		end
-	end
-end
-
-local function syncTradeStall(
-	pv: PlotVisuals,
-	ownerName: string,
-	listingCount: number,
-	listingsJson: string,
-	tagline: string,
-	topRarity: string,
-	isOwner: boolean
-)
-	local counter = getPart(pv.plotModel, "MarketCounter")
-	if not counter then
-		return
-	end
-
-	if not pv.tradeStall then
-		local stallCF = counter.CFrame * TradeConfig.StallOffsetFromCounter
-		local built = HarborPropBuilder.buildTradeStall(stallCF)
-		built.model.Parent = pv.folder
-
-		local prompt = Instance.new("ProximityPrompt")
-		prompt.Name = "TradeStallPrompt"
-		prompt:SetAttribute("PlotId", pv.plotId)
-		prompt:SetAttribute("IsOwner", isOwner)
-		prompt.ObjectText = "Player Trade Stall"
-		prompt.ActionText = if isOwner then "Manage Stall" else "Browse & Buy"
-		prompt.MaxActivationDistance = TradeConfig.ClientPromptDistance
-		prompt.HoldDuration = 0
-		prompt.RequiresLineOfSight = false
-		prompt.Style = Enum.ProximityPromptStyle.Custom
-		prompt.Enabled = true -- Enabled for ALL players (owner AND visitors)!
-		prompt.Parent = built.promptPart
-
-		pv.tradeStall = {
-			model = built.model,
-			prompt = prompt,
-			signLabel = built.signLabel,
-			signStroke = built.signStroke,
-			beaconParts = built.beaconParts,
-			beaconLight = built.beaconLight,
-			beaconParticles = built.beaconParticles,
-			displayPads = built.displayPads,
-			displayItems = {},
-			lastListingsJson = "",
-		}
-	end
-
-	local ts = pv.tradeStall
-	if not ts then
-		return
-	end
-
-	ts.prompt:SetAttribute("PlotId", pv.plotId)
-	ts.prompt:SetAttribute("IsOwner", isOwner)
-	ts.prompt:SetAttribute("OwnerName", ownerName)
-	ts.prompt:SetAttribute("ListingCount", listingCount)
-	ts.prompt.Enabled = true
-	local cleanOwner = if ownerName ~= "" then ownerName else ("Plot " .. tostring(pv.plotId))
-	if isOwner then
-		ts.prompt.ObjectText = string.format("Your Trade Stall (%d/%d)", listingCount, TradeConfig.MaxListings)
-		ts.prompt.ActionText = "Manage Stall"
-	else
-		ts.prompt.ObjectText = string.format("%s's Trade Stall (%d/%d)", cleanOwner, listingCount, TradeConfig.MaxListings)
-		ts.prompt.ActionText = if listingCount > 0 then "Browse & Buy" else "View Stall"
-	end
-
-	-- Rebuild 3D displayed Fish & Potion models whenever listings change
-	local minPrice: number? = nil
-	local decodedList: any = nil
-	local okDec, parsed = pcall(HttpService.JSONDecode, HttpService, listingsJson)
-	if okDec and type(parsed) == "table" then
-		decodedList = parsed
-		for _, item in ipairs(parsed) do
-			if type(item) == "table" then
-				local p = tonumber(item.price)
-				if p and (not minPrice or p < minPrice) then
-					minPrice = p
-				end
-			end
-		end
-	end
-
-	-- Overhead Sign + Rarity Glow Beacon (world-first visual discovery along Harbor Boulevard!)
-	local accentColor = Color3.fromRGB(122, 92, 186)
-	local beaconRate = 0
-	local rarityBanner = ""
-	if listingCount > 0 then
-		accentColor = Color3.fromRGB(246, 198, 52)
-		if topRarity == "Mythic" then
-			accentColor = RarityConfig.Tiers.Mythic.color
-			beaconRate = 14
-			rarityBanner = "★ MYTHIC FOR SALE!\n"
-		elseif topRarity == "Legendary" then
-			accentColor = RarityConfig.Tiers.Legendary.color
-			beaconRate = 10
-			rarityBanner = "★ LEGENDARY FOR SALE!\n"
-		elseif topRarity == "Mutated" then
-			accentColor = Color3.fromRGB(192, 98, 255)
-			beaconRate = 8
-			rarityBanner = "✨ MUTATED FOR SALE!\n"
-		elseif topRarity == "Epic" then
-			accentColor = RarityConfig.Tiers.Epic.color
-			beaconRate = 4
-		end
-	end
-
-	ts.signStroke.Color = accentColor
-	ts.beaconLight.Color = accentColor
-	ts.beaconLight.Brightness = if listingCount > 0 then (if beaconRate >= 8 then 1.55 else 0.95) else 0.25
-	ts.beaconParticles.Color = ColorSequence.new(accentColor, Color3.fromRGB(255, 250, 210))
-	ts.beaconParticles.Rate = beaconRate
-	for _, bp in ipairs(ts.beaconParts) do
-		bp.Color = accentColor
-	end
-
-	if listingCount > 0 then
-		local subLine = if tagline ~= "" then tagline elseif minPrice then string.format("%d/%d Listed • From %s", listingCount, TradeConfig.MaxListings, Format.money(minPrice)) else string.format("%d/%d Listed", listingCount, TradeConfig.MaxListings)
-		ts.signLabel.Text = string.format("%s🤝 %s's Stall\n%s", rarityBanner, cleanOwner, subLine)
-		ts.signLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-	else
-		ts.signLabel.Text = string.format("🤝 %s's Trade Stall\n%s", cleanOwner, if tagline ~= "" then tagline else "No items listed yet")
-		ts.signLabel.TextColor3 = Color3.fromRGB(196, 200, 220)
-	end
-
-	if ts.lastListingsJson ~= listingsJson then
-		ts.lastListingsJson = listingsJson
-		for _, old in ipairs(ts.displayItems) do
-			if old.model.Parent then
-				old.model:Destroy()
-			end
-		end
-		table.clear(ts.displayItems)
-
-		if type(decodedList) == "table" then
-			for idx, item in ipairs(decodedList) do
-				local padCF = ts.displayPads[idx]
-				if not padCF or type(item) ~= "table" then
-					break
-				end
-				local propModel: Model? = nil
-				if item.itemType == "Fish" and type(item.fish) == "table" and type(item.fish.fishId) == "string" then
-					local fm = BrickFishBuilder.build(item.fish.fishId, item.fish.mutation)
-					scaleModelAroundPrimary(fm, 0.40)
-					propModel = fm
-				elseif item.itemType == "Potion" and type(item.potionId) == "string" then
-					propModel = HarborPropBuilder.buildPotionDisplayModel(item.potionId)
-				end
-				if propModel then
-					propModel:PivotTo(padCF)
-					propModel.Parent = pv.folder
-					table.insert(ts.displayItems, {
-						model = propModel,
-						baseCF = padCF,
-						phase = idx * 1.15,
 					})
 				end
 			end
@@ -1046,16 +864,10 @@ local function refreshPlotVisuals(pv: PlotVisuals)
 	local aqCap = tonumber(pv.plotModel:GetAttribute("AquariumCapacity")) or HarborConfig.Aquarium.levels[1].capacity
 	local aqBonusPct = tonumber(pv.plotModel:GetAttribute("AquariumBonusPct")) or 0
 	local aqFishJson = tostring(pv.plotModel:GetAttribute("AquariumFishJson") or "[]")
-	local ownerName = tostring(pv.plotModel:GetAttribute("OwnerName") or "")
-	local tradeCount = tonumber(pv.plotModel:GetAttribute("TradeListingCount")) or 0
-	local tradeJson = tostring(pv.plotModel:GetAttribute("TradeListingsJson") or "[]")
-	local tradeTagline = tostring(pv.plotModel:GetAttribute("TradeTagline") or "")
-	local tradeTopRarity = tostring(pv.plotModel:GetAttribute("TradeTopRarity") or "")
 
 	syncRods(pv, autoRods, spotRodIds, spotRodLevels, isOwner)
 	syncBagMerchant(pv, isOwner)
 	syncAquarium(pv, aqLevel, aqCount, aqCap, aqBonusPct, aqFishJson, isOwner)
-	syncTradeStall(pv, ownerName, tradeCount, tradeJson, tradeTagline, tradeTopRarity, isOwner)
 	syncBucket(pv, bucketCount, bucketCap, bucketLevel)
 	syncMarketUpgrades(pv, customerLevel)
 	syncCashPile(pv, registerCash)
@@ -1719,7 +1531,6 @@ local function bindPlot(plotModel: Model)
 		bagMerchantPrompt = nil,
 		bagMerchantBaseCF = nil,
 		aquarium = nil,
-		tradeStall = nil,
 		bucket = nil,
 		marketUpgradeProps = nil,
 		marketUpgradeLevel = 0,
@@ -1864,18 +1675,6 @@ function PlotController.Init()
 									VoxelFishEngine.applyTailWag(sw.tailWag, math.sin(tNow * wagFreq + sw.phase) * math.rad(wagDeg))
 								end
 							end
-						end
-					end
-				end
-
-				-- Gentle showcase hover + rotation for 3D Fish & Potions displayed on the Trade Stall counter!
-				local ts = pv.tradeStall
-				if ts and #ts.displayItems > 0 then
-					for _, item in ipairs(ts.displayItems) do
-						if item.model.Parent then
-							local bobY = math.sin(tNow * 2.4 + item.phase) * 0.14
-							local spinY = tNow * 1.05 + item.phase
-							item.model:PivotTo(item.baseCF * CFrame.new(0, bobY, 0) * CFrame.Angles(0, spinY, 0))
 						end
 					end
 				end

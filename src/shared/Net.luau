@@ -47,11 +47,6 @@ local REMOTE_NAMES = {
 	"UsePotion",
 	"UpdateCatchFilter",
 	"EquipTitle",
-	"TradeListItem",
-	"TradeUnlistItem",
-	"TradeUpdatePrice",
-	"TradeBuyListing",
-	"TradeSetTagline",
 
 	-- Server -> Client
 	"CastAccepted",
@@ -83,7 +78,7 @@ local REMOTE_NAMES = {
 	"RewardClaimed",
 	"PlayerFishingFx",
 	"FilterSkipped",
-	"TradeNotification",
+	"LevelUp",
 }
 
 local Net = {}

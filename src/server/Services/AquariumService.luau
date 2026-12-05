@@ -12,6 +12,7 @@ local Net = require(Shared.Net)
 local HarborConfig = require(Shared.Config.Harbor)
 local FishConfig = require(Shared.Config.Fish)
 local RarityConfig = require(Shared.Config.Rarity)
+local Progression = require(Shared.Config.Progression)
 local Format = require(Shared.Util.Format)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
@@ -39,7 +40,7 @@ local function isNearOwnAquarium(player: Player): boolean
 		local tankPos = (mc.CFrame * CFrame.new(33.5, 0, -2.0)).Position
 		return (hrp.Position - tankPos).Magnitude <= 30
 	end
-	return true
+	return false
 end
 
 function AquariumService.deposit(player: Player, uidOrMode: any): (boolean, string?)
@@ -183,6 +184,12 @@ function AquariumService.upgrade(player: Player): (boolean, string?)
 	if not nextLvl then
 		sendError(player, "MaxAquarium", "Your Aquarium is already MAX level (Royal Oceanarium)!")
 		return false, "Max level"
+	end
+
+	local lockMsg = Progression.describeLock("Aquarium", nextLvlIdx, data.level)
+	if lockMsg then
+		sendError(player, "LevelLocked", lockMsg .. "!")
+		return false, lockMsg
 	end
 
 	if data.money < nextLvl.price then

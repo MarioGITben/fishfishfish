@@ -16,6 +16,7 @@ local HarborConfig = require(Shared.Config.Harbor)
 local BoatsConfig = require(Shared.Config.Boats)
 local BaitConfig = require(Shared.Config.Bait)
 local QuestConfig = require(Shared.Config.Quest)
+local Progression = require(Shared.Config.Progression)
 local Format = require(Shared.Util.Format)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
@@ -80,6 +81,15 @@ local function checkCoins(player: Player, data: DataService.PlayerData, price: n
 		return false
 	end
 	return DataService.spendMoney(player, price)
+end
+
+local function checkLevel(player: Player, data: DataService.PlayerData, category: string, key: any): (boolean, string?)
+	local msg = Progression.describeLock(category, key, data.level)
+	if msg then
+		sendError(player, "LevelLocked", msg .. "!")
+		return false, msg
+	end
+	return true, nil
 end
 
 local function notifyPurchase(player: Player, category: string, itemId: string, displayName: string)
@@ -165,6 +175,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			sendError(player, "AlreadyOwned", "You already own " .. rod.displayName .. "!")
 			return false, "Already owned"
 		end
+		local lvlOk, lvlMsg = checkLevel(player, data, "Rod", rod.id)
+		if not lvlOk then
+			return false, lvlMsg or "LevelLocked"
+		end
 		if not checkCoins(player, data, rod.price) then
 			return false, "Not enough coins"
 		end
@@ -193,6 +207,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			sendError(player, "AlreadyOwned", "You already have an equal or better bag!")
 			return false, "Already have equal or better bag"
 		end
+		local lvlOk, lvlMsg = checkLevel(player, data, "Bag", bag.id)
+		if not lvlOk then
+			return false, lvlMsg or "LevelLocked"
+		end
 		if not checkCoins(player, data, bag.price) then
 			return false, "Not enough coins"
 		end
@@ -211,6 +229,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		if not PlotService.isNear(player, "RodSpot" .. tostring(nextSpot), HarborConfig.Interaction.rodSpotUpgradeRange) then
 			sendError(player, "GoToRodSpot", "Stand on your orange Rod Spot to plant!")
 			return false, "Stand on your orange Rod Spot to plant!"
+		end
+		local lvlOk, lvlMsg = checkLevel(player, data, "AutoRod", nextSpot)
+		if not lvlOk then
+			return false, lvlMsg or "LevelLocked"
 		end
 		if not checkCoins(player, data, price) then
 			return false, "Not enough coins"
@@ -284,6 +306,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			sendError(player, "GoToBucket", "Stand near your Harbor Bucket to upgrade!")
 			return false, "Stand near your Harbor Bucket to upgrade!"
 		end
+		local lvlOk, lvlMsg = checkLevel(player, data, "BucketUpgrade", nextLevel)
+		if not lvlOk then
+			return false, lvlMsg or "LevelLocked"
+		end
 		if not checkCoins(player, data, info.price) then
 			return false, "Not enough coins"
 		end
@@ -302,6 +328,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		if not PlotService.isNear(player, "MarketCounter", HarborConfig.Interaction.marketUpgradeRange) then
 			sendError(player, "GoToMarket", "Stand near your Market Stall to upgrade!")
 			return false, "Stand near your Market Stall to upgrade!"
+		end
+		local lvlOk, lvlMsg = checkLevel(player, data, "CustomerUpgrade", nextLevel)
+		if not lvlOk then
+			return false, lvlMsg or "LevelLocked"
 		end
 		if not checkCoins(player, data, info.price) then
 			return false, "Not enough coins"
@@ -323,6 +353,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		if data.nets[netInfo.id] then
 			sendError(player, "AlreadyOwned", "You already own " .. netInfo.displayName .. "!")
 			return false, "Already owned"
+		end
+		local lvlOk, lvlMsg = checkLevel(player, data, "Net", netInfo.id)
+		if not lvlOk then
+			return false, lvlMsg or "LevelLocked"
 		end
 		if not checkCoins(player, data, netInfo.price) then
 			return false, "Not enough coins"
@@ -363,6 +397,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		if data.boats[boat.id] then
 			sendError(player, "AlreadyOwned", "You already own " .. boat.displayName .. "!")
 			return false, "Already own this boat"
+		end
+		local lvlOk, lvlMsg = checkLevel(player, data, "Boat", boat.id)
+		if not lvlOk then
+			return false, lvlMsg or "LevelLocked"
 		end
 		local idxCount = DataService.getIndexCount(data)
 		if boat.indexRequired > 0 and idxCount < boat.indexRequired then
@@ -421,6 +459,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		if not cost then
 			sendError(player, "MaxLevel", rod.displayName .. " is already MAX Level!")
 			return false, "Already max level"
+		end
+		local lvlOk, lvlMsg = checkLevel(player, data, "RodUpgrade", cost.nextLevel)
+		if not lvlOk then
+			return false, lvlMsg or "LevelLocked"
 		end
 		if cost.pearls > 0 and (data.pearls or 0) < cost.pearls then
 			sendError(player, "NotEnoughPearls", string.format("Need %d Pearls to upgrade %s to Lv.%d!", cost.pearls, rod.displayName, cost.nextLevel))

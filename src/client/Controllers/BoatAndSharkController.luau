@@ -16,6 +16,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
 local BoatsConfig = require(Shared.Config.Boats)
+local Progression = require(Shared.Config.Progression)
 local Format = require(Shared.Util.Format)
 local VoxelFishEngine = require(Shared.Util.VoxelFishEngine)
 local GreatWhiteShark = require(Shared.Util.FishModels.GreatWhiteShark)
@@ -591,11 +592,16 @@ function BoatAndSharkController.Init()
 			anchorBtn.Text = if isAnchored then "⛵ RAISE ANCHOR" else "⚓ ANCHOR & FISH"
 			anchorBtn.BackgroundColor3 = if isAnchored then Palette.Colors.Highlight else Palette.Colors.HeaderSky
 			resetBoatBtn.Visible = true
+			local pLvl = math.max(1, math.floor(tonumber(State.get().level) or 1))
+			local mythicReq = Progression.getRequiredLevel("Zone", "MythicZone")
+			local mythicUnlocked = Progression.isUnlocked("Zone", "MythicZone", pLvl)
+			local mythicBtnText = if mythicUnlocked then "🔱 MYTHIC ZONE" else string.format("🔒 MYTHIC LV.%d", mythicReq)
+			local mythicBtnColor = if mythicUnlocked then Color3.fromRGB(36, 162, 242) else Color3.fromRGB(74, 82, 98)
 			if currentBoatLocation == "CoralBay" then
 				sailBtn.Text = "SAIL HOME!"
 				sailBtn.BackgroundColor3 = Palette.Colors.Water
-				mythicSailBtn.Text = "🔱 MYTHIC ZONE"
-				mythicSailBtn.BackgroundColor3 = Color3.fromRGB(36, 162, 242)
+				mythicSailBtn.Text = mythicBtnText
+				mythicSailBtn.BackgroundColor3 = mythicBtnColor
 			elseif currentBoatLocation == "MythicZone" then
 				sailBtn.Text = "SAIL CORAL BAY"
 				sailBtn.BackgroundColor3 = Palette.Colors.Success
@@ -609,8 +615,8 @@ function BoatAndSharkController.Init()
 			else
 				sailBtn.Text = "SAIL CORAL BAY"
 				sailBtn.BackgroundColor3 = Palette.Colors.Success
-				mythicSailBtn.Text = "🔱 MYTHIC ZONE"
-				mythicSailBtn.BackgroundColor3 = Color3.fromRGB(36, 162, 242)
+				mythicSailBtn.Text = mythicBtnText
+				mythicSailBtn.BackgroundColor3 = mythicBtnColor
 			end
 		end
 	end)

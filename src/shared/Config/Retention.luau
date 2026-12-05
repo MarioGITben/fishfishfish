@@ -9,8 +9,8 @@ return {
 		dropChanceByRarity = {
 			Common = 0,
 			Uncommon = 0,
-			Rare = 0.025, -- ~2.5% -> ~10-14 Pearls/hr total with Epics/Legendaries/Bounties/Index
-			Epic = 0.10,
+			Rare = 0.035, -- Raised from 2.5% to offset rarer Rare/Epic weights so Pearl income stays balanced
+			Epic = 0.15,
 			Legendary = 0.50,
 			Mythic = 1.0,
 		},

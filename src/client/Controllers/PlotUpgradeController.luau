@@ -13,6 +13,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local HarborConfig = require(Shared.Config.Harbor)
+local Progression = require(Shared.Config.Progression)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
 local HarborPropBuilder = require(Shared.Util.HarborPropBuilder)
@@ -29,6 +30,8 @@ type ActiveOffer = {
 	subtitle: string,
 	price: number,
 	buttonVerb: string,
+	requiredLevel: number?,
+	lockMsg: string?,
 }
 
 local localPlayer = Players.LocalPlayer
@@ -121,10 +124,19 @@ local function refreshRings()
 				rodRing.model.Parent = ringsFolder
 				rodRingSpotIndex = nextSpot
 			end
+			local pLvl = math.max(1, math.floor(tonumber(state.level) or 1))
+			local rodReq = Progression.getRequiredLevel("AutoRod", nextSpot)
+			local rodUnlocked = Progression.isUnlocked("AutoRod", nextSpot, pLvl)
+			local rodRingTxt = if rodUnlocked
+				then string.format("AUTO ROD #%d\n%s", nextSpot, Format.money(rodPrice))
+				else string.format("AUTO ROD #%d\n🔒 LV.%d", nextSpot, rodReq)
+			local rodActionTxt = if rodUnlocked
+				then ("Plant " .. Format.money(rodPrice))
+				else string.format("Locked (Lv.%d)", rodReq)
 			styleRing(
 				rodRing,
-				money >= rodPrice,
-				string.format("AUTO ROD #%d\n%s", nextSpot, Format.money(rodPrice))
+				money >= rodPrice and rodUnlocked,
+				rodRingTxt
 			)
 			-- Wire sleek [E] interaction prompt directly on the next Auto Rod pad!
 			if not rodPrompt or rodPrompt.Parent ~= spotPart then
@@ -134,7 +146,7 @@ local function refreshRings()
 				local pr = Instance.new("ProximityPrompt")
 				pr.Name = "PlantAutoRodPrompt"
 				pr.ObjectText = string.format("Auto Rod #%d", nextSpot)
-				pr.ActionText = "Plant " .. Format.money(rodPrice)
+				pr.ActionText = rodActionTxt
 				pr.MaxActivationDistance = 10
 				pr.HoldDuration = 0
 				pr.RequiresLineOfSight = false
@@ -146,7 +158,7 @@ local function refreshRings()
 				rodPrompt = pr
 			else
 				rodPrompt.ObjectText = string.format("Auto Rod #%d", nextSpot)
-				rodPrompt.ActionText = "Plant " .. Format.money(rodPrice)
+				rodPrompt.ActionText = rodActionTxt
 			end
 		end
 	else
@@ -203,7 +215,8 @@ local function refreshRings()
 				)
 				bucketRing.model.Parent = ringsFolder
 			end
-			styleRing(bucketRing, money >= nextBucket.price, nil)
+			local pLvl = math.max(1, math.floor(tonumber(state.level) or 1))
+			styleRing(bucketRing, money >= nextBucket.price and Progression.isUnlocked("BucketUpgrade", nextBucket.level, pLvl), nil)
 		end
 	elseif bucketRing then
 		bucketRing.model:Destroy()
@@ -224,7 +237,8 @@ local function refreshRings()
 				)
 				marketRing.model.Parent = ringsFolder
 			end
-			styleRing(marketRing, money >= nextCust.price, nil)
+			local pLvl = math.max(1, math.floor(tonumber(state.level) or 1))
+			styleRing(marketRing, money >= nextCust.price and Progression.isUnlocked("CustomerUpgrade", nextCust.level, pLvl), nil)
 		end
 	elseif marketRing then
 		marketRing.model:Destroy()
@@ -248,9 +262,15 @@ local function updateCard(offer: ActiveOffer?)
 	local canAfford = money >= offer.price
 
 	titleLabel.Text = offer.title
-	subLabel.Text = offer.subtitle
-	buyBtn.Text = string.format("%s %s", offer.buttonVerb, Format.money(offer.price))
-	buyBtn.BackgroundColor3 = if canAfford then Palette.Colors.Success else Palette.Colors.PanelDark
+	if offer.lockMsg then
+		subLabel.Text = "🔒 " .. offer.lockMsg .. " • " .. Format.money(offer.price)
+		buyBtn.Text = string.format("🔒 LV.%d", offer.requiredLevel or 1)
+		buyBtn.BackgroundColor3 = Palette.Colors.PanelDark
+	else
+		subLabel.Text = offer.subtitle
+		buyBtn.Text = string.format("%s %s", offer.buttonVerb, Format.money(offer.price))
+		buyBtn.BackgroundColor3 = if canAfford then Palette.Colors.Success else Palette.Colors.PanelDark
+	end
 
 	if not cardFrame.Visible or prevKey ~= nextKey then
 		cardFrame.Visible = true
@@ -277,6 +297,7 @@ local function evaluateProximity(): ActiveOffer?
 	end
 
 	local state = State.get()
+	local playerLevel = math.max(1, math.floor(tonumber(state.level) or 1))
 	local bestDist = math.huge
 	local bestOffer: ActiveOffer? = nil
 
@@ -298,6 +319,8 @@ local function evaluateProximity(): ActiveOffer?
 					subtitle = "Fishes automatically into your Harbor Bucket!",
 					price = rodPrice,
 					buttonVerb = "PLANT",
+					requiredLevel = Progression.getRequiredLevel("AutoRod", nextSpot),
+					lockMsg = Progression.describeLock("AutoRod", nextSpot, playerLevel),
 				}
 			end
 		end
@@ -320,6 +343,8 @@ local function evaluateProximity(): ActiveOffer?
 					subtitle = string.format("Upgrade Bucket capacity to %d fish!", nextBucket.capacity),
 					price = nextBucket.price,
 					buttonVerb = "UPGRADE",
+					requiredLevel = Progression.getRequiredLevel("BucketUpgrade", nextBucket.level),
+					lockMsg = Progression.describeLock("BucketUpgrade", nextBucket.level, playerLevel),
 				}
 			end
 		end
@@ -342,6 +367,8 @@ local function evaluateProximity(): ActiveOffer?
 					subtitle = nextCust.designDesc or string.format("Stack %d fish • Customers every %.1fs!", nextCust.stockCapacity or 10, nextCust.interval),
 					price = nextCust.price,
 					buttonVerb = "UPGRADE",
+					requiredLevel = Progression.getRequiredLevel("CustomerUpgrade", nextCust.level),
+					lockMsg = Progression.describeLock("CustomerUpgrade", nextCust.level, playerLevel),
 				}
 			end
 		end

@@ -17,7 +17,6 @@ local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
 local HarborConfig = require(Shared.Config.Harbor)
 local RetentionConfig = require(Shared.Config.Retention)
-local TradeConfig = require(Shared.Config.Trade)
 local Format = require(Shared.Util.Format)
 local WaterCheck = require(Shared.Util.WaterCheck)
 
@@ -27,7 +26,6 @@ local InputMode = require(script.Parent.Parent.UI.InputMode)
 local UIState = require(script.Parent.Parent.UI.UIState)
 local RareSaleGuard = require(script.Parent.Parent.UI.RareSaleGuard)
 local FishingController = require(script.Parent.FishingController)
-local TradeStallController = require(script.Parent.TradeStallController)
 
 export type ActionSpec = {
 	key: string,
@@ -45,6 +43,7 @@ local ContextActionController = {}
 local actionGui: ScreenGui
 local actionBtn: TextButton
 local actionScale: UIScale
+local actionCdFill: Frame
 local currentSpec: ActionSpec? = nil
 local actionListeners: { (ActionSpec?) -> () } = {}
 local boatState = { seated = false, isDriver = false, location = "Home" }
@@ -185,37 +184,6 @@ local function evaluateContext(): ActionSpec?
 		}
 	end
 
-	-- 4B. Nearby Player Trade Stall (any occupied plot — owner OR visitor!)
-	local plotsFolder = workspace:FindFirstChild("Plots")
-	if plotsFolder then
-		local nearestPlotId: number? = nil
-		local nearestDist = 14
-		for _, plotChild in ipairs(plotsFolder:GetChildren()) do
-			if plotChild:IsA("Model") and (tonumber(plotChild:GetAttribute("OwnerUserId")) or 0) ~= 0 then
-				local mc = plotChild:FindFirstChild("MarketCounter", true)
-				if mc and mc:IsA("BasePart") then
-					local stallPos = (mc.CFrame * TradeConfig.StallOffsetFromCounter).Position
-					local d = (pos - stallPos).Magnitude
-					if d <= nearestDist then
-						nearestDist = d
-						nearestPlotId = tonumber(plotChild:GetAttribute("PlotId")) or tonumber(string.match(plotChild.Name, "^Plot(%d+)$"))
-					end
-				end
-			end
-		end
-		if nearestPlotId then
-			local targetId = nearestPlotId
-			return {
-				key = "TradeStall_" .. tostring(targetId),
-				label = "🤝\nTRADE",
-				color = Palette.Colors.HeaderPurple,
-				execute = function()
-					TradeStallController.openForPlot(targetId)
-				end,
-			}
-		end
-	end
-
 	-- 5. Own Harbor Plot Stations (Cashout -> Stock -> Collect -> Board Boat)
 	local ownPlot = State.getOwnPlotModel()
 	if ownPlot then
@@ -329,6 +297,16 @@ local function evaluateContext(): ActionSpec?
 				end,
 			}
 		end
+		local cdRem = FishingController.getCastCooldownRemaining()
+		if cdRem > 0.05 then
+			return {
+				key = "CastCooldown",
+				label = string.format("🪱\n%.1fs", cdRem),
+				color = Palette.Colors.PanelDark,
+				showBait = false,
+				execute = function() end,
+			}
+		end
 		return {
 			key = "Cast",
 			label = "🎣\nCAST",
@@ -364,6 +342,14 @@ local function applySpec(spec: ActionSpec?)
 
 	actionBtn.Text = spec.label
 	actionBtn.BackgroundColor3 = spec.color
+	if actionCdFill then
+		if spec.key == "CastCooldown" then
+			actionCdFill.Visible = true
+			actionCdFill.Size = UDim2.fromScale(FishingController.getCastCooldownFraction(), 1)
+		else
+			actionCdFill.Visible = false
+		end
+	end
 	if not actionBtn.Visible or prevKey ~= nextKey then
 		actionBtn.Visible = true
 		actionScale.Scale = 0.82
@@ -405,6 +391,26 @@ function ContextActionController.Init()
 	actionScale = Instance.new("UIScale")
 	actionScale.Scale = 1
 	actionScale.Parent = actionBtn
+
+	-- Smooth cooldown fill overlay inside the mobile Cast button during re-baiting
+	local cdClip = Instance.new("Frame")
+	cdClip.Name = "CooldownOverlay"
+	cdClip.Size = UDim2.fromScale(1, 1)
+	cdClip.BackgroundTransparency = 1
+	cdClip.ClipsDescendants = true
+	cdClip.ZIndex = 10
+	cdClip.Parent = actionBtn
+	ChunkyUI.addCorner(cdClip, UDim.new(0, 14))
+
+	actionCdFill = Instance.new("Frame")
+	actionCdFill.Name = "Fill"
+	actionCdFill.Size = UDim2.fromScale(0, 1)
+	actionCdFill.BackgroundColor3 = Palette.Colors.HeaderSky
+	actionCdFill.BackgroundTransparency = 0.55
+	actionCdFill.BorderSizePixel = 0
+	actionCdFill.Visible = false
+	actionCdFill.ZIndex = 10
+	actionCdFill.Parent = cdClip
 
 	Net.get("BoatStateSync").OnClientEvent:Connect(function(payload)
 		if type(payload) ~= "table" or not payload.seated then

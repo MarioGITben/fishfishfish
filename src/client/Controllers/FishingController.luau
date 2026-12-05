@@ -17,6 +17,7 @@ local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
 local RarityConfig = require(Shared.Config.Rarity)
 local MutationsConfig = require(Shared.Config.Mutations)
+local Progression = require(Shared.Config.Progression)
 local Format = require(Shared.Util.Format)
 local WaterCheck = require(Shared.Util.WaterCheck)
 
@@ -61,6 +62,60 @@ local autoTapEnabled = true
 local autoTapAccum = 0
 local biteSplashPos: Vector3? = nil
 local lastLocalTapAt = 0
+
+-- Client-side Cast Cooldown visual state (mirrors Progression.Wait.CastCooldownSeconds; server remains authoritative)
+local castCooldownEndsAt = 0
+local castCooldownDur = Progression.Wait.CastCooldownSeconds
+local cooldownPill: Frame? = nil
+local cooldownFill: Frame? = nil
+local cooldownLabel: TextLabel? = nil
+local cooldownConn: RBXScriptConnection? = nil
+
+function FishingController.getCastCooldownRemaining(): number
+	local rem = castCooldownEndsAt - os.clock()
+	return if rem > 0 then rem else 0
+end
+
+function FishingController.getCastCooldownFraction(): number
+	local dur = math.max(0.05, castCooldownDur)
+	return math.clamp(1 - FishingController.getCastCooldownRemaining() / dur, 0, 1)
+end
+
+local function startCastCooldown(durationSec: number?)
+	local dur = math.max(0, durationSec or Progression.Wait.CastCooldownSeconds)
+	if dur <= 0.05 then
+		return
+	end
+	castCooldownDur = dur
+	castCooldownEndsAt = os.clock() + dur
+	if cooldownConn then
+		cooldownConn:Disconnect()
+		cooldownConn = nil
+	end
+	if cooldownPill then
+		cooldownPill.Visible = true
+	end
+	cooldownConn = RunService.RenderStepped:Connect(function()
+		local rem = castCooldownEndsAt - os.clock()
+		if rem <= 0 or phase ~= "Idle" then
+			if cooldownPill then
+				cooldownPill.Visible = false
+			end
+			if cooldownConn then
+				cooldownConn:Disconnect()
+				cooldownConn = nil
+			end
+			return
+		end
+		local frac = math.clamp(1 - rem / math.max(0.05, castCooldownDur), 0, 1)
+		if cooldownFill then
+			cooldownFill.Size = UDim2.fromScale(frac, 1)
+		end
+		if cooldownLabel then
+			cooldownLabel.Text = string.format("🪱 RE-BAITING... %.1fs", rem)
+		end
+	end)
+end
 
 local function setPhase(nextPhase: Phase)
 	if phase == nextPhase then
@@ -310,6 +365,10 @@ end
 
 function FishingController.triggerAction(aimedWorldPos: Vector3?)
 	if phase == "Idle" then
+		-- Smoothly ignore taps while the Cast cooldown indicator is filling (server still enforces authority)
+		if FishingController.getCastCooldownRemaining() > 0.05 then
+			return
+		end
 		local char = Players.LocalPlayer.Character
 		local check = WaterCheck.validateCast(char, aimedWorldPos)
 		if not check.ok then
@@ -446,6 +505,53 @@ function FishingController.Init()
 	biteFill.Parent = timerTrack
 	ChunkyUI.addCorner(biteFill, UDim.new(1, 0))
 
+	-- Compact Cast Cooldown Pill (briefly shown during the 1.5s re-baiting window between casts)
+	local cdPill = ChunkyUI.createPanel({
+		name = "CastCooldownPill",
+		size = UDim2.fromOffset(186, 30),
+		position = UDim2.new(0.5, 0, 1, -84),
+		anchorPoint = Vector2.new(0.5, 1),
+		bgColor = Palette.Colors.DarkPanelBg,
+		parent = biteBarGui,
+		zIndex = 13,
+	})
+	cdPill.Visible = false
+	ChunkyUI.addStroke(cdPill, 2.2, Palette.Colors.HeaderSky)
+	cooldownPill = cdPill
+
+	local cdTrack = Instance.new("Frame")
+	cdTrack.Name = "FillTrack"
+	cdTrack.Size = UDim2.new(1, -6, 1, -6)
+	cdTrack.Position = UDim2.new(0, 3, 0, 3)
+	cdTrack.BackgroundColor3 = Palette.Colors.OutlineDark
+	cdTrack.BorderSizePixel = 0
+	cdTrack.ClipsDescendants = true
+	cdTrack.ZIndex = 13
+	cdTrack.Parent = cdPill
+	ChunkyUI.addCorner(cdTrack, UDim.new(0, 8))
+
+	local cdFill = Instance.new("Frame")
+	cdFill.Name = "Fill"
+	cdFill.Size = UDim2.fromScale(0, 1)
+	cdFill.BackgroundColor3 = Palette.Colors.HeaderSky
+	cdFill.BorderSizePixel = 0
+	cdFill.ZIndex = 14
+	cdFill.Parent = cdTrack
+	ChunkyUI.addCorner(cdFill, UDim.new(0, 8))
+	cooldownFill = cdFill
+
+	cooldownLabel = ChunkyUI.createLabel({
+		name = "Label",
+		text = "🪱 RE-BAITING...",
+		size = UDim2.fromScale(1, 1),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 13,
+		font = Palette.Fonts.Banner,
+		parent = cdPill,
+		zIndex = 15,
+		stroke = true,
+	})
+
 	Net.get("CastAccepted").OnClientEvent:Connect(function(payload)
 		if type(payload) ~= "table" then
 			return
@@ -485,6 +591,9 @@ function FishingController.Init()
 			activeBiteToken = nil
 			hideBiteBar()
 			setPhase("Idle")
+			if not payload.isFirstCatch then
+				startCastCooldown()
+			end
 		end
 		EffectsController.onCatch(payload)
 
@@ -555,6 +664,9 @@ function FishingController.Init()
 		EffectsController.onEscape(wasInWater)
 
 		local reason = if type(payload) == "table" then payload.reason else ""
+		if wasInWater or reason == "TooSlow" or reason == "LineSnapped" or reason == "TooEarly" then
+			startCastCooldown()
+		end
 		local msg: string? = nil
 		local col = Palette.Colors.Highlight
 

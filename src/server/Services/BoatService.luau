@@ -10,6 +10,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local BoatsConfig = require(Shared.Config.Boats)
+local Progression = require(Shared.Config.Progression)
 local BoatBuilder = require(Shared.Util.BoatBuilder)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
@@ -641,6 +642,18 @@ function BoatService.sailBoat(player: Player, destination: any)
 	if destination == "CoralBay" and countIslandVisitors() >= BoatsConfig.MaxIslandVisitors then
 		Net.get("FishEscaped"):FireClient(player, { reason = "IslandFull" })
 		return
+	end
+	if destination == "MythicZone" then
+		local data = DataService.get(player)
+		local pLevel = if data then data.level else 1
+		local lockMsg = Progression.describeLock("Zone", "MythicZone", pLevel)
+		if lockMsg then
+			Net.get("ActionError"):FireClient(player, {
+				code = "LevelLocked",
+				message = "Mythic Zone " .. string.lower(lockMsg) .. "!",
+			})
+			return
+		end
 	end
 
 	local boatInfo = BoatsConfig.ById[rec.boatId] or BoatsConfig.List[1]

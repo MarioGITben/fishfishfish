@@ -116,8 +116,8 @@ function InventoryService.addCatch(
 		idxEntry.mutations[roll.mutation] = true
 	end
 
-	local tier = RarityConfig.Tiers[roll.rarity]
-	local xpGain = if tier then tier.xpReward else 10
+	-- Idle sources (AutoRod / Net) earn reduced XP so AFK can't be levelled (see Progression.XpMultiplierBySource)
+	local xpGain = DataService.computeXpGain(roll.rarity, source)
 	local leveledUp = DataService.addXp(player, xpGain)
 
 	for _, cb in ipairs(onCatchCallbacks) do
@@ -193,13 +193,6 @@ function InventoryService.countOwnedSpecies(data: DataService.PlayerData, fishId
 				if type(item) == "table" and item.fishId == fishId then
 					n += 1
 				end
-			end
-		end
-	end
-	if type(data.tradeListings) == "table" then
-		for _, listing in ipairs(data.tradeListings) do
-			if type(listing) == "table" and listing.itemType == "Fish" and type(listing.fish) == "table" and listing.fish.fishId == fishId then
-				n += 1
 			end
 		end
 	end

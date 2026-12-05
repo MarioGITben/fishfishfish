@@ -16,6 +16,7 @@ local HarborConfig = require(Shared.Config.Harbor)
 local FishConfig = require(Shared.Config.Fish)
 local RarityConfig = require(Shared.Config.Rarity)
 local MutationsConfig = require(Shared.Config.Mutations)
+local Progression = require(Shared.Config.Progression)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
 
@@ -212,10 +213,19 @@ local function refresh()
 	capFillText.Text = string.format("%d / %d Swimming  •  Rare+ fish stay safe in your Fish Index!", #aqList, cap)
 
 	if nextInfo then
-		local canAfford = money >= nextInfo.price
-		nextTierLbl.Text = string.format("Next: %s (%d Fish • Up to +%d%% Bonus)", nextInfo.label, nextInfo.capacity, math.floor(nextInfo.maxBonus * 100 + 0.5))
-		upgradeBtn.Text = "⬆ " .. Format.money(nextInfo.price)
-		upgradeBtn.BackgroundColor3 = if canAfford then Palette.Colors.Success else Color3.fromRGB(74, 82, 98)
+		local playerLevel = math.max(1, math.floor(tonumber(st.level) or 1))
+		local reqLvl = Progression.getRequiredLevel("Aquarium", nextInfo.level)
+		local lockMsg = Progression.describeLock("Aquarium", nextInfo.level, playerLevel)
+		if lockMsg then
+			nextTierLbl.Text = string.format("🔒 %s • Next: %s (%s)", lockMsg, nextInfo.label, Format.money(nextInfo.price))
+			upgradeBtn.Text = string.format("🔒 LV.%d", reqLvl)
+			upgradeBtn.BackgroundColor3 = Color3.fromRGB(74, 82, 98)
+		else
+			local canAfford = money >= nextInfo.price
+			nextTierLbl.Text = string.format("Next: %s (%d Fish • Up to +%d%% Bonus)", nextInfo.label, nextInfo.capacity, math.floor(nextInfo.maxBonus * 100 + 0.5))
+			upgradeBtn.Text = "⬆ " .. Format.money(nextInfo.price)
+			upgradeBtn.BackgroundColor3 = if canAfford then Palette.Colors.Success else Color3.fromRGB(74, 82, 98)
+		end
 	else
 		nextTierLbl.Text = "★ Maximum Oceanarium Tier Reached! (24 Fish • +50% Bonus Cap)"
 		upgradeBtn.Text = "★ MAX"

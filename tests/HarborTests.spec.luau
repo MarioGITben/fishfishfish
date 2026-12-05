@@ -19,7 +19,7 @@ local HarborConfig = require(Shared.Config.Harbor)
 local CustomersConfig = require(Shared.Config.Customers)
 local MutationsConfig = require(Shared.Config.Mutations)
 local RarityConfig = require(Shared.Config.Rarity)
-local TradeConfig = require(Shared.Config.Trade)
+local Progression = require(Shared.Config.Progression)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
 local GreatWhiteShark = require(Shared.Util.FishModels.GreatWhiteShark)
 local RodModelBuilder = require(Shared.Util.RodModelBuilder)
@@ -40,7 +40,7 @@ local WorldCycleService = require(Services.WorldCycleService)
 local FusionService = require(Services.FusionService)
 local SprintService = require(Services.SprintService)
 local MonetizationService = require(Services.MonetizationService)
-local TradeStallService = require(Services.TradeStallService)
+local FishingService = require(Services.FishingService)
 
 local function runTests(): { passed: number, failed: number, log: { string } }
 	local passed = 0
@@ -71,9 +71,9 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(#BoatsConfig.List == 3, "Expected 3 boats")
 		assert(#BaitConfig.List == 3, "Expected 3 bait packs")
 		assert(#RetentionConfig.IndexMilestones == 6, "Expected 6 index milestones")
-		assert(BoatsConfig.ById.Rowboat.price == 4500 and BoatsConfig.ById.Rowboat.pearlCost == 2)
-		assert(BoatsConfig.ById.Motorboat.price == 18000 and BoatsConfig.ById.Motorboat.pearlCost == 5)
-		assert(BoatsConfig.ById.Trawler.price == 65000 and BoatsConfig.ById.Trawler.pearlCost == 12 and BoatsConfig.ById.Trawler.indexRequired == 12)
+		assert(BoatsConfig.ById.Rowboat.price == 14000 and BoatsConfig.ById.Rowboat.pearlCost == 3)
+		assert(BoatsConfig.ById.Motorboat.price == 150000 and BoatsConfig.ById.Motorboat.pearlCost == 8)
+		assert(BoatsConfig.ById.Trawler.price == 750000 and BoatsConfig.ById.Trawler.pearlCost == 15 and BoatsConfig.ById.Trawler.indexRequired == 15)
 		assert(BadgesConfig.ById.FishFood ~= nil and BadgesConfig.ById.FirstVoyage ~= nil)
 		assert(#QuestConfig.Steps == 4 and HarborConfig.MaxPlots == 8 and CustomersConfig.PoolSize == 16)
 	end)
@@ -148,7 +148,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			registerCash = 90,
 		}
 		local m = DataService.reconcile(v2Save)
-		assert(m.schemaVersion == 6 and m.money == 1234 and m.autoRods == 2 and m.registerCash == 90)
+		assert(m.schemaVersion == 7 and m.money == 1234 and m.autoRods == 2 and m.registerCash == 90)
 		assert(m.pearls == 0 and m.firstRarePearlGranted == false)
 		assert(type(m.bait) == "table" and m.equippedBait == nil)
 		assert(type(m.claimedIndexMilestones) == "table" and type(m.marketPressure) == "table" and type(m.seenHints) == "table")
@@ -484,8 +484,8 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		local cRareStarter = RodsConfig.getCatchChallenge("Rare", "StarterRod", 1, false)
 		local cMythicStarter = RodsConfig.getCatchChallenge("Mythic", "StarterRod", 1, false)
 		local cMythicMax = RodsConfig.getCatchChallenge("Mythic", "PrismaticIndexRod", 5, false)
-		assert(cCommon.tapsRequired == 1 and cCommon.holdChancePct == 100, "Common must be 1 tap & 100% hold")
-		assert(cRareStarter.tapsRequired == 3 and cMythicStarter.tapsRequired == 10, "Higher rarities must require more taps")
+		assert(cCommon.tapsRequired == 2 and cCommon.holdChancePct == 100, "Common must be 2 taps & 100% hold")
+		assert(cRareStarter.tapsRequired == 4 and cMythicStarter.tapsRequired == 14, "Higher rarities must require more taps")
 		assert(cMythicMax.effectiveTaps < cMythicStarter.effectiveTaps, "Upgraded Prismatic Rod must need fewer taps than Starter")
 		assert(cMythicMax.holdChancePct == 100 and cMythicMax.holdChancePct > cMythicStarter.holdChancePct, "Better rod must raise Hook Hold % to 100%")
 		assert(cMythicMax.windowSeconds > cMythicStarter.windowSeconds, "Better rod must grant a wider catch window")
@@ -533,7 +533,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		-- 4. Schema v4 -> v6 migration preserves data & initializes dailyStreak/potions/catchFilter/equippedTitle
 		local v4Legacy = { schemaVersion = 4, money = 777, bag = "CanvasSack", rods = { StarterRod = true }, customerLevel = 3 }
 		local migrated = DataService.reconcile(v4Legacy)
-		assert(migrated.schemaVersion == 6 and migrated.money == 777 and migrated.customerLevel == 3 and migrated.potions.LuckPotion == 0, "v4->v6 migration failed")
+		assert(migrated.schemaVersion == 7 and migrated.money == 777 and migrated.customerLevel == 3 and migrated.potions.LuckPotion == 0, "v4->v7 migration failed")
 		assert(type(migrated.catchFilter) == "table" and migrated.catchFilter.Common == true and migrated.catchFilter.Mythic == true, "catchFilter defaults missing")
 		assert(migrated.equippedTitle == "NoviceAngler", "equippedTitle default missing")
 	end)
@@ -609,115 +609,113 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		verifyRouteClear("WestHarborToMythic", BoatService.computeSafeRoute(Vector3.new(-500, 0.85, 0), mythicDock, 2, "MythicZone", "Exploring"))
 	end)
 
-	test("Player Trade Stall: price bounds, v7 reconcile, Bag/Aquarium/Potion listing, atomic P2P purchase & 3D prop", function()
-		-- 1. Price validation & deal indicator
-		local ok1, p1 = TradeConfig.validatePrice(250)
-		assert(ok1 and p1 == 250, "Valid price 250 failed")
-		local okLow = TradeConfig.validatePrice(0)
-		assert(not okLow, "0 must be rejected")
-		local okNeg = TradeConfig.validatePrice(-50)
-		assert(not okNeg, "Negative price must be rejected")
-		local okHuge = TradeConfig.validatePrice(math.huge)
-		assert(not okHuge, "math.huge must be rejected")
-		local okNaN = TradeConfig.validatePrice(0 / 0)
-		assert(not okNaN, "NaN must be rejected")
-		local okOver = TradeConfig.validatePrice(TradeConfig.MaxPrice + 1)
-		assert(not okOver, "Above MaxPrice must be rejected")
-		assert(TradeConfig.getDealTag(80, 100).label == "BARGAIN!", "Expected BARGAIN deal tag")
-		assert(TradeConfig.getDealTag(150, 100).label == "FAIR", "Expected FAIR deal tag")
+	test("Pre-Launch Security Hardening: seenHints whitelist, schema v6 reconcile & saveNowBlocking API", function()
+		assert(DataService.isValidHintId("SharkBump") == true, "SharkBump must be valid hint")
+		assert(DataService.isValidHintId("SharkChomp") == true, "SharkChomp must be valid hint")
+		assert(DataService.isValidHintId("ArbitraryExploitKey_12345") == false, "Unknown hint must be rejected")
+		assert(DataService.isValidHintId(123) == false, "Non-string hint must be rejected")
 
-		-- 2. Schema v6 -> v7 reconcile & sanitization
-		local migrated = DataService.reconcile({
+		local reconciled = DataService.reconcile({
 			schemaVersion = 6,
-			money = 500,
-			tradeStallTagline = "InvalidTagline",
-			tradeListings = {
-				{
-					listingId = "l1",
-					itemType = "Fish",
-					price = 999999999,
-					fish = { uid = "f1", fishId = "SunburstMarlin", rarity = "Legendary", weight = 28, value = 420, source = "Rod", locked = true },
-				},
-				{ listingId = "bad_fish", itemType = "Fish", price = 50, fish = { uid = "f2", fishId = "DoesNotExist", rarity = "Common", weight = 1, value = 10 } },
-				{ listingId = "p1", itemType = "Potion", price = 500, potionId = "LuckPotion" },
+			seenHints = {
+				SharkBump = true,
+				FakeSpamHintA = true,
+				FakeSpamHintB = true,
 			},
 		})
-		assert(migrated.schemaVersion == 7, "Expected schema v7")
-		assert(migrated.tradeStallTagline == "Default", "Invalid tagline must fallback to Default")
-		assert(#migrated.tradeListings == 2, "Expected 2 valid sanitized listings, got " .. tostring(#migrated.tradeListings))
-		assert(migrated.tradeListings[1].price == TradeConfig.MaxPrice, "Out-of-range price must clamp to MaxPrice")
-		assert(migrated.tradeListings[1].fish ~= nil and migrated.tradeListings[1].fish.locked == false, "Listed fish must be unlocked")
+		assert(reconciled.schemaVersion == 7, "Expected schema v7")
+		assert(reconciled.seenHints.SharkBump == true, "Valid SharkBump hint must be preserved")
+		assert(reconciled.seenHints.FakeSpamHintA == nil and reconciled.seenHints.FakeSpamHintB == nil, "Forged seenHints must be stripped")
+		assert(type(DataService.saveNowBlocking) == "function", "DataService.saveNowBlocking must exist for ProcessReceipt")
+	end)
 
-		-- 3. Listing from Bag (locked blocked, unlocked succeeds), Aquarium direct listing, Potions & 6-slot cap
-		local seller = DataService.createDefaultData()
-		seller.money = 100
-		seller.potions.LuckPotion = 2
-		table.insert(seller.bagContents, { uid = "locked_f", fishId = "SunburstMarlin", rarity = "Legendary", weight = 30, value = 500, source = "Rod", locked = true })
-		table.insert(seller.bagContents, { uid = "open_f", fishId = "SunburstMarlin", rarity = "Legendary", weight = 28, value = 480, source = "Rod", locked = false })
-		table.insert(seller.aquariumContents, { uid = "aq_f", fishId = "VioletTuna", rarity = "Epic", weight = 14, value = 200, source = "Rod", locked = false })
+	test("Phase 8: Slow Progression — Level gates, XP curve, v6->v7 Legacy Floor, Waiting Times & Rarer Rare/Epic", function()
+		local CatchRates = require(Shared.Util.CatchRates)
 
-		local okLock, _, lockCode = TradeStallService.listFish(seller, "locked_f", 1000, "Bag", 100)
-		assert(not okLock and lockCode == "FishLocked", "Locked bag fish must be blocked from listing")
+		-- 1. Level gates + kill switch
+		assert(Progression.getRequiredLevel("Rod", "TealSpinner") == 3)
+		assert(Progression.getRequiredLevel("Rod", "GoldenBrickRod") == 25)
+		assert(Progression.getRequiredLevel("Boat", "Trawler") == 32)
+		assert(Progression.getRequiredLevel("Zone", "MythicZone") == 25)
+		assert(Progression.getRequiredLevel("RodUpgrade", 5) == 30)
+		assert(Progression.isUnlocked("Rod", "CaptainRod", 14) == false)
+		assert(Progression.isUnlocked("Rod", "CaptainRod", 15) == true)
+		assert(Progression.describeLock("Boat", "Rowboat", 5) ~= nil)
+		assert(Progression.describeLock("Boat", "Rowboat", 10) == nil)
+		local coins5, pearls5 = Progression.getLevelUpReward(5)
+		assert(coins5 == 125 and pearls5 == 1, "Lv.5 reward must be $125 + 1 Pearl")
+		local coins3, pearls3 = Progression.getLevelUpReward(3)
+		assert(coins3 == 75 and pearls3 == 0, "Lv.3 reward must be $75 + 0 Pearls")
+		Progression.Enabled = false
+		assert(Progression.getRequiredLevel("Boat", "Trawler") == 1, "Kill switch must relax gates to Lv.1")
+		Progression.Enabled = true
 
-		local okBag, lBag = TradeStallService.listFish(seller, "open_f", 1200, "Bag", 100)
-		assert(okBag and lBag ~= nil and #seller.bagContents == 1 and #seller.tradeListings == 1, "Unlocked bag fish listing failed")
+		-- 2. XP curve & source scaling
+		assert(Progression.xpForNextLevel(1) == 80, "Lv.1->2 must be 80 XP")
+		assert(Progression.xpForNextLevel(10) == 2095, "Lv.10->11 must be 2095 XP")
+		assert(Progression.xpForNextLevel(25) == 13790, "Lv.25->26 must be 13790 XP")
+		assert(Progression.xpForNextLevel(39) == 37060, "Lv.39->40 must be 37060 XP")
+		assert(DataService.computeXpGain("Common", "Rod") == 10, "Manual Common XP must be 10")
+		assert(DataService.computeXpGain("Common", "AutoRod") == 4, "AutoRod Common XP must be 40% (4)")
+		assert(DataService.computeXpGain("Common", "Net") == 3, "Net Common XP must be 25% rounded (3)")
 
-		local okAq, lAq = TradeStallService.listFish(seller, "aq_f", 400, "Aquarium", 101)
-		assert(okAq and lAq ~= nil and #seller.aquariumContents == 0 and #seller.tradeListings == 2, "Direct Aquarium fish listing failed")
+		-- 3. Schema v6 -> v7 migration + Legacy Level Floor
+		local oldHigh = DataService.reconcile({
+			schemaVersion = 6,
+			level = 25,
+			xp = 0,
+			money = 5000,
+			rods = { StarterRod = true, TealSpinner = true },
+		})
+		assert(oldHigh.schemaVersion == 7 and oldHigh.money == 5000 and oldHigh.rods.TealSpinner == true)
+		assert(oldHigh.level < 25 and oldHigh.level >= 10, "Old Lv.25 without endgame gear should re-map cleanly onto slower curve, got " .. tostring(oldHigh.level))
 
-		local okPot, lPot = TradeStallService.listPotion(seller, "LuckPotion", 550, 102)
-		assert(okPot and lPot ~= nil and seller.potions.LuckPotion == 1 and #seller.tradeListings == 3, "Potion listing failed")
+		local legacyOwner = DataService.reconcile({
+			schemaVersion = 6,
+			level = 5,
+			xp = 0,
+			rods = { StarterRod = true, GoldenBrickRod = true },
+			boats = { Rowboat = true },
+		})
+		assert(legacyOwner.level == 25 and legacyOwner.rods.GoldenBrickRod == true, "Legacy floor must lift GoldenBrickRod owner to Lv.25, got " .. tostring(legacyOwner.level))
 
-		-- Update price
-		local okUpd = TradeStallService.updateListingPrice(seller, (lBag :: any).listingId, 1500)
-		assert(okUpd and (lBag :: any).price == 1500, "Price update failed")
+		-- 4. Waiting times (bite scale, cast cooldown, auto-rod scale, offline pace)
+		local starterStats = RodsConfig.getRodStats("StarterRod", 1)
+		assert(starterStats.biteMin >= 3.49 and starterStats.biteMax >= 6.99, "StarterRod bite must be scaled x1.75 (3.5..7.0s)")
+		assert(FishingService.getCastCooldownRemaining(100, 100.5) > 0.9, "Cast within 1.5s cooldown must be blocked")
+		assert(FishingService.getCastCooldownRemaining(100, 101.6) == 0, "Cast after 1.5s cooldown must be allowed")
+		local autoData = DataService.createDefaultData()
+		local autoInfo = DataService.getAutoRodSpotInfo(autoData, 1)
+		assert(math.abs(autoInfo.interval - 12.8) < 0.05, "AutoRod Lv.1 interval must be 12.8s (8.0 * 1.6), got " .. tostring(autoInfo.interval))
+		local off20m = IdleService.computeOfflineCatches(1200, 2, 1, {}, 20)
+		assert(off20m.rodCatches == 5, "Offline rod pace must be 1 per 240s (5 in 20m), got " .. tostring(off20m.rodCatches))
 
-		-- Unlist safety when Bag is full (bagContents already has 1 fish, cap = 1)
-		local okUnlistFull, _, fullCode = TradeStallService.unlist(seller, (lAq :: any).listingId, 1)
-		assert(not okUnlistFull and fullCode == "BagFull" and #seller.tradeListings == 3, "Unlist must block when Bag is full")
+		-- 5. Rarer Rare/Epic odds + CatchRates 1:1 mirror + Bad-luck protection
+		assert(Progression.getBadLuckMultiplier(0) == 1.0 and Progression.getBadLuckMultiplier(40) == 1.0)
+		assert(math.abs(Progression.getBadLuckMultiplier(50) - 1.3) < 0.001)
+		assert(Progression.getBadLuckMultiplier(999) == 2.0)
 
-		-- Unlist succeeds when Bag has space
-		local okUnlistOk = TradeStallService.unlist(seller, (lAq :: any).listingId, 5)
-		assert(okUnlistOk and #seller.tradeListings == 2 and #seller.bagContents == 2, "Unlist with space must restore fish to Bag")
+		local rng = Random.new(202612)
+		local N = 50000
+		local counts1 = { Common = 0, Uncommon = 0, Rare = 0, Epic = 0, Legendary = 0, Mythic = 0 }
+		local countsMax = { Common = 0, Uncommon = 0, Rare = 0, Epic = 0, Legendary = 0, Mythic = 0 }
+		local countsBoosted = { Rare = 0, Epic = 0 }
+		for _ = 1, N do
+			counts1[RollService.rollRarity("ShallowDock", 1.0, rng)] += 1
+			countsMax[RollService.rollRarity("ShallowDock", 3.8, rng)] += 1
+			local rb = RollService.rollRarity("ShallowDock", 1.0, rng, 2.0)
+			if countsBoosted[rb] ~= nil then countsBoosted[rb] += 1 end
+		end
+		local rarePct1 = counts1.Rare / N
+		local epicPct1 = counts1.Epic / N
+		local epicPctMax = countsMax.Epic / N
+		assert(rarePct1 >= 0.065 and rarePct1 <= 0.085, "Luck 1.0 Rare must be ~7.5%, got " .. tostring(rarePct1))
+		assert(epicPct1 >= 0.015 and epicPct1 <= 0.025, "Luck 1.0 Epic must be ~2.0%, got " .. tostring(epicPct1))
+		assert(epicPctMax <= 0.056, "Luck 3.8 Epic must stay <=5.6% (~4.9%), got " .. tostring(epicPctMax))
+		assert((countsBoosted.Rare + countsBoosted.Epic) > (counts1.Rare + counts1.Epic) * 1.6, "2x bad-luck rareBoost must significantly lift Rare+Epic rate")
 
-		-- 4. Atomic P2P Purchase (bait-and-switch protection, insufficient funds, full bag, and 0%-tax success)
-		local buyer = DataService.createDefaultData()
-		buyer.money = 1000
-
-		local okSelf, _, _, selfCode = TradeStallService.executeTradePurchase(seller, seller, (lBag :: any).listingId, 1500, 10)
-		assert(not okSelf and selfCode == "SelfPurchase", "Self-purchase must be blocked")
-
-		local okMismatch, _, _, misCode = TradeStallService.executeTradePurchase(seller, buyer, (lBag :: any).listingId, 1200, 10)
-		assert(not okMismatch and misCode == "PriceChanged", "expectedPrice mismatch must be rejected")
-
-		local okPoor, _, _, poorCode = TradeStallService.executeTradePurchase(seller, buyer, (lBag :: any).listingId, 1500, 10)
-		assert(not okPoor and poorCode == "InsufficientCoins", "Insufficient buyer funds must be rejected")
-
-		buyer.money = 3000
-		local okFullBuy, _, _, fullBuyCode = TradeStallService.executeTradePurchase(seller, buyer, (lBag :: any).listingId, 1500, 0)
-		assert(not okFullBuy and fullBuyCode == "BagFull", "Full buyer bag must block fish purchase")
-
-		-- Successful fish purchase (0% tax -> seller gets full $1,500, buyer gets fish with fresh UID!)
-		local okBuyFish, soldFish, payout = TradeStallService.executeTradePurchase(seller, buyer, (lBag :: any).listingId, 1500, 10)
-		assert(okBuyFish and soldFish ~= nil and payout == 1500, "Fish trade purchase failed")
-		assert(buyer.money == 1500, "Buyer money should be 3000 - 1500 = 1500")
-		assert(seller.money == 1600, "Seller money should be 100 + 1500 = 1600 (0% tax)")
-		assert(#buyer.bagContents == 1 and buyer.bagContents[1].fishId == "SunburstMarlin", "Buyer did not receive SunburstMarlin")
-		assert(buyer.bagContents[1].uid ~= "open_f", "Transferred fish must receive a fresh UID")
-
-		-- Successful potion purchase
-		local okBuyPot = TradeStallService.executeTradePurchase(seller, buyer, (lPot :: any).listingId, 550, 10)
-		assert(okBuyPot and buyer.potions.LuckPotion == 1 and seller.money == 2150 and #seller.tradeListings == 0, "Potion trade purchase failed")
-
-		-- 5. 3D Trade Stall & Potion Prop builders
-		local stall = HarborPropBuilder.buildTradeStall(CFrame.new(0, 5, 0))
-		assert(stall.model.PrimaryPart ~= nil and stall.promptPart ~= nil and #stall.displayPads == 6, "buildTradeStall structure invalid")
-		assert(#stall.beaconParts == 2 and stall.beaconParticles ~= nil, "buildTradeStall missing rarity beacon")
-		stall.model:Destroy()
-
-		local potModel = HarborPropBuilder.buildPotionDisplayModel("MegaLuckPotion")
-		assert(potModel.PrimaryPart ~= nil, "buildPotionDisplayModel missing PrimaryPart")
-		potModel:Destroy()
+		local tunaRate = CatchRates.getFishChance("VioletTuna", "ShallowDock", 1.0, false)
+		assert(math.abs(tunaRate - 0.01994) < 0.002, "CatchRates VioletTuna (Epic) must match RollService ~2.0%, got " .. tostring(tunaRate))
 	end)
 
 	return {

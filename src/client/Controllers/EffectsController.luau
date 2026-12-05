@@ -1867,12 +1867,14 @@ function EffectsController.Init()
 			return
 		end
 		playSound("UiError")
+		local code = tostring(payload.code or "Err")
 		ToastQueue.push({
 			text = "⚠ " .. payload.message,
 			color = Palette.Colors.DangerAlert,
-			duration = 2.5,
+			duration = if code == "CastCooldown" then 1.4 else 2.5,
 			channel = "Center",
-			priority = "High",
+			priority = if code == "CastCooldown" then "Normal" else "High",
+			mergeKey = "ActionErr_" .. code,
 		})
 	end)
 

@@ -13,6 +13,7 @@ local HarborConfig = require(Shared.Config.Harbor)
 local NetsConfig = require(Shared.Config.Nets)
 local RodsConfig = require(Shared.Config.Rods)
 local ZonesConfig = require(Shared.Config.Zones)
+local Progression = require(Shared.Config.Progression)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -60,12 +61,14 @@ function IdleService.computeOfflineCatches(
 	local cappedSeconds = math.min(safeElapsed, maxSeconds)
 	local freeSpace = math.max(0, math.floor(bucketFreeSpace))
 
-	-- Offline catch pacing: ~1 fish per 2 minutes per planted rod, ~1 per 3 minutes per net haul
-	local rawRodCatches = if autoRods > 0 then math.floor((cappedSeconds / 120) * autoRods) else 0
+	-- Offline catch pacing scaled via Progression.Wait (default: 1 fish / 240s per rod, 1 / 300s per net haul)
+	local rodSec = math.max(1, Progression.Wait.OfflineSecondsPerRodCatch)
+	local netSec = math.max(1, Progression.Wait.OfflineSecondsPerNetCatch)
+	local rawRodCatches = if autoRods > 0 then math.floor((cappedSeconds / rodSec) * autoRods) else 0
 	local rawNetCatches = 0
 	for _, netInfo in ipairs(NetsConfig.List) do
 		if ownedNets[netInfo.id] then
-			rawNetCatches += math.floor((cappedSeconds / 180) * netInfo.catchesPerHaul)
+			rawNetCatches += math.floor((cappedSeconds / netSec) * netInfo.catchesPerHaul)
 		end
 	end
 

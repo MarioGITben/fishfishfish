@@ -23,6 +23,7 @@ local NetsConfig = require(Shared.Config.Nets)
 local HarborConfig = require(Shared.Config.Harbor)
 local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 local TitlesConfig = require(Shared.Config.Titles)
+local Progression = require(Shared.Config.Progression)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
 
@@ -495,14 +496,17 @@ function BagController.refresh(state: any)
 			titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
 			local subTxt: string
+			local playerLevel = math.max(1, math.floor(tonumber(state.level) or 1))
+			local upgLockMsg = if upgCost then Progression.describeLock("RodUpgrade", upgCost.nextLevel, playerLevel) else nil
 			if upgCost then
 				local nextStats = RodsConfig.getRodStats(rod.id, upgCost.nextLevel)
 				subTxt = string.format(
-					"Luck %.2f→%.2f • Mut %.2fx • Auto %.2fs/tap",
+					"Luck %.2f→%.2f • Mut %.2fx • Auto %.2fs/tap%s",
 					rStats.luck,
 					nextStats.luck,
 					rStats.mutationMultiplier,
-					rChallenge.autoTapInterval
+					rChallenge.autoTapInterval,
+					if upgLockMsg then (" • 🔒 " .. upgLockMsg) else ""
 				)
 			else
 				subTxt = string.format(
@@ -555,6 +559,21 @@ function BagController.refresh(state: any)
 					parent = row,
 					zIndex = 28,
 					onClick = nil,
+				})
+			elseif upgLockMsg then
+				ChunkyUI.createGlossyButton({
+					name = "UpgradeRodBtn",
+					text = string.format("🔒 LV.%d", upgCost.requiredLevel),
+					size = UDim2.fromOffset(86, 42),
+					position = UDim2.new(1, -8, 0.5, 0),
+					anchorPoint = Vector2.new(1, 0.5),
+					color = disabledCol,
+					textSize = 11,
+					parent = row,
+					zIndex = 28,
+					onClick = function()
+						Net.get("BuyItem"):FireServer("RodUpgrade", rod.id)
+					end,
 				})
 			else
 				local canAfford = (money >= upgCost.coins) and (pearls >= upgCost.pearls)

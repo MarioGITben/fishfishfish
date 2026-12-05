@@ -19,7 +19,7 @@ local List: { NetInfo } = {
 	{
 		id = "SmallPierNet",
 		displayName = "Small Pier Net",
-		price = 220,
+		price = 700,
 		intervalSeconds = 12,
 		catchesPerHaul = 1,
 		commonOnly = true,
@@ -31,7 +31,7 @@ local List: { NetInfo } = {
 	{
 		id = "HarborTrawlNet",
 		displayName = "Harbor Trawl Net",
-		price = 950,
+		price = 3800,
 		intervalSeconds = 10,
 		catchesPerHaul = 2,
 		commonOnly = true,
@@ -49,8 +49,8 @@ end
 
 local OfflineCapUpgrades = {
 	{ hours = 2, price = 0, label = "2 Hours (Base)" },
-	{ hours = 3, price = 300, label = "3 Hours Cap" },
-	{ hours = 4, price = 900, label = "4 Hours Max Cap" },
+	{ hours = 3, price = 900, label = "3 Hours Cap" },
+	{ hours = 4, price = 3000, label = "4 Hours Max Cap" },
 }
 
 return {

@@ -50,7 +50,7 @@ local Steps: { QuestStep } = {
 	{
 		id = "BuyBag",
 		title = "Upgrade Your Bag",
-		prompt = "Walk to your plot's Bag Merchant NPC & buy Canvas Sack ($120)!",
+		prompt = "Walk to your plot's Bag Merchant NPC & buy Canvas Sack ($200)!",
 		target = 1,
 		arrowTarget = "Plot:BagMerchant",
 		uiArrowTarget = "ShopTab_Bags",
