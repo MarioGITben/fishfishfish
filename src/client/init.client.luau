@@ -1,5 +1,15 @@
 --!strict
 
+local Players = game:GetService("Players")
+local StarterGui = game:GetService("StarterGui")
+
+-- Enforce automatic sensor-driven landscape orientation on mobile & tablet devices
+pcall(function()
+	StarterGui.ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor
+	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui") :: PlayerGui
+	playerGui.ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor
+end)
+
 local State = require(script.State)
 local UI = script.UI
 local Controllers = script.Controllers

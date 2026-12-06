@@ -1445,6 +1445,72 @@ function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette:
 	return clone, cf.Position, maxDim
 end
 
+-- Generic 3D Model ViewportFrame helper (used by Harbor Shop 3D Rod/Boat/Bag/Net/VIP previews!)
+-- Returns (centerPos, frameDist, baseDir) so callers can smoothly orbit on hover!
+function ChunkyUI.setViewportModel(
+	vp: ViewportFrame,
+	model: Instance,
+	viewDir: Vector3?,
+	zoomMult: number?
+): (Vector3?, number?, Vector3?)
+	vp:ClearAllChildren()
+	local world = Instance.new("WorldModel")
+	world.Parent = vp
+
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+		elseif
+			d:IsA("Script")
+			or d:IsA("LocalScript")
+			or d:IsA("BillboardGui")
+			or d:IsA("ParticleEmitter")
+			or d:IsA("Highlight")
+			or d:IsA("PointLight")
+			or d:IsA("ProximityPrompt")
+			or d:IsA("LinearVelocity")
+			or d:IsA("Beam")
+		then
+			d:Destroy()
+		end
+	end
+	if model:IsA("BasePart") then
+		model.Anchored = true
+		model.CanCollide = false
+	end
+	model.Parent = world
+
+	local cf: CFrame
+	local size: Vector3
+	if model:IsA("Model") then
+		cf, size = model:GetBoundingBox()
+	elseif model:IsA("BasePart") then
+		cf, size = model.CFrame, model.Size
+	else
+		return nil, nil, nil
+	end
+
+	local maxDim = math.max(size.X, size.Y, size.Z, 1.0)
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = 38
+	local tanHalf = math.tan(math.rad(cam.FieldOfView * 0.5))
+	local zMult = if type(zoomMult) == "number" and zoomMult > 0 then zoomMult else 1.0
+	local sphereDist = (size.Magnitude * 0.5) / tanHalf * 0.88
+	local frameDist = math.max(maxDim * 1.42, sphereDist) / zMult
+	local dir = if viewDir and viewDir.Magnitude > 0.01 then viewDir.Unit else Vector3.new(0.72, 0.36, -0.60).Unit
+	cam.CFrame = CFrame.lookAt(cf.Position + dir * frameDist, cf.Position)
+	cam.Parent = vp
+	vp.CurrentCamera = cam
+
+	vp.Ambient = Color3.fromRGB(208, 214, 226)
+	vp.LightColor = Color3.fromRGB(255, 252, 246)
+	vp.LightDirection = Vector3.new(-1, -1, 0.8)
+	vp.ImageColor3 = Color3.fromRGB(255, 255, 255)
+
+	return cf.Position, frameDist, dir
+end
+
 -- Labels default to clean readable Body font (GothamBold); headers/numbers explicitly pass Palette.Fonts.Heading (Arcade)!
 function ChunkyUI.createLabel(props: {
 	name: string,

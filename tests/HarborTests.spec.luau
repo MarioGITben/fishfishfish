@@ -874,13 +874,14 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		}, "TotalEarned")
 		assert(#board == 3 and board[1].userId == 100 and board[2].userId == 150 and board[3].userId == 200, "Leaderboard must sort descending with deterministic userId tiebreak")
 
-		-- 6. Station Teleport whitelist (Harbor stations only — islands strictly rejected!)
-		assert(#StationsConfig.List == 5, "Expected 5 Harbor teleport stations")
+		-- 6. Station Teleport whitelist (3 unified Harbor stations + backward-compatible aliases; islands strictly rejected!)
+		assert(#StationsConfig.List == 3, "Expected 3 consolidated Harbor teleport stations")
 		assert(StationsConfig.isValidStation("MyPlot") == true)
-		assert(StationsConfig.isValidStation("HarborShop") == true)
-		assert(StationsConfig.isValidStation("FusionStation") == true)
+		assert(StationsConfig.isValidStation("HarborPlaza") == true)
 		assert(StationsConfig.isValidStation("ShallowDock") == true)
-		assert(StationsConfig.isValidStation("LeaderboardPlaza") == true)
+		assert(StationsConfig.resolveStationId("HarborShop") == "HarborPlaza", "Legacy HarborShop must resolve to HarborPlaza")
+		assert(StationsConfig.resolveStationId("FusionStation") == "HarborPlaza", "Legacy FusionStation must resolve to HarborPlaza")
+		assert(StationsConfig.resolveStationId("LeaderboardPlaza") == "HarborPlaza", "Legacy LeaderboardPlaza must resolve to HarborPlaza")
 		assert(StationsConfig.isValidStation("CoralBay") == false, "CoralBay must NOT be teleportable (boat-only)")
 		assert(StationsConfig.isValidStation("MythicZone") == false, "MythicZone must NOT be teleportable (boat-only)")
 
@@ -1493,6 +1494,115 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		end
 		local boatMsg = string.lower(WaterCheck.getReasonMessage("BoatMoving"))
 		assert(string.find(boatMsg, "anchor", 1, true) == nil, "BoatMoving message must not mention removed Anchor button: " .. boatMsg)
+	end)
+
+	test("Full-Body Anime Rod VFX, Lv.8 Auto-Stock, Lv.12 Auto-Collect, Sale XP & 3D Shop Previews", function()
+		local CollectionService = game:GetService("CollectionService")
+		local ShopPreviewBuilder = require(Shared.Util.ShopPreviewBuilder)
+
+		-- 1. All 6 rods build unique full-body anime VFX tags (not tip-only!)
+		for _, rod in ipairs(RodsConfig.List) do
+			local tool = RodModelBuilder.buildRodTool(rod.id, 3)
+			local glowCount = 0
+			local ringCount = 0
+			local arcCount = 0
+			for _, d in ipairs(tool:GetDescendants()) do
+				if CollectionService:HasTag(d, "RodBodyGlow") then glowCount += 1 end
+				if CollectionService:HasTag(d, "RodBodyPulseRing") then ringCount += 1 end
+				if CollectionService:HasTag(d, "RodBodyArc") then arcCount += 1 end
+			end
+			assert(glowCount >= 4, rod.id .. " must have full-body RodBodyGlow segments, got " .. tostring(glowCount))
+			if rod.id == "TealSpinner" or rod.id == "PrismaticIndexRod" then
+				assert(arcCount >= 2, rod.id .. " must have crackling RodBodyArc shaft lightning")
+			end
+			if rod.id == "CaptainRod" or rod.id == "GoldenBrickRod" or rod.id == "PrismaticIndexRod" then
+				assert(ringCount >= 2, rod.id .. " must have traveling RodBodyPulseRing shaft rings")
+			end
+			tool:Destroy()
+		end
+
+		-- 2. Automation gates (Lv.8 Auto-Stock, Lv.12 Auto-Collect Cash) & locked-fish-safe Auto-Stocking
+		assert(Progression.getRequiredLevel("Automation", "AutoStock") == 8)
+		assert(Progression.getRequiredLevel("Automation", "AutoCollectCash") == 12)
+		local ad = DataService.createDefaultData()
+		ad.bucketContents = {
+			{ uid = "b1", fishId = "SunnyMinnow", rarity = "Common", weight = 1.0, value = 12, source = "AutoRod" },
+			{ uid = "b2", fishId = "PoseidonsTridentFish", rarity = "Mythic", weight = 60.0, value = 4800, source = "Rod", locked = true },
+		}
+		ad.bagContents = {
+			{ uid = "g1", fishId = "BrickPerch", rarity = "Common", weight = 1.2, value = 16, source = "Rod" },
+			{ uid = "g2", fishId = "SunburstMarlin", rarity = "Legendary", weight = 28.0, value = 420, source = "Rod", locked = true },
+		}
+		local moved = MarketService.autoStockUnlockedFish(ad)
+		assert(moved == 2 and #ad.marketStock == 2, "Auto-stock must move exactly 2 unlocked fish, got " .. tostring(moved))
+		assert(#ad.bucketContents == 1 and ad.bucketContents[1].locked == true, "Locked bucket trophy must stay untouched")
+		assert(#ad.bagContents == 1 and ad.bagContents[1].locked == true, "Locked bag trophy must stay untouched")
+
+		-- 3. Sale XP equals exact 40% of rarity catch XP
+		assert(DataService.computeSaleXp("Common") == 4)
+		assert(DataService.computeSaleXp("Uncommon") == 8)
+		assert(DataService.computeSaleXp("Rare") == 16)
+		assert(DataService.computeSaleXp("Epic") == 32)
+		assert(DataService.computeSaleXp("Legendary") == 72)
+		assert(DataService.computeSaleXp("Mythic") == 160)
+
+		-- 4. 3D Shop Model Previews build cleanly across all 6 shop categories
+		local specs: { ShopPreviewBuilder.PreviewSpec } = {
+			{ kind = "Rod", id = "GoldenBrickRod" },
+			{ kind = "Bag", id = "CoolerBox" },
+			{ kind = "Boat", id = "Trawler" },
+			{ kind = "Net", id = "HarborTrawlNet" },
+			{ kind = "OfflineCap", id = "3" },
+			{ kind = "VIP", id = "CallVip" },
+		}
+		for _, sp in ipairs(specs) do
+			local m = ShopPreviewBuilder.build(sp)
+			assert(m ~= nil and #m:GetDescendants() >= 4, "ShopPreviewBuilder failed for " .. sp.kind .. ":" .. sp.id)
+			m:Destroy()
+		end
+	end)
+
+	run("Mobile Landscape, Tightened Hand Grips & Uncapped Lv.1+ Player Auto-Fishing", function()
+		local RodModelBuilder = require(Shared.Util.RodModelBuilder)
+		local RodToolService = require(ServerScriptService.Server.Services.RodToolService)
+
+		-- 1. Tightened palm-centered Rod grip across all 6 rod archetypes
+		assert(RodModelBuilder.ROD_GRIP_POS.Z >= -0.35 and RodModelBuilder.ROD_GRIP_POS.Z <= 0.05, "Rod grip Z must wrap snugly behind reel seat")
+		assert(math.abs(RodModelBuilder.ROD_GRIP_POS.Y) <= 0.08, "Rod grip Y must sit snugly in palm without floating")
+		for _, rod in ipairs(RodsConfig.List) do
+			local tool = RodModelBuilder.buildRodTool(rod.id, 1)
+			assert((tool.GripPos - RodModelBuilder.ROD_GRIP_POS).Magnitude < 0.01, rod.id .. " must use tightened ROD_GRIP_POS")
+			tool:Destroy()
+		end
+
+		-- 2. Tightened Held Flex Fish grip
+		local flex = RodToolService.buildFlexFishTool({
+			uid = "test_flex_grip",
+			fishId = "SunnyMinnow",
+			rarity = "Common",
+			weight = 1.2,
+			value = 15,
+			source = "Rod",
+		})
+		assert(math.abs(flex.GripPos.Y) <= 0.10 and math.abs(flex.GripPos.Z) <= 0.20, "Held flex fish grip must sit snug near hand")
+		flex:Destroy()
+
+		-- 3. Player Auto-Fishing works on ALL 6 rods from Lv.1 and gets faster with rod tier & level
+		local prevInterval = 1.0
+		for _, rod in ipairs(RodsConfig.List) do
+			local lv1 = RodsConfig.getAutoFishReelInterval(rod.id, 1)
+			local lv5 = RodsConfig.getAutoFishReelInterval(rod.id, 5)
+			assert(lv1 > 0.25 and lv1 <= 0.70, rod.id .. " Lv.1 auto-fish interval out of range: " .. tostring(lv1))
+			assert(lv5 < lv1 and lv5 >= 0.26, rod.id .. " Lv.5 auto-fish must be faster than Lv.1")
+			assert(lv1 < prevInterval, rod.id .. " must auto-reel faster than prior tier")
+			prevInterval = lv1
+		end
+
+		-- 4. Persisted settings.autoFish defaults to false and reconciles cleanly when true
+		local defRec = DataService.reconcile({ schemaVersion = 7, settings = { sfx = true, music = true, shake = true } })
+		assert(defRec.settings.autoFish == false, "Missing settings.autoFish must default to false")
+		local onRec = DataService.reconcile({ schemaVersion = 7, settings = { sfx = true, music = true, shake = true, autoFish = true } })
+		assert(onRec.settings.autoFish == true, "Saved settings.autoFish = true must be preserved")
 	end)
 
 	return {

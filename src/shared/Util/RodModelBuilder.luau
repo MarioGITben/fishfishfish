@@ -14,6 +14,9 @@ local RodsConfig = require(Shared.Config.Rods)
 
 local RodModelBuilder = {}
 
+-- Snug palm-centered right-hand grip wrapping right behind the reel seat / mid-grip across all 6 rod archetypes
+RodModelBuilder.ROD_GRIP_POS = Vector3.new(0, -0.02, -0.22)
+
 export type RodTheme = {
 	id: string,
 	archetype: "PierSpinning" | "SplitSpinning" | "TopBaitcaster",
@@ -579,11 +582,17 @@ local function assembleRod(
 		Color3.fromRGB(142, 248, 224), -- Prism Mint
 	}
 
+	local segBlankCFs: { CFrame } = {}
+	local segBlankParts: { BasePart } = {}
+	local bodyEp = RodModelBuilder.getEnergyPalette(rodInfo.id)
+
 	for sIdx = 1, 4 do
 		local sLen = segLens[sIdx]
 		local sW = segWidths[sIdx]
 		local pitch = math.rad(segPitchDeg[sIdx])
 		local segStart = curCF * CFrame.Angles(pitch, 0, 0)
+		local segMidCF = segStart * CFrame.new(0, 0, -sLen * 0.5)
+		table.insert(segBlankCFs, segMidCF)
 
 		-- Split each stage into 2 crisp voxel grain/pattern sub-bands so wood grain, terracotta bricks, & prismatic facets really pop!
 		for sub = 0, 1 do
@@ -610,8 +619,38 @@ local function assembleRod(
 				parent,
 				anchored
 			)
+			if sub == 0 then
+				table.insert(segBlankParts, blankPart)
+			end
 			if isPrismatic and mat == Enum.Material.Neon then
 				CollectionService:AddTag(blankPart, "PrismaticRodNeon")
+			end
+			-- Unique Full-Body Anime Energy Glow Sleeve wrapping every blank segment (not just the tip!)
+			local wantsBodyJacket = (rodInfo.order >= 2) or (sIdx >= 3) or (rodLevel >= 2)
+			if wantsBodyJacket then
+				local segFrac = ((sIdx - 1) * 2 + sub + 0.5) / 8
+				local glowPad = if isPrismatic then 0.085 elseif isGold then 0.075 elseif rodInfo.order >= 3 then 0.062 else 0.048
+				local jacket = Instance.new("Part")
+				jacket.Name = string.format("BodyAuraJacket_%d_%d", sIdx, sub)
+				jacket.Size = Vector3.new(sW + glowPad, sW + glowPad, subLen * 0.96)
+				jacket.Color = if (sub == 0) then bodyEp.mid else bodyEp.midB
+				jacket.Material = Enum.Material.Neon
+				local baseT = if isPrismatic then 0.44 elseif isGold then 0.48 elseif rodInfo.order == 4 then 0.52 elseif rodInfo.order == 3 then 0.54 elseif rodInfo.order == 2 then 0.58 else 0.72
+				jacket.Transparency = baseT
+				jacket.TopSurface = Enum.SurfaceType.Smooth
+				jacket.BottomSurface = Enum.SurfaceType.Smooth
+				jacket.Anchored = anchored
+				jacket.CanCollide = false
+				jacket.CanQuery = false
+				jacket.CanTouch = false
+				jacket.Massless = not anchored
+				jacket.CastShadow = false
+				attachPart(root, jacket, subCenter, parent, anchored)
+				jacket:SetAttribute("SegmentFrac", segFrac)
+				jacket:SetAttribute("BaseTrans", baseT)
+				jacket:SetAttribute("RodId", rodInfo.id)
+				jacket:SetAttribute("IsPrismatic", isPrismatic)
+				CollectionService:AddTag(jacket, "RodBodyGlow")
 			end
 			-- Stylized flowing mid-blank energy wisps (TealSpinner+ or Lv.3+; restrained rate on anchored Showcase pedestals!)
 			if sIdx == 3 and sub == 0 and (rodLevel >= 3 or rodInfo.order >= 2) then
@@ -1056,6 +1095,127 @@ local function assembleRod(
 		sparkles.Parent = tipPart
 	end
 
+	-- G. Unique Per-Rod Full-Body Anime VFX Signatures (Shaft Lightning Arcs, Traveling Energy Rings & Elemental Body Aura!)
+	if not anchored then
+		-- G1. Crackling Full-Shaft Electric Lightning Arcs (TealSpinner = Tempest Storm Surge, PrismaticIndexRod = Cosmic Storm!)
+		if (rodInfo.id == "TealSpinner" or isPrismatic) and #segBlankParts >= 3 then
+			local arcPairs = {
+				{ p0 = segBlankParts[1], p1 = segBlankParts[3], amp = 0.55 },
+				{ p0 = segBlankParts[2], p1 = tipPart, amp = 0.62 },
+			}
+			for bIdx, pair in ipairs(arcPairs) do
+				local a0 = Instance.new("Attachment")
+				a0.Name = "BodyArcA_" .. tostring(bIdx)
+				a0.Position = Vector3.new(0, 0.08, 0)
+				a0.Parent = pair.p0
+				local a1 = Instance.new("Attachment")
+				a1.Name = "BodyArcB_" .. tostring(bIdx)
+				a1.Position = Vector3.new(0, -0.06, 0)
+				a1.Parent = pair.p1
+
+				local bolt = Instance.new("Beam")
+				bolt.Name = "RodBodyLightning_" .. tostring(bIdx)
+				bolt.Attachment0 = a0
+				bolt.Attachment1 = a1
+				bolt.Color = ColorSequence.new({
+					ColorSequenceKeypoint.new(0, ep.mid),
+					ColorSequenceKeypoint.new(0.5, ep.core),
+					ColorSequenceKeypoint.new(1, ep.accent),
+				})
+				bolt.Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.85),
+					NumberSequenceKeypoint.new(0.18, 0.0),
+					NumberSequenceKeypoint.new(0.82, 0.0),
+					NumberSequenceKeypoint.new(1, 0.85),
+				})
+				bolt.Width0 = if isPrismatic then 0.13 else 0.10
+				bolt.Width1 = if isPrismatic then 0.09 else 0.07
+				bolt.Segments = 12
+				bolt.CurveSize0 = pair.amp
+				bolt.CurveSize1 = -pair.amp
+				bolt.LightEmission = 1
+				bolt.LightInfluence = 0
+				bolt.FaceCamera = true
+				bolt:SetAttribute("ArcAmp", pair.amp)
+				bolt:SetAttribute("IsPrismatic", isPrismatic)
+				bolt.Parent = pair.p0
+				CollectionService:AddTag(bolt, "RodBodyArc")
+			end
+		end
+
+		-- G2. Traveling Anime Energy Pulse Rings surging up the rod shaft (CaptainRod = Tidal Rings, GoldenBrickRod = Solar Shock-Rings, PrismaticIndexRod = Cosmic Rings!)
+		local ringCount = if isPrismatic then 3 elseif isGold then 3 elseif rodInfo.id == "CaptainRod" then 2 elseif rodInfo.id == "CoralStriker" then 2 else 0
+		if ringCount > 0 and #segBlankCFs >= 4 then
+			local startPos = segBlankCFs[1].Position
+			local endPos = curCF.Position
+			for rIdx = 1, ringCount do
+				local ring = Instance.new("Part")
+				ring.Name = "RodPulseRing_" .. tostring(rIdx)
+				ring.Shape = Enum.PartType.Cylinder
+				local baseRad = if isPrismatic then 0.52 elseif isGold then 0.46 elseif rodInfo.id == "CaptainRod" then 0.42 else 0.36
+				ring.Size = Vector3.new(0.08, baseRad, baseRad)
+				ring.Color = if (rIdx % 2 == 1) then ep.mid else ep.accent
+				ring.Material = Enum.Material.Neon
+				ring.Transparency = 0.42
+				ring.TopSurface = Enum.SurfaceType.Smooth
+				ring.BottomSurface = Enum.SurfaceType.Smooth
+				ring.Anchored = false
+				ring.CanCollide = false
+				ring.CanQuery = false
+				ring.CanTouch = false
+				ring.Massless = true
+				ring.CastShadow = false
+				ring.Parent = parent
+
+				local weld = Instance.new("Weld")
+				weld.Name = "PulseRingWeld"
+				weld.Part0 = root
+				weld.Part1 = ring
+				weld.C0 = CFrame.new(startPos) * CFrame.Angles(0, math.rad(90), 0)
+				weld.Parent = ring
+
+				ring:SetAttribute("StartPos", startPos)
+				ring:SetAttribute("EndPos", endPos)
+				ring:SetAttribute("BaseRad", baseRad)
+				ring:SetAttribute("RingPhase", (rIdx - 1) / ringCount)
+				ring:SetAttribute("RingSpeed", if isPrismatic then 0.95 elseif isGold then 0.82 elseif rodInfo.id == "CaptainRod" then 0.68 else 0.75)
+				ring:SetAttribute("IsPrismatic", isPrismatic)
+				CollectionService:AddTag(ring, "RodBodyPulseRing")
+			end
+		end
+
+		-- G3. CoralStriker Full-Shaft Blazing Ember Stream & StarterRod Gentle Coastal Breeze Motes!
+		if (rodInfo.id == "CoralStriker" or rodInfo.id == "StarterRod" or isGold or isPrismatic) and #segBlankParts >= 2 then
+			local bodyMotes = Instance.new("ParticleEmitter")
+			bodyMotes.Name = "RodBodySignatureParticles"
+			bodyMotes.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+			bodyMotes.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, ep.core),
+				ColorSequenceKeypoint.new(0.45, ep.mid),
+				ColorSequenceKeypoint.new(1, ep.outer),
+			})
+			bodyMotes.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.08),
+				NumberSequenceKeypoint.new(0.3, if isPrismatic or isGold then 0.28 elseif rodInfo.id == "CoralStriker" then 0.24 else 0.16),
+				NumberSequenceKeypoint.new(1, 0),
+			})
+			bodyMotes.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.18),
+				NumberSequenceKeypoint.new(0.7, 0.45),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			bodyMotes.Lifetime = NumberRange.new(0.45, 0.90)
+			bodyMotes.Rate = if isPrismatic then 12 elseif isGold then 10 elseif rodInfo.id == "CoralStriker" then 9 else 4
+			bodyMotes.Speed = NumberRange.new(0.5, 1.4)
+			bodyMotes.Drag = 2.5
+			bodyMotes.Acceleration = Vector3.new(0, if rodInfo.id == "CoralStriker" or isGold then 2.8 else 1.4, 0)
+			bodyMotes.SpreadAngle = Vector2.new(180, 180)
+			bodyMotes.LightEmission = 1
+			bodyMotes.LightInfluence = 0
+			bodyMotes.Parent = segBlankParts[2]
+		end
+	end
+
 	-- Clean matte MagicaVoxel rod body with sleek non-voxel energy VFX (zero black Highlight outlines!)
 	local _ = includeHighlight
 	return tipPart
@@ -1074,11 +1234,11 @@ function RodModelBuilder.buildRodTool(rodId: string, rodLevel: number?): Tool
 	tool:SetAttribute("RodId", info.id)
 	tool:SetAttribute("RodLevel", lvl)
 
-	-- Natural right-hand grip holding right around the rear grip/reel seat pointing forward & slightly upward
-	tool.GripPos = Vector3.new(0, -0.15, 0.35)
-	tool.GripForward = Vector3.new(0, -0.22, -0.975).Unit
+	-- Snug palm-centered right-hand grip wrapping right around the grip/reel-seat collar pointing forward & gently upward
+	tool.GripPos = RodModelBuilder.ROD_GRIP_POS
+	tool.GripForward = Vector3.new(0, -0.18, -0.984).Unit
 	tool.GripRight = Vector3.new(1, 0, 0)
-	tool.GripUp = Vector3.new(0, 0.975, -0.22).Unit
+	tool.GripUp = Vector3.new(0, 0.984, -0.18).Unit
 
 	-- Invisible clean Handle core so GripPos is 100% consistent across all 6 rod archetypes!
 	local handle = makeVoxelPart("Handle", Vector3.new(0.42, 0.42, 1.25), theme.gripColorA, Enum.Material.SmoothPlastic, false)

@@ -1,6 +1,10 @@
 --!strict
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
+
+-- Default all joining mobile/tablet clients directly into auto-rotating Landscape orientation
+StarterGui.ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)

@@ -14,6 +14,7 @@ local RetentionConfig = require(Shared.Config.Retention)
 local MonetizationConfig = require(Shared.Config.Monetization)
 local FishConfig = require(Shared.Config.Fish)
 local QuestConfig = require(Shared.Config.Quest)
+local Progression = require(Shared.Config.Progression)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -95,6 +96,43 @@ end
 
 function MarketService.onCustomerSale(cb: (Player, number) -> ())
 	table.insert(onCustomerSaleCallbacks, cb)
+end
+
+-- Pure helper (unit-testable): Lv.8+ Auto-Stocking fills open stall slots from unlocked Bucket fish first, then unlocked Bag fish!
+-- Strictly NEVER touches `locked == true` trophies so Rare+ collections stay 100% protected.
+function MarketService.autoStockUnlockedFish(data: DataService.PlayerData): number
+	local stockCap = DataService.getMarketStockCapacity(data)
+	local freeSlots = math.max(0, stockCap - #data.marketStock)
+	if freeSlots <= 0 then
+		return 0
+	end
+
+	local moved = 0
+	local function pullFrom(sourceList: { DataService.CaughtFish })
+		local idx = 1
+		while idx <= #sourceList and moved < freeSlots do
+			local candidate = sourceList[idx]
+			if type(candidate) ~= "table" then
+				table.remove(sourceList, idx)
+			elseif candidate.locked == true then
+				idx += 1
+			else
+				local fish = table.remove(sourceList, idx)
+				if fish then
+					table.insert(data.marketStock, fish)
+					moved += 1
+				end
+			end
+		end
+	end
+
+	if type(data.bucketContents) == "table" then
+		pullFrom(data.bucketContents)
+	end
+	if moved < freeSlots and type(data.bagContents) == "table" then
+		pullFrom(data.bagContents)
+	end
+	return moved
 end
 
 -- Pure helper (unit-testable): moves unlocked fish from bagContents -> marketStock up to dynamic Stall Capacity (5 -> 10 -> 15 -> 25).
@@ -421,10 +459,33 @@ local function spawnCustomerForPlot(plotId: number, owner: Player, _data: DataSe
 
 		local purchased, totalValue, isInDemand = MarketService.executeCustomerPurchase(latestData, rng, nil, nil, isVip)
 		local uids = {}
+		local saleXp = 0
 		for _, f in ipairs(purchased) do
 			table.insert(uids, f.uid)
-			-- High-rarity risk-reward: selling your last Rare+ fish drops its Fish Index count back to 0!
+			saleXp += DataService.computeSaleXp(tostring(f.rarity or "Common"))
 			InventoryService.onHighRaritySold(owner, latestData, f)
+		end
+
+		-- Award Sale XP (40% of rarity catch XP per fish sold!)
+		if saleXp > 0 then
+			DataService.addXp(owner, saleXp)
+		end
+
+		-- Lv.12+ Auto-Collect Cash: automatically sweeps register earnings straight into wallet!
+		local autoCollected = false
+		if
+			Progression.isUnlocked("Automation", "AutoCollectCash", latestData.level)
+			and (not latestData.settings or latestData.settings.autoCollectCash ~= false)
+			and (latestData.registerCash or 0) > 0
+		then
+			local swept = MarketService.collectRegisterCash(latestData)
+			if swept > 0 then
+				autoCollected = true
+				DataService.addMoney(owner, swept)
+				for _, cb in ipairs(onCollectCashCallbacks) do
+					task.spawn(cb, owner, swept)
+				end
+			end
 		end
 
 		local lead = purchased[1]
@@ -446,6 +507,8 @@ local function spawnCustomerForPlot(plotId: number, owner: Player, _data: DataSe
 			isVip = isVip,
 			isInDemand = isInDemand,
 			totalValue = totalValue,
+			saleXp = saleXp,
+			autoCollected = autoCollected,
 			exitSeconds = exitSeconds,
 		})
 
@@ -532,15 +595,60 @@ function MarketService.Start()
 	end)
 
 	task.spawn(function()
+		local autoTick = 0
 		while true do
 			task.wait(0.5)
+			autoTick += 1
+			local runAutoCheck = (autoTick % 4 == 0) -- Every 2.0s: check Lv.8 Auto-Stock & Lv.12 Auto-Collect
 			local now = os.clock()
 
 			for _, slot in ipairs(PlotService.getAllOccupied()) do
 				local plotId = slot.plotId
 				local owner = slot.player
 				local data = DataService.get(owner)
-				if not data or #data.marketStock == 0 then
+				if not data then
+					continue
+				end
+
+				if runAutoCheck then
+					local changed = false
+					-- Lv.8+ Auto-Stocking: automatically move unlocked Bucket + Bag fish into open Stall slots!
+					if
+						Progression.isUnlocked("Automation", "AutoStock", data.level)
+						and (not data.settings or data.settings.autoStock ~= false)
+						and #data.marketStock < DataService.getMarketStockCapacity(data)
+					then
+						local moved = MarketService.autoStockUnlockedFish(data)
+						if moved > 0 then
+							changed = true
+							for _, cb in ipairs(onStockCallbacks) do
+								task.spawn(cb, owner, moved)
+							end
+						end
+					end
+
+					-- Lv.12+ Auto-Collect Cash: sweep any leftover register cash straight into wallet!
+					if
+						Progression.isUnlocked("Automation", "AutoCollectCash", data.level)
+						and (not data.settings or data.settings.autoCollectCash ~= false)
+						and (data.registerCash or 0) > 0
+					then
+						local swept = MarketService.collectRegisterCash(data)
+						if swept > 0 then
+							changed = true
+							DataService.addMoney(owner, swept)
+							for _, cb in ipairs(onCollectCashCallbacks) do
+								task.spawn(cb, owner, swept)
+							end
+						end
+					end
+
+					if changed then
+						DataService.syncClient(owner)
+					end
+				end
+
+				if #data.marketStock == 0 then
 					continue
 				end
 

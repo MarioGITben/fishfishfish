@@ -11,6 +11,7 @@
 -- • Physical Harbor Shop rule preserved: NO remote Shop button — "Shop Path" shows the 3D guide arrow!
 -- • Complete "Can't Buy" feedback on every shop/VIP/mission button + 2D UI Tab Tutorial Arrow coordinator!
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -31,6 +32,7 @@ local FishConfig = require(Shared.Config.Fish)
 local QuestConfig = require(Shared.Config.Quest)
 local Progression = require(Shared.Config.Progression)
 local Format = require(Shared.Util.Format)
+local ShopPreviewBuilder = require(Shared.Util.ShopPreviewBuilder)
 
 local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
@@ -63,8 +65,12 @@ local moneyPillScale: UIScale
 local moneyLabel: TextLabel
 local levelPill: Frame
 local levelPillScale: UIScale
+local levelBadgeLabel: TextLabel
 local levelLabel: TextLabel
 local levelXpFill: Frame
+local xpFlashBar: Frame
+local autoStockChipBtn: TextButton
+local autoCollectChipBtn: TextButton
 local pearlsPill: Frame
 local pearlsLabel: TextLabel
 local potionPill: Frame
@@ -113,7 +119,17 @@ local settingsPanel: SidePanel.SidePanelHandle
 local sfxToggleBtn: TextButton
 local musicToggleBtn: TextButton
 local shakeToggleBtn: TextButton
+local autoFishSettingBtn: TextButton
 local autoTapSettingBtn: TextButton
+local autoStockSettingBtn: TextButton
+local autoCollectSettingBtn: TextButton
+
+-- Celebratory Animated Level-Up Banner Overlay (DisplayOrder = 33, non-blocking)
+local levelUpBanner: Frame
+local levelUpBannerScale: UIScale
+local levelUpTitleLbl: TextLabel
+local levelUpSubLbl: TextLabel
+local levelUpToken = 0
 
 -- Big Offline Reward Overlay (DisplayOrder = 35)
 local offlineGui: ScreenGui
@@ -206,11 +222,12 @@ local function showPillDeltaPop(
 	if st then
 		st.Transparency = 0
 	end
-	lbl.Position = UDim2.new(0.5, 0, 1, 18)
+	local isBottomBar = (pill == levelPill)
+	lbl.Position = if isBottomBar then UDim2.new(0.5, 0, 0, -14) else UDim2.new(0.5, 0, 1, 18)
 	pulseTopPill(scaleObj, peakScale)
 
 	TweenService:Create(lbl, TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Position = UDim2.new(0.5, 0, 0.4, 0),
+		Position = if isBottomBar then UDim2.new(0.5, 0, 0, -38) else UDim2.new(0.5, 0, 0.4, 0),
 		TextTransparency = 1,
 	}):Play()
 	if st then
@@ -272,14 +289,18 @@ local function renderLevelDisplay(isClimbing: boolean, isWrapFlash: boolean)
 		return
 	end
 	local lvl = math.clamp(math.floor(displayedLevel), 1, Progression.MaxLevel)
+	if levelBadgeLabel then
+		levelBadgeLabel.Text = if lvl >= Progression.MaxLevel then string.format("★ LV.%d MAX", lvl) else string.format("⭐ LV.%d", lvl)
+	end
 	if lvl >= Progression.MaxLevel then
-		levelLabel.Text = string.format("★ LV.%d MAX", lvl)
+		levelLabel.Text = "MAX LEVEL REACHED!"
 		levelXpFill.Size = UDim2.fromScale(1, 1)
 		levelXpFill.BackgroundColor3 = if isWrapFlash then Color3.fromRGB(255, 255, 224) else Palette.Colors.HeaderGold
 	else
 		local need = math.max(1, Progression.xpForNextLevel(lvl))
 		local shownXp = math.clamp(math.floor(displayedXp + 0.5), 0, need)
-		levelLabel.Text = string.format("⭐ LV.%d  %d/%d", lvl, shownXp, need)
+		local pct = math.clamp(math.floor((shownXp / need) * 100 + 0.5), 0, 100)
+		levelLabel.Text = string.format("EXP  %d / %d  (%d%%)", shownXp, need, pct)
 		levelXpFill.Size = UDim2.fromScale(math.clamp(displayedXp / need, 0, 1), 1)
 		if isWrapFlash then
 			levelXpFill.BackgroundColor3 = Color3.fromRGB(255, 255, 224)
@@ -412,6 +433,37 @@ local function refreshUiTutorialArrow()
 	UiArrowTutorial.pointAt(nil)
 end
 
+local hoveredShopPreview: { cam: Camera, center: Vector3, dist: number, baseDir: Vector3, startT: number }? = nil
+local shopHoverSpinConn: RBXScriptConnection? = nil
+
+local function stopShopHoverSpin()
+	hoveredShopPreview = nil
+	if shopHoverSpinConn then
+		shopHoverSpinConn:Disconnect()
+		shopHoverSpinConn = nil
+	end
+end
+
+local function startShopHoverSpin(cam: Camera, center: Vector3, dist: number, baseDir: Vector3)
+	hoveredShopPreview = { cam = cam, center = center, dist = dist, baseDir = baseDir, startT = os.clock() }
+	if shopHoverSpinConn then
+		return
+	end
+	shopHoverSpinConn = RunService.RenderStepped:Connect(function()
+		local cur = hoveredShopPreview
+		if not cur or not cur.cam or not cur.cam.Parent then
+			stopShopHoverSpin()
+			return
+		end
+		local ang = (os.clock() - cur.startT) * 1.45
+		local horiz = Vector3.new(cur.baseDir.X, 0, cur.baseDir.Z)
+		local rHoriz = horiz.Magnitude
+		local baseAng = math.atan2(horiz.X, horiz.Z) + ang
+		local rotDir = Vector3.new(math.sin(baseAng) * rHoriz, cur.baseDir.Y, math.cos(baseAng) * rHoriz).Unit
+		cur.cam.CFrame = CFrame.lookAt(cur.center + rotDir * cur.dist, cur.center)
+	end)
+end
+
 local function createShopRow(
 	parent: Instance,
 	layoutOrder: number,
@@ -420,11 +472,14 @@ local function createShopRow(
 	buttonText: string,
 	buttonColor: Color3,
 	onClick: (() -> ())?,
-	registerArrowKey: string?
+	registerArrowKey: string?,
+	previewSpec: ShopPreviewBuilder.PreviewSpec?,
+	previewAccent: Color3?
 ): TextButton
+	local hasPreview = previewSpec ~= nil
 	local row = ChunkyUI.createPanel({
 		name = "Row_" .. tostring(layoutOrder),
-		size = UDim2.new(1, -6, 0, 74),
+		size = UDim2.new(1, -6, 0, if hasPreview then 86 else 74),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkCardBg,
 		parent = parent,
@@ -432,13 +487,61 @@ local function createShopRow(
 	})
 	row.LayoutOrder = layoutOrder
 
+	local textLeft = 12
+	if previewSpec then
+		local accentCol = previewAccent or Palette.Colors.HeaderSky
+		local box = Instance.new("Frame")
+		box.Name = "PreviewBox"
+		box.Size = UDim2.fromOffset(68, 68)
+		box.Position = UDim2.new(0, 9, 0.5, 0)
+		box.AnchorPoint = Vector2.new(0, 0.5)
+		box.BackgroundColor3 = Palette.Colors.DarkInnerBg
+		box.BorderSizePixel = 0
+		box.ClipsDescendants = true
+		box.ZIndex = 28
+		box.Parent = row
+		ChunkyUI.addStroke(box, 2.0, accentCol)
+		ChunkyUI.addCardAura(box, accentCol, {
+			sunburst = true,
+			rarity = "Rare",
+			zIndex = 28,
+		})
+
+		local vp = Instance.new("ViewportFrame")
+		vp.Name = "ModelPreview"
+		vp.Size = UDim2.fromScale(0.96, 0.96)
+		vp.Position = UDim2.fromScale(0.5, 0.5)
+		vp.AnchorPoint = Vector2.new(0.5, 0.5)
+		vp.BackgroundTransparency = 1
+		vp.ZIndex = 30
+		vp.Parent = box
+
+		local model, viewDir, zoomMult = ShopPreviewBuilder.build(previewSpec)
+		local center, dist, baseDir = ChunkyUI.setViewportModel(vp, model, viewDir, zoomMult)
+		local vpCam = vp.CurrentCamera
+		if vpCam and center and dist and baseDir then
+			row.MouseEnter:Connect(function()
+				startShopHoverSpin(vpCam, center, dist, baseDir)
+			end)
+			row.MouseLeave:Connect(function()
+				if hoveredShopPreview and hoveredShopPreview.cam == vpCam then
+					stopShopHoverSpin()
+					if vpCam.Parent then
+						vpCam.CFrame = CFrame.lookAt(center + baseDir * dist, center)
+					end
+				end
+			end)
+		end
+		textLeft = 88
+	end
+
 	local tLbl = ChunkyUI.createLabel({
 		name = "Title",
 		text = title,
-		size = UDim2.new(1, -138, 0, 24),
-		position = UDim2.new(0, 12, 0, 8),
+		size = UDim2.new(1, -(textLeft + 132), 0, 24),
+		position = UDim2.new(0, textLeft, 0, 9),
 		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 16,
+		textSize = 15,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = row,
 		zIndex = 28,
@@ -449,10 +552,10 @@ local function createShopRow(
 	local sLbl = ChunkyUI.createLabel({
 		name = "Sub",
 		text = subtitle,
-		size = UDim2.new(1, -138, 0, 34),
-		position = UDim2.new(0, 12, 0, 34),
+		size = UDim2.new(1, -(textLeft + 132), 0, 42),
+		position = UDim2.new(0, textLeft, 0, 35),
 		textColor = Palette.Colors.DarkMutedText,
-		textSize = 12,
+		textSize = 11,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = row,
 		zIndex = 28,
@@ -540,6 +643,7 @@ local function rebuildShopItems()
 	end
 
 	if activeShopTab == "Rods" then
+		stopShopHoverSpin()
 		local rodLevels = state.rodLevels or {}
 		for _, rod in ipairs(RodsConfig.List) do
 			order += 1
@@ -551,15 +655,17 @@ local function rebuildShopItems()
 			local rChallenge = RodsConfig.getCatchChallenge("Mythic", rod.id, if owned then rLvl else 1, false)
 			local autoTag = if RodsConfig.canUseAutoTap(rod.id) then " • 🤖 Auto-Tap" else ""
 			local sub = string.format("Luck x%.2f • Power x%.2f%s • %s", if owned then rStats.luck else rod.luck, rChallenge.tapPower, autoTag, rod.description)
+			local pSpec: ShopPreviewBuilder.PreviewSpec = { kind = "Rod", id = rod.id }
+			local pAcc = rod.color or Palette.Colors.HeaderSky
 
 			if equipped then
 				createShopRow(shopScroll, order, rod.displayName .. lvlTag, sub, "EQUIPPED", disabledCol, function()
 					showClientError(rod.displayName .. " is already equipped! Open Inventory → Rods to upgrade it.")
-				end)
+				end, nil, pSpec, pAcc)
 			elseif owned then
 				createShopRow(shopScroll, order, rod.displayName .. lvlTag, sub, "EQUIP", Palette.Colors.HeaderSky, function()
 					Net.get("EquipRod"):FireServer(rod.id)
-				end)
+				end, nil, pSpec, pAcc)
 			elseif (rod :: any).indexRewardOnly then
 				local idx = countDiscoveredFish(state)
 				createShopRow(
@@ -571,7 +677,10 @@ local function rebuildShopItems()
 					Palette.Colors.HeaderPurple,
 					function()
 						showClientError(string.format("Discover 20 unique fish in your Fish Index to unlock! (%d/20)", idx))
-					end
+					end,
+					nil,
+					pSpec,
+					Palette.Colors.HeaderPurple
 				)
 			else
 				local reqLvl = Progression.getRequiredLevel("Rod", rod.id)
@@ -586,7 +695,10 @@ local function rebuildShopItems()
 						disabledCol,
 						function()
 							showClientError(lockMsg .. "!")
-						end
+						end,
+						nil,
+						pSpec,
+						pAcc
 					)
 				else
 					local canAfford = money >= rod.price
@@ -599,22 +711,28 @@ local function rebuildShopItems()
 						if canAfford then Palette.Colors.Success else disabledCol,
 						function()
 							requestShopBuy("Rod", rod.id, rod.displayName, rod.price)
-						end
+						end,
+						nil,
+						pSpec,
+						pAcc
 					)
 				end
 			end
 		end
 	elseif activeShopTab == "Bags" then
+		stopShopHoverSpin()
 		local currentBag = BagsConfig.ById[state.bag]
 		local currentOrder = if currentBag then currentBag.order else 1
 		for _, bag in ipairs(BagsConfig.List) do
 			order += 1
 			local owned = bag.order <= currentOrder
 			local sub = string.format("Capacity: %d fish • %s", bag.capacity, bag.description)
+			local pSpec: ShopPreviewBuilder.PreviewSpec = { kind = "Bag", id = bag.id }
+			local pAcc = bag.color or Palette.Colors.DockWood
 			if owned then
 				createShopRow(shopScroll, order, bag.displayName, sub, "OWNED", disabledCol, function()
 					showClientError("You already own " .. bag.displayName .. " or better!")
-				end)
+				end, nil, pSpec, pAcc)
 			else
 				local reqLvl = Progression.getRequiredLevel("Bag", bag.id)
 				local lockMsg = Progression.describeLock("Bag", bag.id, playerLevel)
@@ -630,7 +748,9 @@ local function rebuildShopItems()
 						function()
 							showClientError(lockMsg .. "!")
 						end,
-						arrowKey
+						arrowKey,
+						pSpec,
+						pAcc
 					)
 				else
 					local canAfford = money >= bag.price
@@ -644,12 +764,15 @@ local function rebuildShopItems()
 						function()
 							requestShopBuy("Bag", bag.id, bag.displayName, bag.price)
 						end,
-						arrowKey
+						arrowKey,
+						pSpec,
+						pAcc
 					)
 				end
 			end
 		end
 	elseif activeShopTab == "Boats" then
+		stopShopHoverSpin()
 		local pearls = tonumber(state.pearls) or 0
 		local idxCount = countDiscoveredFish(state)
 		for _, boat in ipairs(BoatsConfig.List) do
@@ -658,6 +781,8 @@ local function rebuildShopItems()
 			local equipped = state.equippedBoat == boat.id
 			local reqLvl = Progression.getRequiredLevel("Boat", boat.id)
 			local lockMsg = Progression.describeLock("Boat", boat.id, playerLevel)
+			local pSpec: ShopPreviewBuilder.PreviewSpec = { kind = "Boat", id = boat.id }
+			local pAcc = boat.color or Palette.Colors.Success
 
 			local missing = {}
 			if lockMsg then
@@ -678,11 +803,11 @@ local function rebuildShopItems()
 			if equipped then
 				createShopRow(shopScroll, order, boat.displayName, boat.description, "DOCKED", disabledCol, function()
 					showClientError(boat.displayName .. " is already docked at your pier!")
-				end)
+				end, nil, pSpec, pAcc)
 			elseif owned then
 				createShopRow(shopScroll, order, boat.displayName, boat.description, "EQUIP", Palette.Colors.HeaderSky, function()
 					Net.get("EquipBoat"):FireServer(boat.id)
-				end)
+				end, nil, pSpec, pAcc)
 			elseif lockMsg then
 				createShopRow(
 					shopScroll,
@@ -693,7 +818,10 @@ local function rebuildShopItems()
 					disabledCol,
 					function()
 						showClientError(lockMsg .. "!")
-					end
+					end,
+					nil,
+					pSpec,
+					pAcc
 				)
 			else
 				local btnTxt = Format.money(boat.price) .. (if boat.pearlCost > 0 then ("\n+" .. tostring(boat.pearlCost) .. "🦪") else "")
@@ -706,18 +834,24 @@ local function rebuildShopItems()
 					if canAfford then Palette.Colors.Success else disabledCol,
 					function()
 						requestShopBuy("Boat", boat.id, boat.displayName, boat.price)
-					end
+					end,
+					nil,
+					pSpec,
+					pAcc
 				)
 			end
 		end
 	elseif activeShopTab == "Nets" then
+		stopShopHoverSpin()
 		for _, netInfo in ipairs(NetsConfig.List) do
 			order += 1
 			local owned = state.nets and state.nets[netInfo.id]
+			local pSpec: ShopPreviewBuilder.PreviewSpec = { kind = "Net", id = netInfo.id }
+			local pAcc = netInfo.color or Palette.Colors.HeaderGold
 			if owned then
 				createShopRow(shopScroll, order, netInfo.displayName, netInfo.description, "ACTIVE", disabledCol, function()
 					showClientError(netInfo.displayName .. " is already hauling fish for you!")
-				end)
+				end, nil, pSpec, pAcc)
 			else
 				local reqLvl = Progression.getRequiredLevel("Net", netInfo.id)
 				local lockMsg = Progression.describeLock("Net", netInfo.id, playerLevel)
@@ -731,7 +865,10 @@ local function rebuildShopItems()
 						disabledCol,
 						function()
 							showClientError(lockMsg .. "!")
-						end
+						end,
+						nil,
+						pSpec,
+						pAcc
 					)
 				else
 					createShopRow(
@@ -743,7 +880,10 @@ local function rebuildShopItems()
 						if money >= netInfo.price then Palette.Colors.Success else disabledCol,
 						function()
 							requestShopBuy("Net", netInfo.id, netInfo.displayName, netInfo.price)
-						end
+						end,
+						nil,
+						pSpec,
+						pAcc
 					)
 				end
 			end
@@ -758,6 +898,7 @@ local function rebuildShopItems()
 				break
 			end
 		end
+		local capSpec: ShopPreviewBuilder.PreviewSpec = { kind = "OfflineCap", id = tostring(currentCap + 1) }
 		if nextCap then
 			createShopRow(
 				shopScroll,
@@ -768,14 +909,18 @@ local function rebuildShopItems()
 				if money >= nextCap.price then Palette.Colors.HeaderSky else disabledCol,
 				function()
 					requestShopBuy("OfflineCap", tostring(nextCap.hours), "Offline Cap " .. nextCap.label, nextCap.price)
-				end
+				end,
+				nil,
+				capSpec,
+				Palette.Colors.HeaderSky
 			)
 		else
 			createShopRow(shopScroll, order, "Offline Cap (MAX 4h)", "Your offline cap is maxed out!", "MAXED", disabledCol, function()
 				showClientError("Your offline fishing cap is already maxed at 4 hours!")
-			end)
+			end, nil, capSpec, Palette.Colors.HeaderGold)
 		end
 	elseif activeShopTab == "VIP" then
+		stopShopHoverSpin()
 		local cdRem = math.max(0, MonetizationConfig.CallVipCooldownSeconds - (os.time() - (tonumber(state.lastVipCall) or 0)))
 		local cdTxt = if cdRem > 0 then string.format(" (Cooldown: %ds)", cdRem) else ""
 
@@ -791,7 +936,10 @@ local function rebuildShopItems()
 			if canVipCash then Palette.Colors.HeaderGold else disabledCol,
 			function()
 				Net.get("CallVipCash"):FireServer()
-			end
+			end,
+			nil,
+			{ kind = "VIP", id = "CallVip" },
+			Palette.Colors.HeaderGold
 		)
 	end
 
@@ -1296,13 +1444,28 @@ local function buildSettingsSidePanel()
 		end,
 	})
 
+	autoFishSettingBtn = ChunkyUI.createGlossyButton({
+		name = "AutoFishSettingToggle",
+		text = "🤖 AUTO-FISH (ALL TIERS): OFF",
+		size = UDim2.new(1, 0, 0, 42),
+		position = UDim2.new(0, 0, 0, 174),
+		color = Palette.Colors.PanelDark,
+		textSize = 13,
+		parent = settingsPanel.body,
+		zIndex = 27,
+		onClick = function()
+			local s = State.get().settings or { autoFish = false }
+			Net.get("UpdateSettings"):FireServer({ autoFish = not (s.autoFish == true) })
+		end,
+	})
+
 	autoTapSettingBtn = ChunkyUI.createGlossyButton({
 		name = "AutoTapSettingToggle",
 		text = "AUTO-TAP (CAPTAIN+): ON",
-		size = UDim2.new(1, 0, 0, 48),
-		position = UDim2.new(0, 0, 0, 178),
+		size = UDim2.new(1, 0, 0, 42),
+		position = UDim2.new(0, 0, 0, 222),
 		color = Palette.Colors.HeaderSky,
-		textSize = 14,
+		textSize = 13,
 		parent = settingsPanel.body,
 		zIndex = 27,
 		onClick = function()
@@ -1311,13 +1474,55 @@ local function buildSettingsSidePanel()
 		end,
 	})
 
+	autoStockSettingBtn = ChunkyUI.createGlossyButton({
+		name = "AutoStockSettingToggle",
+		text = "🔒 AUTO-STOCK (LV.8)",
+		size = UDim2.new(1, 0, 0, 42),
+		position = UDim2.new(0, 0, 0, 270),
+		color = Palette.Colors.PanelDark,
+		textSize = 13,
+		parent = settingsPanel.body,
+		zIndex = 27,
+		onClick = function()
+			local st = State.get()
+			local lvl = math.max(1, math.floor(tonumber(st.level) or 1))
+			if not Progression.isUnlocked("Automation", "AutoStock", lvl) then
+				showClientError(Progression.describeLock("Automation", "AutoStock", lvl) or "Requires Level 8!")
+				return
+			end
+			local s = st.settings or { autoStock = true }
+			Net.get("UpdateSettings"):FireServer({ autoStock = not (s.autoStock ~= false) })
+		end,
+	})
+
+	autoCollectSettingBtn = ChunkyUI.createGlossyButton({
+		name = "AutoCollectSettingToggle",
+		text = "🔒 AUTO-COLLECT CASH (LV.12)",
+		size = UDim2.new(1, 0, 0, 42),
+		position = UDim2.new(0, 0, 0, 318),
+		color = Palette.Colors.PanelDark,
+		textSize = 13,
+		parent = settingsPanel.body,
+		zIndex = 27,
+		onClick = function()
+			local st = State.get()
+			local lvl = math.max(1, math.floor(tonumber(st.level) or 1))
+			if not Progression.isUnlocked("Automation", "AutoCollectCash", lvl) then
+				showClientError(Progression.describeLock("Automation", "AutoCollectCash", lvl) or "Requires Level 12!")
+				return
+			end
+			local s = st.settings or { autoCollectCash = true }
+			Net.get("UpdateSettings"):FireServer({ autoCollectCash = not (s.autoCollectCash ~= false) })
+		end,
+	})
+
 	ChunkyUI.createGlossyButton({
 		name = "ResetTutorialsBtn",
 		text = "REPLAY TUTORIAL HINTS",
-		size = UDim2.new(1, 0, 0, 48),
-		position = UDim2.new(0, 0, 0, 244),
+		size = UDim2.new(1, 0, 0, 42),
+		position = UDim2.new(0, 0, 0, 370),
 		color = Palette.Colors.HeaderSky,
-		textSize = 14,
+		textSize = 13,
 		parent = settingsPanel.body,
 		zIndex = 27,
 		onClick = function()
@@ -1721,10 +1926,48 @@ local function updateHud(state: any)
 			shakeToggleBtn.Text = if shakeOn then "SCREEN SHAKE: ON" else "SCREEN SHAKE: OFF"
 			shakeToggleBtn.BackgroundColor3 = if shakeOn then Palette.Colors.Success else Palette.Colors.PanelDark
 		end
+		if autoFishSettingBtn then
+			local autoFishOn = s.autoFish == true
+			autoFishSettingBtn.Text = if autoFishOn then "🤖 AUTO-FISH (ALL TIERS): ON" else "🤖 AUTO-FISH (ALL TIERS): OFF"
+			autoFishSettingBtn.BackgroundColor3 = if autoFishOn then Palette.Colors.Success else Palette.Colors.PanelDark
+		end
 		if autoTapSettingBtn then
 			local autoOn = s.autoTap ~= false
 			autoTapSettingBtn.Text = if autoOn then "🤖 AUTO-TAP (CAPTAIN+): ON" else "🤖 AUTO-TAP (CAPTAIN+): OFF"
 			autoTapSettingBtn.BackgroundColor3 = if autoOn then Palette.Colors.HeaderSky else Palette.Colors.PanelDark
+		end
+		local curLvl = math.max(1, math.floor(tonumber(state.level) or 1))
+		local stockUnlocked = Progression.isUnlocked("Automation", "AutoStock", curLvl)
+		local stockOn = s.autoStock ~= false
+		local cashUnlocked = Progression.isUnlocked("Automation", "AutoCollectCash", curLvl)
+		local cashOn = s.autoCollectCash ~= false
+		if autoStockSettingBtn then
+			if stockUnlocked then
+				autoStockSettingBtn.Text = if stockOn then "🤖 AUTO-STOCK (LV.8+): ON" else "🤖 AUTO-STOCK (LV.8+): OFF"
+				autoStockSettingBtn.BackgroundColor3 = if stockOn then Palette.Colors.Success else Palette.Colors.PanelDark
+			else
+				autoStockSettingBtn.Text = string.format("🔒 AUTO-STOCK (LV.%d)", Progression.getRequiredLevel("Automation", "AutoStock"))
+				autoStockSettingBtn.BackgroundColor3 = Color3.fromRGB(58, 64, 78)
+			end
+		end
+		if autoCollectSettingBtn then
+			if cashUnlocked then
+				autoCollectSettingBtn.Text = if cashOn then "💰 AUTO-COLLECT (LV.12+): ON" else "💰 AUTO-COLLECT (LV.12+): OFF"
+				autoCollectSettingBtn.BackgroundColor3 = if cashOn then Palette.Colors.HeaderGold else Palette.Colors.PanelDark
+			else
+				autoCollectSettingBtn.Text = string.format("🔒 AUTO-COLLECT (LV.%d)", Progression.getRequiredLevel("Automation", "AutoCollectCash"))
+				autoCollectSettingBtn.BackgroundColor3 = Color3.fromRGB(58, 64, 78)
+			end
+		end
+		if autoStockChipBtn then
+			autoStockChipBtn.Visible = stockUnlocked
+			autoStockChipBtn.Text = if stockOn then "🤖 Stock: ON" else "🤖 Stock: OFF"
+			autoStockChipBtn.BackgroundColor3 = if stockOn then Palette.Colors.Success else Palette.Colors.PanelDark
+		end
+		if autoCollectChipBtn then
+			autoCollectChipBtn.Visible = cashUnlocked
+			autoCollectChipBtn.Text = if cashOn then "💰 Cash: ON" else "💰 Cash: OFF"
+			autoCollectChipBtn.BackgroundColor3 = if cashOn then Palette.Colors.HeaderGold else Palette.Colors.PanelDark
 		end
 	end
 
@@ -1830,29 +2073,55 @@ function HudController.Init()
 	hudRoot.BackgroundTransparency = 1
 	hudRoot.Parent = hudGui
 
-	-- TOP BAR: Crisp 0px Clean Dark Voxel stat blocks (zero overlap with CoreUI or Leaderboard!)
-	local topRow = Instance.new("Frame")
-	topRow.Name = "TopBar"
-	topRow.Size = UDim2.fromOffset(524, 44)
-	topRow.Position = UDim2.new(0.5, 0, 0, 6)
-	topRow.AnchorPoint = Vector2.new(0.5, 0)
-	topRow.BackgroundTransparency = 1
-	topRow.Parent = hudRoot
+	-- TOP-LEFT CURRENCY BAR (Cash + Pearls — tucked cleanly below Roblox CoreUI icons!)
+	local topLeftBar = Instance.new("Frame")
+	topLeftBar.Name = "TopLeftCurrencyBar"
+	topLeftBar.Size = UDim2.fromOffset(234, 40)
+	topLeftBar.Position = UDim2.new(0, 12, 0, 56)
+	topLeftBar.AnchorPoint = Vector2.new(0, 0)
+	topLeftBar.BackgroundTransparency = 1
+	topLeftBar.Parent = hudRoot
 
-	local topLayout = Instance.new("UIListLayout")
-	topLayout.FillDirection = Enum.FillDirection.Horizontal
-	topLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	topLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	topLayout.Padding = UDim.new(0, 6)
-	topLayout.Parent = topRow
+	local topLeftScale = Instance.new("UIScale")
+	topLeftScale.Scale = 1
+	topLeftScale.Parent = topLeftBar
+
+	local topLeftLayout = Instance.new("UIListLayout")
+	topLeftLayout.FillDirection = Enum.FillDirection.Horizontal
+	topLeftLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	topLeftLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	topLeftLayout.Padding = UDim.new(0, 6)
+	topLeftLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	topLeftLayout.Parent = topLeftBar
+
+	-- TOP-RIGHT STATUS BAR (Day/Night Tide Timer + Active Luck Potion — right-aligned clear of CoreUI!)
+	local topRightBar = Instance.new("Frame")
+	topRightBar.Name = "TopRightStatusBar"
+	topRightBar.Size = UDim2.fromOffset(252, 40)
+	topRightBar.Position = UDim2.new(1, -12, 0, 56)
+	topRightBar.AnchorPoint = Vector2.new(1, 0)
+	topRightBar.BackgroundTransparency = 1
+	topRightBar.Parent = hudRoot
+
+	local topRightScale = Instance.new("UIScale")
+	topRightScale.Scale = 1
+	topRightScale.Parent = topRightBar
+
+	local topRightLayout = Instance.new("UIListLayout")
+	topRightLayout.FillDirection = Enum.FillDirection.Horizontal
+	topRightLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	topRightLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	topRightLayout.Padding = UDim.new(0, 6)
+	topRightLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	topRightLayout.Parent = topRightBar
 
 	moneyPill = ChunkyUI.createPanel({
 		name = "MoneyPill",
-		size = UDim2.fromOffset(142, 42),
+		size = UDim2.fromOffset(136, 38),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkPanelBg,
 		rimColor = Palette.Colors.Success,
-		parent = topRow,
+		parent = topLeftBar,
 		zIndex = 10,
 	})
 	moneyPill.LayoutOrder = 1
@@ -1873,42 +2142,30 @@ function HudController.Init()
 		stroke = true,
 	})
 
+	-- FULL-WIDTH BOTTOM HUD EXP BAR (sits cleanly beneath the bottom dock on PC & Mobile!)
 	levelPill = ChunkyUI.createPanel({
-		name = "LevelPill",
-		size = UDim2.fromOffset(186, 42),
-		position = UDim2.new(0, 0, 0, 0),
+		name = "BottomXpBar",
+		size = UDim2.new(1, -16, 0, 26),
+		position = UDim2.new(0.5, 0, 1, -4),
+		anchorPoint = Vector2.new(0.5, 1),
 		bgColor = Palette.Colors.DarkPanelBg,
 		rimColor = Palette.Colors.HarborBrass,
-		parent = topRow,
-		zIndex = 10,
+		strokeThickness = 2.4,
+		parent = hudRoot,
+		zIndex = 14,
 	})
-	levelPill.LayoutOrder = 2
 	levelPillScale = Instance.new("UIScale")
 	levelPillScale.Scale = 1
 	levelPillScale.Parent = levelPill
 
-	levelLabel = ChunkyUI.createLabel({
-		name = "LevelText",
-		text = "★ LV.1 0/80",
-		size = UDim2.new(1, -10, 0, 22),
-		position = UDim2.new(0, 5, 0, 3),
-		textColor = Palette.Colors.HarborBrass,
-		textSize = 10,
-		font = Palette.Fonts.Banner,
-		parent = levelPill,
-		zIndex = 12,
-		stroke = true,
-	})
-	levelLabel.TextTruncate = Enum.TextTruncate.AtEnd
-
 	local xpTrack = Instance.new("Frame")
 	xpTrack.Name = "XpTrack"
-	xpTrack.Size = UDim2.new(1, -14, 0, 8)
-	xpTrack.Position = UDim2.new(0, 7, 1, -12)
+	xpTrack.Size = UDim2.new(1, -8, 1, -8)
+	xpTrack.Position = UDim2.fromOffset(4, 4)
 	xpTrack.BackgroundColor3 = Palette.Colors.DarkInnerBg
 	xpTrack.BorderSizePixel = 0
 	xpTrack.ClipsDescendants = true
-	xpTrack.ZIndex = 11
+	xpTrack.ZIndex = 15
 	xpTrack.Parent = levelPill
 	ChunkyUI.addStroke(xpTrack, 1.4, Palette.Colors.OutlineDark)
 
@@ -1917,20 +2174,164 @@ function HudController.Init()
 	levelXpFill.Size = UDim2.fromScale(0, 1)
 	levelXpFill.BackgroundColor3 = Palette.Colors.HarborBrass
 	levelXpFill.BorderSizePixel = 0
-	levelXpFill.ZIndex = 12
+	levelXpFill.ZIndex = 16
 	levelXpFill.Parent = xpTrack
-	ChunkyUI.addPixelProgressSegments(xpTrack, 8, 13)
+
+	local xpGrad = Instance.new("UIGradient")
+	xpGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(232, 148, 28)),
+		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(255, 212, 62)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 246, 152)),
+	})
+	xpGrad.Parent = levelXpFill
+
+	xpFlashBar = Instance.new("Frame")
+	xpFlashBar.Name = "XpFlashWave"
+	xpFlashBar.Size = UDim2.fromScale(1, 1)
+	xpFlashBar.BackgroundColor3 = Color3.fromRGB(255, 252, 206)
+	xpFlashBar.BackgroundTransparency = 1
+	xpFlashBar.BorderSizePixel = 0
+	xpFlashBar.ZIndex = 17
+	xpFlashBar.Parent = xpTrack
+
+	ChunkyUI.addPixelProgressSegments(xpTrack, 20, 18)
+
+	levelBadgeLabel = ChunkyUI.createLabel({
+		name = "LevelBadge",
+		text = "⭐ LV.1",
+		size = UDim2.fromOffset(108, 22),
+		position = UDim2.new(0, 10, 0.5, 0),
+		anchorPoint = Vector2.new(0, 0.5),
+		textColor = Palette.Colors.HarborBrass,
+		textSize = 11,
+		font = Palette.Fonts.Banner,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = levelPill,
+		zIndex = 20,
+		stroke = true,
+	})
+
+	levelLabel = ChunkyUI.createLabel({
+		name = "LevelText",
+		text = "EXP  0 / 80  (0%)",
+		size = UDim2.new(1, -240, 1, 0),
+		position = UDim2.fromScale(0.5, 0.5),
+		anchorPoint = Vector2.new(0.5, 0.5),
+		textColor = Palette.Colors.SailCream,
+		textSize = 11,
+		font = Palette.Fonts.Body,
+		parent = levelPill,
+		zIndex = 20,
+		stroke = true,
+	})
+	levelLabel.TextTruncate = Enum.TextTruncate.AtEnd
+
+	-- 1-Click Compact Automation Status Chips on right end of Bottom EXP Bar (shown once Lv.8 / Lv.12 unlocked!)
+	autoCollectChipBtn = ChunkyUI.createGlossyButton({
+		name = "AutoCollectChip",
+		text = "💰 Cash: ON",
+		size = UDim2.fromOffset(92, 20),
+		position = UDim2.new(1, -6, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
+		color = Palette.Colors.HeaderGold,
+		font = Palette.Fonts.Body,
+		textSize = 10,
+		parent = levelPill,
+		zIndex = 21,
+		onClick = function()
+			local s = State.get().settings or { autoCollectCash = true }
+			Net.get("UpdateSettings"):FireServer({ autoCollectCash = not (s.autoCollectCash ~= false) })
+		end,
+	})
+	autoCollectChipBtn.Visible = false
+
+	autoStockChipBtn = ChunkyUI.createGlossyButton({
+		name = "AutoStockChip",
+		text = "🤖 Stock: ON",
+		size = UDim2.fromOffset(92, 20),
+		position = UDim2.new(1, -102, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
+		color = Palette.Colors.Success,
+		font = Palette.Fonts.Body,
+		textSize = 10,
+		parent = levelPill,
+		zIndex = 21,
+		onClick = function()
+			local s = State.get().settings or { autoStock = true }
+			Net.get("UpdateSettings"):FireServer({ autoStock = not (s.autoStock ~= false) })
+		end,
+	})
+	autoStockChipBtn.Visible = false
+
+	-- Celebratory Animated Level-Up Banner Overlay (non-blocking upper-center golden VFX card!)
+	local lvlGui = Instance.new("ScreenGui")
+	lvlGui.Name = "HarborLevelUpGui"
+	lvlGui.ResetOnSpawn = false
+	lvlGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	lvlGui.DisplayOrder = 33
+	lvlGui.Parent = playerGui
+
+	levelUpBanner = ChunkyUI.createPanel({
+		name = "LevelUpBanner",
+		size = UDim2.fromOffset(440, 114),
+		position = UDim2.new(0.5, 0, 0.16, 0),
+		anchorPoint = Vector2.new(0.5, 0),
+		bgColor = Palette.Colors.DarkPanelBg,
+		rimColor = Palette.Colors.HarborBrass,
+		strokeColor = Palette.Colors.HarborBrass,
+		strokeThickness = 3.2,
+		cornerDots = true,
+		parent = lvlGui,
+		zIndex = 34,
+	})
+	levelUpBanner.Visible = false
+	ChunkyUI.addCardAura(levelUpBanner, Palette.Colors.HeaderGold, {
+		sunburst = true,
+		slash = true,
+		rarity = "Legendary",
+		zIndex = 34,
+	})
+
+	levelUpBannerScale = Instance.new("UIScale")
+	levelUpBannerScale.Scale = 1
+	levelUpBannerScale.Parent = levelUpBanner
+
+	levelUpTitleLbl = ChunkyUI.createLabel({
+		name = "LevelUpTitle",
+		text = "⭐ LEVEL UP!  LV.2 ⭐",
+		size = UDim2.new(1, -24, 0, 38),
+		position = UDim2.new(0, 12, 0, 12),
+		textColor = Palette.Colors.HarborBrass,
+		textSize = 24,
+		font = Palette.Fonts.Banner,
+		parent = levelUpBanner,
+		zIndex = 36,
+		stroke = true,
+	})
+
+	levelUpSubLbl = ChunkyUI.createLabel({
+		name = "LevelUpSub",
+		text = "+$50 Coins",
+		size = UDim2.new(1, -24, 0, 50),
+		position = UDim2.new(0, 12, 0, 54),
+		textColor = Palette.Colors.SailCream,
+		textSize = 14,
+		parent = levelUpBanner,
+		zIndex = 36,
+		stroke = true,
+	})
+	levelUpSubLbl.TextWrapped = true
 
 	pearlsPill = ChunkyUI.createPanel({
 		name = "PearlsPill",
-		size = UDim2.fromOffset(88, 42),
+		size = UDim2.fromOffset(86, 38),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkPanelBg,
 		rimColor = Palette.Colors.HeaderPurple,
-		parent = topRow,
+		parent = topLeftBar,
 		zIndex = 10,
 	})
-	pearlsPill.LayoutOrder = 3
+	pearlsPill.LayoutOrder = 2
 	pearlsPill.Visible = false
 
 	pearlsLabel = ChunkyUI.createLabel({
@@ -1948,10 +2349,10 @@ function HudController.Init()
 	tideChipBtn = ChunkyUI.createGlossyButton({
 		name = "TideChip",
 		text = "☀ 7:00",
-		size = UDim2.fromOffset(98, 42),
+		size = UDim2.fromOffset(98, 38),
 		color = Palette.Colors.HeaderSky,
 		textSize = 12,
-		parent = topRow,
+		parent = topRightBar,
 		zIndex = 10,
 		onClick = function()
 			local isNight = workspace:GetAttribute("IsNightTide") == true
@@ -1963,19 +2364,19 @@ function HudController.Init()
 			})
 		end,
 	})
-	tideChipBtn.LayoutOrder = 4
+	tideChipBtn.LayoutOrder = 2
 
-	-- Live Active Luck Potion Countdown Pill (auto-shown while a Luck Potion is active!)
+	-- Live Active Luck Potion Countdown Pill (auto-shown left of TideChip while a Luck Potion is active!)
 	potionPill = ChunkyUI.createPanel({
 		name = "PotionPill",
-		size = UDim2.fromOffset(142, 42),
+		size = UDim2.fromOffset(138, 38),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkPanelBg,
 		rimColor = Palette.Colors.Success,
-		parent = topRow,
+		parent = topRightBar,
 		zIndex = 10,
 	})
-	potionPill.LayoutOrder = 5
+	potionPill.LayoutOrder = 1
 	potionPill.Visible = false
 
 	potionLabel = ChunkyUI.createLabel({
@@ -2111,7 +2512,7 @@ function HudController.Init()
 	bagBarBtn = Instance.new("TextButton")
 	bagBarBtn.Name = "BagBarBtn"
 	bagBarBtn.Size = UDim2.fromOffset(122, 38)
-	bagBarBtn.Position = UDim2.new(0.5, 16, 1, -14)
+	bagBarBtn.Position = UDim2.new(0.5, 16, 1, -38)
 	bagBarBtn.AnchorPoint = Vector2.new(0.5, 1)
 	bagBarBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
 	bagBarBtn.BorderSizePixel = 0
@@ -2148,11 +2549,11 @@ function HudController.Init()
 		UIState.openMenu("Bag")
 	end)
 
-	-- LIVE TUTORIAL PROGRESS BAR (Steps 1-5) / NEXT GOAL BOX (0px crisp pixel strip right under TopBar!)
+	-- LIVE TUTORIAL PROGRESS BAR (Steps 1-5) / NEXT GOAL BOX (VERY TOP CENTER!)
 	nextGoalBtn = Instance.new("TextButton")
 	nextGoalBtn.Name = "NextGoalChip"
-	nextGoalBtn.Size = UDim2.fromOffset(312, 28)
-	nextGoalBtn.Position = UDim2.new(0.5, 0, 0, 50)
+	nextGoalBtn.Size = UDim2.fromOffset(338, 30)
+	nextGoalBtn.Position = UDim2.new(0.5, 0, 0, 6)
 	nextGoalBtn.AnchorPoint = Vector2.new(0.5, 0)
 	nextGoalBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
 	nextGoalBtn.BorderSizePixel = 0
@@ -2162,6 +2563,10 @@ function HudController.Init()
 	nextGoalBtn.ZIndex = 10
 	nextGoalBtn.Parent = hudRoot
 	ChunkyUI.addStroke(nextGoalBtn, 2.4, Palette.Colors.OutlineDark)
+
+	local nextGoalScale = Instance.new("UIScale")
+	nextGoalScale.Scale = 1
+	nextGoalScale.Parent = nextGoalBtn
 
 	local goalInner = Instance.new("Frame")
 	goalInner.Name = "PixelInner"
@@ -2226,6 +2631,28 @@ function HudController.Init()
 	TeleportController.mount(menusGui)
 	QuestController.mount(hudGui)
 
+	local function updateTopHudMetrics()
+		local cam = workspace.CurrentCamera
+		local vpW = if cam then cam.ViewportSize.X else 1280
+		local topScale = math.clamp(vpW / 860, 0.80, 1.0)
+		topLeftScale.Scale = topScale
+		topRightScale.Scale = topScale
+		nextGoalScale.Scale = topScale
+
+		local sideY = 56
+		local okInset, topLeftInset = pcall(function()
+			return GuiService:GetGuiInset()
+		end)
+		if okInset and typeof(topLeftInset) == "Vector2" then
+			-- Sit cleanly right beneath Roblox's topbar CoreUI icons (zero overlap on mobile & PC!)
+			sideY = math.clamp(math.floor(topLeftInset.Y) + 4, 48, 70)
+		end
+		topLeftBar.Position = UDim2.new(0, 12, 0, sideY)
+		topRightBar.Position = UDim2.new(1, -12, 0, sideY)
+		nextGoalBtn.Position = UDim2.new(0.5, 0, 0, 6)
+		nextGoalBtn.AnchorPoint = Vector2.new(0.5, 0)
+	end
+
 	local function applyInputLayout()
 		local snap = UIState.get()
 		if snap.activeMenu ~= "Shop" and shopBagsOnly then
@@ -2247,16 +2674,22 @@ function HudController.Init()
 		menuBtn.Visible = (not isPC) and not snap.hudDimmed
 		menuDock.Visible = (not isPC) and snap.menuDockOpen and not snap.hudDimmed
 		bagBarBtn.Visible = (not isPC) and not snap.hudDimmed
-		nextGoalBtn.Position = UDim2.new(0.5, 0, 0, 54)
-		nextGoalBtn.AnchorPoint = Vector2.new(0.5, 0)
+		updateTopHudMetrics()
 		refreshUiTutorialArrow()
 	end
 
 	UIState.onChanged(applyInputLayout)
 	InputMode.onChanged(applyInputLayout)
+	pcall(function()
+		GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(updateTopHudMetrics)
+	end)
+	local cam0 = workspace.CurrentCamera
+	if cam0 then
+		cam0:GetPropertyChangedSignal("ViewportSize"):Connect(updateTopHudMetrics)
+	end
 	applyInputLayout()
 
-	-- Level-Up celebratory toast (includes coin/pearl bonus & newly unlocked items!)
+	-- Level-Up celebratory animated banner + full-width EXP bar flash wave + 3D character burst!
 	Net.get("LevelUp").OnClientEvent:Connect(function(payload)
 		if type(payload) ~= "table" then
 			return
@@ -2266,28 +2699,63 @@ function HudController.Init()
 		EffectsController.onLevelUp(lvl)
 		local coins = tonumber(payload.coins) or 0
 		local pearls = tonumber(payload.pearls) or 0
-		local parts = { string.format("⭐ LEVEL UP! Lv.%d", lvl) }
-		if coins > 0 or pearls > 0 then
-			local bonus = {}
-			if coins > 0 then
-				table.insert(bonus, "+" .. Format.money(coins))
-			end
-			if pearls > 0 then
-				table.insert(bonus, "+" .. tostring(pearls) .. "🦪")
-			end
-			table.insert(parts, "(" .. table.concat(bonus, " ") .. ")")
+		local rewardParts = {}
+		if coins > 0 then
+			table.insert(rewardParts, "💰 +" .. Format.money(coins))
+		end
+		if pearls > 0 then
+			table.insert(rewardParts, "🦪 +" .. tostring(pearls) .. " Pearl" .. (if pearls > 1 then "s" else ""))
+		end
+		local lines = {}
+		if #rewardParts > 0 then
+			table.insert(lines, table.concat(rewardParts, "   •   "))
 		end
 		if type(payload.unlocks) == "table" and #payload.unlocks > 0 then
-			table.insert(parts, "Unlocked: " .. table.concat(payload.unlocks, ", "))
+			table.insert(lines, "🔓 Unlocked: " .. table.concat(payload.unlocks, ", "))
 		end
-		ToastQueue.push({
-			text = table.concat(parts, " • "),
-			color = Palette.Colors.HeaderGold,
-			duration = 3.8,
-			channel = "Center",
-			priority = "High",
-			mergeKey = "LevelUpToast",
-		})
+
+		-- Flash golden wave across the full-width bottom EXP bar
+		if xpFlashBar then
+			xpFlashBar.BackgroundTransparency = 0.08
+			TweenService:Create(xpFlashBar, TweenInfo.new(0.75, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				BackgroundTransparency = 1,
+			}):Play()
+		end
+		pulseTopPill(levelPillScale, 1.04)
+
+		-- Pop animated celebratory Level-Up Banner!
+		if levelUpBanner and levelUpBannerScale and levelUpTitleLbl and levelUpSubLbl then
+			levelUpToken += 1
+			local myTok = levelUpToken
+			levelUpTitleLbl.Text = string.format("⭐ LEVEL UP!   LV.%d → LV.%d ⭐", math.max(1, lvl - 1), lvl)
+			levelUpSubLbl.Text = if #lines > 0 then table.concat(lines, "\n") else "Keep fishing & selling to unlock new Harbor upgrades!"
+			levelUpBanner.Visible = true
+			levelUpBanner.Position = UDim2.new(0.5, 0, 0.12, 0)
+			levelUpBannerScale.Scale = 0.68
+			TweenService:Create(levelUpBannerScale, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+				Scale = 1.0,
+			}):Play()
+			TweenService:Create(levelUpBanner, TweenInfo.new(0.30, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+				Position = UDim2.new(0.5, 0, 0.16, 0),
+			}):Play()
+			task.delay(3.4, function()
+				if levelUpToken ~= myTok or not levelUpBanner then
+					return
+				end
+				local tw = TweenService:Create(levelUpBannerScale, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+					Scale = 0.80,
+				})
+				TweenService:Create(levelUpBanner, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+					Position = UDim2.new(0.5, 0, 0.10, 0),
+				}):Play()
+				tw:Play()
+				tw.Completed:Connect(function()
+					if levelUpToken == myTok and levelUpBanner then
+						levelUpBanner.Visible = false
+					end
+				end)
+			end)
+		end
 	end)
 
 	-- Offline reward popup
@@ -2304,7 +2772,9 @@ function HudController.Init()
 		local netCatches = tonumber(summary.netCatches) or 0
 		local stallCash = tonumber(summary.stallCashEarned) or 0
 		local estFishVal = tonumber(summary.estimatedFishValue) or 0
+		local offSaleXp = tonumber(summary.offlineSaleXp) or 0
 		local capH = tonumber(summary.capHours) or 2
+		local autoDest = if summary.autoCollectActive == true then "Wallet" else "Stall"
 
 		offlineTimeLabel.Text = string.format(
 			"Away %s  •  Max %dh Offline Cap",
@@ -2314,11 +2784,14 @@ function HudController.Init()
 		offlineRodValLabel.Text = string.format("%d fish", rodCatches)
 		offlineNetValLabel.Text = string.format("%d fish", netCatches)
 		offlineStallValLabel.Text = if stallSold > 0 then ("+" .. Format.money(stallCash)) else "$0"
+		local xpPart = if offSaleXp > 0 then string.format(" • +%d XP", offSaleXp) else ""
 		offlineSummaryLabel.Text = string.format(
-			"Est. Total: ~%s (%d Fish + %s Stall)",
+			"Est. Total: ~%s (%d Fish • %s → %s%s)",
 			Format.money(estFishVal + stallCash),
 			fishCount,
-			Format.money(stallCash)
+			Format.money(stallCash),
+			autoDest,
+			xpPart
 		)
 		if summary.hitCap == true and summary.canUpgradeCap == true then
 			offlineCapHintLabel.Text = string.format("⏱ Reached %dh Cap — Upgrade to %dh at the Harbor Shop!", capH, capH + 1)

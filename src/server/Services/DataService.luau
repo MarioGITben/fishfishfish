@@ -52,6 +52,9 @@ export type PlayerSettings = {
 	music: boolean,
 	shake: boolean,
 	autoTap: boolean?,
+	autoFish: boolean?,
+	autoStock: boolean?,
+	autoCollectCash: boolean?,
 }
 
 export type ActiveLuckBoost = {
@@ -201,6 +204,9 @@ function DataService.createDefaultData(): PlayerData
 			music = true,
 			shake = true,
 			autoTap = true,
+			autoFish = false,
+			autoStock = true,
+			autoCollectCash = true,
 		},
 		autoRods = 0,
 		autoRodTier = 1,
@@ -506,13 +512,16 @@ function DataService.reconcile(saved: any): PlayerData
 	end
 	merged.offlineCapHours = math.clamp(tonumber(merged.offlineCapHours) or 2, 2, 4)
 
-	-- Sanitize player comfort/assist settings (preserving saved values, defaulting missing autoTap to true!)
+	-- Sanitize player comfort/assist settings (preserving saved values, defaulting missing toggles to true!)
 	local rawSettings = if type(merged.settings) == "table" then merged.settings else {}
 	merged.settings = {
 		sfx = rawSettings.sfx ~= false,
 		music = rawSettings.music ~= false,
 		shake = rawSettings.shake ~= false,
 		autoTap = rawSettings.autoTap ~= false,
+		autoFish = rawSettings.autoFish == true,
+		autoStock = rawSettings.autoStock ~= false,
+		autoCollectCash = rawSettings.autoCollectCash ~= false,
 	}
 
 	-- Migration v6 -> v7: slower XP curve + level gates. Convert lifetime XP from the OLD curve to the
@@ -702,6 +711,13 @@ function DataService.computeXpGain(rarity: string, source: string?, sizeTierId: 
 	local giantTier = if type(sizeTierId) == "string" then SizeTiers.ById[sizeTierId] else nil
 	local giantMult = if giantTier then (giantTier.xpMultiplier or 1.0) else 1.0
 	return math.max(1, math.floor(base * mult * giantMult + 0.5))
+end
+
+-- Pure, testable: XP earned per fish sold (40% of rarity catch XP across Stall, Coral Bay & Offline sales!)
+function DataService.computeSaleXp(rarity: string): number
+	local tier = RarityConfig.Tiers[rarity]
+	local base = if tier then tier.xpReward else 10
+	return math.max(1, math.floor(base * Progression.SaleXpRatio + 0.5))
 end
 
 function DataService.getXpForNextLevel(level: number): number
@@ -1246,6 +1262,15 @@ function DataService.Init()
 		end
 		if type(patch.autoTap) == "boolean" then
 			data.settings.autoTap = patch.autoTap
+		end
+		if type(patch.autoFish) == "boolean" then
+			data.settings.autoFish = patch.autoFish
+		end
+		if type(patch.autoStock) == "boolean" then
+			data.settings.autoStock = patch.autoStock
+		end
+		if type(patch.autoCollectCash) == "boolean" then
+			data.settings.autoCollectCash = patch.autoCollectCash
 		end
 		DataService.syncClient(player)
 	end)

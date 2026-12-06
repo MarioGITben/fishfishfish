@@ -307,6 +307,10 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 
 			local giantTier = if roll.sizeTier then SizeTiers.ById[roll.sizeTier] else nil
 			local challenge = RodsConfig.getCatchChallenge(roll.rarity, liveData.equippedRod, liveLvl, current.isFirstCatch, giantTier)
+			local playerAutoFish = type(liveData.settings) == "table" and liveData.settings.autoFish == true
+			local effectiveAutoInterval = if playerAutoFish
+				then RodsConfig.getAutoFishReelInterval(liveData.equippedRod, liveLvl)
+				else (challenge.autoTapInterval or RodsConfig.getAutoFishReelInterval(liveData.equippedRod, liveLvl))
 			current.phase = "Biting"
 			current.biteStartTime = os.clock()
 			current.biteWindow = challenge.windowSeconds
@@ -315,8 +319,8 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 			current.tapPower = challenge.tapPower
 			current.progress = 0
 			current.holdChance = challenge.holdChance
-			current.canAutoTap = challenge.canAutoTap == true
-			current.autoTapInterval = challenge.autoTapInterval or 0.52
+			current.canAutoTap = (challenge.canAutoTap == true) or playerAutoFish
+			current.autoTapInterval = effectiveAutoInterval
 			current.extraPearlChance = extraPearlChance
 
 			-- Send only rarity + struggle parameters to client (never leaks exact fish species before catch!)
@@ -332,8 +336,8 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				tapPower = challenge.tapPower,
 				effectiveTaps = challenge.effectiveTaps,
 				holdChancePct = challenge.holdChancePct,
-				canAutoTap = challenge.canAutoTap,
-				autoTapInterval = challenge.autoTapInterval,
+				canAutoTap = current.canAutoTap,
+				autoTapInterval = current.autoTapInterval,
 			})
 			broadcastFishingFx(player, {
 				phase = "Bite",
@@ -377,10 +381,12 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 		return -- invalid / forged token rejected silently
 	end
 
-	-- Separate rate-limit buckets for Manual vs Auto-Tap so simultaneous manual + auto taps NEVER collide or silently drop!
+	-- Separate rate-limit buckets for Manual vs Auto-Reel so simultaneous manual + auto taps NEVER collide or silently drop!
 	if isAuto then
-		if not current.canAutoTap then
-			return -- server-authoritative guard: low-tier rods cannot spoof auto-tap
+		local liveData = DataService.get(player)
+		local liveAutoFish = liveData ~= nil and type(liveData.settings) == "table" and liveData.settings.autoFish == true
+		if not current.canAutoTap and not liveAutoFish then
+			return -- server-authoritative guard: cannot spoof auto-reel unless Auto-Fishing or high-tier Auto-Tap is active
 		end
 		if not RateLimiter.allow(player, "ReelAuto", FishingService.getAutoReelMinInterval(current.autoTapInterval)) then
 			return

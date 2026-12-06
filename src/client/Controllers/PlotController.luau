@@ -1714,6 +1714,14 @@ local function handleCustomerPurchase(payload: any)
 			else
 				flyCoinToRegister(fromPos, targetPos, totalValue, true)
 			end
+			-- Show crisp Sale XP & Lv.12 Auto-Collect pop right above the owner's Cash Register!
+			local saleXp = tonumber(payload.saleXp) or 0
+			if pv.ownerUserId == Players.LocalPlayer.UserId and saleXp > 0 then
+				local tag = if payload.autoCollected == true
+					then string.format("💰 +%s • +%d XP", Format.money(totalValue), saleXp)
+					else string.format("+%d XP", saleXp)
+				EffectsController.spawnFloatingText(targetPos + Vector3.new(0, 1.8, 0), tag, Palette.Colors.HarborBrass)
+			end
 		end
 	end
 
@@ -2131,21 +2139,21 @@ function PlotController.Init()
 		else
 			shopPos = Vector3.new(38.5, 5.6, 0.0)
 		end
-		local groundY = 3.55
-		-- Prestige Rod Showcase Stands flanking the Harbor Shop entrance!
-		HarborPropBuilder.buildPlazaRodPedestal(CFrame.new(shopPos.X - 11.5, groundY, shopPos.Z - 14.5), "CaptainRod", "⚓ Harbor Captain Rod").Parent = plazaFolder
-		HarborPropBuilder.buildPlazaRodPedestal(CFrame.new(shopPos.X - 11.5, groundY, shopPos.Z + 14.5), "GoldenBrickRod", "★ Golden Brick Rod").Parent = plazaFolder
-		HarborPropBuilder.buildPlazaRodPedestal(CFrame.new(shopPos.X - 17.5, groundY, shopPos.Z - 16.5), "PrismaticIndexRod", "🌈 Prismatic Index Rod").Parent = plazaFolder
+		local groundY = 3.72
+		-- Prestige Rod Showcase Stands cleanly framing the Harbor Shop wings (zero overlap with Demand Board or Fusion!)
+		HarborPropBuilder.buildPlazaRodPedestal(CFrame.new(shopPos.X - 9.5, groundY, shopPos.Z - 14.5), "CaptainRod", "⚓ Harbor Captain Rod").Parent = plazaFolder
+		HarborPropBuilder.buildPlazaRodPedestal(CFrame.new(shopPos.X - 9.5, groundY, shopPos.Z + 14.5), "GoldenBrickRod", "★ Golden Brick Rod").Parent = plazaFolder
+		HarborPropBuilder.buildPlazaRodPedestal(CFrame.new(shopPos.X + 1.5, groundY, shopPos.Z + 22.0), "PrismaticIndexRod", "🌈 Prismatic Index Rod").Parent = plazaFolder
 
-		-- Arcane Crystal Fish Figurines flanking the Fish Fusion Station!
+		-- Arcane Crystal Fish Figurines symmetrically flanking the South-wing Fish Fusion Station!
 		local fusionRef = workspace:FindFirstChild("FusionStation", true)
 		if fusionRef then
-			local fPos = if fusionRef:IsA("BasePart") then fusionRef.Position elseif fusionRef:IsA("Model") then fusionRef:GetPivot().Position else Vector3.new(18, 5.6, 18)
-			HarborPropBuilder.buildFusionCrystalPedestal(CFrame.new(fPos.X - 9.5, groundY, fPos.Z - 6.5), "SunburstMarlin", "Golden").Parent = plazaFolder
-			HarborPropBuilder.buildFusionCrystalPedestal(CFrame.new(fPos.X + 9.5, groundY, fPos.Z - 6.5), "PoseidonsTridentFish", "Rainbow").Parent = plazaFolder
+			local fPos = if fusionRef:IsA("BasePart") then fusionRef.Position elseif fusionRef:IsA("Model") then fusionRef:GetPivot().Position else Vector3.new(28, 4.2, 24.5)
+			HarborPropBuilder.buildFusionCrystalPedestal(CFrame.new(fPos.X - 10.0, groundY, fPos.Z - 4.5), "SunburstMarlin", "Golden").Parent = plazaFolder
+			HarborPropBuilder.buildFusionCrystalPedestal(CFrame.new(fPos.X + 10.0, groundY, fPos.Z - 4.5), "PoseidonsTridentFish", "Rainbow").Parent = plazaFolder
 		end
 
-		-- Flush Visual Harbor Teleport Pads at all 4 public Harbor Stations (with walk-up [E] Harbor Travel prompt!)
+		-- Flush Visual Harbor Teleport Pads at public Harbor Stations (ONE central Harbor Plaza hub + Shallow Dock!)
 		for _, st in ipairs(StationsConfig.List) do
 			if st.id ~= "MyPlot" then
 				local padPos = st.fallbackPos
@@ -2159,7 +2167,7 @@ function PlotController.Init()
 					end
 				end
 				-- Align pad cleanly onto surface height
-				local padY = if st.id == "ShallowDock" then 3.55 else groundY
+				local padY = if st.id == "ShallowDock" then 3.55 else groundY + 0.04
 				local builtPad = HarborPropBuilder.buildTeleportPad(CFrame.new(padPos.X, padY, padPos.Z), st.color, st.displayName)
 				builtPad.model.Parent = plazaFolder
 

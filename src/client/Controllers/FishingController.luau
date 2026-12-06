@@ -46,6 +46,8 @@ local biteBarScale: UIScale
 local biteBarStroke: UIStroke? = nil
 local autoTapToggleBtn: TextButton
 local autoTapScale: UIScale? = nil
+local autoFishToggleBtn: TextButton
+local autoFishScale: UIScale? = nil
 local biteHeaderLabel: TextLabel
 local bitePromptLabel: TextLabel
 local biteProgressFill: Frame
@@ -68,6 +70,10 @@ local biteAutoTapInterval = 0.52
 local heldRodId: string? = nil
 local heldRodLevel = 1
 local autoTapEnabled = true
+local autoFishEnabled = false
+local autoFishSessionCatches = 0
+local autoFishStatus: "READY" | "CASTING" | "REELING" | "BAG_FULL" | "FACE_WATER" | "SAILING" = "READY"
+local lastLocalAutoFishToggleAt = 0
 local autoTapAccum = 0
 local biteSplashPos: Vector3? = nil
 local lastManualTapAt = 0
@@ -83,6 +89,7 @@ local cooldownPill: Frame? = nil
 local cooldownFill: Frame? = nil
 local cooldownLabel: TextLabel? = nil
 local cooldownConn: RBXScriptConnection? = nil
+local updateAutoTapChip: () -> ()
 
 function FishingController.getCastCooldownRemaining(): number
 	local rem = castCooldownEndsAt - os.clock()
@@ -108,6 +115,7 @@ local function startCastCooldown(durationSec: number?)
 	if cooldownPill then
 		cooldownPill.Visible = true
 	end
+	pcall(updateAutoTapChip)
 	cooldownConn = RunService.RenderStepped:Connect(function()
 		local rem = castCooldownEndsAt - os.clock()
 		if rem <= 0 or phase ~= "Idle" then
@@ -118,6 +126,7 @@ local function startCastCooldown(durationSec: number?)
 				cooldownConn:Disconnect()
 				cooldownConn = nil
 			end
+			pcall(updateAutoTapChip)
 			return
 		end
 		local frac = math.clamp(1 - rem / math.max(0.05, castCooldownDur), 0, 1)
@@ -141,40 +150,122 @@ local function getHeldHighTierAutoInterval(): (boolean, number)
 	return ch.canAutoTap == true, ch.autoTapInterval or 0.52
 end
 
-local function updateAutoTapChip()
+local function getHeldAutoFishInterval(): number
+	local st = State.get()
+	local rId = heldRodId or (if type(st) == "table" and type(st.equippedRod) == "string" then st.equippedRod else "StarterRod")
+	local rLevels = if type(st) == "table" and type(st.rodLevels) == "table" then st.rodLevels else {}
+	local lvl = math.max(heldRodLevel, tonumber(rLevels[rId]) or 1)
+	return RodsConfig.getAutoFishReelInterval(rId, lvl)
+end
+
+updateAutoTapChip = function()
+	local snap = UIState.get()
+	local hasRodInHand = heldRodId ~= nil
+	local isFishingNow = (phase ~= "Idle")
+
+	-- 1. Primary Lv.1+ Player Auto-Fishing Pill (works on ALL rods with FULL uncapped Legendary/Mythic loot table!)
+	if autoFishToggleBtn then
+		local showAutoFish = (not snap.hudDimmed) and (hasRodInHand or isFishingNow or autoFishEnabled)
+		autoFishToggleBtn.Visible = showAutoFish
+		if showAutoFish then
+			local keyHint = if InputMode.isPC() then " [Z]" else ""
+			if autoFishEnabled then
+				if autoFishStatus == "BAG_FULL" then
+					autoFishToggleBtn.Text = "🤖 AUTO: BAG FULL"
+					autoFishToggleBtn.BackgroundColor3 = Palette.Colors.HeaderGold
+				elseif autoFishStatus == "FACE_WATER" then
+					autoFishToggleBtn.Text = "🤖 AUTO: FACE WATER"
+					autoFishToggleBtn.BackgroundColor3 = Palette.Colors.HeaderSky
+				elseif autoFishStatus == "SAILING" then
+					autoFishToggleBtn.Text = "🤖 AUTO: SAILING"
+					autoFishToggleBtn.BackgroundColor3 = Palette.Colors.HeaderSky
+				elseif phase == "Biting" then
+					autoFishToggleBtn.Text = "🤖 AUTO: REELING!"
+					autoFishToggleBtn.BackgroundColor3 = Palette.Colors.Success
+				elseif autoFishSessionCatches > 0 then
+					autoFishToggleBtn.Text = string.format("🤖 AUTO: ON (%d)%s", autoFishSessionCatches, keyHint)
+					autoFishToggleBtn.BackgroundColor3 = Palette.Colors.Success
+				else
+					autoFishToggleBtn.Text = "🤖 AUTO-FISH: ON" .. keyHint
+					autoFishToggleBtn.BackgroundColor3 = Palette.Colors.Success
+				end
+			else
+				autoFishToggleBtn.Text = "🤖 AUTO-FISH: OFF" .. keyHint
+				autoFishToggleBtn.BackgroundColor3 = Palette.Colors.PanelDark
+			end
+
+			if phase == "Biting" then
+				autoFishToggleBtn.AnchorPoint = Vector2.new(0.5, 1)
+				autoFishToggleBtn.Position = UDim2.new(0.5, 0, 1, -174)
+			elseif cooldownPill and cooldownPill.Visible then
+				-- Lift cleanly above the brief Re-Baiting bar so neither pill ever touches!
+				autoFishToggleBtn.AnchorPoint = Vector2.new(0.5, 1)
+				autoFishToggleBtn.Position = UDim2.new(0.5, 0, 1, -134)
+			else
+				-- Centered cleanly above FlexHotbar & bottom EXP bar (zero overlap with PC wings or mobile jump/bag!)
+				autoFishToggleBtn.AnchorPoint = Vector2.new(0.5, 1)
+				autoFishToggleBtn.Position = UDim2.new(0.5, 0, 1, -104)
+			end
+		end
+	end
+
+	-- 2. Secondary Captain+ Manual Auto-Tap Pill (shown only during manual biting when Auto-Fish is OFF)
 	if not autoTapToggleBtn then
 		return
 	end
-	local snap = UIState.get()
-	local hasHighTierInHand, handInterval = getHeldHighTierAutoInterval()
-	local isBitingWithAuto = (phase == "Biting" and biteCanAutoTap)
-	local showToggle = (not snap.hudDimmed) and (hasHighTierInHand or isBitingWithAuto)
+	local isBitingWithManualAutoTap = (not autoFishEnabled) and (phase == "Biting" and biteCanAutoTap)
+	local showToggle = (not snap.hudDimmed) and isBitingWithManualAutoTap
 	autoTapToggleBtn.Visible = showToggle
 	if not showToggle then
 		return
 	end
 
-	local displayInterval = if isBitingWithAuto then biteAutoTapInterval else handInterval
 	if autoTapEnabled then
-		autoTapToggleBtn.Text = string.format("🤖 AUTO: ON (%.2fs)", displayInterval)
+		autoTapToggleBtn.Text = string.format("⚡ TAP: ON (%.2fs)", biteAutoTapInterval)
 		autoTapToggleBtn.BackgroundColor3 = Palette.Colors.HeaderSky
 	else
-		autoTapToggleBtn.Text = "🤖 AUTO: OFF"
+		autoTapToggleBtn.Text = "⚡ TAP: OFF"
 		autoTapToggleBtn.BackgroundColor3 = Palette.Colors.PanelDark
 	end
 
-	-- Dock cleanly beside FlexHotbar when holding a high-tier rod, and slide onto top-right of BiteTimingBar while biting!
-	if phase == "Biting" then
-		autoTapToggleBtn.AnchorPoint = Vector2.new(1, 1)
-		autoTapToggleBtn.Position = UDim2.new(0.5, 170, 1, -172)
-	elseif InputMode.isPC() then
-		autoTapToggleBtn.AnchorPoint = Vector2.new(0, 1)
-		autoTapToggleBtn.Position = UDim2.new(0.5, 158, 1, -24)
-	else
-		-- Mobile/Tablet: sit cleanly above the FlexHotbar right edge, clear of BagBarBtn & Jump button!
-		autoTapToggleBtn.AnchorPoint = Vector2.new(0.5, 1)
-		autoTapToggleBtn.Position = UDim2.new(0.5, 0, 1, -76)
+	autoTapToggleBtn.AnchorPoint = Vector2.new(1, 1)
+	autoTapToggleBtn.Position = UDim2.new(0.5, 174, 1, -174)
+end
+
+local function setAutoFishEnabled(enabled: boolean, silent: boolean?)
+	if autoFishEnabled == enabled then
+		return
 	end
+	autoFishEnabled = enabled
+	autoTapAccum = 0
+	lastLocalAutoFishToggleAt = os.clock()
+	if enabled then
+		autoFishSessionCatches = 0
+		autoFishStatus = "READY"
+		if not silent then
+			ToastQueue.push({
+				text = "🤖 Player Auto-Fishing ON! (All tiers incl. Legendary & Mythic • Press [Z] to stop)",
+				color = Palette.Colors.Success,
+				duration = 2.6,
+				channel = "Center",
+				mergeKey = "AutoFishToggle",
+			})
+		end
+	else
+		autoFishStatus = "READY"
+		if not silent then
+			ToastQueue.push({
+				text = "🤖 Player Auto-Fishing OFF",
+				color = Palette.Colors.HeaderSky,
+				duration = 1.6,
+				channel = "Side",
+				mergeKey = "AutoFishToggle",
+			})
+		end
+	end
+	Net.get("UpdateSettings"):FireServer({ autoFish = autoFishEnabled })
+	updateAutoTapChip()
+	refreshBiteBarProgress()
 end
 
 local function setPhase(nextPhase: Phase)
@@ -237,7 +328,7 @@ local function refreshBiteBarProgress()
 	end
 
 	local isHighRarity = RarityConfig.RareOrBetter[biteRarity] == true
-	local autoRunning = biteCanAutoTap and autoTapEnabled
+	local autoRunning = autoFishEnabled or (biteCanAutoTap and autoTapEnabled)
 	if biteEffectiveTaps <= 1 then
 		bitePromptLabel.Text = if autoRunning then "🤖 AUTO / TAP REEL!" else "🎣  TAP REEL NOW!  !"
 	else
@@ -253,6 +344,13 @@ local function refreshBiteBarProgress()
 end
 
 local function pulseAutoTapPill()
+	if autoFishEnabled and autoFishScale and autoFishToggleBtn and autoFishToggleBtn.Visible then
+		autoFishScale.Scale = 1.12
+		TweenService:Create(autoFishScale, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Scale = 1.0,
+		}):Play()
+		return
+	end
 	if not autoTapScale or not autoTapToggleBtn or not autoTapToggleBtn.Visible then
 		return
 	end
@@ -375,11 +473,13 @@ local function showBiteBar(payload: any)
 			hideBiteBar()
 			return
 		end
-		-- High-Tier-Only Auto-Tap assist (CaptainRod / GoldenBrickRod / PrismaticIndexRod): manual taps stack seamlessly!
-		if biteCanAutoTap and autoTapEnabled and activeBiteToken then
+		-- Player Auto-Fishing (all rods Lv.1+) OR High-Tier Auto-Tap assist: manual taps always stack seamlessly!
+		local shouldAutoReel = (autoFishEnabled or (biteCanAutoTap and autoTapEnabled)) and activeBiteToken ~= nil
+		if shouldAutoReel then
+			local interval = if autoFishEnabled then math.min(biteAutoTapInterval, getHeldAutoFishInterval()) else biteAutoTapInterval
 			local safeDt = math.min(dt, 0.08)
 			autoTapAccum += safeDt
-			if autoTapAccum >= biteAutoTapInterval then
+			if autoTapAccum >= interval then
 				-- If player just tapped manually in the last 50ms, nudge auto-tap by 1 beat so visuals alternate cleanly!
 				if (os.clock() - lastManualTapAt) >= 0.05 then
 					autoTapAccum = 0
@@ -544,15 +644,33 @@ function FishingController.Init()
 	biteBarBtn.Visible = false
 	biteBarScale = biteBarBtn:FindFirstChildOfClass("UIScale") :: UIScale
 
-	-- Persistent Held-Rod High-Tier Auto-Tap Pill (visible whenever holding CaptainRod / GoldenBrickRod / PrismaticIndexRod!)
+	-- Primary Lv.1+ Player Auto-Fishing Toggle Pill (centered cleanly above FlexHotbar, zero wing overlap!)
+	autoFishToggleBtn = ChunkyUI.createGlossyButton({
+		name = "AutoFishToggle",
+		text = "🤖 AUTO-FISH: OFF",
+		size = UDim2.fromOffset(176, 32),
+		position = UDim2.new(0.5, 0, 1, -104),
+		anchorPoint = Vector2.new(0.5, 1),
+		color = Palette.Colors.PanelDark,
+		textSize = 11,
+		parent = biteBarGui,
+		zIndex = 16,
+		onClick = function()
+			setAutoFishEnabled(not autoFishEnabled)
+		end,
+	})
+	autoFishToggleBtn.Visible = false
+	autoFishScale = autoFishToggleBtn:FindFirstChildOfClass("UIScale")
+
+	-- Secondary High-Tier Manual Auto-Tap Pill (shown during manual bite when Auto-Fish is OFF)
 	autoTapToggleBtn = ChunkyUI.createGlossyButton({
 		name = "AutoTapToggle",
-		text = "🤖 AUTO: ON",
-		size = UDim2.fromOffset(146, 32),
-		position = UDim2.new(0.5, 158, 1, -24),
-		anchorPoint = Vector2.new(0, 1),
+		text = "⚡ TAP: ON",
+		size = UDim2.fromOffset(124, 32),
+		position = UDim2.new(0.5, 174, 1, -174),
+		anchorPoint = Vector2.new(1, 1),
 		color = Palette.Colors.HeaderSky,
-		textSize = 12,
+		textSize = 11,
 		parent = biteBarGui,
 		zIndex = 16,
 		onClick = function()
@@ -634,11 +752,11 @@ function FishingController.Init()
 	biteFill.Parent = timerTrack
 	ChunkyUI.addCorner(biteFill, UDim.new(1, 0))
 
-	-- Compact Cast Cooldown Pill (briefly shown during the 1.5s re-baiting window between casts)
+	-- Compact Cast Cooldown Pill (briefly shown cleanly above FlexHotbar during the 1.5s re-baiting window)
 	local cdPill = ChunkyUI.createPanel({
 		name = "CastCooldownPill",
-		size = UDim2.fromOffset(186, 30),
-		position = UDim2.new(0.5, 0, 1, -84),
+		size = UDim2.fromOffset(186, 28),
+		position = UDim2.new(0.5, 0, 1, -98),
 		anchorPoint = Vector2.new(0.5, 1),
 		bgColor = Palette.Colors.DarkPanelBg,
 		parent = biteBarGui,
@@ -760,6 +878,10 @@ function FishingController.Init()
 			activeBiteToken = nil
 			hideBiteBar()
 			setPhase("Idle")
+			if autoFishEnabled then
+				autoFishSessionCatches += 1
+				updateAutoTapChip()
+			end
 			if not payload.isFirstCatch then
 				startCastCooldown()
 			end
@@ -769,9 +891,12 @@ function FishingController.Init()
 		-- Quiet by default: Common/Uncommon standard catches show a crisp Toast;
 		-- Rare+, Mutated, First Catch, or New Index discovery gets the bigger celebration moment!
 		local isRareOrBetter = RarityConfig.RareOrBetter[payload.rarity] == true
+		local isEpicOrBetter = payload.rarity == "Epic" or payload.rarity == "Legendary" or payload.rarity == "Mythic"
 		local hasMut = (type(payload.mutation) == "string" and MutationsConfig.ById[payload.mutation] ~= nil)
 			or (type(payload.mutations) == "table" and #payload.mutations > 0)
-		local isBigMoment = isRareOrBetter or hasMut or payload.isFirstCatch or payload.isNewIndex
+		local isBigMoment = if autoFishEnabled
+			then (isEpicOrBetter or payload.sizeTier ~= nil or payload.isFirstCatch or payload.isNewIndex)
+			else (isRareOrBetter or hasMut or payload.isFirstCatch or payload.isNewIndex)
 
 		if payload.source == "Rod" then
 			if isBigMoment then
@@ -830,6 +955,9 @@ function FishingController.Init()
 		EffectsController.onEscape(wasInWater)
 
 		local reason = if type(payload) == "table" then payload.reason else ""
+		if reason == "Teleported" and autoFishEnabled then
+			setAutoFishEnabled(false, true)
+		end
 		if wasInWater or reason == "TooSlow" or reason == "LineSnapped" or reason == "TooEarly" then
 			startCastCooldown()
 		end
@@ -928,6 +1056,10 @@ function FishingController.Init()
 		if gameProcessed or UIState.get().hudDimmed then
 			return
 		end
+		if input.KeyCode == Enum.KeyCode.Z and UserInputService:GetFocusedTextBox() == nil then
+			setAutoFishEnabled(not autoFishEnabled)
+			return
+		end
 		if input.KeyCode == Enum.KeyCode.Space and phase == "Biting" then
 			FishingController.triggerAction()
 		elseif input.UserInputType == Enum.UserInputType.MouseButton1 and InputMode.isPC() then
@@ -962,12 +1094,20 @@ function FishingController.Init()
 	end
 	lp.CharacterAdded:Connect(watchCharacterTools)
 	State.onChanged(function(st)
-		-- Sync persisted settings.autoTap from server (skip brief 0.6s window right after local toggle click)
-		if type(st) == "table" and type(st.settings) == "table" and st.settings.autoTap ~= nil then
-			if (os.clock() - lastLocalAutoToggleAt) > 0.6 then
+		-- Sync persisted settings.autoTap & settings.autoFish from server (skip brief 0.6s window right after local toggle click)
+		if type(st) == "table" and type(st.settings) == "table" then
+			if st.settings.autoTap ~= nil and (os.clock() - lastLocalAutoToggleAt) > 0.6 then
 				local savedAuto = (st.settings.autoTap ~= false)
 				if autoTapEnabled ~= savedAuto then
 					autoTapEnabled = savedAuto
+					refreshBiteBarProgress()
+				end
+			end
+			if st.settings.autoFish ~= nil and (os.clock() - lastLocalAutoFishToggleAt) > 0.6 then
+				local savedAutoFish = (st.settings.autoFish == true)
+				if autoFishEnabled ~= savedAutoFish then
+					autoFishEnabled = savedAutoFish
+					autoFishStatus = "READY"
 					refreshBiteBarProgress()
 				end
 			end
@@ -979,6 +1119,73 @@ function FishingController.Init()
 	end)
 	InputMode.onChanged(function()
 		updateAutoTapChip()
+	end)
+
+	-- Player Auto-Fishing Loop (hands-free Cast -> Bite -> Reel using real held rod & zone with ZERO rarity cap!)
+	task.spawn(function()
+		local lastAutoCastSentAt = 0
+		while true do
+			task.wait(0.25)
+			if not autoFishEnabled then
+				continue
+			end
+			if UIState.get().hudDimmed then
+				continue
+			end
+			local char = Players.LocalPlayer.Character
+			local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+			if not char or not hum or hum.Health <= 0 then
+				continue
+			end
+			-- Pause cleanly while seated steering a Boat; auto-resumes once standing on deck!
+			if hum.Sit then
+				if autoFishStatus ~= "SAILING" then
+					autoFishStatus = "SAILING"
+					updateAutoTapChip()
+				end
+				continue
+			end
+			if phase ~= "Idle" then
+				local nextSt: "CASTING" | "REELING" = if phase == "Biting" then "REELING" else "CASTING"
+				if autoFishStatus ~= nextSt then
+					autoFishStatus = nextSt
+					updateAutoTapChip()
+				end
+				continue
+			end
+			if FishingController.getCastCooldownRemaining() > 0.05 then
+				continue
+			end
+			if (os.clock() - lastAutoCastSentAt) < 0.75 then
+				continue
+			end
+
+			local st = State.get()
+			local bagCount = tonumber(st.bagCount) or 0
+			local bagCap = math.max(1, tonumber(st.bagCapacity) or 5)
+			if bagCount >= bagCap then
+				if autoFishStatus ~= "BAG_FULL" then
+					autoFishStatus = "BAG_FULL"
+					updateAutoTapChip()
+				end
+				continue
+			end
+
+			local check = WaterCheck.validateCast(char, nil)
+			if check.ok and check.splashPos then
+				if autoFishStatus ~= "CASTING" then
+					autoFishStatus = "CASTING"
+					updateAutoTapChip()
+				end
+				lastAutoCastSentAt = os.clock()
+				Net.get("Cast"):FireServer(check.splashPos)
+			else
+				if autoFishStatus ~= "FACE_WATER" then
+					autoFishStatus = "FACE_WATER"
+					updateAutoTapChip()
+				end
+			end
+		end
 	end)
 
 	-- Live Water Cast Target Ring loop (pulses cleanly on verified open water when idle!)

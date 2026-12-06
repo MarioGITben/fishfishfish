@@ -97,7 +97,7 @@ function RodToolService.buildFlexFishTool(fish: DataService.CaughtFish): Tool
 	tool:SetAttribute("FlexFishUid", fish.uid)
 	tool:SetAttribute("FlexFishId", fish.fishId)
 
-	tool.GripPos = Vector3.new(0, -0.25, -0.45)
+	tool.GripPos = Vector3.new(0, -0.05, -0.10)
 	tool.GripForward = Vector3.new(0, 0, -1)
 	tool.GripRight = Vector3.new(1, 0, 0)
 	tool.GripUp = Vector3.new(0, 1, 0)
@@ -129,8 +129,8 @@ function RodToolService.buildFlexFishTool(fish: DataService.CaughtFish): Tool
 		-- Bounding-box-driven forward/vertical torso clearance so upscaled fish & leviathans never clip into the player!
 		-- Note: Fish nose faces -Z and width is X before the 90-deg Y pivot, so bboxSize.X = chest-to-flank thickness & bboxSize.Y = height.
 		local _, bboxSize = fishModel:GetBoundingBox()
-		local extraLift = 0.35 + bboxSize.Y * 0.38
-		local extraFwd = -(0.65 + bboxSize.X * 0.55)
+		local extraLift = 0.14 + bboxSize.Y * 0.32
+		local extraFwd = -(0.34 + bboxSize.X * 0.46)
 		fishModel:PivotTo(handle.CFrame * CFrame.new(0, extraLift, extraFwd) * CFrame.Angles(0, math.rad(90), math.rad(10)))
 
 		-- Keep Tail, Mythic Mouth/Jaw & Mythic Left/Right Wings articulated via Motor6Ds so held fish come ALIVE in your hands!

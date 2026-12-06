@@ -207,11 +207,12 @@ function PlotService.teleportToPlot(player: Player)
 end
 
 function PlotService.resolveStationCFrame(player: Player, stationId: string): CFrame?
-	local info = StationsConfig.ById[stationId]
-	if not info then
+	local resolvedId = StationsConfig.resolveStationId(stationId)
+	local info = if resolvedId then StationsConfig.ById[resolvedId] else nil
+	if not info or not resolvedId then
 		return nil
 	end
-	if stationId == "MyPlot" then
+	if resolvedId == "MyPlot" then
 		local spawnPart = PlotService.getPlotPart(player, "PlotSpawn")
 		if spawnPart then
 			return spawnPart.CFrame + Vector3.new(0, 3.2, 0)
@@ -239,7 +240,8 @@ function PlotService.resolveStationCFrame(player: Player, stationId: string): CF
 end
 
 function PlotService.teleportToStation(player: Player, stationId: any): boolean
-	if not StationsConfig.isValidStation(stationId) then
+	local id = StationsConfig.resolveStationId(stationId)
+	if not id then
 		Net.get("ActionError"):FireClient(player, {
 			code = "InvalidStation",
 			message = "Unknown Harbor station! Sail your Boat to visit islands.",
@@ -247,7 +249,6 @@ function PlotService.teleportToStation(player: Player, stationId: any): boolean
 		return false
 	end
 
-	local id = stationId :: string
 	local targetCF = PlotService.resolveStationCFrame(player, id)
 	if not targetCF then
 		return false

@@ -211,12 +211,29 @@ local BASE_HOLD_BY_RARITY: { [string]: number } = {
 	Mythic = 0.55,
 }
 
--- Auto-Tap assist is exclusively unlocked on high-tier rods (order >= 4: Harbor Captain Rod, Golden Brick Rod, Prismatic Index Rod)!
+-- Auto-Tap assist in manual mode is unlocked on high-tier rods (order >= 4: Harbor Captain Rod, Golden Brick Rod, Prismatic Index Rod).
+-- Player Auto-Fishing (hands-free Cast + Reel with ALL fish tiers including Legendary & Mythic!) works on ALL 6 rods from Lv.1!
 local BASE_AUTO_TAP_BY_ORDER: { [number]: number } = {
 	[4] = 0.52, -- Harbor Captain Rod
 	[5] = 0.44, -- Golden Brick Rod
 	[6] = 0.38, -- Prismatic Index Rod
 }
+
+local BASE_AUTO_FISH_BY_ORDER: { [number]: number } = {
+	[1] = 0.62, -- Wooden Pier Rod
+	[2] = 0.56, -- Teal Spinner
+	[3] = 0.50, -- Coral Striker
+	[4] = 0.44, -- Harbor Captain Rod
+	[5] = 0.38, -- Golden Brick Rod
+	[6] = 0.32, -- Prismatic Index Rod
+}
+
+local function getAutoFishReelInterval(rodId: string?, rodLevel: number?): number
+	local rod = if type(rodId) == "string" then (ById[rodId] or List[1]) else List[1]
+	local lvl = math.clamp(math.floor(tonumber(rodLevel) or 1), 1, MAX_UPGRADE_LEVEL)
+	local base = BASE_AUTO_FISH_BY_ORDER[rod.order] or 0.62
+	return math.max(0.26, math.floor((base * (1 - (lvl - 1) * 0.06)) * 100 + 0.5) / 100)
+end
 
 local function canUseAutoTap(rodId: string?): boolean
 	if type(rodId) ~= "string" then
@@ -312,6 +329,7 @@ return {
 	getRodStats = getRodStats,
 	getUpgradeCost = getUpgradeCost,
 	getCatchChallenge = getCatchChallenge,
+	getAutoFishReelInterval = getAutoFishReelInterval,
 	canUseAutoTap = canUseAutoTap,
 	canUseCatchFilter = canUseCatchFilter,
 }

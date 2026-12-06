@@ -159,7 +159,7 @@ function PcHotbarController.Init()
 	bottomDock = Instance.new("Frame")
 	bottomDock.Name = "PcBottomVoxelDock"
 	bottomDock.Size = UDim2.fromOffset(852, 64)
-	bottomDock.Position = UDim2.new(0.5, 0, 1, -10)
+	bottomDock.Position = UDim2.new(0.5, 0, 1, -34)
 	bottomDock.AnchorPoint = Vector2.new(0.5, 1)
 	bottomDock.BackgroundTransparency = 1
 	bottomDock.Parent = pcGui

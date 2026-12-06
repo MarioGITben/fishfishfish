@@ -47,6 +47,9 @@ Progression.XpMultiplierBySource = {
 	Net = 0.25,
 } :: { [string]: number }
 
+-- Sale XP bonus: players earn 40% of a fish's rarity catch XP on every fish sold (Stall, Coral Bay & Offline!)
+Progression.SaleXpRatio = 0.40
+
 -- Minimum PLAYER level required. Checked on the server; clients only mirror it for UI.
 Progression.Gates = {
 	Rod = { StarterRod = 1, TealSpinner = 3, CoralStriker = 8, CaptainRod = 15, GoldenBrickRod = 25 },
@@ -69,6 +72,7 @@ Progression.Gates = {
 	AquariumLevel = { [2] = 8, [3] = 17, [4] = 27 },
 	RodUpgradeLevel = { [2] = 5, [3] = 12, [4] = 20, [5] = 30 }, -- by TARGET upgrade level
 	Zone = { MythicZone = 25 },
+	Automation = { AutoStock = 8, AutoCollectCash = 12 },
 } :: { [string]: { [any]: number } }
 
 -- Waiting-time knobs
@@ -133,6 +137,8 @@ function Progression.getRequiredLevel(category: string, key: any): number
 		v = g.RodUpgradeLevel[tonumber(key) or 0]
 	elseif category == "Zone" then
 		v = g.Zone[key]
+	elseif category == "Automation" then
+		v = g.Automation[key]
 	end
 	return math.max(1, v or 1)
 end
@@ -209,6 +215,14 @@ function Progression.getUnlocksAtLevel(level: number): { string }
 	for id, lv in pairs(g.Zone) do
 		if lv == level then
 			table.insert(out, prettify(id))
+		end
+	end
+	if g.Automation then
+		if g.Automation.AutoStock == level then
+			table.insert(out, "🤖 Auto-Stocking (Stall)")
+		end
+		if g.Automation.AutoCollectCash == level then
+			table.insert(out, "💰 Auto-Collect Cash")
 		end
 	end
 	table.sort(out)

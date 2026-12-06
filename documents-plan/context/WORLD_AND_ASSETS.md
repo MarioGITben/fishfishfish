@@ -6,10 +6,11 @@
 
 - **`Workspace.HarborWorld`** (Persistent):
   - **Coastal Water & Sky Atmosphere**: All 14 ocean/island water surfaces use generated PBR `MaterialService.HarborOceanRipple` (`Ice` variant) + dual counter-scrolling `"AnimatedWaterTex"` wave layers + `"HarborShoreFoam"` lapping strips; `Lighting.HarborSky` swaps cleanly between the Coastal Harbor Day skybox (`4524901329..4524901978`) and a seamless starry Night-Tide sky (`6444884337/6412503613`, `3,800` stars, `MoonAngularSize = 15`) alongside volumetric `Terrain.Clouds`, `BlockyClouds`, `SunRays`, `Atmosphere` color/decay, water tints (`WorldCycleService.luau`), 5 circling coastal seagulls, and a mute-respecting wave/swell soundscape (`DioramaMotionController.luau`).
-  - `ShopStall` (Physical Harbor Shop): `(38.5, 5.6, 0.0)` — `harborShopRange = 26` (flanked by 3 client-rendered prestige Rod Showcase Pedestals)
-  - `FusionStation`: Harbor Shop plaza — `stationRange = 20` (flanked by 2 Crystal Fish Figurine Pedestals)
-  - `HarborLeaderboardPavilion`: `(18, 3.55, -26)` facing `+Z` Boulevard — 3 live `SurfaceGui` Global Leaderboard boards + `LeaderboardPrompt`
-  - `MarketDemandBoard`: displays rotating `+50%` In-Demand fish (`DemandBoardText`)
+  - **`HarborPlaza` (Expanded `66 × 68` Courtyard, `X=[7..73], Z=[-34..+34]`, top `Y=3.7`, radial cobblestone walkways + ONE unified central `HarborPlaza` Teleport Pad at `(28, 3.7, 0)`)**:
+    - `ShopStall` (Physical Harbor Shop): `(50.0, 5.6, 0.0)` facing West — `harborShopRange = 26` (flanked by 3 client-rendered prestige Rod Showcase Pedestals clear of Demand Board)
+    - `FusionStation` (South Wing): `(28.0, 4.2, +24.5)` — `stationRange = 20` (flanked symmetrically by 2 Crystal Fish Figurine Pedestals)
+    - `HarborLeaderboardPavilion` (North Wing): `(24.0, 3.7, -28.0)` facing `+Z` courtyard — 100% on solid paved plaza floor, 3 live `SurfaceGui` Global Leaderboard boards + Top-3 Avatar Podiums + `LeaderboardPrompt`
+    - `MarketDemandBoard` (Northeast Flank): `(50.5, 4.2, -23.5)` angled `+28°` Y into courtyard — unobstructed `+50%` In-Demand fish display (`DemandBoardText`)
   - `WestSpawnPlaza`, `PublicHub`, `HarborBoulevard` (runs along `Z = 0`), `ShallowDock` (spawn `(95, 6, -6)`), `Ocean`, `OceanChannelBuoys`, `SharkZones`, `SharkWaterVisuals`, `BoulevardDecor`, `BlockyClouds`.
 - **`Workspace.CoralBayIsland`**: Dock at `(-150, 0.85, 616)`, fishing spawn `(215, 6, -6)` / island bounds; contains `IslandSellStall` (70% quick-sell), `TreasureChest` (10m CD), `ReturnBoatPost`, 12 rotating Hot Spots.
 - **Expanded Ocean (`5400 × 5400`) & Open Sea (`DeepOcean`)**: Symmetric 3×3 `OuterOcean_*` / `WaterSafetyFloor_*` / `OceanFloor_*` grid centered on Harbor `(-134, 0)` (`X ∈ [-2834, +2566]`, `Z ∈ [-2700, +2700]`, Boat clamp `±2,386` studs, Walls `±2,466` studs).

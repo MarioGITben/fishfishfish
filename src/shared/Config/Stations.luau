@@ -28,26 +28,15 @@ local List: { StationInfo } = {
 		lookAtPos = nil,
 	},
 	{
-		id = "HarborShop",
-		displayName = "Harbor Shop",
+		id = "HarborPlaza",
+		displayName = "Harbor Plaza",
 		icon = "⚓",
-		subtitle = "Buy Rods, Bags, Boats & Fishing Nets",
+		subtitle = "Harbor Shop, Fish Fusion, Demand Board & Leaderboards",
 		color = Color3.fromRGB(246, 178, 38),
-		landmarkName = "ShopStall",
-		frontOffset = Vector3.new(-12, 2.2, 0),
-		fallbackPos = Vector3.new(26.5, 7.2, 0),
-		lookAtPos = Vector3.new(38.5, 7.2, 0),
-	},
-	{
-		id = "FusionStation",
-		displayName = "Fish Fusion Station",
-		icon = "⚡",
-		subtitle = "Combine 3 identical fish for rare mutations",
-		color = Color3.fromRGB(168, 92, 248),
-		landmarkName = "FusionStation",
-		frontOffset = Vector3.new(0, 2.2, -10),
-		fallbackPos = Vector3.new(18, 7.2, 10),
-		lookAtPos = Vector3.new(18, 7.2, 20),
+		landmarkName = nil, -- Central courtyard hub pad directly between Shop, Fusion & Leaderboards!
+		frontOffset = Vector3.new(0, 3.2, 0),
+		fallbackPos = Vector3.new(28, 7.0, 0),
+		lookAtPos = Vector3.new(50, 7.0, 0),
 	},
 	{
 		id = "ShallowDock",
@@ -60,17 +49,13 @@ local List: { StationInfo } = {
 		fallbackPos = Vector3.new(95, 7.0, -6),
 		lookAtPos = Vector3.new(115, 7.0, -6),
 	},
-	{
-		id = "LeaderboardPlaza",
-		displayName = "Leaderboard Plaza",
-		icon = "🏆",
-		subtitle = "Global Top 25 rankings & Harbor Hub",
-		color = Color3.fromRGB(255, 198, 48),
-		landmarkName = "HarborLeaderboardPavilion",
-		frontOffset = Vector3.new(0, 3.2, 10),
-		fallbackPos = Vector3.new(18, 7.0, -14),
-		lookAtPos = Vector3.new(18, 7.0, -26),
-	},
+}
+
+-- Backward-compatible aliases for nearby plaza landmarks now unified into HarborPlaza
+local Aliases: { [string]: string } = {
+	HarborShop = "HarborPlaza",
+	FusionStation = "HarborPlaza",
+	LeaderboardPlaza = "HarborPlaza",
 }
 
 local ById: { [string]: StationInfo } = {}
@@ -78,12 +63,28 @@ for _, st in ipairs(List) do
 	ById[st.id] = st
 end
 
+local function resolveStationId(stationId: any): string?
+	if type(stationId) ~= "string" then
+		return nil
+	end
+	if ById[stationId] then
+		return stationId
+	end
+	local aliased = Aliases[stationId]
+	if aliased and ById[aliased] then
+		return aliased
+	end
+	return nil
+end
+
 local function isValidStation(stationId: any): boolean
-	return type(stationId) == "string" and ById[stationId] ~= nil
+	return resolveStationId(stationId) ~= nil
 end
 
 return {
 	List = List,
 	ById = ById,
+	Aliases = Aliases,
+	resolveStationId = resolveStationId,
 	isValidStation = isValidStation,
 }

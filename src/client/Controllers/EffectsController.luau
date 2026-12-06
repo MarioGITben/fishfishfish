@@ -4281,6 +4281,9 @@ function EffectsController.Init()
 	local heldJawSet: { [Motor6D]: { baseC0: CFrame, phase: number, isPitch: boolean } } = {}
 	local heldWingSet: { [Motor6D]: { baseC0: CFrame, phase: number, side: number, isPitch: boolean } } = {}
 	local titleBillboardSet: { [BillboardGui]: { grad: UIGradient?, glowStroke: UIStroke?, baseOffsetY: number, vfxStyle: string, phase: number } } = {}
+	local rodBodyGlowSet: { [BasePart]: { segFrac: number, baseTrans: number, isPrismatic: boolean, phase: number } } = {}
+	local rodPulseRingSet: { [BasePart]: { weld: Weld?, startPos: Vector3, endPos: Vector3, baseRad: number, phase: number, speed: number, isPrismatic: boolean } } = {}
+	local rodBodyArcSet: { [Beam]: { amp: number, isPrismatic: boolean, nextSnap: number } } = {}
 	local handlePhaseMap: { [Instance]: number } = {}
 	local prismSeedCounter = 0
 
@@ -4408,6 +4411,41 @@ function EffectsController.Init()
 			}
 		end
 	end
+	local function trackRodBodyGlow(inst: Instance)
+		if inst:IsA("BasePart") then
+			rodBodyGlowSet[inst] = {
+				segFrac = tonumber(inst:GetAttribute("SegmentFrac")) or 0.5,
+				baseTrans = tonumber(inst:GetAttribute("BaseTrans")) or 0.55,
+				isPrismatic = inst:GetAttribute("IsPrismatic") == true,
+				phase = math.random() * 1.2,
+			}
+		end
+	end
+	local function trackRodPulseRing(inst: Instance)
+		if inst:IsA("BasePart") then
+			local w = inst:FindFirstChild("PulseRingWeld")
+			local sp = inst:GetAttribute("StartPos")
+			local ep = inst:GetAttribute("EndPos")
+			rodPulseRingSet[inst] = {
+				weld = if w and w:IsA("Weld") then w else nil,
+				startPos = if typeof(sp) == "Vector3" then sp else Vector3.new(0, 0, -1),
+				endPos = if typeof(ep) == "Vector3" then ep else Vector3.new(0, 0, -7),
+				baseRad = tonumber(inst:GetAttribute("BaseRad")) or 0.42,
+				phase = tonumber(inst:GetAttribute("RingPhase")) or 0,
+				speed = tonumber(inst:GetAttribute("RingSpeed")) or 0.75,
+				isPrismatic = inst:GetAttribute("IsPrismatic") == true,
+			}
+		end
+	end
+	local function trackRodBodyArc(inst: Instance)
+		if inst:IsA("Beam") then
+			rodBodyArcSet[inst] = {
+				amp = tonumber(inst:GetAttribute("ArcAmp")) or 0.55,
+				isPrismatic = inst:GetAttribute("IsPrismatic") == true,
+				nextSnap = 0,
+			}
+		end
+	end
 
 	for _, inst in ipairs(CollectionService:GetTagged("PrismaticRodNeon")) do trackPrismNeon(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("PrismaticRodLight")) do trackPrismLight(inst) end
@@ -4421,6 +4459,9 @@ function EffectsController.Init()
 	for _, inst in ipairs(CollectionService:GetTagged("HeldFishWingLJoint")) do trackHeldWingL(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("HeldFishWingRJoint")) do trackHeldWingR(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("HarborTitleBillboard")) do trackTitleBillboard(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("RodBodyGlow")) do trackRodBodyGlow(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("RodBodyPulseRing")) do trackRodPulseRing(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("RodBodyArc")) do trackRodBodyArc(inst) end
 
 	CollectionService:GetInstanceAddedSignal("PrismaticRodNeon"):Connect(trackPrismNeon)
 	CollectionService:GetInstanceRemovedSignal("PrismaticRodNeon"):Connect(function(inst)
@@ -4472,6 +4513,18 @@ function EffectsController.Init()
 	CollectionService:GetInstanceAddedSignal("HarborTitleBillboard"):Connect(trackTitleBillboard)
 	CollectionService:GetInstanceRemovedSignal("HarborTitleBillboard"):Connect(function(inst)
 		if inst:IsA("BillboardGui") then titleBillboardSet[inst] = nil end
+	end)
+	CollectionService:GetInstanceAddedSignal("RodBodyGlow"):Connect(trackRodBodyGlow)
+	CollectionService:GetInstanceRemovedSignal("RodBodyGlow"):Connect(function(inst)
+		if inst:IsA("BasePart") then rodBodyGlowSet[inst] = nil end
+	end)
+	CollectionService:GetInstanceAddedSignal("RodBodyPulseRing"):Connect(trackRodPulseRing)
+	CollectionService:GetInstanceRemovedSignal("RodBodyPulseRing"):Connect(function(inst)
+		if inst:IsA("BasePart") then rodPulseRingSet[inst] = nil end
+	end)
+	CollectionService:GetInstanceAddedSignal("RodBodyArc"):Connect(trackRodBodyArc)
+	CollectionService:GetInstanceRemovedSignal("RodBodyArc"):Connect(function(inst)
+		if inst:IsA("Beam") then rodBodyArcSet[inst] = nil end
 	end)
 
 	-- Proud Two-Hand Showcase Arm Pose whenever holding a Flex Fish Tool (leaves legs 100% free for walking!)
@@ -4624,6 +4677,66 @@ function EffectsController.Init()
 				part.Size = Vector3.new(d, d, d)
 				if info.isHalo then
 					part.Transparency = math.clamp((if isLocalRod and bobberIsBiting then 0.40 else 0.58) - 0.08 * math.sin(tNow * 4.8 + info.phase), 0.25, 0.78)
+				end
+			end
+		end
+
+		-- 2b. Full-Body Anime Rod Glow Wave + Traveling Energy Rings + Shaft Lightning Arcs (surges 2.2x on Fish Bite!)
+		for part, info in pairs(rodBodyGlowSet) do
+			if not part.Parent then
+				rodBodyGlowSet[part] = nil
+			elseif part:IsDescendantOf(workspace) and (not camPos or (camPos - part.Position).Magnitude <= 120) then
+				local isLocalRod = localChar ~= nil and part:IsDescendantOf(localChar)
+				local speedMult = if isLocalRod and bobberIsBiting then 2.2 else 1.0
+				local wave = 0.5 + 0.5 * math.sin(tNow * 3.8 * speedMult - info.segFrac * 4.8)
+				local surgeLift = if isLocalRod and bobberIsBiting then 0.22 else 0
+				part.Transparency = math.clamp(info.baseTrans - wave * 0.24 - surgeLift, 0.14, 0.88)
+				if info.isPrismatic then
+					local hue = (tNow * 0.34 - info.segFrac * 0.65) % 1
+					part.Color = Color3.fromHSV(hue, 0.78, 1.0)
+				end
+			end
+		end
+		for ring, info in pairs(rodPulseRingSet) do
+			if not ring.Parent then
+				rodPulseRingSet[ring] = nil
+			elseif ring:IsDescendantOf(workspace) and info.weld and info.weld.Parent and (not camPos or (camPos - ring.Position).Magnitude <= 120) then
+				local isLocalRod = localChar ~= nil and ring:IsDescendantOf(localChar)
+				local spd = info.speed * (if isLocalRod and bobberIsBiting then 2.2 else 1.0)
+				local prog = (tNow * spd + info.phase) % 1
+				local pos = info.startPos:Lerp(info.endPos, prog)
+				info.weld.C0 = CFrame.new(pos) * CFrame.Angles(0, math.rad(90), 0)
+				local rad = info.baseRad * (0.72 + prog * 0.62)
+				ring.Size = Vector3.new(0.08, rad, rad)
+				local fade = math.sin(prog * math.pi)
+				ring.Transparency = math.clamp(1 - fade * (if isLocalRod and bobberIsBiting then 0.85 else 0.65), 0.14, 0.96)
+				if info.isPrismatic then
+					ring.Color = Color3.fromHSV((tNow * 0.38 + info.phase) % 1, 0.80, 1.0)
+				end
+			end
+		end
+		for bolt, info in pairs(rodBodyArcSet) do
+			if not bolt.Parent then
+				rodBodyArcSet[bolt] = nil
+			elseif bolt:IsDescendantOf(workspace) then
+				local pPart = bolt.Parent
+				if pPart and pPart:IsA("BasePart") and (not camPos or (camPos - pPart.Position).Magnitude <= 120) then
+					local isLocalRod = localChar ~= nil and bolt:IsDescendantOf(localChar)
+					local snapDt = if isLocalRod and bobberIsBiting then 0.045 else 0.085
+					if tNow >= info.nextSnap then
+						info.nextSnap = tNow + snapDt + math.random() * 0.025
+						local amp = info.amp * (if isLocalRod and bobberIsBiting then 1.55 else 1.0)
+						bolt.CurveSize0 = (math.random() * 2 - 1) * amp
+						bolt.CurveSize1 = (math.random() * 2 - 1) * amp
+						if info.isPrismatic then
+							local h = (tNow * 0.42 + math.random() * 0.25) % 1
+							bolt.Color = ColorSequence.new({
+								ColorSequenceKeypoint.new(0, Color3.fromHSV(h, 0.82, 1.0)),
+								ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+								ColorSequenceKeypoint.new(1, Color3.fromHSV((h + 0.35) % 1, 0.82, 1.0)),
+							})
+						end
+					end
 				end
 			end
 		end

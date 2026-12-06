@@ -1,7 +1,7 @@
 --!strict
 
 -- Harbor Station Teleport Modal Controller:
--- Quick-travel menu for the 5 core Harbor landmarks (My Plot, Harbor Shop, Fusion Station, Shallow Dock, Leaderboard Plaza).
+-- Quick-travel menu for the 3 core Harbor landmarks (My Plot, Harbor Plaza, Shallow Dock).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -70,7 +70,7 @@ function TeleportController.mount(menusGui: ScreenGui)
 		icon = "🧭",
 		layout = "Center",
 		maxWidth = 490,
-		maxHeight = 456,
+		maxHeight = 326,
 		headerColor = Palette.Colors.HeaderSky,
 		parent = menusGui,
 	})

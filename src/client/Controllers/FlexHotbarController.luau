@@ -197,7 +197,7 @@ local function refreshLayout()
 	end
 	local snap = UIState.get()
 	barFrame.Visible = not snap.hudDimmed and not snap.isFishing
-	barFrame.Position = UDim2.new(0.5, 0, 1, -10)
+	barFrame.Position = UDim2.new(0.5, 0, 1, -34)
 	updateResponsiveScale()
 end
 
@@ -215,7 +215,7 @@ function FlexHotbarController.Init()
 	barFrame = ChunkyUI.createPanel({
 		name = "FlexHotbar",
 		size = UDim2.fromOffset(312, 64),
-		position = UDim2.new(0.5, 0, 1, -10),
+		position = UDim2.new(0.5, 0, 1, -34),
 		anchorPoint = Vector2.new(0.5, 1),
 		bgColor = Palette.Colors.DarkPanelBg,
 		cornerDots = true,

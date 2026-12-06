@@ -33,6 +33,9 @@ export type OfflineCatchSummary = {
 	stallSoldCount: number,
 	stallCashEarned: number,
 	estimatedFishValue: number,
+	offlineSaleXp: number,
+	autoStockActive: boolean,
+	autoCollectActive: boolean,
 	hitCap: boolean,
 	canUpgradeCap: boolean,
 }
@@ -120,6 +123,9 @@ function IdleService.computeOfflineCatches(
 		stallSoldCount = 0,
 		stallCashEarned = 0,
 		estimatedFishValue = 0,
+		offlineSaleXp = 0,
+		autoStockActive = false,
+		autoCollectActive = false,
 		hitCap = safeElapsed >= maxSeconds,
 		canUpgradeCap = clampedCapHours < 4,
 	}
@@ -136,19 +142,56 @@ local function checkOfflineOnJoin(player: Player, data: DataService.PlayerData)
 	local bucketFree = math.max(0, DataService.getBucketCapacity(data) - #data.bucketContents)
 	local summary = IdleService.computeOfflineCatches(elapsed, data.offlineCapHours, data.autoRods, data.nets, bucketFree)
 
-	-- Offline Market Stall sales for already-stocked fish (honoring Aquarium prestige bonus!)
+	-- Lv.8+ Offline Auto-Stocking & Lv.12+ Offline Auto-Collect Cash
+	local canAutoStock = Progression.isUnlocked("Automation", "AutoStock", data.level)
+		and (not data.settings or data.settings.autoStock ~= false)
+	local canAutoCollect = Progression.isUnlocked("Automation", "AutoCollectCash", data.level)
+		and (not data.settings or data.settings.autoCollectCash ~= false)
+	summary.autoStockActive = canAutoStock
+	summary.autoCollectActive = canAutoCollect
+
+	-- Count available unlocked fish for offline sales (existing stock + unlocked bucket/bag when Lv.8 Auto-Stock is active!)
 	local stock = data.marketStock or {}
-	local soldCount = IdleService.computeOfflineSales(summary.cappedSeconds, data.customerLevel or 1, #stock)
+	local availableToSell: { DataService.CaughtFish } = {}
+	for _, item in ipairs(stock) do
+		if type(item) == "table" then
+			table.insert(availableToSell, item)
+		end
+	end
+	if canAutoStock then
+		local stockCap = DataService.getMarketStockCapacity(data)
+		local extraCap = math.max(0, stockCap - #availableToSell) + summary.fishCount
+		local function appendUnlocked(list: { DataService.CaughtFish }?)
+			if type(list) ~= "table" then
+				return
+			end
+			for _, item in ipairs(list) do
+				if #availableToSell >= #stock + extraCap then
+					break
+				end
+				if type(item) == "table" and item.locked ~= true then
+					table.insert(availableToSell, item)
+				end
+			end
+		end
+		appendUnlocked(data.bucketContents)
+		appendUnlocked(data.bagContents)
+	end
+
+	local soldCount = IdleService.computeOfflineSales(summary.cappedSeconds, data.customerLevel or 1, #availableToSell)
 	local aqBonus = 1 + DataService.getAquariumMarketBonus(data)
 	local stallCash = 0
+	local saleXp = 0
 	for i = 1, soldCount do
-		local item = stock[i]
+		local item = availableToSell[i]
 		if type(item) == "table" then
 			stallCash += math.max(1, math.floor((tonumber(item.value) or 0) * aqBonus + 0.5))
+			saleXp += DataService.computeSaleXp(tostring(item.rarity or "Common"))
 		end
 	end
 	summary.stallSoldCount = soldCount
 	summary.stallCashEarned = stallCash
+	summary.offlineSaleXp = saleXp
 
 	-- Friendly estimated fish value preview for the Welcome Back summary
 	local zoneId = getHighestUnlockedZone(data)
@@ -225,22 +268,58 @@ function IdleService.Init()
 			end
 		end
 
-		-- Execute offline Market Stall sales from already-stocked fish into Register!
+		-- Execute offline Market Stall sales (+ Lv.8 Auto-Stock refill + Lv.12 Auto-Collect directly into Wallet + 40% Sale XP!)
 		local actualSold = 0
 		local actualCash = 0
+		local actualSaleXp = 0
 		local aqBonus = 1 + DataService.getAquariumMarketBonus(data)
+		local canAutoStock = summary.autoStockActive == true
+			and Progression.isUnlocked("Automation", "AutoStock", data.level)
+			and (not data.settings or data.settings.autoStock ~= false)
+		local canAutoCollect = summary.autoCollectActive == true
+			and Progression.isUnlocked("Automation", "AutoCollectCash", data.level)
+			and (not data.settings or data.settings.autoCollectCash ~= false)
+
+		local function pullNextUnlockedForSale(): DataService.CaughtFish?
+			if #data.marketStock > 0 then
+				return table.remove(data.marketStock, 1)
+			end
+			if not canAutoStock then
+				return nil
+			end
+			for _, srcList in ipairs({ data.bucketContents, data.bagContents }) do
+				if type(srcList) == "table" then
+					for idx, cand in ipairs(srcList) do
+						if type(cand) == "table" and cand.locked ~= true then
+							return table.remove(srcList, idx)
+						end
+					end
+				end
+			end
+			return nil
+		end
+
 		for _ = 1, summary.stallSoldCount do
-			if #data.marketStock == 0 then
+			local soldFish = pullNextUnlockedForSale()
+			if not soldFish then
 				break
 			end
-			local soldFish = table.remove(data.marketStock, 1)
-			if type(soldFish) == "table" then
-				local saleVal = math.max(1, math.floor((tonumber(soldFish.value) or 0) * aqBonus + 0.5))
-				data.registerCash += saleVal
-				data.stats.totalEarned += saleVal
-				actualSold += 1
-				actualCash += saleVal
+			local saleVal = math.max(1, math.floor((tonumber(soldFish.value) or 0) * aqBonus + 0.5))
+			actualSold += 1
+			actualCash += saleVal
+			actualSaleXp += DataService.computeSaleXp(tostring(soldFish.rarity or "Common"))
+		end
+
+		if actualCash > 0 then
+			if canAutoCollect then
+				DataService.addMoney(player, actualCash)
+			else
+				data.registerCash += actualCash
+				data.stats.totalEarned += actualCash
 			end
+		end
+		if actualSaleXp > 0 then
+			DataService.addXp(player, actualSaleXp)
 		end
 
 		DataService.syncClient(player)
@@ -251,7 +330,11 @@ function IdleService.Init()
 			table.insert(parts, string.format("%d fish (%s) in Bucket", addedCount, Format.money(addedFishValue)))
 		end
 		if actualSold > 0 then
-			table.insert(parts, string.format("%d sold (+%s in Register)", actualSold, Format.money(actualCash)))
+			local dest = if canAutoCollect then "Wallet" else "Register"
+			table.insert(parts, string.format("%d sold (+%s → %s)", actualSold, Format.money(actualCash), dest))
+		end
+		if actualSaleXp > 0 then
+			table.insert(parts, string.format("+%d XP", actualSaleXp))
 		end
 		local msg = if #parts > 0 then ("Offline Claimed: " .. table.concat(parts, " • ") .. "!") else "Offline rewards claimed!"
 		Net.get("UpgradeFeedback"):FireClient(player, {

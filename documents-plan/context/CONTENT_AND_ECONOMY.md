@@ -66,10 +66,11 @@
 
 ## 4. Economy Loops, Retention & Progression
 
-- **Player Leveling & Waiting Times (`Progression.luau`)**:
+- **Player Leveling, Sale XP & Market Automation (`Progression.luau`)**:
   - **XP Curve (`MaxLevel = 40`)**: `xpForNextLevel(l) = round5(40 + 35·l^1.5 + 3·l^2.5)` (`80` Lv.1→2, `2,095` Lv.10→11, `13,790` Lv.25→26, `37,060` Lv.39→40; ~471k total XP, ~24h active play to Lv.40).
-  - **Source XP Scaling**: Manual Rod `100%`, Auto-Rod `40%`, Net `25%` (prevents AFK leveling).
-  - **Level-Up Rewards**: `+$25 × newLevel` coins on every level-up, plus `+1 Pearl` every 5th level (`Lv.5, 10, 15, ...`).
+  - **Source XP Scaling**: Manual Rod `100%`, Auto-Rod `40%`, Net `25%`, **Fish Sales `40%`** (`DataService.computeSaleXp` — Common `4`, Uncommon `8`, Rare `16`, Epic `32`, Legendary `72`, Mythic `160` XP on Market Stall, Coral Bay & Offline sales).
+  - **Level-Gated Automation (Online + Offline)**: **Auto-Stocking unlocks at Lv.8** (moves unlocked Bucket + Bag fish into open stall slots; never touches locked trophies) and **Auto-Collect Cash unlocks at Lv.12** (sweeps stall register cash straight into Wallet). Toggleable in Settings or via 1-click chips on the full-width bottom EXP bar.
+  - **Level-Up Rewards**: `+$25 × newLevel` coins on every level-up, plus `+1 Pearl` every 5th level (`Lv.5, 10, 15, ...`), celebrated with an animated Level-Up VFX banner, bottom EXP bar wave, and 3D golden pillar/ring burst.
   - **Waiting Times & Offline Helpers (`IdleService.luau`)**: `×1.75` bite delay (and CaptainRod+ filter re-bite), `1.5s` cast cooldown (`CastCooldown`) after each cast ends, `×1.6` Auto-Rod interval, `×1.5` Net interval, and capped offline earnings (`240s` per planted Auto-Rod honoring assigned rod & `rodLevels` with filter re-roll, `300s` per net haul, plus gentle offline Market Stall sales from stocked fish into Register with Aquarium bonus).
 - **NPC Market Dynamics (`Retention.luau` / `MarketService`)**: Rotating **In-Demand Fish** (`+50%` every `15m`); Market Pressure `-5%` per repeat species sale (floor `-25%`, recovers `1` stack/`60s`); Coral Bay quick-sell pays `70%`.
 - **Pearls (`Retention.luau`)**: First Rare+ catch guaranteed 1 Pearl; drop chances Rare `3.5%` (1), Epic `15%` (1), Legendary `50%` (1), Mythic `100%` (2); also earned from Bounties, Missions, Quest Step 5, Index Milestones, and every 5th Player Level.
