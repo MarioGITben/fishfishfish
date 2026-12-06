@@ -16,6 +16,7 @@ local RodsConfig = require(Shared.Config.Rods)
 local RarityConfig = require(Shared.Config.Rarity)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
+local SizeTiers = require(Shared.Config.SizeTiers)
 
 local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
@@ -134,7 +135,7 @@ local function refreshSlots(state: any)
 				slot.lastFishId = fish.fishId
 				ChunkyUI.setViewportFish(slot.vp, fish.fishId, false)
 			end
-			slot.subLbl.Text = Format.weight(fish.weight or 1)
+			slot.subLbl.Text = (if SizeTiers.classify(fish.fishId, tonumber(fish.weight)) then "🐋 " else "") .. Format.weight(fish.weight or 1)
 			slot.subLbl.TextColor3 = tier.color
 			slot.lockLbl.Visible = (fish.locked == true)
 			if i == activeSlotIndex then

@@ -13,6 +13,7 @@ local RodsConfig = require(Shared.Config.Rods)
 local FishConfig = require(Shared.Config.Fish)
 local RarityConfig = require(Shared.Config.Rarity)
 local MutationsConfig = require(Shared.Config.Mutations)
+local SizeTiers = require(Shared.Config.SizeTiers)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
@@ -93,7 +94,12 @@ function RodToolService.buildFlexFishTool(fish: DataService.CaughtFish): Tool
 	local weightFrac = math.clamp(((fish.weight or minW) - minW) / math.max(0.1, maxW - minW), 0, 1)
 	local rarityBonus = if fish.rarity == "Mythic" then 0.62 elseif fish.rarity == "Legendary" then 0.44 elseif fish.rarity == "Epic" then 0.28 elseif fish.rarity == "Rare" then 0.16 else 0
 	local scaleFactor = 0.90 + weightFrac * 0.62 + rarityBonus
-
+	-- Giants: scale by how far past the species max they are (capped so the fish never swallows the player)
+	local giantTier = SizeTiers.classify(fish.fishId, tonumber(fish.weight))
+	if giantTier then
+		local ratio = SizeTiers.ratio(fish.fishId, tonumber(fish.weight)) or 1
+		scaleFactor *= SizeTiers.visualScale(ratio, "held")
+	end
 	local primary = fishModel.PrimaryPart or fishModel:FindFirstChildWhichIsA("BasePart", true)
 	if primary then
 		local origin = primary.CFrame
@@ -150,7 +156,7 @@ function RodToolService.buildFlexFishTool(fish: DataService.CaughtFish): Tool
 		-- Close-range Flex Overhead Tag ("★ Golden Snapper • 12.4 kg")
 		local bb = Instance.new("BillboardGui")
 		bb.Name = "FlexFishTag"
-		bb.Size = UDim2.fromOffset(176, 40)
+		bb.Size = UDim2.fromOffset(if giantTier then 232 else 176, 40)
 		bb.StudsOffset = Vector3.new(0, 1.9 * scaleFactor + 0.75, 0)
 		bb.MaxDistance = 32
 		bb.AlwaysOnTop = false
@@ -166,8 +172,8 @@ function RodToolService.buildFlexFishTool(fish: DataService.CaughtFish): Tool
 		lbl.BackgroundColor3 = Color3.fromRGB(22, 25, 34)
 		lbl.BackgroundTransparency = 0.2
 		lbl.FontFace = Palette.Fonts.Heading
-		lbl.Text = string.format("★ %s%s\n%s • %s", mutPrefix, tool.Name, Format.weight(fish.weight or 1), Format.money(fish.value or 1))
-		lbl.TextColor3 = tier.color
+		lbl.Text = string.format("★ %s%s%s\n%s • %s", if giantTier then (string.upper(giantTier.displayName) .. " ") else "", mutPrefix, tool.Name, Format.weight(fish.weight or 1), Format.money(fish.value or 1))
+		lbl.TextColor3 = if giantTier then giantTier.color else tier.color
 		lbl.TextSize = 12
 		lbl.Parent = bb
 		local c = Instance.new("UICorner")

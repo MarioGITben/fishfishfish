@@ -25,7 +25,16 @@ function Format.money(amount: number): string
 end
 
 function Format.weight(kg: number): string
-	return string.format("%.1f kg", kg)
+	if kg < 1000 then
+		return string.format("%.1f kg", kg)
+	end
+	-- Giants: thousands separators, no decimals ("4,512 kg")
+	local whole = tostring(math.floor(kg + 0.5))
+	local out = whole:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+	if out:sub(1, 1) == "," then
+		out = out:sub(2)
+	end
+	return out .. " kg"
 end
 
 function Format.duration(seconds: number): string

@@ -26,6 +26,7 @@ local TitlesConfig = require(Shared.Config.Titles)
 local Progression = require(Shared.Config.Progression)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
+local SizeTiers = require(Shared.Config.SizeTiers)
 
 local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
@@ -327,7 +328,7 @@ function BagController.refresh(state: any)
 
 			local metaLbl = ChunkyUI.createLabel({
 				name = "Meta",
-				text = string.format("%s%s • %s", formatMutTag(item), tier.displayName, Format.weight(item.weight or 0)),
+				text = string.format("%s%s%s • %s", formatMutTag(item), (if SizeTiers.classify(item.fishId, tonumber(item.weight)) then "🐋 " else ""), tier.displayName, Format.weight(item.weight or 0)),
 				size = UDim2.new(1, -172, 0, 28),
 				position = UDim2.new(0, 62, 0, 28),
 				textColor = if isRarePlus then tier.color else Palette.Colors.DarkMutedText,

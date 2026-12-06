@@ -9,9 +9,9 @@
 --   and sub-millisecond :Clone() + :PivotTo() spawning across all 8 plots.
 --
 -- Tier Remodel Status:
---   • Lv.1 ("Harbor Fish Stall"): Full bespoke MagicaVoxel blueprint matching reference art.
---   • Lv.2–4: Temporary themed palette variants on the new architecture until each tier's bespoke
---     reference blueprint is added to `TIER_BUILDERS[2..4]`.
+--   • Lv.1 ("Harbor Fish Stall"): Full bespoke MagicaVoxel blueprint matching Lv.1 reference art.
+--   • Lv.2 ("Captain's Wharf Stall"): Full bespoke MagicaVoxel blueprint matching Lv.2 reference art.
+--   • Lv.3–4: Temporary themed palette variants until each tier's bespoke reference blueprint is added.
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -69,27 +69,27 @@ local LEVEL_THEMES: { [number]: TierTheme } = {
 		chalkSub = "HARBOR STALL",
 		chalkAccent = Color3.fromRGB(156, 216, 255),
 	},
-	-- Temporary clean themed variants for Lv.2–4 until each tier's bespoke reference remodel is added
 	[2] = {
-		awningA = Color3.fromRGB(34, 174, 198),
-		awningAShade = Color3.fromRGB(24, 132, 156),
-		awningB = Color3.fromRGB(244, 246, 248),
-		awningBShade = Color3.fromRGB(214, 222, 232),
-		woodWarm = Color3.fromRGB(192, 146, 98),
-		woodMid = Color3.fromRGB(154, 112, 72),
-		woodDark = Color3.fromRGB(98, 72, 48),
-		woodSeam = Color3.fromRGB(72, 52, 36),
-		woodLight = Color3.fromRGB(224, 182, 132),
-		crateAccent = Color3.fromRGB(48, 198, 222),
-		crateAccentDark = Color3.fromRGB(30, 146, 172),
-		fishMain = Color3.fromRGB(32, 168, 204),
-		fishLight = Color3.fromRGB(92, 222, 242),
-		fishBelly = Color3.fromRGB(234, 248, 255),
-		lanternColor = Color3.fromRGB(132, 242, 255),
-		lightColor = Color3.fromRGB(122, 228, 255),
-		chalkTitle = "ICE MARKET",
-		chalkSub = "CHILLED FRESH",
-		chalkAccent = Color3.fromRGB(118, 238, 255),
+		-- Level 2: Captain's Wharf Stall (matches uploaded Lv.2 reference blueprint!)
+		awningA = Color3.fromRGB(40, 98, 204), -- Rich Royal-Harbor Blue
+		awningAShade = Color3.fromRGB(28, 70, 156),
+		awningB = Color3.fromRGB(244, 240, 230), -- Warm Sail Canvas Cream
+		awningBShade = Color3.fromRGB(214, 206, 190),
+		woodWarm = Color3.fromRGB(186, 120, 62),
+		woodMid = Color3.fromRGB(146, 88, 44),
+		woodDark = Color3.fromRGB(98, 56, 28),
+		woodSeam = Color3.fromRGB(70, 38, 18),
+		woodLight = Color3.fromRGB(218, 156, 94),
+		crateAccent = Color3.fromRGB(42, 102, 194),
+		crateAccentDark = Color3.fromRGB(28, 70, 142),
+		fishMain = Color3.fromRGB(40, 102, 198),
+		fishLight = Color3.fromRGB(88, 156, 238),
+		fishBelly = Color3.fromRGB(232, 242, 252),
+		lanternColor = Color3.fromRGB(255, 224, 114),
+		lightColor = Color3.fromRGB(255, 206, 102),
+		chalkTitle = "FRESH CATCH",
+		chalkSub = "CAPTAIN'S WHARF",
+		chalkAccent = Color3.fromRGB(156, 218, 255),
 	},
 	[3] = {
 		awningA = Color3.fromRGB(24, 144, 142),
@@ -721,13 +721,608 @@ local function buildHarborFishStall(level: number): Model
 	return model
 end
 
--- Per-tier builder registry: drop in bespoke buildLevel2 / buildLevel3 / buildLevel4 as references arrive!
+-- Helper: builds the fine-detail Wooden Ship's Wheel (Helm) + Upgraded Oval Fish Sign for Lv.2
+local function buildRoofWheelAndSign(parent: Model, theme: TierTheme)
+	local g = MagicaVoxelKit.createGrid(0.25)
+	local pal: MagicaVoxelKit.VoxelPalette = {
+		woodFrame = { color = theme.woodDark },
+		woodPlaque = { color = theme.woodLight },
+		woodBack = { color = theme.woodMid },
+		wheelWood = { color = Color3.fromRGB(174, 108, 52) },
+		wheelDark = { color = Color3.fromRGB(116, 66, 30) },
+		wheelSpoke = { color = Color3.fromRGB(204, 140, 76) },
+		brass = { color = Color3.fromRGB(232, 184, 62), material = Enum.Material.Metal },
+		leaf = { color = Color3.fromRGB(96, 152, 54) },
+		fishMain = { color = theme.fishMain },
+		fishLight = { color = theme.fishLight },
+		fishBelly = { color = theme.fishBelly },
+		eyeWhite = { color = Color3.fromRGB(246, 248, 252) },
+		eyeDark = { color = Color3.fromRGB(18, 24, 34) },
+	}
+
+	-- 1. Grand Sculpted Wooden Ship's Helm Wheel crowning the upper roof (centered at x=+3, y=9, z=-5)!
+	local wx, wy, wz = 3, 9, -5
+	-- Circular wooden wheel rim (radius ~6.2 voxels = 1.55 studs, plus protruding spoke handles out to r=9!)
+	for dx = -7, 7 do
+		for dy = -7, 7 do
+			local d = math.sqrt(dx * dx + dy * dy)
+			if d >= 5.0 and d <= 6.7 then
+				local role = if d > 6.0 then "wheelDark" else "wheelWood"
+				g:set(wx + dx, wy + dy, wz, role)
+				g:set(wx + dx, wy + dy, wz - 1, "wheelDark")
+			end
+		end
+	end
+	-- 8 radiating wooden spokes + protruding turned handles past the rim!
+	local dirs = {
+		{ 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 },
+		{ 0.707, 0.707 }, { -0.707, 0.707 }, { 0.707, -0.707 }, { -0.707, -0.707 },
+	}
+	for _, dir in ipairs(dirs) do
+		local x2 = math.floor(wx + dir[1] * 9.2 + 0.5)
+		local y2 = math.floor(wy + dir[2] * 9.2 + 0.5)
+		g:drawLine(wx, wy, wz, x2, y2, wz, "wheelSpoke", false)
+		-- Brass tip ring / turned knob at end of each helm handle
+		g:set(x2, y2, wz, "wheelWood")
+	end
+	-- Central brass & oak hub
+	g:fillBox(wx - 1, wy - 1, wz - 1, wx + 1, wy + 1, wz + 1, "wheelDark", false)
+	g:set(wx, wy, wz + 1, "brass")
+	g:set(wx, wy, wz - 1, "brass")
+	-- Supporting angled roof timber braces & coastal foliage tufts flanking the helm wheel
+	g:drawLine(wx - 9, 1, wz, wx - 4, 5, wz, "wheelDark", false)
+	g:drawLine(wx + 9, 1, wz, wx + 4, 5, wz, "wheelDark", false)
+	g:fillBox(wx + 7, 2, wz, wx + 9, 3, wz + 1, "leaf", false)
+	g:fillBox(wx - 12, 2, wz + 1, wx - 10, 3, wz + 2, "leaf", false)
+
+	-- 2. Upgraded Large Oval Wooden Fish Sign mounted proudly at front-center (shifted slightly left of wheel like blueprint!)
+	local sx = -2
+	for ix = -11, 11 do
+		for iy = 0, 10 do
+			local nx = ix / 11.2
+			local ny = (iy - 5.0) / 5.2
+			local d = nx * nx + ny * ny
+			if d <= 1.0 then
+				local isRim = d >= 0.72
+				g:set(sx + ix, iy, -1, "woodBack")
+				g:set(sx + ix, iy, 0, if isRim then "woodFrame" else "woodPlaque")
+				if isRim then
+					g:set(sx + ix, iy, 1, "woodFrame")
+				end
+			end
+		end
+	end
+	-- Bold Carved Blue-and-Silver Fish Emblem on front of the oval plaque (z = +1)
+	g:fillBox(sx - 5, 6, 1, sx + 4, 7, 1, "fishMain", false)
+	g:fillBox(sx - 6, 5, 1, sx + 5, 5, 1, "fishLight", false)
+	g:fillBox(sx - 5, 3, 1, sx + 4, 4, 1, "fishBelly", false)
+	g:fillBox(sx - 2, 8, 1, sx + 2, 8, 1, "fishMain", false)
+	g:fillBox(sx + 6, 4, 1, sx + 6, 6, 1, "fishMain", false)
+	g:fillBox(sx + 7, 3, 1, sx + 7, 7, 1, "fishMain", false)
+	g:set(sx - 4, 6, 1, "eyeWhite")
+	g:set(sx - 5, 6, 1, "eyeDark")
+
+	MagicaVoxelKit.compile(g, pal, {
+		name = "StallRoofWheelAndSign",
+		originCF = CFrame.new(0, 6.62, 0.08) * CFrame.Angles(math.rad(6), 0, 0),
+		parent = parent,
+		defaultCanCollide = false,
+		defaultCanQuery = false,
+		tagAsRemodel = false,
+	})
+end
+
+-- Helper: builds a smooth tilted striped awning wing (crisp slanted canvas matching Lv.2 blueprint!)
+local function buildSlopedCanopyWing(
+	parent: Instance,
+	namePrefix: string,
+	centerCF: CFrame,
+	totalWidth: number,
+	slopeDepth: number,
+	numStripes: number,
+	tiltDeg: number,
+	theme: TierTheme
+)
+	local stripeW = totalWidth / numStripes
+	local startX = -totalWidth * 0.5 + stripeW * 0.5
+	local rotCF = centerCF * CFrame.Angles(math.rad(tiltDeg), 0, 0)
+
+	for i = 0, numStripes - 1 do
+		local isBlue = (i % 2 == 0)
+		local xOff = startX + i * stripeW
+		makeSmoothPart({
+			name = namePrefix .. "_Stripe_" .. tostring(i + 1),
+			size = Vector3.new(stripeW, 0.26, slopeDepth),
+			cf = rotCF * CFrame.new(xOff, 0, 0),
+			color = if isBlue then theme.awningA else theme.awningB,
+			parent = parent,
+		})
+		-- Hanging vertical scalloped valance trim along the front eave edge
+		makeSmoothPart({
+			name = namePrefix .. "_Valance_" .. tostring(i + 1),
+			size = Vector3.new(stripeW * 0.92, 0.48, 0.16),
+			cf = rotCF * CFrame.new(xOff, -0.26, slopeDepth * 0.5 - 0.04) * CFrame.Angles(math.rad(-tiltDeg), 0, 0),
+			color = if isBlue then theme.awningAShade else theme.awningBShade,
+			parent = parent,
+		})
+	end
+end
+
+-- Helper: builds the 4 Decorative Blue Fish Pennant Banners hanging under the Lv.2 front eaves
+local function buildFishPennantBanners(parent: Model, theme: TierTheme)
+	local bannerModel = Instance.new("Model")
+	bannerModel.Name = "DecorativeBanners"
+	bannerModel.Parent = parent
+
+	for i, xPos in ipairs({ -6.4, -4.6, -1.8, 0.2 }) do
+		local flag = makeSmoothPart({
+			name = "PennantBanner_" .. tostring(i),
+			size = Vector3.new(1.15, 1.38, 0.08),
+			cf = CFrame.new(xPos, 3.88, 3.32),
+			color = theme.awningA,
+			parent = bannerModel,
+		})
+		-- Top horizontal wooden dowel rod holding the banner cleanly below the valance
+		makeSmoothPart({
+			name = "BannerRod_" .. tostring(i),
+			size = Vector3.new(1.32, 0.12, 0.12),
+			cf = CFrame.new(xPos, 4.58, 3.32),
+			color = theme.woodDark,
+			parent = bannerModel,
+		})
+
+		local sg = Instance.new("SurfaceGui")
+		sg.Name = "BannerFishGui"
+		sg.Face = Enum.NormalId.Back -- Faces +Z toward Harbor Boulevard!
+		sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		sg.PixelsPerStud = 70
+		sg.LightInfluence = 0.2
+		sg.Parent = flag
+
+		local bg = Instance.new("Frame")
+		bg.Size = UDim2.fromScale(1, 1)
+		bg.BackgroundColor3 = theme.awningA
+		bg.BorderSizePixel = 0
+		bg.Parent = sg
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Thickness = 4
+		stroke.Color = Color3.fromRGB(238, 244, 255)
+		stroke.Transparency = 0.25
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		stroke.Parent = bg
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(0.84, 0, 0.72, 0)
+		lbl.Position = UDim2.new(0.08, 0, 0.12, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.FontFace = Palette.Fonts.Banner
+		lbl.Text = "🐟"
+		lbl.TextScaled = true
+		lbl.Parent = bg
+	end
+end
+
+-- Helper: draws a hanging wrought-iron harbor lantern in voxel space (merges cleanly!)
+local function drawHangingLantern(g: MagicaVoxelKit.VoxelCanvas, cx: number, cz: number, yTopChain: number, yBase: number)
+	-- Iron suspension chain
+	g:fillBox(cx, yBase + 4, cz, cx, yTopChain, cz, "ironDark", false)
+	-- Peaked iron cap & base tray
+	g:fillBox(cx - 1, yBase + 3, cz - 1, cx + 1, yBase + 3, cz + 1, "ironDark", false)
+	g:fillBox(cx - 1, yBase, cz - 1, cx + 1, yBase, cz + 1, "ironDark", false)
+	-- Bright glowing golden Neon glass core (NightLantern tagged!) + 4 crisp iron corner ribs
+	g:fillBox(cx - 1, yBase + 1, cz - 1, cx + 1, yBase + 2, cz + 1, "lanternGlow", false)
+	for _, ox in ipairs({ -1, 1 }) do
+		for _, oz in ipairs({ -1, 1 }) do
+			g:fillBox(cx + ox, yBase + 1, cz + oz, cx + ox, yBase + 2, cz + oz, "ironDark", false)
+		end
+	end
+end
+
+-- Level 2: Captain's Wharf Stall (Full bespoke MagicaVoxel remodel matching uploaded Lv.2 blueprint!)
+local function buildCaptainsWharfStall(): Model
+	local theme = LEVEL_THEMES[2]
+
+	local model = Instance.new("Model")
+	model.Name = "MarketStall_Lv2"
+
+	local pivot = makeSmoothPart({
+		name = "StallPivot",
+		size = Vector3.new(0.4, 0.4, 0.4),
+		cf = CFrame.new(0, 0, 0),
+		color = Color3.fromRGB(255, 255, 255),
+		transparency = 1,
+		castShadow = false,
+		parent = model,
+	})
+	model.PrimaryPart = pivot
+
+	-- Main Architecture Grid: V = 0.40 studs, grounded at originY = -1.75
+	local g = MagicaVoxelKit.createGrid(0.40)
+
+	local pal: MagicaVoxelKit.VoxelPalette = {
+		woodWarm = { color = theme.woodWarm },
+		woodMid = { color = theme.woodMid },
+		woodDark = { color = theme.woodDark },
+		woodSeam = { color = theme.woodSeam },
+		woodLight = { color = theme.woodLight },
+		rope = { color = Color3.fromRGB(224, 196, 144) },
+		ropeShade = { color = Color3.fromRGB(178, 148, 100) },
+		netRope = { color = Color3.fromRGB(218, 188, 134) },
+		netDark = { color = Color3.fromRGB(170, 140, 94) },
+		cork = { color = Color3.fromRGB(232, 162, 86) },
+		iceBright = { color = Color3.fromRGB(232, 246, 255) },
+		iceMid = { color = Color3.fromRGB(178, 224, 250) },
+		iceDeep = { color = Color3.fromRGB(128, 190, 234) },
+		ironDark = { color = Color3.fromRGB(46, 52, 66), material = Enum.Material.Metal },
+		ironLight = { color = Color3.fromRGB(136, 148, 164), material = Enum.Material.Metal },
+		brass = { color = Color3.fromRGB(232, 186, 62), material = Enum.Material.Metal },
+		crateBlue = { color = theme.crateAccent },
+		crateBlueDark = { color = theme.crateAccentDark },
+		leaf = { color = Color3.fromRGB(98, 158, 56) },
+		lanternGlow = { color = theme.lanternColor, material = Enum.Material.Neon, nightLantern = true },
+	}
+
+	-- =========================================================================
+	-- 1. EXPANDED STEPPED WOODEN DECK PLATFORM (20.4 x 8.4 STUDS)
+	-- =========================================================================
+	-- Grounded timber sleeper beams (iy = 0..1) + front entry step ledge (iz = +10, iy = 1)
+	g:fillBox(-23, 0, -9, 23, 1, -8, "woodDark", false)
+	g:fillBox(-23, 0, 8, 23, 1, 9, "woodDark", false)
+	g:fillBox(-23, 0, -8, -22, 1, 8, "woodSeam", false)
+	g:fillBox(22, 0, -8, 23, 1, 8, "woodSeam", false)
+	g:fillBox(-21, 0, 10, 21, 1, 10, "woodMid", false) -- Front stepped wharf edge!
+
+	-- Raised planked wooden deck surface (iy = 2, X: -23..+23, Z: -9..+9)
+	g:fillBox(-23, 2, -9, 23, 2, 9, "woodWarm", false)
+	for iz = -8, 8 do
+		if iz % 3 == 0 then
+			g:fillBox(-22, 2, iz, 22, 2, iz, "woodSeam", false)
+		elseif (iz % 6 == 1) or (iz % 6 == -5) then
+			g:fillBox(-22, 2, iz, 22, 2, iz, "woodLight", false)
+		elseif (iz % 6 == 4) or (iz % 6 == -2) then
+			g:fillBox(-22, 2, iz, 22, 2, iz, "woodMid", false)
+		end
+	end
+	g:fillBox(-23, 2, -9, 23, 2, -9, "woodDark", false)
+	g:fillBox(-23, 2, 9, 23, 2, 9, "woodDark", false)
+	g:fillBox(-23, 2, -8, -23, 2, 8, "woodDark", false)
+	g:fillBox(23, 2, -8, 23, 2, 8, "woodDark", false)
+
+	-- =========================================================================
+	-- 2. CORNER DOCK POSTS & LOW CROSS-BRACED CORNER RAILINGS
+	-- =========================================================================
+	drawDockPost(g, -21, 8, 0, 8, 4, 6) -- Front-left wharf corner post
+	drawDockPost(g, 21, 8, 0, 8, 4, 6)  -- Front-right wharf corner post
+	drawDockPost(g, -22, -8, 0, 6, 3, 4)
+	drawDockPost(g, 22, -8, 0, 6, 3, 4)
+
+	-- Sturdy low wooden side railings framing left & right wings (faithful to Lv.2 blueprint!)
+	for _, side in ipairs({ -1, 1 }) do
+		local rx = side * 21
+		g:fillBox(rx, 6, 1, rx, 6, 7, "woodLight", false) -- Top rail bar
+		g:fillBox(rx, 4, 1, rx, 4, 7, "woodMid", false)   -- Mid rail bar
+		g:fillBox(rx, 3, 1, rx, 6, 2, "woodDark", false)  -- Mid rail post
+	end
+
+	-- =========================================================================
+	-- 3. LARGE UPGRADED FISH DISPLAY COUNTER + CRUSHED ICE BED
+	-- =========================================================================
+	-- Spans ix: -16..+14 (12.4 studs wide), iz: -5..+5 -> DisplaySlot_1..12 sit right on iy=8 ice!
+	g:fillBox(-16, 3, -5, 14, 7, 5, "woodWarm", false)
+	for _, sy in ipairs({ 4, 6 }) do
+		g:fillBox(-16, sy, 5, 14, sy, 5, "woodSeam", false)
+		g:fillBox(-16, sy, -5, 14, sy, -5, "woodSeam", false)
+		g:fillBox(-16, sy, -5, -16, sy, 5, "woodSeam", false)
+		g:fillBox(14, sy, -5, 14, sy, 5, "woodSeam", false)
+	end
+	-- Heavy wood rim & slanted rear edge
+	g:fillBox(-16, 8, 5, 14, 8, 5, "woodLight", false)
+	g:fillBox(-16, 8, -5, -16, 8, 5, "woodLight", false)
+	g:fillBox(14, 8, -5, 14, 8, 5, "woodLight", false)
+	g:fillBox(-16, 8, -5, 14, 9, -5, "woodLight", false)
+	g:fillBox(-16, 9, -5, -16, 9, -1, "woodLight", false)
+	g:fillBox(14, 9, -5, 14, 9, -1, "woodLight", false)
+	-- Corner vertical dividers & dark timber pilasters
+	for _, bx in ipairs({ -16, -9, -1, 7, 14 }) do
+		g:fillBox(bx, 3, 5, bx, 8, 5, "woodDark", false)
+	end
+	g:fillBox(-16, 3, -5, -16, 9, -5, "woodDark", false)
+	g:fillBox(14, 3, -5, 14, 9, -5, "woodDark", false)
+
+	-- Sparkling Crushed Ice Bed at iy = 8 (top Y = +1.65)
+	g:fillBox(-15, 8, -4, 13, 8, 4, "iceBright", false)
+	for _, patch in ipairs({
+		{ -14, -3, -7, 1, "iceMid" },
+		{ -3, 0, 4, 4, "iceMid" },
+		{ 6, -4, 12, 0, "iceMid" },
+		{ -10, 2, -5, 4, "iceDeep" },
+		{ 1, -3, 5, -1, "iceDeep" },
+	}) do
+		g:fillBox(patch[1], 8, patch[2], patch[3], 8, patch[4], patch[5], false)
+	end
+
+	-- Front woven wooden fish basket + small potted coastal green bush right beside counter (from blueprint!)
+	g:fillBox(-3, 3, 6, 0, 4, 7, "woodMid", false)
+	g:fillBox(-3, 5, 6, 0, 5, 7, "rope", false)
+	g:fillBox(2, 3, 6, 3, 3, 7, "woodDark", false)
+	g:fillBox(2, 4, 6, 3, 5, 7, "leaf", false)
+	g:fillBox(-15, 9, -4, -12, 9, -3, "leaf", false) -- Small left-rear greenery tuft behind counter
+
+	-- =========================================================================
+	-- 4. STRUCTURAL TIMBER COLUMNS (3 FRONT BAYS + REAR SUPPORT FRAME)
+	-- =========================================================================
+	-- Three sturdy front timber columns (left -19, center-right +10, far-right +21) with rope wraps!
+	for _, px in ipairs({ -19, 10, 20 }) do
+		g:fillBox(px, 3, 5, px + 1, 16, 6, "woodWarm", false)
+		g:fillBox(px, 3, 5, px + 1, 4, 6, "rope", false)
+		g:fillBox(px, 14, 5, px + 1, 15, 6, "rope", false)
+	end
+	-- Rear vertical timber posts (iy = 3..21)
+	for _, px in ipairs({ -19, 10, 20 }) do
+		g:fillBox(px, 3, -8, px + 1, 21, -7, "woodMid", false)
+		g:fillBox(px, 3, -8, px + 1, 4, -7, "rope", false)
+	end
+	-- Horizontal front fascia & rear ridge header beams + extended left/right lantern brackets
+	g:fillBox(-25, 16, 5, 25, 16, 6, "woodDark", false)
+	g:fillBox(-20, 21, -8, 21, 21, -7, "woodDark", false)
+	-- Side roof support beams tucked cleanly underneath the tilted canopy (zero poke-through!)
+	for _, rx in ipairs({ -19, 10, 20 }) do
+		g:fillBox(rx, 18, -8, rx, 19, -2, "woodDark", false)
+		g:fillBox(rx, 16, -1, rx, 17, 4, "woodDark", false)
+	end
+
+	-- =========================================================================
+	-- 5. UPGRADED HANGING LANTERNS SUITE (4 WARM WROUGHT-IRON LANTERNS!)
+	-- =========================================================================
+	drawHangingLantern(g, -24, 5, 16, 12) -- Far-left overhanging eave lantern
+	drawHangingLantern(g, -12, 7, 16, 13) -- Inner left-front lantern (high & clear over ice counter!)
+	drawHangingLantern(g, 15, 7, 16, 13)  -- Inner right-wing lantern
+	drawHangingLantern(g, 24, 5, 16, 12)  -- Far-right overhanging eave lantern
+
+	-- =========================================================================
+	-- 6. DRAPED FISHING NETS + GLOWING CORK FLOATS (RIGHT WING)
+	-- =========================================================================
+	g:fillBox(11, 15, 8, 22, 15, 8, "netRope", false)
+	g:fillBox(12, 14, 8, 21, 14, 8, "netDark", false)
+	g:fillBox(14, 13, 8, 19, 13, 8, "netRope", false)
+	g:clear(14, 15, 8)
+	g:clear(18, 15, 8)
+	g:clear(16, 14, 8)
+	-- Warm orange-tan cork floats knotted along the sweeping right-wing net
+	for _, fl in ipairs({ { 12, 14, 9 }, { 16, 13, 9 }, { 20, 14, 9 } }) do
+		g:set(fl[1], fl[2], fl[3], "cork")
+	end
+
+	-- =========================================================================
+	-- 7. CAST-IRON NAUTICAL ANCHOR + BARREL, CRATES & PAILS (STORAGE DECOR)
+	-- =========================================================================
+	-- Sculpted Cast-Iron Ship's Anchor leaning proudly at front-right corner (ix = +12..+16, iz = +8)!
+	g:fillBox(14, 3, 8, 14, 9, 8, "ironDark", false) -- Central anchor shank
+	g:fillBox(12, 8, 8, 16, 8, 8, "ironLight", false) -- Upper horizontal crossbar stock
+	g:fillBox(13, 10, 8, 15, 10, 8, "ironLight", false) -- Top anchor ring
+	g:fillBox(12, 3, 8, 16, 3, 8, "ironDark", false) -- Lower curved anchor crown
+	g:fillBox(12, 4, 8, 12, 5, 8, "ironLight", false) -- Left fluke tip
+	g:fillBox(16, 4, 8, 16, 5, 8, "ironLight", false) -- Right fluke tip
+
+	-- Wooden fish pail beside the anchor
+	g:fillBox(17, 3, 7, 18, 4, 8, "woodMid", false)
+	g:fillBox(17, 4, 7, 18, 4, 8, "ironDark", false)
+
+	-- Large iron-hooped Oak Barrel in the right wing + Stacked Wooden Crates!
+	drawBarrel(g, 17, -4, 3, 6, 1)
+	-- Braced Wooden Shipping Crate beside barrel (right wing)
+	g:fillBox(16, 3, 0, 19, 6, 3, "woodWarm", false)
+	g:fillBox(16, 3, 0, 19, 3, 3, "woodDark", false)
+	g:fillBox(16, 6, 0, 19, 6, 3, "woodDark", false)
+	-- Small Blue Metal Harbor Pail perched neatly behind the right counter wing
+	g:fillBox(13, 3, -3, 14, 5, -2, "crateBlue", false)
+	g:fillBox(13, 5, -3, 14, 5, -2, "crateBlueDark", false)
+	-- Extra compact wooden storage crate tucked on the far-left deck
+	g:fillBox(-22, 3, 1, -20, 4, 3, "woodMid", false)
+	g:fillBox(-22, 5, 1, -20, 5, 3, "woodDark", false)
+
+	-- Compile main MagicaVoxel architecture + Left Lantern Night-Tide PointLight!
+	MagicaVoxelKit.compile(g, pal, {
+		name = "StallMainVoxels",
+		originCF = CFrame.new(0, -1.75, 0),
+		parent = model,
+		defaultCanCollide = false,
+		defaultCanQuery = false,
+		lightColor = theme.lightColor,
+		lightOffset = Vector3.new(-9.6, 5.0, 2.0), -- Far-left hanging lantern
+		lightRange = 28,
+		lightDayBrightness = 0.50,
+		lightNightBrightness = 2.6,
+		tagAsRemodel = false,
+	})
+
+	-- Secondary Night-Tide warm PointLight on the Right-Wing hanging lantern for balanced golden glow!
+	local rightLightHost = makeSmoothPart({
+		name = "RightLanternLightHost",
+		size = Vector3.new(0.4, 0.4, 0.4),
+		cf = CFrame.new(9.6, 3.25, 2.0),
+		color = theme.lightColor,
+		transparency = 1,
+		castShadow = false,
+		parent = model,
+	})
+	local rightLight = Instance.new("PointLight")
+	rightLight.Color = theme.lightColor
+	rightLight.Range = 26
+	rightLight.Brightness = 0.50
+	rightLight:SetAttribute("DayBrightness", 0.50)
+	rightLight:SetAttribute("NightBrightness", 2.6)
+	rightLight.Parent = rightLightHost
+	CollectionService:AddTag(rightLight, "NightLanternLight")
+
+	-- =========================================================================
+	-- 8. UPGRADED MULTI-WING BLUE & WHITE STRIPED SLOPED CANOPY AWNING
+	-- =========================================================================
+	local canopyModel = Instance.new("Model")
+	canopyModel.Name = "UpgradedStripedCanopy"
+	canopyModel.Parent = model
+
+	-- Main Front Sloped Canopy (Left + Center spanning X: -9.8..+4.2, 11 bold stripes!)
+	buildSlopedCanopyWing(
+		canopyModel,
+		"MainCanopy",
+		CFrame.new(-2.8, 6.14, -0.1),
+		14.2,
+		7.6,
+		11,
+		18,
+		theme
+	)
+	-- Extended Right Wing Sloped Canopy (wrapping over right storage wing X: +4.1..+10.1, slightly stepped!)
+	buildSlopedCanopyWing(
+		canopyModel,
+		"RightWingCanopy",
+		CFrame.new(7.1, 6.32, -0.1),
+		6.2,
+		7.8,
+		5,
+		18,
+		theme
+	)
+	-- Upper Raised Dormer / Ridge Crest Canopy peeking behind the Ship's Wheel & Fish Sign!
+	buildSlopedCanopyWing(
+		canopyModel,
+		"UpperCrestCanopy",
+		CFrame.new(-3.2, 7.82, -1.65),
+		6.0,
+		3.6,
+		5,
+		22,
+		theme
+	)
+
+	-- =========================================================================
+	-- 9. SHIP'S CLOCK / COMPASS MEDALLION, PENNANT BANNERS, ROOF WHEEL & CHALKBOARD
+	-- =========================================================================
+	-- Hanging brass-rimmed Ship's Compass / Clock Dial under right awning wing (faithful to reference!)
+	local dialRim = makeSmoothPart({
+		name = "CompassRim",
+		size = Vector3.new(0.18, 1.05, 1.05),
+		cf = CFrame.new(7.2, 3.55, 2.0) * CFrame.Angles(0, math.rad(90), 0),
+		color = Color3.fromRGB(192, 152, 62),
+		material = Enum.Material.Metal,
+		parent = model,
+	})
+	dialRim.Shape = Enum.PartType.Cylinder
+	local dialFace = makeSmoothPart({
+		name = "CompassFace",
+		size = Vector3.new(0.22, 0.82, 0.82),
+		cf = CFrame.new(7.2, 3.55, 2.0) * CFrame.Angles(0, math.rad(90), 0),
+		color = Color3.fromRGB(242, 238, 226),
+		parent = model,
+	})
+	dialFace.Shape = Enum.PartType.Cylinder
+
+	-- 4 Decorative Blue Fish Pennant Banners across front eaves
+	buildFishPennantBanners(model, theme)
+
+	-- Grand Wooden Ship's Wheel (Helm) + Upgraded Oval Wooden Fish Sign atop the roof!
+	buildRoofWheelAndSign(model, theme)
+
+	-- Freestanding A-Frame Wooden Chalkboard Menu positioned cleanly beside counter & anchor
+	local prevBoardCF = CFrame.new(3.45, -0.75, 3.05) * CFrame.Angles(0, math.rad(-14), 0)
+	local boardModel = Instance.new("Model")
+	boardModel.Name = "ChalkboardMenu"
+	boardModel.Parent = model
+	for _, xSide in ipairs({ -0.82, 0.82 }) do
+		makeSmoothPart({
+			name = "LegFront",
+			size = Vector3.new(0.18, 2.35, 0.18),
+			cf = prevBoardCF * CFrame.new(xSide, 1.12, 0.24) * CFrame.Angles(math.rad(-11), 0, 0),
+			color = theme.woodDark,
+			parent = boardModel,
+		})
+		makeSmoothPart({
+			name = "LegBack",
+			size = Vector3.new(0.18, 2.35, 0.18),
+			cf = prevBoardCF * CFrame.new(xSide, 1.12, -0.24) * CFrame.Angles(math.rad(11), 0, 0),
+			color = theme.woodDark,
+			parent = boardModel,
+		})
+	end
+	makeSmoothPart({
+		name = "FrameTop",
+		size = Vector3.new(1.82, 0.18, 0.26),
+		cf = prevBoardCF * CFrame.new(0, 2.24, 0),
+		color = theme.woodMid,
+		parent = boardModel,
+	})
+	makeSmoothPart({
+		name = "FrameBottom",
+		size = Vector3.new(1.76, 0.16, 0.18),
+		cf = prevBoardCF * CFrame.new(0, 0.48, 0.36) * CFrame.Angles(math.rad(-11), 0, 0),
+		color = theme.woodMid,
+		parent = boardModel,
+	})
+	local slate = makeSmoothPart({
+		name = "ChalkSlate",
+		size = Vector3.new(1.52, 1.66, 0.12),
+		cf = prevBoardCF * CFrame.new(0, 1.34, 0.20) * CFrame.Angles(math.rad(-11), 0, 0),
+		color = Color3.fromRGB(32, 38, 46),
+		parent = boardModel,
+	})
+	local sg = Instance.new("SurfaceGui")
+	sg.Name = "ChalkMenuGui"
+	sg.Face = Enum.NormalId.Back
+	sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	sg.PixelsPerStud = 75
+	sg.LightInfluence = 0.2
+	sg.Parent = slate
+	local bg = Instance.new("Frame")
+	bg.Size = UDim2.fromScale(1, 1)
+	bg.BackgroundColor3 = Color3.fromRGB(30, 36, 44)
+	bg.BorderSizePixel = 0
+	bg.Parent = sg
+	local border = Instance.new("UIStroke")
+	border.Thickness = 4
+	border.Color = Color3.fromRGB(224, 228, 232)
+	border.Transparency = 0.35
+	border.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	border.Parent = bg
+	local icon = Instance.new("TextLabel")
+	icon.Size = UDim2.new(1, -8, 0.42, 0)
+	icon.Position = UDim2.new(0, 4, 0.04, 0)
+	icon.BackgroundTransparency = 1
+	icon.FontFace = Palette.Fonts.Banner
+	icon.Text = "🐟"
+	icon.TextScaled = true
+	icon.Parent = bg
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -10, 0.26, 0)
+	title.Position = UDim2.new(0, 5, 0.46, 0)
+	title.BackgroundTransparency = 1
+	title.FontFace = Palette.Fonts.Banner
+	title.Text = theme.chalkTitle
+	title.TextColor3 = Color3.fromRGB(244, 246, 248)
+	title.TextScaled = true
+	title.Parent = bg
+	local sub = Instance.new("TextLabel")
+	sub.Size = UDim2.new(1, -12, 0.20, 0)
+	sub.Position = UDim2.new(0, 6, 0.74, 0)
+	sub.BackgroundTransparency = 1
+	sub.FontFace = Palette.Fonts.Heading
+	sub.Text = "~ " .. theme.chalkSub .. " ~"
+	sub.TextColor3 = theme.chalkAccent
+	sub.TextScaled = true
+	sub.Parent = bg
+
+	CollectionService:AddTag(model, "MagicaVoxelArt")
+	return model
+end
+
+-- Per-tier builder registry: drop in bespoke buildLevel3 / buildLevel4 as references arrive!
 local TIER_BUILDERS: { [number]: () -> Model } = {
 	[1] = function()
 		return buildHarborFishStall(1)
 	end,
 	[2] = function()
-		return buildHarborFishStall(2)
+		return buildCaptainsWharfStall()
 	end,
 	[3] = function()
 		return buildHarborFishStall(3)

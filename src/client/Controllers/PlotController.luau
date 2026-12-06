@@ -19,6 +19,7 @@ local HarborConfig = require(Shared.Config.Harbor)
 local RodsConfig = require(Shared.Config.Rods)
 local CustomersConfig = require(Shared.Config.Customers)
 local RarityConfig = require(Shared.Config.Rarity)
+local SizeTiers = require(Shared.Config.SizeTiers)
 local StationsConfig = require(Shared.Config.Stations)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
@@ -55,6 +56,7 @@ type PlotVisuals = {
 		prompt: ProximityPrompt,
 		waterCenterCF: CFrame,
 		swimBounds: Vector3,
+		interior: Vector3,
 		signLabel: TextLabel,
 		swimmers: { {
 			uid: string,
@@ -394,8 +396,8 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 	end
 
 	if not pv.aquarium then
-		-- Placed cleanly on the wide-open LEFT-side lawn, shifted slightly shoreward so upscaled Lv.4 stays >6 studs clear of Patch 1.1 Trade Stall (+34.5, -1.65, +8.2)!
-		local tankCF = counter.CFrame * CFrame.new(36.0, -1.65, -4.2) * CFrame.Angles(0, math.rad(-15), 0)
+		-- Horizontally widened tank: west edge pinned clear of Bucket; grows east over water (with pier deck on Lv.2-4)
+		local tankCF = HarborConfig.Aquarium.getTankCFrame(counter.CFrame, lvl)
 		local built = HarborPropBuilder.buildAquariumTank(tankCF, lvl)
 		built.model.Parent = pv.folder
 
@@ -403,7 +405,7 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 		prompt.Name = "AquariumPrompt"
 		prompt.ObjectText = "Fish Aquarium"
 		prompt.ActionText = "Open Tank"
-		prompt.MaxActivationDistance = 16
+		prompt.MaxActivationDistance = 18
 		prompt.HoldDuration = 0
 		prompt.RequiresLineOfSight = false
 		prompt.Style = Enum.ProximityPromptStyle.Custom
@@ -416,6 +418,7 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 			prompt = prompt,
 			waterCenterCF = built.waterCenterCF,
 			swimBounds = built.swimBounds,
+			interior = built.interior,
 			signLabel = built.signLabel,
 			swimmers = {},
 			lastFishJson = "",
@@ -443,13 +446,27 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 		local ok, decoded = pcall(HttpService.JSONDecode, HttpService, fishJson)
 		if ok and type(decoded) == "table" then
 			local bounds = aq.swimBounds
+			local interior = aq.interior
 			for idx, item in ipairs(decoded) do
 				if type(item) == "table" and type(item.fishId) == "string" then
 					local fishModel = BrickFishBuilder.build(item.fishId, item.mutation)
-					-- Bold, upscaled Aquarium showcase scale (~35-45% larger!) so every fish stands out unmistakably!
+					local _, baseSize = fishModel:GetBoundingBox()
+					-- Bold, upscaled Aquarium showcase scale (~35-45% larger!) + Giant fit-to-tank showcase scaling!
 					local rarityBoost = if item.rarity == "Mythic" then 0.24 elseif item.rarity == "Legendary" then 0.16 elseif item.rarity == "Epic" then 0.09 elseif item.rarity == "Rare" then 0.04 else 0
-					local scaleFactor = math.clamp(1.08 + math.sqrt(tonumber(item.weight) or 1) * 0.12 + rarityBoost, 1.08, 1.95)
+					local normalScale = math.clamp(1.08 + math.sqrt(tonumber(item.weight) or 1) * 0.12 + rarityBoost, 1.08, 1.95)
+					local giantTier = SizeTiers.classify(item.fishId, tonumber(item.weight))
+					local wantScale = normalScale
+					if giantTier then
+						local ratio = SizeTiers.ratio(item.fishId, tonumber(item.weight)) or 1
+						local vis = SizeTiers.visualScale(ratio, "aquarium")
+						-- Clear tier progression above normal fish: Colossal (~2.0..2.1) < Titanic (~2.2..2.4) < Unbelievable (~2.5..2.6)
+						wantScale = math.max(normalScale, 1.85 + (vis - 1.0) * 0.47)
+					end
+					local scaleFactor = HarborConfig.Aquarium.computeSwimmerFitScale(baseSize, wantScale, interior)
 					scaleModelAroundPrimary(fishModel, scaleFactor)
+					local scaledLen = math.max(baseSize.X, baseSize.Z) * scaleFactor
+					local scaledWid = math.min(baseSize.X, baseSize.Z) * scaleFactor
+					local scaledHgt = baseSize.Y * scaleFactor
 					-- Strip shadow casting & heavy PointLights on Aquarium swimmers for crisp performance & soft underwater lighting!
 					for _, desc in ipairs(fishModel:GetDescendants()) do
 						if desc:IsA("BasePart") then
@@ -459,9 +476,9 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 						end
 					end
 					local tailWag = VoxelFishEngine.captureTailWagState(fishModel)
-					-- Luminous shimmer trail on Rare+ / mutated trophy swimmers (extra vibrant for Legendary & Mythic!)
-					if (item.rarity == "Rare" or item.rarity == "Epic" or item.rarity == "Legendary" or item.rarity == "Mythic" or item.mutation) and fishModel.PrimaryPart then
-						local isTop = (item.rarity == "Legendary" or item.rarity == "Mythic")
+					-- Luminous shimmer trail on Rare+ / mutated / Giant trophy swimmers (scales with final fish size!)
+					if (giantTier ~= nil or item.rarity == "Rare" or item.rarity == "Epic" or item.rarity == "Legendary" or item.rarity == "Mythic" or item.mutation) and fishModel.PrimaryPart then
+						local isTop = (giantTier ~= nil or item.rarity == "Legendary" or item.rarity == "Mythic")
 						local sp = Instance.new("ParticleEmitter")
 						sp.Color = if item.rarity == "Mythic"
 							then ColorSequence.new({
@@ -469,10 +486,12 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 								ColorSequenceKeypoint.new(0.5, Color3.fromRGB(224, 134, 255)),
 								ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 224, 92)),
 							})
+							elseif giantTier then ColorSequence.new(giantTier.color, Color3.fromRGB(255, 248, 196))
 							else ColorSequence.new(Color3.fromRGB(255, 240, 146), Color3.fromRGB(134, 242, 255))
-						sp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, if isTop then 0.34 else 0.24), NumberSequenceKeypoint.new(1, 0) })
+						local sizeMult = math.clamp(scaleFactor / 1.5, 1.0, 2.0)
+						sp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, (if isTop then 0.34 else 0.24) * sizeMult), NumberSequenceKeypoint.new(1, 0) })
 						sp.Lifetime = NumberRange.new(0.5, 0.95)
-						sp.Rate = if isTop then 9 else 5
+						sp.Rate = if giantTier then 12 elseif isTop then 9 else 5
 						sp.Speed = NumberRange.new(0.25, 0.75)
 						sp.LightEmission = 0.85
 						sp.Parent = fishModel.PrimaryPart
@@ -480,10 +499,10 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 					fishModel.Parent = pv.folder
 
 					local swimStyle = tostring(fishModel:GetAttribute("SwimStyle") or "Wiggle")
-					-- Collision-free spaced vertical & depth swim lanes so upscaled fish never clip through glass or overlap!
+					-- Collision-free spaced vertical & depth swim lanes so upscaled/giant fish never clip through glass or overlap!
 					local totalSwimmers = math.max(1, #decoded)
 					local frac = if totalSwimmers == 1 then 0.5 else ((idx - 1) / (totalSwimmers - 1))
-					local baseSpeed = 0.50 + (idx % 4) * 0.10
+					local baseSpeed = (0.50 + (idx % 4) * 0.10) * (if giantTier then 0.72 else 1.0)
 					local yFrac = -0.66 + frac * 1.32
 					if swimStyle == "FlatGlide" then
 						baseSpeed *= 0.72
@@ -493,7 +512,19 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 					elseif swimStyle == "Dart" then
 						baseSpeed *= 1.22
 					end
-					local laneDepthFrac = 0.32 + ((idx % 3) * 0.22)
+					-- Per-fish interior clearance so long/tall giants stay cleanly inside all 4 glass walls & roof/sand
+					local maxHalfY = math.max(0.2, interior.Y * 0.5 - scaledHgt * 0.55 - 0.35)
+					local yScale = math.min(1.0, maxHalfY / math.max(0.1, bounds.Y))
+					yFrac *= yScale
+
+					local laneXFrac = 0.48 + ((idx * 17) % 32) / 100
+					local maxRx = math.max(0.8, interior.X * 0.5 - scaledLen * 0.60)
+					local rx = math.min(maxRx, math.max(1.2, bounds.X * laneXFrac))
+
+					local laneDepthFrac = 0.34 + ((idx % 3) * 0.24)
+					local maxRz = math.max(0.6, (interior.Z * 0.5 - scaledWid * 0.55) * 2.0)
+					local rz = math.min(maxRz, math.max(0.8, bounds.Z * laneDepthFrac))
+
 					table.insert(aq.swimmers, {
 						uid = tostring(item.uid or idx),
 						model = fishModel,
@@ -502,8 +533,8 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 						phase = idx * 1.73,
 						speed = baseSpeed,
 						yFrac = yFrac,
-						rx = math.max(1.8, bounds.X * (0.48 + ((idx * 17) % 32) / 100)),
-						rz = math.max(1.2, bounds.Z * laneDepthFrac),
+						rx = rx,
+						rz = rz,
 					})
 				end
 			end

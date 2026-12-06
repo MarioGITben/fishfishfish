@@ -403,7 +403,7 @@ local function spawnHarborLeaderboardPavilion()
 	if existing then
 		existing:Destroy()
 	end
-	-- Placed cleanly on the North side of Harbor Shop Plaza (23+ studs clear east of Plot4's Lv.4 Aquarium!), facing +Z toward Boulevard!
+	-- Placed cleanly on the North side of Harbor Shop Plaza (clear east of Plot4's widened Lv.4 Aquarium & deck!), facing +Z toward Boulevard!
 	local plazaCF = CFrame.new(18, 3.55, -26)
 	local built = HarborPropBuilder.buildLeaderboardPavilion(plazaCF)
 	built.model.Parent = workspace

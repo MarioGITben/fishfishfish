@@ -16,6 +16,7 @@ local HarborConfig = require(Shared.Config.Harbor)
 local FishConfig = require(Shared.Config.Fish)
 local RarityConfig = require(Shared.Config.Rarity)
 local MutationsConfig = require(Shared.Config.Mutations)
+local SizeTiers = require(Shared.Config.SizeTiers)
 local Progression = require(Shared.Config.Progression)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
@@ -138,15 +139,16 @@ local function createFishCard(order: number, fish: any, btnText: string, btnColo
 	rarityPill.BackgroundColor3 = tier.color
 	ChunkyUI.addCorner(rarityPill, UDim.new(1, 0))
 
-	-- Market Prestige Bonus Pill
-	local bonusVal = (tonumber(HarborConfig.Aquarium.bonusByRarity[fish.rarity]) or 0.005) * 100
-	local bonusTag = if bonusVal >= 1 then string.format("+%d%% Market", math.floor(bonusVal + 0.5)) else "+0.5% Market"
+	-- Market Prestige Bonus Pill (Giants earn an extra bonus multiplier!)
+	local giantTier = SizeTiers.classify(fish.fishId, tonumber(fish.weight))
+	local bonusVal = (tonumber(HarborConfig.Aquarium.bonusByRarity[fish.rarity]) or 0.005) * (if giantTier then giantTier.aquariumBonusMult else 1) * 100
+	local bonusTag = if bonusVal >= 1 then string.format("+%.1f%% Market", bonusVal):gsub("%.0%%", "%%") else "+0.5% Market"
 	local bonusBadge = ChunkyUI.createLabel({
 		name = "BonusBadge",
-		text = "💰 " .. bonusTag,
-		size = UDim2.fromOffset(90, 18),
+		text = (if giantTier then "🐋 " else "💰 ") .. bonusTag,
+		size = UDim2.fromOffset(102, 18),
 		position = UDim2.new(0, 160, 0, 34),
-		textColor = Color3.fromRGB(168, 255, 192),
+		textColor = if giantTier then giantTier.color else Color3.fromRGB(168, 255, 192),
 		textSize = 10,
 		parent = row,
 		zIndex = 29,
@@ -159,7 +161,7 @@ local function createFishCard(order: number, fish: any, btnText: string, btnColo
 	-- Weight & Value Sub-line
 	ChunkyUI.createLabel({
 		name = "Stats",
-		text = string.format("⚖ %s  •  Worth %s%s", Format.weight(fish.weight or 1), Format.money(fish.value or 1), if fish.locked then "  •  🔒 Locked" else ""),
+		text = string.format("%s⚖ %s  •  Worth %s%s", if giantTier then (string.upper(giantTier.displayName) .. " • ") else "", Format.weight(fish.weight or 1), Format.money(fish.value or 1), if fish.locked then "  •  🔒 Locked" else ""),
 		size = UDim2.new(1, -206, 0, 16),
 		position = UDim2.new(0, 82, 0, 54),
 		textColor = Palette.Colors.DarkMutedText,

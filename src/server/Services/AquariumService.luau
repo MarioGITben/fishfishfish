@@ -37,8 +37,10 @@ local function isNearOwnAquarium(player: Player): boolean
 	end
 	local mc = plot:FindFirstChild("MarketCounter", true)
 	if mc and mc:IsA("BasePart") then
-		local tankPos = (mc.CFrame * CFrame.new(33.5, 0, -2.0)).Position
-		return (hrp.Position - tankPos).Magnitude <= 30
+		local data = DataService.get(player)
+		local lvl = if data then (data.aquariumLevel or 1) else 1
+		local tankPos = HarborConfig.Aquarium.getTankCFrame(mc.CFrame, lvl).Position
+		return (hrp.Position - tankPos).Magnitude <= 32
 	end
 	return false
 end

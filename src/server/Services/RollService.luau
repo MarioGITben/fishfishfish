@@ -13,6 +13,7 @@ local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 local RetentionConfig = require(Shared.Config.Retention)
 local ZonesConfig = require(Shared.Config.Zones)
 local WeightedRandom = require(Shared.Util.WeightedRandom)
+local SizeTiers = require(Shared.Config.SizeTiers)
 
 export type RollOptions = {
 	commonOnly: boolean?,
@@ -21,6 +22,8 @@ export type RollOptions = {
 	isNight: boolean?,
 	mutationChanceMultiplier: number?,
 	rareBoost: number?, -- Optional bad-luck protection multiplier applied to Rare/Epic weights
+	allowGiants: boolean?, -- Epic+ Giant size roll (Rod catches only; AutoRod/Net/Bucket/Fusion leave this off)
+	forceGiant: boolean?, -- Test hook: guarantees a giant on Epic+ catches
 }
 
 export type RollResult = {
@@ -32,6 +35,7 @@ export type RollResult = {
 	mutations: { string }?,
 	weight: number,
 	value: number,
+	sizeTier: string?, -- Giant tier id ("Colossal" / "Titanic" / "Unbelievable") or nil for normal fish
 }
 
 local RollService = {}
@@ -63,6 +67,11 @@ function RollService.computeValue(
 	local span = math.max(0.0001, maxW - minW)
 	local t = math.clamp((weight - minW) / span, 0, 1)
 	local sizeMultiplier = 0.8 + 0.4 * t -- ±20% based on fish size
+	local sizeRatio = weight / math.max(0.0001, maxW)
+	if sizeRatio > 1 then
+		-- Giants: value scales strongly with kg (continuous at the max: 1.2 * 1 ^ x = 1.2)
+		sizeMultiplier = 1.2 * sizeRatio ^ SizeTiers.ValueExponent
+	end
 
 	local mutationMultiplier = 1
 	if type(mutationOrList) == "string" then
@@ -235,8 +244,20 @@ function RollService.rollCatch(zoneId: string, luck: number, rng: Random, option
 		mutation = RollService.rollMutation(rng, opts.eventActive, opts.mutationChanceMultiplier)
 	end
 
-	local rawWeight = rng:NextNumber(fish.weightRange[1], fish.weightRange[2])
-	local weight = math.floor(rawWeight * 10 + 0.5) / 10
+	local weight: number
+	local sizeTierId: string? = nil
+	local giantWeight: number? = nil
+	local giantTier: SizeTiers.SizeTier? = nil
+	if (opts.allowGiants or opts.forceGiant) and not opts.commonOnly and not opts.guaranteedFirstCatch then
+		giantWeight, giantTier = SizeTiers.tryRoll(fish, luck, rng, opts.forceGiant)
+	end
+	if giantWeight and giantTier then
+		weight = giantWeight
+		sizeTierId = giantTier.id
+	else
+		local rawWeight = rng:NextNumber(fish.weightRange[1], fish.weightRange[2])
+		weight = math.floor(rawWeight * 10 + 0.5) / 10
+	end
 	local mutationsList = if mutation then { mutation } else nil
 	local value = RollService.computeValue(fish.baseValue, weight, fish.weightRange, mutationsList)
 
@@ -249,6 +270,7 @@ function RollService.rollCatch(zoneId: string, luck: number, rng: Random, option
 		mutations = mutationsList,
 		weight = weight,
 		value = value,
+		sizeTier = sizeTierId,
 	}
 end
 

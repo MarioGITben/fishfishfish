@@ -87,6 +87,7 @@ function InventoryService.addCatch(
 		weight = roll.weight,
 		value = roll.value,
 		source = source,
+		locked = if roll.sizeTier ~= nil then true else nil, -- Giants are auto-locked so they can't be sold/fused by accident
 	}
 
 	table.insert(targetList, entry)

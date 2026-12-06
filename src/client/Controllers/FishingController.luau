@@ -20,6 +20,7 @@ local RarityConfig = require(Shared.Config.Rarity)
 local MutationsConfig = require(Shared.Config.Mutations)
 local Progression = require(Shared.Config.Progression)
 local Format = require(Shared.Util.Format)
+local SizeTiers = require(Shared.Config.SizeTiers)
 local WaterCheck = require(Shared.Util.WaterCheck)
 
 local State = require(script.Parent.Parent.State)
@@ -693,6 +694,18 @@ function FishingController.Init()
 		lastLandingRetryAt = 0
 		setPhase("Biting")
 		showBiteBar(payload)
+		if payload.isGiant == true then
+			EffectsController.playSound("Horn")
+			EffectsController.triggerShake(0.5, 0.5)
+			ToastQueue.push({
+				text = "🐋 Something HUGE is on the line! Keep reeling!",
+				color = Color3.fromRGB(255, 214, 72),
+				duration = 2.4,
+				channel = "Center",
+				priority = "High",
+				mergeKey = "GiantBite",
+			})
+		end
 		if payload.splashPos then
 			EffectsController.onBite(payload.splashPos, tostring(payload.rarity or "Common"))
 		end
@@ -756,9 +769,10 @@ function FishingController.Init()
 					CatchPopupController.show(payload)
 				end
 				local tier = RarityConfig.Tiers[payload.rarity] or RarityConfig.Tiers.Rare
+				local giantTier = if type(payload.sizeTier) == "string" then SizeTiers.ById[payload.sizeTier] else nil
 				ToastQueue.push({
-					text = string.format("★ %s (%s • %s)", tostring(payload.displayName), Format.weight(payload.weight or 1), Format.money(payload.value or 1)),
-					color = tier.color,
+					text = string.format("★ %s%s (%s • %s)", if giantTier then (string.upper(giantTier.displayName) .. " ") else "", tostring(payload.displayName), Format.weight(payload.weight or 1), Format.money(payload.value or 1)),
+					color = if giantTier then giantTier.color else tier.color,
 					duration = 2.6,
 					channel = "Center",
 					priority = "High",

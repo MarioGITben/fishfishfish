@@ -16,6 +16,7 @@ local FishConfig = require(Shared.Config.Fish)
 local MutationsConfig = require(Shared.Config.Mutations)
 local RetentionConfig = require(Shared.Config.Retention)
 local Format = require(Shared.Util.Format)
+local SizeTiers = require(Shared.Config.SizeTiers)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -74,6 +75,9 @@ function FusionService.fuseThreeFish(
 	for i = 1, cfg.requiredCount do
 		if inputs[i].fishId ~= fishId then
 			return false, nil, false, "All 3 fish must be the same species"
+		end
+		if SizeTiers.classify(inputs[i].fishId, tonumber(inputs[i].weight)) then
+			return false, nil, false, "Giants can't be fused"
 		end
 		weightSum += math.max(fishInfo.weightRange[1], tonumber(inputs[i].weight) or fishInfo.weightRange[1])
 	end
@@ -191,7 +195,7 @@ function FusionService.handleFuse(player: Player, fishId: any): (boolean, string
 	local matches: { { idx: number, value: number, fish: DataService.CaughtFish } } = {}
 	local lockedCount = 0
 	for i, item in ipairs(data.bagContents) do
-		if type(item) == "table" and item.fishId == fishId then
+		if type(item) == "table" and item.fishId == fishId and not SizeTiers.classify(item.fishId, tonumber(item.weight)) then
 			if item.locked == true then
 				lockedCount += 1
 			else

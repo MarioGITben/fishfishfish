@@ -21,6 +21,7 @@ local RodsConfig = require(Shared.Config.Rods)
 local BaitConfig = require(Shared.Config.Bait)
 local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 local RarityConfig = require(Shared.Config.Rarity)
+local SizeTiers = require(Shared.Config.SizeTiers)
 local TitlesConfig = require(Shared.Config.Titles)
 local Progression = require(Shared.Config.Progression)
 local Format = require(Shared.Util.Format)
@@ -247,13 +248,19 @@ local function sanitizeFishArray(raw: any): { CaughtFish }
 	for _, item in ipairs(raw) do
 		if type(item) == "table" and type(item.fishId) == "string" then
 			local uid = if type(item.uid) == "string" and item.uid ~= "" then item.uid else HttpService:GenerateGUID(false)
+			-- Sanity clamp: never trust a weight above what this species can ever legitimately roll (corrupted/exploited saves)
+			local cleanWeight = math.max(0.1, tonumber(item.weight) or 1)
+			local maxPossible = SizeTiers.getMaxPossibleWeight(item.fishId)
+			if maxPossible and cleanWeight > maxPossible then
+				cleanWeight = maxPossible
+			end
 			table.insert(clean, {
 				uid = uid,
 				fishId = item.fishId,
 				rarity = if type(item.rarity) == "string" then item.rarity else "Common",
 				mutation = if type(item.mutation) == "string" then item.mutation else nil,
 				mutations = if type(item.mutations) == "table" then deepCopy(item.mutations) else nil,
-				weight = math.max(0.1, tonumber(item.weight) or 1),
+				weight = cleanWeight,
 				value = math.max(1, math.floor(tonumber(item.value) or 1)),
 				source = if item.source == "AutoRod" or item.source == "Net" then item.source else "Rod",
 				locked = item.locked == true,
@@ -772,7 +779,9 @@ function DataService.getAquariumMarketBonus(data: PlayerData): number
 	local bonusMap = HarborConfig.Aquarium.bonusByRarity
 	for _, fish in ipairs(data.aquariumContents or {}) do
 		if type(fish) == "table" then
-			raw += tonumber(bonusMap[fish.rarity]) or 0.005
+			-- Stored giants earn an extra share of the Aquarium Market bonus (that fish's own bonus x tier multiplier)
+			local giant = SizeTiers.classify(fish.fishId, tonumber(fish.weight))
+			raw += (tonumber(bonusMap[fish.rarity]) or 0.005) * (if giant then giant.aquariumBonusMult else 1)
 		end
 	end
 	return math.min(lvl.maxBonus or 0.10, raw)

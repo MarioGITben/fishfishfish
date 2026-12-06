@@ -758,25 +758,81 @@ function HarborPropBuilder.buildBagMerchantStand(anchorCF: CFrame): { model: Mod
 end
 
 -- Upgradable 4-Tier 3D Glass Fish Aquarium / Water Tank for every plot's left-side showcase lawn!
--- Returns { model, level, promptPart, waterCenterCF, swimBounds, signLabel } for animated 3D swimming fish!
+-- Widened horizontally (20..30 studs) so Giant fish swim comfortably, with a wooden pier deck under Lv.2-4!
+-- Returns { model, level, promptPart, waterCenterCF, swimBounds, interior, signLabel } for animated 3D swimming fish!
 function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 	local lvl = math.clamp(math.floor(level or 1), 1, 4)
 	local model = Instance.new("Model")
 	model.Name = "AquariumTank_Lv" .. tostring(lvl)
 
-	-- Big, show-stopping upscaled Aquarium dimensions (~22-28% larger across all 4 tiers!) so big fish swim in style!
+	local aqCfg = HarborConfig.Aquarium
+	local basePad = aqCfg.basePad or 0.8
+	-- Horizontally widened Aquarium dimensions (heights unchanged; west edge stays pinned clear of Bucket/Register via Harbor.Aquarium.getTankCFrame)
 	local dims = {
-		[1] = { w = 15.6, h = 8.4,  d = 8.8,  baseH = 2.4, baseCol = Color3.fromRGB(168, 110, 56),  trimCol = Color3.fromRGB(116, 72, 34),  trimMat = Enum.Material.SmoothPlastic, waterCol = Color3.fromRGB(42, 184, 218) },
-		[2] = { w = 18.4, h = 9.8,  d = 9.8,  baseH = 2.6, baseCol = Color3.fromRGB(148, 160, 176), trimCol = Color3.fromRGB(42, 178, 206), trimMat = Enum.Material.SmoothPlastic, waterCol = Color3.fromRGB(32, 192, 224) },
-		[3] = { w = 21.6, h = 11.4, d = 11.0, baseH = 2.8, baseCol = Color3.fromRGB(54, 48, 56),    trimCol = Color3.fromRGB(38, 168, 160), trimMat = Enum.Material.Marble,        waterCol = Color3.fromRGB(28, 178, 220) },
-		[4] = { w = 25.0, h = 13.2, d = 12.2, baseH = 3.0, baseCol = Color3.fromRGB(26, 46, 98),    trimCol = Color3.fromRGB(238, 184, 42), trimMat = Enum.Material.Metal,         waterCol = Color3.fromRGB(32, 196, 232) },
+		[1] = { w = aqCfg.tankWidths[1], h = 8.4,  d = 9.4,  baseH = 2.4, baseCol = Color3.fromRGB(168, 110, 56),  trimCol = Color3.fromRGB(116, 72, 34),  trimMat = Enum.Material.SmoothPlastic, waterCol = Color3.fromRGB(42, 184, 218) },
+		[2] = { w = aqCfg.tankWidths[2], h = 9.8,  d = 10.2, baseH = 2.6, baseCol = Color3.fromRGB(148, 160, 176), trimCol = Color3.fromRGB(42, 178, 206), trimMat = Enum.Material.SmoothPlastic, waterCol = Color3.fromRGB(32, 192, 224) },
+		[3] = { w = aqCfg.tankWidths[3], h = 11.4, d = 11.0, baseH = 2.8, baseCol = Color3.fromRGB(54, 48, 56),    trimCol = Color3.fromRGB(38, 168, 160), trimMat = Enum.Material.Marble,        waterCol = Color3.fromRGB(28, 178, 220) },
+		[4] = { w = aqCfg.tankWidths[4], h = 13.2, d = 11.6, baseH = 3.0, baseCol = Color3.fromRGB(26, 46, 98),    trimCol = Color3.fromRGB(238, 184, 42), trimMat = Enum.Material.Metal,         waterCol = Color3.fromRGB(32, 196, 232) },
 	}
 	local cfg = dims[lvl]
+
+	-- 0. Wooden Pier Deck over the water on the east side whenever the tank base extends past the sand edge (Lv.2-4)
+	local shiftX = aqCfg.getShiftX(lvl)
+	local eastEdgeUnshifted = shiftX + (cfg.w + basePad) * 0.5
+	if eastEdgeUnshifted > (aqCfg.deckNeededPastX or 7.5) then
+		local deckMinX = (aqCfg.deckStartX or 6.0) - shiftX
+		local deckMaxX = (cfg.w + basePad) * 0.5 + 1.0
+		local deckW = math.max(2.0, deckMaxX - deckMinX)
+		local deckCenterX = (deckMinX + deckMaxX) * 0.5
+
+		local deckMinZ = -(cfg.d + basePad) * 0.5 - 0.4
+		local deckMaxZ = (cfg.d + basePad) * 0.5 + 0.8
+		local deckD = deckMaxZ - deckMinZ
+		local deckCenterZ = (deckMinZ + deckMaxZ) * 0.5
+
+		-- Top sits flush just under TankBase (y = -0.02 in anchorCF space => ~0.03 above PlotSand so walking onto the deck is seamless)
+		local deck = makePart({
+			name = "AquariumDeck",
+			size = Vector3.new(deckW, 0.52, deckD),
+			cf = anchorCF * CFrame.new(deckCenterX, -0.28, deckCenterZ),
+			color = Color3.fromRGB(164, 114, 66),
+			mat = Enum.Material.WoodPlanks,
+			canCollide = true,
+			parent = model,
+		})
+		deck.CanQuery = true
+
+		-- Crisp perimeter beam trim along the deck edges
+		makePart({
+			name = "AquariumDeckTrim",
+			size = Vector3.new(deckW + 0.25, 0.24, deckD + 0.25),
+			cf = anchorCF * CFrame.new(deckCenterX, -0.44, deckCenterZ),
+			color = Color3.fromRGB(112, 74, 40),
+			mat = Enum.Material.Wood,
+			parent = model,
+		})
+
+		-- 4 sturdy wooden pier pilings reaching down below the water surface into the seabed
+		local postInset = 0.75
+		for _, px in ipairs({ deckMinX + postInset, deckMaxX - postInset }) do
+			for _, pz in ipairs({ deckMinZ + postInset, deckMaxZ - postInset }) do
+				makePart({
+					name = "AquariumDeckPost",
+					size = Vector3.new(0.85, 3.8, 0.85),
+					cf = anchorCF * CFrame.new(px, -2.4, pz),
+					color = Color3.fromRGB(96, 62, 34),
+					mat = Enum.Material.Wood,
+					canCollide = true,
+					parent = model,
+				})
+			end
+		end
+	end
 
 	-- 1. Solid Pedestal Cabinet Base
 	local base = makePart({
 		name = "TankBase",
-		size = Vector3.new(cfg.w + 0.8, cfg.baseH, cfg.d + 0.8),
+		size = Vector3.new(cfg.w + basePad, cfg.baseH, cfg.d + basePad),
 		cf = anchorCF * CFrame.new(0, cfg.baseH * 0.5, 0),
 		color = cfg.baseCol,
 		canCollide = true,
@@ -1007,7 +1063,7 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 	bb.Name = "AquariumSign"
 	bb.Size = UDim2.fromOffset(220, 42)
 	bb.StudsOffset = Vector3.new(0, topY + 2.0, 0)
-	bb.MaxDistance = 44
+	bb.MaxDistance = 56
 	bb.AlwaysOnTop = false
 	bb.Parent = base
 
@@ -1037,12 +1093,14 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 	signLabel.TextWrapped = true
 	signLabel.Parent = bg
 
+	local interior = Vector3.new(cfg.w - 0.5, cfg.h - 0.6, cfg.d - 0.5)
 	return {
 		model = model,
 		level = lvl,
 		promptPart = base,
 		waterCenterCF = waterCenterCF,
 		swimBounds = Vector3.new((cfg.w - 4.4) * 0.5, (cfg.h - 3.2) * 0.5, (cfg.d - 3.8) * 0.5),
+		interior = interior,
 		signLabel = signLabel,
 	}
 end

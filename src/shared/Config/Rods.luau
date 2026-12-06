@@ -229,7 +229,7 @@ end
 -- Tiered Multi-Tap Catching, High-Tier Auto-Tap & Rod Power / Catch Chance Resolver:
 -- Higher rarity -> more taps needed; better & higher-level rods deal more progress per tap,
 -- extend the struggle window, raise Hook Hold % up to 100%, and (Captain Rod+) unlock Auto-Tap!
-local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number?, isFirstCatch: boolean?): {
+local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number?, isFirstCatch: boolean?, giantTier: { extraTapsMult: number, extraWindowSeconds: number }?): {
 	tapsRequired: number,
 	tapPower: number,
 	effectiveTaps: number,
@@ -256,6 +256,11 @@ local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number
 	local lvl = math.clamp(math.floor(tonumber(rodLevel) or 1), 1, MAX_UPGRADE_LEVEL)
 	local baseTaps = BASE_TAPS_BY_RARITY[rarity] or 1
 	local baseWin = BASE_WINDOW_BY_RARITY[rarity] or 2.0
+	-- Giant boss-fight: more taps, but a longer window to compensate (modest extra difficulty)
+	if giantTier then
+		baseTaps = math.ceil(baseTaps * giantTier.extraTapsMult)
+		baseWin += giantTier.extraWindowSeconds
+	end
 	local baseHold = BASE_HOLD_BY_RARITY[rarity] or 1.0
 
 	-- Rod Power scales smoothly with Rod Tier (1..6) AND Upgrade Level (1..5): 1.0 -> 7.8

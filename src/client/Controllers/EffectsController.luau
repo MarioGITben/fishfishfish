@@ -19,6 +19,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
 local RarityConfig = require(Shared.Config.Rarity)
+local SizeTiers = require(Shared.Config.SizeTiers)
 local Pool = require(Shared.Util.Pool)
 local Format = require(Shared.Util.Format)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
@@ -2348,16 +2349,22 @@ end
 local function showRareAnnouncement(data: any)
 	local tier = RarityConfig.Tiers[data.rarity] or RarityConfig.Tiers.Legendary
 	local mutText = if data.mutation then (data.mutation .. " ") else ""
+	local giantTier = if type(data.sizeTier) == "string" then SizeTiers.ById[data.sizeTier] else nil
+	local sizeText = if giantTier then (string.upper(giantTier.displayName) .. " ") else ""
+	local leadWord = if giantTier then giantTier.displayName else tostring(data.rarity)
+	local article = if leadWord:match("^[AEIOUaeiou]") then "an" else "a"
 	local msg = string.format(
-		"★ %s caught a %s %s%s (%.1f kg)! ★",
+		"★ %s caught %s %s%s %s%s (%s)! ★",
 		tostring(data.playerName),
+		article,
+		sizeText,
 		string.upper(tostring(data.rarity)),
 		mutText,
 		tostring(data.fishName),
-		tonumber(data.weight) or 0
+		Format.weight(tonumber(data.weight) or 0)
 	)
 
-	announceBanner.BackgroundColor3 = tier.color
+	announceBanner.BackgroundColor3 = if giantTier then giantTier.color else tier.color
 	announceLabel.Text = msg
 	announceBanner.Visible = true
 	announceBanner.Position = UDim2.new(0.5, 0, 0, -60)

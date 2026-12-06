@@ -12,6 +12,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
 local RarityConfig = require(Shared.Config.Rarity)
 local MutationsConfig = require(Shared.Config.Mutations)
+local SizeTiers = require(Shared.Config.SizeTiers)
 local Format = require(Shared.Util.Format)
 
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
@@ -107,6 +108,15 @@ function CatchPopupController.show(result: any)
 		bannerLabel.TextColor3 = Palette.Colors.HeaderSky
 	end
 
+	-- Giant catches (Colossal / Titanic / Unbelievable) get their own banner and a bigger celebration
+	local giant = if result.source == "Rod" then SizeTiers.classify(tostring(result.fishId), tonumber(result.weight)) else nil
+	local giantRatio = if giant then SizeTiers.ratio(tostring(result.fishId), tonumber(result.weight)) else nil
+	if giant then
+		local icon = if giant.id == "Unbelievable" then "🌌" elseif giant.id == "Titanic" then "🐋" else "🐟"
+		bannerLabel.Text = string.format("%s %s %s! %s", icon, string.upper(giant.displayName), string.upper(tostring(result.rarity)), icon)
+		bannerLabel.TextColor3 = giant.color
+	end
+
 	if popupStroke then
 		popupStroke.Color = if isHighRarity then tier.color else Palette.Colors.OutlineDark
 		popupStroke.Thickness = if rarity == "Mythic" then 4.5 elseif isHighRarity then 3.5 else 3
@@ -189,6 +199,9 @@ function CatchPopupController.show(result: any)
 
 	local finalVal = math.max(1, math.floor(tonumber(result.value) or 1))
 	local weightStr = Format.weight(result.weight or 1)
+	if giant and giantRatio then
+		weightStr = string.format(if giantRatio >= 10 then "%s (×%d)" else "%s (×%.1f)", weightStr, if giantRatio >= 10 then math.floor(giantRatio + 0.5) else giantRatio)
+	end
 	if isHighRarity then
 		statsLabel.Text = string.format("%s  •  Worth $0", weightStr)
 		task.spawn(function()
@@ -226,12 +239,12 @@ function CatchPopupController.show(result: any)
 		end)
 	end
 
-	local holdTime = if rarity == "Mythic"
+	local holdTime = (if rarity == "Mythic"
 		then 3.4
 		elseif rarity == "Legendary" then 2.9
 		elseif result.isFirstCatch then 3.0
 		elseif isHighRarity then 2.5
-		else 2.2
+		else 2.2) + (if giant then 1.2 else 0)
 	task.delay(holdTime, function()
 		if activeToken ~= myToken then
 			return

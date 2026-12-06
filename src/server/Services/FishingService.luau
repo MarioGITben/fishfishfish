@@ -13,6 +13,7 @@ local RodsConfig = require(Shared.Config.Rods)
 local RarityConfig = require(Shared.Config.Rarity)
 local BaitConfig = require(Shared.Config.Bait)
 local Progression = require(Shared.Config.Progression)
+local SizeTiers = require(Shared.Config.SizeTiers)
 local WaterCheck = require(Shared.Util.WaterCheck)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
@@ -264,6 +265,7 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				isNight = isNight,
 				mutationChanceMultiplier = mutMult,
 				rareBoost = rareBoost,
+				allowGiants = true, -- Epic+ Giant size roll applies to Rod catches only
 			})
 			if valueMult > 1.0 then
 				roll.value = math.max(1, math.floor(roll.value * valueMult + 0.5))
@@ -286,7 +288,8 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				end
 			end
 
-			local challenge = RodsConfig.getCatchChallenge(roll.rarity, liveData.equippedRod, liveLvl, current.isFirstCatch)
+			local giantTier = if roll.sizeTier then SizeTiers.ById[roll.sizeTier] else nil
+			local challenge = RodsConfig.getCatchChallenge(roll.rarity, liveData.equippedRod, liveLvl, current.isFirstCatch, giantTier)
 			current.phase = "Biting"
 			current.biteStartTime = os.clock()
 			current.biteWindow = challenge.windowSeconds
@@ -306,6 +309,7 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				splashPos = current.waterPoint,
 				isFirstCatch = current.isFirstCatch,
 				rarity = roll.rarity,
+				isGiant = roll.sizeTier ~= nil,
 				tapsRequired = challenge.tapsRequired,
 				tapPower = challenge.tapPower,
 				effectiveTaps = challenge.effectiveTaps,
@@ -457,6 +461,7 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 		mutations = roll.mutations,
 		weight = roll.weight,
 		value = roll.value,
+		sizeTier = roll.sizeTier,
 		isFirstCatch = isFirstCatch,
 		isNewIndex = isNewIndex,
 		leveledUp = leveledUp,
@@ -472,18 +477,20 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 		rarity = roll.rarity,
 		mutation = roll.mutation,
 		weight = roll.weight,
+		sizeTier = roll.sizeTier,
 		rodId = data.equippedRod,
 	})
 
-	-- Server-wide announcement for Legendary & Mythic catches (doc Part 2 §8)
+	-- Server-wide announcement for Legendary & Mythic catches (doc Part 2 §8) and for every Giant (even Epic Colossal!)
 	local tier = RarityConfig.Tiers[roll.rarity]
-	if tier and tier.announceServer then
+	if (tier and tier.announceServer) or roll.sizeTier then
 		Net.get("RareAnnouncement"):FireAllClients({
 			playerName = player.DisplayName,
 			fishName = roll.displayName,
 			rarity = roll.rarity,
 			mutation = roll.mutation,
 			weight = roll.weight,
+			sizeTier = roll.sizeTier,
 		})
 	end
 end

@@ -3,6 +3,38 @@
 -- Per-player harbor plot, planted Spring Auto Rod (with rod-gated tier upgrades),
 -- Bucket, and 4-Tier Market Stall (new 3D design + bigger fish stack capacity per tier!).
 
+-- Aquarium tank geometry (tank-local axes: +X = east toward the sea, -X = inland toward the market/bucket).
+-- The tank is widened HORIZONTALLY so Giant fish fit: aligned parallel to the boulevard (0 deg yaw) with the west edge
+-- pinned at mcX = +20.2 (clear of CashRegister & BucketPad) and Lv.4 deck ending at mcX = +51.0 (1 stud clear of the
+-- neighboring plot's sand at mcX = +52.0 on Plot1-3 & Plot6-8!). Upgrading only grows east over the water (with pier deck on Lv.2-4).
+local AQUARIUM_TANK_WIDTHS = { 20.0, 23.5, 26.5, 29.0 }
+local AQUARIUM_WEST_EDGE_X = -15.8
+local AQUARIUM_BASE_PAD = 0.8 -- TankBase is (w + 0.8) wide
+
+local function getAquariumShiftX(level: number): number
+	local lvl = math.clamp(math.floor(level or 1), 1, #AQUARIUM_TANK_WIDTHS)
+	return AQUARIUM_WEST_EDGE_X + (AQUARIUM_TANK_WIDTHS[lvl] + AQUARIUM_BASE_PAD) * 0.5
+end
+
+-- Single source of truth for where the tank sits (client builds it there, server measures distance to it).
+local function getAquariumTankCFrame(counterCF: CFrame, level: number): CFrame
+	return counterCF * CFrame.new(36.0 + getAquariumShiftX(level), -1.65, -5.3)
+end
+
+-- Fit-to-tank swimmer scaling: ensures even a 2.6x Mythic giant never clips through glass on any tank tier,
+-- while showing at full giant scale inside a Lv.4 Royal Oceanarium and leaving normal fish untouched (>= 1.0).
+local function computeAquariumFitScale(baseSize: Vector3, wantScale: number, interior: Vector3): number
+	local len = math.max(0.1, math.max(baseSize.X, baseSize.Z))
+	local wid = math.max(0.1, math.min(baseSize.X, baseSize.Z))
+	local hgt = math.max(0.1, baseSize.Y)
+	local fit = math.min(
+		0.58 * interior.X / len,
+		0.70 * interior.Y / hgt,
+		0.85 * interior.Z / wid
+	)
+	return math.max(1.0, math.min(wantScale, fit))
+end
+
 return {
 	MaxPlots = 8,
 	-- Assign closest plots to the Harbor Shop first, directly facing each other across the boulevard
@@ -153,6 +185,14 @@ return {
 	-- Safely stores prized fish (protects Fish Index + boosts Market Stall earnings via Display Prestige Bonus!).
 	Aquarium = {
 		maxVisibleSwimmers = 14,
+		tankWidths = AQUARIUM_TANK_WIDTHS,
+		basePad = AQUARIUM_BASE_PAD,
+		westEdgeX = AQUARIUM_WEST_EDGE_X,
+		deckStartX = 6.0, -- tank-local X where the deck begins (mcX = +42.0, 2 studs firmly inside own PlotSand)
+		deckNeededPastX = 7.5, -- deck only built when the tank base's east edge passes this X (Lv.1 stays on sand at +5.0; Lv.2-4 overhang water)
+		getShiftX = getAquariumShiftX,
+		getTankCFrame = getAquariumTankCFrame,
+		computeSwimmerFitScale = computeAquariumFitScale,
 		bonusByRarity = {
 			Common = 0.005,    -- +0.5%
 			Uncommon = 0.01,   -- +1%
@@ -220,8 +260,8 @@ return {
 				interval = 3.8,
 				stockCapacity = 10,
 				price = 1800,
-				label = "Coastal Ice Market",
-				designDesc = "Blue canopy & ice tray design • Stack 10 fish • 3.8s customers!",
+				label = "Captain's Wharf Stall",
+				designDesc = "Ship's wheel roof, multi-wing canopy, hanging lanterns & anchor • Stack 10 fish • 3.8s customers!",
 			},
 			{
 				level = 3,

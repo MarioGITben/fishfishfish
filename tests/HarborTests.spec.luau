@@ -858,14 +858,19 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(flexTool:FindFirstChildWhichIsA("Highlight", true) == nil, "Held Flex Fish tool must have zero Highlight outlines")
 		flexTool:Destroy()
 
-		-- 9. Remodeled MagicaVoxel Market Stall (Lv.1 Harbor Fish Stall + tier registry Lv.1-4)
+		-- 9. Remodeled MagicaVoxel Market Stall (Lv.1 Harbor Fish Stall, Lv.2 Captain's Wharf Stall + tier registry Lv.1-4)
 		local CollectionService = game:GetService("CollectionService")
 		local MarketStallBuilder = require(Shared.Util.MarketStallBuilder)
 		assert(HarborConfig.Market.customerLevels[1].label == "Harbor Fish Stall", "Lv.1 Market Stall label must be Harbor Fish Stall")
+		assert(HarborConfig.Market.customerLevels[2].label == "Captain's Wharf Stall", "Lv.2 Market Stall label must be Captain's Wharf Stall")
 		for lvl = 1, 4 do
 			local stall = HarborPropBuilder.buildMarketUpgrades(CFrame.new(), lvl)
 			assert(stall ~= nil, "Market stall must build for tier " .. tostring(lvl))
 			assert(stall.PrimaryPart ~= nil and stall.PrimaryPart.Name == "StallPivot", "Stall must expose StallPivot PrimaryPart")
+			if lvl == 2 then
+				assert(stall:FindFirstChild("StallRoofWheelAndSign") ~= nil, "Lv.2 stall must include StallRoofWheelAndSign")
+				assert(stall:FindFirstChild("DecorativeBanners") ~= nil, "Lv.2 stall must include DecorativeBanners")
+			end
 			assertZeroStuds(stall, "MarketStall_Lv" .. tostring(lvl))
 			assert(stall:FindFirstChildWhichIsA("Highlight", true) == nil, "MarketStall must have zero Highlight outlines")
 			local partCount = 0
@@ -891,6 +896,209 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			stall:Destroy()
 		end
 		MarketStallBuilder.clearCache()
+	end)
+
+	-- ===== Giant Fish (Epic+ size tiers) =====
+	local SizeTiers = require(Shared.Config.SizeTiers)
+	local Format = require(Shared.Util.Format)
+
+	test("Giants: in-range value formula unchanged; over-max follows the giant branch", function()
+		-- unchanged in-range (continuity at max = 1.2x)
+		assert(RollService.computeValue(100, 5.0, { 1.0, 5.0 }, nil) == 120)
+		-- ratio 2 => 1.2 * 2^0.85
+		local expected = math.floor(100 * 1.2 * (10 / 5) ^ SizeTiers.ValueExponent + 0.5)
+		assert(RollService.computeValue(100, 10.0, { 1.0, 5.0 }, nil) == expected)
+		assert(RollService.computeValue(100, 10.0, { 1.0, 5.0 }, nil) > 120, "giant must be worth more than a max-size fish")
+		-- monotonic
+		assert(RollService.computeValue(100, 50.0, { 1.0, 5.0 }, nil) > RollService.computeValue(100, 10.0, { 1.0, 5.0 }, nil))
+	end)
+
+	test("Giants: classify by weight vs species max (tier follows species rarity)", function()
+		assert(SizeTiers.classify("VioletTuna", 18.0) == nil, "exactly max is not a giant")
+		assert(SizeTiers.classify("VioletTuna", 8.0) == nil)
+		local c = SizeTiers.classify("VioletTuna", 36.0)
+		assert(c ~= nil and c.id == "Colossal")
+		local t = SizeTiers.classify("GoldenReefShark", 300.0)
+		assert(t ~= nil and t.id == "Titanic")
+		local u = SizeTiers.classify("PoseidonsTridentFish", 1350.0)
+		assert(u ~= nil and u.id == "Unbelievable")
+		-- Rare and below never classify, however heavy
+		assert(SizeTiers.classify("AzureSnapper", 999.0) == nil)
+		assert(SizeTiers.classify("SunnyMinnow", 999.0) == nil)
+		assert(SizeTiers.classify("NotAFish", 999.0) == nil)
+	end)
+
+	test("Giants: rollWeight stays inside [max*multMin, max*multMax] and rounds to 0.1", function()
+		local rng = Random.new(2024)
+		for _, id in ipairs({ "VioletTuna", "GoldenReefShark", "PoseidonsTridentFish" }) do
+			local info = FishConfig.ById[id]
+			local tier = SizeTiers.Tiers[info.rarity]
+			for _ = 1, 5000 do
+				local w = SizeTiers.rollWeight(info, rng)
+				assert(w >= info.weightRange[2] * tier.multMin - 0.06 and w <= info.weightRange[2] * tier.multMax + 0.06, id .. " weight out of tier range: " .. tostring(w))
+				assert(math.abs(w * 10 - math.floor(w * 10 + 0.5)) < 1e-6, "weight must round to 0.1")
+				assert(SizeTiers.classify(id, w) ~= nil, "every rolled giant must classify as a giant")
+				assert(w <= (SizeTiers.getMaxPossibleWeight(id) :: number), "sanity clamp must allow every legitimate giant")
+			end
+		end
+	end)
+
+	test("Giants: 400k trials per tier hit 1/250, 1/600, 1/1500; luck only helps slightly", function()
+		local rng = Random.new(777)
+		local N = 400000
+		local function rate(fishId: string, luck: number): number
+			local info = FishConfig.ById[fishId]
+			local hits = 0
+			for _ = 1, N do
+				if SizeTiers.tryRoll(info, luck, rng) then hits += 1 end
+			end
+			return hits / N
+		end
+		local e1, l1, m1 = rate("VioletTuna", 1.0), rate("GoldenReefShark", 1.0), rate("PoseidonsTridentFish", 1.0)
+		assert(math.abs(e1 - 1 / 250) / (1 / 250) < 0.15, "Colossal rate off: " .. tostring(e1))
+		assert(math.abs(l1 - 1 / 600) / (1 / 600) < 0.20, "Titanic rate off: " .. tostring(l1))
+		assert(math.abs(m1 - 1 / 1500) / (1 / 1500) < 0.30, "Unbelievable rate off: " .. tostring(m1))
+		assert(e1 > l1 and l1 > m1, "higher rarity must give rarer giants")
+		-- Luck 3.8 (cap) boosts by about x1.42, never more than x1.5
+		local ratio = SizeTiers.getChance("Epic", 3.8) / SizeTiers.getChance("Epic", 1.0)
+		assert(ratio > 1.3 and ratio < 1.5, "luck boost should be ~x1.42, got " .. tostring(ratio))
+	end)
+
+	test("Giants: never below Epic; never without allowGiants (AutoRod/Net/Bucket/Fusion safe)", function()
+		local rng = Random.new(31337)
+		-- allowGiants off: 60k rolls at max luck across all zones => zero giants
+		for _, zone in ipairs({ "ShallowDock", "CoralBay", "MythicZone" }) do
+			for _ = 1, 20000 do
+				local r = RollService.rollCatch(zone, 3.8, rng, { isNight = true })
+				assert(r.sizeTier == nil, "no giant without allowGiants")
+				assert(SizeTiers.classify(r.fishId, r.weight) == nil, "weight must stay in normal range")
+			end
+		end
+		-- forceGiant: Epic+ always giant, Rare and below never
+		local seenGiants = 0
+		local seenNormalRarities = 0
+		for _, zone in ipairs({ "ShallowDock", "CoralBay", "MythicZone" }) do
+			for _ = 1, 4000 do
+				local r = RollService.rollCatch(zone, 3.8, rng, { forceGiant = true })
+				local info = FishConfig.ById[r.fishId]
+				if info.rarity == "Epic" or info.rarity == "Legendary" or info.rarity == "Mythic" then
+					seenGiants += 1
+					assert(r.sizeTier == SizeTiers.Tiers[info.rarity].id, "giant tier must follow species rarity")
+					assert(r.weight > info.weightRange[2], "giant must exceed species max")
+					assert(r.value > RollService.computeValue(info.baseValue, info.weightRange[2], info.weightRange, nil) * 0.99, "giant must be worth at least a max-size fish")
+				else
+					seenNormalRarities += 1
+					assert(r.sizeTier == nil and r.weight <= info.weightRange[2], "Rare and below never become giants")
+				end
+			end
+		end
+		assert(seenGiants > 100 and seenNormalRarities > 1000, "test sampled both giants and normal fish")
+		-- commonOnly and first-catch paths never giant even when forced
+		for _ = 1, 500 do
+			local r = RollService.rollCatch("CoralBay", 3.8, rng, { commonOnly = true, allowGiants = true, forceGiant = true })
+			assert(r.sizeTier == nil and r.rarity == "Common")
+			local f = RollService.rollCatch("CoralBay", 3.8, rng, { guaranteedFirstCatch = true, allowGiants = true, forceGiant = true })
+			assert(f.sizeTier == nil)
+		end
+	end)
+
+	test("Giants: kill switch stops new giants; fusion rejects giants; reel boss-fight is harder but fairer window", function()
+		local rng = Random.new(5)
+		SizeTiers.Enabled = false
+		local okSwitch = pcall(function()
+			for _ = 1, 20000 do
+				local r = RollService.rollCatch("CoralBay", 3.8, rng, { allowGiants = true })
+				assert(r.sizeTier == nil, "Enabled=false must stop giants")
+			end
+		end)
+		SizeTiers.Enabled = true
+		assert(okSwitch, "kill switch failed")
+
+		local giantFish: DataService.CaughtFish = { uid = "g", fishId = "VioletTuna", rarity = "Epic", weight = 40.0, value = 999, source = "Rod" }
+		local normalFish: DataService.CaughtFish = { uid = "n", fishId = "VioletTuna", rarity = "Epic", weight = 10.0, value = 155, source = "Rod" }
+		local okF, _, _, why = FusionService.fuseThreeFish({ giantFish, normalFish, normalFish }, Random.new(1))
+		assert(okF == false and why == "Giants can't be fused", "fusion must reject giants")
+
+		local normalCh = RodsConfig.getCatchChallenge("Epic", "CaptainRod", 1, false)
+		local giantCh = RodsConfig.getCatchChallenge("Epic", "CaptainRod", 1, false, SizeTiers.Tiers.Epic)
+		assert(giantCh.tapsRequired > normalCh.tapsRequired, "giant needs more taps")
+		assert(giantCh.windowSeconds > normalCh.windowSeconds, "giant gets a longer window")
+	end)
+
+	test("Giants: Format.weight and save sanity clamp and aquarium bonus", function()
+		assert(Format.weight(12.44) == "12.4 kg", Format.weight(12.44))
+		assert(Format.weight(999.9) == "999.9 kg")
+		assert(Format.weight(1000) == "1,000 kg", Format.weight(1000))
+		assert(Format.weight(4512.3) == "4,512 kg", Format.weight(4512.3))
+		assert(Format.weight(1234567) == "1,234,567 kg", Format.weight(1234567))
+
+		local saved = DataService.reconcile({
+			schemaVersion = 7,
+			bagContents = {
+				{ uid = "a", fishId = "VioletTuna", rarity = "Epic", weight = 99999999, value = 5, source = "Rod" },
+				{ uid = "b", fishId = "VioletTuna", rarity = "Epic", weight = 40.0, value = 5, source = "Rod" },
+			},
+		})
+		local maxW = SizeTiers.getMaxPossibleWeight("VioletTuna") :: number
+		assert(saved.bagContents[1].weight == maxW, "absurd saved weight must clamp to species max possible")
+		assert(saved.bagContents[2].weight == 40.0, "legit giant weight must be preserved")
+
+		local baseData = DataService.reconcile({ schemaVersion = 7 })
+		baseData.aquariumLevel = 4
+		baseData.aquariumContents = { { uid = "x", fishId = "VioletTuna", rarity = "Epic", weight = 10.0, value = 1, source = "Rod" } }
+		local normalBonus = DataService.getAquariumMarketBonus(baseData)
+		baseData.aquariumContents = { { uid = "x", fishId = "VioletTuna", rarity = "Epic", weight = 40.0, value = 1, source = "Rod" } }
+		local giantBonus = DataService.getAquariumMarketBonus(baseData)
+		assert(giantBonus > normalBonus, "stored giant must add a bigger aquarium bonus")
+	end)
+
+	test("Aquarium: west base edge pinned across all 4 tiers; deck built only for Lv.2-4; stays clear of neighbor plot", function()
+		local aqCfg = HarborConfig.Aquarium
+		local expectedWidths = { 20.0, 23.5, 26.5, 29.0 }
+		for lvl = 1, 4 do
+			local shiftX = aqCfg.getShiftX(lvl)
+			local w = aqCfg.tankWidths[lvl]
+			assert(w == expectedWidths[lvl], "unexpected tank width at Lv." .. tostring(lvl))
+			local westEdge = shiftX - (w + aqCfg.basePad) * 0.5
+			assert(math.abs(westEdge - aqCfg.westEdgeX) < 1e-4, string.format("Lv.%d westEdge %.3f != %.3f", lvl, westEdge, aqCfg.westEdgeX))
+			local eastEdgeMcX = 36.0 + shiftX + (w + aqCfg.basePad) * 0.5 + (if lvl >= 2 then 1.0 else 0)
+			assert(eastEdgeMcX <= 51.1, string.format("Lv.%d eastEdge mcX %.2f encroaches on neighbor plot (+52)", lvl, eastEdgeMcX))
+
+			local built = HarborPropBuilder.buildAquariumTank(CFrame.new(), lvl)
+			local base = built.model:FindFirstChild("TankBase") :: BasePart?
+			assert(base ~= nil and math.abs(base.Size.X - (w + aqCfg.basePad)) < 1e-4, "TankBase width mismatch at Lv." .. tostring(lvl))
+			local deck = built.model:FindFirstChild("AquariumDeck")
+			if lvl == 1 then
+				assert(deck == nil, "Lv.1 stays on sand and must not build AquariumDeck")
+			else
+				assert(deck ~= nil and deck:IsA("BasePart") and deck.CanCollide == true, "Lv." .. tostring(lvl) .. " must build walkable AquariumDeck")
+			end
+			assert(built.interior ~= nil and math.abs(built.interior.X - (w - 0.5)) < 1e-4, "interior.X mismatch at Lv." .. tostring(lvl))
+			built.model:Destroy()
+		end
+	end)
+
+	test("Aquarium: fit-to-tank scaling fits 2.6x Mythic giant unscaled in Lv.4, shrinks in Lv.1, never < 1.0", function()
+		local aqCfg = HarborConfig.Aquarium
+		local built1 = HarborPropBuilder.buildAquariumTank(CFrame.new(), 1)
+		local built4 = HarborPropBuilder.buildAquariumTank(CFrame.new(), 4)
+		local leviSize = Vector3.new(3.2, 2.7, 6.3)
+
+		-- Largest Mythic giant (2.6x) fits unscaled inside Lv.4 interior
+		local s4 = aqCfg.computeSwimmerFitScale(leviSize, 2.6, built4.interior)
+		assert(math.abs(s4 - 2.6) < 1e-4, "Expected 2.6 in Lv.4, got " .. tostring(s4))
+
+		-- Same giant is scaled down in Lv.1 so it stays <= 58% of interior width
+		local s1 = aqCfg.computeSwimmerFitScale(leviSize, 2.6, built1.interior)
+		assert(s1 < 2.6 and s1 >= 1.0, "Expected shrunk scale in Lv.1, got " .. tostring(s1))
+		assert(6.3 * s1 <= built1.interior.X * 0.581, "Lv.1 scaled length exceeds interior budget")
+
+		-- Normal small fish never shrunk below 1.0
+		local normalScale = aqCfg.computeSwimmerFitScale(Vector3.new(1.2, 1.0, 2.0), 1.35, built1.interior)
+		assert(math.abs(normalScale - 1.35) < 1e-4, "Normal fish should keep its exact scale")
+
+		built1.model:Destroy()
+		built4.model:Destroy()
 	end)
 
 	return {
