@@ -30,7 +30,7 @@ local rarityBadgeScale: UIScale? = nil
 local rarityText: TextLabel
 local mutationLabel: TextLabel
 local statsLabel: TextLabel
-local sunburstFrame: Frame? = nil
+local fishThumbFrame: Frame? = nil
 local prismaticPill: Frame? = nil
 
 local activeToken = 0
@@ -185,44 +185,32 @@ function CatchPopupController.show(result: any)
 		local firstMut = if #mutList > 0 then mutList[1] else nil
 		local _, centerPos, maxDim = ChunkyUI.setViewportFish(fishViewport, result.fishId, false, firstMut, 1.22)
 		fishViewport.Visible = true
-		if sunburstFrame then
-			sunburstFrame.Visible = true
-			local rayTrans = if isHighRarity then 0.72 else 0.84
-			for _, ray in ipairs(sunburstFrame:GetChildren()) do
-				if ray:IsA("Frame") then
-					ray.BackgroundColor3 = if rarity == "Mythic" then Color3.fromRGB(92, 240, 255) else tier.color
-					ray.BackgroundTransparency = rayTrans
-				end
-			end
+		if fishThumbFrame then
+			ChunkyUI.tintCardAura(fishThumbFrame, tier.color, false, rarity)
 		end
-		-- Always animate the rotating sunburst rays behind caught fish (+ gently orbit 3D camera on Rare+/Mutated!)
+		-- Gently orbit 3D camera on Rare+/Mutated catches while ChunkyUI Aura VFX sparkles & shimmers behind!
 		local vpCam = fishViewport.CurrentCamera
 		local startT = os.clock()
 		local shouldSpinCam = (isHighRarity or #mutList > 0) and centerPos ~= nil and maxDim ~= nil and vpCam ~= nil
 		local radius = if maxDim then maxDim * 1.35 else 2.1
 		local camY = if maxDim then maxDim * 0.30 else 0.42
 		local spinSpeed = if rarity == "Mythic" then 1.55 elseif rarity == "Legendary" then 1.35 else 1.1
-		local burstSpeed = if rarity == "Mythic" then 42 elseif isHighRarity then 28 else 18
-		spinConn = RunService.RenderStepped:Connect(function()
-			if activeToken ~= myToken then
-				stopViewportSpin()
-				return
-			end
-			local dtSince = os.clock() - startT
-			if shouldSpinCam and vpCam and vpCam.Parent and centerPos then
-				local angle = -math.rad(42) + dtSince * spinSpeed
-				local camPos = centerPos + Vector3.new(math.sin(angle) * radius, camY, -math.cos(angle) * radius)
-				vpCam.CFrame = CFrame.lookAt(camPos, centerPos)
-			end
-			if sunburstFrame and sunburstFrame.Visible then
-				sunburstFrame.Rotation = (dtSince * burstSpeed) % 360
-			end
-		end)
+		if shouldSpinCam then
+			spinConn = RunService.RenderStepped:Connect(function()
+				if activeToken ~= myToken then
+					stopViewportSpin()
+					return
+				end
+				local dtSince = os.clock() - startT
+				if vpCam and vpCam.Parent and centerPos then
+					local angle = -math.rad(42) + dtSince * spinSpeed
+					local camPos = centerPos + Vector3.new(math.sin(angle) * radius, camY, -math.cos(angle) * radius)
+					vpCam.CFrame = CFrame.lookAt(camPos, centerPos)
+				end
+			end)
+		end
 	elseif fishViewport then
 		fishViewport.Visible = false
-		if sunburstFrame then
-			sunburstFrame.Visible = false
-		end
 	end
 
 	nameLabel.Text = tostring(result.displayName)
@@ -392,7 +380,7 @@ function CatchPopupController.Init()
 		stroke = true,
 	})
 
-	-- Generous Upscaled 3D Fish Preview Model inside the Catch Popup + rotating Sunburst Glow for Epic+!
+	-- Generous Upscaled 3D Fish Preview Model inside the Catch Popup + Polished Layered Aura VFX!
 	local vpFrame = ChunkyUI.createPanel({
 		name = "FishThumbFrame",
 		size = UDim2.fromOffset(150, 102),
@@ -403,30 +391,12 @@ function CatchPopupController.Init()
 		zIndex = 11,
 	})
 	vpFrame.ClipsDescendants = true
-
-	local burst = Instance.new("Frame")
-	burst.Name = "SunburstRays"
-	burst.Size = UDim2.fromOffset(186, 186)
-	burst.Position = UDim2.fromScale(0.5, 0.5)
-	burst.AnchorPoint = Vector2.new(0.5, 0.5)
-	burst.BackgroundTransparency = 1
-	burst.Visible = false
-	burst.ZIndex = 11
-	burst.Parent = vpFrame
-	for rIdx = 0, 5 do
-		local ray = Instance.new("Frame")
-		ray.Name = "Ray_" .. tostring(rIdx)
-		ray.Size = UDim2.fromOffset(16, 182)
-		ray.Position = UDim2.fromScale(0.5, 0.5)
-		ray.AnchorPoint = Vector2.new(0.5, 0.5)
-		ray.Rotation = rIdx * 30
-		ray.BackgroundColor3 = Palette.Colors.Highlight
-		ray.BackgroundTransparency = 0.72
-		ray.BorderSizePixel = 0
-		ray.ZIndex = 11
-		ray.Parent = burst
-	end
-	sunburstFrame = burst
+	fishThumbFrame = vpFrame
+	ChunkyUI.addCardAura(vpFrame, Palette.Colors.HeaderSky, {
+		sunburst = true,
+		rarity = "Rare",
+		zIndex = 11,
+	})
 
 	fishViewport = Instance.new("ViewportFrame")
 	fishViewport.Name = "CatchFishViewport"
@@ -434,7 +404,7 @@ function CatchPopupController.Init()
 	fishViewport.Position = UDim2.fromScale(0.5, 0.5)
 	fishViewport.AnchorPoint = Vector2.new(0.5, 0.5)
 	fishViewport.BackgroundTransparency = 1
-	fishViewport.ZIndex = 12
+	fishViewport.ZIndex = 13
 	fishViewport.Parent = vpFrame
 
 	-- Crisp WHITE outlined Fish Name (fixes dark-on-dark bug!)

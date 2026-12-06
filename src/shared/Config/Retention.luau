@@ -75,9 +75,9 @@ return {
 		},
 		{
 			id = "MythicZoneComplete",
-			title = "Mythic Sanctuary Master (1/1)",
-			kind = "Zone",
-			zone = "MythicZone",
+			title = "Mythic Master (4/4)",
+			kind = "Rarity",
+			rarity = "Mythic",
 			rewardMoney = 3000,
 			rewardPearls = 6,
 		},

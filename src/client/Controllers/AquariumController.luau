@@ -85,22 +85,31 @@ local function createFishCard(order: number, fish: any, btnText: string, btnColo
 	accent.ZIndex = 28
 	accent.Parent = row
 
-	-- Upscaled 3D Fish Viewport Thumbnail (non-HUD!)
+	-- Upscaled 3D Fish Viewport Thumbnail (non-HUD!) with layered rarity VFX backdrop!
 	local vpFrame = Instance.new("Frame")
 	vpFrame.Size = UDim2.fromOffset(72, 72)
 	vpFrame.Position = UDim2.new(0, 12, 0.5, 0)
 	vpFrame.AnchorPoint = Vector2.new(0, 0.5)
 	vpFrame.BackgroundColor3 = Color3.fromRGB(16, 26, 42)
 	vpFrame.BorderSizePixel = 0
+	vpFrame.ClipsDescendants = true
 	vpFrame.ZIndex = 28
 	vpFrame.Parent = row
 	ChunkyUI.addCorner(vpFrame, UDim.new(0, 10))
 	ChunkyUI.addStroke(vpFrame, 2.0, tier.color)
+	if RarityConfig.RareOrBetter[fish.rarity] then
+		ChunkyUI.addCardAura(vpFrame, tier.color, {
+			sunburst = true,
+			rarity = fish.rarity,
+			rainbow = (fish.rarity == "Mythic"),
+			zIndex = 28,
+		})
+	end
 
 	local vp = Instance.new("ViewportFrame")
 	vp.Size = UDim2.fromScale(1, 1)
 	vp.BackgroundTransparency = 1
-	vp.ZIndex = 29
+	vp.ZIndex = 30
 	vp.Parent = vpFrame
 	ChunkyUI.setViewportFish(vp, fish.fishId, false, if type(fish.mutation) == "string" then fish.mutation else nil, 1.24)
 

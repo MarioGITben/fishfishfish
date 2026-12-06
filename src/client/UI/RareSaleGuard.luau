@@ -1,15 +1,14 @@
 --!strict
 
--- High-Rarity Fish Sale Confirmation Modal + Coach Mark to Inventory Lock (DisplayOrder = 36):
--- Prevents accidental loss of Rare / Epic / Legendary / Mythic Fish Index progress when stocking or selling!
--- Offers:
---   1. "🔒 Lock in Inventory" -> opens Inventory -> Fish & points bouncing 2D Coach Mark Arrow at the fish's 🔒 Lock button!
---   2. "🔒 Lock Rare+ & Stock Rest" -> 1-click lock all Rare+ fish and stock/sell all remaining fish!
---   3. "Continue Anyway" -> proceeds with stocking/selling unlocked Rare+ fish.
+-- High-Rarity Fish Sale Confirmation Modal + PC Keyboard Shortcuts (DisplayOrder = 36):
+-- • Crisp rarity-colored fish chips with mini 3D fish icons (no verbose 2nd sentence!).
+-- • Primary 1-click safe button ("Lock Rare+ & Continue") + side-by-side Inventory Guide & Proceed Anyway.
+-- • Instant PC keyboard shortcuts: [L] Lock Rare+ & Continue, [I] Open Inventory, [F] Sell/Stock Anyway, [Esc] Cancel.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
@@ -19,6 +18,7 @@ local Palette = require(Shared.Config.Palette)
 
 local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.ChunkyUI)
+local InputMode = require(script.Parent.InputMode)
 local UiArrowTutorial = require(script.Parent.UiArrowTutorial)
 
 local RareSaleGuard = {}
@@ -27,16 +27,25 @@ local guardGui: ScreenGui? = nil
 local backdrop: TextButton? = nil
 local modal: Frame? = nil
 local modalScale: UIScale? = nil
-local bodyLabel: TextLabel? = nil
+local subtitleLabel: TextLabel? = nil
+local fishChipsHolder: Frame? = nil
 local lockAndRestBtn: TextButton? = nil
+local guideBtn: TextButton? = nil
 local continueBtn: TextButton? = nil
+local pcHintLabel: TextLabel? = nil
 
 local pendingConfirmCb: (() -> ())? = nil
 local pendingFirstRareUid: string? = nil
+local pendingAllowLockRest: boolean = true
 local openInventoryForLockCb: ((string) -> ())? = nil
+local keysHooked = false
 
 function RareSaleGuard.setInventoryCoachOpener(cb: (string) -> ())
 	openInventoryForLockCb = cb
+end
+
+function RareSaleGuard.isOpen(): boolean
+	return backdrop ~= nil and backdrop.Visible == true
 end
 
 function RareSaleGuard.findUnlockedRareFish(actionKind: "StockAll" | "StockOne" | "IslandSell", targetUid: string?): { any }
@@ -78,6 +87,69 @@ local function closeModal()
 	pendingFirstRareUid = nil
 end
 
+local function triggerLockAndContinue()
+	if not pendingAllowLockRest then
+		return
+	end
+	local cb = pendingConfirmCb
+	closeModal()
+	Net.get("LockAllRare"):FireServer()
+	if cb then
+		task.delay(0.28, cb)
+	end
+end
+
+local function triggerOpenInventoryGuide()
+	local uid = pendingFirstRareUid
+	closeModal()
+	if openInventoryForLockCb and uid then
+		openInventoryForLockCb(uid)
+	end
+end
+
+local function triggerProceedAnyway()
+	local cb = pendingConfirmCb
+	closeModal()
+	if cb then
+		cb()
+	end
+end
+
+local function addKeycapBadge(btn: TextButton, keyText: string): TextLabel
+	local cap = ChunkyUI.createLabel({
+		name = "KeycapBadge",
+		text = keyText,
+		size = UDim2.fromOffset(24, 22),
+		position = UDim2.new(0, 8, 0.5, 0),
+		anchorPoint = Vector2.new(0, 0.5),
+		textColor = Palette.Colors.HarborBrass,
+		textSize = 11,
+		font = Palette.Fonts.Heading,
+		parent = btn,
+		zIndex = btn.ZIndex + 3,
+		stroke = true,
+	})
+	cap.BackgroundTransparency = 0.08
+	cap.BackgroundColor3 = Palette.Colors.DarkInnerBg
+	ChunkyUI.addStroke(cap, 1.6, Palette.Colors.OutlineDark)
+	return cap
+end
+
+local function refreshPcKeycapVisibility()
+	local isPc = InputMode.isPC()
+	for _, b in ipairs({ lockAndRestBtn, guideBtn, continueBtn }) do
+		if b then
+			local cap = b:FindFirstChild("KeycapBadge")
+			if cap and cap:IsA("GuiObject") then
+				cap.Visible = isPc
+			end
+		end
+	end
+	if pcHintLabel then
+		pcHintLabel.Visible = isPc
+	end
+end
+
 local function ensureGui()
 	if guardGui and guardGui.Parent then
 		return
@@ -99,8 +171,8 @@ local function ensureGui()
 	local bg = Instance.new("TextButton")
 	bg.Name = "RareGuardBackdrop"
 	bg.Size = UDim2.fromScale(1, 1)
-	bg.BackgroundColor3 = Color3.fromRGB(10, 12, 18)
-	bg.BackgroundTransparency = 0.45
+	bg.BackgroundColor3 = Color3.fromRGB(8, 10, 16)
+	bg.BackgroundTransparency = 0.42
 	bg.BorderSizePixel = 0
 	bg.Text = ""
 	bg.AutoButtonColor = false
@@ -111,10 +183,12 @@ local function ensureGui()
 
 	local panel = ChunkyUI.createPanel({
 		name = "HighRarityConfirmModal",
-		size = UDim2.fromOffset(410, 266),
+		size = UDim2.fromOffset(456, 274),
 		position = UDim2.fromScale(0.5, 0.5),
 		anchorPoint = Vector2.new(0.5, 0.5),
 		bgColor = Palette.Colors.DarkPanelBg,
+		rimColor = Palette.Colors.DangerAlert,
+		cornerDots = true,
 		parent = bg,
 		zIndex = 37,
 	})
@@ -127,87 +201,233 @@ local function ensureGui()
 
 	ChunkyUI.createStripedHeader({
 		parent = panel,
-		title = "⚠ High-Rarity Fish Warning!",
+		title = "High-Rarity Fish Warning!",
+		icon = "⚠",
 		headerColor = Palette.Colors.HeaderRed,
-		height = 46,
+		height = 48,
 		zIndex = 38,
 		onClose = closeModal,
 	})
 
-	bodyLabel = ChunkyUI.createLabel({
-		name = "WarnBody",
-		text = "",
-		size = UDim2.new(1, -24, 0, 88),
-		position = UDim2.new(0, 12, 0, 54),
-		textColor = Color3.fromRGB(242, 246, 255),
-		textSize = 14,
+	subtitleLabel = ChunkyUI.createLabel({
+		name = "WarnSubtitle",
+		text = "You are about to stock/sell unlocked Rare+ fish:",
+		size = UDim2.new(1, -24, 0, 22),
+		position = UDim2.new(0, 12, 0, 56),
+		textColor = Palette.Colors.SailCream,
+		textSize = 13,
 		parent = panel,
 		zIndex = 38,
 		stroke = true,
 	})
 
-	-- Button 1 (Recommended): Guide straight into Inventory & show Coach Mark Arrow pointing at 🔒 Lock!
-	ChunkyUI.createGlossyButton({
-		name = "GuideToLockBtn",
-		text = "🔒 Open Inventory & Lock Fish (Guide)",
-		size = UDim2.new(1, -24, 0, 42),
-		position = UDim2.new(0.5, 0, 0, 148),
-		anchorPoint = Vector2.new(0.5, 0),
-		color = Palette.Colors.Success,
-		textSize = 14,
+	-- Clean Rarity-Colored Mini 3D Fish Chips Tray
+	local chipsTray = ChunkyUI.createPanel({
+		name = "EndangeredFishTray",
+		size = UDim2.new(1, -24, 0, 62),
+		position = UDim2.new(0, 12, 0, 82),
+		bgColor = Palette.Colors.DarkInnerBg,
+		strokeThickness = 2.0,
 		parent = panel,
 		zIndex = 38,
-		onClick = function()
-			local uid = pendingFirstRareUid
-			closeModal()
-			if openInventoryForLockCb and uid then
-				openInventoryForLockCb(uid)
-			end
-		end,
 	})
+	fishChipsHolder = chipsTray
 
-	-- Button 2: 1-Click Lock All Rare+ & Stock/Sell Rest!
+	local chipLayout = Instance.new("UIListLayout")
+	chipLayout.FillDirection = Enum.FillDirection.Horizontal
+	chipLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	chipLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	chipLayout.Padding = UDim.new(0, 6)
+	chipLayout.Parent = chipsTray
+
+	-- Primary Safe Action (Full-Width Green): 1-Click Lock Rare+ & Continue!
 	lockAndRestBtn = ChunkyUI.createGlossyButton({
 		name = "LockRareAndRestBtn",
 		text = "🔒 Lock Rare+ & Continue",
-		size = UDim2.new(0.47, 0, 0, 40),
-		position = UDim2.new(0, 12, 1, -14),
-		anchorPoint = Vector2.new(0, 1),
-		color = Palette.Colors.HeaderSky,
-		textSize = 12,
+		size = UDim2.new(1, -24, 0, 44),
+		position = UDim2.new(0.5, 0, 0, 154),
+		anchorPoint = Vector2.new(0.5, 0),
+		color = Palette.Colors.Success,
+		font = Palette.Fonts.Body,
+		textSize = 16,
 		parent = panel,
 		zIndex = 38,
-		onClick = function()
-			local cb = pendingConfirmCb
-			closeModal()
-			Net.get("LockAllRare"):FireServer()
-			if cb then
-				task.delay(0.28, cb)
-			end
-		end,
+		onClick = triggerLockAndContinue,
 	})
+	addKeycapBadge(lockAndRestBtn :: TextButton, "L")
 
-	-- Button 3: Proceed Anyway (accepts Rare+ Index reset)
+	-- Secondary Left: Open Inventory & Lock Fish (Guide)
+	guideBtn = ChunkyUI.createGlossyButton({
+		name = "GuideToLockBtn",
+		text = "🔒 Lock in Inventory",
+		size = UDim2.new(0.47, 0, 0, 40),
+		position = UDim2.new(0, 12, 0, 206),
+		color = Palette.Colors.HeaderSky,
+		font = Palette.Fonts.Body,
+		textSize = 14,
+		parent = panel,
+		zIndex = 38,
+		onClick = triggerOpenInventoryGuide,
+	})
+	addKeycapBadge(guideBtn :: TextButton, "I")
+
+	-- Secondary Right: Sell / Stock Anyway
 	continueBtn = ChunkyUI.createGlossyButton({
 		name = "ProceedAnywayBtn",
 		text = "Sell / Stock Anyway",
 		size = UDim2.new(0.47, 0, 0, 40),
-		position = UDim2.new(1, -12, 1, -14),
-		anchorPoint = Vector2.new(1, 1),
+		position = UDim2.new(1, -12, 0, 206),
+		anchorPoint = Vector2.new(1, 0),
 		color = Palette.Colors.DangerAlert,
-		textSize = 12,
+		font = Palette.Fonts.Body,
+		textSize = 14,
 		parent = panel,
 		zIndex = 38,
-		onClick = function()
-			local cb = pendingConfirmCb
-			closeModal()
-			if cb then
-				cb()
-			end
-		end,
+		onClick = triggerProceedAnyway,
+	})
+	addKeycapBadge(continueBtn :: TextButton, "F")
+
+	pcHintLabel = ChunkyUI.createLabel({
+		name = "PcShortcutHint",
+		text = "PC Keys: [L] Lock & Go  •  [I] Inventory  •  [F] Proceed  •  [C] Cancel",
+		size = UDim2.new(1, -20, 0, 18),
+		position = UDim2.new(0, 10, 1, -21),
+		textColor = Palette.Colors.DarkMutedText,
+		textSize = 10,
+		parent = panel,
+		zIndex = 38,
 	})
 
 	bg.MouseButton1Click:Connect(closeModal)
+	InputMode.onChanged(refreshPcKeycapVisibility)
+	refreshPcKeycapVisibility()
+
+	if not keysHooked then
+		keysHooked = true
+		UserInputService.InputBegan:Connect(function(input, gameProcessed)
+			if not backdrop or not backdrop.Visible then
+				return
+			end
+			if gameProcessed or UserInputService:GetFocusedTextBox() ~= nil then
+				return
+			end
+			if input.KeyCode == Enum.KeyCode.C or input.KeyCode == Enum.KeyCode.Backspace then
+				closeModal()
+			elseif input.KeyCode == Enum.KeyCode.L and pendingAllowLockRest then
+				triggerLockAndContinue()
+			elseif input.KeyCode == Enum.KeyCode.I then
+				triggerOpenInventoryGuide()
+			elseif input.KeyCode == Enum.KeyCode.F or input.KeyCode == Enum.KeyCode.Return then
+				triggerProceedAnyway()
+			end
+		end)
+	end
+end
+
+local function populateFishChips(endangered: { any })
+	if not fishChipsHolder then
+		return
+	end
+	for _, ch in ipairs(fishChipsHolder:GetChildren()) do
+		if ch:IsA("Frame") then
+			ch:Destroy()
+		end
+	end
+
+	local showCount = math.min(3, #endangered)
+	local hasMore = #endangered > 3
+	local slotCount = showCount + (if hasMore then 1 else 0)
+	local chipW = if slotCount == 1
+		then 240
+		elseif slotCount == 2 then 196
+		elseif slotCount == 3 then 134
+		else 108
+
+	for i = 1, showCount do
+		local f = endangered[i]
+		local info = FishConfig.ById[f.fishId]
+		local tier = RarityConfig.Tiers[f.rarity] or RarityConfig.Tiers.Rare
+		local chip = Instance.new("Frame")
+		chip.Name = "FishChip_" .. tostring(i)
+		chip.Size = UDim2.fromOffset(chipW, 48)
+		chip.BackgroundColor3 = Palette.Colors.DarkCardBg
+		chip.BorderSizePixel = 0
+		chip.LayoutOrder = i
+		chip.ZIndex = 39
+		chip.Parent = fishChipsHolder
+		ChunkyUI.addStroke(chip, 1.8, tier.color)
+
+		local stripe = Instance.new("Frame")
+		stripe.Size = UDim2.new(0, 4, 1, 0)
+		stripe.BackgroundColor3 = tier.color
+		stripe.BorderSizePixel = 0
+		stripe.ZIndex = 40
+		stripe.Parent = chip
+
+		ChunkyUI.createFishViewport({
+			parent = chip,
+			fishId = f.fishId,
+			mutationId = if type(f.mutation) == "string" then f.mutation else nil,
+			size = UDim2.fromOffset(38, 38),
+			position = UDim2.new(0, 26, 0.5, 0),
+			anchorPoint = Vector2.new(0.5, 0.5),
+			silhouette = false,
+			zIndex = 40,
+			zoomMult = 1.24,
+		})
+
+		local nLbl = ChunkyUI.createLabel({
+			name = "Name",
+			text = if info then info.displayName else tostring(f.fishId),
+			size = UDim2.new(1, -50, 0, 20),
+			position = UDim2.new(0, 46, 0, 5),
+			textColor = Palette.Colors.SailCream,
+			textSize = 10,
+			xAlign = Enum.TextXAlignment.Left,
+			parent = chip,
+			zIndex = 40,
+			stroke = true,
+		})
+		nLbl.TextWrapped = false
+		nLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+		local rLbl = ChunkyUI.createLabel({
+			name = "Rarity",
+			text = string.upper(tier.displayName),
+			size = UDim2.new(1, -50, 0, 16),
+			position = UDim2.new(0, 46, 0, 26),
+			textColor = tier.color,
+			textSize = 9,
+			xAlign = Enum.TextXAlignment.Left,
+			parent = chip,
+			zIndex = 40,
+			stroke = true,
+		})
+		rLbl.TextWrapped = false
+	end
+
+	if hasMore then
+		local moreChip = Instance.new("Frame")
+		moreChip.Name = "MoreChip"
+		moreChip.Size = UDim2.fromOffset(66, 48)
+		moreChip.BackgroundColor3 = Palette.Colors.DarkCardBg
+		moreChip.BorderSizePixel = 0
+		moreChip.LayoutOrder = 99
+		moreChip.ZIndex = 39
+		moreChip.Parent = fishChipsHolder
+		ChunkyUI.addStroke(moreChip, 1.8, Palette.Colors.HarborBrass)
+
+		ChunkyUI.createLabel({
+			name = "MoreLbl",
+			text = string.format("+%d\nmore", #endangered - 3),
+			size = UDim2.fromScale(1, 1),
+			textColor = Palette.Colors.HarborBrass,
+			textSize = 11,
+			parent = moreChip,
+			zIndex = 40,
+			stroke = true,
+		})
+	end
 end
 
 function RareSaleGuard.confirmOrExecute(
@@ -222,37 +442,47 @@ function RareSaleGuard.confirmOrExecute(
 	end
 
 	ensureGui()
-	if not backdrop or not bodyLabel or not modalScale then
+	if not backdrop or not subtitleLabel or not modalScale then
 		onConfirm()
 		return
 	end
 
 	pendingConfirmCb = onConfirm
 	pendingFirstRareUid = endangered[1].uid
+	pendingAllowLockRest = (actionKind ~= "StockOne")
 
-	local names = {}
-	for i = 1, math.min(3, #endangered) do
-		local f = endangered[i]
-		local info = FishConfig.ById[f.fishId]
-		table.insert(names, string.format("%s (%s)", if info then info.displayName else f.fishId, tostring(f.rarity)))
-	end
-	local extra = if #endangered > 3 then string.format(" +%d more", #endangered - 3) else ""
-	bodyLabel.Text = string.format(
-		"You are about to stock/sell unlocked Rare+ fish:\n%s%s\n\nYour Fish Index stays safe forever — 🔒 Lock trophies you want to save for your Aquarium or Fusion!",
-		table.concat(names, ", "),
-		extra
+	local actionVerb = if actionKind == "IslandSell" then "sell" else "stock"
+	subtitleLabel.Text = string.format(
+		"You are about to %s %d unlocked Rare+ fish:",
+		actionVerb,
+		#endangered
 	)
+	populateFishChips(endangered)
 
 	if lockAndRestBtn then
-		lockAndRestBtn.Visible = (actionKind ~= "StockOne")
+		lockAndRestBtn.Visible = pendingAllowLockRest
 	end
-	if continueBtn then
-		continueBtn.Size = if actionKind == "StockOne" then UDim2.new(1, -24, 0, 40) else UDim2.new(0.47, 0, 0, 40)
+	if guideBtn and continueBtn and modal then
+		if pendingAllowLockRest then
+			modal.Size = UDim2.fromOffset(456, 274)
+			guideBtn.Position = UDim2.new(0, 12, 0, 206)
+			continueBtn.Position = UDim2.new(1, -12, 0, 206)
+		else
+			modal.Size = UDim2.fromOffset(456, 224)
+			guideBtn.Position = UDim2.new(0, 12, 0, 156)
+			continueBtn.Position = UDim2.new(1, -12, 0, 156)
+		end
 	end
+	if pcHintLabel then
+		pcHintLabel.Text = if pendingAllowLockRest
+			then "PC Keys: [L] Lock & Go  •  [I] Inventory  •  [F] Proceed  •  [C] Cancel"
+			else "PC Keys: [I] Inventory  •  [F] Proceed  •  [C] Cancel"
+	end
+	refreshPcKeycapVisibility()
 
 	backdrop.Visible = true
-	modalScale.Scale = 0.84
-	TweenService:Create(modalScale, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+	modalScale.Scale = 0.86
+	TweenService:Create(modalScale, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
 		Scale = 1.0,
 	}):Play()
 

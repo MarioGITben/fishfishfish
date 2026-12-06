@@ -15,6 +15,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
@@ -116,8 +117,14 @@ local autoTapSettingBtn: TextButton
 
 -- Big Offline Reward Overlay (DisplayOrder = 35)
 local offlineGui: ScreenGui
+local offlineBackdrop: TextButton
 local offlineModal: Frame
-local offlineInfoLabel: TextLabel
+local offlineTimeLabel: TextLabel
+local offlineRodValLabel: TextLabel
+local offlineNetValLabel: TextLabel
+local offlineStallValLabel: TextLabel
+local offlineSummaryLabel: TextLabel
+local offlineCapHintLabel: TextLabel
 
 -- 10Hz throttled money counter + smooth HUD XP count-up & multi-level wraparound animation
 local moneyInitialized = false
@@ -1324,6 +1331,14 @@ local function buildSettingsSidePanel()
 	})
 end
 
+local function claimOfflineModal()
+	if not offlineBackdrop or not offlineBackdrop.Visible then
+		return
+	end
+	offlineBackdrop.Visible = false
+	Net.get("ClaimOffline"):FireServer()
+end
+
 local function buildOfflineOverlay()
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 	offlineGui = Instance.new("ScreenGui")
@@ -1333,56 +1348,174 @@ local function buildOfflineOverlay()
 	offlineGui.DisplayOrder = 35
 	offlineGui.Parent = playerGui
 
+	offlineBackdrop = Instance.new("TextButton")
+	offlineBackdrop.Name = "OfflineBackdrop"
+	offlineBackdrop.Size = UDim2.fromScale(1, 1)
+	offlineBackdrop.BackgroundColor3 = Color3.fromRGB(8, 10, 16)
+	offlineBackdrop.BackgroundTransparency = 0.44
+	offlineBackdrop.BorderSizePixel = 0
+	offlineBackdrop.Text = ""
+	offlineBackdrop.AutoButtonColor = false
+	offlineBackdrop.Visible = false
+	offlineBackdrop.ZIndex = 35
+	offlineBackdrop.Parent = offlineGui
+
 	offlineModal = ChunkyUI.createPanel({
 		name = "OfflineModal",
-		size = UDim2.fromOffset(360, 218),
+		size = UDim2.fromOffset(436, 294),
 		position = UDim2.fromScale(0.5, 0.5),
 		anchorPoint = Vector2.new(0.5, 0.5),
 		bgColor = Palette.Colors.DarkPanelBg,
-		parent = offlineGui,
+		rimColor = Palette.Colors.HarborBrass,
+		cornerDots = true,
+		parent = offlineBackdrop,
 		zIndex = 36,
 	})
-	offlineModal.Visible = false
 
-	ChunkyUI.createLabel({
-		name = "Title",
-		text = "WHILE YOU WERE AWAY!",
-		size = UDim2.new(1, -20, 0, 34),
-		position = UDim2.new(0, 10, 0, 14),
-		textColor = Palette.Colors.Highlight,
-		textSize = 22,
-		font = Palette.Fonts.Banner,
+	ChunkyUI.createStripedHeader({
+		parent = offlineModal,
+		title = "While You Were Away!",
+		icon = "🌙",
+		headerColor = Palette.Colors.HeaderGold,
+		height = 48,
+		zIndex = 37,
+		onClose = claimOfflineModal,
+	})
+
+	offlineTimeLabel = ChunkyUI.createLabel({
+		name = "AwayPill",
+		text = "Away 1h 0m  •  2h Cap",
+		size = UDim2.new(1, -24, 0, 24),
+		position = UDim2.new(0, 12, 0, 56),
+		textColor = Palette.Colors.SeafoamRim,
+		textSize = 13,
 		parent = offlineModal,
 		zIndex = 37,
 		stroke = true,
 	})
 
-	offlineInfoLabel = ChunkyUI.createLabel({
-		name = "Info",
+	local statsRow = Instance.new("Frame")
+	statsRow.Name = "OfflineStatsRow"
+	statsRow.Size = UDim2.new(1, -24, 0, 76)
+	statsRow.Position = UDim2.new(0, 12, 0, 86)
+	statsRow.BackgroundTransparency = 1
+	statsRow.ZIndex = 37
+	statsRow.Parent = offlineModal
+
+	local sLayout = Instance.new("UIListLayout")
+	sLayout.FillDirection = Enum.FillDirection.Horizontal
+	sLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	sLayout.Padding = UDim.new(0, 8)
+	sLayout.Parent = statsRow
+
+	local function makeStatBox(name: string, titleTxt: string, accent: Color3): TextLabel
+		local box = ChunkyUI.createPanel({
+			name = name,
+			size = UDim2.new(1 / 3, -6, 1, 0),
+			position = UDim2.new(0, 0, 0, 0),
+			bgColor = Palette.Colors.DarkInnerBg,
+			rimColor = accent,
+			strokeThickness = 2.0,
+			parent = statsRow,
+			zIndex = 37,
+		})
+		ChunkyUI.createLabel({
+			name = "Hdr",
+			text = titleTxt,
+			size = UDim2.new(1, -8, 0, 22),
+			position = UDim2.new(0, 4, 0, 6),
+			textColor = Palette.Colors.DarkMutedText,
+			textSize = 11,
+			parent = box,
+			zIndex = 38,
+		})
+		return ChunkyUI.createLabel({
+			name = "Val",
+			text = "0",
+			size = UDim2.new(1, -8, 0, 34),
+			position = UDim2.new(0, 4, 0, 32),
+			textColor = accent,
+			textSize = 16,
+			font = Palette.Fonts.Heading,
+			parent = box,
+			zIndex = 38,
+			stroke = true,
+		})
+	end
+
+	offlineRodValLabel = makeStatBox("AutoRodBox", "🎣 Auto-Rods", Palette.Colors.HeaderSky)
+	offlineNetValLabel = makeStatBox("NetBox", "🕸 Nets", Palette.Colors.Success)
+	offlineStallValLabel = makeStatBox("StallBox", "🏪 Stall Sales", Palette.Colors.HarborBrass)
+
+	offlineSummaryLabel = ChunkyUI.createLabel({
+		name = "SummaryLine",
+		text = "Est. Total Value: $0",
+		size = UDim2.new(1, -24, 0, 24),
+		position = UDim2.new(0, 12, 0, 170),
+		textColor = Color3.fromRGB(168, 248, 194),
+		textSize = 14,
+		parent = offlineModal,
+		zIndex = 37,
+		stroke = true,
+	})
+
+	offlineCapHintLabel = ChunkyUI.createLabel({
+		name = "CapHint",
 		text = "",
-		size = UDim2.new(1, -28, 0, 76),
-		position = UDim2.new(0, 14, 0, 56),
-		textColor = Color3.fromRGB(232, 238, 248),
-		textSize = 15,
+		size = UDim2.new(1, -24, 0, 20),
+		position = UDim2.new(0, 12, 0, 196),
+		textColor = Palette.Colors.HarborBrass,
+		textSize = 11,
 		parent = offlineModal,
 		zIndex = 37,
 	})
 
-	ChunkyUI.createGlossyButton({
+	local claimBtn = ChunkyUI.createGlossyButton({
 		name = "ClaimBtn",
-		text = "PUT IN BUCKET!",
-		size = UDim2.fromOffset(220, 48),
-		position = UDim2.new(0.5, 0, 1, -16),
+		text = "CLAIM REWARDS!",
+		size = UDim2.new(1, -24, 0, 46),
+		position = UDim2.new(0.5, 0, 1, -22),
 		anchorPoint = Vector2.new(0.5, 1),
 		color = Palette.Colors.Success,
-		textSize = 18,
+		font = Palette.Fonts.Body,
+		textSize = 17,
 		parent = offlineModal,
 		zIndex = 37,
-		onClick = function()
-			offlineModal.Visible = false
-			Net.get("ClaimOffline"):FireServer()
-		end,
+		onClick = claimOfflineModal,
 	})
+
+	local keyBadge = ChunkyUI.createLabel({
+		name = "KeycapBadge",
+		text = "E / ENTER",
+		size = UDim2.fromOffset(72, 22),
+		position = UDim2.new(0, 10, 0.5, 0),
+		anchorPoint = Vector2.new(0, 0.5),
+		textColor = Palette.Colors.HarborBrass,
+		textSize = 10,
+		font = Palette.Fonts.Heading,
+		parent = claimBtn,
+		zIndex = 40,
+		stroke = true,
+	})
+	keyBadge.BackgroundTransparency = 0.08
+	keyBadge.BackgroundColor3 = Palette.Colors.DarkInnerBg
+	ChunkyUI.addStroke(keyBadge, 1.6, Palette.Colors.OutlineDark)
+	keyBadge.Visible = InputMode.isPC()
+	InputMode.onChanged(function()
+		keyBadge.Visible = InputMode.isPC()
+	end)
+
+	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if not offlineBackdrop.Visible then
+			return
+		end
+		if gameProcessed or UserInputService:GetFocusedTextBox() ~= nil then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Return or input.KeyCode == Enum.KeyCode.E then
+			claimOfflineModal()
+		end
+	end)
 end
 
 local function updateDemandDisplays()
@@ -2159,16 +2292,41 @@ function HudController.Init()
 
 	-- Offline reward popup
 	Net.get("OfflineReady").OnClientEvent:Connect(function(summary)
-		if type(summary) ~= "table" or (summary.fishCount or 0) <= 0 then
+		if type(summary) ~= "table" then
 			return
 		end
-		offlineInfoLabel.Text = string.format(
-			"Your rods fished for %s (max %dh cap) and caught %d fish for your Bucket!",
+		local fishCount = tonumber(summary.fishCount) or 0
+		local stallSold = tonumber(summary.stallSoldCount) or 0
+		if fishCount <= 0 and stallSold <= 0 then
+			return
+		end
+		local rodCatches = tonumber(summary.rodCatches) or 0
+		local netCatches = tonumber(summary.netCatches) or 0
+		local stallCash = tonumber(summary.stallCashEarned) or 0
+		local estFishVal = tonumber(summary.estimatedFishValue) or 0
+		local capH = tonumber(summary.capHours) or 2
+
+		offlineTimeLabel.Text = string.format(
+			"Away %s  •  Max %dh Offline Cap",
 			Format.duration(summary.cappedSeconds or 0),
-			summary.capHours or 2,
-			summary.fishCount or 0
+			capH
 		)
-		offlineModal.Visible = true
+		offlineRodValLabel.Text = string.format("%d fish", rodCatches)
+		offlineNetValLabel.Text = string.format("%d fish", netCatches)
+		offlineStallValLabel.Text = if stallSold > 0 then ("+" .. Format.money(stallCash)) else "$0"
+		offlineSummaryLabel.Text = string.format(
+			"Est. Total: ~%s (%d Fish + %s Stall)",
+			Format.money(estFishVal + stallCash),
+			fishCount,
+			Format.money(stallCash)
+		)
+		if summary.hitCap == true and summary.canUpgradeCap == true then
+			offlineCapHintLabel.Text = string.format("⏱ Reached %dh Cap — Upgrade to %dh at the Harbor Shop!", capH, capH + 1)
+			offlineCapHintLabel.Visible = true
+		else
+			offlineCapHintLabel.Visible = false
+		end
+		offlineBackdrop.Visible = true
 	end)
 
 	-- 10Hz throttled money counter + smooth frame-accurate XP count-up & multi-level wraparound!

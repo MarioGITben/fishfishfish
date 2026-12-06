@@ -74,7 +74,7 @@ local ZONE_TABS: { ZoneTabDef } = {
 		id = "MythicZone",
 		shortTitle = "Mythic",
 		icon = "🔱",
-		bgColor = Color3.fromRGB(38, 168, 222),
+		bgColor = Color3.fromRGB(148, 68, 236),
 		milestoneId = "MythicZoneComplete",
 	},
 }
@@ -86,9 +86,9 @@ local RARITY_TILE_COLORS: { [string]: Color3 } = {
 	Common = Color3.fromRGB(142, 162, 178),
 	Uncommon = Color3.fromRGB(54, 196, 118),
 	Rare = Color3.fromRGB(44, 146, 238),
-	Epic = Color3.fromRGB(168, 86, 242),
+	Epic = Color3.fromRGB(232, 58, 68),
 	Legendary = Color3.fromRGB(242, 174, 42),
-	Mythic = Color3.fromRGB(238, 78, 148),
+	Mythic = Color3.fromRGB(168, 82, 255),
 }
 
 local IndexController = {}
@@ -147,7 +147,7 @@ local function getZoneFishList(zoneId: string): { any }
 				table.insert(out, f)
 			end
 		elseif zoneId == "MythicZone" then
-			if f.zone == "MythicZone" then
+			if f.rarity == "Mythic" then
 				table.insert(out, f)
 			end
 		end
@@ -220,6 +220,17 @@ local function evaluateClientMilestone(state: any, ms: any): (number, number, bo
 			end
 		end
 		target = math.max(1, target)
+	elseif ms.kind == "Rarity" then
+		target = 0
+		for _, f in ipairs(FishConfig.List) do
+			if f.rarity == ms.rarity then
+				target += 1
+				if indexData[f.id] and (indexData[f.id].caught or 0) > 0 then
+					current += 1
+				end
+			end
+		end
+		target = math.max(1, target)
 	end
 
 	local claimed = state.claimedIndexMilestones and state.claimedIndexMilestones[ms.id] == true
@@ -268,7 +279,7 @@ local function refreshInspector(state: any)
 	local basePctStr = CatchRates.formatPercent(baseProb)
 
 	ChunkyUI.setViewportFish(previewViewport, fish.id, not discovered, nil, 1.24)
-	ChunkyUI.tintCardAura(previewStage, tileCol, not discovered)
+	ChunkyUI.tintCardAura(previewStage, tileCol, not discovered, fish.rarity)
 	local stageStroke = previewStage:FindFirstChildOfClass("UIStroke")
 	if stageStroke then
 		stageStroke.Color = if discovered then tileCol else Palette.Colors.PixelBorder
@@ -277,11 +288,17 @@ local function refreshInspector(state: any)
 	previewRarityLbl.Text = string.upper(tier.displayName)
 
 	chanceMainLbl.Text = string.format("🎯 %s Chance", livePctStr)
+	local homeNote = ""
+	if activeZoneId == "MythicZone" and fish.zone ~= "MythicZone" then
+		local homeZone, homeNight = CatchRates.resolveZoneForFish(fish, fish.zone)
+		local homeBase = CatchRates.getFishChance(fish.id, homeZone, 1.0, homeNight)
+		homeNote = string.format(" • Home: %s", CatchRates.formatPercent(homeBase))
+	end
 	if math.abs(effLuck - 1.0) > 0.01 then
 		local potNote = if potBonus > 0 then " +🧪" else ""
-		chanceBaseLbl.Text = string.format("Base: %s • With Luck x%.2f%s", basePctStr, effLuck, potNote)
+		chanceBaseLbl.Text = string.format("Base: %s • Luck x%.2f%s%s", basePctStr, effLuck, potNote, homeNote)
 	else
-		chanceBaseLbl.Text = string.format("Base: %s (Upgrade Rod for higher odds!)", basePctStr)
+		chanceBaseLbl.Text = string.format("Base: %s%s", basePctStr, if homeNote ~= "" then homeNote else " (Upgrade Rod for higher odds!)")
 	end
 	local chanceStroke = chancePill:FindFirstChildOfClass("UIStroke")
 	if chanceStroke then
@@ -465,6 +482,7 @@ local function rebuildGrid(state: any)
 			slash = discovered and isHighTier,
 			rainbow = discovered and isMythic,
 			isSilhouette = not discovered,
+			rarity = fish.rarity,
 			spinSpeed = if isMythic then 34 elseif isHighTier then 26 else 20,
 			zIndex = 28,
 		})
@@ -541,7 +559,7 @@ local function rebuildGrid(state: any)
 			position = UDim2.fromScale(0.5, 0.42),
 			anchorPoint = Vector2.new(0.5, 0.5),
 			silhouette = not discovered,
-			zIndex = 29,
+			zIndex = 30,
 			zoomMult = 1.25,
 		})
 
@@ -941,7 +959,7 @@ function IndexController.mount(menusGui: ScreenGui)
 		position = UDim2.fromScale(0.5, 0.5),
 		anchorPoint = Vector2.new(0.5, 0.5),
 		silhouette = true,
-		zIndex = 29,
+		zIndex = 30,
 		zoomMult = 1.24,
 	})
 
@@ -952,7 +970,7 @@ function IndexController.mount(menusGui: ScreenGui)
 	previewRarityPill.AnchorPoint = Vector2.new(1, 0)
 	previewRarityPill.BackgroundColor3 = RARITY_TILE_COLORS.Common
 	previewRarityPill.BorderSizePixel = 0
-	previewRarityPill.ZIndex = 30
+	previewRarityPill.ZIndex = 31
 	previewRarityPill.Parent = previewStage
 	ChunkyUI.addCorner(previewRarityPill, UDim.new(1, 0))
 	ChunkyUI.addStroke(previewRarityPill, 1.6, Palette.Colors.OutlineDark)
@@ -964,7 +982,7 @@ function IndexController.mount(menusGui: ScreenGui)
 		textColor = Palette.Colors.SailCream,
 		textSize = 10,
 		parent = previewRarityPill,
-		zIndex = 31,
+		zIndex = 32,
 		stroke = true,
 	})
 

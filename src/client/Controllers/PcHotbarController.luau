@@ -22,6 +22,7 @@ local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local InputMode = require(script.Parent.Parent.UI.InputMode)
 local UIState = require(script.Parent.Parent.UI.UIState)
+local RareSaleGuard = require(script.Parent.Parent.UI.RareSaleGuard)
 local UiArrowTutorial = require(script.Parent.Parent.UI.UiArrowTutorial)
 local ContextActionController = require(script.Parent.ContextActionController)
 local IndexController = require(script.Parent.IndexController)
@@ -343,9 +344,15 @@ function PcHotbarController.Init()
 	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hookCam)
 	hookCam()
 
-	-- PC Keyboard Hotkeys (guarded against Roblox chat!)
+	-- PC Keyboard Hotkeys (guarded against Roblox chat & active RareSaleGuard / Offline modals!)
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
-		if gameProcessed then
+		if gameProcessed or RareSaleGuard.isOpen() then
+			return
+		end
+		local pg = Players.LocalPlayer and Players.LocalPlayer:FindFirstChild("PlayerGui")
+		local offGui = if pg then pg:FindFirstChild("HarborOfflineGui") else nil
+		local offBg = if offGui then offGui:FindFirstChild("OfflineBackdrop") else nil
+		if offBg and offBg:IsA("GuiObject") and offBg.Visible then
 			return
 		end
 		local kc = input.KeyCode

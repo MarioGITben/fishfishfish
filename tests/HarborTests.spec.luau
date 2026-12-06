@@ -302,6 +302,28 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(stocked == 5 and #bought == 1 and val > 0 and cash == val and d2.registerCash == 0)
 		local off = IdleService.computeOfflineCatches(10 * 3600, 2, 1, {}, 20)
 		assert(off.cappedSeconds == 7200 and off.fishCount == 20)
+		-- Offline Market Stall sales & planted Auto-Rod upgrade resolution
+		assert(IdleService.computeOfflineSales(600, 1, 12) == 10, "Lv.1 stall offline sales should sell 10 fish in 600s")
+		assert(IdleService.computeOfflineSales(600, 1, 4) == 4, "Offline sales must clamp to stockCount")
+		local rodData = DataService.createDefaultData()
+		rodData.rods.GoldenBrickRod = true
+		rodData.rodLevels.GoldenBrickRod = 5
+		rodData.autoRodRods[1] = "GoldenBrickRod"
+		local pLuck, pMut = IdleService.resolvePlantedAutoRodStats(rodData, 1)
+		assert(pLuck > 3.0 and pMut > 1.5, "Offline Auto-Rod must honor planted rod & Lv.5 upgrade stats")
+		-- Epic (Red) & Mythic (Violet) global rarity colors + 4/4 Mythic Master milestone
+		local epicCol = RarityConfig.Tiers.Epic.color
+		local mythicCol = RarityConfig.Tiers.Mythic.color
+		assert(epicCol.R > 0.8 and epicCol.B < 0.35, "Epic color must be crimson red")
+		assert(mythicCol.B > 0.85 and mythicCol.R > 0.5 and mythicCol.G < 0.45, "Mythic color must be cosmic violet")
+		local IndexRewardService = require(Services.IndexRewardService)
+		local mythicMs = nil
+		for _, ms in ipairs(RetentionConfig.IndexMilestones) do
+			if ms.id == "MythicZoneComplete" then mythicMs = ms break end
+		end
+		assert(mythicMs ~= nil and mythicMs.kind == "Rarity" and mythicMs.rarity == "Mythic", "MythicZoneComplete must track all Mythic fish")
+		local mProg = IndexRewardService.evaluateMilestone(rodData, mythicMs)
+		assert(mProg.target == 4, "Mythic Master milestone must target all 4 Mythic fish, got " .. tostring(mProg.target))
 	end)
 
 	test("Sprint speed resolver blocks Shark Water & Boat sprinting", function()

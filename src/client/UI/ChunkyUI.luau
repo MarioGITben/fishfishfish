@@ -17,17 +17,38 @@ local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
 
 local ChunkyUI = {}
 
-type SpinnerEntry = {
-	spinner: Frame,
-	rays: { Frame },
+type VfxMote = {
+	img: ImageLabel,
+	baseX: number,
 	speed: number,
+	swayAmp: number,
+	swayFreq: number,
 	phase: number,
-	baseTrans: number,
+	baseSize: number,
+	isAccent: boolean,
 }
 
-local activeSpinners: { SpinnerEntry } = {}
-local spinnerConn: RBXScriptConnection? = nil
-local spinnerElapsed = 0
+type AuraVfxEntry = {
+	aura: Frame,
+	bloomA: ImageLabel?,
+	bloomB: ImageLabel?,
+	starCore: ImageLabel?,
+	shimmer: Frame?,
+	motes: { VfxMote },
+	phase: number,
+	sweepSpeed: number,
+	isMythic: boolean,
+	isSilhouette: boolean,
+	baseBloomT: number,
+	baseCoreT: number,
+}
+
+local activeAuraVfx: { AuraVfxEntry } = {}
+local auraVfxConn: RBXScriptConnection? = nil
+local auraVfxElapsed = 0
+
+local SOFT_NEBULA_TEX = "rbxasset://textures/particles/smoke_main.dds"
+local SOFT_SPARKLE_TEX = "rbxasset://textures/particles/sparkles_main.dds"
 
 local function isGuiChainVisible(inst: Instance): boolean
 	if not inst:IsDescendantOf(game) then
@@ -47,33 +68,67 @@ local function isGuiChainVisible(inst: Instance): boolean
 	return true
 end
 
-local function ensureSpinnerLoop()
-	if spinnerConn then
+local function ensureAuraVfxLoop()
+	if auraVfxConn then
 		return
 	end
-	spinnerConn = RunService.RenderStepped:Connect(function(dt)
-		local count = #activeSpinners
+	auraVfxConn = RunService.RenderStepped:Connect(function(dt)
+		local count = #activeAuraVfx
 		if count == 0 then
-			if spinnerConn then
-				spinnerConn:Disconnect()
-				spinnerConn = nil
+			if auraVfxConn then
+				auraVfxConn:Disconnect()
+				auraVfxConn = nil
 			end
 			return
 		end
-		spinnerElapsed += dt
+		auraVfxElapsed += dt
+		local tNow = auraVfxElapsed
 		local i = 1
-		while i <= #activeSpinners do
-			local entry = activeSpinners[i]
-			if not entry.spinner.Parent then
-				activeSpinners[i] = activeSpinners[#activeSpinners]
-				activeSpinners[#activeSpinners] = nil
+		while i <= #activeAuraVfx do
+			local entry = activeAuraVfx[i]
+			if not entry.aura.Parent then
+				activeAuraVfx[i] = activeAuraVfx[#activeAuraVfx]
+				activeAuraVfx[#activeAuraVfx] = nil
 			else
-				if isGuiChainVisible(entry.spinner) then
-					entry.spinner.Rotation = (entry.spinner.Rotation + dt * entry.speed) % 360
-					local pulse = math.sin(spinnerElapsed * 2.6 + entry.phase) * 0.045
-					local targetT = math.clamp(entry.baseTrans + pulse, 0.55, 0.94)
-					for _, ray in ipairs(entry.rays) do
-						ray.BackgroundTransparency = targetT
+				if isGuiChainVisible(entry.aura) then
+					local ph = entry.phase
+					local breathe = math.sin(tNow * 2.1 + ph)
+					if entry.bloomA and entry.bloomA.Parent then
+						entry.bloomA.Rotation = (entry.bloomA.Rotation + dt * 10) % 360
+						entry.bloomA.ImageTransparency = math.clamp(entry.baseBloomT + breathe * 0.06, 0.32, 0.94)
+					end
+					if entry.bloomB and entry.bloomB.Parent and entry.bloomB.Visible then
+						entry.bloomB.Rotation = (entry.bloomB.Rotation - dt * 14) % 360
+						entry.bloomB.ImageTransparency = math.clamp(entry.baseBloomT + 0.06 - breathe * 0.07, 0.36, 0.94)
+					end
+					if entry.starCore and entry.starCore.Parent then
+						entry.starCore.Rotation = (entry.starCore.Rotation - dt * (if entry.isMythic then 22 else 14)) % 360
+						local coreScale = 0.86 + 0.10 * math.sin(tNow * 2.8 + ph * 1.4)
+						entry.starCore.Size = UDim2.fromScale(coreScale, coreScale)
+						entry.starCore.ImageTransparency = math.clamp(entry.baseCoreT + breathe * 0.07, 0.34, 0.94)
+					end
+					if entry.shimmer and entry.shimmer.Parent then
+						local cycle = (tNow * entry.sweepSpeed + ph * 0.35) % 2.8
+						local xPos = -0.65 + (cycle / 1.4) * 2.30
+						entry.shimmer.Visible = (not entry.isSilhouette) and (cycle <= 1.4)
+						if entry.shimmer.Visible then
+							entry.shimmer.Position = UDim2.fromScale(xPos, 0.5)
+						end
+					end
+					for _, m in ipairs(entry.motes) do
+						if m.img.Parent then
+							local prog = (tNow * m.speed + m.phase) % 1
+							local y = 1.06 - prog * 1.18
+							local x = m.baseX + math.sin(tNow * m.swayFreq + m.phase * 6.28) * m.swayAmp
+							local fade = math.sin(prog * math.pi)
+							local twinkle = 0.72 + 0.28 * math.sin(tNow * 6.5 + m.phase * 12)
+							local alpha = fade * twinkle * (if entry.isSilhouette then 0.25 else 0.92)
+							local sz = m.baseSize * (0.65 + 0.45 * fade)
+							m.img.Position = UDim2.fromScale(x, y)
+							m.img.Size = UDim2.fromOffset(sz, sz)
+							m.img.Rotation = (tNow * 42 + m.phase * 360) % 360
+							m.img.ImageTransparency = math.clamp(1 - alpha, 0.08, 0.98)
+						end
 					end
 				end
 				i += 1
@@ -928,7 +983,24 @@ function ChunkyUI.createDetachedTab(props: {
 	return btn
 end
 
--- Double-Framed Pixel Card Aura + LIVE ANIMATED ROTATING LIGHT-RAY SUNBURST!
+local function computeAuraAccentColor(rarityColor: Color3, rarityName: string?): Color3
+	if rarityName == "Mythic" then
+		return Color3.fromRGB(78, 232, 255) -- Bioluminescent cyan nebula paired with cosmic violet!
+	elseif rarityName == "Legendary" then
+		return Color3.fromRGB(255, 240, 152) -- Warm sunlit gold crest highlight
+	elseif rarityName == "Epic" then
+		return Color3.fromRGB(255, 138, 68) -- Fiery crimson-amber ember highlight
+	elseif rarityName == "Rare" then
+		return Color3.fromRGB(118, 224, 255) -- Cool ocean sky highlight
+	end
+	return lighten(rarityColor, 0.42)
+end
+
+local function darkenColor(c: Color3, factor: number): Color3
+	return Color3.new(c.R * factor, c.G * factor, c.B * factor)
+end
+
+-- Layered Animated UI VFX Card / Stage Aura (soft radial nebula bloom, diagonal shimmer wave & rising sparkle motes — zero blocky rectangles!)
 function ChunkyUI.addCardAura(
 	parent: GuiObject,
 	rarityColor: Color3,
@@ -936,6 +1008,7 @@ function ChunkyUI.addCardAura(
 		sunburst: boolean?,
 		slash: boolean?,
 		rainbow: boolean?,
+		rarity: string?,
 		zIndex: number?,
 		isSilhouette: boolean?,
 		spinSpeed: number?,
@@ -944,6 +1017,10 @@ function ChunkyUI.addCardAura(
 ): Frame
 	local o = opts or {}
 	local z = o.zIndex or (parent.ZIndex + 1)
+	local isSil = o.isSilhouette == true
+	local isMythic = (o.rainbow == true) or (o.rarity == "Mythic")
+	local isHigh = (o.slash == true) or isMythic or (o.rarity == "Epic") or (o.rarity == "Legendary")
+	local accentCol = computeAuraAccentColor(rarityColor, o.rarity)
 
 	local aura = Instance.new("Frame")
 	aura.Name = "AuraLayer"
@@ -953,7 +1030,37 @@ function ChunkyUI.addCardAura(
 	aura.ZIndex = z
 	aura.Parent = parent
 
-	-- Crisp double-bordered inner pixel inset frame
+	-- 1. Smooth Atmospheric Rarity Gradient Backdrop (deep obsidian top -> glowing rarity base)
+	local backdrop = Instance.new("Frame")
+	backdrop.Name = "RarityBackdrop"
+	backdrop.Size = UDim2.fromScale(1, 1)
+	backdrop.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	backdrop.BackgroundTransparency = if isSil then 0.88 else 0.34
+	backdrop.BorderSizePixel = 0
+	backdrop.ZIndex = z
+	backdrop.Parent = aura
+
+	local bgGrad = Instance.new("UIGradient")
+	bgGrad.Name = "BackdropGradient"
+	bgGrad.Rotation = 90
+	bgGrad.Color = if isSil
+		then ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(14, 18, 26)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(26, 32, 46)),
+		})
+		else ColorSequence.new({
+			ColorSequenceKeypoint.new(0, darkenColor(rarityColor, 0.22)),
+			ColorSequenceKeypoint.new(0.58, darkenColor(rarityColor, 0.42)),
+			ColorSequenceKeypoint.new(1, darkenColor(rarityColor, 0.72)),
+		})
+	bgGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.28),
+		NumberSequenceKeypoint.new(0.55, 0.14),
+		NumberSequenceKeypoint.new(1, 0.04),
+	})
+	bgGrad.Parent = backdrop
+
+	-- 2. Crisp double-bordered inner pixel inset rim
 	local innerRim = Instance.new("Frame")
 	innerRim.Name = "InnerRim"
 	innerRim.Size = UDim2.new(1, -6, 1, -6)
@@ -963,75 +1070,148 @@ function ChunkyUI.addCardAura(
 	innerRim.Parent = aura
 	local rimStroke = Instance.new("UIStroke")
 	rimStroke.Thickness = 1.6
-	rimStroke.Color = if o.isSilhouette then Palette.Colors.PixelBorder else lighten(rarityColor, 0.25)
-	rimStroke.Transparency = if o.isSilhouette then 0.30 else 0.36
+	rimStroke.Color = if isSil then Palette.Colors.PixelBorder else lighten(rarityColor, 0.28)
+	rimStroke.Transparency = if isSil then 0.32 else 0.30
 	rimStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	rimStroke.LineJoinMode = Enum.LineJoinMode.Miter
 	rimStroke.Parent = innerRim
 
-	-- Flat matte rarity tint wash (zero soft gradient!)
-	local wash = Instance.new("Frame")
-	wash.Name = "RarityWash"
-	wash.Size = UDim2.fromScale(1, 1)
-	wash.BackgroundColor3 = rarityColor
-	wash.BackgroundTransparency = if o.isSilhouette then 0.94 else 0.80
-	wash.BorderSizePixel = 0
-	wash.ZIndex = z
-	wash.Parent = aura
+	local bloomA: ImageLabel? = nil
+	local bloomB: ImageLabel? = nil
+	local starCore: ImageLabel? = nil
+	local shimmer: Frame? = nil
+	local motes: { VfxMote } = {}
 
-	-- LIVE ANIMATED ROTATING LIGHT-RAY SUNBURST behind the 3D fish!
-	if o.sunburst then
-		local spinner = Instance.new("Frame")
-		spinner.Name = "SunburstSpinner"
-		spinner.Size = UDim2.fromScale(1.75, 1.75)
-		spinner.Position = UDim2.fromScale(0.5, 0.44)
-		spinner.AnchorPoint = Vector2.new(0.5, 0.5)
-		spinner.BackgroundTransparency = 1
-		spinner.Rotation = math.random(0, 359)
-		spinner.ZIndex = z
-		spinner.Parent = aura
+	-- 3. Soft Radial Nebula Bloom + Starlight Core + Gliding Diagonal Shimmer + Floating Sparkle Motes!
+	if o.sunburst ~= false then
+		local baseBloomT = if isSil then 0.84 elseif isMythic then 0.46 elseif isHigh then 0.54 else 0.68
+		local baseCoreT = if isSil then 0.88 elseif isMythic then 0.42 elseif isHigh then 0.52 else 0.70
 
-		local rayColor = if o.isSilhouette then Color3.fromRGB(162, 186, 214) else lighten(rarityColor, 0.50)
-		local rayTrans = if o.isSilhouette then 0.86 else 0.78
-		local rays: { Frame } = {}
+		local bA = Instance.new("ImageLabel")
+		bA.Name = "AuraBloomA"
+		bA.Size = UDim2.fromScale(1.38, 1.38)
+		bA.Position = UDim2.fromScale(0.5, 0.44)
+		bA.AnchorPoint = Vector2.new(0.5, 0.5)
+		bA.BackgroundTransparency = 1
+		bA.Image = SOFT_NEBULA_TEX
+		bA.ImageColor3 = if isSil then Color3.fromRGB(110, 132, 164) else lighten(rarityColor, 0.22)
+		bA.ImageTransparency = baseBloomT
+		bA.ScaleType = Enum.ScaleType.Fit
+		bA.Rotation = math.random(0, 359)
+		bA.ZIndex = z
+		bA.Parent = aura
+		bloomA = bA
 
-		for i, deg in ipairs({ 0, 30, 60, 90, 120, 150 }) do
-			local ray = Instance.new("Frame")
-			ray.Name = "SunRay_" .. tostring(i)
-			ray.Size = UDim2.new(if i % 2 == 0 then 0.085 else 0.135, 0, 1.0, 0)
-			ray.Position = UDim2.fromScale(0.5, 0.5)
-			ray.AnchorPoint = Vector2.new(0.5, 0.5)
-			ray.Rotation = deg
-			ray.BackgroundColor3 = rayColor
-			ray.BackgroundTransparency = rayTrans
-			ray.BorderSizePixel = 0
-			ray.ZIndex = z
-			ray.Parent = spinner
-			table.insert(rays, ray)
+		-- Secondary counter-rotating nebula layer (vibrant bioluminescent cyan on Mythic cards!)
+		local bB = Instance.new("ImageLabel")
+		bB.Name = "AuraBloomB"
+		bB.Size = UDim2.fromScale(1.16, 1.16)
+		bB.Position = UDim2.fromScale(0.5, 0.44)
+		bB.AnchorPoint = Vector2.new(0.5, 0.5)
+		bB.BackgroundTransparency = 1
+		bB.Image = SOFT_NEBULA_TEX
+		bB.ImageColor3 = accentCol
+		bB.ImageTransparency = baseBloomT + 0.08
+		bB.ScaleType = Enum.ScaleType.Fit
+		bB.Rotation = math.random(0, 359)
+		bB.Visible = (not isSil) and (isMythic or o.rarity == "Legendary" or o.rarity == "Epic")
+		bB.ZIndex = z
+		bB.Parent = aura
+		bloomB = bB
+
+		-- Soft radiant starlight halo centered right behind the 3D fish
+		local sCore = Instance.new("ImageLabel")
+		sCore.Name = "AuraStarCore"
+		sCore.Size = UDim2.fromScale(0.92, 0.92)
+		sCore.Position = UDim2.fromScale(0.5, 0.44)
+		sCore.AnchorPoint = Vector2.new(0.5, 0.5)
+		sCore.BackgroundTransparency = 1
+		sCore.Image = SOFT_SPARKLE_TEX
+		sCore.ImageColor3 = if isSil then Color3.fromRGB(140, 162, 196) else lighten(accentCol, 0.28)
+		sCore.ImageTransparency = baseCoreT
+		sCore.ScaleType = Enum.ScaleType.Fit
+		sCore.Rotation = math.random(0, 359)
+		sCore.ZIndex = z
+		sCore.Parent = aura
+		starCore = sCore
+
+		-- Sleek diagonal feathered light-wave shimmer sweeping cleanly across the card
+		local sh = Instance.new("Frame")
+		sh.Name = "ShimmerSweep"
+		sh.Size = UDim2.fromScale(0.38, 1.75)
+		sh.Position = UDim2.fromScale(-0.6, 0.5)
+		sh.AnchorPoint = Vector2.new(0.5, 0.5)
+		sh.Rotation = 22
+		sh.BackgroundColor3 = lighten(accentCol, 0.45)
+		sh.BackgroundTransparency = 0
+		sh.BorderSizePixel = 0
+		sh.Visible = not isSil
+		sh.ZIndex = z + 1
+		sh.Parent = aura
+		local shGrad = Instance.new("UIGradient")
+		shGrad.Name = "ShimmerGrad"
+		shGrad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.35, 0.82),
+			NumberSequenceKeypoint.new(0.50, if isMythic then 0.62 elseif isHigh then 0.68 else 0.78),
+			NumberSequenceKeypoint.new(0.65, 0.82),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		shGrad.Parent = sh
+		shimmer = sh
+
+		-- Floating rising sparkle/ember/stardust VFX motes!
+		local motesLayer = Instance.new("Frame")
+		motesLayer.Name = "VfxMotesLayer"
+		motesLayer.Size = UDim2.fromScale(1, 1)
+		motesLayer.BackgroundTransparency = 1
+		motesLayer.ZIndex = z + 1
+		motesLayer.Parent = aura
+
+		local moteCount = if isMythic then 8 elseif isHigh then 6 elseif o.rarity == "Rare" then 5 else 3
+		for mIdx = 1, moteCount do
+			local useAccent = (mIdx % 2 == 0)
+			local img = Instance.new("ImageLabel")
+			img.Name = "Mote_" .. tostring(mIdx)
+			img.BackgroundTransparency = 1
+			img.AnchorPoint = Vector2.new(0.5, 0.5)
+			img.Image = SOFT_SPARKLE_TEX
+			img.ImageColor3 = if isSil
+				then Color3.fromRGB(142, 164, 198)
+				elseif useAccent then lighten(accentCol, 0.20)
+				else lighten(rarityColor, 0.45)
+			img.ImageTransparency = 0.5
+			img.Size = UDim2.fromOffset(10, 10)
+			img.ZIndex = z + 1
+			img.Parent = motesLayer
+
+			table.insert(motes, {
+				img = img,
+				baseX = 0.12 + ((mIdx - 0.5) / moteCount) * 0.76,
+				speed = (if isMythic then 0.34 elseif isHigh then 0.28 else 0.20) + (mIdx % 3) * 0.05,
+				swayAmp = 0.045 + (mIdx % 2) * 0.025,
+				swayFreq = 1.6 + (mIdx % 3) * 0.55,
+				phase = (mIdx - 1) / moteCount + math.random() * 0.15,
+				baseSize = if isMythic then (12 + (mIdx % 3) * 4) elseif isHigh then (10 + (mIdx % 3) * 3) else (8 + (mIdx % 2) * 3),
+				isAccent = useAccent,
+			})
 		end
 
-		-- Subtle central square pixel glow behind the fish silhouette/model
-		local core = Instance.new("Frame")
-		core.Name = "SunCore"
-		core.Size = UDim2.fromScale(0.28, 0.28)
-		core.Position = UDim2.fromScale(0.5, 0.5)
-		core.AnchorPoint = Vector2.new(0.5, 0.5)
-		core.Rotation = 45
-		core.BackgroundColor3 = rayColor
-		core.BackgroundTransparency = math.min(0.92, rayTrans + 0.04)
-		core.BorderSizePixel = 0
-		core.ZIndex = z
-		core.Parent = spinner
-		table.insert(rays, core)
-
-		table.insert(activeSpinners, {
-			spinner = spinner,
-			rays = rays,
-			speed = o.spinSpeed or (if o.rainbow then 34 elseif o.slash then 26 else 18),
+		table.insert(activeAuraVfx, {
+			aura = aura,
+			bloomA = bloomA,
+			bloomB = bloomB,
+			starCore = starCore,
+			shimmer = shimmer,
+			motes = motes,
 			phase = math.random() * 6.283,
-			baseTrans = rayTrans,
+			sweepSpeed = if isMythic then 0.92 elseif isHigh then 0.72 else 0.52,
+			isMythic = isMythic,
+			isSilhouette = isSil,
+			baseBloomT = baseBloomT,
+			baseCoreT = baseCoreT,
 		})
-		ensureSpinnerLoop()
+		ensureAuraVfxLoop()
 	end
 
 	-- Crisp flat pixel corner accent squares on Epic/Legendary/Mythic cards
@@ -1042,29 +1222,76 @@ function ChunkyUI.addCardAura(
 	return aura
 end
 
--- Dynamically re-tint an existing animated AuraLayer (used by Fish Index Inspector PreviewStage!)
-function ChunkyUI.tintCardAura(parent: GuiObject, rarityColor: Color3, isSilhouette: boolean)
+-- Dynamically re-tint an existing animated AuraLayer (used by Fish Index Inspector PreviewStage & CatchPopup!)
+function ChunkyUI.tintCardAura(parent: GuiObject, rarityColor: Color3, isSilhouette: boolean, rarityName: string?)
 	local aura = parent:FindFirstChild("AuraLayer")
 	if not aura then
 		return
 	end
+	local isMythic = (rarityName == "Mythic")
+	local isHigh = isMythic or (rarityName == "Legendary") or (rarityName == "Epic")
+	local accentCol = computeAuraAccentColor(rarityColor, rarityName)
+
 	local innerRim = aura:FindFirstChild("InnerRim")
 	local rimStroke = if innerRim then innerRim:FindFirstChildOfClass("UIStroke") else nil
 	if rimStroke then
-		rimStroke.Color = if isSilhouette then Palette.Colors.PixelBorder else lighten(rarityColor, 0.25)
+		rimStroke.Color = if isSilhouette then Palette.Colors.PixelBorder else lighten(rarityColor, 0.28)
+		rimStroke.Transparency = if isSilhouette then 0.32 else 0.30
 	end
-	local wash = aura:FindFirstChild("RarityWash")
-	if wash and wash:IsA("Frame") then
-		wash.BackgroundColor3 = rarityColor
-		wash.BackgroundTransparency = if isSilhouette then 0.94 else 0.80
+	local backdrop = aura:FindFirstChild("RarityBackdrop")
+	if backdrop and backdrop:IsA("Frame") then
+		backdrop.BackgroundTransparency = if isSilhouette then 0.88 else 0.34
+		local bgGrad = backdrop:FindFirstChild("BackdropGradient")
+		if bgGrad and bgGrad:IsA("UIGradient") then
+			bgGrad.Color = if isSilhouette
+				then ColorSequence.new({
+					ColorSequenceKeypoint.new(0, Color3.fromRGB(14, 18, 26)),
+					ColorSequenceKeypoint.new(1, Color3.fromRGB(26, 32, 46)),
+				})
+				else ColorSequence.new({
+					ColorSequenceKeypoint.new(0, darkenColor(rarityColor, 0.22)),
+					ColorSequenceKeypoint.new(0.58, darkenColor(rarityColor, 0.42)),
+					ColorSequenceKeypoint.new(1, darkenColor(rarityColor, 0.72)),
+				})
+		end
 	end
-	local spinner = aura:FindFirstChild("SunburstSpinner")
-	if spinner then
-		local rayCol = if isSilhouette then Color3.fromRGB(162, 186, 214) else lighten(rarityColor, 0.50)
-		for _, ch in ipairs(spinner:GetChildren()) do
-			if ch:IsA("Frame") then
-				ch.BackgroundColor3 = rayCol
+	local bA = aura:FindFirstChild("AuraBloomA")
+	if bA and bA:IsA("ImageLabel") then
+		bA.ImageColor3 = if isSilhouette then Color3.fromRGB(110, 132, 164) else lighten(rarityColor, 0.22)
+	end
+	local bB = aura:FindFirstChild("AuraBloomB")
+	if bB and bB:IsA("ImageLabel") then
+		bB.ImageColor3 = accentCol
+		bB.Visible = (not isSilhouette) and isHigh
+	end
+	local sCore = aura:FindFirstChild("AuraStarCore")
+	if sCore and sCore:IsA("ImageLabel") then
+		sCore.ImageColor3 = if isSilhouette then Color3.fromRGB(140, 162, 196) else lighten(accentCol, 0.28)
+	end
+	local sh = aura:FindFirstChild("ShimmerSweep")
+	if sh and sh:IsA("Frame") then
+		sh.BackgroundColor3 = lighten(accentCol, 0.45)
+	end
+	local motesLayer = aura:FindFirstChild("VfxMotesLayer")
+	if motesLayer then
+		for idx, ch in ipairs(motesLayer:GetChildren()) do
+			if ch:IsA("ImageLabel") then
+				local useAcc = (idx % 2 == 0)
+				ch.ImageColor3 = if isSilhouette
+					then Color3.fromRGB(142, 164, 198)
+					elseif useAcc then lighten(accentCol, 0.20)
+					else lighten(rarityColor, 0.45)
 			end
+		end
+	end
+	for _, entry in ipairs(activeAuraVfx) do
+		if entry.aura == aura then
+			entry.isMythic = isMythic
+			entry.isSilhouette = isSilhouette
+			entry.sweepSpeed = if isMythic then 0.92 elseif isHigh then 0.72 else 0.52
+			entry.baseBloomT = if isSilhouette then 0.84 elseif isMythic then 0.46 elseif isHigh then 0.54 else 0.68
+			entry.baseCoreT = if isSilhouette then 0.88 elseif isMythic then 0.42 elseif isHigh then 0.52 else 0.70
+			break
 		end
 	end
 end

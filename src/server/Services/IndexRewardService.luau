@@ -53,6 +53,17 @@ function IndexRewardService.evaluateMilestone(data: DataService.PlayerData, mile
 			end
 		end
 		target = math.max(1, target)
+	elseif milestone.kind == "Rarity" then
+		target = 0
+		for _, f in ipairs(FishConfig.List) do
+			if f.rarity == milestone.rarity then
+				target += 1
+				if index[f.id] and (index[f.id].caught or 0) > 0 then
+					current += 1
+				end
+			end
+		end
+		target = math.max(1, target)
 	end
 
 	local claimed = data.claimedIndexMilestones and data.claimedIndexMilestones[milestone.id] == true

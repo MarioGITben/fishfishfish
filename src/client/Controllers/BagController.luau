@@ -422,9 +422,10 @@ function BagController.refresh(state: any)
 			)
 
 			ChunkyUI.addCardAura(card, tier.color, {
-				sunburst = hasSunburst,
+				sunburst = true,
 				slash = isHighTier,
 				rainbow = isMythic,
+				rarity = item.rarity,
 				spinSpeed = if isMythic then 34 elseif isHighTier then 26 else 20,
 				zIndex = 27,
 			})
