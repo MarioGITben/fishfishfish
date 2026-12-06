@@ -1672,7 +1672,7 @@ end
 -- Smooth collision-safe & size-aware catch zoom on EVERY manual catch!
 -- Common..Epic: crisp FOV punch-in keeping normal player camera control.
 -- Legendary/Mythic: cinematic hero close-up orbit framing the hovering 3D fish cleanly!
-local function playCatchZoom(rarity: string, focusGetter: () -> (Vector3?, number))
+local function playCatchZoom(rarity: string, focusGetter: () -> (Vector3?, number), forceCinematic: boolean?)
 	local cam = workspace.CurrentCamera
 	if not cam then
 		return
@@ -1712,7 +1712,7 @@ local function playCatchZoom(rarity: string, focusGetter: () -> (Vector3?, numbe
 	activeZoomTween = zoomIn
 	zoomIn:Play()
 
-	if cfg.cinematic then
+	if cfg.cinematic or forceCinematic then
 		local char = localPlayer.Character
 		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 		if hrp then
@@ -2126,8 +2126,30 @@ local function spawnGroundAuraRing(pos: Vector3, color: Color3, duration: number
 	end)
 end
 
--- 6-Tier Escalating Fish Leap & Showcase Animation (with live articulated tail wag!)
-local function spawnJumpingFish(fishId: string, mutation: string?, startPos: Vector3, rarity: string)
+-- Uniformly scales a newly-built leaping fish model when it is a Giant (Colossal / Titanic / Unbelievable)
+local function scaleFishModelForGiant(fishModel: Model, fishId: string, weight: number?): SizeTiers.SizeTier?
+	local giantTier = SizeTiers.classify(fishId, weight)
+	if not giantTier then
+		return nil
+	end
+	local ratio = SizeTiers.ratio(fishId, weight) or 1
+	local s = SizeTiers.visualScale(ratio, "held")
+	local primary = fishModel.PrimaryPart or fishModel:FindFirstChildWhichIsA("BasePart", true)
+	if primary and s > 1.01 then
+		local origin = primary.CFrame
+		for _, d in ipairs(fishModel:GetDescendants()) do
+			if d:IsA("BasePart") then
+				d.Size *= s
+				local rel = origin:ToObjectSpace(d.CFrame)
+				d.CFrame = origin * CFrame.new(rel.Position * s) * (rel - rel.Position)
+			end
+		end
+	end
+	return giantTier
+end
+
+-- 6-Tier Escalating Fish Leap & Showcase Animation (with live articulated tail wag & Giant scaling!)
+local function spawnJumpingFish(fishId: string, mutation: string?, startPos: Vector3, rarity: string, weight: number?)
 	local char = localPlayer.Character
 	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 	if not hrp then
@@ -2135,6 +2157,8 @@ local function spawnJumpingFish(fishId: string, mutation: string?, startPos: Vec
 	end
 
 	local fishModel = BrickFishBuilder.build(fishId, mutation)
+	-- Scale BEFORE captureTailWagState & GetBoundingBox so tail pivot and orbit camera auto-frame the Giant cleanly!
+	local giantTier = scaleFishModelForGiant(fishModel, fishId, weight)
 	local tailWag = VoxelFishEngine.captureTailWagState(fishModel)
 	fishModel.Parent = effectsFolder
 
@@ -2143,11 +2167,12 @@ local function spawnJumpingFish(fishId: string, mutation: string?, startPos: Vec
 
 	local isHighRarity = RarityConfig.RareOrBetter[rarity] == true
 	local isEpicPlus = (rarity == "Epic" or rarity == "Legendary" or rarity == "Mythic")
-	local isCinematic = (rarity == "Legendary" or rarity == "Mythic")
+	local isCinematic = (rarity == "Legendary" or rarity == "Mythic" or giantTier ~= nil)
 
 	local duration = if rarity == "Mythic"
 		then 1.90
 		elseif rarity == "Legendary" then 1.45
+		elseif giantTier ~= nil then 1.35
 		elseif rarity == "Epic" then 1.15
 		elseif rarity == "Rare" then 0.95
 		elseif rarity == "Uncommon" then 0.72
@@ -2169,7 +2194,7 @@ local function spawnJumpingFish(fishId: string, mutation: string?, startPos: Vec
 	local currentFocusPos: Vector3? = showcasePos
 	playCatchZoom(rarity, function()
 		return currentFocusPos, fishMaxDim
-	end)
+	end, giantTier ~= nil)
 
 	local tier = RarityConfig.Tiers[rarity] or RarityConfig.Tiers.Common
 	-- Attach a glowing motion-ribbon Trail to Rare+ leaping fish during their breach!
@@ -2798,10 +2823,11 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, _r
 	end)
 end
 
-function EffectsController.onBite(splashPos: Vector3, rarity: string?)
+function EffectsController.onBite(splashPos: Vector3, rarity: string?, isGiant: boolean?)
 	local rar = rarity or "Common"
 	local tier = RarityConfig.Tiers[rar] or RarityConfig.Tiers.Common
 	local isHigh = RarityConfig.RareOrBetter[rar] == true
+	local giantBite = (isGiant == true)
 
 	bobberIsBiting = true
 	bobberBiteRarity = rar
@@ -2811,22 +2837,29 @@ function EffectsController.onBite(splashPos: Vector3, rarity: string?)
 
 	playSound("Bite")
 	playSound("BiteSplash")
-	shakeCamera(if isHigh then 0.62 else 0.40, 0.28)
-	spawnSplash(splashPos, if isHigh then 1.75 else 1.35)
+	shakeCamera(if giantBite then 0.85 elseif isHigh then 0.62 else 0.40, if giantBite then 0.42 else 0.28)
+	spawnSplash(splashPos, if giantBite then 2.6 elseif isHigh then 1.75 else 1.35)
 
-	-- Rarity-colored water telegraph ring & tinted taut line for Rare/Epic/Legendary/Mythic bites!
-	if isHigh then
-		spawnShockwaveRing(splashPos + Vector3.new(0, 0.2, 0), tier.color, 1.4, if rar == "Mythic" then 11 else 8, 0.48)
+	-- Rarity-colored water telegraph ring & tinted taut line for Rare/Epic/Legendary/Mythic bites (plus Giant double-ring!)
+	if isHigh or giantBite then
+		local ringCol = if giantBite then Color3.fromRGB(255, 214, 72) else tier.color
+		spawnShockwaveRing(splashPos + Vector3.new(0, 0.2, 0), ringCol, if giantBite then 2.0 else 1.4, if giantBite then 15 elseif rar == "Mythic" then 11 else 8, 0.52)
+		if giantBite then
+			task.delay(0.16, function()
+				spawnShockwaveRing(splashPos + Vector3.new(0, 0.3, 0), Color3.fromRGB(96, 240, 255), 1.6, 12.5, 0.50)
+				spawnSplash(splashPos, 2.0)
+			end)
+		end
 		if activeLine then
-			activeLine.Color = ColorSequence.new(tier.color, Color3.fromRGB(255, 255, 255))
-			activeLine.Width0 = 0.12
-			activeLine.Width1 = 0.10
+			activeLine.Color = ColorSequence.new(ringCol, Color3.fromRGB(255, 255, 255))
+			activeLine.Width0 = if giantBite then 0.16 else 0.12
+			activeLine.Width1 = if giantBite then 0.13 else 0.10
 		end
 	end
 
 	if activeBobberRoot then
 		local bb = Instance.new("BillboardGui")
-		bb.Size = UDim2.fromOffset(104, 104)
+		bb.Size = UDim2.fromOffset(if giantBite then 128 else 104, 104)
 		bb.StudsOffset = Vector3.new(0, 3.2, 0)
 		bb.AlwaysOnTop = true
 		bb.Parent = activeBobberRoot
@@ -2834,9 +2867,9 @@ function EffectsController.onBite(splashPos: Vector3, rarity: string?)
 
 		local excl = ChunkyUI.createLabel({
 			name = "Exclamation",
-			text = if isHigh then "!!" else "!",
+			text = if giantBite then "!!!" elseif isHigh then "!!" else "!",
 			size = UDim2.fromScale(1, 1),
-			textColor = if isHigh then tier.color else Palette.Colors.Highlight,
+			textColor = if giantBite then Color3.fromRGB(255, 214, 72) elseif isHigh then tier.color else Palette.Colors.Highlight,
 			textSize = 74,
 			font = Palette.Fonts.Banner,
 			parent = bb,
@@ -3050,22 +3083,25 @@ function EffectsController.onCatch(result: any)
 
 	if result.source == "Rod" then
 		local rarity = tostring(result.rarity or "Common")
+		local catchWeight = tonumber(result.weight)
+		local isGiantCatch = SizeTiers.classify(tostring(result.fishId), catchWeight) ~= nil
 		local burstPos = if hrp then hrp.Position + Vector3.new(0, 3.6, 0) else splashPos
 
 		local function launchFishAndTierFx()
-			spawnSplash(splashPos, if rarity == "Mythic" then 3.2 elseif rarity == "Legendary" then 2.5 elseif rarity == "Epic" then 2.0 elseif rarity == "Rare" then 1.7 else 1.4)
+			local splashMult = if isGiantCatch then 1.35 else 1.0
+			spawnSplash(splashPos, (if rarity == "Mythic" then 3.2 elseif rarity == "Legendary" then 2.5 elseif rarity == "Epic" then 2.0 elseif rarity == "Rare" then 1.7 else 1.4) * splashMult)
 			playSound("BiteSplash")
 			if isPrismaticCatch and RarityConfig.RareOrBetter[rarity] then
 				spawnPrismaticCatchFlourish(char, splashPos, rarity, true)
 			end
 			if rarity == "Epic" or rarity == "Legendary" or rarity == "Mythic" then
-				local gScale = if rarity == "Mythic" then 1.35 elseif rarity == "Legendary" then 1.1 else 0.85
+				local gScale = (if rarity == "Mythic" then 1.35 elseif rarity == "Legendary" then 1.1 else 0.85) * splashMult
 				spawnWaterGeyser(splashPos, tier.color, gScale, if rarity == "Mythic" then 1.05 else 0.78)
 				if hrp then
-					spawnGroundAuraRing(hrp.Position - Vector3.new(0, 2.7, 0), tier.color, if rarity == "Mythic" then 1.55 else 1.05)
+					spawnGroundAuraRing(hrp.Position - Vector3.new(0, 2.7, 0), tier.color, (if rarity == "Mythic" then 1.55 else 1.05) * splashMult)
 				end
 			end
-			spawnJumpingFish(result.fishId, result.mutation, splashPos, rarity)
+			spawnJumpingFish(result.fishId, result.mutation, splashPos, rarity, catchWeight)
 
 			if rarity == "Mythic" then
 				-- PINNACLE MYTHIC ERUPTION: 4-note fanfare, prismatic dual sky-beams, triple shockwaves, 125 stars, bloom surge!
@@ -3165,7 +3201,7 @@ function EffectsController.onCatch(result: any)
 		-- Suspenseful swirling water-vortex buildup before ALL High-Rarity catches (Rare, Epic, Legendary, Mythic)!
 		if RarityConfig.RareOrBetter[rarity] then
 			local vortexDur = if rarity == "Mythic" then 0.28 elseif rarity == "Legendary" then 0.22 elseif rarity == "Epic" then 0.18 else 0.12
-			local vortexScale = if rarity == "Mythic" then 1.5 elseif rarity == "Legendary" then 1.25 elseif rarity == "Epic" then 1.05 else 0.85
+			local vortexScale = (if rarity == "Mythic" then 1.5 elseif rarity == "Legendary" then 1.25 elseif rarity == "Epic" then 1.05 else 0.85) * (if isGiantCatch then 1.35 else 1.0)
 			local vortexB = if rarity == "Mythic" then Color3.fromRGB(255, 220, 78) else Color3.fromRGB(255, 255, 255)
 			spawnWaterVortex(splashPos, tier.color, vortexB, vortexDur, vortexScale)
 			task.delay(vortexDur, launchFishAndTierFx)
@@ -3497,19 +3533,22 @@ function EffectsController.Init()
 	end)
 
 	-- World-space High-Rarity Catch Spectacle for remote anglers (and celebratory aura around the angler!)
-	local function spawnRemoteCatchSpectacle(char: Model, splashPos: Vector3, fishId: string, displayName: string, rarity: string, mutation: string?)
+	local function spawnRemoteCatchSpectacle(char: Model, splashPos: Vector3, fishId: string, displayName: string, rarity: string, mutation: string?, weight: number?)
 		local tier = RarityConfig.Tiers[rarity] or RarityConfig.Tiers.Common
 		local isRarePlus = RarityConfig.RareOrBetter[rarity] == true
-		spawnSplash(splashPos, if rarity == "Mythic" then 2.4 elseif rarity == "Legendary" then 2.0 elseif isRarePlus then 1.5 else 1.0)
+		local isGiantRemote = SizeTiers.classify(fishId, weight) ~= nil
+		local giantMult = if isGiantRemote then 1.35 else 1.0
+		spawnSplash(splashPos, (if rarity == "Mythic" then 2.4 elseif rarity == "Legendary" then 2.0 elseif isRarePlus then 1.5 else 1.0) * giantMult)
 		if rarity == "Epic" or rarity == "Legendary" or rarity == "Mythic" then
-			spawnWaterGeyser(splashPos, tier.color, if rarity == "Mythic" then 1.15 else 0.85, 0.75)
+			spawnWaterGeyser(splashPos, tier.color, (if rarity == "Mythic" then 1.15 else 0.85) * giantMult, 0.75)
 		end
 
-		-- Jumping 3D fish arc from the water toward the angler!
+		-- Jumping 3D fish arc from the water toward the angler (scaled up when Giant so onlookers see the monster!)
 		local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
 		local endPos = if hrp then (hrp.Position + Vector3.new(0, 3.4, 0)) else (splashPos + Vector3.new(0, 5.5, 0))
 		local okBuild, fishModel = pcall(BrickFishBuilder.build, fishId, mutation)
 		if okBuild and fishModel then
+			scaleFishModelForGiant(fishModel, fishId, weight)
 			fishModel.Name = "RemoteCaughtFish"
 			fishModel.Parent = effectsFolder
 			local tStart = os.clock()
@@ -3714,9 +3753,14 @@ function EffectsController.Init()
 				end
 				if rf.line then
 					local tier = RarityConfig.Tiers[rf.biteRarity] or RarityConfig.Tiers.Common
-					rf.line.Color = ColorSequence.new(tier.color)
-					rf.line.Width0 = 0.09
-					rf.line.Width1 = 0.09
+					local isGiantBite = (payload.isGiant == true)
+					rf.line.Color = ColorSequence.new(if isGiantBite then Color3.fromRGB(255, 214, 72) else tier.color)
+					rf.line.Width0 = if isGiantBite then 0.14 else 0.09
+					rf.line.Width1 = if isGiantBite then 0.12 else 0.09
+					if isGiantBite and typeof(payload.splashPos) == "Vector3" then
+						spawnShockwaveRing(payload.splashPos + Vector3.new(0, 0.25, 0), Color3.fromRGB(255, 214, 72), 1.8, 13.5, 0.50)
+						spawnSplash(payload.splashPos, 2.2)
+					end
 				end
 			end
 		elseif ph == "ReelTap" then
@@ -3753,7 +3797,8 @@ function EffectsController.Init()
 				tostring(payload.fishId or "SunnyMinnow"),
 				tostring(payload.displayName or "Fish"),
 				rar,
-				if type(payload.mutation) == "string" then payload.mutation else nil
+				if type(payload.mutation) == "string" then payload.mutation else nil,
+				tonumber(payload.weight)
 			)
 		end
 	end)

@@ -504,20 +504,26 @@ function BagController.refresh(state: any)
 				else "Manual Tap"
 			if upgCost then
 				local nextStats = RodsConfig.getRodStats(rod.id, upgCost.nextLevel)
+				local nextChallenge = RodsConfig.getCatchChallenge("Mythic", rod.id, upgCost.nextLevel, false)
+				local curMythicCh = RodsConfig.getCatchChallenge("Mythic", rod.id, rLvl, false)
 				subTxt = string.format(
-					"Luck %.2f→%.2f • Mut %.2fx • %s%s",
+					"Luck %.2f→%.2f • Power x%.2f→x%.2f • Mythic Hold %d%%→%d%% • %s%s",
 					rStats.luck,
 					nextStats.luck,
-					rStats.mutationMultiplier,
+					curMythicCh.tapPower,
+					nextChallenge.tapPower,
+					curMythicCh.holdChancePct,
+					nextChallenge.holdChancePct,
 					autoLabel,
 					if upgLockMsg then (" • 🔒 " .. upgLockMsg) else ""
 				)
 			else
+				local curMythicCh = RodsConfig.getCatchChallenge("Mythic", rod.id, rLvl, false)
 				subTxt = string.format(
-					"Luck x%.2f • Mut %.2fx • Pearl +%d%% • %s",
+					"Luck x%.2f • Power x%.2f • Mythic Hold %d%% • %s",
 					rStats.luck,
-					rStats.mutationMultiplier,
-					math.floor(rStats.pearlChanceBonus * 100 + 0.5),
+					curMythicCh.tapPower,
+					curMythicCh.holdChancePct,
 					autoLabel
 				)
 			end

@@ -378,8 +378,9 @@ local function rebuildShopItems()
 			local rLvl = math.clamp(math.floor(tonumber(rodLevels[rod.id]) or 1), 1, RodsConfig.MaxUpgradeLevel)
 			local rStats = RodsConfig.getRodStats(rod.id, rLvl)
 			local lvlTag = if owned and rLvl >= RodsConfig.MaxUpgradeLevel then " [★MAX]" elseif owned and rLvl > 1 then string.format(" [Lv.%d]", rLvl) else ""
+			local rChallenge = RodsConfig.getCatchChallenge("Mythic", rod.id, if owned then rLvl else 1, false)
 			local autoTag = if RodsConfig.canUseAutoTap(rod.id) then " • 🤖 Auto-Tap" else ""
-			local sub = string.format("Luck x%.2f%s • %s", if owned then rStats.luck else rod.luck, autoTag, rod.description)
+			local sub = string.format("Luck x%.2f • Power x%.2f%s • %s", if owned then rStats.luck else rod.luck, rChallenge.tapPower, autoTag, rod.description)
 
 			if equipped then
 				createShopRow(shopScroll, order, rod.displayName .. lvlTag, sub, "EQUIPPED", disabledCol, function()

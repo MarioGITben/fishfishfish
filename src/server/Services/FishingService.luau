@@ -310,6 +310,7 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				isFirstCatch = current.isFirstCatch,
 				rarity = roll.rarity,
 				isGiant = roll.sizeTier ~= nil,
+				rodLevel = liveLvl,
 				tapsRequired = challenge.tapsRequired,
 				tapPower = challenge.tapPower,
 				effectiveTaps = challenge.effectiveTaps,
@@ -321,6 +322,7 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				phase = "Bite",
 				splashPos = current.waterPoint,
 				rarity = roll.rarity,
+				isGiant = roll.sizeTier ~= nil,
 				rodId = liveData.equippedRod,
 			})
 
@@ -329,7 +331,7 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				local stillBiting = states[player]
 				if stillBiting and stillBiting.generation == gen and stillBiting.phase == "Biting" then
 					clearState(player)
-					Net.get("FishEscaped"):FireClient(player, { reason = "TooSlow", rarity = roll.rarity })
+					Net.get("FishEscaped"):FireClient(player, { reason = "TooSlow", rarity = roll.rarity, isGiant = roll.sizeTier ~= nil })
 				end
 			end)
 		end)
@@ -375,8 +377,9 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 	local elapsed = os.clock() - current.biteStartTime
 	if elapsed > (current.biteWindow + LATENCY_TOLERANCE) then
 		local r = if current.hookedRoll then current.hookedRoll.rarity else "Common"
+		local g = if current.hookedRoll then (current.hookedRoll.sizeTier ~= nil) else false
 		clearState(player)
-		Net.get("FishEscaped"):FireClient(player, { reason = "TooSlow", rarity = r })
+		Net.get("FishEscaped"):FireClient(player, { reason = "TooSlow", rarity = r, isGiant = g })
 		return
 	end
 
@@ -419,6 +422,7 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 		Net.get("FishEscaped"):FireClient(player, {
 			reason = "LineSnapped",
 			rarity = roll.rarity,
+			isGiant = roll.sizeTier ~= nil,
 			holdChancePct = math.floor(holdChance * 100 + 0.5),
 		})
 		return

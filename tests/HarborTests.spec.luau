@@ -1052,30 +1052,33 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(giantBonus > normalBonus, "stored giant must add a bigger aquarium bonus")
 	end)
 
-	test("Aquarium: west base edge pinned across all 4 tiers; deck built only for Lv.2-4; stays clear of neighbor plot", function()
+	test("Aquarium: eastern sand-strip orientation (-90 deg), 100% on PlotSand, clear of relocated RodSpot3 & MarketPatio", function()
 		local aqCfg = HarborConfig.Aquarium
-		local expectedWidths = { 20.0, 23.5, 26.5, 29.0 }
+		local expectedWidths = { 22.0, 26.0, 31.0, 36.0 }
+		local expectedDepths = { 9.4, 10.2, 11.0, 12.0 }
 		for lvl = 1, 4 do
-			local shiftX = aqCfg.getShiftX(lvl)
 			local w = aqCfg.tankWidths[lvl]
+			local d = aqCfg.tankDepths[lvl]
 			assert(w == expectedWidths[lvl], "unexpected tank width at Lv." .. tostring(lvl))
-			local westEdge = shiftX - (w + aqCfg.basePad) * 0.5
-			assert(math.abs(westEdge - aqCfg.westEdgeX) < 1e-4, string.format("Lv.%d westEdge %.3f != %.3f", lvl, westEdge, aqCfg.westEdgeX))
-			local eastEdgeMcX = 36.0 + shiftX + (w + aqCfg.basePad) * 0.5 + (if lvl >= 2 then 1.0 else 0)
-			assert(eastEdgeMcX <= 51.1, string.format("Lv.%d eastEdge mcX %.2f encroaches on neighbor plot (+52)", lvl, eastEdgeMcX))
+			assert(d == expectedDepths[lvl], "unexpected tank depth at Lv." .. tostring(lvl))
+			local cx = aqCfg.getCenterMcX(lvl)
+			local eastEdge = cx + (d + aqCfg.basePad) * 0.5
+			local westEdge = cx - (d + aqCfg.basePad) * 0.5
+			assert(math.abs(eastEdge - aqCfg.eastEdgeMcX) < 1e-4 and eastEdge <= 44.0, "eastEdge out of PlotSand")
+			assert(westEdge >= 28.0, "westEdge must stay clear of MarketPatio (+26) and relocated RodSpot3 (+23.8)")
+			local northEdgeZ = aqCfg.centerMcZ - (w + aqCfg.basePad) * 0.5
+			local southEdgeZ = aqCfg.centerMcZ + (w + aqCfg.basePad) * 0.5
+			assert(northEdgeZ >= -32.5 and southEdgeZ <= 10.5, "Z bounds must stay inside PlotSand [-33..+11]")
 
 			local built = HarborPropBuilder.buildAquariumTank(CFrame.new(), lvl)
 			local base = built.model:FindFirstChild("TankBase") :: BasePart?
 			assert(base ~= nil and math.abs(base.Size.X - (w + aqCfg.basePad)) < 1e-4, "TankBase width mismatch at Lv." .. tostring(lvl))
-			local deck = built.model:FindFirstChild("AquariumDeck")
-			if lvl == 1 then
-				assert(deck == nil, "Lv.1 stays on sand and must not build AquariumDeck")
-			else
-				assert(deck ~= nil and deck:IsA("BasePart") and deck.CanCollide == true, "Lv." .. tostring(lvl) .. " must build walkable AquariumDeck")
-			end
+			assert(built.model:FindFirstChild("AquariumDeck") == nil, "No over-water deck needed on solid PlotSand")
 			assert(built.interior ~= nil and math.abs(built.interior.X - (w - 0.5)) < 1e-4, "interior.X mismatch at Lv." .. tostring(lvl))
 			built.model:Destroy()
 		end
+		-- Relocated shoreline RodSpot1..3 stay clear of Pier (-9.6) and Lv.4 Aquarium (+30.4)
+		assert(HarborConfig.AutoRod.spotOffsetsX[1] == -3.0 and HarborConfig.AutoRod.spotOffsetsX[3] == 22.0)
 	end)
 
 	test("Aquarium: fit-to-tank scaling fits 2.6x Mythic giant unscaled in Lv.4, shrinks in Lv.1, never < 1.0", function()
@@ -1099,6 +1102,42 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 
 		built1.model:Destroy()
 		built4.model:Destroy()
+	end)
+
+	test("Reeling: Rod Upgrade Level (Lv.1 -> Lv.5) meaningfully cuts taps, widens window, and raises Hold %; Prismatic Lv.5 hits 100% even on Unbelievable Giants", function()
+		-- Existing baseline invariants preserved
+		local cCommon = RodsConfig.getCatchChallenge("Common", "StarterRod", 1, false)
+		local cRareStarter = RodsConfig.getCatchChallenge("Rare", "StarterRod", 1, false)
+		local cMythicStarter = RodsConfig.getCatchChallenge("Mythic", "StarterRod", 1, false)
+		assert(cCommon.tapsRequired == 2 and cCommon.holdChancePct == 100)
+		assert(cRareStarter.tapsRequired == 4 and cMythicStarter.tapsRequired == 14)
+
+		-- Upgrading Lv.1 -> Lv.5 strictly improves every rod on Epic, Legendary, and Mythic
+		for _, rod in ipairs(RodsConfig.List) do
+			for _, rar in ipairs({ "Epic", "Legendary", "Mythic" }) do
+				local lv1 = RodsConfig.getCatchChallenge(rar, rod.id, 1, false)
+				local lv5 = RodsConfig.getCatchChallenge(rar, rod.id, 5, false)
+				assert(lv5.tapPower > lv1.tapPower + 0.5, rod.id .. " Lv.5 tapPower must rise strongly")
+				assert(lv5.effectiveTaps < lv1.effectiveTaps, rod.id .. " " .. rar .. " Lv.5 must require strictly fewer taps than Lv.1")
+				assert(math.abs((lv5.windowSeconds - lv1.windowSeconds) - 1.0) < 0.02, rod.id .. " Lv.5 must grant +1.0s window")
+				assert(lv5.holdChancePct >= lv1.holdChancePct, rod.id .. " Lv.5 must not lower Hold %")
+			end
+		end
+
+		-- Escalating Giant boss-fight difficulty + Prismatic Lv.5 MAX 100% Hold guarantee!
+		local gEpic = RodsConfig.getCatchChallenge("Epic", "StarterRod", 1, false, SizeTiers.Tiers.Epic)
+		local gLeg = RodsConfig.getCatchChallenge("Legendary", "StarterRod", 1, false, SizeTiers.Tiers.Legendary)
+		local gMythLv1 = RodsConfig.getCatchChallenge("Mythic", "StarterRod", 1, false, SizeTiers.Tiers.Mythic)
+		local gMythGoldMax = RodsConfig.getCatchChallenge("Mythic", "GoldenBrickRod", 5, false, SizeTiers.Tiers.Mythic)
+		local gMythPrisLv1 = RodsConfig.getCatchChallenge("Mythic", "PrismaticIndexRod", 1, false, SizeTiers.Tiers.Mythic)
+		local gMythPrisMax = RodsConfig.getCatchChallenge("Mythic", "PrismaticIndexRod", 5, false, SizeTiers.Tiers.Mythic)
+
+		assert(gEpic.tapsRequired < gLeg.tapsRequired and gLeg.tapsRequired < gMythLv1.tapsRequired, "Giants must escalate in taps")
+		assert(gMythLv1.holdChancePct == 35, "Starter Lv.1 Unbelievable Giant Hold should be 35%, got " .. tostring(gMythLv1.holdChancePct))
+		assert(gMythGoldMax.holdChancePct == 93, "GoldenBrick Lv.5 Unbelievable Giant Hold should be 93%, got " .. tostring(gMythGoldMax.holdChancePct))
+		assert(gMythPrisLv1.holdChancePct == 70, "Prismatic Lv.1 Unbelievable Giant Hold should be 70%, got " .. tostring(gMythPrisLv1.holdChancePct))
+		assert(gMythPrisMax.holdChancePct == 100, "Prismatic Lv.5 MAX MUST hit 100% Hold even on Unbelievable Giants, got " .. tostring(gMythPrisMax.holdChancePct))
+		assert(gMythPrisMax.effectiveTaps < gMythPrisLv1.effectiveTaps, "Prismatic Lv.5 must need fewer taps than Lv.1 on Unbelievable Giants")
 	end)
 
 	return {

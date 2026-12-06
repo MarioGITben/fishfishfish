@@ -34,9 +34,9 @@
 | `BagMerchantStand` | `(-36.5, -1.65, +4.8)` | Rotated `-32°` Y; R15 NPC + `BagMerchantPrompt` (owner-only) |
 | `PlotSpawn` | `(-20, -1.5, -22)` | Respawn & Teleport Home pad |
 | `BucketPad` | `(+20, -1.55, -16)` | `6.4 × 0.4 × 6.4`; `CollectBucketPrompt` |
-| `RodSpot1 / 2 / 3` | `(+6 / +19 / +32, -1.6, -29)` | Shoreline Spring Auto-Rod pads facing `-Z` water |
+| `RodSpot1 / 2 / 3` | `(-3.0 / +9.5 / +22.0, -1.6, -29)` | Shoreline Spring Auto-Rod pads facing `-Z` water (shifted west clear of eastern Aquarium strip; normalized in `PlotService.discoverPlots`) |
 | `NpcEntrance` / `NpcExit` | `(-24 / +28, -1.6, +14.5)` | Boulevard sidewalk waypoints for NPC shoppers |
-| **Fish Aquarium (`Lv.1–4`)** | `(+36.0 + shiftX, -1.65, -5.3)` | `0°` Y (parallel to boulevard); west base edge pinned at `mcX = +20.2`; horizontally widened `20.0 / 23.5 / 26.5 / 29.0` studs (`AquariumDeck` pier over water on `Lv.2–4`, ending `≤ mcX +51.0`, clear of neighbor plot at `+52`); ultra-clear glass (`0.90`) & water (`0.88`); fit-to-tank Giant swimmer scaling; `AquariumPrompt` (owner-only, range `18`). *(Open front boulevard space at `(+34.5, -1.65, +8.2)` remains `>6 studs` clear for Patch 1.1 Player Trade Stall!)* |
+| **Fish Aquarium (`Lv.1–4`)** | `(+36.8..+38.1, -1.65, -11.5)` | `-90°` Y along the eastern `PlotSand` strip facing west into the plot; east base edge pinned at `mcX = +43.2` (100% on solid sand, zero water overhang); lengths `22.0 / 26.0 / 31.0 / 36.0` studs (`Lv.4` spans `mcZ = -29.9..+6.9`); ultra-clear glass (`0.90`) & water (`0.88`); fit-to-tank Giant swimmer scaling; `AquariumPrompt` (owner-only, range `18`, server radius `36`). |
 | `PlotRodDisplayRack` | `(-34.5, -1.65, -9.5)` | Rotated `+18°` Y; showcases owner's top 3 owned 3D rods |
 | `PlotTrophyFigurine` | `(-35.0, -1.65, -25.0)` | Rotated `+28°` Y; evolves Tier 1 Anchor → Tier 2 Lighthouse → Tier 3 Rotating Trophy Fish |
 | `SideNauticalStand` | `(-22.5, -1.65, +7.5)` | Rotated `-12°` Y; dockside crate, bronze fish figurine & `NightLantern` |

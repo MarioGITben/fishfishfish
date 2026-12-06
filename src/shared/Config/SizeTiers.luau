@@ -17,6 +17,7 @@ export type SizeTier = {
 	color: Color3,
 	extraTapsMult: number, -- boss-fight reel: more taps
 	extraWindowSeconds: number, -- boss-fight reel: more time
+	holdPenalty: number, -- extra line-snap tension on giants (overcome by upgrading Rod Level!)
 	aquariumBonusMult: number, -- extra Aquarium Market bonus for storing this giant
 }
 
@@ -29,8 +30,9 @@ local Tiers: { [string]: SizeTier } = {
 		multMin = 2,
 		multMax = 3,
 		color = Color3.fromRGB(196, 120, 255),
-		extraTapsMult = 1.25,
-		extraWindowSeconds = 0.8,
+		extraTapsMult = 1.35,
+		extraWindowSeconds = 0.6,
+		holdPenalty = 0.08,
 		aquariumBonusMult = 1.25,
 	},
 	Legendary = {
@@ -41,8 +43,9 @@ local Tiers: { [string]: SizeTier } = {
 		multMin = 5,
 		multMax = 10,
 		color = Color3.fromRGB(255, 196, 64),
-		extraTapsMult = 1.25,
-		extraWindowSeconds = 1.0,
+		extraTapsMult = 1.55,
+		extraWindowSeconds = 0.8,
+		holdPenalty = 0.14,
 		aquariumBonusMult = 1.5,
 	},
 	Mythic = {
@@ -53,8 +56,9 @@ local Tiers: { [string]: SizeTier } = {
 		multMin = 15,
 		multMax = 50,
 		color = Color3.fromRGB(96, 240, 255),
-		extraTapsMult = 1.25,
-		extraWindowSeconds = 1.2,
+		extraTapsMult = 1.80,
+		extraWindowSeconds = 1.0,
+		holdPenalty = 0.20,
 		aquariumBonusMult = 2.0,
 	},
 }

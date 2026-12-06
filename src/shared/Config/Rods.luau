@@ -229,7 +229,7 @@ end
 -- Tiered Multi-Tap Catching, High-Tier Auto-Tap & Rod Power / Catch Chance Resolver:
 -- Higher rarity -> more taps needed; better & higher-level rods deal more progress per tap,
 -- extend the struggle window, raise Hook Hold % up to 100%, and (Captain Rod+) unlock Auto-Tap!
-local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number?, isFirstCatch: boolean?, giantTier: { extraTapsMult: number, extraWindowSeconds: number }?): {
+local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number?, isFirstCatch: boolean?, giantTier: { extraTapsMult: number, extraWindowSeconds: number, holdPenalty: number? }?): {
 	tapsRequired: number,
 	tapPower: number,
 	effectiveTaps: number,
@@ -256,22 +256,23 @@ local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number
 	local lvl = math.clamp(math.floor(tonumber(rodLevel) or 1), 1, MAX_UPGRADE_LEVEL)
 	local baseTaps = BASE_TAPS_BY_RARITY[rarity] or 1
 	local baseWin = BASE_WINDOW_BY_RARITY[rarity] or 2.0
-	-- Giant boss-fight: more taps, but a longer window to compensate (modest extra difficulty)
+	local giantHoldPenalty = 0
+	-- Giant boss-fight: escalating taps, modest extra window, and line-snap tension overcome by Rod Upgrade Level!
 	if giantTier then
 		baseTaps = math.ceil(baseTaps * giantTier.extraTapsMult)
 		baseWin += giantTier.extraWindowSeconds
+		giantHoldPenalty = tonumber(giantTier.holdPenalty) or 0
 	end
 	local baseHold = BASE_HOLD_BY_RARITY[rarity] or 1.0
 
-	-- Rod Power scales smoothly with Rod Tier (1..6) AND Upgrade Level (1..5): 1.0 -> 7.8
-	local rodPower = rod.order + (lvl - 1) * 0.45
-	local tapPower = math.floor((1.0 + (rodPower - 1.0) * 0.14) * 100 + 0.5) / 100
+	-- Stronger Rod Tier (1..6) AND Upgrade Level (1..5) impact so every upgrade noticeably cuts taps, widens the window, & raises Hold %!
+	-- PrismaticIndexRod Lv.5 MAX reaches 100% Hold even on Unbelievable Mythic Giants (base 0.55 - 0.20 + 0.35 + 0.30 = 1.00)!
+	local tapPower = math.floor((1.0 + (rod.order - 1) * 0.14 + (lvl - 1) * 0.16) * 100 + 0.5) / 100
 	local effectiveTaps = math.max(1, math.ceil(baseTaps / tapPower))
-	local windowSeconds = math.floor((baseWin + (rodPower - 1.0) * 0.12) * 100 + 0.5) / 100
+	local windowSeconds = math.floor((baseWin + (rod.order - 1) * 0.14 + (lvl - 1) * 0.25) * 100 + 0.5) / 100
 
-	-- Better rods & higher upgrade levels raise Hook Hold % cleanly to 100%!
-	local holdBonus = (rod.order - 1) * 0.06 + (lvl - 1) * 0.04
-	local holdChance = math.clamp(baseHold + holdBonus, 0.45, 1.0)
+	local holdBonus = (rod.order - 1) * 0.07 + (lvl - 1) * 0.075
+	local holdChance = math.clamp(baseHold - giantHoldPenalty + holdBonus, 0.20, 1.0)
 
 	-- High-Tier Auto-Tap cadence (CaptainRod, GoldenBrickRod, PrismaticIndexRod only):
 	local baseAuto = BASE_AUTO_TAP_BY_ORDER[rod.order]

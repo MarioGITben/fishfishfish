@@ -3,22 +3,26 @@
 -- Per-player harbor plot, planted Spring Auto Rod (with rod-gated tier upgrades),
 -- Bucket, and 4-Tier Market Stall (new 3D design + bigger fish stack capacity per tier!).
 
--- Aquarium tank geometry (tank-local axes: +X = east toward the sea, -X = inland toward the market/bucket).
--- The tank is widened HORIZONTALLY so Giant fish fit: aligned parallel to the boulevard (0 deg yaw) with the west edge
--- pinned at mcX = +20.2 (clear of CashRegister & BucketPad) and Lv.4 deck ending at mcX = +51.0 (1 stud clear of the
--- neighboring plot's sand at mcX = +52.0 on Plot1-3 & Plot6-8!). Upgrading only grows east over the water (with pier deck on Lv.2-4).
-local AQUARIUM_TANK_WIDTHS = { 20.0, 23.5, 26.5, 29.0 }
-local AQUARIUM_WEST_EDGE_X = -15.8
-local AQUARIUM_BASE_PAD = 0.8 -- TankBase is (w + 0.8) wide
+-- Aquarium tank geometry (MarketCounter-local):
+-- Rotated -90 deg around Y so the long glass viewing face runs horizontally along the eastern strip of PlotSand (Z axis),
+-- facing WEST into the player's own plot/patio/bucket. East base edge is pinned at mcX = +43.2 (100% on solid PlotSand,
+-- zero water overhang, zero neighbor-plot overlap on Plot1..Plot8!), stretching up to 36 studs long at Lv.4!
+local AQUARIUM_TANK_WIDTHS = { 22.0, 26.0, 31.0, 36.0 }
+local AQUARIUM_TANK_DEPTHS = { 9.4, 10.2, 11.0, 12.0 }
+local AQUARIUM_EAST_EDGE_MCX = 43.2 -- 0.8 studs inset inside PlotSand (+44.0)
+local AQUARIUM_CENTER_MCZ = -11.5 -- Lv.4 spans mcZ [-29.9 .. +6.9] inside PlotSand [-33.0 .. +11.0]
+local AQUARIUM_BASE_PAD = 0.8 -- TankBase is (w + 0.8) x (d + 0.8)
 
-local function getAquariumShiftX(level: number): number
-	local lvl = math.clamp(math.floor(level or 1), 1, #AQUARIUM_TANK_WIDTHS)
-	return AQUARIUM_WEST_EDGE_X + (AQUARIUM_TANK_WIDTHS[lvl] + AQUARIUM_BASE_PAD) * 0.5
+local function getAquariumCenterMcX(level: number): number
+	local lvl = math.clamp(math.floor(level or 1), 1, #AQUARIUM_TANK_DEPTHS)
+	return AQUARIUM_EAST_EDGE_MCX - (AQUARIUM_TANK_DEPTHS[lvl] + AQUARIUM_BASE_PAD) * 0.5
 end
 
 -- Single source of truth for where the tank sits (client builds it there, server measures distance to it).
 local function getAquariumTankCFrame(counterCF: CFrame, level: number): CFrame
-	return counterCF * CFrame.new(36.0 + getAquariumShiftX(level), -1.65, -5.3)
+	return counterCF
+		* CFrame.new(getAquariumCenterMcX(level), -1.65, AQUARIUM_CENTER_MCZ)
+		* CFrame.Angles(0, math.rad(-90), 0)
 end
 
 -- Fit-to-tank swimmer scaling: ensures even a 2.6x Mythic giant never clips through glass on any tank tier,
@@ -44,6 +48,10 @@ return {
 		intervalSeconds = 8, -- base Lv1 interval (upgraded tiers fish faster!)
 		spotPrices = { 800, 5000, 24000 }, -- rod spots #1, #2, #3
 		maxSpots = 3,
+		-- Shoreline RodSpot1..3 offsets relative to MarketCounter.CFrame (shifted west into the Pier gap to clear the eastern Aquarium strip!)
+		spotOffsetsX = { -3.0, 9.5, 22.0 },
+		spotOffsetY = -1.6,
+		spotOffsetZ = -29.0,
 		displayName = "Spring Auto Rod",
 		description = "Planted on your shore! Catches fish into your Bucket automatically.",
 		-- Per-spot Auto Rod upgrades (NO forced tier order! Upgrade any individual planted spot to ANY rod you own!)
@@ -186,11 +194,11 @@ return {
 	Aquarium = {
 		maxVisibleSwimmers = 14,
 		tankWidths = AQUARIUM_TANK_WIDTHS,
+		tankDepths = AQUARIUM_TANK_DEPTHS,
 		basePad = AQUARIUM_BASE_PAD,
-		westEdgeX = AQUARIUM_WEST_EDGE_X,
-		deckStartX = 6.0, -- tank-local X where the deck begins (mcX = +42.0, 2 studs firmly inside own PlotSand)
-		deckNeededPastX = 7.5, -- deck only built when the tank base's east edge passes this X (Lv.1 stays on sand at +5.0; Lv.2-4 overhang water)
-		getShiftX = getAquariumShiftX,
+		eastEdgeMcX = AQUARIUM_EAST_EDGE_MCX,
+		centerMcZ = AQUARIUM_CENTER_MCZ,
+		getCenterMcX = getAquariumCenterMcX,
 		getTankCFrame = getAquariumTankCFrame,
 		computeSwimmerFitScale = computeAquariumFitScale,
 		bonusByRarity = {

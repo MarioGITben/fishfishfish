@@ -40,7 +40,7 @@ local function isNearOwnAquarium(player: Player): boolean
 		local data = DataService.get(player)
 		local lvl = if data then (data.aquariumLevel or 1) else 1
 		local tankPos = HarborConfig.Aquarium.getTankCFrame(mc.CFrame, lvl).Position
-		return (hrp.Position - tankPos).Magnitude <= 32
+		return (hrp.Position - tankPos).Magnitude <= 36
 	end
 	return false
 end

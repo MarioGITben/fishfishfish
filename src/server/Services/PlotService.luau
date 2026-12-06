@@ -85,6 +85,18 @@ function PlotService.discoverPlots()
 		if plot and plot:IsA("Model") then
 			plot:SetAttribute("PlotId", i)
 			plotsById[i] = plot
+			-- Keep shoreline RodSpot1..3 synced to HarborConfig so the eastern Aquarium strip stays 100% clear
+			local mc = plot:FindFirstChild("MarketCounter", true)
+			if mc and mc:IsA("BasePart") and HarborConfig.AutoRod.spotOffsetsX then
+				local spotY = HarborConfig.AutoRod.spotOffsetY or -1.6
+				local spotZ = HarborConfig.AutoRod.spotOffsetZ or -29.0
+				for sIdx, ox in ipairs(HarborConfig.AutoRod.spotOffsetsX) do
+					local spot = plot:FindFirstChild("RodSpot" .. tostring(sIdx), true)
+					if spot and spot:IsA("BasePart") then
+						spot.CFrame = mc.CFrame * CFrame.new(ox, spotY, spotZ)
+					end
+				end
+			end
 			resetPlotAttributes(plot)
 		end
 	end

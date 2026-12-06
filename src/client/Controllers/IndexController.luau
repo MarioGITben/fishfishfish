@@ -15,6 +15,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local FishConfig = require(Shared.Config.Fish)
 local RarityConfig = require(Shared.Config.Rarity)
+local SizeTiers = require(Shared.Config.SizeTiers)
 local RodsConfig = require(Shared.Config.Rods)
 local RetentionConfig = require(Shared.Config.Retention)
 local Palette = require(Shared.Config.Palette)
@@ -251,12 +252,18 @@ local function refreshInspector(state: any)
 		else "Shallow Dock"
 
 	if discovered then
+		local bestW = tonumber(entry.bestWeight) or 0
+		local bestGiant = SizeTiers.classify(fish.id, bestW)
+		local giantIcon = if bestGiant then (if bestGiant.id == "Unbelievable" then "🌌" elseif bestGiant.id == "Titanic" then "🐋" else "🐟") else ""
+		local bestStr = if bestGiant
+			then string.format("%s (%s %s)", Format.weight(bestW), giantIcon, string.upper(bestGiant.displayName))
+			else Format.weight(bestW)
 		previewNameLbl.Text = fish.displayName
-		previewNameLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+		previewNameLbl.TextColor3 = if bestGiant then bestGiant.color else Color3.fromRGB(255, 255, 255)
 		previewStatsLbl.Text = string.format(
 			"Lifetime Caught: x%d  •  Best: %s\nBase: %s  •  Zone: %s",
 			entry.caught or 1,
-			Format.weight(entry.bestWeight or 0),
+			bestStr,
 			Format.money(fish.baseValue),
 			whereStr
 		)
@@ -371,6 +378,31 @@ local function rebuildGrid(state: any)
 			ChunkyUI.addRainbowGradient(tile)
 		else
 			ChunkyUI.addVerticalGradient(tile, tileCol)
+		end
+
+		-- Giant record badge at top-left of discovered tile when player's Best Weight is a Giant!
+		local tileGiant = if discovered then SizeTiers.classify(fish.id, tonumber(entry.bestWeight)) else nil
+		if tileGiant then
+			local gChip = Instance.new("Frame")
+			gChip.Name = "GiantChip"
+			gChip.Size = UDim2.fromOffset(20, 18)
+			gChip.Position = UDim2.new(0, 4, 0, 4)
+			gChip.BackgroundColor3 = Color3.fromRGB(16, 20, 30)
+			gChip.BackgroundTransparency = 0.14
+			gChip.BorderSizePixel = 0
+			gChip.ZIndex = 30
+			gChip.Parent = tile
+			ChunkyUI.addCorner(gChip, UDim.new(0, 5))
+			ChunkyUI.addStroke(gChip, 1.5, tileGiant.color)
+			ChunkyUI.createLabel({
+				name = "GiantIcon",
+				text = if tileGiant.id == "Unbelievable" then "🌌" elseif tileGiant.id == "Titanic" then "🐋" else "🐟",
+				size = UDim2.fromScale(1, 1),
+				textColor = tileGiant.color,
+				textSize = 11,
+				parent = gChip,
+				zIndex = 31,
+			})
 		end
 
 		-- Subtle % chance pill at top-right of every tile!

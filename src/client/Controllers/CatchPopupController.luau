@@ -51,6 +51,65 @@ function CatchPopupController.hide()
 	end
 end
 
+-- Hides an already-visible popup without cancelling a pending delayed Epic+/New-Index modal!
+function CatchPopupController.hideVisibleOnly()
+	if popupFrame and popupFrame.Visible then
+		activeToken += 1
+		stopViewportSpin()
+		popupFrame.Visible = false
+	end
+end
+
+-- Computes how long to wait before popping the Catch Modal so the 3D catch animation (fish leap,
+-- spiral breach, orbit halos & cinematic camera zoom) plays completely unobstructed!
+-- Applies to Epic+ tier catches (Epic / Legendary / Mythic) AND 1st-time Fish Index discoveries (isNewIndex).
+function CatchPopupController.getModalDelay(result: any): number
+	if type(result) ~= "table" or result.source ~= "Rod" then
+		return 0
+	end
+	local rarity = tostring(result.rarity or "Common")
+	local isNewIndex = (result.isNewIndex == true)
+
+	-- Epic+ tiers have full breach/orbit/cinematic animations in EffectsController
+	local rarityDelay = if rarity == "Mythic"
+		then 2.20
+		elseif rarity == "Legendary" then 1.70
+		elseif rarity == "Epic" then 1.35
+		elseif rarity == "Rare" then 0.20
+		else 0
+
+	-- 1st-time Fish Index discoveries also wait for the 3D leap animation to complete
+	local newIndexDelay = 0
+	if isNewIndex then
+		newIndexDelay = if rarity == "Mythic"
+			then 2.20
+			elseif rarity == "Legendary" then 1.70
+			elseif rarity == "Epic" then 1.35
+			elseif rarity == "Rare" then 1.05
+			elseif rarity == "Uncommon" then 0.80
+			else 0.65
+	end
+
+	return math.max(rarityDelay, newIndexDelay)
+end
+
+-- Token-safe delayed modal trigger: automatically cancelled if CatchPopupController.hide() or a newer catch runs first!
+function CatchPopupController.showDelayed(result: any, delaySec: number?)
+	local d = if type(delaySec) == "number" then delaySec else CatchPopupController.getModalDelay(result)
+	if d <= 0 then
+		CatchPopupController.show(result)
+		return
+	end
+	activeToken += 1
+	local myToken = activeToken
+	task.delay(d, function()
+		if activeToken ~= myToken then
+			return
+		end
+		CatchPopupController.show(result)
+	end)
+end
+
 function CatchPopupController.show(result: any)
 	if result.source ~= "Rod" and result.source ~= "Fusion" then
 		return

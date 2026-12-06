@@ -43,6 +43,7 @@ local phaseListeners: { (Phase) -> () } = {}
 local biteBarGui: ScreenGui
 local biteBarBtn: TextButton
 local biteBarScale: UIScale
+local biteBarStroke: UIStroke? = nil
 local autoTapToggleBtn: TextButton
 local autoTapScale: UIScale? = nil
 local biteHeaderLabel: TextLabel
@@ -55,6 +56,7 @@ local biteConn: RBXScriptConnection? = nil
 
 -- Active multi-tap struggle + High-Tier Held-Rod Auto-Tap state
 local biteRarity = "Common"
+local biteIsGiant = false
 local biteTapsRequired = 1
 local biteTapPower = 1
 local biteEffectiveTaps = 1
@@ -192,6 +194,9 @@ local function hideBiteBar()
 		biteConn:Disconnect()
 		biteConn = nil
 	end
+	if biteBarStroke then
+		biteBarStroke.Color = Palette.Colors.OutlineDark
+	end
 	if biteBarBtn then
 		biteBarBtn.Visible = false
 	end
@@ -311,10 +316,12 @@ local function showBiteBar(payload: any)
 	biteWindowDur = math.max(0.5, tonumber(payload.window) or 1.9)
 	biteWindowEnd = os.clock() + biteWindowDur
 	biteRarity = tostring(payload.rarity or "Common")
+	biteIsGiant = (payload.isGiant == true)
 	biteTapsRequired = math.max(1, tonumber(payload.tapsRequired) or 1)
 	biteTapPower = math.max(0.5, tonumber(payload.tapPower) or 1)
 	biteEffectiveTaps = math.max(1, tonumber(payload.effectiveTaps) or math.ceil(biteTapsRequired / biteTapPower))
 	biteHoldPct = math.clamp(math.floor(tonumber(payload.holdChancePct) or 100), 1, 100)
+	local rodLvl = math.clamp(math.floor(tonumber(payload.rodLevel) or heldRodLevel), 1, RodsConfig.MaxUpgradeLevel)
 	biteCanAutoTap = (payload.canAutoTap == true)
 	biteAutoTapInterval = math.max(0.28, tonumber(payload.autoTapInterval) or 0.52)
 	biteProgress = 0
@@ -323,12 +330,20 @@ local function showBiteBar(payload: any)
 	biteSplashPos = payload.splashPos
 
 	local tier = RarityConfig.Tiers[biteRarity] or RarityConfig.Tiers.Common
-	biteProgressFill.BackgroundColor3 = tier.color
+	local isUrgentTier = biteIsGiant or biteRarity == "Epic" or biteRarity == "Legendary" or biteRarity == "Mythic"
+	biteProgressFill.BackgroundColor3 = if biteIsGiant then Color3.fromRGB(255, 196, 56) else tier.color
 	biteProgressFill.Size = UDim2.fromScale(0.02, 1)
-	local rarIcon = if biteRarity == "Mythic" then "👑" elseif biteRarity == "Legendary" then "🌟" elseif biteRarity == "Epic" then "⚡" elseif biteRarity == "Rare" then "💎" else "🐟"
-	local manualNote = if biteCanAutoTap then "" else " • MANUAL"
-	biteHeaderLabel.Text = string.format("%s %s BITE!  •  %d%% HOLD%s", rarIcon, string.upper(biteRarity), biteHoldPct, manualNote)
-	biteHeaderLabel.TextColor3 = tier.color
+	if biteBarStroke then
+		biteBarStroke.Color = if biteIsGiant then Color3.fromRGB(255, 214, 72) else Palette.Colors.OutlineDark
+	end
+	local rarIcon = if biteIsGiant then "🐋" elseif biteRarity == "Mythic" then "👑" elseif biteRarity == "Legendary" then "🌟" elseif biteRarity == "Epic" then "⚡" elseif biteRarity == "Rare" then "💎" else "🐟"
+	local titleTag = if biteIsGiant then ("GIANT " .. string.upper(biteRarity) .. "!") else (string.upper(biteRarity) .. " BITE!")
+	local lvlTag = if rodLvl >= RodsConfig.MaxUpgradeLevel then "★MAX" else string.format("Lv.%d", rodLvl)
+	local holdHex = if biteHoldPct >= 100 then "#52E67C" elseif biteHoldPct >= 75 then "#FFD24C" else "#FF5E5E"
+	local holdTag = if biteHoldPct >= 100 then "100% SAFE" else string.format("%d%% HOLD", biteHoldPct)
+	biteHeaderLabel.RichText = true
+	biteHeaderLabel.Text = string.format('%s %s • %s • <font color="%s">%s</font>', rarIcon, titleTag, lvlTag, holdHex, holdTag)
+	biteHeaderLabel.TextColor3 = if biteIsGiant then Color3.fromRGB(255, 224, 96) else tier.color
 	updateAutoTapChip()
 	refreshBiteBarProgress()
 
@@ -346,6 +361,11 @@ local function showBiteBar(payload: any)
 		biteFill.Size = UDim2.fromScale(frac, 1)
 		if frac < 0.30 then
 			biteFill.BackgroundColor3 = Palette.Colors.DangerAlert
+			-- Low-time urgency border pulse on Epic+ / Giant bites!
+			if biteBarStroke and isUrgentTier then
+				local p = 0.5 + 0.5 * math.sin(os.clock() * 18)
+				biteBarStroke.Color = Palette.Colors.DangerAlert:Lerp(Color3.fromRGB(255, 214, 72), p)
+			end
 		elseif frac < 0.60 then
 			biteFill.BackgroundColor3 = Palette.Colors.Highlight
 		else
@@ -547,6 +567,7 @@ function FishingController.Init()
 	autoTapToggleBtn.Visible = false
 	autoTapScale = autoTapToggleBtn:FindFirstChildOfClass("UIScale")
 
+	biteBarStroke = biteBarBtn:FindFirstChildOfClass("UIStroke")
 	-- Top Rarity + Hook Hold % header pill
 	biteHeaderLabel = ChunkyUI.createLabel({
 		name = "RarityHeader",
@@ -664,7 +685,7 @@ function FishingController.Init()
 		if type(payload) ~= "table" then
 			return
 		end
-		CatchPopupController.hide()
+		CatchPopupController.hideVisibleOnly()
 		activeBiteToken = nil
 		castAcceptedAt = os.clock()
 		setPhase("Casting")
@@ -707,7 +728,7 @@ function FishingController.Init()
 			})
 		end
 		if payload.splashPos then
-			EffectsController.onBite(payload.splashPos, tostring(payload.rarity or "Common"))
+			EffectsController.onBite(payload.splashPos, tostring(payload.rarity or "Common"), payload.isGiant == true)
 		end
 	end)
 
@@ -754,29 +775,25 @@ function FishingController.Init()
 
 		if payload.source == "Rod" then
 			if isBigMoment then
-				-- Let the high-rarity water-vortex eruption & hero zoom shine before popping the stats card!
-				local popupDelay = if payload.rarity == "Mythic"
-					then 0.60
-					elseif payload.rarity == "Legendary" then 0.50
-					elseif payload.rarity == "Epic" then 0.28
-					elseif payload.rarity == "Rare" then 0.20
-					else 0
-				if popupDelay > 0 then
-					task.delay(popupDelay, function()
-						CatchPopupController.show(payload)
-					end)
-				else
-					CatchPopupController.show(payload)
-				end
+				-- Let the 3D catch animation (Epic+ breach/cinematic & 1st-time Fish Index leap) finish before showing the modal!
+				local modalDelay = CatchPopupController.getModalDelay(payload)
+				CatchPopupController.showDelayed(payload, modalDelay)
 				local tier = RarityConfig.Tiers[payload.rarity] or RarityConfig.Tiers.Rare
 				local giantTier = if type(payload.sizeTier) == "string" then SizeTiers.ById[payload.sizeTier] else nil
-				ToastQueue.push({
+				local toastCfg = {
 					text = string.format("★ %s%s (%s • %s)", if giantTier then (string.upper(giantTier.displayName) .. " ") else "", tostring(payload.displayName), Format.weight(payload.weight or 1), Format.money(payload.value or 1)),
 					color = if giantTier then giantTier.color else tier.color,
 					duration = 2.6,
 					channel = "Center",
 					priority = "High",
-				})
+				}
+				if modalDelay >= 0.65 then
+					task.delay(math.min(modalDelay * 0.65, 1.1), function()
+						ToastQueue.push(toastCfg)
+					end)
+				else
+					ToastQueue.push(toastCfg)
+				end
 			else
 				ToastQueue.push({
 					text = string.format("Caught %s (%s • %s)", tostring(payload.displayName), Format.weight(payload.weight or 1), Format.money(payload.value or 1)),
@@ -825,11 +842,23 @@ function FishingController.Init()
 		elseif reason == "TooFarFromWater" then
 			msg = "Step closer to the water to cast!"
 		elseif reason == "TooSlow" then
-			msg = "Fish slipped away! Tap faster while the bar is active."
+			local rar = tostring(if type(payload) == "table" and payload.rarity then payload.rarity else "")
+			local isG = (type(payload) == "table" and payload.isGiant == true)
+			if isG then
+				msg = string.format("🐋 The GIANT %s got away! Tap faster or upgrade your Rod Level in Inventory → Rods!", rar)
+			elseif RarityConfig.RareOrBetter[rar] then
+				msg = string.format("%s fish slipped away! Tap faster or upgrade your Rod Level for more Reel Power!", rar)
+			else
+				msg = "Fish slipped away! Tap faster while the bar is active."
+			end
 			col = Palette.Colors.DangerAlert
 		elseif reason == "LineSnapped" then
 			local rar = tostring(if type(payload) == "table" then payload.rarity else "Rare")
-			msg = string.format("💥 Line snapped on a %s fish! Upgrade your rod for higher Hook Hold!", rar)
+			local isG = (type(payload) == "table" and payload.isGiant == true)
+			local holdPct = if type(payload) == "table" then tonumber(payload.holdChancePct) else nil
+			local holdNote = if holdPct then string.format(" (%d%% Hold)", math.floor(holdPct + 0.5)) else ""
+			local giantTag = if isG then "GIANT " else ""
+			msg = string.format("💥 Line snapped on a %s%s fish%s! Upgrade your Rod Level in Inventory → Rods!", giantTag, rar, holdNote)
 			col = Palette.Colors.DangerAlert
 		elseif reason == "TooEarly" then
 			msg = "Pulled early! Wait for the ! bite."

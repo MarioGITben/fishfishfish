@@ -517,7 +517,7 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 					local yScale = math.min(1.0, maxHalfY / math.max(0.1, bounds.Y))
 					yFrac *= yScale
 
-					local laneXFrac = 0.48 + ((idx * 17) % 32) / 100
+					local laneXFrac = if giantTier then 0.86 else (0.58 + ((idx * 17) % 30) / 100)
 					local maxRx = math.max(0.8, interior.X * 0.5 - scaledLen * 0.60)
 					local rx = math.min(maxRx, math.max(1.2, bounds.X * laneXFrac))
 
@@ -525,12 +525,15 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 					local maxRz = math.max(0.6, (interior.Z * 0.5 - scaledWid * 0.55) * 2.0)
 					local rz = math.min(maxRz, math.max(0.8, bounds.Z * laneDepthFrac))
 
+					-- Evenly spread starting phases across 2*pi so swimmers cruise across the full 36-stud glass instead of clumping
+					local startPhase = ((idx - 1) / totalSwimmers) * math.pi * 2
+
 					table.insert(aq.swimmers, {
 						uid = tostring(item.uid or idx),
 						model = fishModel,
 						tailWag = tailWag,
 						swimStyle = swimStyle,
-						phase = idx * 1.73,
+						phase = startPhase,
 						speed = baseSpeed,
 						yFrac = yFrac,
 						rx = rx,
