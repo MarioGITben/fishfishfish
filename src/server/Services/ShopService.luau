@@ -120,6 +120,7 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		or category == "Bag"
 		or category == "Boat"
 		or category == "Net"
+		or category == "NetUpgrade"
 		or category == "OfflineCap"
 		or category == "Zone"
 	then
@@ -444,10 +445,52 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			return false, "Not enough coins"
 		end
 		data.nets[netInfo.id] = true
+		if type(data.netLevels) ~= "table" then
+			data.netLevels = {}
+		end
+		data.netLevels[netInfo.id] = 1
 		DataService.syncClient(player)
 		DataService.saveNow(player)
 		notifyPurchase(player, "Net", netInfo.id, netInfo.displayName)
 		return true, "Purchased " .. netInfo.displayName
+	elseif category == "NetUpgrade" then
+		if type(itemId) ~= "string" then
+			return false, "Invalid net"
+		end
+		local netInfo = NetsConfig.ById[itemId]
+		if not netInfo then
+			return false, "Unknown net"
+		end
+		if not data.nets[netInfo.id] then
+			sendError(player, "NotOwned", "Buy " .. netInfo.displayName .. " first!")
+			return false, "Net not owned"
+		end
+		if type(data.netLevels) ~= "table" then
+			data.netLevels = {}
+		end
+		local curLvl = NetsConfig.clampScoopLevel(data.netLevels[netInfo.id])
+		local price = NetsConfig.getNextScoopPrice(netInfo.id, curLvl)
+		if not price then
+			sendError(player, "Maxed", netInfo.displayName .. " scooping is already MAX (Lv.5)!")
+			return false, "Net scooping maxed"
+		end
+		if not checkCoins(player, data, price) then
+			return false, "Not enough coins"
+		end
+		local nextLvl = curLvl + 1
+		data.netLevels[netInfo.id] = nextLvl
+		local sInfo = NetsConfig.getScoopInfo(nextLvl)
+		local haul = NetsConfig.getEffectiveCatchesPerHaul(netInfo.id, nextLvl)
+		local iv = NetsConfig.getEffectiveInterval(netInfo.id, nextLvl)
+		DataService.syncClient(player)
+		DataService.saveNow(player)
+		notifyPurchase(
+			player,
+			"NetUpgrade",
+			netInfo.id,
+			string.format("%s Scoop Lv.%d (%s — %d fish / %.1fs)!", netInfo.displayName, nextLvl, sInfo.label, haul, iv)
+		)
+		return true, string.format("Upgraded %s scoop to Lv.%d", netInfo.id, nextLvl)
 	elseif category == "OfflineCap" then
 		local nextUpgrade = nil
 		for _, upg in ipairs(NetsConfig.OfflineCapUpgrades) do

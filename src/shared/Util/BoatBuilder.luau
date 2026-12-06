@@ -2043,56 +2043,91 @@ local function buildRoyalSchoonerVoxels(originCF: CFrame, _info: BoatsConfig.Boa
 		local b = stations[i + 1]
 		local segLen = math.abs(b.z - a.z) + 0.16
 		local midZ = (a.z + b.z) * 0.5
-		local midW = (a.hw + b.hw)
-		local avgHw = midW * 0.5
+		local minHw = math.min(a.hw, b.hw)
+		local avgHw = (a.hw + b.hw) * 0.5
 		local sheerMid = (a.sheer + b.sheer) * 0.5
+		local innerDeckW = math.max(0.45, minHw * 2.0 - 0.30)
+		local innerKeelW = math.max(0.38, minHw * 2.0 - 0.50)
 
-		-- Deep Royal-Navy Underwater Hull & Twin-Skeg Keel Runners (matching front/stern contour in reference!)
+		-- Watertight Deep Royal-Navy Under-Hull Core (strictly sized to minHw so ZERO corners poke outside curved flanks!)
 		makeBoatPart({
 			name = "SchoonerKeel_" .. tostring(i),
-			size = Vector3.new(math.max(0.8, midW * 0.80), 0.72, segLen),
-			cf = originCF * CFrame.new(0, -0.58, midZ),
+			size = Vector3.new(innerKeelW, 0.96, segLen),
+			cf = originCF * CFrame.new(0, -0.36, midZ),
 			color = C_NAVY_KEEL,
 			parent = model,
 		})
-		if avgHw > 2.2 then
+		-- Flush Twin-Skeg Keel Runners seated solidly into the navy hull bottom (zero floating bars!)
+		if minHw >= 2.8 and midZ >= -11.5 and midZ <= 15.8 then
 			for _, s in ipairs({ -1, 1 }) do
 				makeBoatPart({
 					name = "TwinSkeg_" .. tostring(i) .. "_" .. (if s < 0 then "L" else "R"),
-					size = Vector3.new(1.35, 0.56, segLen),
-					cf = originCF * CFrame.new(s * math.min(2.15, avgHw * 0.42), -1.04, midZ),
+					size = Vector3.new(1.25, 0.48, segLen),
+					cf = originCF * CFrame.new(s * math.min(2.05, minHw * 0.40), -0.88, midZ),
 					color = C_NAVY_KEEL,
 					parent = model,
 				})
 			end
 		end
 
-		-- Continuous Planked Teak Main Deck (alternating plank tone!)
+		-- Continuous Planked Teak Main Deck (strictly inside minHw + smooth tapered bow/stern fill planks so ZERO overhang pokes out!)
+		local deckCol = if i % 2 == 0 then C_TEAK else C_TEAK_DARK
 		makeBoatPart({
 			name = "SchoonerDeck_" .. tostring(i),
-			size = Vector3.new(math.max(0.8, midW - 0.55), 0.34, segLen),
+			size = Vector3.new(innerDeckW, 0.34, segLen),
 			cf = originCF * CFrame.new(0, deckY, midZ),
-			color = if i % 2 == 0 then C_TEAK else C_TEAK_DARK,
+			color = deckCol,
 			parent = model,
 		})
+		-- Tapered Sub-Station Teak Deck Infill at curved bow & stern stations (eliminates gaps without poking through flanks!)
+		local hwDiff = math.abs(b.hw - a.hw)
+		if hwDiff > 0.35 then
+			local stepMidHw = (minHw + avgHw) * 0.5
+			local stepW = math.max(0.45, stepMidHw * 2.0 - 0.38)
+			local wideEndZ = if b.hw > a.hw then (midZ + b.z) * 0.5 else (midZ + a.z) * 0.5
+			makeBoatPart({
+				name = "SchoonerDeckInfill_" .. tostring(i),
+				size = Vector3.new(stepW, 0.34, segLen * 0.52),
+				cf = originCF * CFrame.new(0, deckY, wideEndZ),
+				color = deckCol,
+				parent = model,
+			})
+			makeBoatPart({
+				name = "SchoonerKeelInfill_" .. tostring(i),
+				size = Vector3.new(math.max(0.38, stepW - 0.24), 0.96, segLen * 0.52),
+				cf = originCF * CFrame.new(0, -0.36, wideEndZ),
+				color = C_NAVY_KEEL,
+				parent = model,
+			})
+		end
 
-		-- Curved Pearl-White Hull Flanks + Teak Gunwale Cap Rail + White Stanchion Rails
+		-- Seamless 2-Tier Curved Hull Flanks: Lower Royal-Navy Waterline Strake + Upper Pearl-White Flank (zero side gaps!)
 		local dz = b.z - a.z
 		local dx = b.hw - a.hw
 		local yaw = math.atan2(dx, dz)
-		local plankLen = math.sqrt(dx * dx + dz * dz) + 0.22
+		local plankLen = math.sqrt(dx * dx + dz * dz) + 0.28
 		for _, side in ipairs({ -1, 1 }) do
-			local cfSide = originCF * CFrame.new(side * avgHw, 0.92 + sheerMid * 0.38, midZ) * CFrame.Angles(0, -side * yaw, side * math.rad(5))
+			-- Lower Royal-Navy waterline flank strake sealing the hull bottom cleanly into the keel!
+			local cfNavy = originCF * CFrame.new(side * (avgHw - 0.14), -0.30, midZ) * CFrame.Angles(0, -side * yaw, side * math.rad(-14))
+			makeBoatPart({
+				name = "SchoonerNavyFlank_" .. tostring(i) .. "_" .. (if side < 0 then "L" else "R"),
+				size = Vector3.new(0.54, 1.12, plankLen + 0.08),
+				cf = cfNavy,
+				color = C_NAVY_KEEL,
+				parent = model,
+			})
+			-- Upper Pearl-White hull flank seamlessly overlapping the navy waterline boot!
+			local cfSide = originCF * CFrame.new(side * avgHw, 1.24 + sheerMid * 0.30, midZ) * CFrame.Angles(0, -side * yaw, side * math.rad(4))
 			makeBoatPart({
 				name = "SchoonerHull_" .. tostring(i) .. "_" .. (if side < 0 then "L" else "R"),
-				size = Vector3.new(0.46, 2.75 + sheerMid * 0.42, plankLen),
+				size = Vector3.new(0.48, 2.34 + sheerMid * 0.56, plankLen + 0.08),
 				cf = cfSide,
 				color = C_HULL_WHITE,
 				parent = model,
 			})
 			makeBoatPart({
 				name = "SchoonerGunwale_" .. tostring(i) .. "_" .. (if side < 0 then "L" else "R"),
-				size = Vector3.new(0.56, 0.24, plankLen + 0.08),
+				size = Vector3.new(0.56, 0.24, plankLen + 0.10),
 				cf = originCF * CFrame.new(side * (avgHw + 0.06), 2.38 + sheerMid * 0.56, midZ) * CFrame.Angles(0, -side * yaw, 0),
 				color = C_TEAK_DARK,
 				parent = model,
@@ -2116,8 +2151,13 @@ local function buildRoyalSchoonerVoxels(originCF: CFrame, _info: BoatsConfig.Boa
 		end
 	end
 
-	-- Curved Stern Transom & Quarterdeck Stern Rail
-	makeBoatPart({ name = "SchoonerTransom", size = Vector3.new(8.35, 3.15, 0.48), cf = originCF * CFrame.new(0, 1.25, 17.05), color = C_HULL_WHITE, parent = model })
+	-- Solid Raked Bow Stem Post (closes the sharp bow nose cleanly with zero V-gap!)
+	makeBoatPart({ name = "SchoonerBowStemNavy", size = Vector3.new(0.76, 1.18, 0.92), cf = originCF * CFrame.new(0, -0.32, -18.08) * CFrame.Angles(math.rad(-14), 0, 0), color = C_NAVY_KEEL, parent = model })
+	makeBoatPart({ name = "SchoonerBowStem", size = Vector3.new(0.84, 3.05, 0.96), cf = originCF * CFrame.new(0, 1.65, -18.22) * CFrame.Angles(math.rad(-14), 0, 0), color = C_HULL_WHITE, parent = model })
+
+	-- Curved 2-Tier Stern Transom (Matching Lower Royal-Navy Boot + Upper Pearl-White Transom) & Quarterdeck Stern Rail
+	makeBoatPart({ name = "SchoonerTransomNavy", size = Vector3.new(8.05, 1.12, 0.52), cf = originCF * CFrame.new(0, -0.32, 17.05), color = C_NAVY_KEEL, parent = model })
+	makeBoatPart({ name = "SchoonerTransom", size = Vector3.new(8.35, 2.52, 0.50), cf = originCF * CFrame.new(0, 1.44, 17.05), color = C_HULL_WHITE, parent = model })
 	makeBoatPart({ name = "SchoonerSternRail", size = Vector3.new(8.25, 0.18, 0.22), cf = originCF * CFrame.new(0, 3.68, 17.02), color = C_MAHOGANY, parent = model })
 	for _, x in ipairs({ -3.6, -1.2, 1.2, 3.6 }) do
 		makeBoatPart({ name = "SchoonerSternPost", size = Vector3.new(0.14, 1.05, 0.14), cf = originCF * CFrame.new(x, 3.18, 17.02), color = C_HULL_BRIGHT, parent = model })
@@ -2376,6 +2416,58 @@ local function scaleContainerAroundOrigin(originCF: CFrame, container: Instance,
 	end
 end
 
+-- Adds a flush invisible walkable deck collider welded directly to HullBase so R15 avatars stand cleanly ON TOP of upscaled visual decks!
+local function addWalkableMainDeck(originCF: CFrame, hull: BasePart, deckW: number, deckL: number, deckTopY: number, zOffset: number?)
+	local thick = 0.42
+	local deck = makeBoatPart({
+		name = "WalkableMainDeckCollider",
+		size = Vector3.new(deckW, thick, deckL),
+		cf = originCF * CFrame.new(0, deckTopY - thick * 0.5, zOffset or 0),
+		color = Color3.fromRGB(200, 200, 200),
+		transparency = 1,
+		castShadow = false,
+		parent = hull.Parent :: Instance,
+	})
+	deck.CanCollide = true
+	deck.CanQuery = true
+	local w = Instance.new("WeldConstraint")
+	w.Part0 = hull
+	w.Part1 = deck
+	w.Parent = deck
+end
+
+-- Adds low invisible perimeter gunwale guardrails welded to HullBase so avatars walking on deck at sea don't accidentally slide into Shark Water!
+local function addDeckGuardrails(originCF: CFrame, hull: BasePart, halfW: number, zMin: number, zMax: number, deckTopY: number)
+	local railH = 2.0
+	local railThick = 0.36
+	local len = math.max(1, zMax - zMin)
+	local midZ = (zMin + zMax) * 0.5
+	local railY = deckTopY + railH * 0.5
+	local railSpecs = {
+		{ name = "DeckGuardrail_Port", size = Vector3.new(railThick, railH, len), cf = originCF * CFrame.new(-halfW, railY, midZ) },
+		{ name = "DeckGuardrail_Stbd", size = Vector3.new(railThick, railH, len), cf = originCF * CFrame.new( halfW, railY, midZ) },
+		{ name = "DeckGuardrail_Bow",  size = Vector3.new(halfW * 2.0, railH, railThick), cf = originCF * CFrame.new(0, railY, zMin) },
+		{ name = "DeckGuardrail_Stern", size = Vector3.new(halfW * 2.0, railH, railThick), cf = originCF * CFrame.new(0, railY, zMax) },
+	}
+	for _, rs in ipairs(railSpecs) do
+		local rp = makeBoatPart({
+			name = rs.name,
+			size = rs.size,
+			cf = rs.cf,
+			color = Color3.fromRGB(200, 200, 200),
+			transparency = 1,
+			castShadow = false,
+			parent = hull.Parent :: Instance,
+		})
+		rp.CanCollide = true
+		rp.CanQuery = false
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = hull
+		w.Part1 = rp
+		w.Parent = rp
+	end
+end
+
 -- Builds a sculpted matte boat whose bow faces -Z (standard Roblox LookVector).
 function BoatBuilder.build(boatId: string, originCF: CFrame): Model
 	local info = BoatsConfig.ById[boatId] or BoatsConfig.List[1]
@@ -2416,6 +2508,8 @@ function BoatBuilder.build(boatId: string, originCF: CFrame): Model
 		model.PrimaryPart = hull
 		buildMotorboatVoxels(originCF, info, visualContainer)
 		scaleContainerAroundOrigin(originCF, visualContainer, boatScale)
+		addWalkableMainDeck(originCF, hull, 6.4 * boatScale, 14.4 * boatScale, 1.23 * boatScale, 0.3 * boatScale)
+		addDeckGuardrails(originCF, hull, 3.25 * boatScale, -6.7 * boatScale, 7.3 * boatScale, 1.23 * boatScale)
 		-- Captain sits INSIDE the sunlit walk-in driving wheelhouse; co-op crew sits on the aft deck bench!
 		local dSeat = makeSeat("DriverSeat", originCF * CFrame.new(0, 2.22 * boatScale, -1.23 * boatScale), C_DARK, model, hull, true)
 		dSeat.Transparency = 1
@@ -2430,6 +2524,7 @@ function BoatBuilder.build(boatId: string, originCF: CFrame): Model
 		model.PrimaryPart = hull
 		buildTrawlerVoxels(originCF, info, visualContainer)
 		scaleContainerAroundOrigin(originCF, visualContainer, boatScale)
+		addWalkableMainDeck(originCF, hull, 6.8 * boatScale, 17.6 * boatScale, 0.72 * boatScale, 0.5 * boatScale)
 		-- 4 flush invisible co-op seats: Captain at Helm, 1 Forward Console Lounge, 2 Aft Transom Bench!
 		local seatsToHide: { BasePart } = {
 			makeSeat("DriverSeat", originCF * CFrame.new(0, 2.38 * boatScale, 2.70 * boatScale), C_YELLOW, model, hull, true),
@@ -2449,6 +2544,7 @@ function BoatBuilder.build(boatId: string, originCF: CFrame): Model
 		model.PrimaryPart = hull
 		buildSolarYachtVoxels(originCF, info, visualContainer, hull, boatScale)
 		scaleContainerAroundOrigin(originCF, visualContainer, boatScale)
+		addWalkableMainDeck(originCF, hull, 10.6 * boatScale, 28.4 * boatScale, 2.17 * boatScale, 0.8 * boatScale)
 		local yachtSeats: { BasePart } = {
 			makeSeat("DriverSeat", originCF * CFrame.new(-1.35 * boatScale, 7.55 * boatScale, -3.40 * boatScale), C_YELLOW, model, hull, true),
 			makeSeat("PassengerSeat1", originCF * CFrame.new(1.35 * boatScale, 7.55 * boatScale, -3.40 * boatScale), C_DARK, model, hull),
@@ -2469,6 +2565,8 @@ function BoatBuilder.build(boatId: string, originCF: CFrame): Model
 		model.PrimaryPart = hull
 		buildRoyalSchoonerVoxels(originCF, info, visualContainer)
 		scaleContainerAroundOrigin(originCF, visualContainer, boatScale)
+		addWalkableMainDeck(originCF, hull, 11.4 * boatScale, 31.4 * boatScale, 2.22 * boatScale, 0.4 * boatScale)
+		addDeckGuardrails(originCF, hull, 5.75 * boatScale, -15.0 * boatScale, 16.0 * boatScale, 2.22 * boatScale)
 		local schoonerSeats: { BasePart } = {
 			-- Inside Walk-In Aft Captain's Wheelhouse (behind spoked wooden Ship's Helm Wheel!)
 			makeSeat("DriverSeat", originCF * CFrame.new(-1.15 * boatScale, 3.42 * boatScale, 7.58 * boatScale), C_YELLOW, model, hull, true),

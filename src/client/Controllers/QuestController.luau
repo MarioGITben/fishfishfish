@@ -269,6 +269,17 @@ function QuestController.showPlotGuide()
 	})
 end
 
+function QuestController.showQuartermasterGuide()
+	manualGuideTarget = "Plot:BagMerchant"
+	setArrowTarget("Plot:BagMerchant", Palette.Colors.Highlight)
+	ToastQueue.push({
+		text = "🧭 Follow the gold arrow to your Harbor Quartermaster!",
+		color = Palette.Colors.Highlight,
+		duration = 2.6,
+		mergeKey = "QuartermasterGuide",
+	})
+end
+
 function QuestController.clearManualGuide()
 	if manualGuideTarget then
 		manualGuideTarget = nil

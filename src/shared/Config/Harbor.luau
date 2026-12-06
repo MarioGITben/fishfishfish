@@ -342,35 +342,35 @@ return {
 		},
 	},
 
-	-- Timed Auto-Collect Cash Passes (unlocked at Lv.12, bought ONLY with Cash + Pearls at the Harbor Quartermaster, up to 8h cap!)
+	-- Timed Auto-Collect Passes (unlocked at Lv.12, bought ONLY with Cash + Pearls at the Harbor Quartermaster, up to 8h cap — strictly for in-game idle Auto-Stock & Auto-Collect!)
 	AutoCollectPasses = (function()
 		local packs = {
 			{
 				id = "AutoCollect1h",
-				displayName = "1-Hour Auto-Collect Pass",
+				displayName = "1-Hour Auto-Idle Pass",
 				shortLabel = "+1 Hour",
 				durationSeconds = 3600,
 				price = 2500,
 				pearlCost = 1,
-				description = "Auto-sweeps Market Stall cash straight into your Wallet (online & offline) for 1 hour!",
+				description = "In-game idle automation: Auto-Stocks bucket fish & Auto-Collects stall cash straight to Wallet for 1h!",
 			},
 			{
 				id = "AutoCollect4h",
-				displayName = "4-Hour Auto-Collect Pass",
+				displayName = "4-Hour Auto-Idle Pass",
 				shortLabel = "+4 Hours",
 				durationSeconds = 14400,
 				price = 8500,
 				pearlCost = 3,
-				description = "Best value! Auto-sweeps Market Stall cash into your Wallet for 4 hours (stacks up to 8h).",
+				description = "Best value! In-game idle Auto-Stock & Auto-Collect Cash straight to Wallet for 4 hours (stacks up to 8h).",
 			},
 			{
 				id = "AutoCollect8h",
-				displayName = "8-Hour Auto-Collect Pass",
+				displayName = "8-Hour Auto-Idle Pass",
 				shortLabel = "+8 Hours (MAX)",
 				durationSeconds = 28800,
 				price = 15000,
 				pearlCost = 5,
-				description = "Full 8-hour Auto-Collect Cash coverage — online & offline sales straight into your Wallet!",
+				description = "Full 8-hour in-game idle Auto-Stock & Auto-Collect Cash coverage! (Upgrade Offline Cap at the Harbor Shop.)",
 			},
 		}
 		local byId: { [string]: any } = {}

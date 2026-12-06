@@ -91,7 +91,8 @@ function IdleService.computeOfflineCatches(
 	capHours: number,
 	autoRods: number,
 	ownedNets: { [string]: boolean },
-	bucketFreeSpace: number
+	bucketFreeSpace: number,
+	netLevels: { [string]: number }?
 ): OfflineCatchSummary
 	local clampedCapHours = math.clamp(capHours, 2, 4)
 	local maxSeconds = clampedCapHours * 3600
@@ -106,7 +107,12 @@ function IdleService.computeOfflineCatches(
 	local rawNetCatches = 0
 	for _, netInfo in ipairs(NetsConfig.List) do
 		if ownedNets[netInfo.id] then
-			rawNetCatches += math.floor((cappedSeconds / netSec) * netInfo.catchesPerHaul)
+			-- Fixed cap time limit per net (SmallPierNet 2h, HarborTrawlNet 4h) + upgradeable Scooping Level!
+			local netCapSec = math.min(cappedSeconds, (netInfo.capHours or 2) * 3600)
+			local nLvl = NetsConfig.clampScoopLevel(if netLevels then netLevels[netInfo.id] else 1)
+			local sInfo = NetsConfig.getScoopInfo(nLvl)
+			local haulCount = NetsConfig.getEffectiveCatchesPerHaul(netInfo.id, nLvl)
+			rawNetCatches += math.floor((netCapSec / (netSec / sInfo.speedMult)) * haulCount)
 		end
 	end
 
@@ -142,20 +148,14 @@ local function checkOfflineOnJoin(player: Player, data: DataService.PlayerData)
 	end
 
 	local bucketFree = math.max(0, DataService.getBucketCapacity(data) - #data.bucketContents)
-	local summary = IdleService.computeOfflineCatches(elapsed, data.offlineCapHours, data.autoRods, data.nets, bucketFree)
+	local summary = IdleService.computeOfflineCatches(elapsed, data.offlineCapHours, data.autoRods, data.nets, bucketFree, data.netLevels)
 
-	-- Lv.8+ Offline Auto-Stocking & Timed Offline Auto-Collect Cash (exact pro-rated overlap before expiry!)
+	-- Offline Earnings strictly use Harbor Shop OfflineCap (2h/3h/4h); Timed Auto-Collect Pass is strictly for in-game idle play!
 	local canAutoStock = Progression.isUnlocked("Automation", "AutoStock", data.level)
 		and (not data.settings or data.settings.autoStock ~= false)
-	local autoCollectUnlocked = Progression.isUnlocked("Automation", "AutoCollectCash", data.level)
-	local autoExp = math.floor(tonumber(data.autoCollectExpiresAt) or 0)
-	local overlapSec = if autoCollectUnlocked and autoExp > last
-		then math.clamp(autoExp - last, 0, summary.cappedSeconds)
-		else 0
-	local autoFrac = if summary.cappedSeconds > 0 then math.clamp(overlapSec / summary.cappedSeconds, 0, 1) else 0
 	summary.autoStockActive = canAutoStock
-	summary.autoCollectActive = overlapSec > 0
-	summary.autoCollectFraction = autoFrac
+	summary.autoCollectActive = false
+	summary.autoCollectFraction = 0
 
 	-- Count available unlocked fish for offline sales (existing stock + unlocked Harbor Bucket catches when Lv.8 Auto-Stock is active; never touches manual Bag fish!)
 	local stock = data.marketStock or {}

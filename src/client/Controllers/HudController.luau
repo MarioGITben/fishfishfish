@@ -70,8 +70,8 @@ local levelBadgeLabel: TextLabel
 local levelLabel: TextLabel
 local levelXpFill: Frame
 local xpFlashBar: Frame
-local autoStockChipBtn: TextButton
-local passTimerChipBtn: TextButton
+local autoIdleChipBtn: TextButton
+local offlineCapChipBtn: TextButton
 local autoCollectLowWarned = false
 local autoCollectWasActive = false
 local pearlsPill: Frame
@@ -416,11 +416,8 @@ local function showClientError(msg: string)
 	})
 end
 
--- Shared updater for Top-Right Offline Cap & Auto-Collect Pass Timer Chip (beside Day/Night TideChip!)
+-- Shared updater for Top-Right Merged ⚡ Auto-Idle (Timer + Pass-Gated Toggle) & Tiny Offline Cap Chip (beside Day/Night TideChip!)
 local function refreshPassTimerChip(state: any)
-	if not passTimerChipBtn then
-		return
-	end
 	local curLvl = math.max(1, math.floor(tonumber(state.level) or 1))
 	local offCap = math.max(2, math.floor(tonumber(state.offlineCapHours) or 2))
 	local unlocked = Progression.isUnlocked("Automation", "AutoCollectCash", curLvl)
@@ -428,38 +425,50 @@ local function refreshPassTimerChip(state: any)
 	local acRem = math.max(0, (tonumber(state.autoCollectExpiresAt) or 0) - nowSec)
 	local maxSec = HarborConfig.AutoCollectPasses.maxDurationSeconds
 	local minBuf = HarborConfig.AutoCollectPasses.minAddBufferSeconds
+	local s = if type(state.settings) == "table" then state.settings else nil
+	local idleOn = (not s) or (s.autoStock ~= false)
 
-	passTimerChipBtn.Visible = true
+	if offlineCapChipBtn then
+		offlineCapChipBtn.Visible = true
+		offlineCapChipBtn.Text = string.format("⏱ Off %dh", offCap)
+		offlineCapChipBtn.BackgroundColor3 = if offCap >= 4 then Color3.fromRGB(48, 86, 118) else Color3.fromRGB(44, 54, 74)
+	end
+
+	if not autoIdleChipBtn then
+		return
+	end
+	autoIdleChipBtn.Visible = true
 	if not unlocked then
-		passTimerChipBtn.Text = string.format("⏱ Off %dh Cap", offCap)
-		passTimerChipBtn.BackgroundColor3 = Color3.fromRGB(44, 54, 74)
-		passTimerChipBtn.Size = UDim2.fromOffset(122, 38)
+		autoIdleChipBtn.Text = string.format("🔒 Auto-Idle (Lv.%d)", Progression.getRequiredLevel("Automation", "AutoCollectCash"))
+		autoIdleChipBtn.BackgroundColor3 = Color3.fromRGB(50, 56, 70)
+		autoIdleChipBtn.Size = UDim2.fromOffset(148, 38)
 	elseif acRem <= 0 then
-		passTimerChipBtn.Text = string.format("💰 Auto: OFF • %dh", offCap)
-		passTimerChipBtn.BackgroundColor3 = Color3.fromRGB(108, 62, 42)
-		passTimerChipBtn.Size = UDim2.fromOffset(146, 38)
+		autoIdleChipBtn.Text = "⚡ Auto-Idle: OFF"
+		autoIdleChipBtn.BackgroundColor3 = Color3.fromRGB(108, 62, 42)
+		autoIdleChipBtn.Size = UDim2.fromOffset(138, 38)
 	else
 		local hrs = math.floor(acRem / 3600)
 		local mins = math.floor((acRem % 3600) / 60)
 		local secs = acRem % 60
+		local tStr = if hrs > 0 then string.format("%dh %02dm", hrs, mins) else string.format("%dm %02ds", mins, secs)
 		local nearMax = acRem >= (maxSec - minBuf)
 		local lowTime = acRem <= 900
-		if nearMax then
-			passTimerChipBtn.Text = string.format("💰 MAX %dh %02dm", hrs, mins)
-			passTimerChipBtn.BackgroundColor3 = Palette.Colors.Success
-			passTimerChipBtn.Size = UDim2.fromOffset(142, 38)
+		if not idleOn then
+			autoIdleChipBtn.Text = "⏸ Auto-Idle • " .. tStr
+			autoIdleChipBtn.BackgroundColor3 = Color3.fromRGB(64, 74, 96)
+			autoIdleChipBtn.Size = UDim2.fromOffset(162, 38)
+		elseif nearMax then
+			autoIdleChipBtn.Text = "⚡ Auto-Idle MAX " .. tStr
+			autoIdleChipBtn.BackgroundColor3 = Palette.Colors.Success
+			autoIdleChipBtn.Size = UDim2.fromOffset(174, 38)
 		elseif lowTime then
-			passTimerChipBtn.Text = string.format("💰 %dm %02ds! • %dh", mins, secs, offCap)
-			passTimerChipBtn.BackgroundColor3 = Color3.fromRGB(214, 134, 36)
-			passTimerChipBtn.Size = UDim2.fromOffset(152, 38)
-		elseif hrs > 0 then
-			passTimerChipBtn.Text = string.format("💰 %dh %02dm • %dh", hrs, mins, offCap)
-			passTimerChipBtn.BackgroundColor3 = Color3.fromRGB(34, 132, 86)
-			passTimerChipBtn.Size = UDim2.fromOffset(146, 38)
+			autoIdleChipBtn.Text = "⚡ Auto-Idle " .. tStr .. "!"
+			autoIdleChipBtn.BackgroundColor3 = Color3.fromRGB(214, 134, 36)
+			autoIdleChipBtn.Size = UDim2.fromOffset(166, 38)
 		else
-			passTimerChipBtn.Text = string.format("💰 %dm %02ds • %dh", mins, secs, offCap)
-			passTimerChipBtn.BackgroundColor3 = Color3.fromRGB(34, 132, 86)
-			passTimerChipBtn.Size = UDim2.fromOffset(148, 38)
+			autoIdleChipBtn.Text = "⚡ Auto-Idle: ON • " .. tStr
+			autoIdleChipBtn.BackgroundColor3 = Color3.fromRGB(34, 132, 86)
+			autoIdleChipBtn.Size = UDim2.fromOffset(176, 38)
 		end
 	end
 end
@@ -696,35 +705,67 @@ local function computeShopSignature(state: any): string
 	local money = tonumber(state.money) or 0
 	local pearls = tonumber(state.pearls) or 0
 	local lvl = math.max(1, math.floor(tonumber(state.level) or 1))
-	local acMin = math.floor(math.max(0, (tonumber(state.autoCollectExpiresAt) or 0) - os.time()) / 60)
 	local parts: { string } = {
 		activeShopTab,
 		if shopBagsOnly then "QM" else "HS",
 		tostring(lvl),
-		tostring(pearls),
-		tostring(state.equippedRod or ""),
-		tostring(state.bag or ""),
-		tostring(state.equippedBoat or ""),
-		tostring(state.offlineCapHours or 2),
-		tostring(acMin),
-		tostring(countDiscoveredFish(state)),
-		tostring(math.floor(money / 50)),
 	}
-	if type(state.rods) == "table" then
+
+	-- Tab-scoped signature + affordability bitmask: earning coins from customer sales NEVER triggers
+	-- flickering/reloading unless an item visible on the CURRENT tab actually changes affordability or ownership!
+	if activeShopTab == "Rods" then
+		table.insert(parts, "EQ:" .. tostring(state.equippedRod or ""))
+		table.insert(parts, "IDX:" .. tostring(countDiscoveredFish(state)))
+		local rodsMap = if type(state.rods) == "table" then state.rods else {}
 		for _, r in ipairs(RodsConfig.List) do
-			if state.rods[r.id] then table.insert(parts, "R:" .. r.id) end
+			local owned = if rodsMap[r.id] then "1" else "0"
+			local aff = if money >= r.price then "1" else "0"
+			table.insert(parts, r.id .. ":" .. owned .. aff)
 		end
-	end
-	if type(state.boats) == "table" then
+	elseif activeShopTab == "Bags" then
+		table.insert(parts, "BAG:" .. tostring(state.bag or ""))
+		for _, b in ipairs(BagsConfig.List) do
+			table.insert(parts, b.id .. ":" .. (if money >= b.price then "1" else "0"))
+		end
+	elseif activeShopTab == "AutoCollect" then
+		local acMin = math.floor(math.max(0, (tonumber(state.autoCollectExpiresAt) or 0) - os.time()) / 60)
+		table.insert(parts, "ACM:" .. tostring(acMin))
+		for _, pk in ipairs(HarborConfig.AutoCollectPasses.Packs) do
+			local aff = if money >= pk.price and pearls >= (pk.pearlCost or 0) then "1" else "0"
+			table.insert(parts, pk.id .. ":" .. aff)
+		end
+	elseif activeShopTab == "Boats" then
+		table.insert(parts, "EQB:" .. tostring(state.equippedBoat or ""))
+		table.insert(parts, "IDX:" .. tostring(countDiscoveredFish(state)))
+		local boatsMap = if type(state.boats) == "table" then state.boats else {}
 		for _, b in ipairs(BoatsConfig.List) do
-			if state.boats[b.id] then table.insert(parts, "B:" .. b.id) end
+			local owned = if boatsMap[b.id] then "1" else "0"
+			local aff = if money >= b.price and pearls >= (b.pearlCost or 0) then "1" else "0"
+			table.insert(parts, b.id .. ":" .. owned .. aff)
 		end
-	end
-	if type(state.nets) == "table" then
+	elseif activeShopTab == "Nets" then
+		local offCap = tonumber(state.offlineCapHours) or 2
+		table.insert(parts, "OFF:" .. tostring(offCap))
+		local netsMap = if type(state.nets) == "table" then state.nets else {}
+		local netLvls = if type(state.netLevels) == "table" then state.netLevels else {}
 		for _, n in ipairs(NetsConfig.List) do
-			if state.nets[n.id] then table.insert(parts, "N:" .. n.id) end
+			local owned = netsMap[n.id] == true
+			local nLvl = NetsConfig.clampScoopLevel(netLvls[n.id])
+			local nextPrice = if owned then NetsConfig.getNextScoopPrice(n.id, nLvl) else n.price
+			local aff = if nextPrice and money >= nextPrice then "1" else "0"
+			table.insert(parts, string.format("%s:%s:%d:%s", n.id, if owned then "1" else "0", nLvl, aff))
 		end
+		for _, upg in ipairs(NetsConfig.OfflineCapUpgrades) do
+			if upg.hours == offCap + 1 then
+				table.insert(parts, "OFFA:" .. (if money >= upg.price then "1" else "0"))
+			end
+		end
+	elseif activeShopTab == "VIP" then
+		local cdRem = math.max(0, MonetizationConfig.CallVipCooldownSeconds - (os.time() - (tonumber(state.lastVipCall) or 0)))
+		table.insert(parts, "VIPCD:" .. tostring(if cdRem > 0 then math.ceil(cdRem / 15) else 0))
+		table.insert(parts, "VIPA:" .. (if money >= MonetizationConfig.CallVipCashPrice then "1" else "0"))
 	end
+
 	return table.concat(parts, "|")
 end
 
@@ -733,6 +774,7 @@ local function rebuildShopItems()
 		return
 	end
 	lastShopSignature = computeShopSignature(State.get())
+	local prevCanvasPos = shopScroll.CanvasPosition
 	UiArrowTutorial.unregisterTarget("ShopBuy_CanvasSack")
 	for _, child in ipairs(shopScroll:GetChildren()) do
 		if child:IsA("Frame") then
@@ -923,9 +965,9 @@ local function rebuildShopItems()
 			elseif remSec > 0 then Palette.Colors.Success
 			else Palette.Colors.HarborBrass
 		local bannerText = if not lvlUnlocked
-			then string.format("🔒 Unlocks at Player Lv.%d — Buy Timed Auto-Collect Passes with Cash + Pearls (up to 8h MAX)!", reqLvl)
-			elseif remSec > 0 then string.format("⏱ ACTIVE: %dh %02dm / 8h 00m MAX — Stall cash flows straight to your Wallet!", math.floor(remSec / 3600), math.floor((remSec % 3600) / 60))
-			else "⏱ INACTIVE — Buy a Timed Pass below with Cash + Pearls (stacks up to 8h MAX, works online & offline!)"
+			then string.format("🔒 Unlocks at Player Lv.%d — Buy Timed Auto-Idle Passes with Cash + Pearls (up to 8h MAX, in-game idle only)!", reqLvl)
+			elseif remSec > 0 then string.format("⚡ ACTIVE: %dh %02dm / 8h 00m MAX — In-game Auto-Stock & Auto-Collect Cash active!", math.floor(remSec / 3600), math.floor((remSec % 3600) / 60))
+			else "⚡ INACTIVE — Buy a Timed Pass below for in-game idle Auto-Stock & Auto-Collect! (Upgrade Offline Cap at the Harbor Shop.)"
 		local statusCard = ChunkyUI.createPanel({
 			name = "AutoCollectStatusCard",
 			size = UDim2.new(1, -6, 0, 50),
@@ -1101,15 +1143,56 @@ local function rebuildShopItems()
 		end
 	elseif activeShopTab == "Nets" then
 		stopShopHoverSpin()
+		local netLvls = if type(state.netLevels) == "table" then state.netLevels else {}
 		for _, netInfo in ipairs(NetsConfig.List) do
 			order += 1
 			local owned = state.nets and state.nets[netInfo.id]
 			local pSpec: ShopPreviewBuilder.PreviewSpec = { kind = "Net", id = netInfo.id }
 			local pAcc = netInfo.color or Palette.Colors.HeaderGold
 			if owned then
-				createShopRow(shopScroll, order, netInfo.displayName, netInfo.description, "ACTIVE", disabledCol, function()
-					showClientError(netInfo.displayName .. " is already hauling fish for you!")
-				end, nil, pSpec, pAcc)
+				local curScoop = NetsConfig.clampScoopLevel(netLvls[netInfo.id])
+				local curInfo = NetsConfig.getScoopInfo(curScoop)
+				local curHaul = NetsConfig.getEffectiveCatchesPerHaul(netInfo.id, curScoop)
+				local curIv = NetsConfig.getEffectiveInterval(netInfo.id, curScoop)
+				local nextPrice = NetsConfig.getNextScoopPrice(netInfo.id, curScoop)
+				local capTag = string.format("Fixed %dh Cap", netInfo.capHours or 2)
+				if nextPrice then
+					local nextScoop = curScoop + 1
+					local nextInfo = NetsConfig.getScoopInfo(nextScoop)
+					local nextHaul = NetsConfig.getEffectiveCatchesPerHaul(netInfo.id, nextScoop)
+					local nextIv = NetsConfig.getEffectiveInterval(netInfo.id, nextScoop)
+					local title = string.format("%s (Scoop Lv.%d/%d)", netInfo.displayName, curScoop, NetsConfig.MaxScoopLevel)
+					local sub = string.format(
+						"%s • Now: %d/haul every %.1fs (%s) → Next: %d/haul every %.1fs (%s)!",
+						capTag,
+						curHaul,
+						curIv,
+						curInfo.label,
+						nextHaul,
+						nextIv,
+						nextInfo.label
+					)
+					createShopRow(
+						shopScroll,
+						order,
+						title,
+						sub,
+						"UPG " .. Format.money(nextPrice),
+						if money >= nextPrice then Palette.Colors.Success else disabledCol,
+						function()
+							requestShopBuy("NetUpgrade", netInfo.id, netInfo.displayName .. " Scoop Lv." .. tostring(nextScoop), nextPrice)
+						end,
+						nil,
+						pSpec,
+						pAcc
+					)
+				else
+					local title = string.format("%s (★ MAX SCOOP Lv.%d)", netInfo.displayName, NetsConfig.MaxScoopLevel)
+					local sub = string.format("%s • %s: %d Common fish every %.1fs into your Bucket!", capTag, curInfo.label, curHaul, curIv)
+					createShopRow(shopScroll, order, title, sub, "MAX SCOOP", disabledCol, function()
+						showClientError(netInfo.displayName .. " scooping is already maxed out (Lv.5)!")
+					end, nil, pSpec, Palette.Colors.HeaderGold)
+				end
 			else
 				local reqLvl = Progression.getRequiredLevel("Net", netInfo.id)
 				local lockMsg = Progression.describeLock("Net", netInfo.id, playerLevel)
@@ -1201,6 +1284,7 @@ local function rebuildShopItems()
 		)
 	end
 
+	shopScroll.CanvasPosition = prevCanvasPos
 	refreshUiTutorialArrow()
 end
 
@@ -1342,11 +1426,16 @@ local function buildShopSidePanel()
 		end,
 	})
 
+	local wasShopOpen = false
 	UIState.onChanged(function(snap)
-		if snap.activeMenu == "Shop" then
+		local isOpen = (snap.activeMenu == "Shop")
+		if isOpen and not wasShopOpen then
 			shopConfirmBox.Visible = false
-			rebuildShopItems()
+			if computeShopSignature(State.get()) ~= lastShopSignature then
+				rebuildShopItems()
+			end
 		end
+		wasShopOpen = isOpen
 	end)
 end
 
@@ -1843,10 +1932,13 @@ local function buildMissionsPanel()
 	lay.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	lay.Parent = missionsScroll
 
+	local wasQuestsOpen = false
 	UIState.onChanged(function(snap)
-		if snap.activeMenu == "Quests" then
+		local isOpen = (snap.activeMenu == "Quests")
+		if isOpen and not wasQuestsOpen then
 			rebuildMissionsPanel(State.get())
 		end
+		wasQuestsOpen = isOpen
 	end)
 end
 
@@ -1951,7 +2043,7 @@ local function buildSettingsSidePanel()
 
 	autoStockSettingBtn = ChunkyUI.createGlossyButton({
 		name = "AutoStockSettingToggle",
-		text = "🔒 AUTO-STOCK (LV.8)",
+		text = "🔒 AUTO-IDLE (PASS)",
 		size = UDim2.new(1, 0, 0, 42),
 		position = UDim2.new(0, 0, 0, 270),
 		color = Palette.Colors.PanelDark,
@@ -1961,8 +2053,14 @@ local function buildSettingsSidePanel()
 		onClick = function()
 			local st = State.get()
 			local lvl = math.max(1, math.floor(tonumber(st.level) or 1))
-			if not Progression.isUnlocked("Automation", "AutoStock", lvl) then
-				showClientError(Progression.describeLock("Automation", "AutoStock", lvl) or "Requires Level 8!")
+			local reqLvl = Progression.getRequiredLevel("Automation", "AutoCollectCash")
+			if not Progression.isUnlocked("Automation", "AutoCollectCash", lvl) then
+				showClientError(string.format("Auto-Idle unlocks at Player Level %d!", reqLvl))
+				return
+			end
+			local acRem = math.max(0, (tonumber(st.autoCollectExpiresAt) or 0) - os.time())
+			if acRem <= 0 then
+				showClientError("Buy an Auto-Idle Pass at your Harbor Quartermaster to toggle Auto-Idle!")
 				return
 			end
 			local s = st.settings or { autoStock = true }
@@ -2613,24 +2711,22 @@ local function updateHud(state: any)
 			autoTapSettingBtn.BackgroundColor3 = if autoOn then Palette.Colors.HeaderSky else Palette.Colors.PanelDark
 		end
 		local curLvl = math.max(1, math.floor(tonumber(state.level) or 1))
-		local stockUnlocked = Progression.isUnlocked("Automation", "AutoStock", curLvl)
+		local acUnlocked = Progression.isUnlocked("Automation", "AutoCollectCash", curLvl)
+		local acActiveNow = acUnlocked and ((tonumber(state.autoCollectExpiresAt) or 0) > os.time())
 		local stockOn = s.autoStock ~= false
 		if autoStockSettingBtn then
-			if stockUnlocked then
-				autoStockSettingBtn.Text = if stockOn then "🤖 AUTO-STOCK BUCKET: ON" else "🤖 AUTO-STOCK BUCKET: OFF"
+			if acActiveNow then
+				autoStockSettingBtn.Text = if stockOn then "⚡ AUTO-IDLE (PASS): ON" else "⏸ AUTO-IDLE (PASS): PAUSED"
 				autoStockSettingBtn.BackgroundColor3 = if stockOn then Palette.Colors.Success else Palette.Colors.PanelDark
+			elseif acUnlocked then
+				autoStockSettingBtn.Text = "⚡ AUTO-IDLE: OFF (NO PASS)"
+				autoStockSettingBtn.BackgroundColor3 = Color3.fromRGB(86, 56, 46)
 			else
-				autoStockSettingBtn.Text = string.format("🔒 AUTO-STOCK BUCKET (LV.%d)", Progression.getRequiredLevel("Automation", "AutoStock"))
+				autoStockSettingBtn.Text = string.format("🔒 AUTO-IDLE (LV.%d)", Progression.getRequiredLevel("Automation", "AutoCollectCash"))
 				autoStockSettingBtn.BackgroundColor3 = Color3.fromRGB(58, 64, 78)
 			end
 		end
 		refreshPassTimerChip(state)
-		if autoStockChipBtn then
-			autoStockChipBtn.Visible = stockUnlocked
-			autoStockChipBtn.Position = UDim2.new(1, -6, 0.5, 0)
-			autoStockChipBtn.Text = if stockOn then "🤖 Stock: ON" else "🤖 Stock: OFF"
-			autoStockChipBtn.BackgroundColor3 = if stockOn then Palette.Colors.Success else Palette.Colors.PanelDark
-		end
 	end
 
 	if UIState.isMenuOpen("Shop") then
@@ -2690,8 +2786,10 @@ function HudController.openShop(initialTab: string?, bagsOnly: boolean?)
 		end
 	end
 	shopConfirmBox.Visible = false
-	UIState.openMenu("Shop")
 	rebuildShopItems()
+	if not UIState.isMenuOpen("Shop") then
+		UIState.openMenu("Shop")
+	end
 end
 
 local function wirePrompt(prompt: ProximityPrompt)
@@ -2903,24 +3001,6 @@ function HudController.Init()
 	})
 	levelLabel.TextTruncate = Enum.TextTruncate.AtEnd
 
-	autoStockChipBtn = ChunkyUI.createGlossyButton({
-		name = "AutoStockChip",
-		text = "🤖 Stock: ON",
-		size = UDim2.fromOffset(92, 20),
-		position = UDim2.new(1, -6, 0.5, 0),
-		anchorPoint = Vector2.new(1, 0.5),
-		color = Palette.Colors.Success,
-		font = Palette.Fonts.Body,
-		textSize = 10,
-		parent = levelPill,
-		zIndex = 21,
-		onClick = function()
-			local s = State.get().settings or { autoStock = true }
-			Net.get("UpdateSettings"):FireServer({ autoStock = not (s.autoStock ~= false) })
-		end,
-	})
-	autoStockChipBtn.Visible = false
-
 	-- Celebratory Animated Level-Up Banner Overlay (non-blocking upper-center golden VFX card!)
 	local lvlGui = Instance.new("ScreenGui")
 	lvlGui.Name = "HarborLevelUpGui"
@@ -3022,14 +3102,14 @@ function HudController.Init()
 			})
 		end,
 	})
-	tideChipBtn.LayoutOrder = 2
+	tideChipBtn.LayoutOrder = 3
 
-	-- Live Top-Right Offline Cap & Auto-Collect Pass Timer Chip (sits directly left of TideChip so players know when to buy/renew!)
-	passTimerChipBtn = ChunkyUI.createGlossyButton({
-		name = "PassTimerChip",
-		text = "⏱ Off 2h Cap",
-		size = UDim2.fromOffset(122, 38),
-		color = Color3.fromRGB(44, 54, 74),
+	-- Merged Top-Right ⚡ Auto-Idle Button (Pass Timer + Toggleable ON/PAUSED ONLY while Auto-Collect Pass is active!)
+	autoIdleChipBtn = ChunkyUI.createGlossyButton({
+		name = "AutoIdleBtn",
+		text = "🔒 Auto-Idle (Lv.12)",
+		size = UDim2.fromOffset(148, 38),
+		color = Color3.fromRGB(50, 56, 70),
 		textSize = 11,
 		font = Palette.Fonts.Body,
 		parent = topRightBar,
@@ -3037,42 +3117,77 @@ function HudController.Init()
 		onClick = function()
 			local st = State.get()
 			local curLvl = math.max(1, math.floor(tonumber(st.level) or 1))
-			local offCap = math.max(2, math.floor(tonumber(st.offlineCapHours) or 2))
-			local unlocked = Progression.isUnlocked("Automation", "AutoCollectCash", curLvl)
-			local acRem = math.max(0, (tonumber(st.autoCollectExpiresAt) or 0) - os.time())
-			local maxSec = HarborConfig.AutoCollectPasses.maxDurationSeconds
-			local minBuf = HarborConfig.AutoCollectPasses.minAddBufferSeconds
-			local msg: string
-			local col: Color3 = Palette.Colors.HeaderSky
-			if not unlocked then
-				msg = string.format("⏱ Offline Cap: %dh • Timed Auto-Collect Passes unlock at Lv.12 (Harbor Quartermaster)!", offCap)
-			elseif acRem <= 0 then
-				msg = string.format("💰 Auto-Collect Pass is OFF! Buy a 1h / 4h / 8h pass at your Harbor Quartermaster • Offline Cap: %dh.", offCap)
-				col = Palette.Colors.HarborBrass
-			elseif acRem >= (maxSec - minBuf) then
-				local hrs = math.floor(acRem / 3600)
-				local mins = math.floor((acRem % 3600) / 60)
-				msg = string.format("✅ Auto-Collect Pass FULL (%dh %02dm / 8h max) — no need to buy yet! Offline Cap: %dh.", hrs, mins, offCap)
-				col = Palette.Colors.Success
-			else
-				local hrs = math.floor(acRem / 3600)
-				local mins = math.floor((acRem % 3600) / 60)
-				local secs = acRem % 60
-				local tStr = if hrs > 0 then string.format("%dh %02dm", hrs, mins) else string.format("%dm %02ds", mins, secs)
-				msg = string.format("💰 Auto-Collect active (%s left of 8h max) • Offline Cap: %dh — extendable at Harbor Quartermaster!", tStr, offCap)
-				col = if acRem <= 900 then Palette.Colors.HarborBrass else Palette.Colors.Success
+			local reqLvl = Progression.getRequiredLevel("Automation", "AutoCollectCash")
+			if not Progression.isUnlocked("Automation", "AutoCollectCash", curLvl) then
+				ToastQueue.push({
+					text = string.format("🔒 In-game Auto-Idle unlocks at Lv.%d (buy passes at your Harbor Quartermaster)!", reqLvl),
+					color = Palette.Colors.HeaderSky,
+					duration = 2.8,
+					mergeKey = "AutoIdleInfo",
+				})
+				return
 			end
+			local acRem = math.max(0, (tonumber(st.autoCollectExpiresAt) or 0) - os.time())
+			if acRem <= 0 then
+				QuestController.showQuartermasterGuide()
+				ToastQueue.push({
+					text = "⚡ No active Auto-Idle Pass! Follow the gold arrow to your Harbor Quartermaster to buy a 1h / 4h / 8h pass.",
+					color = Palette.Colors.HarborBrass,
+					duration = 3.2,
+					mergeKey = "AutoIdleInfo",
+				})
+				return
+			end
+			-- Active pass present -> toggle in-game Auto-Idle (Auto-Stock + Auto-Collect) ON/PAUSED!
+			local s = if type(st.settings) == "table" then st.settings else { autoStock = true }
+			local nextVal = not (s.autoStock ~= false)
+			EffectsController.playSound(if nextVal then "ToggleOn" else "ToggleOff")
+			Net.get("UpdateSettings"):FireServer({ autoStock = nextVal })
+			local hrs = math.floor(acRem / 3600)
+			local mins = math.floor((acRem % 3600) / 60)
+			local tStr = if hrs > 0 then string.format("%dh %02dm", hrs, mins) else string.format("%dm", math.max(1, mins))
 			ToastQueue.push({
-				text = msg,
-				color = col,
-				duration = 3.2,
-				mergeKey = "PassTimerInfo",
+				text = if nextVal
+					then string.format("⚡ Auto-Idle ON (%s left) — auto-stocking bucket fish & collecting cash!", tStr)
+					else string.format("⏸ Auto-Idle PAUSED (%s left) — click again anytime to resume!", tStr),
+				color = if nextVal then Palette.Colors.Success else Palette.Colors.HeaderSky,
+				duration = 2.4,
+				mergeKey = "AutoIdleInfo",
 			})
 		end,
 	})
-	passTimerChipBtn.LayoutOrder = 1
+	autoIdleChipBtn.LayoutOrder = 2
 
-	-- Live Active Luck Potion Countdown Pill (auto-shown left of PassTimerChip while a Luck Potion is active!)
+	-- Tiny Top-Right Offline Cap Indicator Chip (Harbor Shop Offline Earnings Cap: 2h / 3h / 4h!)
+	offlineCapChipBtn = ChunkyUI.createGlossyButton({
+		name = "OfflineCapChip",
+		text = "⏱ Off 2h",
+		size = UDim2.fromOffset(80, 38),
+		color = Color3.fromRGB(44, 54, 74),
+		textSize = 11,
+		font = Palette.Fonts.Body,
+		parent = topRightBar,
+		zIndex = 10,
+		onClick = function()
+			local st = State.get()
+			local offCap = math.max(2, math.floor(tonumber(st.offlineCapHours) or 2))
+			if offCap < 4 then
+				QuestController.showShopGuide()
+			end
+			local msg = if offCap >= 4
+				then "⏱ Offline Cap: 4h (MAX) — Auto Rods & Nets earn up to 4h while you're offline!"
+				else string.format("⏱ Offline Cap: %dh — Follow the green arrow to the Harbor Shop (Nets & Offline tab) to upgrade!", offCap)
+			ToastQueue.push({
+				text = msg,
+				color = Palette.Colors.HeaderSky,
+				duration = 2.8,
+				mergeKey = "OfflineCapInfo",
+			})
+		end,
+	})
+	offlineCapChipBtn.LayoutOrder = 1
+
+	-- Live Active Luck Potion Countdown Pill (auto-shown left of OfflineCapChip while a Luck Potion is active!)
 	potionPill = ChunkyUI.createPanel({
 		name = "PotionPill",
 		size = UDim2.fromOffset(138, 38),

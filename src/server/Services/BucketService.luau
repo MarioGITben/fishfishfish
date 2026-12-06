@@ -28,6 +28,7 @@ local BucketService = {}
 local rng = Random.new()
 local rodTimers: { [Player]: { [number]: number } } = {}
 local netTimers: { [Player]: { [string]: number } } = {}
+local netSessionStart: { [Player]: { [string]: number } } = {}
 
 local function getHighestUnlockedZone(data: DataService.PlayerData): string
 	local bestId = "ShallowDock"
@@ -87,6 +88,15 @@ function BucketService.collectBucket(player: Player): (boolean, number, number)
 		return false, 0, remaining
 	end
 
+	-- Emptying the Harbor Bucket refreshes every owned net's active fixed time-cap session!
+	local pStart = netSessionStart[player]
+	if pStart then
+		local nowT = os.clock()
+		for netId in pairs(pStart) do
+			pStart[netId] = nowT
+		end
+	end
+
 	DataService.syncClient(player)
 
 	local msg = if remaining > 0
@@ -113,6 +123,7 @@ function BucketService.Init()
 	Players.PlayerRemoving:Connect(function(player)
 		rodTimers[player] = nil
 		netTimers[player] = nil
+		netSessionStart[player] = nil
 	end)
 end
 
@@ -190,22 +201,40 @@ function BucketService.Start()
 					end
 				end
 
-				-- 2. Nets (Common fish only -> drops into Bucket, never completes Rare Fish Bounty)
+				-- 2. Nets (Common fish only -> drops into Bucket; fixed capHours session limit per net + upgradeable Scooping Lv.1..5!)
 				local pNets = netTimers[player]
 				if not pNets then
 					pNets = {}
 					netTimers[player] = pNets
 				end
+				local pStart = netSessionStart[player]
+				if not pStart then
+					pStart = {}
+					netSessionStart[player] = pStart
+				end
 
 				for _, netInfo in ipairs(NetsConfig.List) do
 					if data.nets[netInfo.id] and not InventoryService.isBucketFull(player) then
+						local startAt = pStart[netInfo.id]
+						if not startAt then
+							pStart[netInfo.id] = now
+							startAt = now
+						end
+						-- Fixed per-net cap time limit (2h SmallPierNet / 4h HarborTrawlNet); refreshed on Bucket collect!
+						local capSec = (netInfo.capHours or 2) * 3600
+						if (now - startAt) >= capSec then
+							continue
+						end
+						local netLvl = NetsConfig.clampScoopLevel(data.netLevels and data.netLevels[netInfo.id])
+						local baseInterval = NetsConfig.getEffectiveInterval(netInfo.id, netLvl)
+						local haulCount = NetsConfig.getEffectiveCatchesPerHaul(netInfo.id, netLvl)
 						local lastNet = pNets[netInfo.id]
-						local effectiveNetInterval = (netInfo.intervalSeconds * Progression.Wait.NetIntervalScale) / netSpeedMult
+						local effectiveNetInterval = (baseInterval * Progression.Wait.NetIntervalScale) / netSpeedMult
 						if not lastNet then
 							pNets[netInfo.id] = now
 						elseif (now - lastNet) >= effectiveNetInterval then
 							pNets[netInfo.id] = now
-							for _ = 1, netInfo.catchesPerHaul do
+							for _ = 1, haulCount do
 								if InventoryService.isBucketFull(player) then
 									break
 								end

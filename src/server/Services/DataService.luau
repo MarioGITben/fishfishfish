@@ -18,6 +18,7 @@ local HarborConfig = require(Shared.Config.Harbor)
 local BoatsConfig = require(Shared.Config.Boats)
 local BadgesConfig = require(Shared.Config.Badges)
 local RodsConfig = require(Shared.Config.Rods)
+local NetsConfig = require(Shared.Config.Nets)
 local BaitConfig = require(Shared.Config.Bait)
 local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 local RarityConfig = require(Shared.Config.Rarity)
@@ -107,6 +108,7 @@ export type PlayerData = {
 	customerLevel: number,
 	hasEverStocked: boolean,
 	nets: { [string]: boolean },
+	netLevels: { [string]: number },
 	bag: string,
 	bagContents: { CaughtFish },
 	zones: { [string]: boolean },
@@ -220,6 +222,7 @@ function DataService.createDefaultData(): PlayerData
 		customerLevel = 1,
 		hasEverStocked = false,
 		nets = {},
+		netLevels = {},
 		bag = "PocketBucket",
 		bagContents = {},
 		zones = { ShallowDock = true },
@@ -321,6 +324,7 @@ function DataService.reconcile(saved: any): PlayerData
 					or key == "marketStock"
 					or key == "index"
 					or key == "nets"
+					or key == "netLevels"
 					or key == "boats"
 					or key == "badges"
 					or key == "bait"
@@ -475,6 +479,16 @@ function DataService.reconcile(saved: any): PlayerData
 		cleanRodLevels.StarterRod = 1
 	end
 	merged.rodLevels = cleanRodLevels
+	local rawNetLevels = if type(merged.netLevels) == "table" then merged.netLevels else {}
+	local cleanNetLevels: { [string]: number } = {}
+	if type(merged.nets) == "table" then
+		for netId, owned in pairs(merged.nets) do
+			if owned and NetsConfig.ById[netId] ~= nil then
+				cleanNetLevels[netId] = NetsConfig.clampScoopLevel(rawNetLevels[netId])
+			end
+		end
+	end
+	merged.netLevels = cleanNetLevels
 	merged.autoRods = math.clamp(math.floor(tonumber(merged.autoRods) or 0), 0, HarborConfig.AutoRod.maxSpots)
 	merged.autoRodTier = math.clamp(math.floor(tonumber(merged.autoRodTier) or 1), 1, #HarborConfig.AutoRod.tiers)
 	local legacyTier = HarborConfig.AutoRod.tiers[merged.autoRodTier]
@@ -1167,6 +1181,7 @@ function DataService.syncClient(player: Player)
 		registerCash = data.registerCash,
 		customerLevel = data.customerLevel,
 		nets = data.nets,
+		netLevels = data.netLevels or {},
 		bag = data.bag,
 		bagCapacity = bagCap,
 		bagCount = #data.bagContents,
@@ -1330,7 +1345,7 @@ function DataService.Init()
 		if type(patch.autoFish) == "boolean" then
 			data.settings.autoFish = patch.autoFish
 		end
-		if type(patch.autoStock) == "boolean" then
+		if type(patch.autoStock) == "boolean" and DataService.isAutoCollectActive(data) then
 			data.settings.autoStock = patch.autoStock
 		end
 		DataService.syncClient(player)

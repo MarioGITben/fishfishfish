@@ -99,8 +99,9 @@ local updateAutoTapChip: () -> ()
 local refreshBiteBarProgress: () -> ()
 
 -- Pure, unit-tested guard ensuring Player Auto-Fishing NEVER runs unless a Fishing Rod is equipped in hand!
-function FishingController.canAutoFishRun(autoOn: boolean, curHeldRodId: string?, isHudDimmed: boolean, isBoatMoving: boolean): boolean
-	if not autoOn or isHudDimmed or isBoatMoving then
+-- Note: Opening HUD tabs (isHudDimmed) does NOT stop Auto-Fishing so players can browse Bag/Index/Quests/Shop hands-free!
+function FishingController.canAutoFishRun(autoOn: boolean, curHeldRodId: string?, _isHudDimmed: boolean, isBoatMoving: boolean): boolean
+	if not autoOn or isBoatMoving then
 		return false
 	end
 	return type(curHeldRodId) == "string" and curHeldRodId ~= ""
@@ -509,12 +510,16 @@ local function showBiteBar(payload: any)
 	biteFill.Size = UDim2.fromScale(1, 1)
 	biteFill.BackgroundColor3 = Palette.Colors.Success
 	biteBarBtn.Position = UDim2.new(0.5, 0, 1, 70)
-	biteBarBtn.Visible = true
+	biteBarBtn.Visible = not UIState.get().hudDimmed
 	TweenService:Create(biteBarBtn, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
 		Position = UDim2.new(0.5, 0, 1, -78),
 	}):Play()
 
 	biteConn = RunService.RenderStepped:Connect(function(dt)
+		-- Keep manual bite bar tucked behind open HUD tabs while background auto-reeling continues seamlessly!
+		if biteBarBtn then
+			biteBarBtn.Visible = not UIState.get().hudDimmed
+		end
 		local rem = math.max(0, biteWindowEnd - os.clock())
 		local frac = math.clamp(rem / biteWindowDur, 0, 1)
 		biteFill.Size = UDim2.fromScale(frac, 1)
@@ -991,7 +996,8 @@ function FishingController.Init()
 			else (isRareOrBetter or hasMut or payload.isFirstCatch or payload.isNewIndex)
 
 		if payload.source == "Rod" then
-			if isBigMoment then
+			local menuOpenNow = UIState.get().hudDimmed
+			if isBigMoment and not (autoFishEnabled and menuOpenNow) then
 				-- Let the 3D catch animation (Epic+ breach/cinematic & 1st-time Fish Index leap) finish before showing the modal!
 				local modalDelay = CatchPopupController.getModalDelay(payload)
 				CatchPopupController.showDelayed(payload, modalDelay)
@@ -1260,7 +1266,8 @@ function FishingController.Init()
 			if not autoFishEnabled then
 				continue
 			end
-			if UIState.get().hudDimmed then
+			-- Keep Auto-Fishing running seamlessly while browsing HUD tabs (Bag/Index/Quests/Shop); only pause during full cutscenes!
+			if UIState.get().isCutscene then
 				continue
 			end
 			local char = Players.LocalPlayer.Character

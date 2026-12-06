@@ -465,11 +465,11 @@ local function spawnCustomerForPlot(plotId: number, owner: Player, _data: DataSe
 			DataService.addXp(owner, saleXp)
 		end
 
-		-- Lv.12+ Auto-Collect Cash: automatically sweeps register earnings straight into wallet!
+		-- In-Game Auto-Idle (requires active Timed Auto-Collect Pass + Auto-Idle toggled ON): sweeps register earnings straight into wallet!
 		local autoCollected = false
 		if
-			Progression.isUnlocked("Automation", "AutoCollectCash", latestData.level)
-			and (not latestData.settings or latestData.settings.autoCollectCash ~= false)
+			DataService.isAutoCollectActive(latestData)
+			and (not latestData.settings or latestData.settings.autoStock ~= false)
 			and (latestData.registerCash or 0) > 0
 		then
 			local swept = MarketService.collectRegisterCash(latestData)
@@ -606,10 +606,12 @@ function MarketService.Start()
 
 				if runAutoCheck then
 					local changed = false
-					-- Lv.8+ Auto-Stocking: automatically move unlocked Harbor Bucket (Auto-Rod / Net) fish into open Stall slots (never touches manual Bag catches!)
-					if
-						Progression.isUnlocked("Automation", "AutoStock", data.level)
+					local autoIdleEnabled = DataService.isAutoCollectActive(data)
 						and (not data.settings or data.settings.autoStock ~= false)
+
+					-- In-Game Auto-Idle Stocking (requires active Auto-Collect Pass + Auto-Idle ON): moves unlocked Harbor Bucket fish into open Stall slots!
+					if
+						autoIdleEnabled
 						and #data.marketStock < DataService.getMarketStockCapacity(data)
 					then
 						local moved = MarketService.autoStockUnlockedFish(data)
@@ -621,9 +623,9 @@ function MarketService.Start()
 						end
 					end
 
-					-- Timed Auto-Collect Cash (Lv.12 + active Quartermaster pass up to 8h): sweep register cash straight into wallet!
+					-- In-Game Auto-Idle Cash Collect (requires active Auto-Collect Pass + Auto-Idle ON): sweeps register cash straight into wallet!
 					if
-						DataService.isAutoCollectActive(data)
+						autoIdleEnabled
 						and (data.registerCash or 0) > 0
 					then
 						local swept = MarketService.collectRegisterCash(data)
