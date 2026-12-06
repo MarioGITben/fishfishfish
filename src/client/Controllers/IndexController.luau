@@ -1,15 +1,12 @@
 --!strict
 
--- Overhauled Polished 3D Silhouette Fish Index Modal:
--- • Fixed 4-Zone Left Rail (Shallow Dock, Coral Bay, Night Tide, Mythic Zone) with unified active/inactive tab polish,
---   claimable milestone dots, and live Night Tide indicator!
--- • Center Rarity-Sorted 3D Fish Grid with crisp bottom nameplate scrims (100% readable on Legendary/Mythic tiles)
---   and a live Total Luck header strip.
--- • Spacious Right-Side Inspector displaying exact live % Catch Chance (equipped Rod + Level + Luck Potion)
---   alongside Base % for EVERY clicked fish (discovered or silhouetted!).
--- • Wired Zone Milestone & CLAIM ALL rewards through RewardClaimModal.confirm.
+-- Clean Dark Voxel (Flat Retro Pixel-RPG) 3D Fish Index Modal:
+-- • 0px Miter double-bordered charcoal box + square book icon + live "X / 27" pixel counter
+-- • Detached right-side square Rarity Rail (All, Common..Mythic) + top Zone Pill Strip
+-- • LIVE ANIMATED ROTATING LIGHT-RAY SUNBURSTS behind every fish card & the Right-Side Inspector!
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
@@ -30,73 +27,88 @@ local UiArrowTutorial = require(script.Parent.Parent.UI.UiArrowTutorial)
 
 type ZoneTabDef = {
 	id: string,
-	title: string,
+	shortTitle: string,
 	icon: string,
 	bgColor: Color3,
-	milestoneId: string,
+	milestoneId: string?,
 }
 
 local ZONE_TABS: { ZoneTabDef } = {
 	{
+		id = "AllZones",
+		shortTitle = "All",
+		icon = "🗺",
+		bgColor = Palette.Colors.HeaderSky,
+		milestoneId = nil,
+	},
+	{
 		id = "ShallowDock",
-		title = "Shallow\nDock",
+		shortTitle = "Dock",
 		icon = "🏖",
-		bgColor = Color3.fromRGB(48, 178, 112),
+		bgColor = Color3.fromRGB(48, 178, 118),
 		milestoneId = "ShallowDockComplete",
 	},
 	{
 		id = "DeepOcean",
-		title = "Open\nSea",
+		shortTitle = "Sea",
 		icon = "🌊",
-		bgColor = Color3.fromRGB(26, 98, 206),
+		bgColor = Color3.fromRGB(34, 118, 212),
 		milestoneId = "DeepOceanComplete",
 	},
 	{
 		id = "CoralBay",
-		title = "Coral\nBay",
+		shortTitle = "Coral",
 		icon = "🏝",
-		bgColor = Color3.fromRGB(232, 92, 148),
+		bgColor = Color3.fromRGB(224, 96, 146),
 		milestoneId = "CoralBayComplete",
 	},
 	{
 		id = "NightTide",
-		title = "Night\nTide",
+		shortTitle = "Night",
 		icon = "🌙",
-		bgColor = Color3.fromRGB(112, 68, 224),
+		bgColor = Color3.fromRGB(124, 78, 224),
 		milestoneId = "NightGlowComplete",
 	},
 	{
 		id = "MythicZone",
-		title = "Mythic\nZone",
+		shortTitle = "Mythic",
 		icon = "🔱",
-		bgColor = Color3.fromRGB(36, 158, 232),
+		bgColor = Color3.fromRGB(38, 168, 222),
 		milestoneId = "MythicZoneComplete",
 	},
 }
 
+local RARITY_RAIL_ORDER = { "All", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic" }
+
 local RARITY_TILE_COLORS: { [string]: Color3 } = {
-	Common = Color3.fromRGB(122, 134, 152),
-	Uncommon = Color3.fromRGB(48, 198, 92),
-	Rare = Color3.fromRGB(44, 132, 248),
-	Epic = Color3.fromRGB(196, 68, 246),
-	Legendary = Color3.fromRGB(246, 182, 34),
-	Mythic = Color3.fromRGB(246, 86, 182),
+	All = Palette.Colors.HarborBrass,
+	Common = Color3.fromRGB(142, 162, 178),
+	Uncommon = Color3.fromRGB(54, 196, 118),
+	Rare = Color3.fromRGB(44, 146, 238),
+	Epic = Color3.fromRGB(168, 86, 242),
+	Legendary = Color3.fromRGB(242, 174, 42),
+	Mythic = Color3.fromRGB(238, 78, 148),
 }
 
 local IndexController = {}
 
 local panelHandle: SidePanel.SidePanelHandle
-local activeZoneId = "ShallowDock"
+local activeZoneId = "AllZones"
+local activeRarityId = "All"
 local selectedFishId: string = FishConfig.List[1].id
 
-local zoneButtons: { [string]: { btn: TextButton, countLbl: TextLabel, titleLbl: TextLabel } } = {}
+local zoneButtons: { [string]: TextButton } = {}
+local rarityRailButtons: { [string]: TextButton } = {}
 local luckStripLbl: TextLabel
 local gridScroll: ScrollingFrame
+local recalcGrid: (() -> ())? = nil
+local emptyFilterBox: Frame
+local emptyFilterLbl: TextLabel
 local progressFill: Frame
 local progressLabel: TextLabel
 local claimAllBtn: TextButton
 
--- Right-Side Inspector & Rewards Pane
+-- Right-Side Coastal Inspector & Rewards Pane
 local previewStage: Frame
 local previewViewport: ViewportFrame
 local previewNameLbl: TextLabel
@@ -115,7 +127,9 @@ local function getZoneFishList(zoneId: string): { any }
 	local out = {}
 	for _, f in ipairs(FishConfig.List) do
 		local isNight = (f :: any).nightOnly == true
-		if zoneId == "NightTide" then
+		if zoneId == "AllZones" then
+			table.insert(out, f)
+		elseif zoneId == "NightTide" then
 			if isNight then
 				table.insert(out, f)
 			end
@@ -137,15 +151,28 @@ local function getZoneFishList(zoneId: string): { any }
 			end
 		end
 	end
-	-- Sort cleanly from Common -> Mythic so % catch chances descend naturally!
 	table.sort(out, function(a, b)
-		local ta = (RarityConfig.Tiers[a.rarity] and RarityConfig.Tiers[a.rarity].tierIndex) or 1
-		local tb = (RarityConfig.Tiers[b.rarity] and RarityConfig.Tiers[b.rarity].tierIndex) or 1
+		local ta = (RarityConfig.Tiers[a.rarity] and RarityConfig.Tiers[a.rarity].tierIndex) or 0
+		local tb = (RarityConfig.Tiers[b.rarity] and RarityConfig.Tiers[b.rarity].tierIndex) or 0
 		if ta ~= tb then
 			return ta < tb
 		end
 		return (a.baseValue or 0) < (b.baseValue or 0)
 	end)
+	return out
+end
+
+local function getFilteredFishList(zoneId: string, rarityId: string): { any }
+	local zoneList = getZoneFishList(zoneId)
+	if rarityId == "All" then
+		return zoneList
+	end
+	local out = {}
+	for _, f in ipairs(zoneList) do
+		if f.rarity == rarityId then
+			table.insert(out, f)
+		end
+	end
 	return out
 end
 
@@ -209,7 +236,10 @@ function IndexController.getClaimableCount(state: any): number
 	return count
 end
 
-local function findMilestoneById(msId: string): any?
+local function findMilestoneById(msId: string?): any?
+	if not msId then
+		return nil
+	end
 	for _, ms in ipairs(RetentionConfig.IndexMilestones) do
 		if ms.id == msId then
 			return ms
@@ -228,18 +258,19 @@ local function refreshInspector(state: any)
 	local tier = RarityConfig.Tiers[fish.rarity] or RarityConfig.Tiers.Common
 	local tileCol = RARITY_TILE_COLORS[fish.rarity] or RARITY_TILE_COLORS.Common
 
-	-- Live exact % catch chance (using equipped Rod + Level + Active Luck Potion) vs Base 1.0x Luck!
 	local effLuck, potBonus = computePlayerEffectiveLuck(state)
-	local zoneForRate, isNightRate = CatchRates.resolveZoneForFish(fish, activeZoneId)
+	local zoneHint = if activeZoneId == "AllZones" then fish.zone else activeZoneId
+	local zoneForRate, isNightRate = CatchRates.resolveZoneForFish(fish, zoneHint)
 	local liveProb = CatchRates.getFishChance(fish.id, zoneForRate, effLuck, isNightRate)
 	local baseProb = CatchRates.getFishChance(fish.id, zoneForRate, 1.0, isNightRate)
 	local livePctStr = CatchRates.formatPercent(liveProb)
 	local basePctStr = CatchRates.formatPercent(baseProb)
 
 	ChunkyUI.setViewportFish(previewViewport, fish.id, not discovered)
+	ChunkyUI.tintCardAura(previewStage, tileCol, not discovered)
 	local stageStroke = previewStage:FindFirstChildOfClass("UIStroke")
 	if stageStroke then
-		stageStroke.Color = tileCol
+		stageStroke.Color = if discovered then tileCol else Palette.Colors.PixelBorder
 	end
 	previewRarityPill.BackgroundColor3 = tileCol
 	previewRarityLbl.Text = string.upper(tier.displayName)
@@ -253,7 +284,7 @@ local function refreshInspector(state: any)
 	end
 	local chanceStroke = chancePill:FindFirstChildOfClass("UIStroke")
 	if chanceStroke then
-		chanceStroke.Color = if potBonus > 0 then Color3.fromRGB(62, 224, 134) else Palette.Colors.HeaderSky
+		chanceStroke.Color = if potBonus > 0 then Palette.Colors.Success else Palette.Colors.HeaderSky
 	end
 
 	local whereStr = if (fish :: any).nightOnly
@@ -262,7 +293,7 @@ local function refreshInspector(state: any)
 		elseif fish.zone == "DeepOcean" then "Deep Ocean (Open Sea)"
 		elseif fish.zone == "CoralBay" then "Coral Bay"
 		else "Shallow Dock"
-	local rodOnlyTag = if fish.rarity == "Legendary" or fish.rarity == "Mythic" then " • 🎣 Manual Rod Only" else ""
+	local rodOnlyTag = if fish.rarity == "Legendary" or fish.rarity == "Mythic" then " • 🎣 Manual Rod" else ""
 
 	if discovered then
 		local bestW = tonumber(entry.bestWeight) or 0
@@ -272,9 +303,9 @@ local function refreshInspector(state: any)
 			then string.format("%s (%s %s)", Format.weight(bestW), giantIcon, string.upper(bestGiant.displayName))
 			else Format.weight(bestW)
 		previewNameLbl.Text = fish.displayName
-		previewNameLbl.TextColor3 = if bestGiant then bestGiant.color else Color3.fromRGB(255, 255, 255)
+		previewNameLbl.TextColor3 = if bestGiant then bestGiant.color else Palette.Colors.SailCream
 		previewStatsLbl.Text = string.format(
-			"Lifetime Caught: x%d  •  Best: %s\nBase: %s  •  Zone: %s%s",
+			"Caught: x%d  •  Best: %s\nBase: %s  •  %s%s",
 			entry.caught or 1,
 			bestStr,
 			Format.money(fish.baseValue),
@@ -283,11 +314,11 @@ local function refreshInspector(state: any)
 		)
 	else
 		previewNameLbl.Text = "???"
-		previewNameLbl.TextColor3 = Color3.fromRGB(214, 222, 236)
+		previewNameLbl.TextColor3 = Palette.Colors.DarkMutedText
 		previewStatsLbl.Text = string.format("Undiscovered Species\nFound in: %s%s", whereStr, rodOnlyTag)
 	end
 
-	-- Right-bottom Rewards Box for the active zone's milestone (or Collector10/20 if zone already claimed!)
+	-- Right-bottom Rewards Box for the active zone's milestone (or first ready/unclaimed milestone on AllZones!)
 	local activeTabDef = ZONE_TABS[1]
 	for _, z in ipairs(ZONE_TABS) do
 		if z.id == activeZoneId then
@@ -295,7 +326,28 @@ local function refreshInspector(state: any)
 			break
 		end
 	end
-	local ms = findMilestoneById(activeTabDef.milestoneId) or RetentionConfig.IndexMilestones[1]
+	local ms = findMilestoneById(activeTabDef.milestoneId)
+	if not ms then
+		-- Pick first claimable, else first unclaimed
+		for _, candidate in ipairs(RetentionConfig.IndexMilestones) do
+			local _, _, comp, clm = evaluateClientMilestone(state, candidate)
+			if comp and not clm then
+				ms = candidate
+				break
+			end
+		end
+		if not ms then
+			for _, candidate in ipairs(RetentionConfig.IndexMilestones) do
+				local _, _, _, clm = evaluateClientMilestone(state, candidate)
+				if not clm then
+					ms = candidate
+					break
+				end
+			end
+		end
+		ms = ms or RetentionConfig.IndexMilestones[1]
+	end
+
 	local cur, tgt, complete, claimed = evaluateClientMilestone(state, ms)
 	if claimed then
 		for _, candidate in ipairs(RetentionConfig.IndexMilestones) do
@@ -313,11 +365,6 @@ local function refreshInspector(state: any)
 	rewardPearlLbl.Text = if ms.rewardRodId then "★ ROD" else ("+" .. tostring(ms.rewardPearls or 0) .. " 🦪")
 
 	zoneClaimBtn:SetAttribute("MilestoneId", ms.id)
-	zoneClaimBtn:SetAttribute("MilestoneTitle", ms.title)
-	zoneClaimBtn:SetAttribute(
-		"MilestoneReward",
-		Format.money(ms.rewardMoney or 0) .. (if ms.rewardRodId then " + Prismatic Rod" elseif (ms.rewardPearls or 0) > 0 then (" + " .. tostring(ms.rewardPearls) .. "🦪") else "")
-	)
 	zoneClaimBtn:SetAttribute("MilestoneReady", complete and not claimed)
 	if claimed then
 		zoneClaimBtn.Text = "CLAIMED ✓"
@@ -327,7 +374,7 @@ local function refreshInspector(state: any)
 		zoneClaimBtn.BackgroundColor3 = Palette.Colors.Success
 	else
 		zoneClaimBtn.Text = string.format("%d / %d", cur, tgt)
-		zoneClaimBtn.BackgroundColor3 = Color3.fromRGB(72, 80, 98)
+		zoneClaimBtn.BackgroundColor3 = Color3.fromRGB(48, 54, 68)
 	end
 end
 
@@ -335,6 +382,7 @@ local function rebuildGrid(state: any)
 	if not gridScroll then
 		return
 	end
+
 	for _, ch in ipairs(gridScroll:GetChildren()) do
 		if ch:IsA("TextButton") then
 			ch:Destroy()
@@ -343,56 +391,91 @@ local function rebuildGrid(state: any)
 
 	local effLuck, potBonus = computePlayerEffectiveLuck(state)
 	local potTag = if potBonus > 0 then string.format(" (+%.2f 🧪)", potBonus) else ""
-	luckStripLbl.Text = string.format("🍀 Live Luck: x%.2f%s  •  Click any fish for exact %% Catch Chance!", effLuck, potTag)
+	luckStripLbl.Text = string.format("🍀 Live Luck: x%.2f%s  •  Select any fish for live %% Catch Odds!", effLuck, potTag)
 
 	local indexData = state.index or {}
-	local list = getZoneFishList(activeZoneId)
-	local foundInZone = 0
+	local list = getFilteredFishList(activeZoneId, activeRarityId)
+	local foundInView = 0
 
-	local selInZone = false
+	local selInView = false
 	for _, f in ipairs(list) do
 		if f.id == selectedFishId then
-			selInZone = true
+			selInView = true
 			break
 		end
 	end
-	if not selInZone and list[1] then
+	if not selInView and list[1] then
 		selectedFishId = list[1].id
+	end
+
+	emptyFilterBox.Visible = (#list == 0)
+	if #list == 0 then
+		local zoneName = "this zone"
+		for _, z in ipairs(ZONE_TABS) do
+			if z.id == activeZoneId then
+				zoneName = z.shortTitle
+				break
+			end
+		end
+		emptyFilterLbl.Text = string.format("No %s fish found in %s.", activeRarityId, zoneName)
 	end
 
 	for i, fish in ipairs(list) do
 		local entry = indexData[fish.id]
 		local discovered = entry ~= nil and (entry.caught or 0) > 0
 		if discovered then
-			foundInZone += 1
+			foundInView += 1
 		end
 		local tileCol = RARITY_TILE_COLORS[fish.rarity] or RARITY_TILE_COLORS.Common
 		local isSelected = (fish.id == selectedFishId)
-		local zoneForRate, isNightRate = CatchRates.resolveZoneForFish(fish, activeZoneId)
+		local zoneHint = if activeZoneId == "AllZones" then fish.zone else activeZoneId
+		local zoneForRate, isNightRate = CatchRates.resolveZoneForFish(fish, zoneHint)
 		local tilePct = CatchRates.formatPercent(CatchRates.getFishChance(fish.id, zoneForRate, effLuck, isNightRate))
+
+		local isHighTier = (fish.rarity == "Epic" or fish.rarity == "Legendary" or fish.rarity == "Mythic")
+		local isMythic = (fish.rarity == "Mythic")
 
 		local tile = Instance.new("TextButton")
 		tile.Name = "FishTile_" .. fish.id
-		tile.Size = UDim2.fromOffset(88, 92)
-		tile.BackgroundColor3 = tileCol
+		tile.Size = UDim2.fromOffset(102, 108)
+		-- Clean Dark Voxel recessed box behind live animated rotating light rays!
+		tile.BackgroundColor3 = if discovered then Palette.Colors.DarkCardBg else Color3.fromRGB(24, 28, 36)
 		tile.BorderSizePixel = 0
 		tile.Text = ""
 		tile.AutoButtonColor = false
 		tile.LayoutOrder = i
 		tile.ZIndex = 28
 		tile.Parent = gridScroll
-		ChunkyUI.addCorner(tile, UDim.new(0, 9))
-		ChunkyUI.addStroke(
+		local tileStroke = ChunkyUI.addStroke(
 			tile,
-			if isSelected then 3.4 else 2.0,
-			if isSelected then Color3.fromRGB(255, 255, 255) else Palette.Colors.OutlineDark
+			if isSelected then 3.2 else 2.2,
+			if isSelected then Palette.Colors.HarborBrass else Palette.Colors.OutlineDark
 		)
 
-		if fish.rarity == "Mythic" then
-			ChunkyUI.addRainbowGradient(tile)
-		else
-			ChunkyUI.addVerticalGradient(tile, tileCol)
-		end
+		ChunkyUI.addCardAura(tile, tileCol, {
+			sunburst = true,
+			slash = discovered and isHighTier,
+			rainbow = discovered and isMythic,
+			isSilhouette = not discovered,
+			spinSpeed = if isMythic then 34 elseif isHighTier then 26 else 20,
+			zIndex = 28,
+		})
+
+		local tileScale = Instance.new("UIScale")
+		tileScale.Scale = 1
+		tileScale.Parent = tile
+		tile.MouseEnter:Connect(function()
+			TweenService:Create(tileScale, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1.03 }):Play()
+			if not isSelected then
+				tileStroke.Color = Palette.Colors.PixelCorner
+			end
+		end)
+		tile.MouseLeave:Connect(function()
+			TweenService:Create(tileScale, TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
+			if not isSelected then
+				tileStroke.Color = Palette.Colors.OutlineDark
+			end
+		end)
 
 		-- Giant record badge at top-left of discovered tile when player's Best Weight is a Giant!
 		local tileGiant = if discovered then SizeTiers.classify(fish.id, tonumber(entry.bestWeight)) else nil
@@ -400,8 +483,8 @@ local function rebuildGrid(state: any)
 			local gChip = Instance.new("Frame")
 			gChip.Name = "GiantChip"
 			gChip.Size = UDim2.fromOffset(20, 18)
-			gChip.Position = UDim2.new(0, 4, 0, 4)
-			gChip.BackgroundColor3 = Color3.fromRGB(16, 20, 30)
+			gChip.Position = UDim2.new(0, 5, 0, 5)
+			gChip.BackgroundColor3 = Palette.Colors.DarkInnerBg
 			gChip.BackgroundTransparency = 0.14
 			gChip.BorderSizePixel = 0
 			gChip.ZIndex = 30
@@ -419,13 +502,13 @@ local function rebuildGrid(state: any)
 			})
 		end
 
-		-- Subtle % chance pill at top-right of every tile!
+		-- Subtle % chance pill at top-right of every tile
 		local pctChip = Instance.new("Frame")
 		pctChip.Name = "PctChip"
 		pctChip.Size = UDim2.fromOffset(48, 16)
-		pctChip.Position = UDim2.new(1, -4, 0, 4)
+		pctChip.Position = UDim2.new(1, -5, 0, 5)
 		pctChip.AnchorPoint = Vector2.new(1, 0)
-		pctChip.BackgroundColor3 = Color3.fromRGB(14, 18, 26)
+		pctChip.BackgroundColor3 = Palette.Colors.DarkInnerBg
 		pctChip.BackgroundTransparency = 0.22
 		pctChip.BorderSizePixel = 0
 		pctChip.ZIndex = 30
@@ -436,7 +519,7 @@ local function rebuildGrid(state: any)
 			name = "PctText",
 			text = tilePct,
 			size = UDim2.fromScale(1, 1),
-			textColor = Color3.fromRGB(255, 242, 168),
+			textColor = Palette.Colors.HarborBrass,
 			textSize = 9,
 			parent = pctChip,
 			zIndex = 31,
@@ -446,32 +529,32 @@ local function rebuildGrid(state: any)
 		ChunkyUI.createFishViewport({
 			parent = tile,
 			fishId = fish.id,
-			size = UDim2.fromScale(0.84, 0.64),
-			position = UDim2.fromScale(0.5, 0.45),
+			size = UDim2.fromScale(0.84, 0.62),
+			position = UDim2.fromScale(0.5, 0.44),
 			anchorPoint = Vector2.new(0.5, 0.5),
 			silhouette = not discovered,
 			zIndex = 29,
 		})
 
-		-- Crisp dark bottom scrim so names & "???" are 100% readable on Legendary/Mythic tiles!
+		-- Crisp flat dark voxel bottom scrim for Fish Name or "???"
 		local scrim = Instance.new("Frame")
 		scrim.Name = "NameScrim"
-		scrim.Size = UDim2.new(1, -4, 0, 20)
-		scrim.Position = UDim2.new(0, 2, 1, -22)
-		scrim.BackgroundColor3 = Color3.fromRGB(14, 18, 26)
-		scrim.BackgroundTransparency = 0.24
+		scrim.Size = UDim2.new(1, -8, 0, 22)
+		scrim.Position = UDim2.new(0, 4, 1, -26)
+		scrim.BackgroundColor3 = Palette.Colors.DarkInnerBg
+		scrim.BackgroundTransparency = 0.14
 		scrim.BorderSizePixel = 0
 		scrim.ZIndex = 30
 		scrim.Parent = tile
-		ChunkyUI.addCorner(scrim, UDim.new(0, 6))
+		ChunkyUI.addStroke(scrim, 1.4, Palette.Colors.OutlineDark)
 
 		local nameLbl = ChunkyUI.createLabel({
 			name = "TileName",
 			text = if discovered then fish.displayName else "???",
 			size = UDim2.new(1, -6, 1, 0),
 			position = UDim2.new(0, 3, 0, 0),
-			textColor = Color3.fromRGB(255, 255, 255),
-			textSize = 10,
+			textColor = if discovered then Palette.Colors.SailCream else Palette.Colors.DarkMutedText,
+			textSize = 11,
 			parent = scrim,
 			zIndex = 31,
 			stroke = true,
@@ -485,16 +568,16 @@ local function rebuildGrid(state: any)
 		end)
 	end
 
-	-- Update Zone Progress Bar
-	local totalInZone = math.max(1, #list)
-	progressFill.Size = UDim2.fromScale(math.clamp(foundInZone / totalInZone, 0, 1), 1)
-	progressLabel.Text = string.format("%d / %d Discovered", foundInZone, totalInZone)
+	-- Update Progress Bar for active view
+	local totalInView = math.max(1, #list)
+	progressFill.Size = UDim2.fromScale(if #list > 0 then math.clamp(foundInView / totalInView, 0, 1) else 0, 1)
+	progressLabel.Text = string.format("%d / %d Discovered", foundInView, #list)
 
-	-- Update Left Zone Tabs counts, unified active styling, claimable dot & Night Tide status!
+	-- Update Top Zone Pills (counts, active styling, claimable dot & Night LIVE!)
 	local isNightNow = workspace:GetAttribute("IsNightTide") == true
 	for _, z in ipairs(ZONE_TABS) do
-		local ui = zoneButtons[z.id]
-		if ui then
+		local btn = zoneButtons[z.id]
+		if btn then
 			local zList = getZoneFishList(z.id)
 			local zFound = 0
 			for _, f in ipairs(zList) do
@@ -502,34 +585,59 @@ local function rebuildGrid(state: any)
 					zFound += 1
 				end
 			end
-			ui.countLbl.Text = string.format("%d/%d", zFound, #zList)
-			if z.id == "NightTide" then
-				ui.titleLbl.Text = if isNightNow then "Night\nLIVE!" else "Night\nTide"
-			end
-			ChunkyUI.styleTabButton(ui.btn, z.id == activeZoneId, z.bgColor, "Left")
-			local ms = findMilestoneById(z.milestoneId)
+			local labelText = if z.id == "NightTide" and isNightNow
+				then string.format("🌙 LIVE %d/%d", zFound, #zList)
+				else string.format("%s %s %d/%d", z.icon, z.shortTitle, zFound, #zList)
+			btn.Text = labelText
+			ChunkyUI.styleTabButton(btn, z.id == activeZoneId, z.bgColor, "Bottom")
+
 			local canClaimZone = false
-			if ms then
-				local _, _, comp, clm = evaluateClientMilestone(state, ms)
-				canClaimZone = comp and not clm
+			if z.milestoneId then
+				local ms = findMilestoneById(z.milestoneId)
+				if ms then
+					local _, _, comp, clm = evaluateClientMilestone(state, ms)
+					canClaimZone = comp and not clm
+				end
 			end
-			ChunkyUI.setTabDot(ui.btn, canClaimZone, Palette.Colors.Success)
+			ChunkyUI.setTabDot(btn, canClaimZone, Palette.Colors.Success)
 		end
 	end
 
-	-- Update Header Total + CLAIM ALL (X)! button
+	-- Update Detached Right-Side Rarity Rail active state (Clean Dark Voxel inactive + vibrant matte active!)
+	for _, rName in ipairs(RARITY_RAIL_ORDER) do
+		local btn = rarityRailButtons[rName]
+		if btn then
+			local isAct = (activeRarityId == rName)
+			local baseCol = RARITY_TILE_COLORS[rName] or Palette.Colors.SlateSilver
+			btn.BackgroundColor3 = if isAct then baseCol else Palette.Colors.DarkCardBg
+			btn.TextColor3 = if isAct then Palette.Colors.SailCream else baseCol
+			for _, ch in ipairs(btn:GetChildren()) do
+				if ch:IsA("UIStroke") and ch.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
+					ch.Color = if isAct then Palette.Colors.HarborBrass else Palette.Colors.OutlineDark
+					ch.Thickness = if isAct then 3.0 else 2.2
+				end
+			end
+		end
+	end
+
+	-- Update Header Counter Pill ("X / 27") + CLAIM ALL button
 	local totalDiscovered = 0
 	for _, entry in pairs(indexData) do
 		if type(entry) == "table" and (entry.caught or 0) > 0 then
 			totalDiscovered += 1
 		end
 	end
-	panelHandle.titleLabel.Text = string.format("📖 Fish Index  (%d / %d)", totalDiscovered, #FishConfig.List)
+	if panelHandle.counterLabel then
+		panelHandle.counterLabel.Text = string.format("%d / %d", totalDiscovered, #FishConfig.List)
+	end
 
 	local claimable = IndexController.getClaimableCount(state)
 	claimAllBtn.Text = if claimable > 0 then string.format("CLAIM ALL (%d)!", claimable) else "CLAIM ALL (0)"
-	claimAllBtn.BackgroundColor3 = if claimable > 0 then Palette.Colors.Success else Color3.fromRGB(64, 72, 90)
+	claimAllBtn.BackgroundColor3 = if claimable > 0 then Palette.Colors.Success else Color3.fromRGB(48, 54, 68)
 
+	if recalcGrid then
+		recalcGrid()
+	end
 	refreshInspector(state)
 end
 
@@ -550,125 +658,123 @@ end
 function IndexController.mount(menusGui: ScreenGui)
 	panelHandle = SidePanel.create({
 		menuId = "Index",
-		title = "📖 Fish Index",
+		title = "Fish Index",
 		headerColor = Palette.Colors.HeaderSky,
+		icon = "📖",
+		rightCounterText = string.format("0 / %d", #FishConfig.List),
 		parent = menusGui,
 		layout = "Center",
-		widthScale = 0.84,
-		heightScale = 0.86,
-		maxWidth = 790,
-		maxHeight = 520,
+		widthScale = 0.90,
+		heightScale = 0.85,
+		maxWidth = 884,
+		maxHeight = 530,
+		rightRailWidth = 108,
 	})
 
-	-- Left Main Container (4 fixed Zone Tabs + Live Luck Strip + 3D Fish Grid + Progress Bar)
+	-- Detached Right-Side Rarity Filter Rail (Reference 1 signature silhouette in Coastal Wharf style!)
+	if panelHandle.rightRail then
+		local rLayout = Instance.new("UIListLayout")
+		rLayout.FillDirection = Enum.FillDirection.Vertical
+		rLayout.Padding = UDim.new(0, 6)
+		rLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		rLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		rLayout.Parent = panelHandle.rightRail
+
+		for idx, rName in ipairs(RARITY_RAIL_ORDER) do
+			local btn = ChunkyUI.createDetachedTab({
+				name = "RarityTab_" .. rName,
+				text = if rName == "All" then "★ All" else rName,
+				color = RARITY_TILE_COLORS[rName] or Palette.Colors.SlateSilver,
+				size = UDim2.new(1, 0, 0, 36),
+				parent = panelHandle.rightRail,
+				layoutOrder = idx,
+				zIndex = 27,
+				onClick = function()
+					activeRarityId = rName
+					rebuildGrid(State.get())
+				end,
+			})
+			rarityRailButtons[rName] = btn
+		end
+	end
+
+	-- Top Horizontal Zone Filter Strip (All | Dock | Sea | Coral | Night | Mythic)
+	local zoneStrip = Instance.new("Frame")
+	zoneStrip.Name = "ZoneStrip"
+	zoneStrip.Size = UDim2.new(1, 0, 0, 32)
+	zoneStrip.Position = UDim2.new(0, 0, 0, 0)
+	zoneStrip.BackgroundTransparency = 1
+	zoneStrip.ZIndex = 26
+	zoneStrip.Parent = panelHandle.body
+
+	local zLayout = Instance.new("UIListLayout")
+	zLayout.FillDirection = Enum.FillDirection.Horizontal
+	zLayout.Padding = UDim.new(0, 5)
+	zLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	zLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	zLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	zLayout.Parent = zoneStrip
+
+	for i, z in ipairs(ZONE_TABS) do
+		local btn = ChunkyUI.createGlossyButton({
+			name = "Zone_" .. z.id,
+			text = z.icon .. " " .. z.shortTitle,
+			size = UDim2.new(1 / #ZONE_TABS, -5, 0, 30),
+			color = z.bgColor,
+			textSize = 11,
+			cornerRadius = UDim.new(0, 8),
+			parent = zoneStrip,
+			zIndex = 28,
+			onClick = function()
+				activeZoneId = z.id
+				rebuildGrid(State.get())
+			end,
+		})
+		btn.LayoutOrder = i
+		btn.TextTruncate = Enum.TextTruncate.AtEnd
+		zoneButtons[z.id] = btn
+	end
+
+	-- Left Main Container (Live Luck Strip + Responsive 3-4 Col Fish Grid + Progress Bar)
 	local leftMain = ChunkyUI.createPanel({
 		name = "IndexGridContainer",
-		size = UDim2.new(0.63, -6, 1, -48),
-		position = UDim2.new(0, 0, 0, 0),
+		size = UDim2.new(0.63, -5, 1, -84),
+		position = UDim2.new(0, 0, 0, 38),
 		bgColor = Palette.Colors.DarkInnerBg,
+		cornerRadius = UDim.new(0, 12),
 		parent = panelHandle.body,
 		zIndex = 26,
 	})
 
-	-- Left Zone Selector Column (ALL 4 tabs cleanly sized at 25% - 5px -> ZERO vertical overflow!)
-	local zoneCol = Instance.new("Frame")
-	zoneCol.Name = "ZoneTabs"
-	zoneCol.Size = UDim2.new(0, 88, 1, -12)
-	zoneCol.Position = UDim2.new(0, 6, 0, 6)
-	zoneCol.BackgroundTransparency = 1
-	zoneCol.ZIndex = 27
-	zoneCol.Parent = leftMain
-
-	local zLayout = Instance.new("UIListLayout")
-	zLayout.Padding = UDim.new(0, 6)
-	zLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	zLayout.Parent = zoneCol
-
-	for i, z in ipairs(ZONE_TABS) do
-		local btn = Instance.new("TextButton")
-		btn.Name = "Zone_" .. z.id
-		btn.Size = UDim2.new(1, 0, 1 / #ZONE_TABS, -4)
-		btn.BackgroundColor3 = z.bgColor
-		btn.BorderSizePixel = 0
-		btn.Text = ""
-		btn.AutoButtonColor = false
-		btn.LayoutOrder = i
-		btn.ZIndex = 28
-		btn.Parent = zoneCol
-		ChunkyUI.addCorner(btn, UDim.new(0, 9))
-		ChunkyUI.addStroke(btn, 2.2, Palette.Colors.OutlineDark)
-
-		ChunkyUI.createLabel({
-			name = "Icon",
-			text = z.icon,
-			size = UDim2.new(1, 0, 0, 20),
-			position = UDim2.new(0, 0, 0, 4),
-			textColor = Color3.fromRGB(255, 255, 255),
-			textSize = 16,
-			parent = btn,
-			zIndex = 29,
-			stroke = true,
-		})
-
-		local titleLbl = ChunkyUI.createLabel({
-			name = "Title",
-			text = z.title,
-			size = UDim2.new(1, -8, 0, 28),
-			position = UDim2.new(0, 4, 0, 22),
-			textColor = Color3.fromRGB(255, 255, 255),
-			textSize = 11,
-			parent = btn,
-			zIndex = 29,
-			stroke = true,
-		})
-
-		local countLbl = ChunkyUI.createLabel({
-			name = "Count",
-			text = "0/10",
-			size = UDim2.new(1, -8, 0, 16),
-			position = UDim2.new(0, 4, 1, -18),
-			textColor = Color3.fromRGB(255, 244, 180),
-			textSize = 11,
-			parent = btn,
-			zIndex = 29,
-			stroke = true,
-		})
-
-		btn.Activated:Connect(function()
-			activeZoneId = z.id
-			rebuildGrid(State.get())
-		end)
-
-		zoneButtons[z.id] = { btn = btn, countLbl = countLbl, titleLbl = titleLbl }
-	end
-
-	-- Top Live Luck Strip above Grid
+	-- Top Live Luck Strip inside Left Main
 	local luckStrip = ChunkyUI.createPanel({
 		name = "LuckStrip",
-		size = UDim2.new(1, -106, 0, 24),
-		position = UDim2.new(0, 100, 0, 6),
+		size = UDim2.new(1, -12, 0, 24),
+		position = UDim2.new(0, 6, 0, 6),
 		bgColor = Palette.Colors.DarkCardBg,
+		cornerRadius = UDim.new(0, 7),
+		strokeThickness = 1.8,
 		parent = leftMain,
 		zIndex = 27,
 	})
 	luckStripLbl = ChunkyUI.createLabel({
 		name = "LuckStripText",
-		text = "🍀 Live Luck: x1.00 • Click any fish for exact % Catch Chance!",
+		text = "🍀 Live Luck: x1.00 • Select any fish for live % Catch Odds!",
 		size = UDim2.new(1, -10, 1, 0),
 		position = UDim2.new(0, 5, 0, 0),
-		textColor = Color3.fromRGB(168, 244, 198),
-		textSize = 10,
+		textColor = Palette.Colors.SeafoamRim,
+		textSize = 11,
 		parent = luckStrip,
 		zIndex = 28,
 		stroke = true,
 	})
 	luckStripLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
-	-- Center 4-Column Square 3D Silhouette Grid
+	-- Responsive 3-4 Column Double-Framed Fish Grid
 	gridScroll = Instance.new("ScrollingFrame")
 	gridScroll.Name = "FishGrid"
-	gridScroll.Size = UDim2.new(1, -104, 1, -78)
-	gridScroll.Position = UDim2.new(0, 100, 0, 34)
+	gridScroll.Size = UDim2.new(1, -12, 1, -74)
+	gridScroll.Position = UDim2.new(0, 6, 0, 34)
 	gridScroll.BackgroundTransparency = 1
 	gridScroll.BorderSizePixel = 0
 	gridScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
@@ -678,22 +784,89 @@ function IndexController.mount(menusGui: ScreenGui)
 	ChunkyUI.styleScrollFrame(gridScroll)
 
 	local gridLayout = Instance.new("UIGridLayout")
-	gridLayout.CellSize = UDim2.fromOffset(88, 92)
-	gridLayout.CellPadding = UDim2.fromOffset(6, 6)
+	gridLayout.CellSize = UDim2.fromOffset(102, 108)
+	gridLayout.CellPadding = UDim2.fromOffset(7, 7)
 	gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	gridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
 	gridLayout.Parent = gridScroll
 
-	-- Bottom Chunky Green Progress Bar
+	recalcGrid = ChunkyUI.bindResponsiveGrid(gridScroll, gridLayout, {
+		minCols = 3,
+		maxCols = 4,
+		targetCellWidth = 104,
+		aspectRatio = 1.06,
+		padX = 7,
+		padY = 7,
+	})
+
+	-- Smart Empty-Filter Callout (shown when Zone + Rarity combination has 0 species!)
+	emptyFilterBox = ChunkyUI.createPanel({
+		name = "EmptyFilterBox",
+		size = UDim2.new(1, -24, 0, 114),
+		position = UDim2.fromScale(0.5, 0.48),
+		anchorPoint = Vector2.new(0.5, 0.5),
+		bgColor = Palette.Colors.DarkCardBg,
+		cornerRadius = UDim.new(0, 11),
+		strokeColor = Palette.Colors.SeafoamRim,
+		strokeThickness = 2.0,
+		parent = leftMain,
+		zIndex = 32,
+	})
+	emptyFilterBox.Visible = false
+
+	emptyFilterLbl = ChunkyUI.createLabel({
+		name = "EmptyMsg",
+		text = "No fish match this filter.",
+		size = UDim2.new(1, -16, 0, 38),
+		position = UDim2.new(0, 8, 0, 10),
+		textColor = Palette.Colors.SailCream,
+		textSize = 13,
+		parent = emptyFilterBox,
+		zIndex = 33,
+		stroke = true,
+	})
+
+	ChunkyUI.createGlossyButton({
+		name = "ResetZonesBtn",
+		text = "Show All Zones",
+		size = UDim2.new(0.46, 0, 0, 34),
+		position = UDim2.new(0.03, 0, 1, -12),
+		anchorPoint = Vector2.new(0, 1),
+		color = Palette.Colors.HeaderSky,
+		textSize = 12,
+		parent = emptyFilterBox,
+		zIndex = 33,
+		onClick = function()
+			activeZoneId = "AllZones"
+			rebuildGrid(State.get())
+		end,
+	})
+
+	ChunkyUI.createGlossyButton({
+		name = "ResetRarityBtn",
+		text = "Show All Rarities",
+		size = UDim2.new(0.46, 0, 0, 34),
+		position = UDim2.new(0.97, 0, 1, -12),
+		anchorPoint = Vector2.new(1, 1),
+		color = Palette.Colors.HeaderGold,
+		textSize = 12,
+		parent = emptyFilterBox,
+		zIndex = 33,
+		onClick = function()
+			activeRarityId = "All"
+			rebuildGrid(State.get())
+		end,
+	})
+
+	-- Bottom Segmented Pixel Progress Bar
 	local progTrack = Instance.new("Frame")
 	progTrack.Name = "ZoneProgressTrack"
-	progTrack.Size = UDim2.new(1, -106, 0, 30)
-	progTrack.Position = UDim2.new(0, 100, 1, -36)
-	progTrack.BackgroundColor3 = Color3.fromRGB(12, 14, 20)
+	progTrack.Size = UDim2.new(1, -12, 0, 28)
+	progTrack.Position = UDim2.new(0, 6, 1, -34)
+	progTrack.BackgroundColor3 = Palette.Colors.DarkPanelBg
 	progTrack.BorderSizePixel = 0
 	progTrack.ZIndex = 27
 	progTrack.Parent = leftMain
-	ChunkyUI.addCorner(progTrack, UDim.new(0, 8))
 	ChunkyUI.addStroke(progTrack, 2.2, Palette.Colors.OutlineDark)
 
 	progressFill = Instance.new("Frame")
@@ -703,53 +876,59 @@ function IndexController.mount(menusGui: ScreenGui)
 	progressFill.BorderSizePixel = 0
 	progressFill.ZIndex = 28
 	progressFill.Parent = progTrack
-	ChunkyUI.addCorner(progressFill, UDim.new(0, 6))
-	ChunkyUI.addVerticalGradient(progressFill, Palette.Colors.Success)
+	ChunkyUI.addPixelProgressSegments(progTrack, 10, 29)
 
 	progressLabel = ChunkyUI.createLabel({
 		name = "ProgText",
-		text = "0 / 10 Discovered",
+		text = "0 / 27 Discovered",
 		size = UDim2.fromScale(1, 1),
-		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 15,
+		textColor = Palette.Colors.SailCream,
+		textSize = 11,
+		font = Palette.Fonts.Heading,
 		parent = progTrack,
-		zIndex = 29,
+		zIndex = 30,
 		stroke = true,
 	})
 
-	-- SPACIOUS RIGHT-SIDE INSPECTOR & REWARDS PANE (zero cramped/overlapping labels!)
+	-- RIGHT-SIDE COASTAL INSPECTOR & REWARDS PANE
 	local rightCol = Instance.new("Frame")
 	rightCol.Name = "InspectorCol"
-	rightCol.Size = UDim2.new(0.37, -2, 1, -48)
-	rightCol.Position = UDim2.new(0.63, 2, 0, 0)
+	rightCol.Size = UDim2.new(0.37, -3, 1, -84)
+	rightCol.Position = UDim2.new(0.63, 3, 0, 38)
 	rightCol.BackgroundTransparency = 1
 	rightCol.ZIndex = 26
 	rightCol.Parent = panelHandle.body
 
 	local previewBox = ChunkyUI.createPanel({
 		name = "PreviewBox",
-		size = UDim2.new(1, 0, 0.62, -4),
+		size = UDim2.new(1, 0, 0.61, -3),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkCardBg,
+		cornerRadius = UDim.new(0, 12),
 		parent = rightCol,
 		zIndex = 27,
 	})
 
 	previewStage = Instance.new("Frame")
 	previewStage.Name = "PreviewStage"
-	previewStage.Size = UDim2.new(1, -16, 0, 108)
-	previewStage.Position = UDim2.new(0, 8, 0, 8)
+	previewStage.Size = UDim2.new(1, -14, 0, 96)
+	previewStage.Position = UDim2.new(0, 7, 0, 7)
 	previewStage.BackgroundColor3 = Palette.Colors.DarkInnerBg
 	previewStage.BorderSizePixel = 0
 	previewStage.ZIndex = 28
 	previewStage.Parent = previewBox
-	ChunkyUI.addCorner(previewStage, UDim.new(0, 10))
-	ChunkyUI.addStroke(previewStage, 2.2, Palette.Colors.HeaderSky)
+	ChunkyUI.addStroke(previewStage, 2.2, Palette.Colors.PixelBorder)
+	ChunkyUI.addCardAura(previewStage, Palette.Colors.PixelBorder, {
+		sunburst = true,
+		isSilhouette = true,
+		spinSpeed = 24,
+		zIndex = 28,
+	})
 
 	previewViewport = ChunkyUI.createFishViewport({
 		parent = previewStage,
 		fishId = selectedFishId,
-		size = UDim2.fromScale(0.92, 0.90),
+		size = UDim2.fromScale(0.92, 0.88),
 		position = UDim2.fromScale(0.5, 0.5),
 		anchorPoint = Vector2.new(0.5, 0.5),
 		silhouette = true,
@@ -758,7 +937,7 @@ function IndexController.mount(menusGui: ScreenGui)
 
 	previewRarityPill = Instance.new("Frame")
 	previewRarityPill.Name = "RarityPill"
-	previewRarityPill.Size = UDim2.fromOffset(82, 20)
+	previewRarityPill.Size = UDim2.fromOffset(78, 19)
 	previewRarityPill.Position = UDim2.new(1, -6, 0, 6)
 	previewRarityPill.AnchorPoint = Vector2.new(1, 0)
 	previewRarityPill.BackgroundColor3 = RARITY_TILE_COLORS.Common
@@ -772,7 +951,7 @@ function IndexController.mount(menusGui: ScreenGui)
 		name = "PreviewRarity",
 		text = "COMMON",
 		size = UDim2.fromScale(1, 1),
-		textColor = Color3.fromRGB(255, 255, 255),
+		textColor = Palette.Colors.SailCream,
 		textSize = 10,
 		parent = previewRarityPill,
 		zIndex = 31,
@@ -782,22 +961,21 @@ function IndexController.mount(menusGui: ScreenGui)
 	previewNameLbl = ChunkyUI.createLabel({
 		name = "PreviewName",
 		text = "???",
-		size = UDim2.new(1, -16, 0, 22),
-		position = UDim2.new(0, 8, 0, 120),
-		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 16,
+		size = UDim2.new(1, -14, 0, 21),
+		position = UDim2.new(0, 7, 0, 107),
+		textColor = Palette.Colors.SailCream,
+		textSize = 15,
 		parent = previewBox,
 		zIndex = 29,
 		stroke = true,
 	})
 	previewNameLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
-	-- Dedicated Highlighted Catch Chance % Pill (shown for EVERY clicked fish!)
 	chancePill = Instance.new("Frame")
 	chancePill.Name = "CatchChancePill"
-	chancePill.Size = UDim2.new(1, -16, 0, 42)
-	chancePill.Position = UDim2.new(0, 8, 0, 146)
-	chancePill.BackgroundColor3 = Color3.fromRGB(18, 28, 42)
+	chancePill.Size = UDim2.new(1, -14, 0, 40)
+	chancePill.Position = UDim2.new(0, 7, 0, 131)
+	chancePill.BackgroundColor3 = Palette.Colors.DarkInnerBg
 	chancePill.BorderSizePixel = 0
 	chancePill.ZIndex = 28
 	chancePill.Parent = previewBox
@@ -807,10 +985,10 @@ function IndexController.mount(menusGui: ScreenGui)
 	chanceMainLbl = ChunkyUI.createLabel({
 		name = "ChanceMain",
 		text = "🎯 18.4% Chance",
-		size = UDim2.new(1, -10, 0, 22),
-		position = UDim2.new(0, 5, 0, 2),
-		textColor = Color3.fromRGB(255, 236, 128),
-		textSize = 14,
+		size = UDim2.new(1, -8, 0, 20),
+		position = UDim2.new(0, 4, 0, 2),
+		textColor = Palette.Colors.HarborBrass,
+		textSize = 13,
 		parent = chancePill,
 		zIndex = 29,
 		stroke = true,
@@ -819,9 +997,9 @@ function IndexController.mount(menusGui: ScreenGui)
 	chanceBaseLbl = ChunkyUI.createLabel({
 		name = "ChanceBase",
 		text = "Base: 18.4%",
-		size = UDim2.new(1, -10, 0, 16),
-		position = UDim2.new(0, 5, 0, 23),
-		textColor = Color3.fromRGB(172, 214, 246),
+		size = UDim2.new(1, -8, 0, 15),
+		position = UDim2.new(0, 4, 0, 22),
+		textColor = Palette.Colors.DarkMutedText,
 		textSize = 10,
 		parent = chancePill,
 		zIndex = 29,
@@ -831,10 +1009,10 @@ function IndexController.mount(menusGui: ScreenGui)
 	previewStatsLbl = ChunkyUI.createLabel({
 		name = "PreviewStats",
 		text = "???",
-		size = UDim2.new(1, -16, 0, 38),
-		position = UDim2.new(0, 8, 1, -42),
-		textColor = Color3.fromRGB(178, 236, 194),
-		textSize = 11,
+		size = UDim2.new(1, -14, 0, 34),
+		position = UDim2.new(0, 7, 1, -38),
+		textColor = Palette.Colors.SeafoamRim,
+		textSize = 10,
 		parent = previewBox,
 		zIndex = 29,
 	})
@@ -843,20 +1021,22 @@ function IndexController.mount(menusGui: ScreenGui)
 	-- Right-Bottom Milestone Rewards Sub-Card
 	local rewardsBox = ChunkyUI.createPanel({
 		name = "RewardsBox",
-		size = UDim2.new(1, 0, 0.38, -2),
-		position = UDim2.new(0, 0, 0.62, 2),
-		bgColor = Color3.fromRGB(20, 28, 24),
+		size = UDim2.new(1, 0, 0.39, -3),
+		position = UDim2.new(0, 0, 0.61, 3),
+		bgColor = Palette.Colors.DarkCardBg,
+		rimColor = Palette.Colors.Success,
+		strokeColor = Palette.Colors.Success,
+		strokeThickness = 2.2,
 		parent = rightCol,
 		zIndex = 27,
 	})
-	ChunkyUI.addStroke(rewardsBox, 2.4, Color3.fromRGB(48, 178, 86))
 
 	rewardDescLbl = ChunkyUI.createLabel({
 		name = "RewardsTitle",
 		text = "Zone Rewards:",
-		size = UDim2.new(1, -12, 0, 20),
-		position = UDim2.new(0, 6, 0, 4),
-		textColor = Color3.fromRGB(196, 248, 204),
+		size = UDim2.new(1, -12, 0, 19),
+		position = UDim2.new(0, 6, 0, 5),
+		textColor = Color3.fromRGB(196, 248, 212),
 		textSize = 11,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = rewardsBox,
@@ -866,7 +1046,7 @@ function IndexController.mount(menusGui: ScreenGui)
 	rewardDescLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
 	local rRow = Instance.new("Frame")
-	rRow.Size = UDim2.new(1, -12, 0, 40)
+	rRow.Size = UDim2.new(1, -12, 0, 36)
 	rRow.Position = UDim2.new(0, 6, 0, 26)
 	rRow.BackgroundTransparency = 1
 	rRow.ZIndex = 28
@@ -877,6 +1057,8 @@ function IndexController.mount(menusGui: ScreenGui)
 		size = UDim2.new(0.48, 0, 1, 0),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkCardBg,
+		cornerRadius = UDim.new(0, 8),
+		strokeThickness = 1.8,
 		parent = rRow,
 		zIndex = 28,
 	})
@@ -885,7 +1067,7 @@ function IndexController.mount(menusGui: ScreenGui)
 		text = "$450",
 		size = UDim2.fromScale(1, 1),
 		textColor = Palette.Colors.Success,
-		textSize = 14,
+		textSize = 13,
 		parent = rCashCard,
 		zIndex = 29,
 		stroke = true,
@@ -896,6 +1078,8 @@ function IndexController.mount(menusGui: ScreenGui)
 		size = UDim2.new(0.48, 0, 1, 0),
 		position = UDim2.new(0.52, 0, 0, 0),
 		bgColor = Palette.Colors.DarkCardBg,
+		cornerRadius = UDim.new(0, 8),
+		strokeThickness = 1.8,
 		parent = rRow,
 		zIndex = 28,
 	})
@@ -903,8 +1087,8 @@ function IndexController.mount(menusGui: ScreenGui)
 		name = "Amt",
 		text = "+2 🦪",
 		size = UDim2.fromScale(1, 1),
-		textColor = Color3.fromRGB(208, 152, 255),
-		textSize = 14,
+		textColor = Color3.fromRGB(214, 168, 255),
+		textSize = 13,
 		parent = rPearlCard,
 		zIndex = 29,
 		stroke = true,
@@ -913,11 +1097,11 @@ function IndexController.mount(menusGui: ScreenGui)
 	zoneClaimBtn = ChunkyUI.createGlossyButton({
 		name = "ZoneClaimBtn",
 		text = "LOCKED",
-		size = UDim2.new(1, -12, 0, 34),
+		size = UDim2.new(1, -12, 0, 32),
 		position = UDim2.new(0.5, 0, 1, -6),
 		anchorPoint = Vector2.new(0.5, 1),
-		color = Color3.fromRGB(72, 80, 98),
-		textSize = 14,
+		color = Color3.fromRGB(36, 60, 78),
+		textSize = 13,
 		parent = rewardsBox,
 		zIndex = 29,
 		onClick = function()
@@ -932,10 +1116,10 @@ function IndexController.mount(menusGui: ScreenGui)
 	claimAllBtn = ChunkyUI.createGlossyButton({
 		name = "ClaimAllIndexBtn",
 		text = "CLAIM ALL (0)",
-		size = UDim2.new(1, 0, 0, 40),
-		position = UDim2.new(0, 0, 1, -40),
+		size = UDim2.new(1, 0, 0, 38),
+		position = UDim2.new(0, 0, 1, -38),
 		color = Palette.Colors.HeaderSky,
-		textSize = 18,
+		textSize = 17,
 		parent = panelHandle.body,
 		zIndex = 28,
 		onClick = function()

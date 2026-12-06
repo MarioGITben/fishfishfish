@@ -617,8 +617,8 @@ function BoatAndSharkController.Init()
 				local outer = Instance.new("Part")
 				outer.Name = "OuterRing"
 				outer.Shape = Enum.PartType.Cylinder
-				outer.Size = Vector3.new(0.28, 52, 52)
-				outer.CFrame = CFrame.new(pos + Vector3.new(0, 0.22, 0)) * CFrame.Angles(0, 0, math.rad(90))
+				outer.Size = Vector3.new(0.24, 52, 52)
+				outer.CFrame = CFrame.new(pos + Vector3.new(0, 0.14, 0)) * CFrame.Angles(0, 0, math.rad(90))
 				outer.Color = Color3.fromRGB(58, 224, 255)
 				outer.Material = Enum.Material.Neon
 				outer.Transparency = 0.62
@@ -632,8 +632,8 @@ function BoatAndSharkController.Init()
 				local inner = Instance.new("Part")
 				inner.Name = "InnerRing"
 				inner.Shape = Enum.PartType.Cylinder
-				inner.Size = Vector3.new(0.35, 20, 20)
-				inner.CFrame = CFrame.new(pos + Vector3.new(0, 0.30, 0)) * CFrame.Angles(0, 0, math.rad(90))
+				inner.Size = Vector3.new(0.24, 20, 20)
+				inner.CFrame = CFrame.new(pos + Vector3.new(0, 0.44, 0)) * CFrame.Angles(0, 0, math.rad(90))
 				inner.Color = Color3.fromRGB(255, 206, 56)
 				inner.Material = Enum.Material.Neon
 				inner.Transparency = 0.52
@@ -644,12 +644,12 @@ function BoatAndSharkController.Init()
 				inner.CastShadow = false
 				inner.Parent = m
 
-				-- Subtle translucent golden sea-mist (invisible from Harbor, barely visible on the distant Deep-Sea horizon!)
+				-- Subtle translucent golden sea-mist (strictly above rings with zero overlap; barely visible on the distant Deep-Sea horizon!)
 				local beacon = Instance.new("Part")
 				beacon.Name = "SeaBeacon"
 				beacon.Shape = Enum.PartType.Cylinder
 				beacon.Size = Vector3.new(42, 6.5, 6.5)
-				beacon.CFrame = CFrame.new(pos + Vector3.new(0, 21, 0)) * CFrame.Angles(0, 0, math.rad(90))
+				beacon.CFrame = CFrame.new(pos + Vector3.new(0, 22.0, 0)) * CFrame.Angles(0, 0, math.rad(90))
 				beacon.Color = Color3.fromRGB(255, 224, 118)
 				beacon.Material = Enum.Material.Neon
 				beacon.Transparency = 0.85

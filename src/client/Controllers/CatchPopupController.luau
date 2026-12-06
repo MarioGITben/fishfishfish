@@ -185,36 +185,39 @@ function CatchPopupController.show(result: any)
 		local firstMut = if #mutList > 0 then mutList[1] else nil
 		local _, centerPos, maxDim = ChunkyUI.setViewportFish(fishViewport, result.fishId, false, firstMut)
 		fishViewport.Visible = true
-		local showSunburst = (rarity == "Epic" or rarity == "Legendary" or rarity == "Mythic")
 		if sunburstFrame then
-			sunburstFrame.Visible = showSunburst
+			sunburstFrame.Visible = true
+			local rayTrans = if isHighRarity then 0.72 else 0.84
 			for _, ray in ipairs(sunburstFrame:GetChildren()) do
 				if ray:IsA("Frame") then
 					ray.BackgroundColor3 = if rarity == "Mythic" then Color3.fromRGB(92, 240, 255) else tier.color
+					ray.BackgroundTransparency = rayTrans
 				end
 			end
 		end
-		-- Gently spin the 3D camera around the fish (and rotate sunburst rays) on all High Rarities & Mutated catches!
-		if (isHighRarity or #mutList > 0) and centerPos and maxDim and fishViewport.CurrentCamera then
-			local vpCam = fishViewport.CurrentCamera
-			local startT = os.clock()
-			local radius = maxDim * 1.65
-			local camY = maxDim * 0.36
-			local spinSpeed = if rarity == "Mythic" then 1.55 elseif rarity == "Legendary" then 1.35 else 1.1
-			spinConn = RunService.RenderStepped:Connect(function()
-				if activeToken ~= myToken or not vpCam.Parent then
-					stopViewportSpin()
-					return
-				end
-				local dtSince = os.clock() - startT
+		-- Always animate the rotating sunburst rays behind caught fish (+ gently orbit 3D camera on Rare+/Mutated!)
+		local vpCam = fishViewport.CurrentCamera
+		local startT = os.clock()
+		local shouldSpinCam = (isHighRarity or #mutList > 0) and centerPos ~= nil and maxDim ~= nil and vpCam ~= nil
+		local radius = if maxDim then maxDim * 1.65 else 2.5
+		local camY = if maxDim then maxDim * 0.36 else 0.5
+		local spinSpeed = if rarity == "Mythic" then 1.55 elseif rarity == "Legendary" then 1.35 else 1.1
+		local burstSpeed = if rarity == "Mythic" then 42 elseif isHighRarity then 28 else 18
+		spinConn = RunService.RenderStepped:Connect(function()
+			if activeToken ~= myToken then
+				stopViewportSpin()
+				return
+			end
+			local dtSince = os.clock() - startT
+			if shouldSpinCam and vpCam and vpCam.Parent and centerPos then
 				local angle = -math.rad(42) + dtSince * spinSpeed
 				local camPos = centerPos + Vector3.new(math.sin(angle) * radius, camY, -math.cos(angle) * radius)
 				vpCam.CFrame = CFrame.lookAt(camPos, centerPos)
-				if sunburstFrame and sunburstFrame.Visible then
-					sunburstFrame.Rotation = (dtSince * (if rarity == "Mythic" then 42 else 28)) % 360
-				end
-			end)
-		end
+			end
+			if sunburstFrame and sunburstFrame.Visible then
+				sunburstFrame.Rotation = (dtSince * burstSpeed) % 360
+			end
+		end)
 	elseif fishViewport then
 		fishViewport.Visible = false
 		if sunburstFrame then
@@ -333,10 +336,11 @@ function CatchPopupController.Init()
 
 	popupFrame = ChunkyUI.createPanel({
 		name = "CatchPopup",
-		size = UDim2.fromOffset(356, 264),
+		size = UDim2.fromOffset(364, 268),
 		position = UDim2.new(0.5, 0, 0.34, 0),
 		anchorPoint = Vector2.new(0.5, 0.5),
 		bgColor = Palette.Colors.DarkPanelBg,
+		cornerDots = true,
 		parent = gui,
 		zIndex = 10,
 	})
@@ -381,7 +385,7 @@ function CatchPopupController.Init()
 		size = UDim2.new(1, -20, 0, 28),
 		position = UDim2.new(0, 10, 0, 10),
 		textColor = Palette.Colors.Highlight,
-		textSize = 22,
+		textSize = 17,
 		font = Palette.Fonts.Banner,
 		parent = popupFrame,
 		zIndex = 12,

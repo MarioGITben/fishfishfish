@@ -228,8 +228,9 @@ end
 function AutoRodController.mount(menusGui: ScreenGui)
 	panelHandle = SidePanel.create({
 		menuId = "AutoRods",
-		title = "⚡ Auto Rods Manager",
-		headerColor = Color3.fromRGB(238, 134, 48),
+		title = "Auto Rods Manager",
+		icon = "⚡",
+		headerColor = Palette.Colors.DockWood,
 		parent = menusGui,
 		layout = "Center",
 		widthScale = 0.62,

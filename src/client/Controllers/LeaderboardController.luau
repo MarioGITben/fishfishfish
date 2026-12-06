@@ -432,7 +432,8 @@ end
 function LeaderboardController.mount(menusGui: ScreenGui)
 	panel = SidePanel.create({
 		menuId = "Leaderboard",
-		title = "🏆 Harbor Leaderboards",
+		title = "Harbor Leaderboards",
+		icon = "🏆",
 		layout = "Center",
 		maxWidth = 560,
 		maxHeight = 472,

@@ -279,8 +279,9 @@ end
 function DailyRewardController.mount(menusGui: ScreenGui)
 	panelHandle = SidePanel.create({
 		menuId = "Daily",
-		title = "🎁 Daily Rewards & Potions",
-		headerColor = Palette.Colors.HeaderGold,
+		title = "Daily Rewards & Potions",
+		icon = "🎁",
+		headerColor = Palette.Colors.Success,
 		parent = menusGui,
 		layout = "Center",
 		widthScale = 0.66,

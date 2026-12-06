@@ -167,7 +167,8 @@ end
 function FusionController.mount(menusGui: ScreenGui)
 	panelHandle = SidePanel.create({
 		menuId = "Fusion",
-		title = "⚡ Fish Fusion",
+		title = "Fish Fusion",
+		icon = "⚡",
 		headerColor = Palette.Colors.HeaderPurple,
 		parent = menusGui,
 		layout = "Center",

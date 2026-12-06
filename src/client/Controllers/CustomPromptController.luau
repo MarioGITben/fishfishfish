@@ -15,6 +15,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Format = require(Shared.Util.Format)
+local Palette = require(Shared.Config.Palette)
 
 local State = require(script.Parent.Parent.State)
 local InputMode = require(script.Parent.Parent.UI.InputMode)
@@ -225,7 +226,7 @@ local function pulseKeycap(pressed: boolean)
 		TweenService:Create(
 			activeKeyBox,
 			TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ BackgroundColor3 = if pressed then Color3.fromRGB(116, 124, 140) else Color3.fromRGB(82, 86, 96) }
+			{ BackgroundColor3 = if pressed then Palette.Colors.CardHoverBg else Palette.Colors.DarkCardBg }
 		):Play()
 	end
 end
@@ -252,13 +253,13 @@ local function showCustomPrompt(prompt: ProximityPrompt, inputType: Enum.Proximi
 		elseif isTouch then "TAP"
 		else (prompt.KeyboardKeyCode.Name ~= "" and prompt.KeyboardKeyCode.Name or "E")
 
-	-- Sleek dark rounded interaction card projected cleanly into ScreenGui (immune to 3D BillboardGui occlusion/AlwaysOnTop quirks)
+	-- Clean Dark Voxel 0px double-bordered interaction box projected cleanly into ScreenGui
 	local card = Instance.new("TextButton")
 	card.Name = "ModernPromptCard"
-	card.Size = UDim2.fromOffset(228, 68)
+	card.Size = UDim2.fromOffset(234, 66)
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
-	card.BackgroundColor3 = Color3.fromRGB(24, 28, 36)
-	card.BackgroundTransparency = 0.04
+	card.BackgroundColor3 = Palette.Colors.DarkPanelBg
+	card.BackgroundTransparency = 0
 	card.BorderSizePixel = 0
 	card.Text = ""
 	card.AutoButtonColor = false
@@ -266,59 +267,61 @@ local function showCustomPrompt(prompt: ProximityPrompt, inputType: Enum.Proximi
 	card.Parent = promptScreenGui
 	positionPromptCard(card, adornee)
 
-	local cardCorner = Instance.new("UICorner")
-	cardCorner.CornerRadius = UDim.new(0, 14)
-	cardCorner.Parent = card
-
 	local cardStroke = Instance.new("UIStroke")
-	cardStroke.Thickness = 2.2
-	cardStroke.Color = Color3.fromRGB(72, 186, 255)
-	cardStroke.Transparency = 0.35
+	cardStroke.Thickness = 2.8
+	cardStroke.Color = Palette.Colors.OutlineDark
 	cardStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	cardStroke.LineJoinMode = Enum.LineJoinMode.Miter
 	cardStroke.Parent = card
 
-	local cardGrad = Instance.new("UIGradient")
-	cardGrad.Rotation = 90
-	cardGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(46, 52, 66)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 25, 33)),
-	})
-	cardGrad.Parent = card
+	local innerCard = Instance.new("Frame")
+	innerCard.Name = "PixelInner"
+	innerCard.Size = UDim2.new(1, -6, 1, -6)
+	innerCard.Position = UDim2.fromOffset(3, 3)
+	innerCard.BackgroundTransparency = 1
+	innerCard.ZIndex = 16
+	innerCard.Parent = card
+	local innerStroke = Instance.new("UIStroke")
+	innerStroke.Thickness = 1.6
+	innerStroke.Color = Palette.Colors.PixelBorder
+	innerStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	innerStroke.LineJoinMode = Enum.LineJoinMode.Miter
+	innerStroke.Parent = innerCard
 
-	-- Circular dark-gray outer badge on left
+	-- Crisp 0px square voxel keycap well on left
 	local circle = Instance.new("Frame")
 	circle.Name = "KeyCircle"
-	circle.Size = UDim2.fromOffset(46, 46)
+	circle.Size = UDim2.fromOffset(44, 44)
 	circle.Position = UDim2.new(0, 11, 0.5, 0)
 	circle.AnchorPoint = Vector2.new(0, 0.5)
-	circle.BackgroundColor3 = Color3.fromRGB(64, 67, 74)
+	circle.BackgroundColor3 = Palette.Colors.DarkInnerBg
 	circle.BorderSizePixel = 0
 	circle.ZIndex = 17
 	circle.Parent = card
 
-	local circleCorner = Instance.new("UICorner")
-	circleCorner.CornerRadius = UDim.new(1, 0)
-	circleCorner.Parent = circle
+	local circleStroke = Instance.new("UIStroke")
+	circleStroke.Thickness = 2.0
+	circleStroke.Color = Palette.Colors.OutlineDark
+	circleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	circleStroke.LineJoinMode = Enum.LineJoinMode.Miter
+	circleStroke.Parent = circle
 
-	-- Crisp white-outlined rounded-square keycap inside the circle
+	-- Crisp 0px gold-framed square keycap inside the well
 	local keyBox = Instance.new("Frame")
 	keyBox.Name = "KeyCap"
-	keyBox.Size = UDim2.fromOffset(if isTouch then 34 else 28, 28)
+	keyBox.Size = UDim2.fromOffset(if isTouch then 36 else 30, 30)
 	keyBox.Position = UDim2.fromScale(0.5, 0.5)
 	keyBox.AnchorPoint = Vector2.new(0.5, 0.5)
-	keyBox.BackgroundColor3 = Color3.fromRGB(82, 86, 96)
+	keyBox.BackgroundColor3 = Palette.Colors.DarkCardBg
 	keyBox.BorderSizePixel = 0
 	keyBox.ZIndex = 18
 	keyBox.Parent = circle
 
-	local keyCorner = Instance.new("UICorner")
-	keyCorner.CornerRadius = UDim.new(0, 7)
-	keyCorner.Parent = keyBox
-
 	local keyStroke = Instance.new("UIStroke")
-	keyStroke.Thickness = 2.6
-	keyStroke.Color = Color3.fromRGB(255, 255, 255)
+	keyStroke.Thickness = 2.2
+	keyStroke.Color = Palette.Colors.HarborBrass
 	keyStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	keyStroke.LineJoinMode = Enum.LineJoinMode.Miter
 	keyStroke.Parent = keyBox
 
 	local keyScale = Instance.new("UIScale")
@@ -331,39 +334,39 @@ local function showCustomPrompt(prompt: ProximityPrompt, inputType: Enum.Proximi
 	keyLbl.Name = "KeyText"
 	keyLbl.Size = UDim2.fromScale(1, 1)
 	keyLbl.BackgroundTransparency = 1
-	keyLbl.FontFace = Font.fromEnum(Enum.Font.GothamBold)
+	keyLbl.FontFace = Palette.Fonts.Heading
 	keyLbl.Text = keyStr
-	keyLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-	keyLbl.TextSize = if isTouch then 11 else 16
+	keyLbl.TextColor3 = Palette.Colors.HarborBrass
+	keyLbl.TextSize = if isTouch then 9 else 14
 	keyLbl.ZIndex = 19
 	keyLbl.Parent = keyBox
 
-	-- Muted grey top Object label (e.g. "Market Stall")
+	-- Clean muted top Object label (e.g. "Market Stall")
 	local objLbl = Instance.new("TextLabel")
 	objLbl.Name = "ObjectLabel"
 	objLbl.Size = UDim2.new(1, -74, 0, 18)
-	objLbl.Position = UDim2.new(0, 68, 0, 12)
+	objLbl.Position = UDim2.new(0, 66, 0, 11)
 	objLbl.BackgroundTransparency = 1
-	objLbl.FontFace = Font.fromEnum(Enum.Font.GothamMedium)
+	objLbl.FontFace = Palette.Fonts.Body
 	objLbl.Text = objText
-	objLbl.TextColor3 = Color3.fromRGB(182, 188, 198)
-	objLbl.TextSize = 13
+	objLbl.TextColor3 = Palette.Colors.DarkMutedText
+	objLbl.TextSize = 12
 	objLbl.TextXAlignment = Enum.TextXAlignment.Left
 	objLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	objLbl.ZIndex = 17
 	objLbl.Parent = card
 	activeObjectLabel = objLbl
 
-	-- Bold crisp white bottom Action label (e.g. "Stock 5 Fish")
+	-- Bold crisp off-white bottom Action label (e.g. "Stock 5 Fish")
 	local actLbl = Instance.new("TextLabel")
 	actLbl.Name = "ActionLabel"
 	actLbl.Size = UDim2.new(1, -74, 0, 26)
-	actLbl.Position = UDim2.new(0, 68, 0, 30)
+	actLbl.Position = UDim2.new(0, 66, 0, 29)
 	actLbl.BackgroundTransparency = 1
-	actLbl.FontFace = Font.fromEnum(Enum.Font.GothamBold)
+	actLbl.FontFace = Palette.Fonts.Body
 	actLbl.Text = actText
-	actLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-	actLbl.TextSize = 18
+	actLbl.TextColor3 = Palette.Colors.SailCream
+	actLbl.TextSize = 17
 	actLbl.TextXAlignment = Enum.TextXAlignment.Left
 	actLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	actLbl.ZIndex = 17

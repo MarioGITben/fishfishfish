@@ -66,7 +66,8 @@ end
 function TeleportController.mount(menusGui: ScreenGui)
 	panel = SidePanel.create({
 		menuId = "Teleport",
-		title = "🧭 Harbor Station Travel",
+		title = "Harbor Station Travel",
+		icon = "🧭",
 		layout = "Center",
 		maxWidth = 490,
 		maxHeight = 456,

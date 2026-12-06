@@ -6,9 +6,13 @@
 -- 3. Wave-Bobbing Ocean Channel Buoys & Harbor Charter Boat ("WaveBobber")!
 -- 4. Gently Spinning Fusion Station Fish & Crystal Core ("FusionSpinner")!
 -- 5. Slowly Drifting MagicaVoxel Cumulus Clouds ("VoxelCloud")!
+-- 6. Dual Counter-Scrolling Animated Ocean Water Waves ("AnimatedWaterTex") & Lapping Harbor Shore Foam ("HarborShoreFoam")!
+-- 7. Gliding Coastal Seagulls circling high above the Harbor skyline + Subtle Coastal Wave Soundscape!
 
 local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 local DioramaMotionController = {}
@@ -36,10 +40,171 @@ type CloudEntry = {
 	offset: number,
 }
 
+type WaterTexEntry = {
+	tex: Texture,
+	scrollU: number,
+	scrollV: number,
+	dayColor: Color3,
+}
+
+type ShoreFoamEntry = {
+	part: BasePart,
+	basePos: Vector3,
+	dirZ: number,
+	phase: number,
+}
+
+type SeagullEntry = {
+	model: Model,
+	wingL: BasePart,
+	wingR: BasePart,
+	center: Vector3,
+	radiusX: number,
+	radiusZ: number,
+	speed: number,
+	angle: number,
+	phase: number,
+}
+
 local bobbers: { [Instance]: BobEntry } = {}
 local spinners: { [Instance]: SpinEntry } = {}
 local clouds: { [Instance]: CloudEntry } = {}
 local lighthouseBeams: { [Instance]: { part: BasePart, baseCF: CFrame } } = {}
+local waterTextures: { [Instance]: WaterTexEntry } = {}
+local shoreFoams: { [Instance]: ShoreFoamEntry } = {}
+local seagulls: { SeagullEntry } = {}
+local harborWaveSound: Sound? = nil
+local deepSwellSound: Sound? = nil
+
+local NIGHT_WAVE_TINT = Color3.fromRGB(118, 212, 255)
+local SUNSET_WAVE_TINT = Color3.fromRGB(255, 224, 186)
+
+local function syncWaterTexColors(isNight: boolean, sunsetBlend: number)
+	for _, entry in pairs(waterTextures) do
+		if entry.tex.Parent then
+			if isNight then
+				entry.tex.Color3 = entry.dayColor:Lerp(NIGHT_WAVE_TINT, 0.55)
+			elseif sunsetBlend > 0.01 then
+				entry.tex.Color3 = entry.dayColor:Lerp(SUNSET_WAVE_TINT, 0.35 * sunsetBlend)
+			else
+				entry.tex.Color3 = entry.dayColor
+			end
+		end
+	end
+end
+
+local function registerWaterTex(inst: Instance)
+	if not inst:IsA("Texture") or waterTextures[inst] then
+		return
+	end
+	local dc = inst:GetAttribute("DayTexColor")
+	waterTextures[inst] = {
+		tex = inst,
+		scrollU = tonumber(inst:GetAttribute("ScrollU")) or 2.0,
+		scrollV = tonumber(inst:GetAttribute("ScrollV")) or 1.2,
+		dayColor = if typeof(dc) == "Color3" then dc else inst.Color3,
+	}
+end
+
+local function registerShoreFoam(inst: Instance)
+	if not inst:IsA("BasePart") or shoreFoams[inst] then
+		return
+	end
+	shoreFoams[inst] = {
+		part = inst,
+		basePos = inst.Position,
+		dirZ = tonumber(inst:GetAttribute("LapDirZ")) or 1,
+		phase = tonumber(inst:GetAttribute("LapPhase")) or 0,
+	}
+end
+
+local function spawnCoastalSeagulls()
+	local existing = workspace:FindFirstChild("ClientHarborSeagulls")
+	if existing then
+		existing:Destroy()
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "ClientHarborSeagulls"
+	folder.Parent = workspace
+
+	local routes = {
+		{ center = Vector3.new(-160, 44, -20), rx = 140, rz = 72, speed = 0.24, angle = 0.2 },
+		{ center = Vector3.new(-40,  52,  10), rx = 165, rz = 88, speed = -0.21, angle = 1.8 },
+		{ center = Vector3.new(-260, 48, -30), rx = 120, rz = 65, speed = 0.26, angle = 3.5 },
+		{ center = Vector3.new(60,   42, -15), rx = 105, rz = 68, speed = -0.25, angle = 4.9 },
+		{ center = Vector3.new(-120, 58,  25), rx = 190, rz = 95, speed = 0.19, angle = 2.6 },
+	}
+
+	local function makePart(name: string, size: Vector3, color: Color3, parent: Instance): BasePart
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Color = color
+		p.Material = Enum.Material.SmoothPlastic
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Parent = parent
+		return p
+	end
+
+	for i, rt in ipairs(routes) do
+		local m = Instance.new("Model")
+		m.Name = "CoastalSeagull_" .. tostring(i)
+		local body = makePart("Body", Vector3.new(0.85, 0.55, 2.2), Color3.fromRGB(246, 248, 252), m)
+		local beak = makePart("Beak", Vector3.new(0.32, 0.24, 0.65), Color3.fromRGB(246, 172, 46), m)
+		local wingL = makePart("WingL", Vector3.new(2.2, 0.16, 0.85), Color3.fromRGB(224, 232, 242), m)
+		local wingR = makePart("WingR", Vector3.new(2.2, 0.16, 0.85), Color3.fromRGB(224, 232, 242), m)
+		beak.CFrame = body.CFrame * CFrame.new(0, -0.04, -1.35)
+		m.PrimaryPart = body
+		m.Parent = folder
+		table.insert(seagulls, {
+			model = m,
+			wingL = wingL,
+			wingR = wingR,
+			center = rt.center,
+			radiusX = rt.rx,
+			radiusZ = rt.rz,
+			speed = rt.speed,
+			angle = rt.angle,
+			phase = i * 1.4,
+		})
+	end
+end
+
+local function setupCoastalSoundscape()
+	local old = SoundService:FindFirstChild("HarborCoastalAmbience")
+	if old then
+		old:Destroy()
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "HarborCoastalAmbience"
+	folder.Parent = SoundService
+
+	local hw = Instance.new("Sound")
+	hw.Name = "HarborWaveLap"
+	hw.SoundId = "rbxasset://sounds/action_swim.mp3"
+	hw.Looped = true
+	hw.Volume = 0
+	hw.PlaybackSpeed = 0.24
+	hw.Parent = folder
+	pcall(function() hw:Play() end)
+	harborWaveSound = hw
+
+	local ds = Instance.new("Sound")
+	ds.Name = "DeepSeaSwell"
+	ds.SoundId = "rbxasset://sounds/action_swim.mp3"
+	ds.Looped = true
+	ds.Volume = 0
+	ds.PlaybackSpeed = 0.16
+	ds.Parent = folder
+	pcall(function() ds:Play() end)
+	deepSwellSound = ds
+end
 
 local function syncLanterns(isNight: boolean)
 	local twInfo = TweenInfo.new(1.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -126,6 +291,8 @@ function DioramaMotionController.Init()
 	for _, inst in ipairs(CollectionService:GetTagged("FusionSpinner")) do registerSpinner(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("VoxelCloud")) do registerCloud(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("LighthouseBeamPivot")) do registerLighthouseBeam(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("AnimatedWaterTex")) do registerWaterTex(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("HarborShoreFoam")) do registerShoreFoam(inst) end
 
 	CollectionService:GetInstanceAddedSignal("WaveBobber"):Connect(registerBobber)
 	CollectionService:GetInstanceRemovedSignal("WaveBobber"):Connect(function(inst) bobbers[inst] = nil end)
@@ -139,13 +306,62 @@ function DioramaMotionController.Init()
 	CollectionService:GetInstanceAddedSignal("LighthouseBeamPivot"):Connect(registerLighthouseBeam)
 	CollectionService:GetInstanceRemovedSignal("LighthouseBeamPivot"):Connect(function(inst) lighthouseBeams[inst] = nil end)
 
+	CollectionService:GetInstanceAddedSignal("AnimatedWaterTex"):Connect(registerWaterTex)
+	CollectionService:GetInstanceRemovedSignal("AnimatedWaterTex"):Connect(function(inst) waterTextures[inst] = nil end)
+
+	CollectionService:GetInstanceAddedSignal("HarborShoreFoam"):Connect(registerShoreFoam)
+	CollectionService:GetInstanceRemovedSignal("HarborShoreFoam"):Connect(function(inst) shoreFoams[inst] = nil end)
+
 	CollectionService:GetInstanceAddedSignal("NightLanternLight"):Connect(function()
 		syncLanterns(workspace:GetAttribute("IsNightTide") == true)
 	end)
 
-	syncLanterns(workspace:GetAttribute("IsNightTide") == true)
-	workspace:GetAttributeChangedSignal("IsNightTide"):Connect(function()
-		syncLanterns(workspace:GetAttribute("IsNightTide") == true)
+	local function refreshAtmosphereVisuals()
+		local isNight = workspace:GetAttribute("IsNightTide") == true
+		local sunsetBlend = tonumber(workspace:GetAttribute("SunsetBlend")) or 0
+		syncLanterns(isNight)
+		syncWaterTexColors(isNight, sunsetBlend)
+	end
+	refreshAtmosphereVisuals()
+	workspace:GetAttributeChangedSignal("IsNightTide"):Connect(refreshAtmosphereVisuals)
+	workspace:GetAttributeChangedSignal("SunsetBlend"):Connect(refreshAtmosphereVisuals)
+
+	spawnCoastalSeagulls()
+	setupCoastalSoundscape()
+
+	-- Smooth 60-144 FPS dual counter-scrolling ocean ripples + coastal wave ambience crossfade
+	RunService.RenderStepped:Connect(function(dt)
+		local safeDt = math.min(dt, 0.05)
+		for inst, wt in pairs(waterTextures) do
+			if wt.tex.Parent then
+				local tileU = math.max(1, wt.tex.StudsPerTileU)
+				local tileV = math.max(1, wt.tex.StudsPerTileV)
+				wt.tex.OffsetStudsU = (wt.tex.OffsetStudsU + wt.scrollU * safeDt) % tileU
+				wt.tex.OffsetStudsV = (wt.tex.OffsetStudsV + wt.scrollV * safeDt) % tileV
+			else
+				waterTextures[inst] = nil
+			end
+		end
+
+		if harborWaveSound and deepSwellSound then
+			local sfxMuted = SoundService:GetAttribute("_HarborSfxMuted") == true
+			local lp = Players.LocalPlayer
+			local ch = if lp then lp.Character else nil
+			local hrp = if ch then ch:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+			local targetHarborVol = 0
+			local targetDeepVol = 0
+			if not sfxMuted and hrp then
+				local dx = hrp.Position.X - (-134)
+				local dz = hrp.Position.Z
+				local dist = math.sqrt(dx * dx + dz * dz)
+				local deepFrac = math.clamp((dist - 420) / 700, 0, 1)
+				targetHarborVol = 0.07 * (1 - deepFrac * 0.75)
+				targetDeepVol = 0.09 * deepFrac
+			end
+			local lerpA = math.min(1, safeDt * 3.0)
+			harborWaveSound.Volume += (targetHarborVol - harborWaveSound.Volume) * lerpA
+			deepSwellSound.Volume += (targetDeepVol - deepSwellSound.Volume) * lerpA
+		end
 	end)
 
 	RunService.Heartbeat:Connect(function(dt)
@@ -186,6 +402,43 @@ function DioramaMotionController.Init()
 				lb.part.CFrame = lb.baseCF * CFrame.Angles(0, t * 0.42, 0)
 			else
 				lighthouseBeams[inst] = nil
+			end
+		end
+
+		-- Gentle Harbor Shoreline Foam wave lapping (pure horizontal Z lap + soft opacity breathing; never dips into water!)
+		for inst, sf in pairs(shoreFoams) do
+			if sf.part.Parent then
+				local wave = math.sin(t * 1.45 + sf.phase)
+				sf.part.Position = sf.basePos + Vector3.new(0, 0, wave * 0.30 * sf.dirZ)
+				sf.part.Transparency = 0.28 - wave * 0.08
+			else
+				shoreFoams[inst] = nil
+			end
+		end
+
+		-- Gliding coastal seagulls circling above the Harbor skyline
+		for _, g in ipairs(seagulls) do
+			local body = g.model.PrimaryPart
+			if g.model.Parent and body then
+				g.angle += g.speed * dt
+				local x = g.center.X + math.cos(g.angle) * g.radiusX
+				local z = g.center.Z + math.sin(g.angle) * g.radiusZ
+				local y = g.center.Y + math.sin(t * 0.85 + g.phase) * 2.4
+				local step = if g.speed > 0 then 0.08 else -0.08
+				local nx = g.center.X + math.cos(g.angle + step) * g.radiusX
+				local nz = g.center.Z + math.sin(g.angle + step) * g.radiusZ
+				local bank = (if g.speed > 0 then -1 else 1) * math.rad(14)
+				local bodyCF = CFrame.lookAt(Vector3.new(x, y, z), Vector3.new(nx, y, nz)) * CFrame.Angles(0, 0, bank)
+				body.CFrame = bodyCF
+				local beak = g.model:FindFirstChild("Beak")
+				if beak and beak:IsA("BasePart") then
+					beak.CFrame = bodyCF * CFrame.new(0, -0.04, -1.35)
+				end
+				-- Smooth alternating glide & slow wing-flap cycle
+				local flapCycle = math.max(0, math.sin(t * 0.65 + g.phase))
+				local flap = math.sin(t * 7.2 + g.phase) * math.rad(24) * flapCycle + math.rad(8) * (1 - flapCycle)
+				g.wingL.CFrame = bodyCF * CFrame.new(-1.35, math.sin(flap) * 0.55, 0.05) * CFrame.Angles(0, 0, -flap)
+				g.wingR.CFrame = bodyCF * CFrame.new(1.35, math.sin(flap) * 0.55, 0.05) * CFrame.Angles(0, 0, flap)
 			end
 		end
 	end)

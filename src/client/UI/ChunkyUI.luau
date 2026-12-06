@@ -1,13 +1,13 @@
 --!strict
 
--- Vibrant Dark-Slate Simulator UI Helpers (matching reference screenshots):
--- • Dark charcoal frames with crisp thick black borders
--- • Diagonal glossy striped headers with bright red [X] close buttons
--- • Rich gradient glossy buttons with bounce animation
--- • Chunky square HUD icon tiles with keycap tags & floating badges
--- • 3D ViewportFrame fish thumbnails & dark silhouettes from ReplicatedStorage.Assets.FishModels
+-- MagicaVoxel Flat Retro Pixel-RPG UI Helpers for Run a Fishing Harbor:
+-- • Strictly 0px square boxes with crisp LineJoinMode.Miter double pixel borders
+-- • Zero gloss strips, zero soft gradients — pure flat matte pixel fills & 2px/3px pixel bevel lips
+-- • Arcade pixel headers/badges/numbers + clean GothamBold readable body text
+-- • Shared live Animated Rotating Sunburst engine behind Fish Index, Inventory & Catch Popup models!
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
@@ -17,6 +17,71 @@ local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
 
 local ChunkyUI = {}
 
+type SpinnerEntry = {
+	spinner: Frame,
+	rays: { Frame },
+	speed: number,
+	phase: number,
+	baseTrans: number,
+}
+
+local activeSpinners: { SpinnerEntry } = {}
+local spinnerConn: RBXScriptConnection? = nil
+local spinnerElapsed = 0
+
+local function isGuiChainVisible(inst: Instance): boolean
+	if not inst:IsDescendantOf(game) then
+		return false
+	end
+	local cur: Instance? = inst
+	while cur do
+		if cur:IsA("GuiObject") then
+			if not cur.Visible then
+				return false
+			end
+		elseif cur:IsA("LayerCollector") then
+			return cur.Enabled
+		end
+		cur = cur.Parent
+	end
+	return true
+end
+
+local function ensureSpinnerLoop()
+	if spinnerConn then
+		return
+	end
+	spinnerConn = RunService.RenderStepped:Connect(function(dt)
+		local count = #activeSpinners
+		if count == 0 then
+			if spinnerConn then
+				spinnerConn:Disconnect()
+				spinnerConn = nil
+			end
+			return
+		end
+		spinnerElapsed += dt
+		local i = 1
+		while i <= #activeSpinners do
+			local entry = activeSpinners[i]
+			if not entry.spinner.Parent then
+				activeSpinners[i] = activeSpinners[#activeSpinners]
+				activeSpinners[#activeSpinners] = nil
+			else
+				if isGuiChainVisible(entry.spinner) then
+					entry.spinner.Rotation = (entry.spinner.Rotation + dt * entry.speed) % 360
+					local pulse = math.sin(spinnerElapsed * 2.6 + entry.phase) * 0.045
+					local targetT = math.clamp(entry.baseTrans + pulse, 0.55, 0.94)
+					for _, ray in ipairs(entry.rays) do
+						ray.BackgroundTransparency = targetT
+					end
+				end
+				i += 1
+			end
+		end
+	end)
+end
+
 local function playUiClick()
 	if SoundService:GetAttribute("_HarborSfxMuted") == true then
 		return
@@ -25,7 +90,7 @@ local function playUiClick()
 		local s = Instance.new("Sound")
 		s.SoundId = "rbxasset://sounds/button.wav"
 		s.Volume = 0.20
-		s.PlaybackSpeed = 1.18 + (math.random() - 0.5) * 0.08
+		s.PlaybackSpeed = 1.24 + (math.random() - 0.5) * 0.08
 		s.Parent = SoundService
 		s:Play()
 		task.delay(0.8, function()
@@ -44,19 +109,14 @@ local function lighten(c: Color3, amt: number): Color3
 	)
 end
 
-local function darken(c: Color3, amt: number): Color3
-	return Color3.new(
-		math.max(0, c.R * (1 - amt)),
-		math.max(0, c.G * (1 - amt)),
-		math.max(0, c.B * (1 - amt))
-	)
+-- Arcade font is slightly wider per glyph than FredokaOne; scale cleanly so legacy textSizes never clip!
+local function fitArcadeSize(rawSize: number): number
+	return math.max(8, math.floor(rawSize * 0.80 + 0.5))
 end
 
-function ChunkyUI.addCorner(inst: GuiObject, radius: UDim?)
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = radius or Palette.UI.CornerRadius
-	corner.Parent = inst
-	return corner
+-- Intentionally 0px no-op for Flat Retro Pixel-RPG aesthetic (keeps all 23 controllers backward-compatible!)
+function ChunkyUI.addCorner(_inst: GuiObject, _radius: UDim?): nil
+	return nil
 end
 
 function ChunkyUI.addStroke(inst: GuiObject, thickness: number?, color: Color3?)
@@ -64,37 +124,84 @@ function ChunkyUI.addStroke(inst: GuiObject, thickness: number?, color: Color3?)
 	stroke.Thickness = thickness or Palette.UI.StrokeThickness
 	stroke.Color = color or Palette.Colors.OutlineDark
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.LineJoinMode = Enum.LineJoinMode.Miter
 	stroke.Parent = inst
 	return stroke
 end
 
 function ChunkyUI.addTextStroke(inst: TextLabel | TextButton, thickness: number?, color: Color3?)
 	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = thickness or 2.2
+	stroke.Thickness = thickness or 2.0
 	stroke.Color = color or Palette.Colors.OutlineDark
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+	stroke.LineJoinMode = Enum.LineJoinMode.Miter
 	stroke.Parent = inst
 	return stroke
 end
 
-function ChunkyUI.addVerticalGradient(inst: GuiObject, baseColor: Color3): UIGradient
+-- Flat matte compatibility helper (zero soft gradient sheen — pure solid pixel fill!)
+function ChunkyUI.addVerticalGradient(inst: GuiObject, _baseColor: Color3): UIGradient
 	local grad = Instance.new("UIGradient")
 	grad.Rotation = 90
-	grad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, lighten(baseColor, 0.22)),
-		ColorSequenceKeypoint.new(0.55, baseColor),
-		ColorSequenceKeypoint.new(1, darken(baseColor, 0.24)),
-	})
+	grad.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255))
 	grad.Parent = inst
 	return grad
 end
 
+-- Adds crisp 4x4 pixel corner blocks inside double-bordered pixel-RPG frames
+function ChunkyUI.addPixelCornerDots(parent: GuiObject, color: Color3?, zIndex: number?)
+	local col = color or Palette.Colors.PixelCorner
+	local z = zIndex or (parent.ZIndex + 2)
+	local offsets = {
+		{ pos = UDim2.fromOffset(3, 3), anchor = Vector2.new(0, 0) },
+		{ pos = UDim2.new(1, -3, 0, 3), anchor = Vector2.new(1, 0) },
+		{ pos = UDim2.new(0, 3, 1, -3), anchor = Vector2.new(0, 1) },
+		{ pos = UDim2.new(1, -3, 1, -3), anchor = Vector2.new(1, 1) },
+	}
+	for i, cfg in ipairs(offsets) do
+		local dot = Instance.new("Frame")
+		dot.Name = "PixelCorner_" .. tostring(i)
+		dot.Size = UDim2.fromOffset(4, 4)
+		dot.Position = cfg.pos
+		dot.AnchorPoint = cfg.anchor
+		dot.BackgroundColor3 = col
+		dot.BorderSizePixel = 0
+		dot.ZIndex = z
+		dot.Parent = parent
+	end
+end
+
+-- Adds discrete vertical pixel segment notch dividers onto any progress bar track
+function ChunkyUI.addPixelProgressSegments(track: Frame, segmentCount: number, zIndex: number?)
+	local z = zIndex or (track.ZIndex + 2)
+	local count = math.max(2, segmentCount)
+	for i = 1, count - 1 do
+		local div = Instance.new("Frame")
+		div.Name = "SegDiv_" .. tostring(i)
+		div.Size = UDim2.new(0, 2, 1, 0)
+		div.Position = UDim2.fromScale(i / count, 0)
+		div.AnchorPoint = Vector2.new(0.5, 0)
+		div.BackgroundColor3 = Palette.Colors.OutlineDark
+		div.BackgroundTransparency = 0.25
+		div.BorderSizePixel = 0
+		div.ZIndex = z
+		div.Parent = track
+	end
+end
+
+-- Flat Retro Pixel-RPG Double-Bordered Square Box Panel (0px corners, Miter strokes, inner pixel border!)
 function ChunkyUI.createPanel(props: {
 	name: string,
 	size: UDim2,
 	position: UDim2,
 	anchorPoint: Vector2?,
 	bgColor: Color3?,
+	bgTransparency: number?,
+	rimColor: Color3?,
+	cornerRadius: UDim?,
+	strokeColor: Color3?,
+	strokeThickness: number?,
+	cornerDots: boolean?,
 	parent: Instance,
 	zIndex: number?,
 }): Frame
@@ -104,27 +211,38 @@ function ChunkyUI.createPanel(props: {
 	frame.Position = props.position
 	frame.AnchorPoint = props.anchorPoint or Vector2.new(0, 0)
 	frame.BackgroundColor3 = props.bgColor or Palette.Colors.DarkPanelBg
+	frame.BackgroundTransparency = props.bgTransparency or 0
 	frame.BorderSizePixel = 0
 	frame.ZIndex = props.zIndex or 2
 	frame.Parent = props.parent
 
-	ChunkyUI.addCorner(frame, Palette.UI.CornerRadius)
-	ChunkyUI.addStroke(frame, Palette.UI.ThickStroke, Palette.Colors.OutlineDark)
+	ChunkyUI.addStroke(frame, props.strokeThickness or Palette.UI.ThickStroke, props.strokeColor or Palette.Colors.OutlineDark)
 
-	-- Subtle modern top inner highlight rim for dimensional polish
-	local topRim = Instance.new("Frame")
-	topRim.Name = "TopRim"
-	topRim.Size = UDim2.new(1, -14, 0, 2)
-	topRim.Position = UDim2.new(0, 7, 0, 1)
-	topRim.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	topRim.BackgroundTransparency = 0.88
-	topRim.BorderSizePixel = 0
-	topRim.ZIndex = frame.ZIndex + 1
-	topRim.Parent = frame
+	-- Classic Stardew/Minecraft double-bordered inner pixel inset line
+	local innerFrame = Instance.new("Frame")
+	innerFrame.Name = "PixelInnerFrame"
+	innerFrame.Size = UDim2.new(1, -6, 1, -6)
+	innerFrame.Position = UDim2.fromOffset(3, 3)
+	innerFrame.BackgroundTransparency = 1
+	innerFrame.BorderSizePixel = 0
+	innerFrame.ZIndex = frame.ZIndex + 1
+	innerFrame.Parent = frame
+	local innerStroke = Instance.new("UIStroke")
+	innerStroke.Thickness = 1.6
+	innerStroke.Color = props.rimColor or Palette.Colors.PixelBorder
+	innerStroke.Transparency = 0.25
+	innerStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	innerStroke.LineJoinMode = Enum.LineJoinMode.Miter
+	innerStroke.Parent = innerFrame
+
+	if props.cornerDots == true then
+		ChunkyUI.addPixelCornerDots(frame, props.rimColor or Palette.Colors.PixelCorner, frame.ZIndex + 2)
+	end
 
 	return frame
 end
 
+-- Flat Matte Pixel-RPG Button (zero gloss/gradients — crisp 2px lit top pixel edge + 3px shaded bottom edge!)
 function ChunkyUI.createGlossyButton(props: {
 	name: string,
 	text: string,
@@ -134,10 +252,18 @@ function ChunkyUI.createGlossyButton(props: {
 	color: Color3,
 	textColor: Color3?,
 	textSize: number?,
+	font: Font?,
+	cornerRadius: UDim?,
 	parent: Instance,
 	zIndex: number?,
 	onClick: (() -> ())?,
 }): TextButton
+	local useFont = props.font or Palette.Fonts.Heading
+	local rawSz = props.textSize or 16
+	local finalSz = if useFont == Palette.Fonts.Heading or useFont == Palette.Fonts.Banner
+		then fitArcadeSize(rawSz)
+		else rawSz
+
 	local btn = Instance.new("TextButton")
 	btn.Name = props.name
 	btn.Size = props.size
@@ -146,61 +272,66 @@ function ChunkyUI.createGlossyButton(props: {
 	btn.BackgroundColor3 = props.color
 	btn.BorderSizePixel = 0
 	btn.AutoButtonColor = false
-	btn.FontFace = Palette.Fonts.Heading
+	btn.FontFace = useFont
 	btn.Text = props.text
-	btn.TextColor3 = props.textColor or Color3.fromRGB(255, 255, 255)
+	btn.TextColor3 = props.textColor or Palette.Colors.SailCream
 	btn.TextScaled = false
-	btn.TextSize = props.textSize or 18
+	btn.TextSize = finalSz
+	btn.TextTruncate = Enum.TextTruncate.AtEnd
 	btn.ZIndex = props.zIndex or 4
 	btn.Parent = props.parent
 
-	ChunkyUI.addCorner(btn, Palette.UI.SmallCornerRadius)
-	ChunkyUI.addStroke(btn, 2.5, Palette.Colors.OutlineDark)
-	ChunkyUI.addTextStroke(btn, 2, Palette.Colors.OutlineDark)
+	local borderStroke = ChunkyUI.addStroke(btn, 2.5, Palette.Colors.OutlineDark)
+	ChunkyUI.addTextStroke(btn, 2.0, Palette.Colors.OutlineDark)
 
-	-- Soft vertical lighting gradient (white-tinted so dynamically changing BackgroundColor3 keeps working!)
-	local grad = Instance.new("UIGradient")
-	grad.Rotation = 90
-	grad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(242, 242, 246)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(192, 196, 208)),
-	})
-	grad.Parent = btn
+	-- Crisp flat 2px top pixel highlight lip (tints automatically if BackgroundColor3 changes!)
+	local topEdge = Instance.new("Frame")
+	topEdge.Name = "PixelTopEdge"
+	topEdge.Size = UDim2.new(1, 0, 0, 2)
+	topEdge.Position = UDim2.new(0, 0, 0, 0)
+	topEdge.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	topEdge.BackgroundTransparency = 0.74
+	topEdge.BorderSizePixel = 0
+	topEdge.ZIndex = btn.ZIndex + 1
+	topEdge.Parent = btn
 
-	-- Subtle top glossy highlight strip
-	local gloss = Instance.new("Frame")
-	gloss.Name = "Gloss"
-	gloss.Size = UDim2.new(1, -10, 0.34, 0)
-	gloss.Position = UDim2.new(0, 5, 0, 3)
-	gloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	gloss.BackgroundTransparency = 0.78
-	gloss.BorderSizePixel = 0
-	gloss.ZIndex = btn.ZIndex + 1
-	gloss.Parent = btn
-	ChunkyUI.addCorner(gloss, UDim.new(0, 6))
+	-- Crisp flat 3px bottom pixel shadow ledge
+	local botEdge = Instance.new("Frame")
+	botEdge.Name = "PixelBottomEdge"
+	botEdge.Size = UDim2.new(1, 0, 0, 3)
+	botEdge.Position = UDim2.new(0, 0, 1, -3)
+	botEdge.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	botEdge.BackgroundTransparency = 0.66
+	botEdge.BorderSizePixel = 0
+	botEdge.ZIndex = btn.ZIndex + 1
+	botEdge.Parent = btn
 
 	local uiScale = Instance.new("UIScale")
 	uiScale.Scale = 1
 	uiScale.Parent = btn
 
-	local bounceDown = TweenInfo.new(0.07, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-	local bounceUp = TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-	local hoverTween = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	local snapDown = TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	local snapUp = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
+	local baseStrokeCol = Palette.Colors.OutlineDark
 	btn.MouseEnter:Connect(function()
-		TweenService:Create(uiScale, hoverTween, { Scale = 1.03 }):Play()
-		TweenService:Create(gloss, hoverTween, { BackgroundTransparency = 0.66 }):Play()
+		baseStrokeCol = borderStroke.Color
+		borderStroke.Color = Palette.Colors.HarborBrass
+		topEdge.BackgroundTransparency = 0.56
 	end)
 	btn.MouseButton1Down:Connect(function()
-		TweenService:Create(uiScale, bounceDown, { Scale = 0.93 }):Play()
+		TweenService:Create(uiScale, snapDown, { Scale = 0.94 }):Play()
+		botEdge.Visible = false
 	end)
 	btn.MouseButton1Up:Connect(function()
-		TweenService:Create(uiScale, bounceUp, { Scale = 1.02 }):Play()
+		TweenService:Create(uiScale, snapUp, { Scale = 1.0 }):Play()
+		botEdge.Visible = true
 	end)
 	btn.MouseLeave:Connect(function()
-		TweenService:Create(uiScale, bounceUp, { Scale = 1.0 }):Play()
-		TweenService:Create(gloss, hoverTween, { BackgroundTransparency = 0.78 }):Play()
+		TweenService:Create(uiScale, snapUp, { Scale = 1.0 }):Play()
+		borderStroke.Color = baseStrokeCol
+		topEdge.BackgroundTransparency = 0.74
+		botEdge.Visible = true
 	end)
 
 	if props.onClick then
@@ -214,15 +345,19 @@ function ChunkyUI.createGlossyButton(props: {
 	return btn
 end
 
--- Vibrant glossy diagonal-striped modal header + red [X] close button (Reference Images 2 & 3!)
+-- Flat Retro Pixel-RPG Modal Header (0px square box, square pixel icon frame, counter box, search box & [X]!)
 function ChunkyUI.createStripedHeader(props: {
 	parent: Instance,
 	title: string,
 	headerColor: Color3,
 	height: number?,
 	zIndex: number?,
+	icon: string?,
+	rightCounterText: string?,
+	searchPlaceholder: string?,
+	onSearchChanged: ((string) -> ())?,
 	onClose: () -> (),
-}): (Frame, TextLabel)
+}): (Frame, TextLabel, TextLabel?, TextBox?)
 	local h = props.height or 50
 	local z = props.zIndex or 26
 
@@ -234,43 +369,182 @@ function ChunkyUI.createStripedHeader(props: {
 	header.ClipsDescendants = true
 	header.ZIndex = z
 	header.Parent = props.parent
-	ChunkyUI.addCorner(header, Palette.UI.CornerRadius)
 	ChunkyUI.addStroke(header, 3, Palette.Colors.OutlineDark)
 
-	local grad = Instance.new("UIGradient")
-	grad.Rotation = 90
-	grad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-		ColorSequenceKeypoint.new(0.6, Color3.fromRGB(238, 242, 248)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 198, 214)),
-	})
-	grad.Parent = header
+	-- Crisp flat 2px top light pixel strip & 3px dark bottom pixel seam (zero glossy sheen stripes!)
+	local topLip = Instance.new("Frame")
+	topLip.Name = "PixelTopLip"
+	topLip.Size = UDim2.new(1, 0, 0, 2)
+	topLip.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	topLip.BackgroundTransparency = 0.72
+	topLip.BorderSizePixel = 0
+	topLip.ZIndex = z + 1
+	topLip.Parent = header
 
-	-- Subtle diagonal glossy light sheen bars (signature Pet Index / Simulator header look!)
-	for i, xScale in ipairs({ 0.14, 0.44, 0.72 }) do
-		local stripe = Instance.new("Frame")
-		stripe.Name = "Sheen_" .. tostring(i)
-		stripe.Size = UDim2.new(0, 44, 1.8, 0)
-		stripe.Position = UDim2.fromScale(xScale, 0.5)
-		stripe.AnchorPoint = Vector2.new(0.5, 0.5)
-		stripe.Rotation = 22
-		stripe.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-		stripe.BackgroundTransparency = 0.84
-		stripe.BorderSizePixel = 0
-		stripe.ZIndex = z
-		stripe.Parent = header
+	local bottomSeam = Instance.new("Frame")
+	bottomSeam.Name = "PixelBottomSeam"
+	bottomSeam.Size = UDim2.new(1, 0, 0, 3)
+	bottomSeam.Position = UDim2.new(0, 0, 1, -3)
+	bottomSeam.BackgroundColor3 = Palette.Colors.OutlineDark
+	bottomSeam.BorderSizePixel = 0
+	bottomSeam.ZIndex = z + 1
+	bottomSeam.Parent = header
+
+	ChunkyUI.addPixelCornerDots(header, Palette.Colors.SailCream, z + 1)
+
+	-- Optional Square Pixel Icon Box on Left
+	local titleLeftOffset = 14
+	if props.icon and props.icon ~= "" then
+		local iconBox = Instance.new("Frame")
+		iconBox.Name = "IconMedallion"
+		iconBox.Size = UDim2.fromOffset(34, 34)
+		iconBox.Position = UDim2.new(0, 10, 0.5, -1)
+		iconBox.AnchorPoint = Vector2.new(0, 0.5)
+		iconBox.BackgroundColor3 = Palette.Colors.DarkInnerBg
+		iconBox.BorderSizePixel = 0
+		iconBox.ZIndex = z + 2
+		iconBox.Parent = header
+		ChunkyUI.addStroke(iconBox, 2.2, Palette.Colors.OutlineDark)
+
+		local inner = Instance.new("Frame")
+		inner.Size = UDim2.new(1, -4, 1, -4)
+		inner.Position = UDim2.fromOffset(2, 2)
+		inner.BackgroundTransparency = 1
+		inner.ZIndex = z + 2
+		inner.Parent = iconBox
+		ChunkyUI.addStroke(inner, 1.4, Palette.Colors.HarborBrass)
+
+		ChunkyUI.createLabel({
+			name = "IconGlyph",
+			text = props.icon,
+			size = UDim2.fromScale(1, 1),
+			textColor = Palette.Colors.SailCream,
+			textSize = 18,
+			font = Palette.Fonts.Body,
+			parent = iconBox,
+			zIndex = z + 3,
+			stroke = true,
+		})
+		titleLeftOffset = 52
+	end
+
+	local rightReserved = 54
+	local counterLabel: TextLabel? = nil
+	local searchBox: TextBox? = nil
+
+	if props.searchPlaceholder then
+		local searchWidth = 178
+		local searchWrap = Instance.new("Frame")
+		searchWrap.Name = "HeaderSearchWrap"
+		searchWrap.Size = UDim2.fromOffset(searchWidth, 32)
+		searchWrap.Position = UDim2.new(1, -52, 0.5, -1)
+		searchWrap.AnchorPoint = Vector2.new(1, 0.5)
+		searchWrap.BackgroundColor3 = Palette.Colors.DarkInnerBg
+		searchWrap.BorderSizePixel = 0
+		searchWrap.ZIndex = z + 2
+		searchWrap.Parent = header
+		ChunkyUI.addStroke(searchWrap, 2.2, Palette.Colors.OutlineDark)
+
+		local sInner = Instance.new("Frame")
+		sInner.Size = UDim2.new(1, -4, 1, -4)
+		sInner.Position = UDim2.fromOffset(2, 2)
+		sInner.BackgroundTransparency = 1
+		sInner.ZIndex = z + 2
+		sInner.Parent = searchWrap
+		ChunkyUI.addStroke(sInner, 1.2, Palette.Colors.PixelBorder)
+
+		local sBox = Instance.new("TextBox")
+		sBox.Name = "HeaderSearchBox"
+		sBox.Size = UDim2.new(1, -30, 1, 0)
+		sBox.Position = UDim2.new(0, 8, 0, 0)
+		sBox.BackgroundTransparency = 1
+		sBox.ClearTextOnFocus = false
+		sBox.FontFace = Palette.Fonts.Body
+		sBox.PlaceholderText = props.searchPlaceholder
+		sBox.PlaceholderColor3 = Palette.Colors.DarkMutedText
+		sBox.Text = ""
+		sBox.TextColor3 = Palette.Colors.SailCream
+		sBox.TextSize = 12
+		sBox.TextXAlignment = Enum.TextXAlignment.Left
+		sBox.TextTruncate = Enum.TextTruncate.AtEnd
+		sBox.ZIndex = z + 3
+		sBox.Parent = searchWrap
+
+		local clearBtn = Instance.new("TextButton")
+		clearBtn.Name = "ClearSearchBtn"
+		clearBtn.Size = UDim2.fromOffset(20, 20)
+		clearBtn.Position = UDim2.new(1, -5, 0.5, 0)
+		clearBtn.AnchorPoint = Vector2.new(1, 0.5)
+		clearBtn.BackgroundColor3 = Palette.Colors.DarkCardBg
+		clearBtn.BorderSizePixel = 0
+		clearBtn.FontFace = Palette.Fonts.Body
+		clearBtn.Text = "×"
+		clearBtn.TextColor3 = Palette.Colors.SailCream
+		clearBtn.TextSize = 14
+		clearBtn.Visible = false
+		clearBtn.ZIndex = z + 4
+		clearBtn.Parent = searchWrap
+		ChunkyUI.addStroke(clearBtn, 1.5, Palette.Colors.OutlineDark)
+
+		sBox:GetPropertyChangedSignal("Text"):Connect(function()
+			clearBtn.Visible = sBox.Text ~= ""
+			if props.onSearchChanged then
+				props.onSearchChanged(sBox.Text)
+			end
+		end)
+		clearBtn.Activated:Connect(function()
+			playUiClick()
+			sBox.Text = ""
+		end)
+
+		searchBox = sBox
+		rightReserved += searchWidth + 10
+	elseif props.rightCounterText then
+		local counterPill = Instance.new("Frame")
+		counterPill.Name = "HeaderCounterPill"
+		counterPill.Size = UDim2.fromOffset(88, 30)
+		counterPill.Position = UDim2.new(1, -52, 0.5, -1)
+		counterPill.AnchorPoint = Vector2.new(1, 0.5)
+		counterPill.BackgroundColor3 = Palette.Colors.DarkInnerBg
+		counterPill.BorderSizePixel = 0
+		counterPill.ZIndex = z + 2
+		counterPill.Parent = header
+		ChunkyUI.addStroke(counterPill, 2.2, Palette.Colors.OutlineDark)
+
+		local cInner = Instance.new("Frame")
+		cInner.Size = UDim2.new(1, -4, 1, -4)
+		cInner.Position = UDim2.fromOffset(2, 2)
+		cInner.BackgroundTransparency = 1
+		cInner.ZIndex = z + 2
+		cInner.Parent = counterPill
+		ChunkyUI.addStroke(cInner, 1.4, Palette.Colors.HarborBrass)
+
+		local cLbl = ChunkyUI.createLabel({
+			name = "HeaderCounter",
+			text = props.rightCounterText,
+			size = UDim2.fromScale(1, 1),
+			textColor = Palette.Colors.HarborBrass,
+			textSize = 13,
+			font = Palette.Fonts.Heading,
+			parent = counterPill,
+			zIndex = z + 3,
+			stroke = true,
+		})
+		counterLabel = cLbl
+		rightReserved += 96
 	end
 
 	local titleLabel = ChunkyUI.createLabel({
 		name = "Title",
 		text = props.title,
-		size = UDim2.new(1, -68, 1, 0),
-		position = UDim2.new(0, 16, 0, 0),
-		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 22,
+		size = UDim2.new(1, -(titleLeftOffset + rightReserved), 1, -4),
+		position = UDim2.new(0, titleLeftOffset, 0, 1),
+		textColor = Palette.Colors.SailCream,
+		textSize = 17,
+		font = Palette.Fonts.Heading,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = header,
-		zIndex = z + 1,
+		zIndex = z + 2,
 		stroke = true,
 	})
 	titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
@@ -278,20 +552,20 @@ function ChunkyUI.createStripedHeader(props: {
 	ChunkyUI.createGlossyButton({
 		name = "CloseBtn",
 		text = "X",
-		size = UDim2.fromOffset(38, 36),
-		position = UDim2.new(1, -8, 0.5, 0),
+		size = UDim2.fromOffset(36, 34),
+		position = UDim2.new(1, -8, 0.5, -1),
 		anchorPoint = Vector2.new(1, 0.5),
 		color = Palette.Colors.CloseRed,
-		textSize = 20,
+		textSize = 16,
 		parent = header,
-		zIndex = z + 2,
+		zIndex = z + 3,
 		onClick = props.onClose,
 	})
 
-	return header, titleLabel
+	return header, titleLabel, counterLabel, searchBox
 end
 
--- Chunky square icon tile for left HUD & Mobile drawer (Reference Image 2 left-side style!)
+-- Crisp 0px Square Pixel Icon Tile for Bottom Voxel Dock & Mobile Drawer
 function ChunkyUI.createIconTile(props: {
 	name: string,
 	icon: string,
@@ -306,54 +580,56 @@ function ChunkyUI.createIconTile(props: {
 	local z = props.zIndex or 12
 	local btn = Instance.new("TextButton")
 	btn.Name = props.name
-	btn.Size = props.size or UDim2.fromOffset(58, 58)
+	btn.Size = props.size or UDim2.fromOffset(48, 48)
 	btn.BackgroundColor3 = props.color
 	btn.BorderSizePixel = 0
 	btn.AutoButtonColor = false
 	btn.Text = ""
 	btn.ZIndex = z
 	btn.Parent = props.parent
-	ChunkyUI.addCorner(btn, UDim.new(0, 12))
-	ChunkyUI.addStroke(btn, 2.8, Palette.Colors.OutlineDark)
+	local st = ChunkyUI.addStroke(btn, 2.4, Palette.Colors.OutlineDark)
 
-	local grad = Instance.new("UIGradient")
-	grad.Rotation = 90
-	grad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(238, 240, 246)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(184, 190, 204)),
-	})
-	grad.Parent = btn
+	local topEdge = Instance.new("Frame")
+	topEdge.Name = "PixelTopEdge"
+	topEdge.Size = UDim2.new(1, 0, 0, 2)
+	topEdge.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	topEdge.BackgroundTransparency = 0.74
+	topEdge.BorderSizePixel = 0
+	topEdge.ZIndex = z + 1
+	topEdge.Parent = btn
 
-	local gloss = Instance.new("Frame")
-	gloss.Size = UDim2.new(1, -10, 0.36, 0)
-	gloss.Position = UDim2.new(0, 5, 0, 3)
-	gloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	gloss.BackgroundTransparency = 0.78
-	gloss.BorderSizePixel = 0
-	gloss.ZIndex = z + 1
-	gloss.Parent = btn
-	ChunkyUI.addCorner(gloss, UDim.new(0, 6))
+	local botEdge = Instance.new("Frame")
+	botEdge.Name = "PixelBottomEdge"
+	botEdge.Size = UDim2.new(1, 0, 0, 3)
+	botEdge.Position = UDim2.new(0, 0, 1, -3)
+	botEdge.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	botEdge.BackgroundTransparency = 0.64
+	botEdge.BorderSizePixel = 0
+	botEdge.ZIndex = z + 1
+	botEdge.Parent = btn
 
 	local iconLbl = ChunkyUI.createLabel({
 		name = "Icon",
 		text = props.icon,
-		size = UDim2.new(1, 0, 0, 32),
-		position = UDim2.new(0, 0, 0, 4),
-		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 24,
+		size = UDim2.new(1, 0, 0, 26),
+		position = UDim2.new(0, 0, 0, 3),
+		textColor = Palette.Colors.SailCream,
+		textSize = 20,
+		font = Palette.Fonts.Body,
 		parent = btn,
 		zIndex = z + 2,
 		stroke = true,
 	})
+	local _ = iconLbl
 
 	local titleLbl = ChunkyUI.createLabel({
 		name = "Label",
 		text = props.label,
-		size = UDim2.new(1, -4, 0, 18),
-		position = UDim2.new(0, 2, 1, -20),
-		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 11,
+		size = UDim2.new(1, -2, 0, 14),
+		position = UDim2.new(0, 1, 1, -16),
+		textColor = Palette.Colors.SailCream,
+		textSize = 9,
+		font = Palette.Fonts.Body,
 		parent = btn,
 		zIndex = z + 2,
 		stroke = true,
@@ -364,28 +640,30 @@ function ChunkyUI.createIconTile(props: {
 		local kTag = ChunkyUI.createLabel({
 			name = "KeyTag",
 			text = props.keyHint,
-			size = UDim2.fromOffset(18, 16),
-			position = UDim2.new(0, 3, 0, 3),
-			textColor = Color3.fromRGB(255, 255, 255),
-			textSize = 10,
+			size = UDim2.fromOffset(15, 13),
+			position = UDim2.new(0, 2, 0, 2),
+			textColor = Palette.Colors.HarborBrass,
+			textSize = 8,
+			font = Palette.Fonts.Heading,
 			parent = btn,
 			zIndex = z + 3,
 			stroke = true,
 		})
-		kTag.BackgroundTransparency = 0.25
-		kTag.BackgroundColor3 = Color3.fromRGB(20, 24, 34)
-		ChunkyUI.addCorner(kTag, UDim.new(0, 5))
+		kTag.BackgroundTransparency = 0.1
+		kTag.BackgroundColor3 = Palette.Colors.DarkInnerBg
+		ChunkyUI.addStroke(kTag, 1.2, Palette.Colors.OutlineDark)
 	end
 
-	-- Optional floating notification pill badge (hidden by default!)
+	-- Square Pixel Notification Badge (hidden by default!)
 	local badge = ChunkyUI.createLabel({
 		name = "Badge",
 		text = "!",
-		size = UDim2.fromOffset(26, 18),
+		size = UDim2.fromOffset(22, 15),
 		position = UDim2.new(1, 3, 0, -5),
 		anchorPoint = Vector2.new(1, 0),
 		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 11,
+		textSize = 9,
+		font = Palette.Fonts.Heading,
 		parent = btn,
 		zIndex = z + 4,
 		stroke = true,
@@ -393,20 +671,28 @@ function ChunkyUI.createIconTile(props: {
 	badge.BackgroundTransparency = 0
 	badge.BackgroundColor3 = Palette.Colors.CloseRed
 	badge.Visible = false
-	ChunkyUI.addCorner(badge, UDim.new(1, 0))
-	ChunkyUI.addStroke(badge, 2, Palette.Colors.OutlineDark)
+	ChunkyUI.addStroke(badge, 1.8, Palette.Colors.OutlineDark)
 
 	local uiScale = Instance.new("UIScale")
 	uiScale.Scale = 1
 	uiScale.Parent = btn
+	btn.MouseEnter:Connect(function()
+		st.Color = Palette.Colors.HarborBrass
+		topEdge.BackgroundTransparency = 0.54
+	end)
 	btn.MouseButton1Down:Connect(function()
-		TweenService:Create(uiScale, TweenInfo.new(0.07, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 0.91 }):Play()
+		TweenService:Create(uiScale, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 0.93 }):Play()
+		botEdge.Visible = false
 	end)
 	btn.MouseButton1Up:Connect(function()
-		TweenService:Create(uiScale, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
+		TweenService:Create(uiScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
+		botEdge.Visible = true
 	end)
 	btn.MouseLeave:Connect(function()
-		TweenService:Create(uiScale, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
+		TweenService:Create(uiScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
+		st.Color = Palette.Colors.OutlineDark
+		topEdge.BackgroundTransparency = 0.74
+		botEdge.Visible = true
 	end)
 	btn.Activated:Connect(function()
 		playUiClick()
@@ -416,7 +702,400 @@ function ChunkyUI.createIconTile(props: {
 	return btn, titleLbl, badge
 end
 
--- 3D Fish ViewportFrame helper (supports full color OR crisp dark silhouette for locked ??? Index cards!)
+-- Flat Pixel Wide Banner Button (for Mobile Drawer or Featured Bars)
+function ChunkyUI.createBannerButton(props: {
+	name: string,
+	icon: string,
+	label: string,
+	keyHint: string?,
+	color: Color3,
+	size: UDim2,
+	parent: Instance,
+	zIndex: number?,
+	onClick: () -> (),
+}): (TextButton, TextLabel, TextLabel)
+	local z = props.zIndex or 12
+	local btn = Instance.new("TextButton")
+	btn.Name = props.name
+	btn.Size = props.size
+	btn.BackgroundColor3 = props.color
+	btn.BorderSizePixel = 0
+	btn.AutoButtonColor = false
+	btn.Text = ""
+	btn.ZIndex = z
+	btn.Parent = props.parent
+	local st = ChunkyUI.addStroke(btn, 2.4, Palette.Colors.OutlineDark)
+
+	local topEdge = Instance.new("Frame")
+	topEdge.Size = UDim2.new(1, 0, 0, 2)
+	topEdge.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	topEdge.BackgroundTransparency = 0.74
+	topEdge.BorderSizePixel = 0
+	topEdge.ZIndex = z + 1
+	topEdge.Parent = btn
+
+	local botEdge = Instance.new("Frame")
+	botEdge.Size = UDim2.new(1, 0, 0, 3)
+	botEdge.Position = UDim2.new(0, 0, 1, -3)
+	botEdge.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	botEdge.BackgroundTransparency = 0.64
+	botEdge.BorderSizePixel = 0
+	botEdge.ZIndex = z + 1
+	botEdge.Parent = btn
+
+	ChunkyUI.createLabel({
+		name = "Icon",
+		text = props.icon,
+		size = UDim2.fromOffset(24, 24),
+		position = UDim2.new(0, 7, 0.5, 0),
+		anchorPoint = Vector2.new(0, 0.5),
+		textColor = Palette.Colors.SailCream,
+		textSize = 17,
+		font = Palette.Fonts.Body,
+		parent = btn,
+		zIndex = z + 2,
+		stroke = true,
+	})
+
+	local hasKey = props.keyHint ~= nil and props.keyHint ~= ""
+	local titleLbl = ChunkyUI.createLabel({
+		name = "Label",
+		text = props.label,
+		size = UDim2.new(1, if hasKey then -56 else -36, 1, 0),
+		position = UDim2.new(0, 33, 0, 0),
+		textColor = Palette.Colors.SailCream,
+		textSize = 11,
+		font = Palette.Fonts.Heading,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = btn,
+		zIndex = z + 2,
+		stroke = true,
+	})
+	titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+	if hasKey and props.keyHint then
+		local kTag = ChunkyUI.createLabel({
+			name = "KeyTag",
+			text = props.keyHint,
+			size = UDim2.fromOffset(18, 16),
+			position = UDim2.new(1, -6, 0.5, 0),
+			anchorPoint = Vector2.new(1, 0.5),
+			textColor = Palette.Colors.HarborBrass,
+			textSize = 9,
+			font = Palette.Fonts.Heading,
+			parent = btn,
+			zIndex = z + 3,
+			stroke = true,
+		})
+		kTag.BackgroundTransparency = 0.1
+		kTag.BackgroundColor3 = Palette.Colors.DarkInnerBg
+		ChunkyUI.addStroke(kTag, 1.4, Palette.Colors.OutlineDark)
+	end
+
+	local badge = ChunkyUI.createLabel({
+		name = "Badge",
+		text = "1!",
+		size = UDim2.fromOffset(24, 16),
+		position = UDim2.new(1, 4, 0, -6),
+		anchorPoint = Vector2.new(1, 0),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 9,
+		font = Palette.Fonts.Heading,
+		parent = btn,
+		zIndex = z + 4,
+		stroke = true,
+	})
+	badge.BackgroundTransparency = 0
+	badge.BackgroundColor3 = Palette.Colors.CloseRed
+	badge.Visible = false
+	ChunkyUI.addStroke(badge, 1.8, Palette.Colors.OutlineDark)
+
+	local uiScale = Instance.new("UIScale")
+	uiScale.Scale = 1
+	uiScale.Parent = btn
+	btn.MouseEnter:Connect(function()
+		st.Color = Palette.Colors.HarborBrass
+	end)
+	btn.MouseButton1Down:Connect(function()
+		TweenService:Create(uiScale, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 0.95 }):Play()
+		botEdge.Visible = false
+	end)
+	btn.MouseButton1Up:Connect(function()
+		TweenService:Create(uiScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
+		botEdge.Visible = true
+	end)
+	btn.MouseLeave:Connect(function()
+		TweenService:Create(uiScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
+		st.Color = Palette.Colors.OutlineDark
+		botEdge.Visible = true
+	end)
+	btn.Activated:Connect(function()
+		playUiClick()
+		props.onClick()
+	end)
+
+	return btn, titleLbl, badge
+end
+
+-- Flat Retro Pixel-RPG Detached Right-Side Rarity Tab (0px square box + 4px left rarity accent pip!)
+function ChunkyUI.createDetachedTab(props: {
+	name: string,
+	text: string,
+	color: Color3,
+	size: UDim2,
+	parent: Instance,
+	layoutOrder: number?,
+	zIndex: number?,
+	onClick: () -> (),
+}): TextButton
+	local z = props.zIndex or 27
+	local btn = Instance.new("TextButton")
+	btn.Name = props.name
+	btn.Size = props.size
+	btn.BackgroundColor3 = props.color
+	btn.BorderSizePixel = 0
+	btn.AutoButtonColor = false
+	btn.FontFace = Palette.Fonts.Heading
+	btn.Text = props.text
+	btn.TextColor3 = Palette.Colors.SailCream
+	btn.TextSize = 11
+	btn.TextTruncate = Enum.TextTruncate.AtEnd
+	btn.LayoutOrder = props.layoutOrder or 1
+	btn.ZIndex = z
+	btn.Parent = props.parent
+	local st = ChunkyUI.addStroke(btn, 2.4, Palette.Colors.OutlineDark)
+	ChunkyUI.addTextStroke(btn, 1.8, Palette.Colors.OutlineDark)
+
+	local topEdge = Instance.new("Frame")
+	topEdge.Name = "PixelTopEdge"
+	topEdge.Size = UDim2.new(1, 0, 0, 2)
+	topEdge.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	topEdge.BackgroundTransparency = 0.74
+	topEdge.BorderSizePixel = 0
+	topEdge.ZIndex = z + 1
+	topEdge.Parent = btn
+
+	local botEdge = Instance.new("Frame")
+	botEdge.Name = "PixelBottomEdge"
+	botEdge.Size = UDim2.new(1, 0, 0, 3)
+	botEdge.Position = UDim2.new(0, 0, 1, -3)
+	botEdge.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	botEdge.BackgroundTransparency = 0.64
+	botEdge.BorderSizePixel = 0
+	botEdge.ZIndex = z + 1
+	botEdge.Parent = btn
+
+	-- Crisp 4px pixel accent pip on left edge
+	local pip = Instance.new("Frame")
+	pip.Name = "RarityPip"
+	pip.Size = UDim2.new(0, 4, 1, -8)
+	pip.Position = UDim2.new(0, 4, 0.5, 0)
+	pip.AnchorPoint = Vector2.new(0, 0.5)
+	pip.BackgroundColor3 = props.color
+	pip.BorderSizePixel = 0
+	pip.ZIndex = z + 1
+	pip.Parent = btn
+
+	local uiScale = Instance.new("UIScale")
+	uiScale.Scale = 1
+	uiScale.Parent = btn
+	local prevCol = Palette.Colors.OutlineDark
+	btn.MouseEnter:Connect(function()
+		prevCol = st.Color
+		st.Color = Palette.Colors.HarborBrass
+	end)
+	btn.MouseLeave:Connect(function()
+		st.Color = prevCol
+		TweenService:Create(uiScale, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
+	end)
+	btn.Activated:Connect(function()
+		playUiClick()
+		props.onClick()
+	end)
+
+	return btn
+end
+
+-- Double-Framed Pixel Card Aura + LIVE ANIMATED ROTATING LIGHT-RAY SUNBURST!
+function ChunkyUI.addCardAura(
+	parent: GuiObject,
+	rarityColor: Color3,
+	opts: {
+		sunburst: boolean?,
+		slash: boolean?,
+		rainbow: boolean?,
+		zIndex: number?,
+		isSilhouette: boolean?,
+		spinSpeed: number?,
+		cornerRadius: UDim?,
+	}?
+): Frame
+	local o = opts or {}
+	local z = o.zIndex or (parent.ZIndex + 1)
+
+	local aura = Instance.new("Frame")
+	aura.Name = "AuraLayer"
+	aura.Size = UDim2.fromScale(1, 1)
+	aura.BackgroundTransparency = 1
+	aura.ClipsDescendants = true
+	aura.ZIndex = z
+	aura.Parent = parent
+
+	-- Crisp double-bordered inner pixel inset frame
+	local innerRim = Instance.new("Frame")
+	innerRim.Name = "InnerRim"
+	innerRim.Size = UDim2.new(1, -6, 1, -6)
+	innerRim.Position = UDim2.fromOffset(3, 3)
+	innerRim.BackgroundTransparency = 1
+	innerRim.ZIndex = z + 2
+	innerRim.Parent = aura
+	local rimStroke = Instance.new("UIStroke")
+	rimStroke.Thickness = 1.6
+	rimStroke.Color = if o.isSilhouette then Palette.Colors.PixelBorder else lighten(rarityColor, 0.25)
+	rimStroke.Transparency = if o.isSilhouette then 0.30 else 0.36
+	rimStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	rimStroke.LineJoinMode = Enum.LineJoinMode.Miter
+	rimStroke.Parent = innerRim
+
+	-- Flat matte rarity tint wash (zero soft gradient!)
+	local wash = Instance.new("Frame")
+	wash.Name = "RarityWash"
+	wash.Size = UDim2.fromScale(1, 1)
+	wash.BackgroundColor3 = rarityColor
+	wash.BackgroundTransparency = if o.isSilhouette then 0.94 else 0.80
+	wash.BorderSizePixel = 0
+	wash.ZIndex = z
+	wash.Parent = aura
+
+	-- LIVE ANIMATED ROTATING LIGHT-RAY SUNBURST behind the 3D fish!
+	if o.sunburst then
+		local spinner = Instance.new("Frame")
+		spinner.Name = "SunburstSpinner"
+		spinner.Size = UDim2.fromScale(1.75, 1.75)
+		spinner.Position = UDim2.fromScale(0.5, 0.44)
+		spinner.AnchorPoint = Vector2.new(0.5, 0.5)
+		spinner.BackgroundTransparency = 1
+		spinner.Rotation = math.random(0, 359)
+		spinner.ZIndex = z
+		spinner.Parent = aura
+
+		local rayColor = if o.isSilhouette then Color3.fromRGB(162, 186, 214) else lighten(rarityColor, 0.50)
+		local rayTrans = if o.isSilhouette then 0.86 else 0.78
+		local rays: { Frame } = {}
+
+		for i, deg in ipairs({ 0, 30, 60, 90, 120, 150 }) do
+			local ray = Instance.new("Frame")
+			ray.Name = "SunRay_" .. tostring(i)
+			ray.Size = UDim2.new(if i % 2 == 0 then 0.085 else 0.135, 0, 1.0, 0)
+			ray.Position = UDim2.fromScale(0.5, 0.5)
+			ray.AnchorPoint = Vector2.new(0.5, 0.5)
+			ray.Rotation = deg
+			ray.BackgroundColor3 = rayColor
+			ray.BackgroundTransparency = rayTrans
+			ray.BorderSizePixel = 0
+			ray.ZIndex = z
+			ray.Parent = spinner
+			table.insert(rays, ray)
+		end
+
+		-- Subtle central square pixel glow behind the fish silhouette/model
+		local core = Instance.new("Frame")
+		core.Name = "SunCore"
+		core.Size = UDim2.fromScale(0.28, 0.28)
+		core.Position = UDim2.fromScale(0.5, 0.5)
+		core.AnchorPoint = Vector2.new(0.5, 0.5)
+		core.Rotation = 45
+		core.BackgroundColor3 = rayColor
+		core.BackgroundTransparency = math.min(0.92, rayTrans + 0.04)
+		core.BorderSizePixel = 0
+		core.ZIndex = z
+		core.Parent = spinner
+		table.insert(rays, core)
+
+		table.insert(activeSpinners, {
+			spinner = spinner,
+			rays = rays,
+			speed = o.spinSpeed or (if o.rainbow then 34 elseif o.slash then 26 else 18),
+			phase = math.random() * 6.283,
+			baseTrans = rayTrans,
+		})
+		ensureSpinnerLoop()
+	end
+
+	-- Crisp flat pixel corner accent squares on Epic/Legendary/Mythic cards
+	if o.slash then
+		ChunkyUI.addPixelCornerDots(aura, lighten(rarityColor, 0.35), z + 2)
+	end
+
+	return aura
+end
+
+-- Dynamically re-tint an existing animated AuraLayer (used by Fish Index Inspector PreviewStage!)
+function ChunkyUI.tintCardAura(parent: GuiObject, rarityColor: Color3, isSilhouette: boolean)
+	local aura = parent:FindFirstChild("AuraLayer")
+	if not aura then
+		return
+	end
+	local innerRim = aura:FindFirstChild("InnerRim")
+	local rimStroke = if innerRim then innerRim:FindFirstChildOfClass("UIStroke") else nil
+	if rimStroke then
+		rimStroke.Color = if isSilhouette then Palette.Colors.PixelBorder else lighten(rarityColor, 0.25)
+	end
+	local wash = aura:FindFirstChild("RarityWash")
+	if wash and wash:IsA("Frame") then
+		wash.BackgroundColor3 = rarityColor
+		wash.BackgroundTransparency = if isSilhouette then 0.94 else 0.80
+	end
+	local spinner = aura:FindFirstChild("SunburstSpinner")
+	if spinner then
+		local rayCol = if isSilhouette then Color3.fromRGB(162, 186, 214) else lighten(rarityColor, 0.50)
+		for _, ch in ipairs(spinner:GetChildren()) do
+			if ch:IsA("Frame") then
+				ch.BackgroundColor3 = rayCol
+			end
+		end
+	end
+end
+
+-- Responsive UIGridLayout column fitter (auto-snaps cleanly on Phone, Tablet, Desktop & Ultrawide!)
+function ChunkyUI.bindResponsiveGrid(
+	scroll: ScrollingFrame,
+	grid: UIGridLayout,
+	opts: {
+		minCols: number,
+		maxCols: number,
+		targetCellWidth: number,
+		aspectRatio: number,
+		padX: number?,
+		padY: number?,
+	}
+): () -> ()
+	local padX = opts.padX or 6
+	local padY = opts.padY or 6
+	grid.CellPadding = UDim2.fromOffset(padX, padY)
+
+	local function recalc()
+		local availW = scroll.AbsoluteSize.X - scroll.ScrollBarThickness - 6
+		if availW <= 40 then
+			return
+		end
+		local cols = math.clamp(
+			math.floor((availW + padX) / (opts.targetCellWidth + padX) + 0.35),
+			opts.minCols,
+			opts.maxCols
+		)
+		local cellW = math.floor((availW - padX * (cols - 1)) / cols)
+		cellW = math.max(68, cellW)
+		local cellH = math.floor(cellW * opts.aspectRatio)
+		grid.CellSize = UDim2.fromOffset(cellW, cellH)
+	end
+
+	scroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(recalc)
+	task.defer(recalc)
+	return recalc
+end
+
+-- 3D Fish ViewportFrame helper (supports full color, mutations, OR crisp dark silhouette for locked ??? Index cards!)
 function ChunkyUI.createFishViewport(props: {
 	parent: Instance,
 	fishId: string,
@@ -424,6 +1103,7 @@ function ChunkyUI.createFishViewport(props: {
 	position: UDim2?,
 	anchorPoint: Vector2?,
 	silhouette: boolean?,
+	mutationId: string?,
 	zIndex: number?,
 }): ViewportFrame
 	local vp = Instance.new("ViewportFrame")
@@ -435,13 +1115,12 @@ function ChunkyUI.createFishViewport(props: {
 	vp.ZIndex = props.zIndex or 29
 	vp.Parent = props.parent
 
-	ChunkyUI.setViewportFish(vp, props.fishId, props.silhouette == true)
+	ChunkyUI.setViewportFish(vp, props.fishId, props.silhouette == true, props.mutationId)
 	return vp
 end
 
 function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette: boolean, mutationId: string?): (Instance?, Vector3?, number?)
 	vp:ClearAllChildren()
-	-- Always prefer live cached MagicaVoxel blueprints (27/27 fish) over any legacy Studio Asset placeholders!
 	local clone: Instance
 	if BrickFishBuilder.hasCustomModel(fishId) or mutationId then
 		clone = BrickFishBuilder.build(fishId, mutationId)
@@ -459,13 +1138,12 @@ function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette:
 	local world = Instance.new("WorldModel")
 	world.Parent = vp
 
-	-- Clean out any scripts/prompts/effects/highlights inside cloned display model
 	for _, d in ipairs(clone:GetDescendants()) do
 		if d:IsA("BasePart") then
 			d.Anchored = true
 			d.CanCollide = false
 			if silhouette then
-				d.Color = Color3.fromRGB(16, 18, 24)
+				d.Color = Color3.fromRGB(10, 12, 16)
 				d.Material = Enum.Material.SmoothPlastic
 			end
 		elseif d:IsA("Script") or d:IsA("LocalScript") or d:IsA("BillboardGui") or d:IsA("ParticleEmitter") or d:IsA("Highlight") or d:IsA("PointLight") then
@@ -476,7 +1154,7 @@ function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette:
 		clone.Anchored = true
 		clone.CanCollide = false
 		if silhouette then
-			clone.Color = Color3.fromRGB(16, 18, 24)
+			clone.Color = Color3.fromRGB(10, 12, 16)
 			clone.Material = Enum.Material.SmoothPlastic
 		end
 	end
@@ -492,7 +1170,6 @@ function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette:
 		return nil, nil, nil
 	end
 
-	-- Auto-framed bounding-sphere camera distance so wide (AmethystManta), tall (StarlightSeahorse), and long (PrismaticLeviathan) silhouettes NEVER clip!
 	local maxDim = math.max(size.X, size.Y, size.Z, 1.2)
 	local cam = Instance.new("Camera")
 	cam.FieldOfView = 38
@@ -500,7 +1177,6 @@ function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette:
 	local sphereDist = (size.Magnitude * 0.5) / tanHalf * 0.86
 	local frameDist = math.max(maxDim * 1.66, sphereDist)
 
-	-- Elevated 3/4 view for wide flat swimmers (Manta / Flounder) so their broad wingspan shines; classic front 3/4 hero angle for all other fish!
 	local viewDir = if size.X > size.Y * 1.85
 		then Vector3.new(0.64, 0.56, -0.74).Unit
 		elseif size.Y > size.Z * 1.25
@@ -513,9 +1189,9 @@ function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette:
 	if silhouette then
 		vp.Ambient = Color3.fromRGB(0, 0, 0)
 		vp.LightColor = Color3.fromRGB(0, 0, 0)
-		vp.ImageColor3 = Color3.fromRGB(24, 26, 34)
+		vp.ImageColor3 = Color3.fromRGB(10, 12, 16)
 	else
-		vp.Ambient = Color3.fromRGB(196, 206, 224)
+		vp.Ambient = Color3.fromRGB(204, 210, 222)
 		vp.LightColor = Color3.fromRGB(255, 252, 246)
 		vp.LightDirection = Vector3.new(-1, -1, 0.8)
 		vp.ImageColor3 = Color3.fromRGB(255, 255, 255)
@@ -524,6 +1200,7 @@ function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette:
 	return clone, cf.Position, maxDim
 end
 
+-- Labels default to clean readable Body font (GothamBold); headers/numbers explicitly pass Palette.Fonts.Heading (Arcade)!
 function ChunkyUI.createLabel(props: {
 	name: string,
 	text: string,
@@ -544,17 +1221,17 @@ function ChunkyUI.createLabel(props: {
 	lbl.Position = props.position or UDim2.new(0, 0, 0, 0)
 	lbl.AnchorPoint = props.anchorPoint or Vector2.new(0, 0)
 	lbl.BackgroundTransparency = 1
-	lbl.FontFace = props.font or Palette.Fonts.Heading
+	lbl.FontFace = props.font or Palette.Fonts.Body
 	lbl.Text = props.text
-	lbl.TextColor3 = props.textColor or Color3.fromRGB(255, 255, 255)
-	lbl.TextSize = props.textSize or 18
+	lbl.TextColor3 = props.textColor or Palette.Colors.SailCream
+	lbl.TextSize = props.textSize or 15
 	lbl.TextXAlignment = props.xAlign or Enum.TextXAlignment.Center
 	lbl.TextWrapped = true
 	lbl.ZIndex = props.zIndex or 4
 	lbl.Parent = props.parent
 
 	if props.stroke then
-		ChunkyUI.addTextStroke(lbl, 2, Palette.Colors.OutlineDark)
+		ChunkyUI.addTextStroke(lbl, 1.8, Palette.Colors.OutlineDark)
 	end
 
 	return lbl
@@ -572,70 +1249,63 @@ function ChunkyUI.addRainbowGradient(inst: GuiObject): UIGradient
 	return grad
 end
 
--- Unified sleek Active / Inactive Tab Styling across Shop, Bag, Aquarium, and Fish Index!
+-- Crisp 0px Flat Pixel-RPG Active / Inactive Tab Styling
 function ChunkyUI.styleTabButton(btn: TextButton, isActive: boolean, accentColor: Color3, edge: ("Bottom" | "Left")?)
-	local inactiveBg = Color3.fromRGB(34, 39, 52)
+	local inactiveBg = Palette.Colors.DarkCardBg
 	btn.BackgroundColor3 = if isActive then accentColor else inactiveBg
-	btn.TextColor3 = if isActive then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(174, 184, 206)
+	btn.TextColor3 = if isActive then Palette.Colors.SailCream else Palette.Colors.DarkMutedText
 
 	for _, child in ipairs(btn:GetChildren()) do
 		if child:IsA("UIStroke") and child.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
-			child.Color = if isActive then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(18, 22, 32)
-			child.Thickness = if isActive then 2.6 else 2.0
+			child.Color = if isActive then Palette.Colors.HarborBrass else Palette.Colors.OutlineDark
+			child.Thickness = if isActive then 2.6 else 2.2
 		end
-	end
-
-	local gloss = btn:FindFirstChild("Gloss")
-	if gloss and gloss:IsA("Frame") then
-		gloss.BackgroundTransparency = if isActive then 0.72 else 0.90
 	end
 
 	local indicator = btn:FindFirstChild("ActiveTabBar") :: Frame?
 	if not indicator then
 		indicator = Instance.new("Frame")
 		indicator.Name = "ActiveTabBar"
-		indicator.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		indicator.BackgroundColor3 = Palette.Colors.HarborBrass
 		indicator.BorderSizePixel = 0
 		indicator.ZIndex = btn.ZIndex + 2
 		indicator.Parent = btn
-		ChunkyUI.addCorner(indicator, UDim.new(1, 0))
 	end
 	if edge == "Left" then
-		indicator.Size = UDim2.new(0, 4, 0.62, 0)
-		indicator.Position = UDim2.new(0, 3, 0.5, 0)
+		indicator.Size = UDim2.new(0, 4, 0.72, 0)
+		indicator.Position = UDim2.new(0, 2, 0.5, 0)
 		indicator.AnchorPoint = Vector2.new(0, 0.5)
 	else
-		indicator.Size = UDim2.new(0.62, 0, 0, 3)
+		indicator.Size = UDim2.new(1, -6, 0, 3)
 		indicator.Position = UDim2.new(0.5, 0, 1, -3)
 		indicator.AnchorPoint = Vector2.new(0.5, 1)
 	end
 	indicator.Visible = isActive
 end
 
--- Crisp top-right notification dot for actionable Shop/Inventory tabs!
+-- Crisp square pixel notification block on actionable tabs!
 function ChunkyUI.setTabDot(btn: TextButton, visible: boolean, dotColor: Color3?)
 	local dot = btn:FindFirstChild("TabNotifyDot") :: Frame?
 	if not dot then
 		dot = Instance.new("Frame")
 		dot.Name = "TabNotifyDot"
-		dot.Size = UDim2.fromOffset(10, 10)
+		dot.Size = UDim2.fromOffset(9, 9)
 		dot.Position = UDim2.new(1, -4, 0, 4)
 		dot.AnchorPoint = Vector2.new(1, 0)
 		dot.BorderSizePixel = 0
 		dot.ZIndex = btn.ZIndex + 3
 		dot.Parent = btn
-		ChunkyUI.addCorner(dot, UDim.new(1, 0))
-		ChunkyUI.addStroke(dot, 1.8, Palette.Colors.OutlineDark)
+		ChunkyUI.addStroke(dot, 1.6, Palette.Colors.OutlineDark)
 	end
 	dot.BackgroundColor3 = dotColor or Palette.Colors.Success
 	dot.Visible = visible
 end
 
--- Sleek modern scrollbar treatment across every ScrollingFrame
+-- Crisp flat pixel scrollbar across every ScrollingFrame
 function ChunkyUI.styleScrollFrame(scroll: ScrollingFrame)
-	scroll.ScrollBarThickness = 5
-	scroll.ScrollBarImageColor3 = Color3.fromRGB(118, 198, 255)
-	scroll.ScrollBarImageTransparency = 0.28
+	scroll.ScrollBarThickness = 6
+	scroll.ScrollBarImageColor3 = Palette.Colors.PixelCorner
+	scroll.ScrollBarImageTransparency = 0.15
 	scroll.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
 end
 

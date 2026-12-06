@@ -859,11 +859,13 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(flexTool:FindFirstChildWhichIsA("Highlight", true) == nil, "Held Flex Fish tool must have zero Highlight outlines")
 		flexTool:Destroy()
 
-		-- 9. Remodeled MagicaVoxel Market Stall (Lv.1 Harbor Fish Stall, Lv.2 Captain's Wharf Stall + tier registry Lv.1-4)
+		-- 9. Remodeled MagicaVoxel Market Stall (All 4/4 bespoke tiers Lv.1-4!)
 		local CollectionService = game:GetService("CollectionService")
 		local MarketStallBuilder = require(Shared.Util.MarketStallBuilder)
 		assert(HarborConfig.Market.customerLevels[1].label == "Harbor Fish Stall", "Lv.1 Market Stall label must be Harbor Fish Stall")
 		assert(HarborConfig.Market.customerLevels[2].label == "Captain's Wharf Stall", "Lv.2 Market Stall label must be Captain's Wharf Stall")
+		assert(HarborConfig.Market.customerLevels[3].label == "Commodore's Pier Market", "Lv.3 Market Stall label must be Commodore's Pier Market")
+		assert(HarborConfig.Market.customerLevels[4].label == "Admiral's Watchtower Market", "Lv.4 Market Stall label must be Admiral's Watchtower Market")
 		for lvl = 1, 4 do
 			local stall = HarborPropBuilder.buildMarketUpgrades(CFrame.new(), lvl)
 			assert(stall ~= nil, "Market stall must build for tier " .. tostring(lvl))
@@ -871,6 +873,16 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			if lvl == 2 then
 				assert(stall:FindFirstChild("StallRoofWheelAndSign") ~= nil, "Lv.2 stall must include StallRoofWheelAndSign")
 				assert(stall:FindFirstChild("DecorativeBanners") ~= nil, "Lv.2 stall must include DecorativeBanners")
+			elseif lvl == 3 then
+				assert(stall:FindFirstChild("StallRoofWheelCrest") ~= nil, "Lv.3 stall must include StallRoofWheelCrest")
+				assert(stall:FindFirstChild("SailFlagMast") ~= nil, "Lv.3 stall must include SailFlagMast")
+				assert(stall:FindFirstChild("DoubleLayerCanopy") ~= nil, "Lv.3 stall must include DoubleLayerCanopy")
+				assert(stall:FindFirstChild("DecorativeBanners") ~= nil, "Lv.3 stall must include DecorativeBanners")
+			elseif lvl == 4 then
+				assert(stall:FindFirstChild("WatchtowerAndMast") ~= nil, "Lv.4 stall must include WatchtowerAndMast")
+				assert(stall:FindFirstChild("StallRoofGrandWheel") ~= nil, "Lv.4 stall must include StallRoofGrandWheel")
+				assert(stall:FindFirstChild("MasterCanopy") ~= nil, "Lv.4 stall must include MasterCanopy")
+				assert(stall:FindFirstChild("DecorativeBanners") ~= nil, "Lv.4 stall must include DecorativeBanners")
 			end
 			assertZeroStuds(stall, "MarketStall_Lv" .. tostring(lvl))
 			assert(stall:FindFirstChildWhichIsA("Highlight", true) == nil, "MarketStall must have zero Highlight outlines")

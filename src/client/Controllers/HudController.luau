@@ -796,12 +796,13 @@ local function buildShopSidePanel()
 		menuId = "Shop",
 		title = "Harbor Shop",
 		headerColor = Palette.Colors.HeaderGold,
+		icon = "⚓",
 		parent = menusGui,
 		layout = "Center",
-		widthScale = 0.66,
+		widthScale = 0.68,
 		heightScale = 0.80,
-		maxWidth = 650,
-		maxHeight = 470,
+		maxWidth = 660,
+		maxHeight = 476,
 	})
 
 	-- Left vertical category rail (hidden automatically when opened at the plot's Bag Merchant NPC!)
@@ -1198,12 +1199,13 @@ local function buildMissionsPanel()
 		menuId = "Quests",
 		title = "Missions & Quests",
 		headerColor = Palette.Colors.HeaderGold,
+		icon = "⭐",
 		parent = menusGui,
 		layout = "Center",
-		widthScale = 0.64,
+		widthScale = 0.66,
 		heightScale = 0.80,
-		maxWidth = 620,
-		maxHeight = 490,
+		maxWidth = 640,
+		maxHeight = 496,
 	})
 
 	missionsScroll = Instance.new("ScrollingFrame")
@@ -1234,11 +1236,12 @@ local function buildSettingsSidePanel()
 	settingsPanel = SidePanel.create({
 		menuId = "Settings",
 		title = "Settings",
-		headerColor = Palette.Colors.PanelDark,
+		headerColor = Palette.Colors.SlateSilver,
+		icon = "⚙",
 		parent = menusGui,
 		layout = "Right",
 		widthScale = 0.34,
-		maxWidth = 360,
+		maxWidth = 368,
 	})
 
 	sfxToggleBtn = ChunkyUI.createGlossyButton({
@@ -1687,10 +1690,10 @@ function HudController.Init()
 	hudRoot.BackgroundTransparency = 1
 	hudRoot.Parent = hudGui
 
-	-- TOP BAR: Slim centered pill row (zero overlap with CoreUI or Leaderboard!)
+	-- TOP BAR: Crisp 0px Clean Dark Voxel stat blocks (zero overlap with CoreUI or Leaderboard!)
 	local topRow = Instance.new("Frame")
 	topRow.Name = "TopBar"
-	topRow.Size = UDim2.fromOffset(386, 38)
+	topRow.Size = UDim2.fromOffset(440, 40)
 	topRow.Position = UDim2.new(0.5, 0, 0, 6)
 	topRow.AnchorPoint = Vector2.new(0.5, 0)
 	topRow.BackgroundTransparency = 1
@@ -1705,14 +1708,14 @@ function HudController.Init()
 
 	moneyPill = ChunkyUI.createPanel({
 		name = "MoneyPill",
-		size = UDim2.fromOffset(112, 36),
+		size = UDim2.fromOffset(122, 38),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkPanelBg,
+		rimColor = Palette.Colors.Success,
 		parent = topRow,
 		zIndex = 10,
 	})
 	moneyPill.LayoutOrder = 1
-	ChunkyUI.addStroke(moneyPill, 2.6, Palette.Colors.Success)
 	moneyPillScale = Instance.new("UIScale")
 	moneyPillScale.Scale = 1
 	moneyPillScale.Parent = moneyPill
@@ -1723,88 +1726,89 @@ function HudController.Init()
 		size = UDim2.new(1, -10, 1, 0),
 		position = UDim2.new(0, 5, 0, 0),
 		textColor = Palette.Colors.Success,
-		textSize = 18,
+		textSize = 14,
 		font = Palette.Fonts.Banner,
 		parent = moneyPill,
-		zIndex = 11,
+		zIndex = 12,
 		stroke = true,
 	})
 
 	levelPill = ChunkyUI.createPanel({
 		name = "LevelPill",
-		size = UDim2.fromOffset(124, 36),
+		size = UDim2.fromOffset(148, 38),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkPanelBg,
+		rimColor = Palette.Colors.HarborBrass,
 		parent = topRow,
 		zIndex = 10,
 	})
 	levelPill.LayoutOrder = 2
-	ChunkyUI.addStroke(levelPill, 2.6, Palette.Colors.HeaderGold)
 	levelPillScale = Instance.new("UIScale")
 	levelPillScale.Scale = 1
 	levelPillScale.Parent = levelPill
 
 	levelLabel = ChunkyUI.createLabel({
 		name = "LevelText",
-		text = "⭐ LV.1  0/80",
-		size = UDim2.new(1, -10, 0, 22),
-		position = UDim2.new(0, 5, 0, 2),
-		textColor = Palette.Colors.Highlight,
-		textSize = 13,
+		text = "★ LV.1 0/80",
+		size = UDim2.new(1, -10, 0, 20),
+		position = UDim2.new(0, 5, 0, 3),
+		textColor = Palette.Colors.HarborBrass,
+		textSize = 10,
 		font = Palette.Fonts.Banner,
 		parent = levelPill,
-		zIndex = 11,
+		zIndex = 12,
 		stroke = true,
 	})
+	levelLabel.TextTruncate = Enum.TextTruncate.AtEnd
 
 	local xpTrack = Instance.new("Frame")
 	xpTrack.Name = "XpTrack"
-	xpTrack.Size = UDim2.new(1, -14, 0, 6)
-	xpTrack.Position = UDim2.new(0, 7, 1, -9)
-	xpTrack.BackgroundColor3 = Palette.Colors.OutlineDark
+	xpTrack.Size = UDim2.new(1, -14, 0, 8)
+	xpTrack.Position = UDim2.new(0, 7, 1, -12)
+	xpTrack.BackgroundColor3 = Palette.Colors.DarkInnerBg
 	xpTrack.BorderSizePixel = 0
 	xpTrack.ClipsDescendants = true
 	xpTrack.ZIndex = 11
 	xpTrack.Parent = levelPill
-	ChunkyUI.addCorner(xpTrack, UDim.new(1, 0))
+	ChunkyUI.addStroke(xpTrack, 1.4, Palette.Colors.OutlineDark)
 
 	levelXpFill = Instance.new("Frame")
 	levelXpFill.Name = "XpFill"
 	levelXpFill.Size = UDim2.fromScale(0, 1)
-	levelXpFill.BackgroundColor3 = Palette.Colors.Highlight
+	levelXpFill.BackgroundColor3 = Palette.Colors.HarborBrass
 	levelXpFill.BorderSizePixel = 0
 	levelXpFill.ZIndex = 12
 	levelXpFill.Parent = xpTrack
-	ChunkyUI.addCorner(levelXpFill, UDim.new(1, 0))
+	ChunkyUI.addPixelProgressSegments(xpTrack, 8, 13)
 
 	pearlsPill = ChunkyUI.createPanel({
 		name = "PearlsPill",
-		size = UDim2.fromOffset(66, 36),
+		size = UDim2.fromOffset(74, 38),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkPanelBg,
+		rimColor = Palette.Colors.HeaderPurple,
 		parent = topRow,
 		zIndex = 10,
 	})
 	pearlsPill.LayoutOrder = 3
 	pearlsPill.Visible = false
-	ChunkyUI.addStroke(pearlsPill, 2.6, Palette.Colors.HeaderPurple)
 
 	pearlsLabel = ChunkyUI.createLabel({
 		name = "PearlsText",
 		text = "🦪 0",
 		size = UDim2.fromScale(1, 1),
 		textColor = Color3.fromRGB(224, 174, 255),
-		textSize = 16,
+		textSize = 13,
 		font = Palette.Fonts.Banner,
 		parent = pearlsPill,
-		zIndex = 11,
+		zIndex = 12,
 		stroke = true,
 	})
 
 	tideChipBtn = ChunkyUI.createGlossyButton({
 		name = "TideChip",
 		text = "☀ 7:00",
-		size = UDim2.fromOffset(76, 36),
+		size = UDim2.fromOffset(82, 38),
 		color = Palette.Colors.HeaderSky,
 		textSize = 12,
 		parent = topRow,
@@ -1824,15 +1828,15 @@ function HudController.Init()
 	-- Live Active Luck Potion Countdown Pill (auto-shown while a Luck Potion is active!)
 	potionPill = ChunkyUI.createPanel({
 		name = "PotionPill",
-		size = UDim2.fromOffset(108, 36),
+		size = UDim2.fromOffset(118, 38),
 		position = UDim2.new(0, 0, 0, 0),
-		bgColor = Color3.fromRGB(22, 46, 36),
+		bgColor = Palette.Colors.DarkPanelBg,
+		rimColor = Palette.Colors.Success,
 		parent = topRow,
 		zIndex = 10,
 	})
 	potionPill.LayoutOrder = 5
 	potionPill.Visible = false
-	ChunkyUI.addStroke(potionPill, 2.4, Color3.fromRGB(62, 224, 134))
 
 	potionLabel = ChunkyUI.createLabel({
 		name = "PotionText",
@@ -1840,10 +1844,10 @@ function HudController.Init()
 		size = UDim2.new(1, -8, 1, 0),
 		position = UDim2.new(0, 4, 0, 0),
 		textColor = Color3.fromRGB(152, 255, 184),
-		textSize = 12,
+		textSize = 11,
 		font = Palette.Fonts.Banner,
 		parent = potionPill,
-		zIndex = 11,
+		zIndex = 12,
 		stroke = true,
 	})
 
@@ -1894,12 +1898,19 @@ function HudController.Init()
 	})
 	menuDock.Visible = false
 
+	local dockGridHolder = Instance.new("Frame")
+	dockGridHolder.Name = "DockGridHolder"
+	dockGridHolder.Size = UDim2.fromScale(1, 1)
+	dockGridHolder.BackgroundTransparency = 1
+	dockGridHolder.ZIndex = 15
+	dockGridHolder.Parent = menuDock
+
 	local dockGrid = Instance.new("UIGridLayout")
 	dockGrid.CellSize = UDim2.fromOffset(60, 60)
 	dockGrid.CellPadding = UDim2.fromOffset(8, 8)
 	dockGrid.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	dockGrid.VerticalAlignment = Enum.VerticalAlignment.Center
-	dockGrid.Parent = menuDock
+	dockGrid.Parent = dockGridHolder
 
 	local function addDockTile(name: string, icon: string, label: string, color: Color3, onClick: () -> ()): (TextButton, TextLabel)
 		local btn, _, badge = ChunkyUI.createIconTile({
@@ -1908,7 +1919,7 @@ function HudController.Init()
 			label = label,
 			color = color,
 			size = UDim2.fromOffset(60, 60),
-			parent = menuDock,
+			parent = dockGridHolder,
 			zIndex = 15,
 			onClick = function()
 				UIState.toggleMenuDock(false)
@@ -1942,17 +1953,17 @@ function HudController.Init()
 	addDockTile("DockRanks", "🏆", "Ranks", Palette.Colors.HeaderGold, function()
 		UIState.openMenu("Leaderboard")
 	end)
-	addDockTile("DockSettings", "⚙", "Setup", Palette.Colors.PanelDark, function()
+	addDockTile("DockSettings", "⚙", "Settings", Palette.Colors.SlateSilver, function()
 		UIState.openMenu("Settings")
 	end)
-	local _, dBadge = addDockTile("DockDaily", "🎁", "Daily", Color3.fromRGB(242, 168, 38), function()
+	local _, dBadge = addDockTile("DockDaily", "🎁", "Daily", Palette.Colors.Success, function()
 		UIState.openMenu("Daily")
 	end)
 	dockDailyBadge = dBadge
-	addDockTile("DockAutoRods", "⚡", "Auto", Color3.fromRGB(238, 134, 48), function()
+	addDockTile("DockAutoRods", "⚡", "Auto", Color3.fromRGB(214, 118, 52), function()
 		AutoRodController.openToSpot(1)
 	end)
-	addDockTile("DockShopPath", "📍", "Guide", Color3.fromRGB(52, 184, 96), function()
+	addDockTile("DockShopPath", "📍", "Guide", Color3.fromRGB(48, 174, 112), function()
 		QuestController.showShopGuide()
 	end)
 
@@ -1997,11 +2008,11 @@ function HudController.Init()
 		UIState.openMenu("Bag")
 	end)
 
-	-- LIVE TUTORIAL PROGRESS PILL (Steps 1-5) / NEXT GOAL CHIP (centered cleanly right under TopBar!)
+	-- LIVE TUTORIAL PROGRESS BAR (Steps 1-5) / NEXT GOAL BOX (0px crisp pixel strip right under TopBar!)
 	nextGoalBtn = Instance.new("TextButton")
 	nextGoalBtn.Name = "NextGoalChip"
-	nextGoalBtn.Size = UDim2.fromOffset(296, 30)
-	nextGoalBtn.Position = UDim2.new(0.5, 0, 0, 48)
+	nextGoalBtn.Size = UDim2.fromOffset(312, 28)
+	nextGoalBtn.Position = UDim2.new(0.5, 0, 0, 50)
 	nextGoalBtn.AnchorPoint = Vector2.new(0.5, 0)
 	nextGoalBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
 	nextGoalBtn.BorderSizePixel = 0
@@ -2010,8 +2021,16 @@ function HudController.Init()
 	nextGoalBtn.ClipsDescendants = true
 	nextGoalBtn.ZIndex = 10
 	nextGoalBtn.Parent = hudRoot
-	ChunkyUI.addCorner(nextGoalBtn, UDim.new(1, 0))
 	ChunkyUI.addStroke(nextGoalBtn, 2.4, Palette.Colors.OutlineDark)
+
+	local goalInner = Instance.new("Frame")
+	goalInner.Name = "PixelInner"
+	goalInner.Size = UDim2.new(1, -4, 1, -4)
+	goalInner.Position = UDim2.fromOffset(2, 2)
+	goalInner.BackgroundTransparency = 1
+	goalInner.ZIndex = 13
+	goalInner.Parent = nextGoalBtn
+	ChunkyUI.addStroke(goalInner, 1.4, Palette.Colors.HarborBrass)
 
 	nextGoalFill = Instance.new("Frame")
 	nextGoalFill.Name = "TutorialFill"
@@ -2020,15 +2039,15 @@ function HudController.Init()
 	nextGoalFill.BorderSizePixel = 0
 	nextGoalFill.ZIndex = 11
 	nextGoalFill.Parent = nextGoalBtn
-	ChunkyUI.addCorner(nextGoalFill, UDim.new(1, 0))
 
 	nextGoalText = ChunkyUI.createLabel({
 		name = "GoalLabel",
 		text = "⭐ Step 1/5: Catch 5 Fish (0/5)",
 		size = UDim2.new(1, -16, 1, 0),
 		position = UDim2.new(0, 8, 0, 0),
-		textColor = Color3.fromRGB(255, 255, 255),
+		textColor = Palette.Colors.SailCream,
 		textSize = 12,
+		font = Palette.Fonts.Body,
 		parent = nextGoalBtn,
 		zIndex = 12,
 		stroke = true,

@@ -1,9 +1,10 @@
 --!strict
 
--- Unified Dark-Slate Vibrant Modal / Drawer Shell (Reference Images 2 & 3):
--- • Supports layout = "Center" (Fish Index, Harbor Shop, Missions, Fusion) OR layout = "Right" (Bag, Settings)
--- • Dark charcoal body (#1A1D26) + vibrant diagonal-sheen striped header + bright red [X] close button
--- • Smooth pop-in (Center) or slide-in (Right) animations, single-menu UIState integration, tap-outside backdrop close
+-- Unified MagicaVoxel Flat Retro Pixel-RPG Modal / Drawer Shell:
+-- • Strictly 0px sharp square double-bordered charcoal boxes (LineJoinMode.Miter)
+-- • Supports layout = "Center" or "Right", optional square icon box, counter box, search bar,
+--   and viewport-safe detached right-side rarity rail!
+-- • Crisp pop-in (Center) or slide-in (Right) animations, single-menu UIState integration, tap-outside close
 
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -20,6 +21,9 @@ export type SidePanelHandle = {
 	panel: Frame,
 	header: Frame,
 	titleLabel: TextLabel,
+	counterLabel: TextLabel?,
+	searchBox: TextBox?,
+	rightRail: Frame?,
 	body: Frame,
 	setVisible: (visible: boolean) -> (),
 	setHeaderColor: (color: Color3) -> (),
@@ -37,19 +41,25 @@ function SidePanel.create(props: {
 	heightScale: number?,
 	maxWidth: number?,
 	maxHeight: number?,
+	icon: string?,
+	rightCounterText: string?,
+	searchPlaceholder: string?,
+	onSearchChanged: ((string) -> ())?,
+	rightRailWidth: number?,
 }): SidePanelHandle
 	local layoutMode = props.layout or "Center"
-	local widthScale = props.widthScale or (if layoutMode == "Center" then 0.62 else 0.36)
-	local heightScale = props.heightScale or (if layoutMode == "Center" then 0.80 else 0.90)
-	local maxWidth = props.maxWidth or (if layoutMode == "Center" then 660 else 410)
+	local widthScale = props.widthScale or (if layoutMode == "Center" then 0.66 else 0.36)
+	local heightScale = props.heightScale or (if layoutMode == "Center" then 0.82 else 0.90)
+	local maxWidth = props.maxWidth or (if layoutMode == "Center" then 680 else 410)
 	local maxHeight = props.maxHeight or (if layoutMode == "Center" then 520 else 680)
+	local rightRailW = props.rightRailWidth or 0
 
 	local backdrop = Instance.new("TextButton")
 	backdrop.Name = props.menuId .. "_Backdrop"
 	backdrop.Size = UDim2.fromScale(1, 1)
 	backdrop.Position = UDim2.fromScale(0, 0)
-	backdrop.BackgroundColor3 = Color3.fromRGB(10, 12, 18)
-	backdrop.BackgroundTransparency = 0.52
+	backdrop.BackgroundColor3 = Palette.Colors.BackdropSea
+	backdrop.BackgroundTransparency = 0.48
 	backdrop.BorderSizePixel = 0
 	backdrop.Text = ""
 	backdrop.AutoButtonColor = false
@@ -60,31 +70,83 @@ function SidePanel.create(props: {
 	local panelPos = if layoutMode == "Center" then UDim2.fromScale(0.5, 0.5) else UDim2.new(1, -12, 0.5, 0)
 	local panelAnchor = if layoutMode == "Center" then Vector2.new(0.5, 0.5) else Vector2.new(1, 0.5)
 
-	local panel = ChunkyUI.createPanel({
-		name = props.menuId .. "_SidePanel",
-		size = UDim2.fromScale(widthScale, heightScale),
-		position = panelPos,
-		anchorPoint = panelAnchor,
-		bgColor = Palette.Colors.DarkPanelBg,
-		parent = backdrop,
-		zIndex = 25,
-	})
+	local animTarget: Frame
+	local panel: Frame
+	local rightRail: Frame? = nil
 
-	local constraint = Instance.new("UISizeConstraint")
-	constraint.MinSize = Vector2.new(296, 260)
-	constraint.MaxSize = Vector2.new(maxWidth, maxHeight)
-	constraint.Parent = panel
+	if rightRailW > 0 and layoutMode == "Center" then
+		local stage = Instance.new("Frame")
+		stage.Name = props.menuId .. "_CompositeStage"
+		stage.Size = UDim2.fromScale(widthScale, heightScale)
+		stage.Position = panelPos
+		stage.AnchorPoint = panelAnchor
+		stage.BackgroundTransparency = 1
+		stage.BorderSizePixel = 0
+		stage.ZIndex = 25
+		stage.Parent = backdrop
+
+		local constraint = Instance.new("UISizeConstraint")
+		constraint.MinSize = Vector2.new(340, 270)
+		constraint.MaxSize = Vector2.new(maxWidth, maxHeight)
+		constraint.Parent = stage
+
+		panel = ChunkyUI.createPanel({
+			name = props.menuId .. "_SidePanel",
+			size = UDim2.new(1, -(rightRailW + 10), 1, 0),
+			position = UDim2.new(0, 0, 0, 0),
+			bgColor = Palette.Colors.DarkPanelBg,
+			bgTransparency = 0,
+			cornerDots = true,
+			parent = stage,
+			zIndex = 25,
+		})
+
+		local rail = Instance.new("Frame")
+		rail.Name = props.menuId .. "_RightRail"
+		rail.Size = UDim2.new(0, rightRailW, 1, -56)
+		rail.Position = UDim2.new(1, -rightRailW, 0, 54)
+		rail.BackgroundTransparency = 1
+		rail.BorderSizePixel = 0
+		rail.ZIndex = 26
+		rail.Parent = stage
+		rightRail = rail
+
+		animTarget = stage
+	else
+		panel = ChunkyUI.createPanel({
+			name = props.menuId .. "_SidePanel",
+			size = UDim2.fromScale(widthScale, heightScale),
+			position = panelPos,
+			anchorPoint = panelAnchor,
+			bgColor = Palette.Colors.DarkPanelBg,
+			bgTransparency = 0,
+			cornerDots = true,
+			parent = backdrop,
+			zIndex = 25,
+		})
+
+		local constraint = Instance.new("UISizeConstraint")
+		constraint.MinSize = Vector2.new(296, 260)
+		constraint.MaxSize = Vector2.new(maxWidth, maxHeight)
+		constraint.Parent = panel
+
+		animTarget = panel
+	end
 
 	local panelScale = Instance.new("UIScale")
 	panelScale.Scale = 1
-	panelScale.Parent = panel
+	panelScale.Parent = animTarget
 
-	local header, titleLabel = ChunkyUI.createStripedHeader({
+	local header, titleLabel, counterLabel, searchBox = ChunkyUI.createStripedHeader({
 		parent = panel,
 		title = props.title,
 		headerColor = props.headerColor,
 		height = 50,
 		zIndex = 26,
+		icon = props.icon,
+		rightCounterText = props.rightCounterText,
+		searchPlaceholder = props.searchPlaceholder,
+		onSearchChanged = props.onSearchChanged,
 		onClose = function()
 			UIState.closeMenu()
 		end,
@@ -92,8 +154,8 @@ function SidePanel.create(props: {
 
 	local body = Instance.new("Frame")
 	body.Name = "Body"
-	body.Size = UDim2.new(1, -16, 1, -62)
-	body.Position = UDim2.new(0, 8, 0, 56)
+	body.Size = UDim2.new(1, -18, 1, -64)
+	body.Position = UDim2.new(0, 9, 0, 57)
 	body.BackgroundTransparency = 1
 	body.ZIndex = 26
 	body.Parent = panel
@@ -111,22 +173,22 @@ function SidePanel.create(props: {
 		if visible then
 			backdrop.Visible = true
 			if layoutMode == "Center" then
-				panel.Position = UDim2.fromScale(0.5, 0.5)
-				panelScale.Scale = 0.86
-				TweenService:Create(panelScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+				animTarget.Position = UDim2.fromScale(0.5, 0.5)
+				panelScale.Scale = 0.90
+				TweenService:Create(panelScale, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
 					Scale = 1.0,
 				}):Play()
 			else
 				panelScale.Scale = 1.0
-				panel.Position = UDim2.new(1, 440, 0.5, 0)
-				TweenService:Create(panel, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+				animTarget.Position = UDim2.new(1, 440, 0.5, 0)
+				TweenService:Create(animTarget, TweenInfo.new(0.18, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
 					Position = UDim2.new(1, -12, 0.5, 0),
 				}):Play()
 			end
 		else
 			if layoutMode == "Center" then
-				local tw = TweenService:Create(panelScale, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-					Scale = 0.86,
+				local tw = TweenService:Create(panelScale, TweenInfo.new(0.11, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+					Scale = 0.90,
 				})
 				tw:Play()
 				tw.Completed:Connect(function()
@@ -135,7 +197,7 @@ function SidePanel.create(props: {
 					end
 				end)
 			else
-				local tw = TweenService:Create(panel, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+				local tw = TweenService:Create(animTarget, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
 					Position = UDim2.new(1, 440, 0.5, 0),
 				})
 				tw:Play()
@@ -162,6 +224,9 @@ function SidePanel.create(props: {
 		panel = panel,
 		header = header,
 		titleLabel = titleLabel,
+		counterLabel = counterLabel,
+		searchBox = searchBox,
+		rightRail = rightRail,
 		body = body,
 		setVisible = setVisible,
 		setHeaderColor = setHeaderColor,

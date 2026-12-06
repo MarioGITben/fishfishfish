@@ -1,9 +1,9 @@
 --!strict
 
--- 5-Slot Flex Hotbar ([1] Equipped Fishing Rod + [2]-[5] Top 4 Caught 3D Fish):
--- • Lets players pull out & visibly flex their Fishing Rod or giant 3D caught fish right in their hand!
--- • Works smoothly with keyboard [1]-[5] on PC AND single-tap on Mobile/Tablet!
--- • Automatically swaps back to Rod when casting near water!
+-- MagicaVoxel 5-Slot Square Pixel Flex Hotbar ([1] Equipped Fishing Rod + [2]-[5] Top 4 Caught 3D Fish):
+-- • Docked inside a crisp 0px double-bordered charcoal voxel tray at bottom-center
+-- • Gold pixel active frame + rarity inner pixel rim + mutated 3D fish thumbnails
+-- • Auto-scales synchronously with PcHotbarController's flanking wings on narrow viewports!
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,7 +11,6 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
-local FishConfig = require(Shared.Config.Fish)
 local RodsConfig = require(Shared.Config.Rods)
 local RarityConfig = require(Shared.Config.Rarity)
 local Palette = require(Shared.Config.Palette)
@@ -26,20 +25,23 @@ local UIState = require(script.Parent.Parent.UI.UIState)
 type SlotUI = {
 	btn: TextButton,
 	stroke: UIStroke,
+	innerRimStroke: UIStroke,
+	numTag: TextLabel,
 	vp: ViewportFrame,
 	iconLbl: TextLabel,
 	subLbl: TextLabel,
 	lockLbl: TextLabel,
 	fishUid: string?,
-	lastFishId: string?,
+	lastFishKey: string?,
 }
 
 local FlexHotbarController = {}
 
 local hotbarGui: ScreenGui
 local barFrame: Frame
+local barScale: UIScale
 local slots: { SlotUI } = {}
-local activeSlotIndex: number? = 1 -- 1 = Rod, 2..5 = Fish or empty slot, nil = toggled off (empty hands)
+local activeSlotIndex: number? = 1
 
 local KEY_CODES = {
 	Enum.KeyCode.One,
@@ -49,11 +51,25 @@ local KEY_CODES = {
 	Enum.KeyCode.Five,
 }
 
+local function updateResponsiveScale()
+	if not barScale then
+		return
+	end
+	if InputMode.isPC() then
+		local cam = workspace.CurrentCamera
+		local vpW = if cam then cam.ViewportSize.X else 1280
+		barScale.Scale = math.clamp(vpW / 880, 0.72, 1.0)
+	else
+		barScale.Scale = 1.0
+	end
+end
+
 local function highlightActiveSlot()
 	for i, s in ipairs(slots) do
 		local isAct = (i == activeSlotIndex)
-		s.stroke.Color = if isAct then Palette.Colors.Highlight else Palette.Colors.OutlineDark
-		s.stroke.Thickness = if isAct then 3.2 else 2.2
+		s.stroke.Color = if isAct then Palette.Colors.HarborBrass else Palette.Colors.OutlineDark
+		s.stroke.Thickness = if isAct then 3.0 else 2.2
+		s.numTag.TextColor3 = if isAct then Palette.Colors.HarborBrass else Palette.Colors.SailCream
 	end
 end
 
@@ -62,7 +78,6 @@ local function selectSlot(index: number)
 	if not slot then
 		return
 	end
-	-- Pressing/clicking the already-equipped active slot toggles back to empty hands (default Roblox hotbar feel!)
 	if activeSlotIndex == index and (index == 1 or slot.fishUid ~= nil) then
 		activeSlotIndex = nil
 		Net.get("EquipFlexItem"):FireServer("Empty")
@@ -76,7 +91,6 @@ local function selectSlot(index: number)
 	elseif slot.fishUid then
 		Net.get("EquipFlexItem"):FireServer("Fish", slot.fishUid)
 	else
-		-- Empty slot selected -> cleanly unequip held Rod/Fish so player has empty hands!
 		Net.get("EquipFlexItem"):FireServer("Empty")
 	end
 	highlightActiveSlot()
@@ -87,12 +101,14 @@ local function refreshSlots(state: any)
 		return
 	end
 
-	-- Slot 1: Equipped Fishing Rod + Compact Rod Upgrade Level Chip!
+	-- Slot 1: Equipped Fishing Rod + Compact Rod Upgrade Level Chip
 	local rodInfo = RodsConfig.ById[state.equippedRod] or RodsConfig.List[1]
 	local rodLevels = state.rodLevels or {}
 	local rodLvl = math.clamp(math.floor(tonumber(rodLevels[rodInfo.id]) or 1), 1, RodsConfig.MaxUpgradeLevel)
 	local s1 = slots[1]
 	s1.btn.BackgroundColor3 = Palette.Colors.DarkCardBg
+	s1.innerRimStroke.Color = Palette.Colors.PixelBorder
+	s1.innerRimStroke.Transparency = 0.25
 	s1.iconLbl.Visible = true
 	s1.iconLbl.Text = "🎣"
 	s1.iconLbl.TextColor3 = rodInfo.color
@@ -100,17 +116,17 @@ local function refreshSlots(state: any)
 	local rodShort = rodInfo.displayName:match("^%S+") or "Rod"
 	if rodLvl >= RodsConfig.MaxUpgradeLevel then
 		s1.subLbl.Text = rodShort .. " ★MAX"
-		s1.subLbl.TextColor3 = Palette.Colors.HeaderGold
+		s1.subLbl.TextColor3 = Palette.Colors.HarborBrass
 	elseif rodLvl > 1 then
 		s1.subLbl.Text = string.format("%s Lv.%d", rodShort, rodLvl)
-		s1.subLbl.TextColor3 = Color3.fromRGB(118, 246, 224)
+		s1.subLbl.TextColor3 = Palette.Colors.SeafoamRim
 	else
 		s1.subLbl.Text = rodShort
 		s1.subLbl.TextColor3 = rodInfo.accentColor
 	end
 	s1.lockLbl.Visible = false
 
-	-- Slots 2..5: Top 4 highest-value fish in Bag!
+	-- Slots 2..5: Top 4 highest-value fish in Bag
 	local sorted = {}
 	for _, f in ipairs(state.bagContents or {}) do
 		if type(f) == "table" and type(f.fishId) == "string" then
@@ -127,13 +143,21 @@ local function refreshSlots(state: any)
 		local fish = sorted[i - 1]
 		if fish then
 			local tier = RarityConfig.Tiers[fish.rarity] or RarityConfig.Tiers.Common
+			local mutId: string? = if type(fish.mutations) == "table" and type(fish.mutations[1]) == "string"
+				then fish.mutations[1]
+				elseif type(fish.mutation) == "string" and fish.mutation ~= "" then fish.mutation
+				else nil
+			local fishKey = fish.fishId .. "::" .. tostring(mutId or "")
+
 			slot.fishUid = fish.uid
 			slot.btn.BackgroundColor3 = Palette.Colors.DarkCardBg
+			slot.innerRimStroke.Color = tier.color
+			slot.innerRimStroke.Transparency = 0.22
 			slot.iconLbl.Visible = false
 			slot.vp.Visible = true
-			if slot.lastFishId ~= fish.fishId then
-				slot.lastFishId = fish.fishId
-				ChunkyUI.setViewportFish(slot.vp, fish.fishId, false)
+			if slot.lastFishKey ~= fishKey then
+				slot.lastFishKey = fishKey
+				ChunkyUI.setViewportFish(slot.vp, fish.fishId, false, mutId)
 			end
 			slot.subLbl.Text = (if SizeTiers.classify(fish.fishId, tonumber(fish.weight)) then "🐋 " else "") .. Format.weight(fish.weight or 1)
 			slot.subLbl.TextColor3 = tier.color
@@ -143,18 +167,19 @@ local function refreshSlots(state: any)
 			end
 		else
 			slot.fishUid = nil
-			slot.lastFishId = nil
+			slot.lastFishKey = nil
 			slot.btn.BackgroundColor3 = Palette.Colors.DarkInnerBg
+			slot.innerRimStroke.Color = Palette.Colors.PixelBorder
+			slot.innerRimStroke.Transparency = 0.55
 			slot.vp.Visible = false
 			slot.iconLbl.Visible = true
 			slot.iconLbl.Text = "·"
-			slot.iconLbl.TextColor3 = Color3.fromRGB(78, 86, 102)
+			slot.iconLbl.TextColor3 = Palette.Colors.PixelBorder
 			slot.subLbl.Text = ""
 			slot.lockLbl.Visible = false
 		end
 	end
 
-	-- If player was flexing a fish that left the bag, don't force-override an intentionally empty slot!
 	if not activeStillPresent and activeSlotIndex ~= nil then
 		local curSlot = slots[activeSlotIndex]
 		if curSlot and curSlot.fishUid == nil and activeSlotIndex ~= 1 then
@@ -172,8 +197,8 @@ local function refreshLayout()
 	end
 	local snap = UIState.get()
 	barFrame.Visible = not snap.hudDimmed and not snap.isFishing
-	-- Bottom-center is 100% Flex Hotbar ONLY (no extra buttons beneath it!)
-	barFrame.Position = UDim2.new(0.5, 0, 1, -14)
+	barFrame.Position = UDim2.new(0.5, 0, 1, -10)
+	updateResponsiveScale()
 end
 
 function FlexHotbarController.Init()
@@ -186,44 +211,74 @@ function FlexHotbarController.Init()
 	hotbarGui.DisplayOrder = 12
 	hotbarGui.Parent = playerGui
 
-	barFrame = Instance.new("Frame")
-	barFrame.Name = "FlexHotbar"
-	barFrame.Size = UDim2.fromOffset(298, 54)
-	barFrame.Position = UDim2.new(0.5, 0, 1, -14)
-	barFrame.AnchorPoint = Vector2.new(0.5, 1)
-	barFrame.BackgroundTransparency = 1
-	barFrame.Parent = hotbarGui
+	-- Crisp 0px Double-Bordered Voxel Hotbar Tray (312 x 64)
+	barFrame = ChunkyUI.createPanel({
+		name = "FlexHotbar",
+		size = UDim2.fromOffset(312, 64),
+		position = UDim2.new(0.5, 0, 1, -10),
+		anchorPoint = Vector2.new(0.5, 1),
+		bgColor = Palette.Colors.DarkPanelBg,
+		cornerDots = true,
+		parent = hotbarGui,
+		zIndex = 12,
+	})
+
+	barScale = Instance.new("UIScale")
+	barScale.Scale = 1
+	barScale.Parent = barFrame
+
+	local slotRow = Instance.new("Frame")
+	slotRow.Name = "SlotRow"
+	slotRow.Size = UDim2.fromScale(1, 1)
+	slotRow.BackgroundTransparency = 1
+	slotRow.ZIndex = 13
+	slotRow.Parent = barFrame
 
 	local lay = Instance.new("UIListLayout")
 	lay.FillDirection = Enum.FillDirection.Horizontal
 	lay.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	lay.VerticalAlignment = Enum.VerticalAlignment.Center
-	lay.Padding = UDim.new(0, 6)
-	lay.Parent = barFrame
+	lay.Padding = UDim.new(0, 5)
+	lay.Parent = slotRow
 
 	for i = 1, 5 do
 		local btn = Instance.new("TextButton")
 		btn.Name = "FlexSlot_" .. tostring(i)
-		btn.Size = UDim2.fromOffset(54, 54)
+		btn.Size = UDim2.fromOffset(54, 52)
 		btn.BackgroundColor3 = Palette.Colors.DarkInnerBg
 		btn.BorderSizePixel = 0
 		btn.Text = ""
 		btn.AutoButtonColor = false
 		btn.LayoutOrder = i
-		btn.ZIndex = 12
-		btn.Parent = barFrame
-		ChunkyUI.addCorner(btn, UDim.new(0, 10))
+		btn.ZIndex = 13
+		btn.Parent = slotRow
 		local st = ChunkyUI.addStroke(btn, 2.2, Palette.Colors.OutlineDark)
+
+		local innerRim = Instance.new("Frame")
+		innerRim.Name = "InnerRim"
+		innerRim.Size = UDim2.new(1, -4, 1, -4)
+		innerRim.Position = UDim2.fromOffset(2, 2)
+		innerRim.BackgroundTransparency = 1
+		innerRim.ZIndex = 13
+		innerRim.Parent = btn
+		local innerStroke = Instance.new("UIStroke")
+		innerStroke.Thickness = 1.4
+		innerStroke.Color = Palette.Colors.PixelBorder
+		innerStroke.Transparency = 0.55
+		innerStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		innerStroke.LineJoinMode = Enum.LineJoinMode.Miter
+		innerStroke.Parent = innerRim
 
 		local numTag = ChunkyUI.createLabel({
 			name = "Num",
 			text = tostring(i),
-			size = UDim2.fromOffset(16, 15),
+			size = UDim2.fromOffset(15, 14),
 			position = UDim2.new(0, 3, 0, 2),
-			textColor = Color3.fromRGB(228, 234, 246),
-			textSize = 10,
+			textColor = Palette.Colors.SailCream,
+			textSize = 9,
+			font = Palette.Fonts.Heading,
 			parent = btn,
-			zIndex = 15,
+			zIndex = 16,
 			stroke = true,
 		})
 		numTag.TextXAlignment = Enum.TextXAlignment.Left
@@ -231,47 +286,47 @@ function FlexHotbarController.Init()
 		local lockLbl = ChunkyUI.createLabel({
 			name = "Lock",
 			text = "🔒",
-			size = UDim2.fromOffset(16, 16),
+			size = UDim2.fromOffset(14, 14),
 			position = UDim2.new(1, -2, 0, 2),
 			anchorPoint = Vector2.new(1, 0),
-			textColor = Palette.Colors.Highlight,
-			textSize = 11,
+			textColor = Palette.Colors.HarborBrass,
+			textSize = 10,
 			parent = btn,
-			zIndex = 15,
+			zIndex = 16,
 		})
 		lockLbl.Visible = false
 
 		local iconLbl = ChunkyUI.createLabel({
 			name = "Icon",
 			text = if i == 1 then "🎣" else "·",
-			size = UDim2.new(1, 0, 0, 30),
+			size = UDim2.new(1, 0, 0, 28),
 			position = UDim2.new(0, 0, 0, 5),
-			textColor = Color3.fromRGB(255, 255, 255),
-			textSize = 22,
+			textColor = Palette.Colors.SailCream,
+			textSize = 20,
 			parent = btn,
-			zIndex = 13,
+			zIndex = 14,
 			stroke = true,
 		})
 
 		local vp = Instance.new("ViewportFrame")
 		vp.Name = "FishVp"
-		vp.Size = UDim2.fromScale(0.86, 0.68)
+		vp.Size = UDim2.fromScale(0.86, 0.66)
 		vp.Position = UDim2.fromScale(0.5, 0.42)
 		vp.AnchorPoint = Vector2.new(0.5, 0.5)
 		vp.BackgroundTransparency = 1
 		vp.Visible = false
-		vp.ZIndex = 13
+		vp.ZIndex = 14
 		vp.Parent = btn
 
 		local subLbl = ChunkyUI.createLabel({
 			name = "Sub",
 			text = "",
-			size = UDim2.new(1, -4, 0, 15),
-			position = UDim2.new(0, 2, 1, -16),
-			textColor = Color3.fromRGB(255, 255, 255),
-			textSize = 10,
+			size = UDim2.new(1, -4, 0, 14),
+			position = UDim2.new(0, 2, 1, -15),
+			textColor = Palette.Colors.SailCream,
+			textSize = 9,
 			parent = btn,
-			zIndex = 14,
+			zIndex = 15,
 			stroke = true,
 		})
 		subLbl.TextTruncate = Enum.TextTruncate.AtEnd
@@ -284,14 +339,26 @@ function FlexHotbarController.Init()
 		table.insert(slots, {
 			btn = btn,
 			stroke = st,
+			innerRimStroke = innerStroke,
+			numTag = numTag,
 			vp = vp,
 			iconLbl = iconLbl,
 			subLbl = subLbl,
 			lockLbl = lockLbl,
 			fishUid = nil,
-			lastFishId = nil,
+			lastFishKey = nil,
 		})
 	end
+
+	local function hookCam()
+		local cam = workspace.CurrentCamera
+		if cam then
+			cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveScale)
+		end
+		updateResponsiveScale()
+	end
+	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hookCam)
+	hookCam()
 
 	-- Keys [1]..[5] on PC/Laptop
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)

@@ -1,11 +1,12 @@
 --!strict
 
--- Sleek PC / Laptop Icon-Tile HUD + Keyboard-First Strip (Reference Image 2 Left HUD Style!):
--- • Shown ONLY in PC mode (strictly hidden on Phones, Tablets, & Studio Mobile Emulator!)
--- • Disables Roblox's default Backpack slot (zero bottom-center overlap!)
--- • Left-Side 2-Column Chunky Icon-Tile Grid (Bag, Index, Missions, Plot, Shop Path, Setup)
---   with subtle keycap tags ([B]/[I]/[Q]/[H]/[G]/[M]) and floating badges ("1!", "1/5")!
--- • Slim Dark-Slate Bottom-Center Keyboard Action Strip ([X] Bait | [F / Click] CAST | [Shift] Run)
+-- MagicaVoxel Bottom-Docked Open-Sides PC HUD Bar:
+-- • Shown ONLY in PC mode (strictly hidden on Phones, Tablets & Studio Mobile Emulator!)
+-- • Leaves the ENTIRE Left & Right harbor diorama 100% unobstructed!
+-- • Two crisp 0px double-bordered charcoal pixel wings flanking the 5-slot center Voxel Flex Hotbar:
+--     Left Wing:  Inv [B] | Index [I] | Quests [Q] | Daily [V] | Auto [R]
+--     Right Wing: Plot [H] | Travel [T] | Ranks [L] | Guide [G] | Settings [M]
+-- • Auto-scales synchronously with FlexHotbarController on narrower viewports & hides while fishing!
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -33,7 +34,8 @@ local AutoRodController = require(script.Parent.AutoRodController)
 local PcHotbarController = {}
 
 local pcGui: ScreenGui
-local leftRail: Frame
+local bottomDock: Frame
+local dockScale: UIScale
 
 local bagTileBtn: TextButton
 local bagTileLabel: TextLabel
@@ -45,12 +47,22 @@ local plotTileBtn: TextButton
 local plotTileLabel: TextLabel
 local dailyBadge: TextLabel
 
-local function refreshVisibility()
-	if not pcGui then
+local function updateResponsiveScale()
+	if not dockScale then
 		return
 	end
-	local show = InputMode.isPC() and not UIState.get().hudDimmed
-	leftRail.Visible = show
+	local cam = workspace.CurrentCamera
+	local vpW = if cam then cam.ViewportSize.X else 1280
+	dockScale.Scale = math.clamp(vpW / 880, 0.72, 1.0)
+end
+
+local function refreshVisibility()
+	if not pcGui or not bottomDock then
+		return
+	end
+	local snap = UIState.get()
+	local show = InputMode.isPC() and not snap.hudDimmed and not snap.isFishing
+	bottomDock.Visible = show
 end
 
 local function refreshState(st: any)
@@ -59,7 +71,7 @@ local function refreshState(st: any)
 	end
 	local bc = tonumber(st.bagCount) or 0
 	local cap = math.max(1, tonumber(st.bagCapacity) or 5)
-	bagTileLabel.Text = string.format("Inv %d/%d", bc, cap)
+	bagTileLabel.Text = string.format("%d/%d", bc, cap)
 	bagTileBtn.BackgroundColor3 = if bc >= cap then Palette.Colors.DangerAlert else Palette.Colors.DockWood
 
 	local claimableIdx = IndexController.getClaimableCount(st)
@@ -80,15 +92,43 @@ local function refreshState(st: any)
 		missionBadge.Visible = false
 	end
 
-	plotTileLabel.Text = if st.onCoralBay then "Return" else "My Plot"
+	plotTileLabel.Text = if st.onCoralBay then "Home" else "Plot"
 	plotTileBtn.BackgroundColor3 = if st.onCoralBay then Palette.Colors.HeaderGold else Palette.Colors.Success
 
 	if dailyBadge then
 		local ready = DailyRewardController.isClaimable(st)
 		dailyBadge.Visible = ready
 		dailyBadge.Text = "1!"
-		dailyBadge.BackgroundColor3 = Palette.Colors.Success
+		dailyBadge.BackgroundColor3 = Palette.Colors.CloseRed
 	end
+end
+
+local function createWingTray(name: string, pos: UDim2, anchor: Vector2, parent: Instance): Frame
+	local tray = ChunkyUI.createPanel({
+		name = name,
+		size = UDim2.fromOffset(258, 58),
+		position = pos,
+		anchorPoint = anchor,
+		bgColor = Palette.Colors.DarkPanelBg,
+		parent = parent,
+		zIndex = 11,
+	})
+	-- Separate transparent ContentRow so UIListLayout never collides with PixelInnerFrame!
+	local contentRow = Instance.new("Frame")
+	contentRow.Name = "ContentRow"
+	contentRow.Size = UDim2.fromScale(1, 1)
+	contentRow.BackgroundTransparency = 1
+	contentRow.ZIndex = 12
+	contentRow.Parent = tray
+
+	local lay = Instance.new("UIListLayout")
+	lay.FillDirection = Enum.FillDirection.Horizontal
+	lay.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	lay.VerticalAlignment = Enum.VerticalAlignment.Center
+	lay.Padding = UDim.new(0, 4)
+	lay.SortOrder = Enum.SortOrder.LayoutOrder
+	lay.Parent = contentRow
+	return contentRow
 end
 
 function PcHotbarController.Init()
@@ -114,28 +154,33 @@ function PcHotbarController.Init()
 	pcGui.DisplayOrder = 11
 	pcGui.Parent = playerGui
 
-	-- 1. LEFT-SIDE 2-COLUMN CHUNKY ICON-TILE GRID (2x5 = 10 sleek tiles including Travel & Leaderboards!)
-	leftRail = Instance.new("Frame")
-	leftRail.Name = "PcLeftMenuTabs"
-	leftRail.Size = UDim2.fromOffset(128, 332)
-	leftRail.Position = UDim2.new(0, 12, 0.5, 10)
-	leftRail.AnchorPoint = Vector2.new(0, 0.5)
-	leftRail.BackgroundTransparency = 1
-	leftRail.Parent = pcGui
+	-- BOTTOM-CENTER FLANKING VOXEL DOCK (Left Wing 258 + Gap 12 + Center Hotbar 312 + Gap 12 + Right Wing 258 = 852px)
+	bottomDock = Instance.new("Frame")
+	bottomDock.Name = "PcBottomVoxelDock"
+	bottomDock.Size = UDim2.fromOffset(852, 64)
+	bottomDock.Position = UDim2.new(0.5, 0, 1, -10)
+	bottomDock.AnchorPoint = Vector2.new(0.5, 1)
+	bottomDock.BackgroundTransparency = 1
+	bottomDock.Parent = pcGui
 
-	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.fromOffset(58, 58)
-	grid.CellPadding = UDim2.fromOffset(8, 8)
-	grid.SortOrder = Enum.SortOrder.LayoutOrder
-	grid.Parent = leftRail
+	dockScale = Instance.new("UIScale")
+	dockScale.Scale = 1
+	dockScale.Parent = bottomDock
 
+	local leftWing = createWingTray("LeftVoxelWing", UDim2.new(0, 0, 1, -3), Vector2.new(0, 1), bottomDock)
+	local rightWing = createWingTray("RightVoxelWing", UDim2.new(1, 0, 1, -3), Vector2.new(1, 1), bottomDock)
+
+	local tileSz = UDim2.fromOffset(46, 46)
+
+	-- LEFT WING: Core Gameplay & Progression (Inv, Index, Missions, Daily, Auto)
 	bagTileBtn, bagTileLabel = ChunkyUI.createIconTile({
 		name = "PcTabBag",
 		icon = "🎒",
-		label = "Inv 0/5",
+		label = "0/5",
 		keyHint = "B",
 		color = Palette.Colors.DockWood,
-		parent = leftRail,
+		size = tileSz,
+		parent = leftWing,
 		zIndex = 12,
 		onClick = function()
 			UIState.openMenu("Bag")
@@ -150,7 +195,8 @@ function PcHotbarController.Init()
 		label = "Index",
 		keyHint = "I",
 		color = Palette.Colors.HeaderSky,
-		parent = leftRail,
+		size = tileSz,
+		parent = leftWing,
 		zIndex = 12,
 		onClick = function()
 			UIState.openMenu("Index")
@@ -158,16 +204,17 @@ function PcHotbarController.Init()
 	})
 	indexTileBtn.LayoutOrder = 2
 	local _ = idxLbl
-	UiArrowTutorial.registerTarget("PcTabIndex", indexTileBtn, "Right", "REWARD!")
+	UiArrowTutorial.registerTarget("PcTabIndex", indexTileBtn, "Top", "REWARD!")
 
 	local mLbl
 	missionTileBtn, mLbl, missionBadge = ChunkyUI.createIconTile({
 		name = "PcTabMissions",
 		icon = "⭐",
-		label = "Missions",
+		label = "Quests",
 		keyHint = "Q",
 		color = Palette.Colors.HeaderGold,
-		parent = leftRail,
+		size = tileSz,
+		parent = leftWing,
 		zIndex = 12,
 		onClick = function()
 			UIState.openMenu("Quests")
@@ -175,63 +222,22 @@ function PcHotbarController.Init()
 	})
 	missionTileBtn.LayoutOrder = 3
 	local _2 = mLbl
-	UiArrowTutorial.registerTarget("PcTabMissions", missionTileBtn, "Right", "CLAIM!")
-
-	plotTileBtn, plotTileLabel = ChunkyUI.createIconTile({
-		name = "PcTabPlot",
-		icon = "🏠",
-		label = "My Plot",
-		keyHint = "H",
-		color = Palette.Colors.Success,
-		parent = leftRail,
-		zIndex = 12,
-		onClick = function()
-			Net.get("TeleportHome"):FireServer()
-		end,
-	})
-	plotTileBtn.LayoutOrder = 4
-
-	local travelBtn = ChunkyUI.createIconTile({
-		name = "PcTabTravel",
-		icon = "🧭",
-		label = "Travel",
-		keyHint = "T",
-		color = Palette.Colors.HeaderSky,
-		parent = leftRail,
-		zIndex = 12,
-		onClick = function()
-			UIState.openMenu("Teleport")
-		end,
-	})
-	travelBtn.LayoutOrder = 5
-
-	local ranksBtn = ChunkyUI.createIconTile({
-		name = "PcTabRanks",
-		icon = "🏆",
-		label = "Ranks",
-		keyHint = "L",
-		color = Color3.fromRGB(232, 168, 34),
-		parent = leftRail,
-		zIndex = 12,
-		onClick = function()
-			UIState.openMenu("Leaderboard")
-		end,
-	})
-	ranksBtn.LayoutOrder = 6
+	UiArrowTutorial.registerTarget("PcTabMissions", missionTileBtn, "Top", "CLAIM!")
 
 	local dailyBtn, _dLbl, dBadge = ChunkyUI.createIconTile({
 		name = "PcTabDaily",
 		icon = "🎁",
 		label = "Daily",
 		keyHint = "V",
-		color = Color3.fromRGB(242, 168, 38),
-		parent = leftRail,
+		color = Palette.Colors.Success,
+		size = tileSz,
+		parent = leftWing,
 		zIndex = 12,
 		onClick = function()
 			UIState.openMenu("Daily")
 		end,
 	})
-	dailyBtn.LayoutOrder = 7
+	dailyBtn.LayoutOrder = 4
 	dailyBadge = dBadge
 	local _3 = _dLbl
 
@@ -240,44 +246,104 @@ function PcHotbarController.Init()
 		icon = "⚡",
 		label = "Auto",
 		keyHint = "R",
-		color = Color3.fromRGB(238, 134, 48),
-		parent = leftRail,
+		color = Color3.fromRGB(204, 114, 48),
+		size = tileSz,
+		parent = leftWing,
 		zIndex = 12,
 		onClick = function()
 			AutoRodController.openToSpot(1)
 		end,
 	})
-	autoBtn.LayoutOrder = 8
+	autoBtn.LayoutOrder = 5
+
+	-- RIGHT WING: World Navigation & System (Plot, Travel, Ranks, Guide, Settings)
+	plotTileBtn, plotTileLabel = ChunkyUI.createIconTile({
+		name = "PcTabPlot",
+		icon = "🏠",
+		label = "Plot",
+		keyHint = "H",
+		color = Palette.Colors.Success,
+		size = tileSz,
+		parent = rightWing,
+		zIndex = 12,
+		onClick = function()
+			Net.get("TeleportHome"):FireServer()
+		end,
+	})
+	plotTileBtn.LayoutOrder = 1
+
+	local travelBtn = ChunkyUI.createIconTile({
+		name = "PcTabTravel",
+		icon = "🧭",
+		label = "Travel",
+		keyHint = "T",
+		color = Color3.fromRGB(48, 134, 212),
+		size = tileSz,
+		parent = rightWing,
+		zIndex = 12,
+		onClick = function()
+			UIState.openMenu("Teleport")
+		end,
+	})
+	travelBtn.LayoutOrder = 2
+
+	local ranksBtn = ChunkyUI.createIconTile({
+		name = "PcTabRanks",
+		icon = "🏆",
+		label = "Ranks",
+		keyHint = "L",
+		color = Color3.fromRGB(218, 156, 38),
+		size = tileSz,
+		parent = rightWing,
+		zIndex = 12,
+		onClick = function()
+			UIState.openMenu("Leaderboard")
+		end,
+	})
+	ranksBtn.LayoutOrder = 3
 
 	local shopPathBtn = ChunkyUI.createIconTile({
 		name = "PcTabShopPath",
 		icon = "📍",
 		label = "Guide",
 		keyHint = "G",
-		color = Color3.fromRGB(52, 184, 96),
-		parent = leftRail,
+		color = Color3.fromRGB(52, 174, 108),
+		size = tileSz,
+		parent = rightWing,
 		zIndex = 12,
 		onClick = function()
 			QuestController.showShopGuide()
 		end,
 	})
-	shopPathBtn.LayoutOrder = 9
+	shopPathBtn.LayoutOrder = 4
 
 	local settingsBtn = ChunkyUI.createIconTile({
 		name = "PcTabSettings",
 		icon = "⚙",
 		label = "Setup",
 		keyHint = "M",
-		color = Palette.Colors.PanelDark,
-		parent = leftRail,
+		color = Palette.Colors.SlateSilver,
+		size = tileSz,
+		parent = rightWing,
 		zIndex = 12,
 		onClick = function()
 			UIState.openMenu("Settings")
 		end,
 	})
-	settingsBtn.LayoutOrder = 10
+	settingsBtn.LayoutOrder = 5
 
-	-- PC Keyboard Hotkeys (guarded against Roblox chat! Bottom-center is strictly Flex Hotbar only — zero bottom pills!)
+	-- Keep dock responsive to camera viewport width
+	local function hookCam()
+		local cam = workspace.CurrentCamera
+		if cam then
+			cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveScale)
+		end
+		updateResponsiveScale()
+	end
+	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hookCam)
+	hookCam()
+
+	-- PC Keyboard Hotkeys (guarded against Roblox chat!)
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if gameProcessed then
 			return

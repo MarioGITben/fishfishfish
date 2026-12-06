@@ -344,7 +344,8 @@ function AquariumController.Init()
 
 	local panel = SidePanel.create({
 		menuId = "Aquarium",
-		title = "🐠 Fish Aquarium",
+		title = "Fish Aquarium",
+		icon = "🐠",
 		headerColor = Palette.Colors.HeaderSky,
 		parent = gui,
 		layout = "Center",
