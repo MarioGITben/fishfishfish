@@ -36,6 +36,7 @@ export type OfflineCatchSummary = {
 	offlineSaleXp: number,
 	autoStockActive: boolean,
 	autoCollectActive: boolean,
+	autoCollectFraction: number?,
 	hitCap: boolean,
 	canUpgradeCap: boolean,
 }
@@ -142,13 +143,18 @@ local function checkOfflineOnJoin(player: Player, data: DataService.PlayerData)
 	local bucketFree = math.max(0, DataService.getBucketCapacity(data) - #data.bucketContents)
 	local summary = IdleService.computeOfflineCatches(elapsed, data.offlineCapHours, data.autoRods, data.nets, bucketFree)
 
-	-- Lv.8+ Offline Auto-Stocking & Lv.12+ Offline Auto-Collect Cash
+	-- Lv.8+ Offline Auto-Stocking & Timed Offline Auto-Collect Cash (exact pro-rated overlap before expiry!)
 	local canAutoStock = Progression.isUnlocked("Automation", "AutoStock", data.level)
 		and (not data.settings or data.settings.autoStock ~= false)
-	local canAutoCollect = Progression.isUnlocked("Automation", "AutoCollectCash", data.level)
-		and (not data.settings or data.settings.autoCollectCash ~= false)
+	local autoCollectUnlocked = Progression.isUnlocked("Automation", "AutoCollectCash", data.level)
+	local autoExp = math.floor(tonumber(data.autoCollectExpiresAt) or 0)
+	local overlapSec = if autoCollectUnlocked and autoExp > last
+		then math.clamp(autoExp - last, 0, summary.cappedSeconds)
+		else 0
+	local autoFrac = if summary.cappedSeconds > 0 then math.clamp(overlapSec / summary.cappedSeconds, 0, 1) else 0
 	summary.autoStockActive = canAutoStock
-	summary.autoCollectActive = canAutoCollect
+	summary.autoCollectActive = overlapSec > 0
+	summary.autoCollectFraction = autoFrac
 
 	-- Count available unlocked fish for offline sales (existing stock + unlocked bucket/bag when Lv.8 Auto-Stock is active!)
 	local stock = data.marketStock or {}
@@ -276,9 +282,10 @@ function IdleService.Init()
 		local canAutoStock = summary.autoStockActive == true
 			and Progression.isUnlocked("Automation", "AutoStock", data.level)
 			and (not data.settings or data.settings.autoStock ~= false)
-		local canAutoCollect = summary.autoCollectActive == true
-			and Progression.isUnlocked("Automation", "AutoCollectCash", data.level)
-			and (not data.settings or data.settings.autoCollectCash ~= false)
+		local autoFrac = if summary.autoCollectActive == true then math.clamp(tonumber(summary.autoCollectFraction) or 0, 0, 1) else 0
+		local autoCollectSoldLimit = math.floor(summary.stallSoldCount * autoFrac + 0.5)
+		local walletCash = 0
+		local registerCash = 0
 
 		local function pullNextUnlockedForSale(): DataService.CaughtFish?
 			if #data.marketStock > 0 then
@@ -299,7 +306,7 @@ function IdleService.Init()
 			return nil
 		end
 
-		for _ = 1, summary.stallSoldCount do
+		for saleIdx = 1, summary.stallSoldCount do
 			local soldFish = pullNextUnlockedForSale()
 			if not soldFish then
 				break
@@ -307,16 +314,20 @@ function IdleService.Init()
 			local saleVal = math.max(1, math.floor((tonumber(soldFish.value) or 0) * aqBonus + 0.5))
 			actualSold += 1
 			actualCash += saleVal
+			if saleIdx <= autoCollectSoldLimit then
+				walletCash += saleVal
+			else
+				registerCash += saleVal
+			end
 			actualSaleXp += DataService.computeSaleXp(tostring(soldFish.rarity or "Common"))
 		end
 
-		if actualCash > 0 then
-			if canAutoCollect then
-				DataService.addMoney(player, actualCash)
-			else
-				data.registerCash += actualCash
-				data.stats.totalEarned += actualCash
-			end
+		if walletCash > 0 then
+			DataService.addMoney(player, walletCash)
+		end
+		if registerCash > 0 then
+			data.registerCash += registerCash
+			data.stats.totalEarned += registerCash
 		end
 		if actualSaleXp > 0 then
 			DataService.addXp(player, actualSaleXp)
@@ -330,7 +341,10 @@ function IdleService.Init()
 			table.insert(parts, string.format("%d fish (%s) in Bucket", addedCount, Format.money(addedFishValue)))
 		end
 		if actualSold > 0 then
-			local dest = if canAutoCollect then "Wallet" else "Register"
+			local dest = if walletCash > 0 and registerCash > 0
+				then "Wallet + Register"
+				elseif walletCash > 0 then "Wallet"
+				else "Register"
 			table.insert(parts, string.format("%d sold (+%s → %s)", actualSold, Format.money(actualCash), dest))
 		end
 		if actualSaleXp > 0 then

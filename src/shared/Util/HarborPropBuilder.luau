@@ -665,23 +665,48 @@ function HarborPropBuilder.buildBagMerchantStand(anchorCF: CFrame): { model: Mod
 	crate.CanQuery = true
 	model.PrimaryPart = crate
 
-	-- Sample colorful fish bags stacked neatly on the merchant's crate
+	-- Sample colorful fish bags + golden Auto-Collect hourglass prop on the Quartermaster's crate!
 	makePart({
 		name = "SampleBag1",
 		size = Vector3.new(1.1, 1.3, 0.8),
-		cf = anchorCF * CFrame.new(1.6, 2.6, 0.2) * CFrame.Angles(0, math.rad(15), 0),
+		cf = anchorCF * CFrame.new(1.5, 2.6, 0.2) * CFrame.Angles(0, math.rad(15), 0),
 		color = Color3.fromRGB(46, 198, 226),
 		parent = model,
 	})
 	makePart({
 		name = "SampleBag2",
-		size = Vector3.new(1.0, 1.15, 0.75),
-		cf = anchorCF * CFrame.new(2.8, 2.55, 0.1) * CFrame.Angles(0, math.rad(-18), 0),
+		size = Vector3.new(0.95, 1.1, 0.72),
+		cf = anchorCF * CFrame.new(2.45, 2.52, -0.35) * CFrame.Angles(0, math.rad(-18), 0),
 		color = Color3.fromRGB(255, 196, 48),
 		parent = model,
 	})
+	-- Golden Hourglass & Emerald Timer Crystal showing Timed Auto-Collect Passes!
+	makePart({
+		name = "TimerBase",
+		size = Vector3.new(0.68, 0.16, 0.68),
+		cf = anchorCF * CFrame.new(2.35, 2.08, 0.65),
+		color = Color3.fromRGB(246, 196, 52),
+		mat = Enum.Material.Metal,
+		parent = model,
+	})
+	makePart({
+		name = "TimerCrystal",
+		size = Vector3.new(0.44, 0.72, 0.44),
+		cf = anchorCF * CFrame.new(2.35, 2.52, 0.65),
+		color = Color3.fromRGB(68, 232, 138),
+		mat = Enum.Material.Neon,
+		parent = model,
+	})
+	makePart({
+		name = "TimerCap",
+		size = Vector3.new(0.68, 0.16, 0.68),
+		cf = anchorCF * CFrame.new(2.35, 2.94, 0.65),
+		color = Color3.fromRGB(246, 196, 52),
+		mat = Enum.Material.Metal,
+		parent = model,
+	})
 
-	-- Small wooden "🎒 BAGS" corner signboard standing neatly on the crate!
+	-- Wooden "⚓ QUARTERMASTER" signboard standing neatly on the crate!
 	makePart({
 		name = "BagSignPost",
 		size = Vector3.new(0.28, 1.9, 0.28),
@@ -691,7 +716,7 @@ function HarborPropBuilder.buildBagMerchantStand(anchorCF: CFrame): { model: Mod
 	})
 	local signBoard = makePart({
 		name = "BagSignBoard",
-		size = Vector3.new(2.2, 0.95, 0.22),
+		size = Vector3.new(3.1, 0.95, 0.22),
 		cf = anchorCF * CFrame.new(3.2, 3.65, 0.2),
 		color = Color3.fromRGB(28, 34, 48),
 		parent = model,
@@ -706,7 +731,7 @@ function HarborPropBuilder.buildBagMerchantStand(anchorCF: CFrame): { model: Mod
 		sl.Size = UDim2.fromScale(1, 1)
 		sl.BackgroundTransparency = 1
 		sl.FontFace = Palette.Fonts.Banner
-		sl.Text = "🎒 BAGS"
+		sl.Text = "⚓ QUARTERMASTER"
 		sl.TextColor3 = Color3.fromRGB(255, 214, 72)
 		sl.TextScaled = true
 		sl.Parent = sg
@@ -724,9 +749,9 @@ function HarborPropBuilder.buildBagMerchantStand(anchorCF: CFrame): { model: Mod
 	-- Compact close-range friendly greeting tag
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "BagMerchantGreeting"
-	bb.Size = UDim2.fromOffset(148, 34)
-	bb.StudsOffset = Vector3.new(0, 4.4, 0)
-	bb.MaxDistance = 22
+	bb.Size = UDim2.fromOffset(186, 42)
+	bb.StudsOffset = Vector3.new(0, 4.6, 0)
+	bb.MaxDistance = 24
 	bb.AlwaysOnTop = false
 	bb.Parent = crate
 
@@ -747,9 +772,9 @@ function HarborPropBuilder.buildBagMerchantStand(anchorCF: CFrame): { model: Mod
 	lbl.Size = UDim2.fromScale(1, 1)
 	lbl.BackgroundTransparency = 1
 	lbl.FontFace = Palette.Fonts.Heading
-	lbl.Text = "🎒 Need a bigger bag?"
+	lbl.Text = "⚓ Harbor Quartermaster\nBags & Auto-Collect!"
 	lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-	lbl.TextSize = 12
+	lbl.TextSize = 11
 	lbl.Parent = bg
 
 	return {

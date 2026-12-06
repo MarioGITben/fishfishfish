@@ -22,6 +22,7 @@ local sharkZones: { BasePart } = {}
 local coralBounds: { BasePart } = {}
 local mythicBounds: { BasePart } = {}
 local eating: { [Player]: boolean } = {}
+local whirlpooling: { [Player]: boolean } = {}
 local slowedInWater: { [Player]: boolean } = {}
 local lastTeleportWarn: { [Player]: number } = {}
 
@@ -61,12 +62,27 @@ function SharkService.isInCoralBayBounds(position: Vector3): boolean
 end
 
 function SharkService.isInMythicZoneBounds(position: Vector3): boolean
+	if #mythicBounds == 0 then
+		refreshTagged("MythicZoneBounds", mythicBounds)
+	end
 	for _, box in ipairs(mythicBounds) do
 		if box.Parent and SharkService.isPointInBox(box.CFrame, box.Size, position) then
 			return true
 		end
 	end
 	return false
+end
+
+-- Pure, unit-testable Poseidon Zone (MythicZone) water hazard check:
+-- True ONLY when dropped into Sanctuary water (NOT on a Boat, NOT standing on solid Temple Decks/Pier!)
+function SharkService.isInMythicZoneWater(position: Vector3, onBoat: boolean, onSolidLand: boolean): boolean
+	if onBoat or onSolidLand then
+		return false
+	end
+	if position.Y >= 2.6 then
+		return false
+	end
+	return SharkService.isInMythicZoneBounds(position)
 end
 
 local function isOnBoat(character: Model): boolean
@@ -116,6 +132,83 @@ local function setWaterImpairment(player: Player, hum: Humanoid, impaired: boole
 			hum.JumpHeight = 7.2
 		end
 	end
+end
+
+local function triggerMythicWhirlpool(player: Player, character: Model, root: BasePart, hum: Humanoid)
+	if whirlpooling[player] then
+		return
+	end
+	whirlpooling[player] = true
+
+	-- Cancel any active cast / auto-fishing cleanly before the whirlpool pulls the player under
+	Net.get("FishEscaped"):FireClient(player, { reason = "Teleported" })
+
+	local vortexCenter = Vector3.new(root.Position.X, 0.55, root.Position.Z)
+	local duration = 1.55
+
+	hum.WalkSpeed = 0
+	hum.JumpPower = 0
+	hum.JumpHeight = 0
+	hum.AutoRotate = false
+	hum:ChangeState(Enum.HumanoidStateType.Physics)
+	root.Anchored = true
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+
+	-- Broadcast dramatic Poseidon's Abyss Whirlpool VFX to everyone nearby!
+	Net.get("MythicWhirlpool"):FireAllClients({
+		userId = player.UserId,
+		pos = vortexCenter,
+		duration = duration,
+	})
+
+	local startAt = os.clock()
+	local spinAngle = 0
+	local conn: RBXScriptConnection? = nil
+	conn = RunService.Heartbeat:Connect(function(dt)
+		local elapsed = os.clock() - startAt
+		if not player.Parent or not character.Parent or not root.Parent or hum.Health <= 0 then
+			if conn then
+				conn:Disconnect()
+				conn = nil
+			end
+			if root.Parent then
+				root.Anchored = false
+			end
+			task.delay(1.0, function()
+				whirlpooling[player] = nil
+			end)
+			return
+		end
+
+		local alpha = math.clamp(elapsed / duration, 0, 1)
+		-- Exponential tightening spiral + accelerating spin + sinking pull into Poseidon's abyss!
+		local radius = 3.1 * ((1 - alpha) ^ 1.35)
+		local angSpeed = math.rad(240 + alpha * 760)
+		spinAngle += angSpeed * dt
+		local sinkY = 0.65 - (alpha ^ 1.6) * 7.2
+		local orbitPos = Vector3.new(
+			vortexCenter.X + math.cos(spinAngle) * radius,
+			sinkY,
+			vortexCenter.Z + math.sin(spinAngle) * radius
+		)
+		local tilt = math.rad(16 + alpha * 44)
+		root.CFrame = CFrame.new(orbitPos) * CFrame.Angles(tilt * math.cos(spinAngle), -spinAngle * 1.4, tilt * math.sin(spinAngle))
+
+		if elapsed >= duration then
+			if conn then
+				conn:Disconnect()
+				conn = nil
+			end
+			root.Anchored = false
+			-- Clear MythicZone flag so respawn returns cleanly to Harbor Plot without anti-teleport bounce!
+			DataService.setOnMythicZone(player, false)
+			hum.Health = 0
+			task.delay(1.2, function()
+				whirlpooling[player] = nil
+			end)
+		end
+	end)
 end
 
 local function triggerSharkEncounter(player: Player, character: Model, root: BasePart)
@@ -210,6 +303,7 @@ function SharkService.Init()
 
 	Players.PlayerRemoving:Connect(function(player)
 		eating[player] = nil
+		whirlpooling[player] = nil
 		slowedInWater[player] = nil
 		lastTeleportWarn[player] = nil
 	end)
@@ -248,6 +342,16 @@ function SharkService.Start()
 				PlotService.teleportToPlot(player)
 				continue
 			end
+			-- Poseidon Zone (MythicZone) Whirlpool Auto-Kill Hazard (runs BEFORE dry-land bounce so ANY drop into Poseidon water triggers whirlpool!)
+			if not whirlpooling[player] and not hum.Sit then
+				local onLand = isStandingOnSolidLand(character, root)
+				local nearBoatBoard = (Vector3.new(root.Position.X - 190, 0, root.Position.Z - 688)).Magnitude <= 9.0
+				if not nearBoatBoard and SharkService.isInMythicZoneWater(root.Position, onBoat, onLand) then
+					triggerMythicWhirlpool(player, character, root, hum)
+					continue
+				end
+			end
+
 			if not onBoat and not DataService.isOnMythicZone(player) and SharkService.isInMythicZoneBounds(root.Position) then
 				local now = os.clock()
 				if (now - (lastTeleportWarn[player] or 0)) > 2 then

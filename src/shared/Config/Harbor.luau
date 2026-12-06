@@ -342,6 +342,49 @@ return {
 		},
 	},
 
+	-- Timed Auto-Collect Cash Passes (unlocked at Lv.12, bought ONLY with Cash + Pearls at the Harbor Quartermaster, up to 8h cap!)
+	AutoCollectPasses = (function()
+		local packs = {
+			{
+				id = "AutoCollect1h",
+				displayName = "1-Hour Auto-Collect Pass",
+				shortLabel = "+1 Hour",
+				durationSeconds = 3600,
+				price = 2500,
+				pearlCost = 1,
+				description = "Auto-sweeps Market Stall cash straight into your Wallet (online & offline) for 1 hour!",
+			},
+			{
+				id = "AutoCollect4h",
+				displayName = "4-Hour Auto-Collect Pass",
+				shortLabel = "+4 Hours",
+				durationSeconds = 14400,
+				price = 8500,
+				pearlCost = 3,
+				description = "Best value! Auto-sweeps Market Stall cash into your Wallet for 4 hours (stacks up to 8h).",
+			},
+			{
+				id = "AutoCollect8h",
+				displayName = "8-Hour Auto-Collect Pass",
+				shortLabel = "+8 Hours (MAX)",
+				durationSeconds = 28800,
+				price = 15000,
+				pearlCost = 5,
+				description = "Full 8-hour Auto-Collect Cash coverage — online & offline sales straight into your Wallet!",
+			},
+		}
+		local byId: { [string]: any } = {}
+		for _, p in ipairs(packs) do
+			byId[p.id] = p
+		end
+		return {
+			maxDurationSeconds = 8 * 3600, -- Hard 8-hour ceiling (28,800s)
+			minAddBufferSeconds = 900, -- Prevent wasted buys when within 15m of the 8h cap
+			Packs = packs,
+			ById = byId,
+		}
+	end)(),
+
 	Interaction = {
 		bucketRange = 16,
 		marketRange = 38,

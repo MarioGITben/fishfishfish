@@ -54,7 +54,6 @@ export type PlayerSettings = {
 	autoTap: boolean?,
 	autoFish: boolean?,
 	autoStock: boolean?,
-	autoCollectCash: boolean?,
 }
 
 export type ActiveLuckBoost = {
@@ -115,6 +114,7 @@ export type PlayerData = {
 	missions: { [string]: number },
 	bounty: BountyData?,
 	offlineCapHours: number,
+	autoCollectExpiresAt: number,
 	lastOnline: number,
 	stats: {
 		totalCatches: number,
@@ -206,7 +206,6 @@ function DataService.createDefaultData(): PlayerData
 			autoTap = true,
 			autoFish = false,
 			autoStock = true,
-			autoCollectCash = true,
 		},
 		autoRods = 0,
 		autoRodTier = 1,
@@ -237,6 +236,7 @@ function DataService.createDefaultData(): PlayerData
 		},
 		bounty = nil,
 		offlineCapHours = 2,
+		autoCollectExpiresAt = 0,
 		lastOnline = os.time(),
 		stats = {
 			totalCatches = 0,
@@ -511,8 +511,9 @@ function DataService.reconcile(saved: any): PlayerData
 		merged.rods.StarterRod = true
 	end
 	merged.offlineCapHours = math.clamp(tonumber(merged.offlineCapHours) or 2, 2, 4)
+	merged.autoCollectExpiresAt = math.max(0, math.floor(tonumber(merged.autoCollectExpiresAt) or 0))
 
-	-- Sanitize player comfort/assist settings (preserving saved values, defaulting missing toggles to true!)
+	-- Sanitize player comfort/assist settings (preserving saved values, defaulting missing toggles cleanly!)
 	local rawSettings = if type(merged.settings) == "table" then merged.settings else {}
 	merged.settings = {
 		sfx = rawSettings.sfx ~= false,
@@ -521,7 +522,6 @@ function DataService.reconcile(saved: any): PlayerData
 		autoTap = rawSettings.autoTap ~= false,
 		autoFish = rawSettings.autoFish == true,
 		autoStock = rawSettings.autoStock ~= false,
-		autoCollectCash = rawSettings.autoCollectCash ~= false,
 	}
 
 	-- Migration v6 -> v7: slower XP curve + level gates. Convert lifetime XP from the OLD curve to the
@@ -1054,6 +1054,33 @@ function DataService.onStateSynced(cb: (Player, PlayerData) -> ())
 	table.insert(onStateSyncedCallbacks, cb)
 end
 
+-- Pure, unit-testable Timed Auto-Collect Cash helpers (Lv.12 unlock + Cash & Pearls purchase, hard 8-hour cap!)
+function DataService.getAutoCollectRemaining(data: PlayerData, nowSec: number?): number
+	local now = nowSec or os.time()
+	local exp = math.floor(tonumber(data.autoCollectExpiresAt) or 0)
+	local rem = exp - now
+	if rem <= 0 then
+		return 0
+	end
+	return math.min(rem, HarborConfig.AutoCollectPasses.maxDurationSeconds)
+end
+
+function DataService.isAutoCollectActive(data: PlayerData, nowSec: number?): boolean
+	if not Progression.isUnlocked("Automation", "AutoCollectCash", math.max(1, math.floor(tonumber(data.level) or 1))) then
+		return false
+	end
+	return DataService.getAutoCollectRemaining(data, nowSec) > 0
+end
+
+function DataService.grantAutoCollectDuration(data: PlayerData, addSeconds: number, nowSec: number?): number
+	local now = nowSec or os.time()
+	local maxDur = HarborConfig.AutoCollectPasses.maxDurationSeconds
+	local base = math.max(now, math.floor(tonumber(data.autoCollectExpiresAt) or 0))
+	local nextExp = math.min(now + maxDur, base + math.max(0, math.floor(addSeconds)))
+	data.autoCollectExpiresAt = nextExp
+	return math.max(0, nextExp - now)
+end
+
 function DataService.syncClient(player: Player)
 	local data = profiles[player]
 	if not data then
@@ -1126,6 +1153,8 @@ function DataService.syncClient(player: Player)
 		missions = data.missions,
 		bounty = data.bounty,
 		offlineCapHours = data.offlineCapHours,
+		autoCollectExpiresAt = math.floor(tonumber(data.autoCollectExpiresAt) or 0),
+		autoCollectRemainingSeconds = DataService.getAutoCollectRemaining(data),
 		stats = data.stats,
 	}
 
@@ -1268,9 +1297,6 @@ function DataService.Init()
 		end
 		if type(patch.autoStock) == "boolean" then
 			data.settings.autoStock = patch.autoStock
-		end
-		if type(patch.autoCollectCash) == "boolean" then
-			data.settings.autoCollectCash = patch.autoCollectCash
 		end
 		DataService.syncClient(player)
 	end)

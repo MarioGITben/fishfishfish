@@ -70,7 +70,10 @@ local levelLabel: TextLabel
 local levelXpFill: Frame
 local xpFlashBar: Frame
 local autoStockChipBtn: TextButton
-local autoCollectChipBtn: TextButton
+local autoCollectTimerPill: Frame
+local autoCollectTimerLbl: TextLabel
+local autoCollectLowWarned = false
+local autoCollectWasActive = false
 local pearlsPill: Frame
 local pearlsLabel: TextLabel
 local potionPill: Frame
@@ -122,7 +125,6 @@ local shakeToggleBtn: TextButton
 local autoFishSettingBtn: TextButton
 local autoTapSettingBtn: TextButton
 local autoStockSettingBtn: TextButton
-local autoCollectSettingBtn: TextButton
 
 -- Celebratory Animated Level-Up Banner Overlay (DisplayOrder = 33, non-blocking)
 local levelUpBanner: Frame
@@ -581,11 +583,15 @@ local function createShopRow(
 	return btn
 end
 
-local function requestShopBuy(category: string, itemId: string, label: string, price: number)
+local function requestShopBuy(category: string, itemId: string, label: string, price: number, customConfirmText: string?)
 	local state = State.get()
 	local money = tonumber(state.money) or 0
 	-- If unaffordable, still fire server so server sends exact canonical ActionError (or confirm only when affordable & >= $2,000!)
-	if price >= 2000 and money >= price then
+	if customConfirmText then
+		pendingShopBuy = { category = category, itemId = itemId }
+		shopConfirmLabel.Text = customConfirmText
+		shopConfirmBox.Visible = true
+	elseif price >= 2000 and money >= price then
 		pendingShopBuy = { category = category, itemId = itemId }
 		shopConfirmLabel.Text = string.format("Buy %s for %s?", label, Format.money(price))
 		shopConfirmBox.Visible = true
@@ -769,6 +775,129 @@ local function rebuildShopItems()
 						pAcc
 					)
 				end
+			end
+		end
+	elseif activeShopTab == "AutoCollect" then
+		stopShopHoverSpin()
+		local reqLvl = Progression.getRequiredLevel("Automation", "AutoCollectCash")
+		local lvlUnlocked = Progression.isUnlocked("Automation", "AutoCollectCash", playerLevel)
+		local expAt = tonumber(state.autoCollectExpiresAt) or 0
+		local remSec = math.max(0, math.min(HarborConfig.AutoCollectPasses.maxDurationSeconds, expAt - os.time()))
+		local maxSec = HarborConfig.AutoCollectPasses.maxDurationSeconds
+		local minBuf = HarborConfig.AutoCollectPasses.minAddBufferSeconds
+		local atMaxCap = remSec >= (maxSec - minBuf)
+
+		-- Status Banner at top of Quartermaster Auto-Collect tab
+		order += 1
+		local bannerCol = if not lvlUnlocked
+			then Color3.fromRGB(58, 64, 78)
+			elseif remSec > 0 then Palette.Colors.Success
+			else Palette.Colors.HarborBrass
+		local bannerText = if not lvlUnlocked
+			then string.format("🔒 Unlocks at Player Lv.%d — Buy Timed Auto-Collect Passes with Cash + Pearls (up to 8h MAX)!", reqLvl)
+			elseif remSec > 0 then string.format("⏱ ACTIVE: %dh %02dm / 8h 00m MAX — Stall cash flows straight to your Wallet!", math.floor(remSec / 3600), math.floor((remSec % 3600) / 60))
+			else "⏱ INACTIVE — Buy a Timed Pass below with Cash + Pearls (stacks up to 8h MAX, works online & offline!)"
+		local statusCard = ChunkyUI.createPanel({
+			name = "AutoCollectStatusCard",
+			size = UDim2.new(1, -6, 0, 50),
+			position = UDim2.new(0, 0, 0, 0),
+			bgColor = Palette.Colors.DarkInnerBg,
+			rimColor = bannerCol,
+			strokeThickness = 2.2,
+			parent = shopScroll,
+			zIndex = 27,
+		})
+		statusCard.LayoutOrder = order
+		local stLbl = ChunkyUI.createLabel({
+			name = "StatusText",
+			text = bannerText,
+			size = UDim2.new(1, -18, 1, -8),
+			position = UDim2.new(0, 9, 0, 4),
+			textColor = if remSec > 0 then Color3.fromRGB(168, 255, 198) else Palette.Colors.SailCream,
+			textSize = 12,
+			font = Palette.Fonts.Heading,
+			parent = statusCard,
+			zIndex = 28,
+			stroke = true,
+		})
+		stLbl.TextWrapped = true
+
+		for _, pack in ipairs(HarborConfig.AutoCollectPasses.Packs) do
+			order += 1
+			local pSpec: ShopPreviewBuilder.PreviewSpec = { kind = "AutoCollect", id = pack.id }
+			local pAcc = if pack.id == "AutoCollect8h" then Palette.Colors.HarborBrass elseif pack.id == "AutoCollect4h" then Palette.Colors.HeaderPurple else Palette.Colors.Success
+			local missing = {}
+			if not lvlUnlocked then
+				table.insert(missing, string.format("🔒 Requires Level %d (you are Lv.%d)", reqLvl, playerLevel))
+			end
+			if money < pack.price then
+				table.insert(missing, Format.money(pack.price - money) .. " more")
+			end
+			if pearls < pack.pearlCost then
+				table.insert(missing, string.format("Needs %d %s (%d/%d)", pack.pearlCost, if pack.pearlCost == 1 then "Pearl" else "Pearls", pearls, pack.pearlCost))
+			end
+			local canAfford = (#missing == 0) and (not atMaxCap)
+			local sub = if atMaxCap
+				then "Already maxed at 8h 00m — check back once time runs down!"
+				elseif #missing > 0 then table.concat(missing, " • ")
+				else pack.description
+
+			if not lvlUnlocked then
+				createShopRow(
+					shopScroll,
+					order,
+					pack.displayName,
+					sub,
+					string.format("🔒 LV.%d", reqLvl),
+					disabledCol,
+					function()
+						showClientError(string.format("Auto-Collect Passes require Level %d (you are Lv.%d)!", reqLvl, playerLevel))
+					end,
+					nil,
+					pSpec,
+					pAcc
+				)
+			elseif atMaxCap then
+				createShopRow(
+					shopScroll,
+					order,
+					pack.displayName,
+					sub,
+					"8H MAX",
+					disabledCol,
+					function()
+						showClientError("Auto-Collect Cash is already maxed at 8 hours!")
+					end,
+					nil,
+					pSpec,
+					pAcc
+				)
+			else
+				local btnTxt = string.format("%s\n+%d🦪", Format.money(pack.price), pack.pearlCost)
+				createShopRow(
+					shopScroll,
+					order,
+					pack.displayName,
+					sub,
+					btnTxt,
+					if canAfford then Palette.Colors.Success else disabledCol,
+					function()
+						if not canAfford then
+							Net.get("BuyItem"):FireServer("AutoCollectPass", pack.id)
+							return
+						end
+						local actualAdd = math.min(pack.durationSeconds, maxSec - remSec)
+						local newTotal = remSec + actualAdd
+						local capWarn = if actualAdd < pack.durationSeconds
+							then string.format("\n(Caps at 8h MAX: +%dh %02dm added -> %dh %02dm)", math.floor(actualAdd / 3600), math.floor((actualAdd % 3600) / 60), math.floor(newTotal / 3600), math.floor((newTotal % 3600) / 60))
+							else string.format("\n(Total active time: %dh %02dm / 8h MAX)", math.floor(newTotal / 3600), math.floor((newTotal % 3600) / 60))
+						local confirmMsg = string.format("Buy %s for %s + %d Pearls?%s", pack.displayName, Format.money(pack.price), pack.pearlCost, capWarn)
+						requestShopBuy("AutoCollectPass", pack.id, pack.displayName, pack.price, confirmMsg)
+					end,
+					nil,
+					pSpec,
+					pAcc
+				)
 			end
 		end
 	elseif activeShopTab == "Boats" then
@@ -978,6 +1107,7 @@ local function buildShopSidePanel()
 	local tabs = {
 		{ id = "Rods", label = "🎣 Rods", color = Palette.Colors.HeaderSky },
 		{ id = "Bags", label = "🎒 Bags", color = Palette.Colors.DockWood },
+		{ id = "AutoCollect", label = "💰 Auto", color = Palette.Colors.HarborBrass },
 		{ id = "Boats", label = "⛵ Boats", color = Palette.Colors.Success },
 		{ id = "Nets", label = "🕸 Nets", color = Palette.Colors.HeaderGold },
 		{ id = "VIP", label = "⭐ VIP", color = Palette.Colors.HeaderPurple },
@@ -1495,32 +1625,11 @@ local function buildSettingsSidePanel()
 		end,
 	})
 
-	autoCollectSettingBtn = ChunkyUI.createGlossyButton({
-		name = "AutoCollectSettingToggle",
-		text = "🔒 AUTO-COLLECT CASH (LV.12)",
-		size = UDim2.new(1, 0, 0, 42),
-		position = UDim2.new(0, 0, 0, 318),
-		color = Palette.Colors.PanelDark,
-		textSize = 13,
-		parent = settingsPanel.body,
-		zIndex = 27,
-		onClick = function()
-			local st = State.get()
-			local lvl = math.max(1, math.floor(tonumber(st.level) or 1))
-			if not Progression.isUnlocked("Automation", "AutoCollectCash", lvl) then
-				showClientError(Progression.describeLock("Automation", "AutoCollectCash", lvl) or "Requires Level 12!")
-				return
-			end
-			local s = st.settings or { autoCollectCash = true }
-			Net.get("UpdateSettings"):FireServer({ autoCollectCash = not (s.autoCollectCash ~= false) })
-		end,
-	})
-
 	ChunkyUI.createGlossyButton({
 		name = "ResetTutorialsBtn",
 		text = "REPLAY TUTORIAL HINTS",
 		size = UDim2.new(1, 0, 0, 42),
-		position = UDim2.new(0, 0, 0, 370),
+		position = UDim2.new(0, 0, 0, 322),
 		color = Palette.Colors.HeaderSky,
 		textSize = 13,
 		parent = settingsPanel.body,
@@ -1939,8 +2048,6 @@ local function updateHud(state: any)
 		local curLvl = math.max(1, math.floor(tonumber(state.level) or 1))
 		local stockUnlocked = Progression.isUnlocked("Automation", "AutoStock", curLvl)
 		local stockOn = s.autoStock ~= false
-		local cashUnlocked = Progression.isUnlocked("Automation", "AutoCollectCash", curLvl)
-		local cashOn = s.autoCollectCash ~= false
 		if autoStockSettingBtn then
 			if stockUnlocked then
 				autoStockSettingBtn.Text = if stockOn then "🤖 AUTO-STOCK (LV.8+): ON" else "🤖 AUTO-STOCK (LV.8+): OFF"
@@ -1950,24 +2057,24 @@ local function updateHud(state: any)
 				autoStockSettingBtn.BackgroundColor3 = Color3.fromRGB(58, 64, 78)
 			end
 		end
-		if autoCollectSettingBtn then
-			if cashUnlocked then
-				autoCollectSettingBtn.Text = if cashOn then "💰 AUTO-COLLECT (LV.12+): ON" else "💰 AUTO-COLLECT (LV.12+): OFF"
-				autoCollectSettingBtn.BackgroundColor3 = if cashOn then Palette.Colors.HeaderGold else Palette.Colors.PanelDark
-			else
-				autoCollectSettingBtn.Text = string.format("🔒 AUTO-COLLECT (LV.%d)", Progression.getRequiredLevel("Automation", "AutoCollectCash"))
-				autoCollectSettingBtn.BackgroundColor3 = Color3.fromRGB(58, 64, 78)
+		local autoCollectRem = math.max(0, (tonumber(state.autoCollectExpiresAt) or 0) - os.time())
+		local autoCollectActive = Progression.isUnlocked("Automation", "AutoCollectCash", curLvl) and autoCollectRem > 0
+		if autoCollectTimerPill and autoCollectTimerLbl then
+			autoCollectTimerPill.Visible = autoCollectActive
+			if autoCollectActive then
+				local hrs = math.floor(autoCollectRem / 3600)
+				local mins = math.floor((autoCollectRem % 3600) / 60)
+				local secs = autoCollectRem % 60
+				autoCollectTimerLbl.Text = if hrs > 0
+					then string.format("💰 Auto: %dh %02dm", hrs, mins)
+					else string.format("💰 Auto: %dm %02ds", mins, secs)
 			end
 		end
 		if autoStockChipBtn then
 			autoStockChipBtn.Visible = stockUnlocked
+			autoStockChipBtn.Position = if autoCollectActive then UDim2.new(1, -120, 0.5, 0) else UDim2.new(1, -6, 0.5, 0)
 			autoStockChipBtn.Text = if stockOn then "🤖 Stock: ON" else "🤖 Stock: OFF"
 			autoStockChipBtn.BackgroundColor3 = if stockOn then Palette.Colors.Success else Palette.Colors.PanelDark
-		end
-		if autoCollectChipBtn then
-			autoCollectChipBtn.Visible = cashUnlocked
-			autoCollectChipBtn.Text = if cashOn then "💰 Cash: ON" else "💰 Cash: OFF"
-			autoCollectChipBtn.BackgroundColor3 = if cashOn then Palette.Colors.HeaderGold else Palette.Colors.PanelDark
 		end
 	end
 
@@ -1984,24 +2091,33 @@ end
 function HudController.openShop(initialTab: string?, bagsOnly: boolean?)
 	shopBagsOnly = (bagsOnly == true)
 	if shopBagsOnly then
-		activeShopTab = "Bags"
+		-- Harbor Quartermaster on player plot: shows ONLY Bags + exclusive Timed Auto-Collect Cash Passes!
+		activeShopTab = if initialTab == "AutoCollect" then "AutoCollect" else "Bags"
 		if shopTabCol then
-			shopTabCol.Visible = false
+			shopTabCol.Visible = true
+		end
+		for tId, btn in pairs(shopTabButtons) do
+			btn.Visible = (tId == "Bags" or tId == "AutoCollect")
 		end
 		if shopScroll then
-			shopScroll.Position = UDim2.new(0, 0, 0, 0)
-			shopScroll.Size = UDim2.new(1, 0, 1, 0)
+			shopScroll.Position = UDim2.new(0, 104, 0, 0)
+			shopScroll.Size = UDim2.new(1, -104, 1, 0)
 		end
 		if shopPanel then
-			shopPanel.titleLabel.Text = "🎒 Bag Merchant"
-			shopPanel.setHeaderColor(Palette.Colors.DockWood)
+			shopPanel.titleLabel.Text = "Harbor Quartermaster"
+			shopPanel.setHeaderColor(Palette.Colors.HarborBrass)
 		end
 	else
-		if type(initialTab) == "string" and shopTabButtons[initialTab] then
+		if type(initialTab) == "string" and shopTabButtons[initialTab] and initialTab ~= "AutoCollect" then
 			activeShopTab = initialTab
+		elseif activeShopTab == "AutoCollect" then
+			activeShopTab = "Rods"
 		end
 		if shopTabCol then
 			shopTabCol.Visible = true
+		end
+		for tId, btn in pairs(shopTabButtons) do
+			btn.Visible = (tId ~= "AutoCollect")
 		end
 		if shopScroll then
 			shopScroll.Position = UDim2.new(0, 104, 0, 0)
@@ -2226,30 +2342,37 @@ function HudController.Init()
 	})
 	levelLabel.TextTruncate = Enum.TextTruncate.AtEnd
 
-	-- 1-Click Compact Automation Status Chips on right end of Bottom EXP Bar (shown once Lv.8 / Lv.12 unlocked!)
-	autoCollectChipBtn = ChunkyUI.createGlossyButton({
-		name = "AutoCollectChip",
-		text = "💰 Cash: ON",
-		size = UDim2.fromOffset(92, 20),
+	-- Non-toggleable Live Timed Auto-Collect Countdown Badge (visible ONLY while Quartermaster pass is active!)
+	autoCollectTimerPill = ChunkyUI.createPanel({
+		name = "AutoCollectTimerBadge",
+		size = UDim2.fromOffset(108, 20),
 		position = UDim2.new(1, -6, 0.5, 0),
 		anchorPoint = Vector2.new(1, 0.5),
-		color = Palette.Colors.HeaderGold,
-		font = Palette.Fonts.Body,
-		textSize = 10,
+		bgColor = Palette.Colors.DarkInnerBg,
+		rimColor = Palette.Colors.HarborBrass,
+		strokeThickness = 1.6,
 		parent = levelPill,
 		zIndex = 21,
-		onClick = function()
-			local s = State.get().settings or { autoCollectCash = true }
-			Net.get("UpdateSettings"):FireServer({ autoCollectCash = not (s.autoCollectCash ~= false) })
-		end,
 	})
-	autoCollectChipBtn.Visible = false
+	autoCollectTimerPill.Visible = false
+
+	autoCollectTimerLbl = ChunkyUI.createLabel({
+		name = "TimerText",
+		text = "💰 Auto: 0m",
+		size = UDim2.fromScale(1, 1),
+		textColor = Palette.Colors.HarborBrass,
+		textSize = 10,
+		font = Palette.Fonts.Heading,
+		parent = autoCollectTimerPill,
+		zIndex = 22,
+		stroke = true,
+	})
 
 	autoStockChipBtn = ChunkyUI.createGlossyButton({
 		name = "AutoStockChip",
 		text = "🤖 Stock: ON",
 		size = UDim2.fromOffset(92, 20),
-		position = UDim2.new(1, -102, 0.5, 0),
+		position = UDim2.new(1, -6, 0.5, 0),
 		anchorPoint = Vector2.new(1, 0.5),
 		color = Palette.Colors.Success,
 		font = Palette.Fonts.Body,
@@ -2660,6 +2783,12 @@ function HudController.Init()
 			if shopTabCol then
 				shopTabCol.Visible = true
 			end
+			for tId, btn in pairs(shopTabButtons) do
+				btn.Visible = (tId ~= "AutoCollect")
+			end
+			if activeShopTab == "AutoCollect" then
+				activeShopTab = "Rods"
+			end
 			if shopScroll then
 				shopScroll.Position = UDim2.new(0, 104, 0, 0)
 				shopScroll.Size = UDim2.new(1, -104, 1, 0)
@@ -2954,10 +3083,55 @@ function HudController.Init()
 	workspace:GetAttributeChangedSignal("IsNightTide"):Connect(updateTideChip)
 	workspace:GetAttributeChangedSignal("NightTideRemaining"):Connect(updateTideChip)
 
-	-- Live 1-second Luck Potion timer updater for top HUD pill
+	-- Live 1-second Luck Potion + Timed Auto-Collect Cash countdown updater (with 5m low-time & expiry warnings!)
 	task.spawn(function()
 		while true do
 			task.wait(1)
+			local st = State.get()
+			local nowSec = os.time()
+			local curLvl = math.max(1, math.floor(tonumber(st.level) or 1))
+			local acRem = math.max(0, (tonumber(st.autoCollectExpiresAt) or 0) - nowSec)
+			local acActive = Progression.isUnlocked("Automation", "AutoCollectCash", curLvl) and acRem > 0
+			if autoCollectTimerPill and autoCollectTimerLbl then
+				autoCollectTimerPill.Visible = acActive
+				if acActive then
+					local hrs = math.floor(acRem / 3600)
+					local mins = math.floor((acRem % 3600) / 60)
+					local secs = acRem % 60
+					autoCollectTimerLbl.Text = if hrs > 0
+						then string.format("💰 Auto: %dh %02dm", hrs, mins)
+						else string.format("💰 Auto: %dm %02ds", mins, secs)
+					autoCollectWasActive = true
+					if acRem <= 300 and not autoCollectLowWarned then
+						autoCollectLowWarned = true
+						ToastQueue.push({
+							text = "⏱ Auto-Collect Cash expires in under 5m! Visit your Harbor Quartermaster to extend.",
+							color = Palette.Colors.HarborBrass,
+							duration = 3.2,
+							channel = "Center",
+							mergeKey = "AutoCollectLow",
+						})
+					elseif acRem > 360 then
+						autoCollectLowWarned = false
+					end
+				elseif autoCollectWasActive then
+					autoCollectWasActive = false
+					autoCollectLowWarned = false
+					ToastQueue.push({
+						text = "⏱ Auto-Collect Cash expired — cash will accumulate in your Register until renewed at your Harbor Quartermaster!",
+						color = Palette.Colors.HeaderSky,
+						duration = 3.4,
+						channel = "Center",
+						mergeKey = "AutoCollectExpired",
+					})
+					if autoStockChipBtn then
+						autoStockChipBtn.Position = UDim2.new(1, -6, 0.5, 0)
+					end
+				end
+			end
+			if autoStockChipBtn and autoStockChipBtn.Visible then
+				autoStockChipBtn.Position = if acActive then UDim2.new(1, -120, 0.5, 0) else UDim2.new(1, -6, 0.5, 0)
+			end
 			if potionPill and potionLabel then
 				local st = State.get()
 				local boost = st.activeLuckBoost

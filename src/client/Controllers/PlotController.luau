@@ -367,8 +367,8 @@ local function syncBagMerchant(pv: PlotVisuals, isOwner: boolean)
 
 		local prompt = Instance.new("ProximityPrompt")
 		prompt.Name = "BagMerchantPrompt"
-		prompt.ObjectText = "Bag Merchant"
-		prompt.ActionText = "Buy Bags"
+		prompt.ObjectText = "Harbor Quartermaster"
+		prompt.ActionText = "Open Supply"
 		prompt.MaxActivationDistance = 15
 		prompt.HoldDuration = 0
 		prompt.RequiresLineOfSight = false

@@ -68,6 +68,7 @@ local REMOTE_NAMES = {
 	"SharkWarning",
 	"SharkBump",
 	"SharkChomp",
+	"MythicWhirlpool",
 	"BoatDropped",
 	"BoatStateSync",
 	"AchievementUnlocked",

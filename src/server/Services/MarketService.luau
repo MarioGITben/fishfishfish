@@ -627,10 +627,9 @@ function MarketService.Start()
 						end
 					end
 
-					-- Lv.12+ Auto-Collect Cash: sweep any leftover register cash straight into wallet!
+					-- Timed Auto-Collect Cash (Lv.12 + active Quartermaster pass up to 8h): sweep register cash straight into wallet!
 					if
-						Progression.isUnlocked("Automation", "AutoCollectCash", data.level)
-						and (not data.settings or data.settings.autoCollectCash ~= false)
+						DataService.isAutoCollectActive(data)
 						and (data.registerCash or 0) > 0
 					then
 						local swept = MarketService.collectRegisterCash(data)

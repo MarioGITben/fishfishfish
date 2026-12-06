@@ -1605,6 +1605,43 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(onRec.settings.autoFish == true, "Saved settings.autoFish = true must be preserved")
 	end)
 
+	run("Poseidon Zone Whirlpool Hazard & Timed Quartermaster Auto-Collect Passes (8h Cap)", function()
+		local SharkService = require(ServerScriptService.Server.Services.SharkService)
+		local HarborConfig = require(Shared.Config.Harbor)
+		local ShopPreviewBuilder = require(Shared.Util.ShopPreviewBuilder)
+
+		-- 1. Poseidon Zone water hazard check is safe on Boats & Solid Decks, deadly in water
+		assert(SharkService.isInMythicZoneWater(Vector3.new(190, 0.5, 760), true, false) == false, "Must be safe on Boat")
+		assert(SharkService.isInMythicZoneWater(Vector3.new(190, 0.5, 760), false, true) == false, "Must be safe on Solid Land")
+		assert(SharkService.isInMythicZoneWater(Vector3.new(190, 6.0, 760), false, false) == false, "Must be safe at deck elevation Y >= 2.6")
+
+		-- 2. Timed Auto-Collect Cash passes config (Cash + Pearls, 1h / 4h / 8h, hard 8h cap)
+		local acCfg = HarborConfig.AutoCollectPasses
+		assert(acCfg.maxDurationSeconds == 28800, "Max Auto-Collect cap must be 8 hours (28800s)")
+		assert(#acCfg.Packs == 3, "Expected 3 timed Auto-Collect packs (1h, 4h, 8h)")
+		for _, pk in ipairs(acCfg.Packs) do
+			assert(pk.price > 0 and pk.pearlCost > 0, pk.id .. " must require BOTH Cash and Pearls")
+		end
+
+		-- 3. Timed Auto-Collect is INACTIVE even at Lv.20 until time is purchased, and stacks strictly up to 8h cap!
+		local nowSec = 1_700_000_000
+		local d = DataService.createDefaultData()
+		d.level = 20
+		assert(DataService.isAutoCollectActive(d, nowSec) == false, "Lv.20 without purchased time must NOT have free Auto-Collect")
+		local rem1 = DataService.grantAutoCollectDuration(d, 3600, nowSec)
+		assert(rem1 == 3600 and DataService.isAutoCollectActive(d, nowSec) == true, "1h purchase must activate Auto-Collect")
+		local remCapped = DataService.grantAutoCollectDuration(d, 36000, nowSec)
+		assert(remCapped == 28800, "Stacked Auto-Collect must strictly cap at 8h (28800s), got " .. tostring(remCapped))
+		assert(DataService.isAutoCollectActive(d, nowSec + 28801) == false, "Auto-Collect must expire cleanly after 8h")
+
+		-- 4. Reconcile preserves autoCollectExpiresAt & 3D AutoCollect preview builds cleanly
+		local rec = DataService.reconcile({ schemaVersion = 7, autoCollectExpiresAt = nowSec + 7200 })
+		assert(rec.autoCollectExpiresAt == nowSec + 7200, "Reconcile must preserve autoCollectExpiresAt")
+		local prevModel = ShopPreviewBuilder.build({ kind = "AutoCollect", id = "AutoCollect8h" })
+		assert(prevModel ~= nil and #prevModel:GetDescendants() >= 5, "AutoCollect 3D preview must build cleanly")
+		prevModel:Destroy()
+	end)
+
 	return {
 		passed = passed,
 		failed = failed,

@@ -129,9 +129,9 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			return false, gateMsg or "Tutorial step required"
 		end
 		if category == "Bag" then
-			-- Bags can be bought at the Harbor Shop OR at your plot's Bag Merchant NPC (far corner away from stall)!
+			-- Bags can be bought at the Harbor Shop OR at your plot's Harbor Quartermaster NPC!
 			local nearShop = isNearHarborShop(player)
-			local nearPlotBagNpc = false
+			local nearPlotQuartermaster = false
 			local plotModel = PlotService.getPlot(player)
 			local char = player.Character
 			local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
@@ -140,13 +140,13 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 				if mc and mc:IsA("BasePart") then
 					local merchantPos = (mc.CFrame * CFrame.new(-36.5, 0, 4.8)).Position
 					if (hrp.Position - merchantPos).Magnitude <= 24 then
-						nearPlotBagNpc = true
+						nearPlotQuartermaster = true
 					end
 				end
 			end
-			if not nearShop and not nearPlotBagNpc then
-				sendError(player, "GoToShop", "Walk to your Bag Merchant NPC (or the Harbor Shop) to buy Bags!")
-				return false, "Must be at Bag Merchant or Harbor Shop"
+			if not nearShop and not nearPlotQuartermaster then
+				sendError(player, "GoToShop", "Walk to your Harbor Quartermaster (or the Harbor Shop) to buy Bags!")
+				return false, "Must be at Harbor Quartermaster or Harbor Shop"
 			end
 		elseif not isNearHarborShop(player) then
 			sendError(player, "GoToShop", "Walk to the physical Harbor Shop to buy!")
@@ -220,6 +220,61 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		DataService.saveNow(player)
 		notifyPurchase(player, "Bag", bag.id, bag.displayName)
 		return true, "Upgraded to " .. bag.displayName
+	elseif category == "AutoCollectPass" then
+		if type(itemId) ~= "string" then
+			return false, "Invalid Auto-Collect pass"
+		end
+		local pack = HarborConfig.AutoCollectPasses.ById[itemId]
+		if not pack then
+			return false, "Unknown Auto-Collect pass"
+		end
+		-- Sold exclusively at the player's own plot Harbor Quartermaster NPC!
+		local nearQuartermaster = false
+		local plotModel = PlotService.getPlot(player)
+		local char = player.Character
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if plotModel and hrp then
+			local mc = plotModel:FindFirstChild("MarketCounter", true)
+			if mc and mc:IsA("BasePart") then
+				local merchantPos = (mc.CFrame * CFrame.new(-36.5, 0, 4.8)).Position
+				if (hrp.Position - merchantPos).Magnitude <= 24 then
+					nearQuartermaster = true
+				end
+			end
+		end
+		if not nearQuartermaster then
+			sendError(player, "GoToQuartermaster", "Walk to your plot's Harbor Quartermaster to buy Auto-Collect Passes!")
+			return false, "Must be at Harbor Quartermaster"
+		end
+		local lvlOk, lvlMsg = checkLevel(player, data, "Automation", "AutoCollectCash")
+		if not lvlOk then
+			return false, lvlMsg or "LevelLocked"
+		end
+		local remSec = DataService.getAutoCollectRemaining(data)
+		local maxSec = HarborConfig.AutoCollectPasses.maxDurationSeconds
+		local minBuf = HarborConfig.AutoCollectPasses.minAddBufferSeconds
+		if remSec >= (maxSec - minBuf) then
+			sendError(player, "AlreadyMaxed", "Auto-Collect Cash is already maxed at 8 hours!")
+			return false, "Already at 8-hour Auto-Collect cap"
+		end
+		-- Validate BOTH Cash and Pearls atomically before deducting either!
+		if data.money < pack.price then
+			sendError(player, "NeedCoins", string.format("Need %s (you have %s)!", Format.money(pack.price), Format.money(data.money)))
+			return false, "Not enough coins"
+		end
+		if (data.pearls or 0) < pack.pearlCost then
+			sendError(player, "NeedPearls", string.format("Need %d Pearls (you have %d)!", pack.pearlCost, data.pearls or 0))
+			return false, "Not enough pearls"
+		end
+		data.money -= pack.price
+		data.pearls -= pack.pearlCost
+		local newRem = DataService.grantAutoCollectDuration(data, pack.durationSeconds)
+		DataService.syncClient(player)
+		DataService.saveNow(player)
+		local hrs = math.floor(newRem / 3600)
+		local mins = math.floor((newRem % 3600) / 60)
+		notifyPurchase(player, "AutoCollectPass", pack.id, string.format("Auto-Collect Cash Active (%dh %02dm / 8h MAX)", hrs, mins))
+		return true, "Purchased " .. pack.displayName
 	elseif category == "AutoRod" then
 		local nextSpot = data.autoRods + 1
 		local price = HarborConfig.AutoRod.spotPrices[nextSpot]

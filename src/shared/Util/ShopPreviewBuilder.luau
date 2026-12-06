@@ -160,8 +160,34 @@ local function buildVipCrownModel(): Model
 	return m
 end
 
+local function buildAutoCollectPassModel(packId: string): Model
+	local m = Instance.new("Model")
+	m.Name = "PreviewAutoCollect_" .. packId
+	local gold = Color3.fromRGB(255, 206, 54)
+	local goldDark = Color3.fromRGB(204, 146, 32)
+	local emerald = Color3.fromRGB(68, 232, 134)
+	local pearlCol = Color3.fromRGB(224, 154, 255)
+	-- Bright matte SmoothPlastic golden register + glowing timer hourglass so it pops vividly in ViewportFrame!
+	part(m, "Base", Vector3.new(2.3, 0.78, 1.9), CFrame.new(0, -0.92, 0), gold)
+	part(m, "Drawer", Vector3.new(1.85, 0.38, 0.28), CFrame.new(0, -1.00, -0.96), goldDark)
+	part(m, "CoinSlot", Vector3.new(1.05, 0.18, 0.32), CFrame.new(0, -0.52, -0.55), emerald, Enum.Material.Neon)
+	-- Hourglass timer frame + bright glowing emerald/pearl crystals
+	part(m, "CapBot", Vector3.new(1.48, 0.24, 1.48), CFrame.new(0, -0.42, 0.12), gold)
+	part(m, "CapTop", Vector3.new(1.48, 0.24, 1.48), CFrame.new(0, 1.24, 0.12), gold)
+	for _, x in ipairs({ -0.58, 0.58 }) do
+		part(m, "Rod_" .. tostring(x), Vector3.new(0.18, 1.62, 0.18), CFrame.new(x, 0.41, 0.12), goldDark)
+	end
+	part(m, "SandBot", Vector3.new(0.96, 0.62, 0.96), CFrame.new(0, -0.02, 0.12), emerald, Enum.Material.Neon)
+	part(m, "SandMid", Vector3.new(0.36, 0.30, 0.36), CFrame.new(0, 0.40, 0.12), Color3.fromRGB(255, 244, 152), Enum.Material.Neon)
+	part(m, "SandTop", Vector3.new(0.96, 0.62, 0.96), CFrame.new(0, 0.82, 0.12), pearlCol, Enum.Material.Neon)
+	if packId == "AutoCollect8h" then
+		part(m, "HaloRing", Vector3.new(1.95, 0.16, 1.95), CFrame.new(0, 1.44, 0.12), Color3.fromRGB(255, 224, 92), Enum.Material.Neon)
+	end
+	return m
+end
+
 export type PreviewSpec = {
-	kind: "Rod" | "Bag" | "Boat" | "Net" | "OfflineCap" | "VIP",
+	kind: "Rod" | "Bag" | "Boat" | "Net" | "OfflineCap" | "VIP" | "AutoCollect",
 	id: string,
 }
 
@@ -178,6 +204,8 @@ function ShopPreviewBuilder.build(spec: PreviewSpec): (Model, Vector3, number)
 		return buildNetModel(spec.id), Vector3.new(0.46, 0.28, -0.84).Unit, 1.18
 	elseif spec.kind == "OfflineCap" then
 		return buildOfflineClockModel(), Vector3.new(0.58, 0.34, -0.74).Unit, 1.18
+	elseif spec.kind == "AutoCollect" then
+		return buildAutoCollectPassModel(spec.id), Vector3.new(0.62, 0.38, -0.74).Unit, 1.18
 	else
 		return buildVipCrownModel(), Vector3.new(0.58, 0.42, -0.72).Unit, 1.18
 	end

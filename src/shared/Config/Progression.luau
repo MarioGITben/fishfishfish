@@ -222,7 +222,7 @@ function Progression.getUnlocksAtLevel(level: number): { string }
 			table.insert(out, "🤖 Auto-Stocking (Stall)")
 		end
 		if g.Automation.AutoCollectCash == level then
-			table.insert(out, "💰 Auto-Collect Cash")
+			table.insert(out, "💰 Auto-Collect Passes (Quartermaster)")
 		end
 	end
 	table.sort(out)

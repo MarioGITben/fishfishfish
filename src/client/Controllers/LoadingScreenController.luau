@@ -1,0 +1,462 @@
+--!strict
+
+-- Skippable Clean Dark Voxel Harbor Loading Screen (DisplayOrder = 100, IgnoreGuiInset = true):
+-- • Mounts immediately on join so world, textures, 3D Fish/Rod models & server plot state are fully ready
+-- • Includes a prominent SKIP button (plus [Space]/[Enter] on PC) that dismisses cleanly anytime
+-- • If skipped early, remaining 3D template warmup finishes silently at low priority in the background!
+
+local ContentProvider = game:GetService("ContentProvider")
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Palette = require(Shared.Config.Palette)
+local FishConfig = require(Shared.Config.Fish)
+local RodsConfig = require(Shared.Config.Rods)
+local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
+local RodModelBuilder = require(Shared.Util.RodModelBuilder)
+
+local State = require(script.Parent.Parent.State)
+local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
+local InputMode = require(script.Parent.Parent.UI.InputMode)
+
+local LoadingScreenController = {}
+
+local TIPS = {
+	"💡 Toggle Player Auto-Fish [Z] on any rod to catch all tiers — including Legendary & Mythic!",
+	"💡 Stay on the Atlantean decks in Poseidon's Zone — falling into the water summons a deadly whirlpool!",
+	"💡 Visit your plot's Harbor Quartermaster for bigger Bags and Timed Auto-Collect Cash Passes!",
+	"💡 Combine 3 identical fish at the Harbor Plaza Fusion Station for rare mutations!",
+	"💡 Sail into the Deep Ocean past 1,350m to discover drifting 3× Legendary Hotspots!",
+}
+
+local screenGui: ScreenGui? = nil
+local backdrop: Frame? = nil
+local card: Frame? = nil
+local cardScale: UIScale? = nil
+local emblemLabel: TextLabel? = nil
+local stageLabel: TextLabel? = nil
+local pctLabel: TextLabel? = nil
+local progressFill: Frame? = nil
+local tipLabel: TextLabel? = nil
+local skipBtn: TextButton? = nil
+
+local dismissed = false
+local animConn: RBXScriptConnection? = nil
+local keyConn: RBXScriptConnection? = nil
+local currentFrac = 0
+
+local function setProgress(frac: number, text: string)
+	currentFrac = math.clamp(math.max(currentFrac, frac), 0, 1)
+	if dismissed then
+		return
+	end
+	if stageLabel then
+		stageLabel.Text = text
+	end
+	if pctLabel then
+		pctLabel.Text = string.format("%d%%", math.floor(currentFrac * 100 + 0.5))
+	end
+	if progressFill then
+		TweenService:Create(progressFill, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = UDim2.fromScale(math.max(0.02, currentFrac), 1),
+		}):Play()
+	end
+end
+
+function LoadingScreenController.isVisible(): boolean
+	return (not dismissed) and screenGui ~= nil and screenGui.Parent ~= nil
+end
+
+function LoadingScreenController.dismiss()
+	if dismissed then
+		return
+	end
+	dismissed = true
+	if animConn then
+		animConn:Disconnect()
+		animConn = nil
+	end
+	if keyConn then
+		keyConn:Disconnect()
+		keyConn = nil
+	end
+
+	local gui = screenGui
+	local bg = backdrop
+	local panel = card
+	local sc = cardScale
+	if not gui or not bg then
+		return
+	end
+
+	if skipBtn then
+		skipBtn.Active = false
+		skipBtn.Visible = false
+	end
+	if sc then
+		TweenService:Create(sc, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			Scale = 0.92,
+		}):Play()
+	end
+	TweenService:Create(bg, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		BackgroundTransparency = 1,
+	}):Play()
+	if panel then
+		for _, desc in ipairs(panel:GetDescendants()) do
+			if desc:IsA("TextLabel") or desc:IsA("TextButton") then
+				TweenService:Create(desc, TweenInfo.new(0.22), { TextTransparency = 1 }):Play()
+			elseif desc:IsA("Frame") then
+				TweenService:Create(desc, TweenInfo.new(0.22), { BackgroundTransparency = 1 }):Play()
+			elseif desc:IsA("UIStroke") then
+				TweenService:Create(desc, TweenInfo.new(0.22), { Transparency = 1 }):Play()
+			end
+		end
+		TweenService:Create(panel, TweenInfo.new(0.24), { BackgroundTransparency = 1 }):Play()
+	end
+	task.delay(0.30, function()
+		if gui.Parent then
+			gui:Destroy()
+		end
+		if screenGui == gui then
+			screenGui = nil
+		end
+	end)
+end
+
+function LoadingScreenController.show()
+	if screenGui and screenGui.Parent then
+		return
+	end
+	dismissed = false
+	currentFrac = 0
+
+	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "HarborLoadingScreenGui"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 100
+	gui.Parent = playerGui
+	screenGui = gui
+
+	local bg = Instance.new("Frame")
+	bg.Name = "LoadingBackdrop"
+	bg.Size = UDim2.fromScale(1, 1)
+	bg.BackgroundColor3 = Color3.fromRGB(10, 18, 32)
+	bg.BorderSizePixel = 0
+	bg.Active = true
+	bg.ZIndex = 100
+	bg.Parent = gui
+	backdrop = bg
+
+	local bgGrad = Instance.new("UIGradient")
+	bgGrad.Rotation = 90
+	bgGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(14, 34, 64)),
+		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(10, 20, 38)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(8, 12, 22)),
+	})
+	bgGrad.Parent = bg
+
+	local c = ChunkyUI.createPanel({
+		name = "LoadingCard",
+		size = UDim2.fromOffset(476, 294),
+		position = UDim2.fromScale(0.5, 0.5),
+		anchorPoint = Vector2.new(0.5, 0.5),
+		bgColor = Palette.Colors.DarkPanelBg,
+		rimColor = Palette.Colors.HarborBrass,
+		strokeColor = Palette.Colors.HarborBrass,
+		strokeThickness = 3.2,
+		cornerDots = true,
+		parent = bg,
+		zIndex = 102,
+	})
+	card = c
+
+	ChunkyUI.addCardAura(c, Palette.Colors.HeaderSky, {
+		sunburst = true,
+		slash = true,
+		rarity = "Rare",
+		zIndex = 102,
+	})
+
+	local sc = Instance.new("UIScale")
+	sc.Scale = 1
+	sc.Parent = c
+	cardScale = sc
+
+	local function updateCardScale()
+		local cam = workspace.CurrentCamera
+		local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
+		local s = math.min(vp.X / 540, vp.Y / 340)
+		sc.Scale = math.clamp(s, 0.72, 1.08)
+	end
+	updateCardScale()
+
+	emblemLabel = ChunkyUI.createLabel({
+		name = "HarborEmblem",
+		text = "⚓",
+		size = UDim2.fromOffset(56, 52),
+		position = UDim2.new(0.5, 0, 0, 14),
+		anchorPoint = Vector2.new(0.5, 0),
+		textColor = Palette.Colors.HarborBrass,
+		textSize = 42,
+		font = Palette.Fonts.Banner,
+		parent = c,
+		zIndex = 106,
+		stroke = true,
+	})
+
+	ChunkyUI.createLabel({
+		name = "GameTitle",
+		text = "RUN A FISHING HARBOR",
+		size = UDim2.new(1, -28, 0, 34),
+		position = UDim2.new(0, 14, 0, 68),
+		textColor = Color3.fromRGB(255, 246, 214),
+		textSize = 22,
+		font = Palette.Fonts.Banner,
+		parent = c,
+		zIndex = 106,
+		stroke = true,
+	})
+
+	stageLabel = ChunkyUI.createLabel({
+		name = "StageText",
+		text = "Loading Harbor World & Assets...",
+		size = UDim2.new(1, -96, 0, 22),
+		position = UDim2.new(0, 20, 0, 118),
+		textColor = Color3.fromRGB(162, 224, 255),
+		textSize = 13,
+		font = Palette.Fonts.Heading,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = c,
+		zIndex = 106,
+		stroke = true,
+	})
+
+	pctLabel = ChunkyUI.createLabel({
+		name = "PercentText",
+		text = "0%",
+		size = UDim2.fromOffset(64, 22),
+		position = UDim2.new(1, -20, 0, 118),
+		anchorPoint = Vector2.new(1, 0),
+		textColor = Palette.Colors.HarborBrass,
+		textSize = 14,
+		font = Palette.Fonts.Banner,
+		xAlign = Enum.TextXAlignment.Right,
+		parent = c,
+		zIndex = 106,
+		stroke = true,
+	})
+
+	-- Segmented 20-block pixel golden progress bar
+	local track = Instance.new("Frame")
+	track.Name = "ProgressTrack"
+	track.Size = UDim2.new(1, -40, 0, 26)
+	track.Position = UDim2.new(0, 20, 0, 144)
+	track.BackgroundColor3 = Palette.Colors.DarkInnerBg
+	track.BorderSizePixel = 0
+	track.ClipsDescendants = true
+	track.ZIndex = 105
+	track.Parent = c
+	ChunkyUI.addStroke(track, 2.2, Palette.Colors.OutlineDark)
+
+	local fill = Instance.new("Frame")
+	fill.Name = "ProgressFill"
+	fill.Size = UDim2.fromScale(0.02, 1)
+	fill.BackgroundColor3 = Palette.Colors.HarborBrass
+	fill.BorderSizePixel = 0
+	fill.ZIndex = 106
+	fill.Parent = track
+	progressFill = fill
+
+	local grad = Instance.new("UIGradient")
+	grad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(232, 152, 28)),
+		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(255, 214, 62)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 248, 168)),
+	})
+	grad.Parent = fill
+	ChunkyUI.addPixelProgressSegments(track, 20, 108)
+
+	-- Rotating Harbor Tip box
+	local tipBox = ChunkyUI.createPanel({
+		name = "TipBox",
+		size = UDim2.new(1, -40, 0, 44),
+		position = UDim2.new(0, 20, 0, 182),
+		bgColor = Palette.Colors.DarkInnerBg,
+		rimColor = Palette.Colors.HeaderSky,
+		strokeThickness = 1.6,
+		parent = c,
+		zIndex = 105,
+	})
+
+	tipLabel = ChunkyUI.createLabel({
+		name = "TipText",
+		text = TIPS[1],
+		size = UDim2.new(1, -16, 1, -6),
+		position = UDim2.new(0, 8, 0, 3),
+		textColor = Palette.Colors.SailCream,
+		textSize = 12,
+		font = Palette.Fonts.Body,
+		parent = tipBox,
+		zIndex = 106,
+		stroke = true,
+	})
+	tipLabel.TextWrapped = true
+
+	-- Prominent SKIP button (always clickable!)
+	local skipText = if InputMode.isPC() then "SKIP LOADING  [SPACE]" else "SKIP LOADING  ⏭"
+	skipBtn = ChunkyUI.createGlossyButton({
+		name = "SkipLoadingBtn",
+		text = skipText,
+		size = UDim2.fromOffset(218, 38),
+		position = UDim2.new(0.5, 0, 1, -16),
+		anchorPoint = Vector2.new(0.5, 1),
+		color = Palette.Colors.HeaderSky,
+		textSize = 13,
+		parent = c,
+		zIndex = 108,
+		onClick = function()
+			LoadingScreenController.dismiss()
+		end,
+	})
+
+	-- Gentle anchor bob & rotating tips while loading
+	local t0 = os.clock()
+	local tipIdx = 1
+	local lastTipAt = t0
+	animConn = RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+		if emblemLabel then
+			emblemLabel.Rotation = math.sin((now - t0) * 3.0) * 10
+		end
+		if tipLabel and (now - lastTipAt) >= 3.2 then
+			lastTipAt = now
+			tipIdx = (tipIdx % #TIPS) + 1
+			tipLabel.Text = TIPS[tipIdx]
+		end
+	end)
+
+	keyConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if dismissed or gameProcessed then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.Return then
+			LoadingScreenController.dismiss()
+		end
+	end)
+end
+
+-- Runs the 4-stage real world/asset/model/state readiness pipeline asynchronously.
+-- If the player clicks SKIP early, remaining 3D template caches finish warming silently in the background!
+function LoadingScreenController.beginPreload()
+	task.spawn(function()
+		-- STAGE 1 (0% -> 22%): Wait for core Workspace folders & local Character
+		setProgress(0.08, "Connecting to Harbor World...")
+		local worldTargets = { "HarborWorld", "Plots", "CoralBayIsland", "MythicZoneIsland" }
+		for i, folderName in ipairs(worldTargets) do
+			workspace:WaitForChild(folderName, 2.5)
+			setProgress(0.08 + (i / #worldTargets) * 0.14, "Loading " .. folderName .. "...")
+		end
+		local lp = Players.LocalPlayer
+		if not lp.Character then
+			local waitStart = os.clock()
+			while not lp.Character and (os.clock() - waitStart) < 3.0 do
+				task.wait(0.08)
+			end
+		end
+
+		-- STAGE 2 (22% -> 50%): Preload Skybox, Water textures & ReplicatedStorage Assets
+		setProgress(0.26, "Preloading Ocean Sky & Textures...")
+		local preloadTargets: { Instance } = {}
+		local sky = Lighting:FindFirstChild("HarborSky")
+		if sky then
+			table.insert(preloadTargets, sky)
+		end
+		local assets = ReplicatedStorage:FindFirstChild("Assets")
+		if assets then
+			for _, ch in ipairs(assets:GetChildren()) do
+				table.insert(preloadTargets, ch)
+			end
+		end
+		local hw = workspace:FindFirstChild("HarborWorld")
+		if hw then
+			local shop = hw:FindFirstChild("ShopStall")
+			if shop then table.insert(preloadTargets, shop) end
+			local fusion = hw:FindFirstChild("FusionStation")
+			if fusion then table.insert(preloadTargets, fusion) end
+		end
+		if #preloadTargets > 0 then
+			local donePreload = false
+			task.spawn(function()
+				pcall(function()
+					ContentProvider:PreloadAsync(preloadTargets)
+				end)
+				donePreload = true
+			end)
+			local preStart = os.clock()
+			while not donePreload and (os.clock() - preStart) < 3.5 do
+				local pFrac = math.clamp((os.clock() - preStart) / 3.5, 0, 1)
+				setProgress(0.26 + pFrac * 0.24, "Preloading Harbor Textures & Audio...")
+				task.wait(0.10)
+			end
+		end
+		setProgress(0.50, "Warming 3D Fish & Rod Models...")
+
+		-- STAGE 3 (50% -> 86%): Warm all 27 3D MagicaVoxel Fish templates + 6 Rod models
+		local totalFish = #FishConfig.List
+		for i, fish in ipairs(FishConfig.List) do
+			pcall(function()
+				local m = BrickFishBuilder.build(fish.id)
+				m:Destroy()
+			end)
+			if not dismissed then
+				setProgress(0.50 + (i / math.max(1, totalFish)) * 0.28, string.format("Warming 3D Fish Models (%d / %d)...", i, totalFish))
+				if i % 3 == 0 then
+					task.wait()
+				end
+			else
+				-- Player skipped: finish warming silently at gentle background pace!
+				task.wait(0.05)
+			end
+		end
+
+		for i, rod in ipairs(RodsConfig.List) do
+			pcall(function()
+				local r = RodModelBuilder.buildShowcaseModel(rod.id, 1, false)
+				r:Destroy()
+			end)
+			if not dismissed then
+				setProgress(0.78 + (i / math.max(1, #RodsConfig.List)) * 0.08, string.format("Preparing 3D Fishing Rods (%d / %d)...", i, #RodsConfig.List))
+				task.wait()
+			else
+				task.wait(0.04)
+			end
+		end
+
+		-- STAGE 4 (86% -> 100%): Wait for initial Server StateSync & Harbor Plot assignment
+		if not dismissed then
+			setProgress(0.90, "Syncing Your Harbor Plot & Stall...")
+			local syncStart = os.clock()
+			while not dismissed and (os.clock() - syncStart) < 5.0 do
+				local st = State.get()
+				if type(st) == "table" and st.money ~= nil and State.getPlotId() > 0 then
+					break
+				end
+				task.wait(0.10)
+			end
+			setProgress(1.0, "⚓ Harbor Ready! Tight lines!")
+			task.wait(0.28)
+			LoadingScreenController.dismiss()
+		end
+	end)
+end
+
+return LoadingScreenController

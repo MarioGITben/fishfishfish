@@ -36,7 +36,7 @@
 | `MarketCounter` (NPC Stall) | `(0, 0, 0)` | Invisible anchor `10 × 2.8 × 3.6` (`StallCollider` on Lv.1–5; walkable 1F/2F/Stairs/Counter colliders on Lv.6–10); dynamic `MarketStallBuilder.getDisplaySlotCFrame` + `getNpcCounterCFrame` for 10-tier stalls (`13.7w` Lv.1 → `41.4w` Lv.10); `MarketPatio` `58 × 30` (`X: -28..+30, Z: -19..+11`, flush to Harbor Boulevard & deep rear promenade!) |
 | `CashRegister` | Dynamic per stall tier: `(+10.3, -0.1, +1.2)` (Lv.1) → `(+25.0, -0.1, +8.0)` (Lv.10) | `4.4 × 3.2 × 3.8`; `CollectCashPrompt`; server-authoritatively repositioned alongside `NpcCounter` via `PlotService.syncCashRegisterPosition`! |
 | `Nameplate` | `(-30, +3.2, +8.6)` | Physical SurfaceGui owner signboard |
-| `BagMerchantStand` | `(-36.5, -1.65, +4.8)` | Rotated `-32°` Y; R15 NPC + `BagMerchantPrompt` (owner-only) |
+| `BagMerchantStand` (**Harbor Quartermaster**) | `(-36.5, -1.65, +4.8)` | Rotated `-32°` Y; R15 NPC + golden hourglass prop + `"⚓ QUARTERMASTER"` sign + `BagMerchantPrompt` (owner-only; sells Bags & Lv.12+ Timed Cash+Pearl Auto-Collect Passes up to 8h) |
 | `PlotSpawn` | `(-20, -1.5, -22)` | Respawn & Teleport Home pad |
 | `BucketPad` | `(+25.0, -1.55, -21.5)` | `6.4 × 0.4 × 6.4`; `CollectBucketPrompt` (shifted rear-right for deep rear-scaled Lv.9–10 walkable promenade) |
 | `RodSpot1 / 2 / 3` | `(-3.0 / +9.5 / +22.0, -1.6, -29)` | Shoreline Spring Auto-Rod pads facing `-Z` water (shifted west clear of eastern Aquarium strip; normalized in `PlotService.discoverPlots`) |

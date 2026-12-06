@@ -14,6 +14,10 @@ local State = require(script.State)
 local UI = script.UI
 local Controllers = script.Controllers
 
+-- Mount skippable Harbor Loading Screen immediately so world, assets & 3D models load cleanly
+local LoadingScreenController = require(Controllers.LoadingScreenController)
+LoadingScreenController.show()
+
 local ToastQueue = require(UI.ToastQueue)
 local UiArrowTutorial = require(UI.UiArrowTutorial)
 local RewardClaimModal = require(UI.RewardClaimModal)
@@ -54,5 +58,6 @@ DioramaMotionController.Init()
 
 -- Request initial state & plot assignment from server after all controllers are mounted
 State.init()
+LoadingScreenController.beginPreload()
 
 print("[RunAFishingHarbor] Client initialized (PC Keyboard + Touch Auto-Switch UX)")

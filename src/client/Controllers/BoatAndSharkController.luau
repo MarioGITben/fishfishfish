@@ -324,6 +324,208 @@ local function wireCoralPrompt(prompt: ProximityPrompt)
 	end
 end
 
+-- Dramatic 3D Poseidon's Abyss Whirlpool VFX (spinning Atlantean funnel rings, golden Trident sigil,
+-- spiral foam columns, crackling sea-lightning & explosive climax geyser!)
+local function spawnMythicWhirlpoolVfx(vortexPos: Vector3, duration: number, isLocalVictim: boolean)
+	local model = Instance.new("Model")
+	model.Name = "PoseidonWhirlpoolVfx"
+	model.Parent = workspace
+
+	local function makeVfxPart(name: string, shape: Enum.PartType, size: Vector3, col: Color3, mat: Enum.Material, trans: number): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Shape = shape
+		p.Size = size
+		p.Color = col
+		p.Material = mat
+		p.Transparency = trans
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Parent = model
+		return p
+	end
+
+	-- Anchor cleanly ABOVE MythicZoneWater's glowing cyan surface (top Y = 0.6) for razor-sharp high-contrast visibility!
+	local surfY = math.max(vortexPos.Y, 0.70)
+	local basePos = Vector3.new(vortexPos.X, surfY, vortexPos.Z)
+
+	-- Deep abyssal dark-indigo vortex pit disk (contrasts dramatically against bright cyan Sanctuary water!)
+	local coreDisk = makeVfxPart("AbyssCore", Enum.PartType.Cylinder, Vector3.new(0.28, 7.6, 7.6), Color3.fromRGB(8, 16, 42), Enum.Material.SmoothPlastic, 0.04)
+	coreDisk.CFrame = CFrame.new(basePos + Vector3.new(0, 0.06, 0)) * CFrame.Angles(0, 0, math.rad(90))
+
+	-- 5 stacked swirling high-contrast funnel rings rising from the abyss pit (White Foam, Deep Navy, Royal Gold, Electric Blue!)
+	local ringSpecs = {
+		{ diam = 16.0, yOff = 0.14, col = Color3.fromRGB(240, 252, 255), trans = 0.18, speed = 4.2, mat = Enum.Material.Neon },
+		{ diam = 13.0, yOff = 0.34, col = Color3.fromRGB(16, 46, 112), trans = 0.12, speed = -5.8, mat = Enum.Material.SmoothPlastic },
+		{ diam = 10.2, yOff = 0.62, col = Color3.fromRGB(255, 214, 68), trans = 0.14, speed = 7.4, mat = Enum.Material.Neon },
+		{ diam = 7.4, yOff = 0.98, col = Color3.fromRGB(22, 92, 198), trans = 0.16, speed = -9.4, mat = Enum.Material.Neon },
+		{ diam = 4.6, yOff = 1.42, col = Color3.fromRGB(255, 248, 220), trans = 0.12, speed = 11.8, mat = Enum.Material.Neon },
+	}
+	local funnelRings: { { part: Part, baseDiam: number, yOff: number, speed: number } } = {}
+	for i, spec in ipairs(ringSpecs) do
+		local r = makeVfxPart("FunnelRing_" .. tostring(i), Enum.PartType.Cylinder, Vector3.new(0.32, spec.diam, spec.diam), spec.col, spec.mat, spec.trans)
+		table.insert(funnelRings, { part = r, baseDiam = spec.diam, yOff = spec.yOff, speed = spec.speed })
+	end
+
+	-- Spinning Golden Atlantean Trident Sigil hovering crisply over the abyssal eye
+	local sigilHub = makeVfxPart("TridentHub", Enum.PartType.Block, Vector3.new(0.55, 0.28, 6.2), Color3.fromRGB(255, 206, 48), Enum.Material.Neon, 0.04)
+	local sigilCross = makeVfxPart("TridentCross", Enum.PartType.Block, Vector3.new(4.0, 0.28, 0.50), Color3.fromRGB(255, 206, 48), Enum.Material.Neon, 0.04)
+	local sigilProngL = makeVfxPart("TridentProngL", Enum.PartType.Block, Vector3.new(0.45, 0.28, 2.8), Color3.fromRGB(255, 238, 128), Enum.Material.Neon, 0.04)
+	local sigilProngR = makeVfxPart("TridentProngR", Enum.PartType.Block, Vector3.new(0.45, 0.28, 2.8), Color3.fromRGB(255, 238, 128), Enum.Material.Neon, 0.04)
+
+	-- 6 Tall Orbiting Spiraling Water-Vortex Wall Blades curving inward around the victim!
+	local blades: { Part } = {}
+	for i = 1, 6 do
+		local b = makeVfxPart(
+			"VortexBlade_" .. tostring(i),
+			Enum.PartType.Block,
+			Vector3.new(1.05, 3.6, 5.4),
+			if i % 3 == 0 then Color3.fromRGB(255, 214, 68) elseif i % 2 == 0 then Color3.fromRGB(238, 252, 255) else Color3.fromRGB(14, 48, 122),
+			if i % 2 == 1 and i % 3 ~= 0 then Enum.Material.SmoothPlastic else Enum.Material.Neon,
+			0.16
+		)
+		table.insert(blades, b)
+	end
+
+	-- Swirling foam spray & Atlantean lightning sparks emitter
+	local emitterPart = makeVfxPart("VortexEmitter", Enum.PartType.Block, Vector3.new(2, 0.4, 2), Color3.fromRGB(255, 255, 255), Enum.Material.SmoothPlastic, 1)
+	emitterPart.CFrame = CFrame.new(basePos + Vector3.new(0, 1.2, 0))
+
+	local foam = Instance.new("ParticleEmitter")
+	foam.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(224, 252, 255)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(52, 224, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(16, 98, 216)),
+	})
+	foam.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.9),
+		NumberSequenceKeypoint.new(0.6, 1.8),
+		NumberSequenceKeypoint.new(1, 0.2),
+	})
+	foam.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.15),
+		NumberSequenceKeypoint.new(1, 1.0),
+	})
+	foam.Lifetime = NumberRange.new(0.55, 1.05)
+	foam.Speed = NumberRange.new(6, 13)
+	foam.SpreadAngle = Vector2.new(55, 55)
+	foam.Rotation = NumberRange.new(0, 360)
+	foam.RotSpeed = NumberRange.new(-280, 280)
+	foam.LightEmission = 0.85
+	foam.Rate = 65
+	foam.Parent = emitterPart
+
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Color = ColorSequence.new(Color3.fromRGB(255, 232, 118), Color3.fromRGB(92, 246, 255))
+	sparks.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 0) })
+	sparks.Lifetime = NumberRange.new(0.35, 0.65)
+	sparks.Speed = NumberRange.new(8, 16)
+	sparks.SpreadAngle = Vector2.new(70, 70)
+	sparks.LightEmission = 1
+	sparks.Rate = 40
+	sparks.Parent = emitterPart
+
+	-- Climax shockwave ring (hidden until final eruption)
+	local climaxWave = makeVfxPart("ClimaxShockwave", Enum.PartType.Cylinder, Vector3.new(0.3, 2, 2), Color3.fromRGB(186, 250, 255), Enum.Material.Neon, 1)
+
+	EffectsController.playSound("Splash")
+	EffectsController.spawnSplash(vortexPos, 2.8)
+	if isLocalVictim then
+		EffectsController.playSound("Horn")
+		EffectsController.triggerShake(1.15, duration)
+		ToastQueue.push({
+			text = "🌀 POSEIDON'S WHIRLPOOL! Don't fall into the Sanctuary waters!",
+			color = Color3.fromRGB(64, 228, 255),
+			duration = 2.8,
+			channel = "Center",
+			priority = "High",
+			mergeKey = "MythicWhirlpool",
+		})
+	end
+
+	local startAt = os.clock()
+	local totalDur = duration + 0.70
+	local climaxFired = false
+	local conn: RBXScriptConnection? = nil
+	conn = RunService.RenderStepped:Connect(function()
+		local elapsed = os.clock() - startAt
+		if elapsed >= totalDur or not model.Parent then
+			if conn then
+				conn:Disconnect()
+				conn = nil
+			end
+			if model.Parent then
+				model:Destroy()
+			end
+			return
+		end
+
+		if elapsed < duration then
+			local a = math.clamp(elapsed / duration, 0, 1)
+			local pulse = 1 + 0.08 * math.sin(elapsed * 18)
+			local coreScale = (7.6 + a * 3.8) * pulse
+			coreDisk.Size = Vector3.new(0.28, coreScale, coreScale)
+
+			for _, fr in ipairs(funnelRings) do
+				local shrink = 1 - a * 0.20
+				local d = math.max(1.8, fr.baseDiam * shrink * pulse)
+				fr.part.Size = Vector3.new(0.32, d, d)
+				fr.part.CFrame = CFrame.new(basePos + Vector3.new(0, fr.yOff + math.sin(elapsed * 8 + fr.yOff) * 0.12, 0))
+					* CFrame.Angles(0, elapsed * fr.speed, math.rad(90))
+			end
+
+			local sigilYaw = elapsed * (5.5 + a * 9.0)
+			local sigilCF = CFrame.new(basePos + Vector3.new(0, 1.75 - a * 0.6, 0)) * CFrame.Angles(0, sigilYaw, 0)
+			sigilHub.CFrame = sigilCF
+			sigilCross.CFrame = sigilCF * CFrame.new(0, 0, -1.5)
+			sigilProngL.CFrame = sigilCF * CFrame.new(-1.8, 0, -2.5)
+			sigilProngR.CFrame = sigilCF * CFrame.new(1.8, 0, -2.5)
+
+			local nBlades = #blades
+			for i, b in ipairs(blades) do
+				local ang = elapsed * (5.2 + a * 8.5) + (i - 1) * (math.pi * 2 / nBlades)
+				local rad = math.max(1.8, 7.6 * (1 - a * 0.62))
+				local bx = basePos.X + math.cos(ang) * rad
+				local bz = basePos.Z + math.sin(ang) * rad
+				b.CFrame = CFrame.lookAt(Vector3.new(bx, basePos.Y + 2.0 + math.sin(elapsed * 10 + i) * 0.35, bz), basePos + Vector3.new(0, 0.2, 0))
+					* CFrame.Angles(math.rad(18), 0, math.rad(28))
+			end
+		else
+			if not climaxFired then
+				climaxFired = true
+				foam.Rate = 0
+				sparks.Rate = 0
+				foam:Emit(48)
+				sparks:Emit(32)
+				EffectsController.playSound("Splash")
+				EffectsController.spawnSplash(vortexPos, 4.2)
+				if isLocalVictim then
+					EffectsController.triggerShake(1.4, 0.45)
+				end
+			end
+			local fade = math.clamp((elapsed - duration) / 0.70, 0, 1)
+			local waveD = 6 + fade * 26
+			climaxWave.Size = Vector3.new(0.32, waveD, waveD)
+			climaxWave.CFrame = CFrame.new(vortexPos + Vector3.new(0, 0.35 + fade * 1.4, 0)) * CFrame.Angles(0, 0, math.rad(90))
+			climaxWave.Transparency = 0.15 + fade * 0.85
+			coreDisk.Transparency = 0.12 + fade * 0.88
+			for _, fr in ipairs(funnelRings) do
+				fr.part.Transparency = math.clamp(0.25 + fade * 0.75, 0, 1)
+			end
+			for _, b in ipairs(blades) do
+				b.Transparency = math.clamp(0.26 + fade * 0.74, 0, 1)
+			end
+			sigilHub.Transparency = 0.12 + fade * 0.88
+			sigilCross.Transparency = 0.12 + fade * 0.88
+			sigilProngL.Transparency = 0.12 + fade * 0.88
+			sigilProngR.Transparency = 0.12 + fade * 0.88
+		end
+	end)
+end
+
 function BoatAndSharkController.Init()
 	fxFolder = Instance.new("Folder")
 	fxFolder.Name = "ClientBoatAndSharkFx"
@@ -531,6 +733,15 @@ function BoatAndSharkController.Init()
 				"Zero coins or fish lost! Buy a Boat at the Harbor Shop to sail safely across the dark Shark Water."
 			)
 		end)
+	end)
+
+	Net.get("MythicWhirlpool").OnClientEvent:Connect(function(payload)
+		if type(payload) ~= "table" or typeof(payload.pos) ~= "Vector3" then
+			return
+		end
+		local dur = math.max(0.8, tonumber(payload.duration) or 1.55)
+		local isVictim = (tonumber(payload.userId) == Players.LocalPlayer.UserId)
+		spawnMythicWhirlpoolVfx(payload.pos, dur, isVictim)
 	end)
 
 	Net.get("BoatDropped").OnClientEvent:Connect(function(payload)
