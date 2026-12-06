@@ -565,13 +565,13 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 	test("Phase 7: CaptainRod+ Rarity Filter, Titles, Permanent Index & Obstacle-Free Auto-Sail", function()
 		local TitlesConfig = require(Shared.Config.Titles)
 
-		-- 1. Rarity Catch Filter strictly gated to CaptainRod (order >= 4) and above
-		assert(RodsConfig.canUseCatchFilter("StarterRod") == false, "StarterRod must NOT unlock catch filter")
-		assert(RodsConfig.canUseCatchFilter("TealRod") == false, "TealRod must NOT unlock catch filter")
-		assert(RodsConfig.canUseCatchFilter("CoralRod") == false, "CoralRod must NOT unlock catch filter")
+		-- 1. Catch Filter unlocked for ALL rods (Lv.1+!), while CaptainRod+ earns faster skip-bounce speed perk
+		assert(RodsConfig.canUseCatchFilter("StarterRod") == true, "All valid rods must unlock catch filter")
 		assert(RodsConfig.canUseCatchFilter("CaptainRod") == true, "CaptainRod MUST unlock catch filter")
-		assert(RodsConfig.canUseCatchFilter("GoldenBrickRod") == true, "GoldenBrickRod MUST unlock catch filter")
-		assert(RodsConfig.canUseCatchFilter("PrismaticIndexRod") == true, "PrismaticIndexRod MUST unlock catch filter")
+		assert(RodsConfig.hasFastSkipBounce("StarterRod") == false, "StarterRod must NOT have Captain+ fast skip bounce")
+		assert(RodsConfig.hasFastSkipBounce("CaptainRod") == true, "CaptainRod MUST have fast skip bounce")
+		assert(RodsConfig.hasFastSkipBounce("GoldenBrickRod") == true, "GoldenBrickRod MUST have fast skip bounce")
+		assert(RodsConfig.hasFastSkipBounce("PrismaticIndexRod") == true, "PrismaticIndexRod MUST have fast skip bounce")
 
 		-- 2. Exclusive 6 Prestige Titles & exact unlock conditions
 		assert(#TitlesConfig.List == 6, "Expected exactly 6 prestige titles, got " .. tostring(#TitlesConfig.List))
@@ -1534,9 +1534,9 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			{ uid = "g2", fishId = "SunburstMarlin", rarity = "Legendary", weight = 28.0, value = 420, source = "Rod", locked = true },
 		}
 		local moved = MarketService.autoStockUnlockedFish(ad)
-		assert(moved == 2 and #ad.marketStock == 2, "Auto-stock must move exactly 2 unlocked fish, got " .. tostring(moved))
+		assert(moved == 1 and #ad.marketStock == 1, "Auto-stock must move ONLY unlocked Bucket fish (never manual Bag!), got " .. tostring(moved))
 		assert(#ad.bucketContents == 1 and ad.bucketContents[1].locked == true, "Locked bucket trophy must stay untouched")
-		assert(#ad.bagContents == 1 and ad.bagContents[1].locked == true, "Locked bag trophy must stay untouched")
+		assert(#ad.bagContents == 2, "ALL manual Bag catches (unlocked AND locked) must stay 100% untouched by Auto-Stock!")
 
 		-- 3. Sale XP equals exact 40% of rarity catch XP
 		assert(DataService.computeSaleXp("Common") == 4)
@@ -1640,6 +1640,195 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		local prevModel = ShopPreviewBuilder.build({ kind = "AutoCollect", id = "AutoCollect8h" })
 		assert(prevModel ~= nil and #prevModel:GetDescendants() >= 5, "AutoCollect 3D preview must build cleanly")
 		prevModel:Destroy()
+	end)
+
+	run("Fish Index Zero-Reload Signature Stability & Unique Audio Registry Coverage", function()
+		local StarterPlayer = game:GetService("StarterPlayer")
+		local sps = StarterPlayer:FindFirstChild("StarterPlayerScripts")
+		local client = if sps then sps:FindFirstChild("Client") else nil
+		local controllers = if client then client:FindFirstChild("Controllers") else nil
+		if controllers then
+			local IndexController = require(controllers:FindFirstChild("IndexController") :: ModuleScript)
+			local EffectsController = require(controllers:FindFirstChild("EffectsController") :: ModuleScript)
+
+			local firstFishId = FishConfig.List[1].id
+			local secondFishId = FishConfig.List[2].id
+
+			-- 1. IndexController.computeGridSignature must ignore background HUD/economy churn
+			local stBase = {
+				money = 100,
+				pearls = 2,
+				xp = 15,
+				registerCash = 0,
+				bagCount = 1,
+				bucketCount = 0,
+				stockCount = 0,
+				equippedRod = "StarterRod",
+				rodLevels = { StarterRod = 1 },
+				index = { [firstFishId] = { caught = 1, bestWeight = 1.5 } },
+				claimedIndexMilestones = {},
+			}
+			local sigA = IndexController.computeGridSignature(stBase, "AllZones", "All", false)
+
+			local stChurn = table.clone(stBase)
+			stChurn.money = 999999
+			stChurn.pearls = 44
+			stChurn.xp = 8888
+			stChurn.registerCash = 12345
+			stChurn.bagCount = 24
+			stChurn.bucketCount = 15
+			stChurn.stockCount = 12
+			local sigB = IndexController.computeGridSignature(stChurn, "AllZones", "All", false)
+			assert(sigA == sigB, "Index grid signature must NOT change on background money/bag/register/xp updates")
+
+			-- Signature MUST change on discovery, giant tier, milestone, luck, zone, rarity, or Night Tide change
+			local stDisc = table.clone(stBase)
+			stDisc.index = {
+				[firstFishId] = { caught = 1, bestWeight = 1.5 },
+				[secondFishId] = { caught = 1, bestWeight = 2.1 },
+			}
+			assert(IndexController.computeGridSignature(stDisc, "AllZones", "All", false) ~= sigA, "Signature must change on new fish discovery")
+			assert(IndexController.computeGridSignature(stBase, "CoralBay", "All", false) ~= sigA, "Signature must change on zone switch")
+			assert(IndexController.computeGridSignature(stBase, "AllZones", "Mythic", false) ~= sigA, "Signature must change on rarity switch")
+			assert(IndexController.computeGridSignature(stBase, "AllZones", "All", true) ~= sigA, "Signature must change on Night Tide flip")
+
+			-- 2. EffectsController unique SFX registry coverage (>=35 cues, distinct rarity catches & rod casts)
+			local reg = EffectsController.getSfxRegistry()
+			local totalCues = 0
+			for _, def in pairs(reg) do
+				totalCues += 1
+				assert(type(def.id) == "string" and #def.id > 5, "Every SFX entry must have a valid SoundId")
+				assert(type(def.volume) == "number" and def.volume > 0, "Every SFX entry must have positive volume")
+			end
+			assert(totalCues >= 35, "Expected >=35 unique SFX cues in registry, got " .. tostring(totalCues))
+
+			-- Distinct catch cues for every rarity tier
+			local catchKeys = { "CatchCommon", "CatchUncommon", "CatchRare", "CatchEpic", "CatchLegendary", "CatchMythic" }
+			local catchIds: { [string]: boolean } = {}
+			for _, k in ipairs(catchKeys) do
+				assert(reg[k] ~= nil, "Missing rarity catch cue: " .. k)
+				catchIds[reg[k].id] = true
+			end
+			local distinctCatchIds = 0
+			for _ in pairs(catchIds) do distinctCatchIds += 1 end
+			assert(distinctCatchIds == 6, "All 6 fish rarities must have distinct catch audio assets, got " .. tostring(distinctCatchIds))
+
+			-- Required domain cues exist
+			for _, reqKey in ipairs({
+				"Cast", "CastSpinner", "CastPower", "CastRadiant", "CastPrismatic",
+				"Bite", "BiteRare", "BiteEpic", "BiteBoss", "BiteSplash",
+				"ReelTapManual", "ReelTapAuto", "LineSnap",
+				"CashRegister", "ShopBuy", "PearlDrop", "LevelUp",
+				"FusionNormal", "FusionMutated", "TeleportWhoosh",
+				"WhirlpoolRoar", "WhirlpoolKill", "AquariumSplash", "AutoRodPlop",
+				"UiClick", "UiHover", "TabSwitch", "ToggleOn", "ToggleOff", "FishLock", "FishUnlock",
+			}) do
+				assert(reg[reqKey] ~= nil, "Missing required unique SFX cue: " .. reqKey)
+			end
+		end
+	end)
+
+	run("Side Quests HUD XP, Hotbar Auto-Fish Guard, Colored Chat & Co-op Shared Boat Fishing", function()
+		local QuestConfig = require(Shared.Config.Quest)
+		local BoatService = require(ServerScriptService.Server.Services.BoatService)
+
+		-- 1. All tutorial steps & repeatable missions define XP rewards & Step 4 uses Quartermaster wording
+		for _, step in ipairs(QuestConfig.Steps) do
+			assert((step.rewardXp or 0) > 0, step.id .. " must define rewardXp > 0")
+		end
+		assert(string.find(QuestConfig.Steps[4].prompt, "Harbor Quartermaster") ~= nil, "Step 4 prompt must reference Harbor Quartermaster")
+		for _, m in ipairs(QuestConfig.RepeatableMissions) do
+			assert((m.rewardXp or 0) > 0, m.id .. " repeatable mission must define rewardXp > 0")
+		end
+
+		-- 2. Co-op shared boat deck detection works for ANY player on ANY boat hull
+		local hullCF = CFrame.new(1500, 0.85, 400)
+		local hullSize = Vector3.new(8, 2, 16)
+		assert(BoatService.isPointOnBoatDeck(hullCF, hullSize, Vector3.new(1500, 3.2, 400)) == true, "Friend standing on center of boat deck must be OnBoat")
+		assert(BoatService.isPointOnBoatDeck(hullCF, hullSize, Vector3.new(1504, 3.0, 408)) == true, "Friend standing near deck rail must be OnBoat")
+		assert(BoatService.isPointOnBoatDeck(hullCF, hullSize, Vector3.new(1525, 3.0, 400)) == false, "Player 25 studs away must NOT be OnBoat")
+
+		-- 3. Client guards (Hotbar Auto-Fish pause when not holding Rod + RichText colored chat announcements)
+		local StarterPlayer = game:GetService("StarterPlayer")
+		local sps = StarterPlayer:FindFirstChild("StarterPlayerScripts")
+		local client = if sps then sps:FindFirstChild("Client") else nil
+		local controllers = if client then client:FindFirstChild("Controllers") else nil
+		if controllers then
+			local FishingController = require(controllers:FindFirstChild("FishingController") :: ModuleScript)
+			local EffectsController = require(controllers:FindFirstChild("EffectsController") :: ModuleScript)
+
+			assert(FishingController.canAutoFishRun(true, "StarterRod", false, false) == true, "Auto-Fish must run when Rod [1] is held")
+			assert(FishingController.canAutoFishRun(true, nil, false, false) == false, "Auto-Fish must PAUSE when switched to hotbar slot 2..5 or empty hand")
+			assert(FishingController.canAutoFishRun(true, "StarterRod", false, true) == false, "Auto-Fish must PAUSE while boat is moving")
+			assert(FishingController.canAutoFishRun(false, "StarterRod", false, false) == false, "Auto-Fish must not run when disabled")
+
+			local legChat = EffectsController.formatColoredChatAnnouncement("RareCatch", {
+				playerName = "Bob<1>", fishName = "Sunburst Marlin", rarity = "Legendary", weight = 42.5,
+			})
+			assert(string.find(legChat, "#FFD044", 1, true) ~= nil, "Legendary chat must use gold #FFD044")
+			assert(string.find(legChat, "Bob&lt;1&gt;", 1, true) ~= nil, "Chat formatter must escape HTML special characters")
+
+			local mythChat = EffectsController.formatColoredChatAnnouncement("RareCatch", {
+				playerName = "Alice", fishName = "Celestial Whale", rarity = "Mythic", weight = 120.0,
+			})
+			assert(string.find(mythChat, "#44F2FF", 1, true) ~= nil and string.find(mythChat, "#FF78E8", 1, true) ~= nil, "Mythic chat must use prismatic cyan & magenta")
+
+			local bountyChat = EffectsController.formatColoredChatAnnouncement("Bounty", { reward = 250, xp = 85, pearls = 1 })
+			assert(string.find(bountyChat, "#4BE87A", 1, true) ~= nil and string.find(bountyChat, "+85XP", 1, true) ~= nil, "Bounty chat must use emerald color and XP")
+
+			local nightChat = EffectsController.formatColoredChatAnnouncement("NightTideStart", {})
+			assert(string.find(nightChat, "#86A6FF", 1, true) ~= nil, "Night Tide chat must use moonlit indigo-cyan")
+
+			local whirlChat = EffectsController.formatColoredChatAnnouncement("Whirlpool", { playerName = "Kai" })
+			assert(string.find(whirlChat, "#3CE4FF", 1, true) ~= nil, "Whirlpool chat must use Poseidon abyss cyan")
+		end
+	end)
+
+	run("Bucket-Only Auto-Stock Protection & Unified Rarity + Min Weight + Trophy Safety CatchFilter", function()
+		local CatchFilter = require(Shared.Util.CatchFilter)
+
+		-- 1. Normalize preserves legacy rarity tables, adds minWeight & safety defaults, clamps invalid weight
+		local norm = CatchFilter.normalize({ Common = false, Uncommon = false, minWeight = -50 })
+		assert(norm.Common == false and norm.Uncommon == false and norm.Rare == true)
+		assert(norm.minWeight == 0 and norm.keepMutated == true and norm.keepGiants == true and norm.keepNewIndex == true)
+
+		local clamped = CatchFilter.normalize({ minWeight = 9999 })
+		assert(clamped.minWeight == CatchFilter.MAX_MIN_WEIGHT, "minWeight must clamp to MAX_MIN_WEIGHT")
+
+		-- 2. Presets apply cleanly
+		local pf = CatchFilter.createDefault()
+		CatchFilter.applyPreset(pf, "Rare+")
+		assert(pf.Common == false and pf.Uncommon == false and pf.Rare == true and pf.Mythic == true)
+		assert(CatchFilter.summarize(pf) == "Rare+", "Expected Rare+ summary, got " .. CatchFilter.summarize(pf))
+
+		pf.minWeight = 15
+		assert(CatchFilter.summarize(pf) == "Rare+ • >=15kg", "Expected Rare+ • >=15kg summary, got " .. CatchFilter.summarize(pf))
+
+		-- 3. evaluateSkip: skips unchecked rarity & low weight, protects Mutated / Giants / New Index / Active Bounty
+		local skipR, rsnR = CatchFilter.evaluateSkip(pf, { fishId = "SunnyMinnow", rarity = "Common", weight = 25 })
+		assert(skipR == true and rsnR == "Rarity", "Unchecked Common must skip with reason Rarity")
+
+		local skipW, rsnW = CatchFilter.evaluateSkip(pf, { fishId = "CobaltBass", rarity = "Rare", weight = 6.2 })
+		assert(skipW == true and rsnW == "Weight", "Rare below 15kg must skip with reason Weight")
+
+		local keepHeavy = CatchFilter.evaluateSkip(pf, { fishId = "CobaltBass", rarity = "Rare", weight = 18.4 })
+		assert(keepHeavy == false, "Rare >= 15kg must NOT skip")
+
+		local keepMut = CatchFilter.evaluateSkip(pf, { fishId = "SunnyMinnow", rarity = "Common", weight = 1.0, mutation = "Golden" })
+		assert(keepMut == false, "Mutated fish must be protected when keepMutated=true")
+
+		local keepGiant = CatchFilter.evaluateSkip(pf, { fishId = "SunnyMinnow", rarity = "Common", weight = 1.0, sizeTier = "Colossal" })
+		assert(keepGiant == false, "Giant fish must be protected when keepGiants=true")
+
+		local keepNew = CatchFilter.evaluateSkip(pf, { fishId = "SunnyMinnow", rarity = "Common", weight = 1.0 }, { isNewIndex = true })
+		assert(keepNew == false, "Undiscovered Fish Index species must be protected when keepNewIndex=true")
+
+		local keepBounty = CatchFilter.evaluateSkip(pf, { fishId = "CobaltBass", rarity = "Rare", weight = 4.0 }, { activeBountyFishId = "CobaltBass" })
+		assert(keepBounty == false, "Active Bounty fish must NEVER be auto-skipped")
+
+		-- 4. Reset restores all defaults cleanly
+		CatchFilter.applyPreset(pf, "Reset")
+		assert(CatchFilter.isActive(pf) == false and pf.minWeight == 0 and pf.Common == true)
 	end)
 
 	return {

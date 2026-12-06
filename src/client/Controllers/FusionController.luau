@@ -309,7 +309,7 @@ function FusionController.mount(menusGui: ScreenGui)
 		if type(res) ~= "table" then
 			return
 		end
-		EffectsController.playSound(if res.rolledNewMutation then "RareJingle" else "Upgrade")
+		EffectsController.playSound(if res.rolledNewMutation then "FusionMutated" else "FusionNormal")
 		if res.rolledNewMutation then
 			EffectsController.triggerShake(0.35, 0.25)
 		end

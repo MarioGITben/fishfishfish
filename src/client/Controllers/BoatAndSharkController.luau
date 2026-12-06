@@ -105,23 +105,23 @@ end
 
 local function spawnAmbientSharks()
 	-- Spread full armored stud-voxel Great White Sharks patrolling the Deep Ocean toward Coral Bay & Mythic Zone!
-	-- Seated at Y = -1.05 so their tall cyan-veined dorsal fin slices above the waves while their glowing body shows below!
+	-- Seated at Y = -0.45 so their tall cyan-veined dorsal fin slices cleanly above the unified Y=+0.32 waves while their glowing body shows below!
 	local orbits = {
-		{ center = Vector3.new(-320, -1.05, 190), radius = 28, speed = 0.58, angle = 0 },
-		{ center = Vector3.new(-150, -1.05, 290), radius = 34, speed = -0.52, angle = 1.5 },
-		{ center = Vector3.new(-40,  -1.05, 420), radius = 32, speed = 0.60, angle = 3.1 },
-		{ center = Vector3.new(-260, -1.05, 480), radius = 30, speed = -0.55, angle = 4.6 },
-		{ center = Vector3.new(-160, -1.05, -240), radius = 36, speed = 0.50, angle = 2.0 },
-		{ center = Vector3.new(310,  -1.05, 160), radius = 34, speed = -0.54, angle = 0.8 },
-		{ center = Vector3.new(-520, -1.05, 80),  radius = 34, speed = 0.54, angle = 3.9 },
+		{ center = Vector3.new(-320, -0.45, 190), radius = 28, speed = 0.58, angle = 0 },
+		{ center = Vector3.new(-150, -0.45, 290), radius = 34, speed = -0.52, angle = 1.5 },
+		{ center = Vector3.new(-40,  -0.45, 420), radius = 32, speed = 0.60, angle = 3.1 },
+		{ center = Vector3.new(-260, -0.45, 480), radius = 30, speed = -0.55, angle = 4.6 },
+		{ center = Vector3.new(-160, -0.45, -240), radius = 36, speed = 0.50, angle = 2.0 },
+		{ center = Vector3.new(310,  -0.45, 160), radius = 34, speed = -0.54, angle = 0.8 },
+		{ center = Vector3.new(-520, -0.45, 80),  radius = 34, speed = 0.54, angle = 3.9 },
 		-- 2 Mythic Zone perimeter sentinel sharks
-		{ center = Vector3.new(95,   -1.05, 625), radius = 32, speed = 0.56, angle = 1.1 },
-		{ center = Vector3.new(305,  -1.05, 665), radius = 34, speed = -0.54, angle = 4.2 },
+		{ center = Vector3.new(95,   -0.45, 625), radius = 32, speed = 0.56, angle = 1.1 },
+		{ center = Vector3.new(305,  -0.45, 665), radius = 34, speed = -0.54, angle = 4.2 },
 		-- 4 Far Deep-Sea patrol sharks (R ~ 1,500 studs in N, E, W, Far-S!)
-		{ center = Vector3.new(-134, -1.05, -1520), radius = 42, speed = 0.50, angle = 0.4 },
-		{ center = Vector3.new(1420, -1.05, 40),    radius = 42, speed = -0.52, angle = 2.1 },
-		{ center = Vector3.new(-1680,-1.05, -60),   radius = 42, speed = 0.52, angle = 3.7 },
-		{ center = Vector3.new(-120, -1.05, 1520),  radius = 42, speed = -0.50, angle = 5.0 },
+		{ center = Vector3.new(-134, -0.45, -1520), radius = 42, speed = 0.50, angle = 0.4 },
+		{ center = Vector3.new(1420, -0.45, 40),    radius = 42, speed = -0.52, angle = 2.1 },
+		{ center = Vector3.new(-1680,-0.45, -60),   radius = 42, speed = 0.52, angle = 3.7 },
+		{ center = Vector3.new(-120, -0.45, 1520),  radius = 42, speed = -0.50, angle = 5.0 },
 	}
 	for i, orb in ipairs(orbits) do
 		local shark = GreatWhiteShark.buildOceanShark(1.0, false)
@@ -431,10 +431,10 @@ local function spawnMythicWhirlpoolVfx(vortexPos: Vector3, duration: number, isL
 	-- Climax shockwave ring (hidden until final eruption)
 	local climaxWave = makeVfxPart("ClimaxShockwave", Enum.PartType.Cylinder, Vector3.new(0.3, 2, 2), Color3.fromRGB(186, 250, 255), Enum.Material.Neon, 1)
 
-	EffectsController.playSound("Splash")
+	EffectsController.playSoundAt("WhirlpoolRoar", basePos)
 	EffectsController.spawnSplash(vortexPos, 2.8)
 	if isLocalVictim then
-		EffectsController.playSound("Horn")
+		EffectsController.playSound("VortexSurge")
 		EffectsController.triggerShake(1.15, duration)
 		ToastQueue.push({
 			text = "🌀 POSEIDON'S WHIRLPOOL! Don't fall into the Sanctuary waters!",
@@ -500,7 +500,7 @@ local function spawnMythicWhirlpoolVfx(vortexPos: Vector3, duration: number, isL
 				sparks.Rate = 0
 				foam:Emit(48)
 				sparks:Emit(32)
-				EffectsController.playSound("Splash")
+				EffectsController.playSoundAt("WhirlpoolKill", basePos)
 				EffectsController.spawnSplash(vortexPos, 4.2)
 				if isLocalVictim then
 					EffectsController.triggerShake(1.4, 0.45)
@@ -740,14 +740,22 @@ function BoatAndSharkController.Init()
 			return
 		end
 		local dur = math.max(0.8, tonumber(payload.duration) or 1.55)
-		local isVictim = (tonumber(payload.userId) == Players.LocalPlayer.UserId)
+		local uid = tonumber(payload.userId)
+		local isVictim = (uid == Players.LocalPlayer.UserId)
+		local victimPlayer = if uid then Players:GetPlayerByUserId(uid) else nil
+		EffectsController.postChatAnnouncement("Whirlpool", {
+			playerName = if victimPlayer then victimPlayer.DisplayName else "An angler",
+		})
 		spawnMythicWhirlpoolVfx(payload.pos, dur, isVictim)
 	end)
 
 	Net.get("BoatDropped").OnClientEvent:Connect(function(payload)
-		EffectsController.playSound("Horn")
-		if type(payload) == "table" and payload.berthPos then
+		if type(payload) == "table" and typeof(payload.berthPos) == "Vector3" then
+			EffectsController.playSoundAt("Horn", payload.berthPos)
+			EffectsController.playSoundAt("Splash", payload.berthPos, { pitch = 0.85, volume = 0.40 })
 			EffectsController.spawnSplash(payload.berthPos, 2.4)
+		else
+			EffectsController.playSound("Horn")
 		end
 	end)
 
@@ -767,11 +775,14 @@ function BoatAndSharkController.Init()
 		compassPill.Visible = true
 
 		if not isBoatDriver then
-			boatTitle.Text = "⛵ " .. currentBoatName .. "  •  PASSENGER"
-			boatStatusLabel.Text = "🎣 CAST WHENEVER THE BOAT STOPS!"
+			local captainTag = if type(payload.ownerName) == "string" and payload.ownerName ~= ""
+				then (string.upper(payload.ownerName) .. "'S " .. currentBoatName)
+				else currentBoatName
+			boatTitle.Text = "⛵ " .. captainTag .. "  •  CO-OP CREW"
+			boatStatusLabel.Text = "🎣 FISH TOGETHER WHEN STOPPED (SEATED OR DECK!)"
 			boatStatusLabel.TextColor3 = Palette.Colors.HeaderSky
 			resetBoatBtn.Visible = false
-			boatHud.Size = UDim2.fromOffset(276, 52)
+			boatHud.Size = UDim2.fromOffset(304, 54)
 		else
 			boatTitle.Text = "⛵ " .. currentBoatName
 			boatStatusLabel.Text = "🎣 STOPPED — CAST TO FISH! (WASD TO STEER)"
@@ -783,7 +794,8 @@ function BoatAndSharkController.Init()
 
 	Net.get("AchievementUnlocked").OnClientEvent:Connect(function(payload)
 		if type(payload) == "table" then
-			EffectsController.playSound("RareJingle")
+			EffectsController.playSound("MilestoneClaim")
+			EffectsController.postChatAnnouncement("Achievement", payload)
 			ToastQueue.push({
 				text = string.format("🏆 %s — %s", tostring(payload.title or "BADGE!"), tostring(payload.subtitle or "")),
 				color = Palette.Colors.Highlight,
@@ -912,7 +924,12 @@ function BoatAndSharkController.Init()
 
 	spawnAmbientSharks()
 	rebuildDeepHotspotVisuals()
-	workspace:GetAttributeChangedSignal("DeepOceanHotspotsJson"):Connect(rebuildDeepHotspotVisuals)
+	workspace:GetAttributeChangedSignal("DeepOceanHotspotsJson"):Connect(function()
+		rebuildDeepHotspotVisuals()
+		EffectsController.postChatAnnouncement("HotSpot", {
+			text = "Deep-Sea Legendary Hotspots have drifted to new open-ocean coordinates!",
+		})
+	end)
 
 	-- Live Marine Compass + Mythic Zone & Deep Ocean Arrival Atmosphere loop!
 	task.spawn(function()
@@ -950,7 +967,7 @@ function BoatAndSharkController.Init()
 						mythicColorCorr = cc
 					end
 					if inMythicNow then
-						EffectsController.playSound("RareJingle")
+						EffectsController.playSound("MythicChord")
 						ToastQueue.push({
 							text = "🔱 Entered Mythic Zone — Boosted Mythic Chances Active!",
 							color = Color3.fromRGB(58, 224, 255),
@@ -1039,7 +1056,7 @@ function BoatAndSharkController.Init()
 				if inDeepHotspotNow ~= wasInDeepHotspot then
 					wasInDeepHotspot = inDeepHotspotNow
 					if inDeepHotspotNow then
-						EffectsController.playSound("RareJingle")
+						EffectsController.playSound("RareHarmonic")
 						ToastQueue.push({
 							text = "🌟 Deep-Sea Hotspot! Stop your boat & cast for +Luck, ×3 Legendary & +25% Value!",
 							color = Color3.fromRGB(255, 224, 92),

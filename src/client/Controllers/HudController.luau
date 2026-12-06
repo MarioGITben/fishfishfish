@@ -109,6 +109,7 @@ local shopTabButtons: { [string]: TextButton } = {}
 local shopTabColors: { [string]: Color3 } = {}
 local activeShopTab = "Rods"
 local shopBagsOnly = false
+local lastShopSignature = ""
 local pendingShopBuy: { category: string, itemId: string }? = nil
 
 -- Center Missions & Market Modal (5-Step Tutorial Checklist + 3 Repeatable Missions + Bounty + In-Demand!)
@@ -116,6 +117,26 @@ local missionsPanel: SidePanel.SidePanelHandle
 local missionsScroll: ScrollingFrame
 local demandDetailLabel: TextLabel? = nil
 local bountyDetailLabel: TextLabel? = nil
+
+-- Minimal Floating Right-Side "Quests" HUD Tracker (right-aligned text, thin progress bar, color-coded rewards, 1-tap claim!)
+type SideQuestRow = {
+	btn: TextButton,
+	scale: UIScale,
+	objLabel: TextLabel,
+	barFill: Frame,
+	barTrack: Frame,
+	rewardLabel: TextLabel,
+	actionKind: "ClaimMission" | "OpenQuests",
+	missionId: string?,
+	lastProgressKey: string,
+}
+local sideQuestFrame: Frame
+local sideQuestScale: UIScale
+local sideQuestToggleBtn: TextButton
+local sideQuestDivider: Frame
+local sideQuestList: Frame
+local sideQuestRows: { SideQuestRow } = {}
+local sideQuestCollapsed = false
 
 -- Right-Side Settings Drawer
 local settingsPanel: SidePanel.SidePanelHandle
@@ -600,10 +621,47 @@ local function requestShopBuy(category: string, itemId: string, label: string, p
 	end
 end
 
+local function computeShopSignature(state: any): string
+	local money = tonumber(state.money) or 0
+	local pearls = tonumber(state.pearls) or 0
+	local lvl = math.max(1, math.floor(tonumber(state.level) or 1))
+	local acMin = math.floor(math.max(0, (tonumber(state.autoCollectExpiresAt) or 0) - os.time()) / 60)
+	local parts: { string } = {
+		activeShopTab,
+		if shopBagsOnly then "QM" else "HS",
+		tostring(lvl),
+		tostring(pearls),
+		tostring(state.equippedRod or ""),
+		tostring(state.bag or ""),
+		tostring(state.equippedBoat or ""),
+		tostring(state.offlineCapHours or 2),
+		tostring(acMin),
+		tostring(countDiscoveredFish(state)),
+		tostring(math.floor(money / 50)),
+	}
+	if type(state.rods) == "table" then
+		for _, r in ipairs(RodsConfig.List) do
+			if state.rods[r.id] then table.insert(parts, "R:" .. r.id) end
+		end
+	end
+	if type(state.boats) == "table" then
+		for _, b in ipairs(BoatsConfig.List) do
+			if state.boats[b.id] then table.insert(parts, "B:" .. b.id) end
+		end
+	end
+	if type(state.nets) == "table" then
+		for _, n in ipairs(NetsConfig.List) do
+			if state.nets[n.id] then table.insert(parts, "N:" .. n.id) end
+		end
+	end
+	return table.concat(parts, "|")
+end
+
 local function rebuildShopItems()
 	if not shopScroll then
 		return
 	end
+	lastShopSignature = computeShopSignature(State.get())
 	UiArrowTutorial.unregisterTarget("ShopBuy_CanvasSack")
 	for _, child in ipairs(shopScroll:GetChildren()) do
 		if child:IsA("Frame") then
@@ -1122,6 +1180,9 @@ local function buildShopSidePanel()
 			parent = shopTabCol,
 			zIndex = 27,
 			onClick = function()
+				if activeShopTab ~= tab.id then
+					EffectsController.playSound("TabSwitch")
+				end
 				activeShopTab = tab.id
 				shopConfirmBox.Visible = false
 				rebuildShopItems()
@@ -1271,7 +1332,9 @@ local function rebuildMissionsPanel(state: any)
 
 			local statusGlyph = if isDone then "✅" elseif isActive then "▶" else "🔒"
 			local titleTxt = string.format("%s Step %d: %s", statusGlyph, i, step.title)
-			local rewardTxt = "+" .. Format.money(step.rewardMoney) .. (if step.rewardPearls and step.rewardPearls > 0 then (" +" .. tostring(step.rewardPearls) .. "🦪") else "")
+			local rewardTxt = "+" .. Format.money(step.rewardMoney)
+				.. (if (step.rewardXp or 0) > 0 then (" | " .. tostring(step.rewardXp) .. "XP") else "")
+				.. (if step.rewardPearls and step.rewardPearls > 0 then (" +" .. tostring(step.rewardPearls) .. "🦪") else "")
 
 			ChunkyUI.createLabel({
 				name = "StepTitle",
@@ -1355,7 +1418,9 @@ local function rebuildMissionsPanel(state: any)
 			ChunkyUI.addStroke(row, 2.6, Palette.Colors.Success)
 		end
 
-		local rewardStr = Format.money(m.rewardMoney) .. (if m.rewardPearls > 0 then (" + " .. tostring(m.rewardPearls) .. "🦪") else "")
+		local rewardStr = Format.money(m.rewardMoney)
+			.. (if (m.rewardXp or 0) > 0 then (" | " .. tostring(m.rewardXp) .. "XP") else "")
+			.. (if m.rewardPearls > 0 then (" + " .. tostring(m.rewardPearls) .. "🦪") else "")
 		ChunkyUI.createLabel({
 			name = "MTitle",
 			text = string.format("%s — %s", m.title, rewardStr),
@@ -1540,7 +1605,11 @@ local function buildSettingsSidePanel()
 		zIndex = 27,
 		onClick = function()
 			local s = State.get().settings or { sfx = true }
-			Net.get("UpdateSettings"):FireServer({ sfx = not (s.sfx ~= false) })
+			local nextVal = not (s.sfx ~= false)
+			Net.get("UpdateSettings"):FireServer({ sfx = nextVal })
+			if nextVal then
+				EffectsController.playSound("ToggleOn")
+			end
 		end,
 	})
 
@@ -1555,7 +1624,9 @@ local function buildSettingsSidePanel()
 		zIndex = 27,
 		onClick = function()
 			local s = State.get().settings or { music = true }
-			Net.get("UpdateSettings"):FireServer({ music = not (s.music ~= false) })
+			local nextVal = not (s.music ~= false)
+			EffectsController.playSound(if nextVal then "ToggleOn" else "ToggleOff")
+			Net.get("UpdateSettings"):FireServer({ music = nextVal })
 		end,
 	})
 
@@ -1570,7 +1641,9 @@ local function buildSettingsSidePanel()
 		zIndex = 27,
 		onClick = function()
 			local s = State.get().settings or { shake = true }
-			Net.get("UpdateSettings"):FireServer({ shake = not (s.shake ~= false) })
+			local nextVal = not (s.shake ~= false)
+			EffectsController.playSound(if nextVal then "ToggleOn" else "ToggleOff")
+			Net.get("UpdateSettings"):FireServer({ shake = nextVal })
 		end,
 	})
 
@@ -1585,7 +1658,9 @@ local function buildSettingsSidePanel()
 		zIndex = 27,
 		onClick = function()
 			local s = State.get().settings or { autoFish = false }
-			Net.get("UpdateSettings"):FireServer({ autoFish = not (s.autoFish == true) })
+			local nextVal = not (s.autoFish == true)
+			EffectsController.playSound(if nextVal then "ToggleOn" else "ToggleOff")
+			Net.get("UpdateSettings"):FireServer({ autoFish = nextVal })
 		end,
 	})
 
@@ -1600,7 +1675,9 @@ local function buildSettingsSidePanel()
 		zIndex = 27,
 		onClick = function()
 			local s = State.get().settings or { autoTap = true }
-			Net.get("UpdateSettings"):FireServer({ autoTap = not (s.autoTap ~= false) })
+			local nextVal = not (s.autoTap ~= false)
+			EffectsController.playSound(if nextVal then "ToggleOn" else "ToggleOff")
+			Net.get("UpdateSettings"):FireServer({ autoTap = nextVal })
 		end,
 	})
 
@@ -1621,7 +1698,9 @@ local function buildSettingsSidePanel()
 				return
 			end
 			local s = st.settings or { autoStock = true }
-			Net.get("UpdateSettings"):FireServer({ autoStock = not (s.autoStock ~= false) })
+			local nextVal = not (s.autoStock ~= false)
+			EffectsController.playSound(if nextVal then "ToggleOn" else "ToggleOff")
+			Net.get("UpdateSettings"):FireServer({ autoStock = nextVal })
 		end,
 	})
 
@@ -1982,7 +2061,199 @@ local function updateHud(state: any)
 		end
 	end
 
+	-- Helper to build right-edge floating "Quests" HUD tracker (clean right-aligned text, thin cyan/green bar, colored rewards!)
+	local function colorToHex(c: Color3): string
+		return string.format("#%02X%02X%02X", math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+	end
+
+	local function formatSideRewardLine(money: number, xp: number, pearls: number, isReady: boolean): string
+		if isReady then
+			return '<font color="#56E878"><b>★ TAP TO CLAIM! ★</b></font>'
+		end
+		local parts = {}
+		if money > 0 then
+			table.insert(parts, string.format('<font color="#FFE066"><b>%s</b></font>', Format.money(money)))
+		end
+		if xp > 0 then
+			table.insert(parts, string.format('<font color="#58D2FF"><b>%dXP</b></font>', xp))
+		end
+		if pearls > 0 then
+			table.insert(parts, string.format('<font color="#F4B8FF"><b>+%d🦪</b></font>', pearls))
+		end
+		return table.concat(parts, ' <font color="#B8C8DC">|</font> ')
+	end
+
+	local function updateSideQuestTracker(state: any)
+		if not sideQuestFrame or #sideQuestRows < 2 then
+			return
+		end
+		sideQuestList.Visible = not sideQuestCollapsed
+		sideQuestDivider.Visible = not sideQuestCollapsed
+		sideQuestToggleBtn.Text = if sideQuestCollapsed then "[+] Quests" else "Quests"
+		sideQuestFrame.Size = if sideQuestCollapsed then UDim2.fromOffset(124, 30) else UDim2.fromOffset(252, 166)
+		if sideQuestCollapsed then
+			return
+		end
+
+		type EntrySpec = {
+			id: string,
+			objRich: string,
+			frac: number,
+			ready: boolean,
+			money: number,
+			xp: number,
+			pearls: number,
+			actionKind: "ClaimMission" | "OpenQuests",
+			missionId: string?,
+			progressKey: string,
+		}
+		local entries: { EntrySpec } = {}
+
+		local curStepIdx = tonumber(state.questStep) or 1
+		local curStep = QuestConfig.Steps[curStepIdx]
+		local mMap = if type(state.missions) == "table" then state.missions else {}
+
+		-- 1. Pin active Harbor Tutorial Step first while incomplete
+		if curStep then
+			local pVal = math.min(curStep.target, tonumber(state.questProgress) or 0)
+			table.insert(entries, {
+				id = "tut_" .. curStep.id,
+				objRich = string.format('<font color="#FFD44A"><b>%s</b></font> (%d/%d)', curStep.title, pVal, curStep.target),
+				frac = math.clamp(pVal / math.max(1, curStep.target), 0, 1),
+				ready = false,
+				money = curStep.rewardMoney or 0,
+				xp = curStep.rewardXp or 0,
+				pearls = curStep.rewardPearls or 0,
+				actionKind = "OpenQuests",
+				missionId = nil,
+				progressKey = curStep.id .. ":" .. tostring(pVal),
+			})
+		end
+
+		-- 2. Sort Repeatable Missions: CLAIM!-ready first, then highest progress %
+		local sortedMissions = {}
+		for _, m in ipairs(QuestConfig.RepeatableMissions) do
+			local prog = math.min(m.target, tonumber(mMap[m.id]) or 0)
+			table.insert(sortedMissions, {
+				cfg = m,
+				prog = prog,
+				frac = prog / math.max(1, m.target),
+				ready = prog >= m.target,
+			})
+		end
+		table.sort(sortedMissions, function(a, b)
+			if a.ready ~= b.ready then
+				return a.ready
+			end
+			return a.frac > b.frac
+		end)
+
+		local topM = sortedMissions[1]
+		if topM then
+			local m = topM.cfg
+			local objRich: string
+			if m.id == "CatchRare" then
+				objRich = string.format('<font color="#42C8FF"><b>Rare+</b></font> Fish (%d/%d)', topM.prog, m.target)
+			elseif m.id == "Sell10" then
+				objRich = string.format('<font color="#56E878"><b>Sell</b></font> %d/%d Fish', topM.prog, m.target)
+			else
+				objRich = string.format('<font color="#FFE066"><b>Catch</b></font> %d/%d Fish', topM.prog, m.target)
+			end
+			table.insert(entries, {
+				id = "miss_" .. m.id,
+				objRich = objRich,
+				frac = math.clamp(topM.frac, 0, 1),
+				ready = topM.ready,
+				money = m.rewardMoney,
+				xp = m.rewardXp or 0,
+				pearls = m.rewardPearls,
+				actionKind = if topM.ready then "ClaimMission" else "OpenQuests",
+				missionId = m.id,
+				progressKey = m.id .. ":" .. tostring(topM.prog),
+			})
+		end
+
+		-- 3. If slot 2 is still free (post-tutorial!), pin active Rare Fish Bounty (or 2nd mission if ready!)
+		if #entries < 2 then
+			local secondM = sortedMissions[2]
+			if secondM and secondM.ready then
+				local m = secondM.cfg
+				table.insert(entries, {
+					id = "miss_" .. m.id,
+					objRich = string.format('<font color="#56E878"><b>%s</b></font> (%d/%d)', m.title, secondM.prog, m.target),
+					frac = 1,
+					ready = true,
+					money = m.rewardMoney,
+					xp = m.rewardXp or 0,
+					pearls = m.rewardPearls,
+					actionKind = "ClaimMission",
+					missionId = m.id,
+					progressKey = m.id .. ":" .. tostring(secondM.prog),
+				})
+			elseif type(state.bounty) == "table" and FishConfig.ById[state.bounty.fishId] then
+				local bf = FishConfig.ById[state.bounty.fishId]
+				local bTier = RarityConfig.Tiers[bf.rarity] or RarityConfig.Tiers.Rare
+				local bReward = tonumber(state.bounty.reward) or 150
+				local bXp = math.max(50, math.floor(bReward * 0.35))
+				table.insert(entries, {
+					id = "bounty_" .. bf.id,
+					objRich = string.format('<font color="%s"><b>%s</b></font> Bounty', colorToHex(bTier.color), bf.displayName),
+					frac = 0.08,
+					ready = false,
+					money = bReward,
+					xp = bXp,
+					pearls = 1,
+					actionKind = "OpenQuests",
+					missionId = nil,
+					progressKey = "bounty:" .. bf.id,
+				})
+			elseif secondM then
+				local m = secondM.cfg
+				table.insert(entries, {
+					id = "miss_" .. m.id,
+					objRich = string.format('<font color="#58D2FF"><b>%s</b></font> (%d/%d)', m.title, secondM.prog, m.target),
+					frac = math.clamp(secondM.frac, 0, 1),
+					ready = false,
+					money = m.rewardMoney,
+					xp = m.rewardXp or 0,
+					pearls = m.rewardPearls,
+					actionKind = "OpenQuests",
+					missionId = m.id,
+					progressKey = m.id .. ":" .. tostring(secondM.prog),
+				})
+			end
+		end
+
+		for i, row in ipairs(sideQuestRows) do
+			local spec = entries[i]
+			if not spec then
+				row.btn.Visible = false
+				continue
+			end
+			row.btn.Visible = true
+			row.actionKind = spec.actionKind
+			row.missionId = spec.missionId
+			row.objLabel.Text = spec.objRich
+			row.rewardLabel.Text = formatSideRewardLine(spec.money, spec.xp, spec.pearls, spec.ready)
+
+			local targetFillCol = if spec.ready then Color3.fromRGB(78, 236, 126) else Color3.fromRGB(58, 214, 255)
+			row.barFill.BackgroundColor3 = targetFillCol
+			TweenService:Create(row.barFill, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Size = UDim2.fromScale(math.max(0.03, spec.frac), 1),
+			}):Play()
+
+			if row.lastProgressKey ~= "" and row.lastProgressKey ~= spec.progressKey then
+				row.scale.Scale = 1.07
+				TweenService:Create(row.scale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+					Scale = 1.0,
+				}):Play()
+			end
+			row.lastProgressKey = spec.progressKey
+		end
+	end
+
 	-- Unified Menu Badges (Index claimables + Mission claimables + Daily Reward ready + active tutorial indicator!)
+	updateSideQuestTracker(state)
 	local claimableIdx = IndexController.getClaimableCount(state)
 	local claimableMiss = HudController.getClaimableMissionCount(state)
 	local dailyReady = if DailyRewardController.isClaimable(state) then 1 else 0
@@ -2050,10 +2321,10 @@ local function updateHud(state: any)
 		local stockOn = s.autoStock ~= false
 		if autoStockSettingBtn then
 			if stockUnlocked then
-				autoStockSettingBtn.Text = if stockOn then "🤖 AUTO-STOCK (LV.8+): ON" else "🤖 AUTO-STOCK (LV.8+): OFF"
+				autoStockSettingBtn.Text = if stockOn then "🤖 AUTO-STOCK BUCKET: ON" else "🤖 AUTO-STOCK BUCKET: OFF"
 				autoStockSettingBtn.BackgroundColor3 = if stockOn then Palette.Colors.Success else Palette.Colors.PanelDark
 			else
-				autoStockSettingBtn.Text = string.format("🔒 AUTO-STOCK (LV.%d)", Progression.getRequiredLevel("Automation", "AutoStock"))
+				autoStockSettingBtn.Text = string.format("🔒 AUTO-STOCK BUCKET (LV.%d)", Progression.getRequiredLevel("Automation", "AutoStock"))
 				autoStockSettingBtn.BackgroundColor3 = Color3.fromRGB(58, 64, 78)
 			end
 		end
@@ -2079,7 +2350,10 @@ local function updateHud(state: any)
 	end
 
 	if UIState.isMenuOpen("Shop") then
-		rebuildShopItems()
+		local shopSig = computeShopSignature(state)
+		if shopSig ~= lastShopSignature then
+			rebuildShopItems()
+		end
 	end
 	if UIState.isMenuOpen("Quests") then
 		rebuildMissionsPanel(state)
@@ -2733,6 +3007,176 @@ function HudController.Init()
 		end
 	end)
 
+	-- FLOATING RIGHT-SIDE "Quests" HUD TRACKER (minimal translucent scrim, right-aligned text, thin cyan/green bar & colored rewards!)
+	sideQuestFrame = Instance.new("Frame")
+	sideQuestFrame.Name = "SideQuestTracker"
+	sideQuestFrame.Size = UDim2.fromOffset(252, 166)
+	sideQuestFrame.Position = UDim2.new(1, -10, 0, 108)
+	sideQuestFrame.AnchorPoint = Vector2.new(1, 0)
+	sideQuestFrame.BackgroundColor3 = Color3.fromRGB(10, 16, 28)
+	sideQuestFrame.BackgroundTransparency = 0.42
+	sideQuestFrame.BorderSizePixel = 0
+	sideQuestFrame.ZIndex = 10
+	sideQuestFrame.Parent = hudRoot
+
+	-- Soft horizontal right-edge scrim fade so text reads clearly over bright water without any heavy opaque box!
+	local scrimGrad = Instance.new("UIGradient")
+	scrimGrad.Rotation = 0
+	scrimGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 1.0),
+		NumberSequenceKeypoint.new(0.22, 0.58),
+		NumberSequenceKeypoint.new(1.0, 0.20),
+	})
+	scrimGrad.Parent = sideQuestFrame
+
+	sideQuestScale = Instance.new("UIScale")
+	sideQuestScale.Scale = 1
+	sideQuestScale.Parent = sideQuestFrame
+
+	sideQuestToggleBtn = Instance.new("TextButton")
+	sideQuestToggleBtn.Name = "QuestsHeaderBtn"
+	sideQuestToggleBtn.Size = UDim2.new(1, -10, 0, 26)
+	sideQuestToggleBtn.Position = UDim2.new(0, 0, 0, 2)
+	sideQuestToggleBtn.BackgroundTransparency = 1
+	sideQuestToggleBtn.BorderSizePixel = 0
+	sideQuestToggleBtn.Text = "Quests"
+	sideQuestToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	sideQuestToggleBtn.TextSize = 22
+	sideQuestToggleBtn.FontFace = Palette.Fonts.Body
+	sideQuestToggleBtn.TextXAlignment = Enum.TextXAlignment.Right
+	sideQuestToggleBtn.ZIndex = 12
+	sideQuestToggleBtn.Parent = sideQuestFrame
+	ChunkyUI.addTextStroke(sideQuestToggleBtn, 2.2, Color3.fromRGB(8, 12, 22))
+	sideQuestToggleBtn.Activated:Connect(function()
+		sideQuestCollapsed = not sideQuestCollapsed
+		EffectsController.playSound("TabSwitch")
+		updateHud(State.get())
+	end)
+
+	sideQuestDivider = Instance.new("Frame")
+	sideQuestDivider.Name = "QuestsDivider"
+	sideQuestDivider.Size = UDim2.new(1, -8, 0, 2)
+	sideQuestDivider.Position = UDim2.new(0, 0, 0, 30)
+	sideQuestDivider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	sideQuestDivider.BackgroundTransparency = 0.08
+	sideQuestDivider.BorderSizePixel = 0
+	sideQuestDivider.ZIndex = 12
+	sideQuestDivider.Parent = sideQuestFrame
+	local divGrad = Instance.new("UIGradient")
+	divGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 1.0),
+		NumberSequenceKeypoint.new(0.25, 0.25),
+		NumberSequenceKeypoint.new(1.0, 0.0),
+	})
+	divGrad.Parent = sideQuestDivider
+
+	sideQuestList = Instance.new("Frame")
+	sideQuestList.Name = "QuestsList"
+	sideQuestList.Size = UDim2.new(1, -8, 1, -36)
+	sideQuestList.Position = UDim2.new(0, 0, 0, 36)
+	sideQuestList.BackgroundTransparency = 1
+	sideQuestList.ZIndex = 11
+	sideQuestList.Parent = sideQuestFrame
+
+	local sqLayout = Instance.new("UIListLayout")
+	sqLayout.FillDirection = Enum.FillDirection.Vertical
+	sqLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	sqLayout.Padding = UDim.new(0, 8)
+	sqLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	sqLayout.Parent = sideQuestList
+
+	sideQuestRows = {}
+	for i = 1, 2 do
+		local rowBtn = Instance.new("TextButton")
+		rowBtn.Name = "SideQuestRow_" .. tostring(i)
+		rowBtn.Size = UDim2.new(1, 0, 0, 56)
+		rowBtn.BackgroundTransparency = 1
+		rowBtn.BorderSizePixel = 0
+		rowBtn.Text = ""
+		rowBtn.AutoButtonColor = false
+		rowBtn.LayoutOrder = i
+		rowBtn.ZIndex = 12
+		rowBtn.Parent = sideQuestList
+
+		local rScale = Instance.new("UIScale")
+		rScale.Scale = 1
+		rScale.Parent = rowBtn
+
+		local objLbl = Instance.new("TextLabel")
+		objLbl.Name = "Objective"
+		objLbl.Size = UDim2.new(1, -4, 0, 22)
+		objLbl.Position = UDim2.new(0, 0, 0, 0)
+		objLbl.BackgroundTransparency = 1
+		objLbl.RichText = true
+		objLbl.Text = ""
+		objLbl.TextColor3 = Color3.fromRGB(246, 250, 255)
+		objLbl.TextSize = 15
+		objLbl.FontFace = Palette.Fonts.Body
+		objLbl.TextXAlignment = Enum.TextXAlignment.Right
+		objLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		objLbl.ZIndex = 13
+		objLbl.Parent = rowBtn
+		ChunkyUI.addTextStroke(objLbl, 1.8, Color3.fromRGB(8, 12, 22))
+
+		local barTrack = Instance.new("Frame")
+		barTrack.Name = "BarTrack"
+		barTrack.Size = UDim2.new(0.86, 0, 0, 5)
+		barTrack.Position = UDim2.new(1, -4, 0, 26)
+		barTrack.AnchorPoint = Vector2.new(1, 0)
+		barTrack.BackgroundColor3 = Color3.fromRGB(16, 24, 38)
+		barTrack.BackgroundTransparency = 0.22
+		barTrack.BorderSizePixel = 0
+		barTrack.ClipsDescendants = true
+		barTrack.ZIndex = 12
+		barTrack.Parent = rowBtn
+
+		local barFill = Instance.new("Frame")
+		barFill.Name = "BarFill"
+		barFill.Size = UDim2.fromScale(0.05, 1)
+		barFill.BackgroundColor3 = Color3.fromRGB(58, 214, 255)
+		barFill.BorderSizePixel = 0
+		barFill.ZIndex = 13
+		barFill.Parent = barTrack
+
+		local rewLbl = Instance.new("TextLabel")
+		rewLbl.Name = "Reward"
+		rewLbl.Size = UDim2.new(1, -4, 0, 19)
+		rewLbl.Position = UDim2.new(0, 0, 0, 34)
+		rewLbl.BackgroundTransparency = 1
+		rewLbl.RichText = true
+		rewLbl.Text = ""
+		rewLbl.TextColor3 = Color3.fromRGB(255, 228, 102)
+		rewLbl.TextSize = 13
+		rewLbl.FontFace = Palette.Fonts.Body
+		rewLbl.TextXAlignment = Enum.TextXAlignment.Right
+		rewLbl.ZIndex = 13
+		rewLbl.Parent = rowBtn
+		ChunkyUI.addTextStroke(rewLbl, 1.6, Color3.fromRGB(8, 12, 22))
+
+		local rowEntry: SideQuestRow = {
+			btn = rowBtn,
+			scale = rScale,
+			objLabel = objLbl,
+			barFill = barFill,
+			barTrack = barTrack,
+			rewardLabel = rewLbl,
+			actionKind = "OpenQuests",
+			missionId = nil,
+			lastProgressKey = "",
+		}
+		table.insert(sideQuestRows, rowEntry)
+
+		rowBtn.Activated:Connect(function()
+			if rowEntry.actionKind == "ClaimMission" and rowEntry.missionId then
+				EffectsController.playSound("MilestoneClaim")
+				Net.get("ClaimMission"):FireServer(rowEntry.missionId)
+			else
+				EffectsController.playSound("UiClick")
+				UIState.openMenu("Quests")
+			end
+		end)
+	end
+
 	-- LAYER 25: Shared Dark-Slate Menus ScreenGui
 	menusGui = Instance.new("ScreenGui")
 	menusGui.Name = "HarborMenusGui"
@@ -2774,6 +3218,10 @@ function HudController.Init()
 		topRightBar.Position = UDim2.new(1, -12, 0, sideY)
 		nextGoalBtn.Position = UDim2.new(0.5, 0, 0, 6)
 		nextGoalBtn.AnchorPoint = Vector2.new(0.5, 0)
+		if sideQuestFrame and sideQuestScale then
+			sideQuestScale.Scale = math.clamp(vpW / 900, 0.78, 1.0)
+			sideQuestFrame.Position = UDim2.new(1, -10, 0, sideY + 46)
+		end
 	end
 
 	local function applyInputLayout()
@@ -2823,7 +3271,6 @@ function HudController.Init()
 		if type(payload) ~= "table" then
 			return
 		end
-		EffectsController.playSound("RareJingle")
 		local lvl = tonumber(payload.level) or 2
 		EffectsController.onLevelUp(lvl)
 		local coins = tonumber(payload.coins) or 0

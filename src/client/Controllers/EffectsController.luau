@@ -31,33 +31,94 @@ local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
 
 local localPlayer = Players.LocalPlayer
 
--- Distinct, crisp SFX library strictly separating WATER sounds from UI/Error/Gameplay sounds!
--- Water sounds (Splash, WaterAmbience) play ONLY on water events — NEVER on UI errors or land actions!
-local SFX = {
-	-- Fishing / Water-Only SFX
-	Cast = { id = "rbxasset://sounds/swordslash.wav", pitch = 1.48, volume = 0.36, jitter = 0.06 },
-	Splash = { id = "rbxasset://sounds/impact_water.mp3", pitch = 1.05, volume = 0.62, jitter = 0.08, waterOnly = true },
-	BiteSplash = { id = "rbxasset://sounds/impact_water.mp3", pitch = 1.32, volume = 0.36, jitter = 0.06, waterOnly = true },
-	Bite = { id = "rbxasset://sounds/electronicpingshort.wav", pitch = 1.65, volume = 0.62, jitter = 0.04 },
-	Catch = { id = "rbxassetid://4612375233", pitch = 1.05, volume = 0.56, jitter = 0.05 },
-	UncommonChime = { id = "rbxassetid://4612375233", pitch = 1.22, volume = 0.50, jitter = 0.03 },
-	RareJingle = { id = "rbxassetid://4612375233", pitch = 1.30, volume = 0.78, jitter = 0.02 },
-	RareHarmonic = { id = "rbxassetid://4612375233", pitch = 1.58, volume = 0.62, jitter = 0.02 },
-	LegendaryBell = { id = "rbxassetid://4612375233", pitch = 1.88, volume = 0.68, jitter = 0.01 },
-	MythicChord = { id = "rbxassetid://4612375233", pitch = 2.15, volume = 0.74, jitter = 0.01 },
-	VortexSurge = { id = "rbxasset://sounds/impact_water.mp3", pitch = 0.72, volume = 0.72, jitter = 0.04, waterOnly = true },
-	ReelClick = { id = "rbxasset://sounds/button.wav", pitch = 1.25, volume = 0.36, jitter = 0.03 },
-	LineSnap = { id = "rbxasset://sounds/swordslash.wav", pitch = 2.1, volume = 0.52, jitter = 0.04 },
-	-- Non-Water Gameplay & UI SFX
-	UiClick = { id = "rbxasset://sounds/button.wav", pitch = 1.18, volume = 0.24, jitter = 0.04 },
-	UiError = { id = "rbxasset://sounds/electronicpingshort.wav", pitch = 0.52, volume = 0.48, jitter = 0.03 },
-	Stock = { id = "rbxasset://sounds/action_footsteps_plastic.mp3", pitch = 1.28, volume = 0.50, jitter = 0.06 },
-	Coin = { id = "rbxassetid://131323304", pitch = 1.12, volume = 0.62, jitter = 0.05 },
-	Upgrade = { id = "rbxassetid://4612375233", pitch = 1.15, volume = 0.65, jitter = 0.02 },
-	UpgradeTop = { id = "rbxassetid://4612375233", pitch = 1.44, volume = 0.55, jitter = 0.02 },
-	Escape = { id = "rbxasset://sounds/electronicpingshort.wav", pitch = 0.62, volume = 0.44, jitter = 0.03 },
-	Horn = { id = "rbxassetid://12222200", pitch = 0.52, volume = 0.68, jitter = 0.02 },
-	Chomp = { id = "rbxassetid://12222058", pitch = 0.85, volume = 0.80, jitter = 0.04 },
+-- Distinct, rich 35+ cue unique SFX library with DSP layers, per-cue spam guards & 3D spatial falloff!
+-- Water sounds (Splash, BiteSplash, AquariumSplash, WhirlpoolRoar) play ONLY on water events — NEVER on UI errors!
+type SfxDef = {
+	id: string,
+	pitch: number,
+	volume: number,
+	jitter: number?,
+	minGap: number?,
+	waterOnly: boolean?,
+	reverb: boolean?,
+	chorus: boolean?,
+	lowPass: boolean?,
+	rollOffMax: number?,
+	tailDelay: number?,
+	tailKey: string?,
+}
+
+local SFX: { [string]: SfxDef } = {
+	-- 1. Rod-Tier Unique Casts
+	Cast = { id = "rbxasset://sounds/swordslash.wav", pitch = 1.44, volume = 0.34, jitter = 0.06, minGap = 0.12 },
+	CastSpinner = { id = "rbxassetid://9126015484", pitch = 1.38, volume = 0.42, jitter = 0.05, minGap = 0.12 },
+	CastPower = { id = "rbxassetid://9126015484", pitch = 0.96, volume = 0.50, jitter = 0.04, lowPass = true, minGap = 0.12 },
+	CastRadiant = { id = "rbxassetid://9126015484", pitch = 1.18, volume = 0.48, jitter = 0.03, reverb = true, tailDelay = 0.09, tailKey = "PearlDrop", minGap = 0.12 },
+	CastPrismatic = { id = "rbxassetid://9126015484", pitch = 1.28, volume = 0.50, jitter = 0.03, reverb = true, chorus = true, tailDelay = 0.08, tailKey = "CatchRare", minGap = 0.12 },
+
+	-- 2. Water, Splashes, Aquarium & Poseidon's Whirlpool
+	Splash = { id = "rbxassetid://9117822127", pitch = 1.05, volume = 0.54, jitter = 0.08, waterOnly = true, minGap = 0.08, rollOffMax = 110 },
+	BiteSplash = { id = "rbxassetid://9114455247", pitch = 1.16, volume = 0.44, jitter = 0.07, waterOnly = true, minGap = 0.08, rollOffMax = 90 },
+	AquariumSplash = { id = "rbxassetid://9114455247", pitch = 1.42, volume = 0.36, jitter = 0.06, waterOnly = true, minGap = 0.10, rollOffMax = 65 },
+	AutoRodPlop = { id = "rbxassetid://9114455247", pitch = 1.52, volume = 0.24, jitter = 0.08, waterOnly = true, minGap = 0.14, rollOffMax = 55 },
+	VortexSurge = { id = "rbxassetid://9126194638", pitch = 0.92, volume = 0.56, jitter = 0.04, waterOnly = true, lowPass = true, minGap = 0.18 },
+	WhirlpoolRoar = { id = "rbxassetid://9126194638", pitch = 0.72, volume = 0.78, jitter = 0.03, waterOnly = true, lowPass = true, reverb = true, minGap = 0.35, rollOffMax = 160 },
+	WhirlpoolKill = { id = "rbxassetid://9125513296", pitch = 0.80, volume = 0.82, jitter = 0.03, waterOnly = true, reverb = true, minGap = 0.35, rollOffMax = 160 },
+
+	-- 3. Rarity-Escalating Bite Alerts & Tactile Reel Struggling
+	Bite = { id = "rbxasset://sounds/electronicpingshort.wav", pitch = 1.56, volume = 0.50, jitter = 0.04, minGap = 0.12 },
+	BiteRare = { id = "rbxassetid://82806802936489", pitch = 1.10, volume = 0.58, jitter = 0.03, minGap = 0.12 },
+	BiteEpic = { id = "rbxassetid://82806802936489", pitch = 1.32, volume = 0.64, jitter = 0.02, reverb = true, minGap = 0.12 },
+	BiteBoss = { id = "rbxassetid://100237334792227", pitch = 0.96, volume = 0.74, jitter = 0.02, reverb = true, tailDelay = 0.08, tailKey = "Horn", minGap = 0.20 },
+	ReelClick = { id = "rbxassetid://114475771299615", pitch = 1.05, volume = 0.38, jitter = 0.02, minGap = 0.045 },
+	ReelTapManual = { id = "rbxassetid://114475771299615", pitch = 1.00, volume = 0.40, jitter = 0.015, minGap = 0.045 },
+	ReelTapAuto = { id = "rbxassetid://89595070232351", pitch = 1.24, volume = 0.20, jitter = 0.02, minGap = 0.08 },
+	LineSnap = { id = "rbxassetid://117249211367175", pitch = 1.32, volume = 0.58, jitter = 0.04, minGap = 0.15 },
+	Escape = { id = "rbxassetid://76139149036816", pitch = 0.78, volume = 0.44, jitter = 0.03, minGap = 0.15 },
+
+	-- 4. Distinct Per-Rarity Catch Signatures + Giant Bass Impact
+	Catch = { id = "rbxassetid://7381723941", pitch = 1.04, volume = 0.52, jitter = 0.05, minGap = 0.08 },
+	CatchCommon = { id = "rbxassetid://7381723941", pitch = 1.04, volume = 0.52, jitter = 0.05, minGap = 0.08 },
+	UncommonChime = { id = "rbxassetid://8630860073", pitch = 1.08, volume = 0.54, jitter = 0.03, minGap = 0.08 },
+	CatchUncommon = { id = "rbxassetid://8630860073", pitch = 1.08, volume = 0.56, jitter = 0.03, minGap = 0.08 },
+	RareJingle = { id = "rbxassetid://4612374393", pitch = 1.04, volume = 0.66, jitter = 0.02, reverb = true, minGap = 0.10 },
+	CatchRare = { id = "rbxassetid://4612374393", pitch = 1.04, volume = 0.66, jitter = 0.02, reverb = true, minGap = 0.10 },
+	RareHarmonic = { id = "rbxassetid://4612374495", pitch = 1.08, volume = 0.68, jitter = 0.02, reverb = true, minGap = 0.10 },
+	CatchEpic = { id = "rbxassetid://4612374495", pitch = 1.06, volume = 0.72, jitter = 0.02, reverb = true, minGap = 0.12 },
+	LegendaryBell = { id = "rbxassetid://135848425992250", pitch = 1.00, volume = 0.78, jitter = 0.01, reverb = true, minGap = 0.15 },
+	CatchLegendary = { id = "rbxassetid://135848425992250", pitch = 1.00, volume = 0.78, jitter = 0.01, reverb = true, tailDelay = 0.18, tailKey = "CatchEpic", minGap = 0.15 },
+	MythicChord = { id = "rbxassetid://71491555548135", pitch = 1.00, volume = 0.84, jitter = 0.01, reverb = true, chorus = true, minGap = 0.20 },
+	CatchMythic = { id = "rbxassetid://71491555548135", pitch = 1.00, volume = 0.84, jitter = 0.01, reverb = true, chorus = true, tailDelay = 0.22, tailKey = "LegendaryBell", minGap = 0.20 },
+	GiantImpact = { id = "rbxassetid://9125513296", pitch = 0.78, volume = 0.72, jitter = 0.03, lowPass = true, reverb = true, minGap = 0.20 },
+
+	-- 5. Economy, Shop, Quartermaster, Fusion, Level-Up & World
+	Coin = { id = "rbxassetid://131323304", pitch = 1.08, volume = 0.56, jitter = 0.04, minGap = 0.07 },
+	CashRegister = { id = "rbxassetid://134810204798705", pitch = 1.02, volume = 0.66, jitter = 0.02, minGap = 0.14 },
+	ShopBuy = { id = "rbxassetid://120169096150455", pitch = 1.04, volume = 0.62, jitter = 0.02, minGap = 0.12 },
+	PearlDrop = { id = "rbxassetid://106443875576213", pitch = 1.12, volume = 0.60, jitter = 0.03, reverb = true, minGap = 0.10 },
+	Upgrade = { id = "rbxassetid://100237334792227", pitch = 1.06, volume = 0.62, jitter = 0.02, reverb = true, minGap = 0.10 },
+	UpgradeTop = { id = "rbxassetid://4612374495", pitch = 1.24, volume = 0.54, jitter = 0.02, reverb = true, minGap = 0.10 },
+	LevelUp = { id = "rbxassetid://72113358333237", pitch = 1.00, volume = 0.80, jitter = 0.01, reverb = true, minGap = 0.30 },
+	MilestoneClaim = { id = "rbxassetid://100237334792227", pitch = 1.14, volume = 0.68, jitter = 0.02, reverb = true, tailDelay = 0.14, tailKey = "PearlDrop", minGap = 0.15 },
+	DailyClaim = { id = "rbxassetid://8630860073", pitch = 1.18, volume = 0.64, jitter = 0.02, reverb = true, tailDelay = 0.12, tailKey = "PearlDrop", minGap = 0.15 },
+	FusionMutated = { id = "rbxassetid://71491555548135", pitch = 1.10, volume = 0.78, jitter = 0.02, reverb = true, chorus = true, minGap = 0.25 },
+	FusionNormal = { id = "rbxassetid://8630860073", pitch = 0.96, volume = 0.62, jitter = 0.03, reverb = true, minGap = 0.20 },
+	TeleportWhoosh = { id = "rbxassetid://9126015484", pitch = 1.22, volume = 0.54, jitter = 0.03, reverb = true, tailDelay = 0.10, tailKey = "PearlDrop", minGap = 0.25 },
+	Stock = { id = "rbxasset://sounds/action_footsteps_plastic.mp3", pitch = 1.24, volume = 0.48, jitter = 0.06, minGap = 0.08 },
+	Horn = { id = "rbxassetid://12222200", pitch = 0.52, volume = 0.62, jitter = 0.02, reverb = true, minGap = 0.30, rollOffMax = 180 },
+	Chomp = { id = "rbxassetid://12222058", pitch = 0.85, volume = 0.78, jitter = 0.04, minGap = 0.25, rollOffMax = 120 },
+
+	-- 6. Crisp Distinct UI Interaction Audio Palette
+	UiClick = { id = "rbxassetid://74354585591493", pitch = 1.06, volume = 0.26, jitter = 0.03, minGap = 0.04 },
+	UiHover = { id = "rbxassetid://92708987611847", pitch = 1.18, volume = 0.10, jitter = 0.04, minGap = 0.055 },
+	TabSwitch = { id = "rbxassetid://89595070232351", pitch = 1.14, volume = 0.28, jitter = 0.03, minGap = 0.05 },
+	MenuOpen = { id = "rbxassetid://9126015484", pitch = 1.58, volume = 0.18, jitter = 0.03, minGap = 0.08 },
+	MenuClose = { id = "rbxassetid://9126015484", pitch = 1.02, volume = 0.16, jitter = 0.03, minGap = 0.08 },
+	ToggleOn = { id = "rbxassetid://7381723941", pitch = 1.36, volume = 0.34, jitter = 0.02, minGap = 0.06 },
+	ToggleOff = { id = "rbxassetid://7381723941", pitch = 0.84, volume = 0.30, jitter = 0.02, minGap = 0.06 },
+	FishLock = { id = "rbxassetid://9125478705", pitch = 1.38, volume = 0.38, jitter = 0.03, minGap = 0.06 },
+	FishUnlock = { id = "rbxassetid://9125478705", pitch = 0.88, volume = 0.34, jitter = 0.03, minGap = 0.06 },
+	UiError = { id = "rbxassetid://76139149036816", pitch = 1.00, volume = 0.46, jitter = 0.02, minGap = 0.12 },
 }
 
 local EffectsController = {}
@@ -192,7 +253,59 @@ local activeLightingToken = 0
 local catchBloom: BloomEffect? = nil
 local catchColorCorr: ColorCorrectionEffect? = nil
 
-function EffectsController.playSound(key: string)
+local sfxLastPlayedAt: { [string]: number } = {}
+local coinComboCount = 0
+local lastCoinComboAt = 0
+
+local function getSfxGroup(): SoundGroup
+	local existing = SoundService:FindFirstChild("HarborSfxGroup")
+	if existing and existing:IsA("SoundGroup") then
+		return existing
+	end
+	local g = Instance.new("SoundGroup")
+	g.Name = "HarborSfxGroup"
+	g.Volume = 1.0
+	g.Parent = SoundService
+	return g
+end
+
+local function attachSfxDsp(sound: Sound, def: SfxDef)
+	if def.reverb then
+		local rev = Instance.new("ReverbSoundEffect")
+		rev.DecayTime = 1.35
+		rev.Density = 0.72
+		rev.Diffusion = 0.8
+		rev.WetLevel = -9
+		rev.DryLevel = 0
+		rev.Parent = sound
+	end
+	if def.chorus then
+		local ch = Instance.new("ChorusSoundEffect")
+		ch.Depth = 0.25
+		ch.Mix = 0.35
+		ch.Rate = 1.2
+		ch.Parent = sound
+	end
+	if def.lowPass then
+		local eq = Instance.new("EqualizerSoundEffect")
+		eq.HighGain = -9
+		eq.MidGain = -1.5
+		eq.LowGain = 5
+		eq.Parent = sound
+	end
+end
+
+function EffectsController.getSfxRegistry(): { [string]: SfxDef }
+	return SFX
+end
+
+export type PlaySoundOpts = {
+	pitchOverride: number?,
+	pitchMult: number?,
+	volumeScale: number?,
+}
+
+function EffectsController.playSound(key: string, opts: PlaySoundOpts?)
 	if isMuted then
 		return
 	end
@@ -200,21 +313,104 @@ function EffectsController.playSound(key: string)
 	if not def then
 		return
 	end
+	local now = os.clock()
+	local gap = def.minGap or 0
+	if gap > 0 and (now - (sfxLastPlayedAt[key] or 0)) < gap then
+		return
+	end
+	sfxLastPlayedAt[key] = now
+
 	pcall(function()
 		local sound = Instance.new("Sound")
 		sound.SoundId = def.id
-		sound.Volume = def.volume
+		sound.SoundGroup = getSfxGroup()
+		sound.Volume = def.volume * (if opts and opts.volumeScale then opts.volumeScale else 1)
 		local jit = def.jitter or 0
 		local delta = if jit > 0 then ((math.random() - 0.5) * 2 * jit) else 0
-		sound.PlaybackSpeed = math.max(0.25, def.pitch + delta)
+		local basePitch = if opts and opts.pitchOverride then opts.pitchOverride else (def.pitch * (if opts and opts.pitchMult then opts.pitchMult else 1))
+		sound.PlaybackSpeed = math.clamp(basePitch + delta, 0.25, 3.0)
+		attachSfxDsp(sound, def)
 		sound.Parent = SoundService
 		sound:Play()
-		task.delay(3, function()
+		task.delay(4.5, function()
 			if sound.Parent then
 				sound:Destroy()
 			end
 		end)
 	end)
+
+	if def.tailKey and def.tailDelay then
+		local tKey = def.tailKey
+		task.delay(def.tailDelay, function()
+			EffectsController.playSound(tKey)
+		end)
+	end
+end
+
+-- True 3D Spatial World Audio (for splashes, whirlpools, distant players' casts, Auto-Rods & horns!)
+function EffectsController.playSoundAt(key: string, worldPos: Vector3, opts: PlaySoundOpts?)
+	if isMuted then
+		return
+	end
+	local def = SFX[key]
+	if not def then
+		return
+	end
+	local now = os.clock()
+	local gap = def.minGap or 0
+	local spatialKey = "3D:" .. key
+	if gap > 0 and (now - (sfxLastPlayedAt[spatialKey] or 0)) < gap then
+		return
+	end
+	sfxLastPlayedAt[spatialKey] = now
+
+	pcall(function()
+		local host = Instance.new("Part")
+		host.Name = "SpatialSfx_" .. key
+		host.Size = Vector3.new(0.2, 0.2, 0.2)
+		host.Transparency = 1
+		host.Anchored = true
+		host.CanCollide = false
+		host.CanQuery = false
+		host.CanTouch = false
+		host.CFrame = CFrame.new(worldPos)
+		host.Parent = if effectsFolder and effectsFolder.Parent then effectsFolder else workspace
+
+		local sound = Instance.new("Sound")
+		sound.SoundId = def.id
+		sound.SoundGroup = getSfxGroup()
+		sound.Volume = def.volume * (if opts and opts.volumeScale then opts.volumeScale else 1)
+		sound.RollOffMode = Enum.RollOffMode.InverseTapered
+		sound.RollOffMinDistance = 16
+		sound.RollOffMaxDistance = def.rollOffMax or 95
+		local jit = def.jitter or 0
+		local delta = if jit > 0 then ((math.random() - 0.5) * 2 * jit) else 0
+		local basePitch = if opts and opts.pitchOverride then opts.pitchOverride else (def.pitch * (if opts and opts.pitchMult then opts.pitchMult else 1))
+		sound.PlaybackSpeed = math.clamp(basePitch + delta, 0.25, 3.0)
+		attachSfxDsp(sound, def)
+		sound.Parent = host
+		sound:Play()
+		task.delay(4.8, function()
+			if host.Parent then
+				host:Destroy()
+			end
+		end)
+	end)
+end
+
+-- Plays a unique cast whoosh tailored to the player's equipped rod tier!
+function EffectsController.playRodCastSound(rodId: string?)
+	if rodId == "PrismaticIndexRod" then
+		EffectsController.playSound("CastPrismatic")
+	elseif rodId == "GoldenBrickRod" then
+		EffectsController.playSound("CastRadiant")
+	elseif rodId == "CaptainRod" or rodId == "CoralStriker" then
+		EffectsController.playSound("CastPower")
+	elseif rodId == "TealSpinner" then
+		EffectsController.playSound("CastSpinner")
+	else
+		EffectsController.playSound("Cast")
+	end
 end
 
 local playSound = EffectsController.playSound
@@ -2650,6 +2846,127 @@ local function flashScreen(color: Color3, startAlpha: number?, duration: number?
 	}):Play()
 end
 
+local function escapeRichText(raw: string): string
+	return (raw:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+end
+
+local function rgbToHex(c: Color3): string
+	return string.format("#%02X%02X%02X", math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+end
+
+local CHAT_RARITY_HEX: { [string]: { tag: string, accent: string, label: string } } = {
+	Common    = { tag = "#B8C6D6", accent = "#DCE6F2", label = "CATCH" },
+	Uncommon  = { tag = "#4BE87A", accent = "#98F5B6", label = "UNCOMMON" },
+	Rare      = { tag = "#3DB8FF", accent = "#8AD8FF", label = "RARE CATCH" },
+	Epic      = { tag = "#C864FF", accent = "#E4A8FF", label = "EPIC CATCH" },
+	Legendary = { tag = "#FFD044", accent = "#FFE98A", label = "★ LEGENDARY ★" },
+	Mythic    = { tag = "#44F2FF", accent = "#FF78E8", label = "✦ MYTHIC ✦" },
+}
+
+-- Pure, unit-tested RichText chat formatter: colors every system announcement dynamically by type & rarity!
+function EffectsController.formatColoredChatAnnouncement(kind: string, data: any): string
+	local d = if type(data) == "table" then data else {}
+
+	if kind == "RareCatch" then
+		local rarity = tostring(d.rarity or "Legendary")
+		local rStyle = CHAT_RARITY_HEX[rarity] or CHAT_RARITY_HEX.Legendary
+		local giantTier = if type(d.sizeTier) == "string" then SizeTiers.ById[d.sizeTier] else nil
+		local tagHex = if giantTier then rgbToHex(giantTier.color) else rStyle.tag
+		local tagText = if giantTier
+			then string.format("🐋 %s %s", string.upper(giantTier.displayName), string.upper(rarity))
+			else rStyle.label
+		local playerStr = escapeRichText(tostring(d.playerName or "Angler"))
+		local mutStr = if type(d.mutation) == "string" and d.mutation ~= "" then (escapeRichText(d.mutation) .. " ") else ""
+		local fishStr = escapeRichText(tostring(d.fishName or "Fish"))
+		local weightStr = escapeRichText(Format.weight(tonumber(d.weight) or 0))
+		local leadWord = if giantTier then giantTier.displayName else rarity
+		local article = if leadWord:match("^[AEIOUaeiou]") then "an" else "a"
+
+		if rarity == "Mythic" then
+			return string.format(
+				'<font color="%s"><b>[%s]</b></font> <font color="#FFFFFF"><b>%s</b></font> <font color="#D8EEFF">caught %s</font> <font color="#FF78E8"><b>%s%s</b></font> <font color="#FFE066">(%s)</font><font color="#44F2FF">!</font>',
+				tagHex,
+				tagText,
+				playerStr,
+				article,
+				mutStr,
+				fishStr,
+				weightStr
+			)
+		end
+
+		return string.format(
+			'<font color="%s"><b>[%s]</b></font> <font color="#FFFFFF"><b>%s</b></font> <font color="#DCE8F8">caught %s</font> <font color="%s"><b>%s%s</b></font> <font color="#FFE088">(%s)</font>!',
+			tagHex,
+			tagText,
+			playerStr,
+			article,
+			rStyle.accent,
+			mutStr,
+			fishStr,
+			weightStr
+		)
+	elseif kind == "Bounty" then
+		local cashStr = escapeRichText(Format.money(tonumber(d.reward) or 0))
+		local xpVal = tonumber(d.xp) or 0
+		local pearlVal = tonumber(d.pearls) or 0
+		local extras = ""
+		if xpVal > 0 then
+			extras ..= string.format(' <font color="#90A8C2">|</font> <font color="#58D2FF"><b>+%dXP</b></font>', xpVal)
+		end
+		if pearlVal > 0 then
+			extras ..= string.format(' <font color="#90A8C2">|</font> <font color="#F4B8FF"><b>+%d🦪</b></font>', pearlVal)
+		end
+		return string.format(
+			'<font color="#4BE87A"><b>[🏆 BOUNTY]</b></font> <font color="#E6F4EC">Completed! Earned</font> <font color="#FFE066"><b>+%s</b></font>%s',
+			cashStr,
+			extras
+		)
+	elseif kind == "LevelUp" then
+		local lvl = math.max(1, math.floor(tonumber(d.level) or 2))
+		return string.format(
+			'<font color="#FFE052"><b>[⭐ LEVEL UP]</b></font> <font color="#FFF5CC">You reached</font> <font color="#58D2FF"><b>Level %d</b></font>!',
+			lvl
+		)
+	elseif kind == "NightTideStart" then
+		return '<font color="#86A6FF"><b>[🌙 NIGHT TIDE]</b></font> <font color="#CBD8FF">Moonlit waters have risen — rare nocturnal fish are biting!</font>'
+	elseif kind == "NightTideEnd" then
+		return '<font color="#FFB84D"><b>[☀ DAYLIGHT]</b></font> <font color="#FFE7C2">Morning sun returns to the Harbor!</font>'
+	elseif kind == "HotSpot" then
+		local txt = escapeRichText(tostring(d.text or "Deep-Sea & Coral Bay Hotspots have shifted!"))
+		return string.format('<font color="#FFAE42"><b>[🌟 HOTSPOT]</b></font> <font color="#FFE4B5">%s</font>', txt)
+	elseif kind == "Whirlpool" then
+		local pName = escapeRichText(tostring(d.playerName or "An angler"))
+		return string.format(
+			'<font color="#3CE4FF"><b>[🌀 POSEIDON]</b></font> <font color="#CBEFFF"><b>%s</b> was pulled under by Poseidon\'s Whirlpool!</font>',
+			pName
+		)
+	elseif kind == "Achievement" then
+		local title = escapeRichText(tostring(d.title or "Badge Unlocked"))
+		local sub = escapeRichText(tostring(d.subtitle or ""))
+		local sep = if sub ~= "" then (" — " .. sub) else ""
+		return string.format(
+			'<font color="#FFD858"><b>[🏆 ACHIEVEMENT]</b></font> <font color="#FFFFFF"><b>%s</b></font><font color="#DCE8F8">%s</font>',
+			title,
+			sep
+		)
+	end
+
+	local fallback = escapeRichText(tostring(d.text or ""))
+	return string.format('<font color="#7CD4FF"><b>[⚓ HARBOR]</b></font> <font color="#EDF5FF">%s</font>', fallback)
+end
+
+function EffectsController.postChatAnnouncement(kind: string, data: any)
+	local richMsg = EffectsController.formatColoredChatAnnouncement(kind, data)
+	pcall(function()
+		local channels = TextChatService:FindFirstChild("TextChannels")
+		local general = if channels then channels:FindFirstChild("RBXGeneral") else nil
+		if general and general:IsA("TextChannel") then
+			general:DisplaySystemMessage(richMsg)
+		end
+	end)
+end
+
 local function showRareAnnouncement(data: any)
 	local tier = RarityConfig.Tiers[data.rarity] or RarityConfig.Tiers.Legendary
 	local mutText = if data.mutation then (data.mutation .. " ") else ""
@@ -2683,14 +3000,8 @@ local function showRareAnnouncement(data: any)
 		}):Play()
 	end)
 
-	-- Also post in chat via TextChatService if available
-	pcall(function()
-		local channels = TextChatService:FindFirstChild("TextChannels")
-		local general = if channels then channels:FindFirstChild("RBXGeneral") else nil
-		if general and general:IsA("TextChannel") then
-			general:DisplaySystemMessage(msg)
-		end
-	end)
+	-- Post color-coded RichText announcement in TextChatService based on rarity / giant tier!
+	EffectsController.postChatAnnouncement("RareCatch", data)
 end
 
 local function getRodLineColorSequence(rodId: string): ColorSequence
@@ -3032,6 +3343,7 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, _r
 		-- Stage 2: Explosive Whip Release right off the forward-snapping RodTip!
 		if not released then
 			released = true
+			EffectsController.playRodCastSound(activeCastRodId)
 			local curTip = liveTip or getRodTipAttachment(true)
 			if curTip then
 				launchPos = curTip.WorldPosition
@@ -3147,8 +3459,16 @@ function EffectsController.onBite(splashPos: Vector3, rarity: string?, isGiant: 
 	setFishingArmPhase("Biting", rar, activeCastRodId)
 	attachRodBiteCharge(localPlayer.Character, rar)
 
-	playSound("Bite")
-	playSound("BiteSplash")
+	if giantBite or rar == "Mythic" or rar == "Legendary" then
+		playSound("BiteBoss")
+	elseif rar == "Epic" then
+		playSound("BiteEpic")
+	elseif rar == "Rare" then
+		playSound("BiteRare")
+	else
+		playSound("Bite")
+	end
+	EffectsController.playSoundAt("BiteSplash", splashPos)
 	shakeCamera(if giantBite then 0.85 elseif isHigh then 0.62 else 0.40, if giantBite then 0.42 else 0.28)
 	spawnSplash(splashPos, if giantBite then 2.6 elseif isHigh then 1.75 else 1.35)
 
@@ -3198,19 +3518,11 @@ function EffectsController.onReelTap(progressFrac: number, splashPos: Vector3?, 
 		localRigState.yankImpulse = if isAuto then 0.52 else 1.0
 	end
 
-	-- Escalating reel click pitch so rapid manual tapping builds real tension (softer click on Auto-Tap)!
-	if not isMuted then
-		pcall(function()
-			local s = Instance.new("Sound")
-			s.SoundId = "rbxasset://sounds/button.wav"
-			s.Volume = if isAuto then 0.18 else 0.34
-			s.PlaybackSpeed = (if isAuto then 0.95 else 1.05) + bobberPullFrac * 0.68
-			s.Parent = SoundService
-			s:Play()
-			task.delay(0.5, function()
-				if s.Parent then s:Destroy() end
-			end)
-		end)
+	-- Escalating tactile wheel-crank reel click climbing in musical pitch as struggle fills 0% -> 100%!
+	if isAuto then
+		playSound("ReelTapAuto", { pitchOverride = 1.08 + bobberPullFrac * 0.42 })
+	else
+		playSound("ReelTapManual", { pitchOverride = 0.94 + bobberPullFrac * 0.54 })
 	end
 
 	shakeCamera(if isAuto then 0.06 else 0.16, 0.09)
@@ -3398,7 +3710,10 @@ function EffectsController.onCatch(result: any)
 		local function launchFishAndTierFx()
 			local splashMult = if isGiantCatch then 1.35 else 1.0
 			spawnSplash(splashPos, (if rarity == "Mythic" then 3.2 elseif rarity == "Legendary" then 2.5 elseif rarity == "Epic" then 2.0 elseif rarity == "Rare" then 1.7 else 1.4) * splashMult)
-			playSound("BiteSplash")
+			EffectsController.playSoundAt("Splash", splashPos, { volumeScale = if isGiantCatch then 1.2 else 0.9 })
+			if isGiantCatch then
+				playSound("GiantImpact")
+			end
 			if isPrismaticCatch and RarityConfig.RareOrBetter[rarity] then
 				spawnPrismaticCatchFlourish(char, splashPos, rarity, true)
 			end
@@ -3412,11 +3727,8 @@ function EffectsController.onCatch(result: any)
 			spawnJumpingFish(result.fishId, result.mutation, splashPos, rarity, catchWeight)
 
 			if rarity == "Mythic" then
-				-- PINNACLE MYTHIC ERUPTION: 4-note fanfare, prismatic dual sky-beams, triple shockwaves, 125 stars, bloom surge!
-				playSound("RareJingle")
-				task.delay(0.10, function() playSound("RareHarmonic") end)
-				task.delay(0.20, function() playSound("LegendaryBell") end)
-				task.delay(0.32, function() playSound("MythicChord") end)
+				-- PINNACLE MYTHIC ERUPTION: cosmic arpeggio fanfare + chorus/reverb + prismatic sky-beams!
+				playSound("CatchMythic")
 				shakeCamera(1.05, 0.65)
 				flashScreen(Color3.fromRGB(92, 236, 255), 0.28, 0.85)
 				pulseRarityLighting("Mythic", Color3.fromRGB(72, 232, 255))
@@ -3437,10 +3749,8 @@ function EffectsController.onCatch(result: any)
 				}), 125, 0.72)
 
 			elseif rarity == "Legendary" then
-				-- LEGENDARY GOLDEN GEYSER: 3-note golden fanfare, sky beam, 3 golden shockwaves, 85 sparkles, warm bloom!
-				playSound("RareJingle")
-				task.delay(0.11, function() playSound("RareHarmonic") end)
-				task.delay(0.22, function() playSound("LegendaryBell") end)
+				-- LEGENDARY GOLDEN GEYSER: unique Legendary reveal chime + golden sky beam + warm bloom!
+				playSound("CatchLegendary")
 				shakeCamera(0.80, 0.48)
 				flashScreen(tier.color, 0.38, 0.72)
 				pulseRarityLighting("Legendary", tier.color)
@@ -3456,9 +3766,8 @@ function EffectsController.onCatch(result: any)
 				}), 85, 0.62)
 
 			elseif rarity == "Epic" then
-				-- EPIC VIOLET SPIRAL: dual chord, violet pillar, double shockwaves, 55 glowing stars, violet bloom!
-				playSound("RareJingle")
-				task.delay(0.12, function() playSound("RareHarmonic") end)
+				-- EPIC CRIMSON SPIRAL: rich crystal arpeggio + beam + shockwaves!
+				playSound("CatchEpic")
 				shakeCamera(0.55, 0.36)
 				flashScreen(tier.color, 0.52, 0.55)
 				pulseRarityLighting("Epic", tier.color)
@@ -3474,8 +3783,8 @@ function EffectsController.onCatch(result: any)
 				}), 55, 0.52)
 
 			elseif rarity == "Rare" then
-				-- RARE SAPPHIRE SURGE: jingle, sapphire shimmer beam, neon halo, 38 aqua-blue stars, subtle bloom!
-				playSound("RareJingle")
+				-- RARE SAPPHIRE SURGE: sparkling sapphire chime + beam!
+				playSound("CatchRare")
 				shakeCamera(0.35, 0.28)
 				flashScreen(tier.color, 0.65, 0.45)
 				pulseRarityLighting("Rare", tier.color)
@@ -3488,16 +3797,15 @@ function EffectsController.onCatch(result: any)
 				}), 38, 0.44)
 
 			elseif rarity == "Uncommon" then
-				-- UNCOMMON EMERALD POP: catch + light harmonic, emerald sparkles, micro-shake
-				playSound("Catch")
-				task.delay(0.09, function() playSound("UncommonChime") end)
+				-- UNCOMMON EMERALD POP: bright double-collect chime + emerald sparkles
+				playSound("CatchUncommon")
 				shakeCamera(0.16, 0.18)
 				spawnShockwaveRing(splashPos + Vector3.new(0, 0.18, 0), tier.color, 1.2, 7.2, 0.36)
 				spawnBurstParticles(burstPos, ColorSequence.new(tier.color, Color3.fromRGB(224, 255, 164)), 24, 0.36)
 
 			else
-				-- COMMON CRISP SPLASH: snappy catch chime + water droplets
-				playSound("Catch")
+				-- COMMON CRISP SPLASH: cheerful pop + water droplets
+				playSound("CatchCommon")
 				spawnBurstParticles(splashPos + Vector3.new(0, 1.2, 0), ColorSequence.new(Color3.fromRGB(150, 232, 255), Color3.fromRGB(255, 255, 255)), 14, 0.28)
 			end
 
@@ -3541,7 +3849,18 @@ function EffectsController.onEscape(wasInWater: boolean?)
 end
 
 function EffectsController.onSell(earned: number)
-	playSound("Coin")
+	local now = os.clock()
+	if (now - lastCoinComboAt) <= 0.9 then
+		coinComboCount = math.min(coinComboCount + 1, 8)
+	else
+		coinComboCount = 0
+	end
+	lastCoinComboAt = now
+	if earned >= 150 then
+		playSound("CashRegister")
+	else
+		playSound("Coin", { pitchMult = 1 + coinComboCount * 0.045 })
+	end
 	local char = localPlayer.Character
 	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 	if hrp then
@@ -3584,12 +3903,10 @@ function EffectsController.onXpGain(amount: number)
 	)
 end
 
--- Celebratory world-space Level-Up burst (golden ring + sky beam + star fountain + floating "⭐ LEVEL N!")
+-- Celebratory world-space Level-Up burst (golden ring + sky beam + star fountain + dedicated LevelUp fanfare!)
 function EffectsController.onLevelUp(newLevel: number)
-	playSound("Upgrade")
-	task.delay(0.11, function()
-		playSound("UpgradeTop")
-	end)
+	playSound("LevelUp")
+	EffectsController.postChatAnnouncement("LevelUp", { level = newLevel })
 	local char = localPlayer.Character
 	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 	if not hrp then
@@ -3779,7 +4096,15 @@ function EffectsController.Init()
 	Net.get("UpgradeFeedback").OnClientEvent:Connect(function(payload)
 		if type(payload) == "table" and payload.displayName then
 			local cat = tostring(payload.category or "Upgrade")
-			local sfxOverride = if cat == "Market" then "Stock" else nil
+			local sfxOverride: string? = if cat == "Market"
+				then "Stock"
+				elseif cat == "Teleport" then "TeleportWhoosh"
+				elseif cat == "Rod" or cat == "Bag" or cat == "Boat" or cat == "Net" or cat == "AutoCollectPass" or cat == "OfflineCap" then "ShopBuy"
+				elseif cat == "Bucket" or cat == "Aquarium" then "AquariumSplash"
+				elseif cat == "Offline" then "CashRegister"
+				elseif cat == "Daily" then "DailyClaim"
+				elseif cat == "Index" or cat == "Mission" then "MilestoneClaim"
+				else nil
 			EffectsController.onUpgrade(payload.displayName, sfxOverride)
 			if cat == "Teleport" then
 				local ch = localPlayer.Character
@@ -3810,9 +4135,11 @@ function EffectsController.Init()
 
 	Net.get("BountyCompleted").OnClientEvent:Connect(function(payload)
 		if type(payload) == "table" then
+			local xpTxt = if (payload.xp or 0) > 0 then (" +" .. tostring(payload.xp) .. "XP") else ""
 			local pTxt = if (payload.pearls or 0) > 0 then (" +" .. tostring(payload.pearls) .. "🦪") else ""
-			local msg = "🏆 BOUNTY! +" .. Format.money(payload.reward or 0) .. pTxt
-			EffectsController.onUpgrade(msg)
+			local msg = "🏆 BOUNTY! +" .. Format.money(payload.reward or 0) .. xpTxt .. pTxt
+			EffectsController.onUpgrade(msg, "MilestoneClaim")
+			EffectsController.postChatAnnouncement("Bounty", payload)
 			ToastQueue.push({
 				text = msg,
 				color = Palette.Colors.Highlight,
@@ -3822,10 +4149,20 @@ function EffectsController.Init()
 		end
 	end)
 
+	-- Color-coded Night Tide / Daylight chat announcements on cycle shifts
+	local lastNightAnnounced: boolean? = workspace:GetAttribute("IsNightTide") == true
+	workspace:GetAttributeChangedSignal("IsNightTide"):Connect(function()
+		local nowNight = workspace:GetAttribute("IsNightTide") == true
+		if nowNight ~= lastNightAnnounced then
+			lastNightAnnounced = nowNight
+			EffectsController.postChatAnnouncement(if nowNight then "NightTideStart" else "NightTideEnd", {})
+		end
+	end)
+
 	Net.get("PearlDropped").OnClientEvent:Connect(function(payload)
 		if type(payload) == "table" then
 			local amt = tonumber(payload.amount) or 1
-			EffectsController.onUpgrade(string.format("+%d PEARL!", amt))
+			EffectsController.onUpgrade(string.format("+%d PEARL!", amt), "PearlDrop")
 			ToastQueue.push({
 				text = string.format("🦪 +%d Pearl!", amt),
 				color = Color3.fromRGB(168, 92, 248),

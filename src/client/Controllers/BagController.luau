@@ -25,6 +25,7 @@ local Progression = require(Shared.Config.Progression)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
 local SizeTiers = require(Shared.Config.SizeTiers)
+local CatchFilter = require(Shared.Util.CatchFilter)
 
 local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
@@ -32,11 +33,14 @@ local SidePanel = require(script.Parent.Parent.UI.SidePanel)
 local UIState = require(script.Parent.Parent.UI.UIState)
 local UiArrowTutorial = require(script.Parent.Parent.UI.UiArrowTutorial)
 local RareSaleGuard = require(script.Parent.Parent.UI.RareSaleGuard)
+local EffectsController = require(script.Parent.EffectsController)
 
 type InvTab = "Fish" | "Rods" | "Boats" | "Gear" | "Titles"
-type SortMode = "Value" | "Rarity" | "Weight"
+type SortMode = "Value" | "Rarity" | "Weight ↓" | "Weight ↑"
+type BagWeightFilter = "All" | "5kg+" | "15kg+" | "50kg+" | "Giants"
 
-local SORT_CYCLE: { SortMode } = { "Value", "Rarity", "Weight" }
+local SORT_CYCLE: { SortMode } = { "Value", "Rarity", "Weight ↓", "Weight ↑" }
+local WEIGHT_FILTER_CYCLE: { BagWeightFilter } = { "All", "5kg+", "15kg+", "50kg+", "Giants" }
 local RARITY_FILTERS = { "All", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic" }
 
 local BagController = {}
@@ -46,13 +50,17 @@ local tabButtons: { [InvTab]: TextButton } = {}
 local rarityPillButtons: { [string]: TextButton } = {}
 local activeTab: InvTab = "Fish"
 local activeRarityFilter = "All"
+local activeWeightFilter: BagWeightFilter = "All"
 local activeSortMode: SortMode = "Value"
 local searchQuery = ""
 local catchFilterExpanded = false
+local showCatchFilterGuide = false
 local selectedAutoSpot = 1
 local pendingCoachLockUid: string? = nil
 
 local fishControlsRow: Frame
+local fishActionRow: Frame
+local weightFilterBtn: TextButton
 local sortCycleBtn: TextButton
 local catchFilterToggleBtn: TextButton
 local catchFilterDrawer: Frame
@@ -66,6 +74,72 @@ local quickLockBtn: TextButton
 local primaryBtn: TextButton
 local secondaryBtn: TextButton
 local selectedUid: string? = nil
+local wasBagOpen = false
+local lastBagSignature = ""
+
+local function computeBagSignature(state: any): string
+	local parts: { string } = {
+		activeTab,
+		activeRarityFilter,
+		activeWeightFilter,
+		activeSortMode,
+		searchQuery,
+		if catchFilterExpanded then "1" else "0",
+		if showCatchFilterGuide then "1" else "0",
+		tostring(selectedAutoSpot),
+		tostring(state.equippedRod or ""),
+		tostring(state.equippedBoat or ""),
+		tostring(state.equippedTitle or ""),
+		tostring(state.bag or ""),
+		tostring(state.level or 1),
+		tostring(state.autoRods or 0),
+	}
+	if activeTab == "Fish" then
+		local bag = if type(state.bagContents) == "table" then state.bagContents else {}
+		table.insert(parts, "N:" .. tostring(#bag))
+		for _, f in ipairs(bag) do
+			if type(f) == "table" then
+				table.insert(parts, tostring(f.uid) .. ":" .. (if f.locked then "L" else "U"))
+			end
+		end
+		if type(state.catchFilter) == "table" then
+			local cf = CatchFilter.normalize(state.catchFilter)
+			for _, r in ipairs({ "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic" }) do
+				table.insert(parts, r .. "=" .. (if cf[r] == false then "0" else "1"))
+			end
+			table.insert(parts, "W=" .. tostring(cf.minWeight))
+			table.insert(parts, "KM=" .. (if cf.keepMutated then "1" else "0"))
+			table.insert(parts, "KG=" .. (if cf.keepGiants then "1" else "0"))
+			table.insert(parts, "KI=" .. (if cf.keepNewIndex then "1" else "0"))
+		end
+	elseif activeTab == "Rods" then
+		table.insert(parts, "M:" .. tostring(math.floor((tonumber(state.money) or 0) / 100)))
+		if type(state.rods) == "table" then
+			for k, v in pairs(state.rods) do
+				if v then
+					local lvl = if type(state.rodLevels) == "table" then (tonumber(state.rodLevels[k]) or 1) else 1
+					table.insert(parts, k .. "@" .. tostring(lvl))
+				end
+			end
+		end
+	elseif activeTab == "Boats" then
+		if type(state.boats) == "table" then
+			for k, v in pairs(state.boats) do
+				if v then table.insert(parts, k) end
+			end
+		end
+	elseif activeTab == "Gear" then
+		table.insert(parts, "B:" .. tostring(state.bucketLevel or 1) .. ":" .. tostring(state.customerLevel or 1) .. ":" .. tostring(state.aquariumLevel or 1))
+		if type(state.potions) == "table" then
+			for k, v in pairs(state.potions) do
+				table.insert(parts, k .. ":" .. tostring(v))
+			end
+		end
+	elseif activeTab == "Titles" then
+		table.insert(parts, "C:" .. tostring(state.stats and state.stats.totalCatches or 0))
+	end
+	return table.concat(parts, "|")
+end
 
 local function getPrimaryMutationId(item: any): string?
 	if type(item.mutations) == "table" and type(item.mutations[1]) == "string" then
@@ -176,75 +250,315 @@ end
 
 local function rebuildCatchFilterDrawer(state: any)
 	clearContainerChildren(catchFilterDrawer)
-	local eqRodId = tostring(state.equippedRod or "StarterRod")
-	local canFilter = RodsConfig.canUseCatchFilter(eqRodId)
+	local cf = CatchFilter.normalize(state.catchFilter)
+	local yCursor = 4
 
-	if canFilter then
-		catchFilterDrawer.Size = UDim2.new(1, 0, 0, 62)
-		ChunkyUI.createLabel({
-			name = "FilterHdr",
-			text = "🎯 Auto-Skip Catch Filter (Unchecked rarities auto-skip on cast!)",
-			size = UDim2.new(1, -16, 0, 18),
-			position = UDim2.new(0, 8, 0, 4),
-			textColor = Palette.Colors.HarborBrass,
-			textSize = 11,
-			xAlign = Enum.TextXAlignment.Left,
+	-- Optional interactive "How to Filter" guide banner when opened from Auto-Fish Filter Info Pill!
+	if showCatchFilterGuide then
+		local guideBar = ChunkyUI.createPanel({
+			name = "FilterGuideBanner",
+			size = UDim2.new(1, -12, 0, 34),
+			position = UDim2.new(0, 6, 0, yCursor),
+			bgColor = Color3.fromRGB(22, 46, 74),
+			strokeColor = Palette.Colors.HeaderSky,
+			strokeThickness = 1.6,
 			parent = catchFilterDrawer,
 			zIndex = 28,
+		})
+		local gLbl = ChunkyUI.createLabel({
+			name = "GuideText",
+			text = "💡 AUTO-SKIP GUIDE: Uncheck rarities or pick a Min Weight (kg) below — unwanted bites skip automatically while Bounties & Trophies stay safe!",
+			size = UDim2.new(1, -68, 1, -4),
+			position = UDim2.new(0, 8, 0, 2),
+			textColor = Palette.Colors.SailCream,
+			textSize = 10,
+			font = Palette.Fonts.Body,
+			xAlign = Enum.TextXAlignment.Left,
+			parent = guideBar,
+			zIndex = 29,
 			stroke = true,
 		})
-
-		local pillRow = Instance.new("Frame")
-		pillRow.Name = "FilterPillRow"
-		pillRow.Size = UDim2.new(1, -12, 0, 30)
-		pillRow.Position = UDim2.new(0, 6, 0, 26)
-		pillRow.BackgroundTransparency = 1
-		pillRow.ZIndex = 28
-		pillRow.Parent = catchFilterDrawer
-
-		local pLay = Instance.new("UIListLayout")
-		pLay.FillDirection = Enum.FillDirection.Horizontal
-		pLay.Padding = UDim.new(0, 5)
-		pLay.SortOrder = Enum.SortOrder.LayoutOrder
-		pLay.HorizontalAlignment = Enum.HorizontalAlignment.Center
-		pLay.VerticalAlignment = Enum.VerticalAlignment.Center
-		pLay.Parent = pillRow
-
-		local filterMap = if type(state.catchFilter) == "table" then state.catchFilter else {}
-		for idx, rarityName in ipairs(RarityConfig.Order) do
-			local tierDef = RarityConfig.Tiers[rarityName]
-			local isOn = filterMap[rarityName] ~= false
-			local pillBtn = ChunkyUI.createGlossyButton({
-				name = "FilterToggle_" .. rarityName,
-				text = (if isOn then "✓ " else "✗ ") .. rarityName,
-				size = UDim2.new(1 / #RarityConfig.Order, -5, 0, 28),
-				color = if isOn then tierDef.color else Color3.fromRGB(44, 50, 62),
-				textSize = 11,
-				cornerRadius = UDim.new(0, 8),
-				parent = pillRow,
-				zIndex = 29,
-				onClick = function()
-					Net.get("UpdateCatchFilter"):FireServer(rarityName, not isOn)
-				end,
-			})
-			pillBtn.LayoutOrder = idx
-			if not isOn then
-				pillBtn.TextColor3 = Palette.Colors.DarkMutedText
-			end
-		end
-	else
-		catchFilterDrawer.Size = UDim2.new(1, 0, 0, 38)
-		ChunkyUI.createLabel({
-			name = "TeaserText",
-			text = "🔒 Rarity Catch Filter — Equip Harbor Captain Rod+ to auto-skip lower rarities!",
-			size = UDim2.new(1, -16, 1, 0),
-			position = UDim2.new(0, 8, 0, 0),
-			textColor = Palette.Colors.DarkMutedText,
-			textSize = 12,
-			parent = catchFilterDrawer,
-			zIndex = 28,
+		gLbl.TextWrapped = true
+		ChunkyUI.createGlossyButton({
+			name = "DismissGuideBtn",
+			text = "✓ Got it",
+			size = UDim2.fromOffset(56, 22),
+			position = UDim2.new(1, -6, 0.5, 0),
+			anchorPoint = Vector2.new(1, 0.5),
+			color = Palette.Colors.Success,
+			textSize = 10,
+			parent = guideBar,
+			zIndex = 30,
+			onClick = function()
+				showCatchFilterGuide = false
+				UiArrowTutorial.pointAt(nil)
+				BagController.refresh(State.get())
+			end,
 		})
+		yCursor += 38
 	end
+
+	-- Row 1: Header + 1-Tap Rarity Quick Presets (All / Rare+ / Epic+ / Leg+ / Reset)
+	local hdrRow = Instance.new("Frame")
+	hdrRow.Name = "FilterHeaderRow"
+	hdrRow.Size = UDim2.new(1, -12, 0, 22)
+	hdrRow.Position = UDim2.new(0, 6, 0, yCursor)
+	hdrRow.BackgroundTransparency = 1
+	hdrRow.ZIndex = 28
+	hdrRow.Parent = catchFilterDrawer
+
+	ChunkyUI.createLabel({
+		name = "FilterHdr",
+		text = "🎯 Auto-Skip Catch Filter (" .. CatchFilter.summarize(cf) .. ")",
+		size = UDim2.new(1, -242, 1, 0),
+		position = UDim2.new(0, 2, 0, 0),
+		textColor = Palette.Colors.HarborBrass,
+		textSize = 11,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = hdrRow,
+		zIndex = 29,
+		stroke = true,
+	})
+
+	local presetHolder = Instance.new("Frame")
+	presetHolder.Name = "PresetHolder"
+	presetHolder.Size = UDim2.fromOffset(238, 22)
+	presetHolder.Position = UDim2.new(1, 0, 0, 0)
+	presetHolder.AnchorPoint = Vector2.new(1, 0)
+	presetHolder.BackgroundTransparency = 1
+	presetHolder.ZIndex = 29
+	presetHolder.Parent = hdrRow
+
+	local preLay = Instance.new("UIListLayout")
+	preLay.FillDirection = Enum.FillDirection.Horizontal
+	preLay.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	preLay.VerticalAlignment = Enum.VerticalAlignment.Center
+	preLay.Padding = UDim.new(0, 4)
+	preLay.SortOrder = Enum.SortOrder.LayoutOrder
+	preLay.Parent = presetHolder
+
+	local presets = {
+		{ id = "All", label = "All", col = Palette.Colors.HeaderSky },
+		{ id = "Rare+", label = "Rare+", col = RarityConfig.Tiers.Rare.color },
+		{ id = "Epic+", label = "Epic+", col = RarityConfig.Tiers.Epic.color },
+		{ id = "Leg+", label = "Leg+", col = RarityConfig.Tiers.Legendary.color },
+		{ id = "Reset", label = "Reset", col = Color3.fromRGB(78, 86, 102) },
+	}
+	for idx, pre in ipairs(presets) do
+		local b = ChunkyUI.createGlossyButton({
+			name = "Preset_" .. pre.id,
+			text = pre.label,
+			size = UDim2.fromOffset(44, 20),
+			color = pre.col,
+			textSize = 10,
+			parent = presetHolder,
+			zIndex = 30,
+			onClick = function()
+				EffectsController.playSound("TabSwitch")
+				UiArrowTutorial.pointAt(nil)
+				Net.get("UpdateCatchFilter"):FireServer("Preset", pre.id)
+			end,
+		})
+		b.LayoutOrder = idx
+	end
+	yCursor += 25
+
+	-- Row 2: Per-Rarity Toggle Chips (✓ Keep / ✗ Auto-Skip)
+	local pillRow = Instance.new("Frame")
+	pillRow.Name = "FilterPillRow"
+	pillRow.Size = UDim2.new(1, -12, 0, 26)
+	pillRow.Position = UDim2.new(0, 6, 0, yCursor)
+	pillRow.BackgroundTransparency = 1
+	pillRow.ZIndex = 28
+	pillRow.Parent = catchFilterDrawer
+
+	local pLay = Instance.new("UIListLayout")
+	pLay.FillDirection = Enum.FillDirection.Horizontal
+	pLay.Padding = UDim.new(0, 4)
+	pLay.SortOrder = Enum.SortOrder.LayoutOrder
+	pLay.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	pLay.VerticalAlignment = Enum.VerticalAlignment.Center
+	pLay.Parent = pillRow
+
+	for idx, rarityName in ipairs(RarityConfig.Order) do
+		local tierDef = RarityConfig.Tiers[rarityName]
+		local isOn = cf[rarityName] ~= false
+		local pillBtn = ChunkyUI.createGlossyButton({
+			name = "FilterToggle_" .. rarityName,
+			text = (if isOn then "✓ " else "✗ ") .. rarityName,
+			size = UDim2.new(1 / #RarityConfig.Order, -4, 0, 24),
+			color = if isOn then tierDef.color else Color3.fromRGB(44, 50, 62),
+			textSize = 10,
+			parent = pillRow,
+			zIndex = 29,
+			onClick = function()
+				EffectsController.playSound(if isOn then "ToggleOff" else "ToggleOn")
+				UiArrowTutorial.pointAt(nil)
+				Net.get("UpdateCatchFilter"):FireServer(rarityName, not isOn)
+			end,
+		})
+		pillBtn.LayoutOrder = idx
+		if not isOn then
+			pillBtn.TextColor3 = Palette.Colors.DarkMutedText
+		end
+	end
+	yCursor += 30
+
+	-- Row 3: Minimum Weight (kg) Auto-Skip Presets + Custom Numeric kg Input
+	local weightRow = Instance.new("Frame")
+	weightRow.Name = "WeightFilterRow"
+	weightRow.Size = UDim2.new(1, -12, 0, 26)
+	weightRow.Position = UDim2.new(0, 6, 0, yCursor)
+	weightRow.BackgroundTransparency = 1
+	weightRow.ZIndex = 28
+	weightRow.Parent = catchFilterDrawer
+
+	ChunkyUI.createLabel({
+		name = "WeightLbl",
+		text = "⚖ Min Weight:",
+		size = UDim2.fromOffset(88, 24),
+		position = UDim2.new(0, 2, 0, 1),
+		textColor = Palette.Colors.SailCream,
+		textSize = 11,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = weightRow,
+		zIndex = 29,
+		stroke = true,
+	})
+
+	local wPresetBar = Instance.new("Frame")
+	wPresetBar.Name = "WeightPresetBar"
+	wPresetBar.Size = UDim2.new(1, -162, 1, 0)
+	wPresetBar.Position = UDim2.new(0, 90, 0, 0)
+	wPresetBar.BackgroundTransparency = 1
+	wPresetBar.ZIndex = 29
+	wPresetBar.Parent = weightRow
+
+	local wpLay = Instance.new("UIListLayout")
+	wpLay.FillDirection = Enum.FillDirection.Horizontal
+	wpLay.VerticalAlignment = Enum.VerticalAlignment.Center
+	wpLay.Padding = UDim.new(0, 4)
+	wpLay.SortOrder = Enum.SortOrder.LayoutOrder
+	wpLay.Parent = wPresetBar
+
+	for idx, kgVal in ipairs(CatchFilter.WEIGHT_PRESETS) do
+		local isAct = math.abs(cf.minWeight - kgVal) < 0.05
+		local lbl = if kgVal == 0 then "Off" else (tostring(kgVal) .. "kg")
+		local wb = ChunkyUI.createGlossyButton({
+			name = "WeightPreset_" .. tostring(kgVal),
+			text = lbl,
+			size = UDim2.new(1 / #CatchFilter.WEIGHT_PRESETS, -4, 0, 22),
+			color = if isAct then Palette.Colors.HeaderSky else Color3.fromRGB(44, 50, 62),
+			textSize = 10,
+			parent = wPresetBar,
+			zIndex = 30,
+			onClick = function()
+				EffectsController.playSound("TabSwitch")
+				UiArrowTutorial.pointAt(nil)
+				Net.get("UpdateCatchFilter"):FireServer("MinWeight", kgVal)
+			end,
+		})
+		wb.LayoutOrder = idx
+		if not isAct then
+			wb.TextColor3 = Palette.Colors.DarkMutedText
+		end
+	end
+
+	-- Custom Weight Input Box (supports typing any exact kg value 0..1000!)
+	local customWrap = Instance.new("Frame")
+	customWrap.Name = "CustomWeightWrap"
+	customWrap.Size = UDim2.fromOffset(66, 22)
+	customWrap.Position = UDim2.new(1, 0, 0.5, 0)
+	customWrap.AnchorPoint = Vector2.new(1, 0.5)
+	customWrap.BackgroundColor3 = Palette.Colors.DarkCardBg
+	customWrap.BorderSizePixel = 0
+	customWrap.ZIndex = 29
+	customWrap.Parent = weightRow
+	ChunkyUI.addStroke(customWrap, 1.6, if cf.minWeight > 0 then Palette.Colors.HarborBrass else Palette.Colors.OutlineDark)
+
+	local customBox = Instance.new("TextBox")
+	customBox.Name = "CustomWeightInput"
+	customBox.Size = UDim2.new(1, -6, 1, 0)
+	customBox.Position = UDim2.fromOffset(3, 0)
+	customBox.BackgroundTransparency = 1
+	customBox.PlaceholderText = "kg..."
+	customBox.PlaceholderColor3 = Palette.Colors.DarkMutedText
+	customBox.Text = if cf.minWeight > 0 then tostring(cf.minWeight) else ""
+	customBox.TextColor3 = Palette.Colors.SailCream
+	customBox.FontFace = Palette.Fonts.Body
+	customBox.TextSize = 11
+	customBox.ClearTextOnFocus = false
+	customBox.ZIndex = 30
+	customBox.Parent = customWrap
+	customBox.FocusLost:Connect(function()
+		local parsed = CatchFilter.sanitizeMinWeight(customBox.Text)
+		if math.abs(parsed - cf.minWeight) >= 0.05 then
+			EffectsController.playSound("TabSwitch")
+			Net.get("UpdateCatchFilter"):FireServer("MinWeight", parsed)
+		end
+	end)
+	yCursor += 29
+
+	-- Row 4: Always-Keep Trophy Safety Chips + Smart High-Weight Warning
+	local safeRow = Instance.new("Frame")
+	safeRow.Name = "SafetyKeepRow"
+	safeRow.Size = UDim2.new(1, -12, 0, 24)
+	safeRow.Position = UDim2.new(0, 6, 0, yCursor)
+	safeRow.BackgroundTransparency = 1
+	safeRow.ZIndex = 28
+	safeRow.Parent = catchFilterDrawer
+
+	local sfLay = Instance.new("UIListLayout")
+	sfLay.FillDirection = Enum.FillDirection.Horizontal
+	sfLay.VerticalAlignment = Enum.VerticalAlignment.Center
+	sfLay.Padding = UDim.new(0, 5)
+	sfLay.SortOrder = Enum.SortOrder.LayoutOrder
+	sfLay.Parent = safeRow
+
+	local safetySpecs = {
+		{ key = "KeepMutated", label = "✨ Mutated", on = cf.keepMutated, col = Color3.fromRGB(142, 74, 218) },
+		{ key = "KeepGiants", label = "🐋 Giants", on = cf.keepGiants, col = Color3.fromRGB(224, 134, 42) },
+		{ key = "KeepNewIndex", label = "📖 New Index", on = cf.keepNewIndex, col = Palette.Colors.Success },
+	}
+	for idx, sp in ipairs(safetySpecs) do
+		local sb = ChunkyUI.createGlossyButton({
+			name = "Safe_" .. sp.key,
+			text = (if sp.on then "✓ " else "✗ ") .. sp.label,
+			size = UDim2.fromOffset(98, 22),
+			color = if sp.on then sp.col else Color3.fromRGB(44, 50, 62),
+			textSize = 10,
+			parent = safeRow,
+			zIndex = 30,
+			onClick = function()
+				EffectsController.playSound(if sp.on then "ToggleOff" else "ToggleOn")
+				Net.get("UpdateCatchFilter"):FireServer(sp.key, not sp.on)
+			end,
+		})
+		sb.LayoutOrder = idx
+		if not sp.on then
+			sb.TextColor3 = Palette.Colors.DarkMutedText
+		end
+	end
+
+	local bountyNote = ChunkyUI.createLabel({
+		name = "BountySafeNote",
+		text = if cf.minWeight > 15
+			then "⚠ High Min kg: Shallow Dock fish rarely exceed 15kg!"
+			else "🏆 Active Bounty is always kept!",
+		size = UDim2.new(1, -312, 1, 0),
+		textColor = if cf.minWeight > 15 then Color3.fromRGB(255, 206, 86) else Color3.fromRGB(162, 232, 186),
+		textSize = 10,
+		font = Palette.Fonts.Body,
+		xAlign = Enum.TextXAlignment.Right,
+		parent = safeRow,
+		zIndex = 29,
+		stroke = true,
+	})
+	bountyNote.LayoutOrder = 4
+	bountyNote.TextTruncate = Enum.TextTruncate.AtEnd
+
+	yCursor += 28
+	catchFilterDrawer.Size = UDim2.new(1, 0, 0, yCursor)
 end
 
 function BagController.refresh(state: any)
@@ -274,6 +588,9 @@ function BagController.refresh(state: any)
 
 	local isFishTab = (activeTab == "Fish")
 	fishControlsRow.Visible = isFishTab
+	if fishActionRow then
+		fishActionRow.Visible = isFishTab
+	end
 	fishFooterHolder.Visible = isFishTab
 	fishGridScroll.Visible = isFishTab
 	listScroll.Visible = not isFishTab
@@ -288,7 +605,7 @@ function BagController.refresh(state: any)
 	end
 
 	if isFishTab then
-		local topOffset = 42 + 34 + drawerH
+		local topOffset = 42 + 62 + drawerH
 		fishGridScroll.Position = UDim2.new(0, 0, 0, topOffset)
 		fishGridScroll.Size = UDim2.new(1, 0, 1, -(topOffset + 76))
 	else
@@ -320,11 +637,25 @@ function BagController.refresh(state: any)
 			end
 		end
 
+		if weightFilterBtn then
+			weightFilterBtn.Text = if activeWeightFilter == "All"
+				then "⚖ Weight: All"
+				elseif activeWeightFilter == "Giants" then "🐋 Giants Only"
+				else ("⚖ Weight: " .. activeWeightFilter)
+			weightFilterBtn.BackgroundColor3 = if activeWeightFilter == "All" then Palette.Colors.DarkCardBg else Palette.Colors.HeaderSky
+		end
 		sortCycleBtn.Text = "⇅ " .. activeSortMode
-		local eqRodId = tostring(state.equippedRod or "StarterRod")
-		local canFilter = RodsConfig.canUseCatchFilter(eqRodId)
-		catchFilterToggleBtn.Text = if canFilter then (if catchFilterExpanded then "🎯 Hide" else "🎯 Filter") else "🔒 Filter"
-		catchFilterToggleBtn.BackgroundColor3 = if catchFilterExpanded then Palette.Colors.HeaderGold else Palette.Colors.DarkCardBg
+		local filterIsOn = CatchFilter.isActive(state.catchFilter)
+		if catchFilterExpanded then
+			catchFilterToggleBtn.Text = "🎯 Hide Filter"
+			catchFilterToggleBtn.BackgroundColor3 = Palette.Colors.HeaderGold
+		elseif filterIsOn then
+			catchFilterToggleBtn.Text = "🎯 Filter (ON)"
+			catchFilterToggleBtn.BackgroundColor3 = Palette.Colors.HarborBrassDark
+		else
+			catchFilterToggleBtn.Text = "🎯 Catch Filter"
+			catchFilterToggleBtn.BackgroundColor3 = Palette.Colors.DarkCardBg
+		end
 
 		-- Gather all fish and compute canonical value rank (#1..#N matching Flex Hotbar top-4!)
 		local raw = state.bagContents or {}
@@ -346,20 +677,31 @@ function BagController.refresh(state: any)
 			end
 		end
 
-		-- Apply rarity + live header search filters
+		-- Apply rarity + weight filter + live header search filters
 		local filtered = {}
 		for _, item in ipairs(allFish) do
 			local fishDef = FishConfig.ById[item.fishId]
 			local displayName = if fishDef then fishDef.displayName else tostring(item.fishId)
 			local tier = RarityConfig.Tiers[item.rarity] or RarityConfig.Tiers.Common
 			local rMatch = (activeRarityFilter == "All") or (item.rarity == activeRarityFilter)
-			local sMatch = matchesSearch(displayName .. " " .. tier.displayName .. " " .. formatMutTag(item))
-			if rMatch and sMatch then
+			local wVal = tonumber(item.weight) or 0
+			local wMatch = true
+			if activeWeightFilter == "5kg+" then
+				wMatch = wVal >= 5
+			elseif activeWeightFilter == "15kg+" then
+				wMatch = wVal >= 15
+			elseif activeWeightFilter == "50kg+" then
+				wMatch = wVal >= 50
+			elseif activeWeightFilter == "Giants" then
+				wMatch = SizeTiers.classify(item.fishId, wVal) ~= nil
+			end
+			local sMatch = matchesSearch(displayName .. " " .. tier.displayName .. " " .. formatMutTag(item) .. " " .. Format.weight(wVal))
+			if rMatch and wMatch and sMatch then
 				table.insert(filtered, item)
 			end
 		end
 
-		-- Sort according to activeSortMode
+		-- Sort according to activeSortMode (supports Value, Rarity, Weight ↓ Heaviest, Weight ↑ Lightest!)
 		table.sort(filtered, function(a, b)
 			if activeSortMode == "Rarity" then
 				local ta = (RarityConfig.Tiers[a.rarity] and RarityConfig.Tiers[a.rarity].tierIndex) or 0
@@ -368,13 +710,20 @@ function BagController.refresh(state: any)
 					return ta > tb
 				end
 				return (tonumber(a.value) or 0) > (tonumber(b.value) or 0)
-			elseif activeSortMode == "Weight" then
+			elseif activeSortMode == "Weight ↓" then
 				local wa = tonumber(a.weight) or 0
 				local wb = tonumber(b.weight) or 0
-				if wa ~= wb then
+				if math.abs(wa - wb) > 0.001 then
 					return wa > wb
 				end
 				return (tonumber(a.value) or 0) > (tonumber(b.value) or 0)
+			elseif activeSortMode == "Weight ↑" then
+				local wa = tonumber(a.weight) or 0
+				local wb = tonumber(b.weight) or 0
+				if math.abs(wa - wb) > 0.001 then
+					return wa < wb
+				end
+				return (tonumber(a.value) or 0) < (tonumber(b.value) or 0)
 			else
 				return (tonumber(a.value) or 0) > (tonumber(b.value) or 0)
 			end
@@ -502,6 +851,7 @@ function BagController.refresh(state: any)
 						pendingCoachLockUid = nil
 						UiArrowTutorial.pointAt(nil)
 					end
+					EffectsController.playSound(if isLocked then "FishUnlock" else "FishLock")
 					Net.get("ToggleFishLock"):FireServer(item.uid)
 				end,
 			})
@@ -1094,6 +1444,9 @@ function BagController.mount(menusGui: ScreenGui)
 			parent = tabBar,
 			zIndex = 27,
 			onClick = function()
+				if activeTab ~= t.id then
+					EffectsController.playSound("TabSwitch")
+				end
 				activeTab = t.id
 				BagController.refresh(State.get())
 			end,
@@ -1102,10 +1455,10 @@ function BagController.mount(menusGui: ScreenGui)
 		tabButtons[t.id] = b
 	end
 
-	-- Row 2 (Fish Tab Only): Rarity Filter Pills + Sort Cycle + Catch Filter Toggle
+	-- Row 2A (Fish Tab Only): Full-Width Rarity Filter Pills (zero crowding!)
 	fishControlsRow = Instance.new("Frame")
 	fishControlsRow.Name = "FishControlsRow"
-	fishControlsRow.Size = UDim2.new(1, 0, 0, 30)
+	fishControlsRow.Size = UDim2.new(1, 0, 0, 28)
 	fishControlsRow.Position = UDim2.new(0, 0, 0, 41)
 	fishControlsRow.BackgroundTransparency = 1
 	fishControlsRow.ZIndex = 26
@@ -1113,7 +1466,7 @@ function BagController.mount(menusGui: ScreenGui)
 
 	local pillsStrip = Instance.new("Frame")
 	pillsStrip.Name = "RarityFilterStrip"
-	pillsStrip.Size = UDim2.new(1, -172, 1, 0)
+	pillsStrip.Size = UDim2.fromScale(1, 1)
 	pillsStrip.Position = UDim2.new(0, 0, 0, 0)
 	pillsStrip.BackgroundTransparency = 1
 	pillsStrip.ZIndex = 27
@@ -1133,13 +1486,16 @@ function BagController.mount(menusGui: ScreenGui)
 		local pill = ChunkyUI.createGlossyButton({
 			name = "RarityPill_" .. rName,
 			text = rName,
-			size = UDim2.new(1 / #RARITY_FILTERS, -4, 0, 26),
+			size = UDim2.new(1 / #RARITY_FILTERS, -4, 0, 24),
 			color = col,
 			textSize = 11,
 			cornerRadius = UDim.new(0, 7),
 			parent = pillsStrip,
 			zIndex = 28,
 			onClick = function()
+				if activeRarityFilter ~= rName then
+					EffectsController.playSound("TabSwitch")
+				end
 				activeRarityFilter = rName
 				BagController.refresh(State.get())
 			end,
@@ -1149,44 +1505,81 @@ function BagController.mount(menusGui: ScreenGui)
 		rarityPillButtons[rName] = pill
 	end
 
+	-- Row 2B (Fish Tab Only): Bag Weight Filter + Sort Direction (Value / Rarity / Weight ↓ / Weight ↑) + Catch Filter Toggle
+	fishActionRow = Instance.new("Frame")
+	fishActionRow.Name = "FishActionRow"
+	fishActionRow.Size = UDim2.new(1, 0, 0, 28)
+	fishActionRow.Position = UDim2.new(0, 0, 0, 72)
+	fishActionRow.BackgroundTransparency = 1
+	fishActionRow.ZIndex = 26
+	fishActionRow.Parent = panelHandle.body
+
+	local actLay = Instance.new("UIListLayout")
+	actLay.FillDirection = Enum.FillDirection.Horizontal
+	actLay.Padding = UDim.new(0, 6)
+	actLay.SortOrder = Enum.SortOrder.LayoutOrder
+	actLay.VerticalAlignment = Enum.VerticalAlignment.Center
+	actLay.Parent = fishActionRow
+
+	weightFilterBtn = ChunkyUI.createGlossyButton({
+		name = "WeightFilterBtn",
+		text = "⚖ Weight: All",
+		size = UDim2.new(0.34, -4, 0, 24),
+		color = Palette.Colors.DarkCardBg,
+		textSize = 11,
+		parent = fishActionRow,
+		zIndex = 28,
+		onClick = function()
+			EffectsController.playSound("TabSwitch")
+			local curIdx = table.find(WEIGHT_FILTER_CYCLE, activeWeightFilter) or 1
+			activeWeightFilter = WEIGHT_FILTER_CYCLE[(curIdx % #WEIGHT_FILTER_CYCLE) + 1]
+			BagController.refresh(State.get())
+		end,
+	})
+	weightFilterBtn.LayoutOrder = 1
+
 	sortCycleBtn = ChunkyUI.createGlossyButton({
 		name = "SortCycleBtn",
 		text = "⇅ Value",
-		size = UDim2.fromOffset(82, 26),
-		position = UDim2.new(1, -86, 0.5, 0),
-		anchorPoint = Vector2.new(1, 0.5),
+		size = UDim2.new(0.33, -4, 0, 24),
 		color = Palette.Colors.DarkCardBg,
 		textSize = 11,
-		parent = fishControlsRow,
+		parent = fishActionRow,
 		zIndex = 28,
 		onClick = function()
+			EffectsController.playSound("TabSwitch")
 			local curIdx = table.find(SORT_CYCLE, activeSortMode) or 1
 			activeSortMode = SORT_CYCLE[(curIdx % #SORT_CYCLE) + 1]
 			BagController.refresh(State.get())
 		end,
 	})
+	sortCycleBtn.LayoutOrder = 2
 
 	catchFilterToggleBtn = ChunkyUI.createGlossyButton({
 		name = "CatchFilterToggleBtn",
-		text = "🎯 Filter",
-		size = UDim2.fromOffset(80, 26),
-		position = UDim2.new(1, 0, 0.5, 0),
-		anchorPoint = Vector2.new(1, 0.5),
+		text = "🎯 Catch Filter",
+		size = UDim2.new(0.33, -4, 0, 24),
 		color = Palette.Colors.DarkCardBg,
 		textSize = 11,
-		parent = fishControlsRow,
+		parent = fishActionRow,
 		zIndex = 28,
 		onClick = function()
+			EffectsController.playSound("TabSwitch")
 			catchFilterExpanded = not catchFilterExpanded
+			if not catchFilterExpanded then
+				showCatchFilterGuide = false
+				UiArrowTutorial.pointAt(nil)
+			end
 			BagController.refresh(State.get())
 		end,
 	})
+	catchFilterToggleBtn.LayoutOrder = 3
 
 	-- Collapsible Catch Filter Drawer (slides cleanly above Fish Grid when toggled!)
 	catchFilterDrawer = ChunkyUI.createPanel({
 		name = "CatchFilterDrawer",
-		size = UDim2.new(1, 0, 0, 62),
-		position = UDim2.new(0, 0, 0, 75),
+		size = UDim2.new(1, 0, 0, 112),
+		position = UDim2.new(0, 0, 0, 103),
 		bgColor = Palette.Colors.DarkInnerBg,
 		cornerRadius = UDim.new(0, 10),
 		strokeColor = Palette.Colors.HarborBrass,
@@ -1195,6 +1588,7 @@ function BagController.mount(menusGui: ScreenGui)
 		zIndex = 27,
 	})
 	catchFilterDrawer.Visible = false
+	UiArrowTutorial.registerTarget("CatchFilterDrawer", catchFilterDrawer, "Top", "SET FILTER!")
 
 	-- Fish 3D Card Grid Container
 	fishGridScroll = Instance.new("ScrollingFrame")
@@ -1310,6 +1704,8 @@ function BagController.mount(menusGui: ScreenGui)
 		zIndex = 28,
 		onClick = function()
 			if selectedUid then
+				local wasLocked = string.find(quickLockBtn.Text, "Unlock") ~= nil
+				EffectsController.playSound(if wasLocked then "FishUnlock" else "FishLock")
 				Net.get("ToggleFishLock"):FireServer(selectedUid)
 			end
 		end,
@@ -1384,18 +1780,28 @@ function BagController.mount(menusGui: ScreenGui)
 	end)
 
 	UIState.onChanged(function(snap)
-		if snap.activeMenu == "Bag" then
-			BagController.refresh(State.get())
-		else
-			if pendingCoachLockUid then
+		local isOpenNow = (snap.activeMenu == "Bag")
+		if isOpenNow and not wasBagOpen then
+			wasBagOpen = true
+			local st = State.get()
+			lastBagSignature = computeBagSignature(st)
+			BagController.refresh(st)
+		elseif not isOpenNow then
+			wasBagOpen = false
+			if pendingCoachLockUid or showCatchFilterGuide then
 				pendingCoachLockUid = nil
+				showCatchFilterGuide = false
 				UiArrowTutorial.pointAt(nil)
 			end
 		end
 	end)
 	State.onChanged(function(st)
 		if UIState.isMenuOpen("Bag") then
-			BagController.refresh(st)
+			local sig = computeBagSignature(st)
+			if sig ~= lastBagSignature then
+				lastBagSignature = sig
+				BagController.refresh(st)
+			end
 		end
 	end)
 end
@@ -1416,6 +1822,23 @@ function BagController.openToTab(tab: InvTab, spotIndex: number?, coachLockUid: 
 	pendingCoachLockUid = coachLockUid
 	UIState.openMenu("Bag")
 	BagController.refresh(State.get())
+end
+
+function BagController.openToCatchFilter(showGuide: boolean?)
+	activeTab = "Fish"
+	catchFilterExpanded = true
+	showCatchFilterGuide = (showGuide == true)
+	UIState.openMenu("Bag")
+	local st = State.get()
+	lastBagSignature = computeBagSignature(st)
+	BagController.refresh(st)
+	if showGuide then
+		task.defer(function()
+			if UIState.isMenuOpen("Bag") and catchFilterExpanded then
+				UiArrowTutorial.pointAt("CatchFilterDrawer", "SET FILTER!")
+			end
+		end)
+	end
 end
 
 return BagController

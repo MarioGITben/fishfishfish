@@ -25,6 +25,7 @@ local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local SidePanel = require(script.Parent.Parent.UI.SidePanel)
 local UIState = require(script.Parent.Parent.UI.UIState)
 local UiArrowTutorial = require(script.Parent.Parent.UI.UiArrowTutorial)
+local EffectsController = require(script.Parent.EffectsController)
 
 type ZoneTabDef = {
 	id: string,
@@ -100,6 +101,11 @@ local selectedFishId: string = FishConfig.List[1].id
 
 local zoneButtons: { [string]: TextButton } = {}
 local rarityRailButtons: { [string]: TextButton } = {}
+local tileStrokesById: { [string]: UIStroke } = {}
+local lastRenderedSignature = ""
+local lastInspectorModelKey = ""
+local wasIndexOpen = false
+local rebuildCount = 0
 local luckStripLbl: TextLabel
 local gridScroll: ScrollingFrame
 local recalcGrid: (() -> ())? = nil
@@ -260,6 +266,47 @@ local function findMilestoneById(msId: string?): any?
 	return nil
 end
 
+-- Pure, unit-testable fingerprint of everything that visually affects the Fish Index grid.
+-- Prevents background StateSync ticks (money, register, bucket, bag, XP) from causing a reload loop!
+function IndexController.computeGridSignature(state: any, zoneId: string, rarityId: string, isNightNow: boolean): string
+	local effLuck, potBonus = computePlayerEffectiveLuck(state)
+	local parts: { string } = {
+		zoneId,
+		rarityId,
+		if isNightNow then "N" else "D",
+		string.format("%.2f:%.2f", effLuck, potBonus),
+	}
+	local indexData = if type(state) == "table" and type(state.index) == "table" then state.index else {}
+	for _, f in ipairs(FishConfig.List) do
+		local entry = indexData[f.id]
+		if type(entry) == "table" and (entry.caught or 0) > 0 then
+			local gt = SizeTiers.classify(f.id, tonumber(entry.bestWeight))
+			table.insert(parts, f.id .. ":" .. (if gt then gt.id else "1"))
+		end
+	end
+	local claimed = if type(state) == "table" and type(state.claimedIndexMilestones) == "table" then state.claimedIndexMilestones else {}
+	for _, ms in ipairs(RetentionConfig.IndexMilestones) do
+		if claimed[ms.id] == true then
+			table.insert(parts, "C:" .. ms.id)
+		end
+	end
+	return table.concat(parts, "|")
+end
+
+function IndexController.getRebuildCount(): number
+	return rebuildCount
+end
+
+local function updateTileSelectionVisuals()
+	for fishId, stroke in pairs(tileStrokesById) do
+		if stroke and stroke.Parent then
+			local isSel = (fishId == selectedFishId)
+			stroke.Thickness = if isSel then 3.2 else 2.2
+			stroke.Color = if isSel then Palette.Colors.HarborBrass else Palette.Colors.OutlineDark
+		end
+	end
+end
+
 local function refreshInspector(state: any)
 	if not previewViewport then
 		return
@@ -278,7 +325,11 @@ local function refreshInspector(state: any)
 	local livePctStr = CatchRates.formatPercent(liveProb)
 	local basePctStr = CatchRates.formatPercent(baseProb)
 
-	ChunkyUI.setViewportFish(previewViewport, fish.id, not discovered, nil, 1.24)
+	local modelKey = fish.id .. ":" .. (if discovered then "1" else "0")
+	if lastInspectorModelKey ~= modelKey then
+		lastInspectorModelKey = modelKey
+		ChunkyUI.setViewportFish(previewViewport, fish.id, not discovered, nil, 1.24)
+	end
 	ChunkyUI.tintCardAura(previewStage, tileCol, not discovered, fish.rarity)
 	local stageStroke = previewStage:FindFirstChildOfClass("UIStroke")
 	if stageStroke then
@@ -403,10 +454,16 @@ local function refreshInspector(state: any)
 	end
 end
 
-local function rebuildGrid(state: any)
+local function rebuildGrid(state: any, resetScroll: boolean?)
 	if not gridScroll then
 		return
 	end
+
+	local isNightNow = workspace:GetAttribute("IsNightTide") == true
+	local prevCanvasPos = gridScroll.CanvasPosition
+	lastRenderedSignature = IndexController.computeGridSignature(state, activeZoneId, activeRarityId, isNightNow)
+	rebuildCount += 1
+	table.clear(tileStrokesById)
 
 	for _, ch in ipairs(gridScroll:GetChildren()) do
 		if ch:IsA("TextButton") then
@@ -476,6 +533,7 @@ local function rebuildGrid(state: any)
 			if isSelected then 3.2 else 2.2,
 			if isSelected then Palette.Colors.HarborBrass else Palette.Colors.OutlineDark
 		)
+		tileStrokesById[fish.id] = tileStroke
 
 		ChunkyUI.addCardAura(tile, tileCol, {
 			sunburst = true,
@@ -492,13 +550,13 @@ local function rebuildGrid(state: any)
 		tileScale.Parent = tile
 		tile.MouseEnter:Connect(function()
 			TweenService:Create(tileScale, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1.03 }):Play()
-			if not isSelected then
+			if fish.id ~= selectedFishId then
 				tileStroke.Color = Palette.Colors.PixelCorner
 			end
 		end)
 		tile.MouseLeave:Connect(function()
 			TweenService:Create(tileScale, TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
-			if not isSelected then
+			if fish.id ~= selectedFishId then
 				tileStroke.Color = Palette.Colors.OutlineDark
 			end
 		end)
@@ -589,8 +647,12 @@ local function rebuildGrid(state: any)
 		nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
 		tile.Activated:Connect(function()
+			if selectedFishId == fish.id then
+				return
+			end
 			selectedFishId = fish.id
-			rebuildGrid(State.get())
+			EffectsController.playSound("TabSwitch")
+			updateTileSelectionVisuals()
 			refreshInspector(State.get())
 		end)
 	end
@@ -601,7 +663,6 @@ local function rebuildGrid(state: any)
 	progressLabel.Text = string.format("%d / %d Discovered", foundInView, #list)
 
 	-- Update Top Zone Pills (counts, active styling, claimable dot & Night LIVE!)
-	local isNightNow = workspace:GetAttribute("IsNightTide") == true
 	for _, z in ipairs(ZONE_TABS) do
 		local btn = zoneButtons[z.id]
 		if btn then
@@ -665,6 +726,11 @@ local function rebuildGrid(state: any)
 	if recalcGrid then
 		recalcGrid()
 	end
+	if resetScroll then
+		gridScroll.CanvasPosition = Vector2.zero
+	else
+		gridScroll.CanvasPosition = prevCanvasPos
+	end
 	refreshInspector(state)
 end
 
@@ -717,8 +783,12 @@ function IndexController.mount(menusGui: ScreenGui)
 				layoutOrder = idx,
 				zIndex = 27,
 				onClick = function()
+					if activeRarityId == rName then
+						return
+					end
 					activeRarityId = rName
-					rebuildGrid(State.get())
+					EffectsController.playSound("TabSwitch")
+					rebuildGrid(State.get(), true)
 				end,
 			})
 			rarityRailButtons[rName] = btn
@@ -753,8 +823,12 @@ function IndexController.mount(menusGui: ScreenGui)
 			parent = zoneStrip,
 			zIndex = 28,
 			onClick = function()
+				if activeZoneId == z.id then
+					return
+				end
 				activeZoneId = z.id
-				rebuildGrid(State.get())
+				EffectsController.playSound("TabSwitch")
+				rebuildGrid(State.get(), true)
 			end,
 		})
 		btn.LayoutOrder = i
@@ -1158,18 +1232,35 @@ function IndexController.mount(menusGui: ScreenGui)
 	UiArrowTutorial.registerTarget("IndexClaimAll", claimAllBtn, "Top", "CLAIM!")
 
 	UIState.onChanged(function(snap)
-		if snap.activeMenu == "Index" then
-			rebuildGrid(State.get())
+		local isOpenNow = (snap.activeMenu == "Index")
+		if isOpenNow and not wasIndexOpen then
+			wasIndexOpen = true
+			local st = State.get()
+			local sig = IndexController.computeGridSignature(st, activeZoneId, activeRarityId, workspace:GetAttribute("IsNightTide") == true)
+			if sig ~= lastRenderedSignature then
+				rebuildGrid(st, false)
+			else
+				refreshInspector(st)
+			end
+		elseif not isOpenNow then
+			wasIndexOpen = false
 		end
 	end)
 	State.onChanged(function(st)
 		if UIState.isMenuOpen("Index") then
-			rebuildGrid(st)
+			local sig = IndexController.computeGridSignature(st, activeZoneId, activeRarityId, workspace:GetAttribute("IsNightTide") == true)
+			if sig ~= lastRenderedSignature then
+				rebuildGrid(st, false)
+			end
 		end
 	end)
 	workspace:GetAttributeChangedSignal("IsNightTide"):Connect(function()
 		if UIState.isMenuOpen("Index") then
-			rebuildGrid(State.get())
+			local st = State.get()
+			local sig = IndexController.computeGridSignature(st, activeZoneId, activeRarityId, workspace:GetAttribute("IsNightTide") == true)
+			if sig ~= lastRenderedSignature then
+				rebuildGrid(st, false)
+			end
 		end
 	end)
 end

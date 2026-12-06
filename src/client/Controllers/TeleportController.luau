@@ -175,7 +175,7 @@ function TeleportController.mount(menusGui: ScreenGui)
 			zIndex = 28,
 			onClick = function()
 				UIState.closeMenu()
-				EffectsController.playSound("UiClick")
+				EffectsController.playSound("TeleportWhoosh")
 				Net.get("TeleportStation"):FireServer(stationId)
 			end,
 		})

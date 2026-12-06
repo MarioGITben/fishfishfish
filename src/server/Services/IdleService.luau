@@ -17,6 +17,7 @@ local RodsConfig = require(Shared.Config.Rods)
 local ZonesConfig = require(Shared.Config.Zones)
 local Progression = require(Shared.Config.Progression)
 local Format = require(Shared.Util.Format)
+local CatchFilter = require(Shared.Util.CatchFilter)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -156,7 +157,7 @@ local function checkOfflineOnJoin(player: Player, data: DataService.PlayerData)
 	summary.autoCollectActive = overlapSec > 0
 	summary.autoCollectFraction = autoFrac
 
-	-- Count available unlocked fish for offline sales (existing stock + unlocked bucket/bag when Lv.8 Auto-Stock is active!)
+	-- Count available unlocked fish for offline sales (existing stock + unlocked Harbor Bucket catches when Lv.8 Auto-Stock is active; never touches manual Bag fish!)
 	local stock = data.marketStock or {}
 	local availableToSell: { DataService.CaughtFish } = {}
 	for _, item in ipairs(stock) do
@@ -181,7 +182,6 @@ local function checkOfflineOnJoin(player: Player, data: DataService.PlayerData)
 			end
 		end
 		appendUnlocked(data.bucketContents)
-		appendUnlocked(data.bagContents)
 	end
 
 	local soldCount = IdleService.computeOfflineSales(summary.cappedSeconds, data.customerLevel or 1, #availableToSell)
@@ -236,7 +236,8 @@ function IdleService.Init()
 		local addedFishValue = 0
 		local spotCount = math.max(1, math.min(3, math.floor(tonumber(data.autoRods) or 0)))
 
-		local filterActive = RodsConfig.canUseCatchFilter(data.equippedRod) and type(data.catchFilter) == "table"
+		local filterActive = RodsConfig.canUseCatchFilter(data.equippedRod) and CatchFilter.isActive(data.catchFilter)
+		local activeBountyId = if type(data.bounty) == "table" then data.bounty.fishId else nil
 		for idx = 1, summary.rodCatches do
 			if InventoryService.isBucketFull(player) then
 				break
@@ -244,7 +245,7 @@ function IdleService.Init()
 			local spotIdx = ((idx - 1) % spotCount) + 1
 			local rodLuck, rodMutMult = IdleService.resolvePlantedAutoRodStats(data, spotIdx)
 			-- Offline Auto-Rods cap strictly at Epic (Legendary & Mythic are Manual Rod offshore catches only!)
-			-- Re-roll up to 6 times when Catch Filter is active so filtered tiers don't silently drop offline fish!
+			-- Re-roll up to 6 times when Catch Filter is active so filtered tiers/weights don't silently drop offline fish!
 			local chosenRoll = nil
 			for _ = 1, 6 do
 				local roll = RollService.rollCatch(zoneId, rodLuck, rng, {
@@ -252,7 +253,17 @@ function IdleService.Init()
 					maxTierIndex = 3,
 					mutationChanceMult = rodMutMult,
 				})
-				if not filterActive or data.catchFilter[roll.rarity] ~= false then
+				if not filterActive then
+					chosenRoll = roll
+					break
+				end
+				local idxEntry = if type(data.index) == "table" then data.index[roll.fishId] else nil
+				local isNewIdx = (idxEntry == nil) or ((tonumber(idxEntry.caught) or 0) <= 0)
+				local skip = CatchFilter.evaluateSkip(data.catchFilter, roll, {
+					isNewIndex = isNewIdx,
+					activeBountyFishId = activeBountyId,
+				})
+				if not skip then
 					chosenRoll = roll
 					break
 				end
@@ -294,12 +305,11 @@ function IdleService.Init()
 			if not canAutoStock then
 				return nil
 			end
-			for _, srcList in ipairs({ data.bucketContents, data.bagContents }) do
-				if type(srcList) == "table" then
-					for idx, cand in ipairs(srcList) do
-						if type(cand) == "table" and cand.locked ~= true then
-							return table.remove(srcList, idx)
-						end
+			-- Strictly stock passive Harbor Bucket fish only (manual Bag catches stay safe in Inventory!)
+			if type(data.bucketContents) == "table" then
+				for idx, cand in ipairs(data.bucketContents) do
+					if type(cand) == "table" and cand.locked ~= true then
+						return table.remove(data.bucketContents, idx)
 					end
 				end
 			end

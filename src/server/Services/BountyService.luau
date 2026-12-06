@@ -73,11 +73,13 @@ function BountyService.Init()
 
 		if caught.fishId == data.bounty.fishId then
 			local reward = data.bounty.reward
+			local xpReward = math.max(50, math.floor(reward * 0.35))
 			local completedFishId = data.bounty.fishId
 			data.bounty.completedCount += 1
 			data.bounty = BountyService.rollBountyForData(data)
 
 			DataService.addMoney(player, reward)
+			DataService.addXp(player, xpReward)
 			local pearlReward = RetentionConfig.Pearls.bountyPearlReward
 			if pearlReward > 0 then
 				DataService.addPearls(player, pearlReward)
@@ -87,6 +89,7 @@ function BountyService.Init()
 			Net.get("BountyCompleted"):FireClient(player, {
 				fishId = completedFishId,
 				reward = reward,
+				xp = xpReward,
 				pearls = pearlReward,
 				nextBounty = data.bounty,
 			})

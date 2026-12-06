@@ -78,6 +78,7 @@ function QuestService.reconcileProgress(player: Player, silent: boolean?)
 	local origProg = data.questProgress
 	local advancedCount = 0
 	local bonusMoney = 0
+	local bonusXp = 0
 	local bonusPearls = 0
 
 	while true do
@@ -90,6 +91,7 @@ function QuestService.reconcileProgress(player: Player, silent: boolean?)
 			data.questProgress = 0
 			advancedCount += 1
 			bonusMoney += step.rewardMoney or 0
+			bonusXp += step.rewardXp or 0
 			local pGain = step.rewardPearls or (if step.id == "BuyAutoRod" then RetentionConfig.Pearls.questAutoRodPearlReward else 0)
 			bonusPearls += pGain
 		else
@@ -106,6 +108,9 @@ function QuestService.reconcileProgress(player: Player, silent: boolean?)
 	if advancedCount > 0 then
 		if bonusMoney > 0 then
 			DataService.addMoney(player, bonusMoney)
+		end
+		if bonusXp > 0 then
+			DataService.addXp(player, bonusXp)
 		end
 		if bonusPearls > 0 then
 			DataService.addPearls(player, bonusPearls)
@@ -139,17 +144,21 @@ local function advance(player: Player, expectedStepId: string, delta: number)
 	data.questProgress = math.min(step.target, data.questProgress + delta)
 	if data.questProgress >= step.target then
 		local reward = step.rewardMoney
+		local xpGain = step.rewardXp or 0
 		data.questStep += 1
 		data.questProgress = 0
 		if reward > 0 then
 			DataService.addMoney(player, reward)
 		end
-		local extraMsg = ""
+		if xpGain > 0 then
+			DataService.addXp(player, xpGain)
+		end
+		local extraMsg = if xpGain > 0 then (" +" .. tostring(xpGain) .. " XP") else ""
 		local pearlGain = step.rewardPearls or (if step.id == "BuyAutoRod" then RetentionConfig.Pearls.questAutoRodPearlReward else 0)
 		if pearlGain > 0 then
 			DataService.addPearls(player, pearlGain)
 			Net.get("PearlDropped"):FireClient(player, { amount = pearlGain, source = "StarterQuest" })
-			extraMsg = " + " .. tostring(pearlGain) .. " Pearl!"
+			extraMsg ..= " + " .. tostring(pearlGain) .. " Pearl!"
 		end
 		-- Auto-advance any subsequent steps that this player ALREADY owns/completed!
 		QuestService.reconcileProgress(player, true)
@@ -205,6 +214,11 @@ function QuestService.claimMission(player: Player, missionId: any): (boolean, st
 	if mCfg.rewardMoney > 0 then
 		DataService.addMoney(player, mCfg.rewardMoney)
 	end
+	local xpTxt = ""
+	if (mCfg.rewardXp or 0) > 0 then
+		DataService.addXp(player, mCfg.rewardXp)
+		xpTxt = " | +" .. tostring(mCfg.rewardXp) .. " XP"
+	end
 	local pearlTxt = ""
 	if mCfg.rewardPearls > 0 then
 		DataService.addPearls(player, mCfg.rewardPearls)
@@ -215,7 +229,7 @@ function QuestService.claimMission(player: Player, missionId: any): (boolean, st
 	DataService.saveNow(player)
 	Net.get("RewardClaimed"):FireClient(player, {
 		title = "Mission Reward Claimed!",
-		rewardText = string.format("+$%d%s", mCfg.rewardMoney, pearlTxt),
+		rewardText = string.format("+$%d%s%s", mCfg.rewardMoney, xpTxt, pearlTxt),
 		icon = "⭐",
 		subtitle = mCfg.title .. " completed! Mission restarted.",
 	})

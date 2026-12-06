@@ -26,6 +26,18 @@ local RodToolService = {}
 
 RodToolService.HELD_FISH_UPSCALE = 1.65
 
+local unequipRodListeners: { (Player) -> () } = {}
+
+function RodToolService.onUnequipRod(cb: (Player) -> ())
+	table.insert(unequipRodListeners, cb)
+end
+
+local function notifyUnequipRod(player: Player)
+	for _, cb in ipairs(unequipRodListeners) do
+		task.spawn(cb, player)
+	end
+end
+
 -- Pure, unit-testable held-in-hand fish scale resolver (~1.65x bold trophy flex across all rarities + Giant scaling!)
 function RodToolService.computeHeldFishScale(fishId: string, rarity: string, weight: number?): number
 	local fInfo = FishConfig.ById[fishId]
@@ -362,10 +374,12 @@ function RodToolService.Init()
 			return
 		end
 		if slotKind == "Empty" then
+			notifyUnequipRod(player)
 			RodToolService.unequipHandTools(player)
 		elseif slotKind == "Rod" then
 			RodToolService.giveEquippedRod(player)
 		elseif slotKind == "Fish" and type(fishUid) == "string" then
+			notifyUnequipRod(player)
 			RodToolService.equipFlexFish(player, fishUid)
 		end
 	end)

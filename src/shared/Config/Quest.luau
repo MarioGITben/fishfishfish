@@ -8,6 +8,7 @@ export type QuestStep = {
 	arrowTarget: string, -- "Plot:<PartName>" resolves inside player's own harbor plot
 	uiArrowTarget: string?, -- Optional 2D UI tab/button arrow key
 	rewardMoney: number,
+	rewardXp: number,
 	rewardPearls: number?,
 }
 
@@ -17,6 +18,7 @@ export type RepeatableMission = {
 	prompt: string,
 	target: number,
 	rewardMoney: number,
+	rewardXp: number,
 	rewardPearls: number,
 }
 
@@ -30,6 +32,7 @@ local Steps: { QuestStep } = {
 		target = 5,
 		arrowTarget = "Plot:PlotWater",
 		rewardMoney = 25,
+		rewardXp = 20,
 	},
 	{
 		id = "StockFish",
@@ -38,6 +41,7 @@ local Steps: { QuestStep } = {
 		target = 1,
 		arrowTarget = "Plot:MarketCounter",
 		rewardMoney = 30,
+		rewardXp = 25,
 	},
 	{
 		id = "CollectCash",
@@ -46,15 +50,17 @@ local Steps: { QuestStep } = {
 		target = 1,
 		arrowTarget = "Plot:CashRegister",
 		rewardMoney = 35,
+		rewardXp = 30,
 	},
 	{
 		id = "BuyBag",
 		title = "Upgrade Your Bag",
-		prompt = "Walk to your plot's Bag Merchant NPC & buy Canvas Sack ($200)!",
+		prompt = "Walk to your plot's Harbor Quartermaster NPC & buy Canvas Sack ($200)!",
 		target = 1,
 		arrowTarget = "Plot:BagMerchant",
 		uiArrowTarget = "ShopTab_Bags",
 		rewardMoney = 50,
+		rewardXp = 40,
 	},
 	{
 		id = "BuyAutoRod",
@@ -63,6 +69,7 @@ local Steps: { QuestStep } = {
 		target = 1,
 		arrowTarget = "Plot:RodSpot1",
 		rewardMoney = 100,
+		rewardXp = 75,
 		rewardPearls = 1,
 	},
 }
@@ -75,6 +82,7 @@ local RepeatableMissions: { RepeatableMission } = {
 		prompt = "Catch 10 fish with your rod",
 		target = 10,
 		rewardMoney = 120,
+		rewardXp = 45,
 		rewardPearls = 0,
 	},
 	{
@@ -83,6 +91,7 @@ local RepeatableMissions: { RepeatableMission } = {
 		prompt = "Sell 10 fish to harbor customers",
 		target = 10,
 		rewardMoney = 180,
+		rewardXp = 65,
 		rewardPearls = 1,
 	},
 	{
@@ -91,6 +100,7 @@ local RepeatableMissions: { RepeatableMission } = {
 		prompt = "Catch a Rare or better fish",
 		target = 1,
 		rewardMoney = 220,
+		rewardXp = 80,
 		rewardPearls = 1,
 	},
 }

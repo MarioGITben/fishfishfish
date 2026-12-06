@@ -10,6 +10,7 @@ local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -23,6 +24,7 @@ local RodModelBuilder = require(Shared.Util.RodModelBuilder)
 local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local InputMode = require(script.Parent.Parent.UI.InputMode)
+local EffectsController = require(script.Parent.EffectsController)
 
 local LoadingScreenController = {}
 
@@ -373,9 +375,9 @@ function LoadingScreenController.beginPreload()
 			end
 		end
 
-		-- STAGE 2 (22% -> 50%): Preload Skybox, Water textures & ReplicatedStorage Assets
-		setProgress(0.26, "Preloading Ocean Sky & Textures...")
-		local preloadTargets: { Instance } = {}
+		-- STAGE 2 (22% -> 50%): Preload Skybox, Water textures, ReplicatedStorage Assets & Unique SFX Audio IDs
+		setProgress(0.26, "Preloading Ocean Sky, Textures & Audio...")
+		local preloadTargets: { any } = {}
 		local sky = Lighting:FindFirstChild("HarborSky")
 		if sky then
 			table.insert(preloadTargets, sky)
@@ -393,6 +395,22 @@ function LoadingScreenController.beginPreload()
 			local fusion = hw:FindFirstChild("FusionStation")
 			if fusion then table.insert(preloadTargets, fusion) end
 		end
+		-- Preload every unique SFX asset ID via Sound instances so ContentProvider decodes them as Audio (zero asset-type warnings!)
+		local preloadAudioFolder = Instance.new("Folder")
+		preloadAudioFolder.Name = "_LoadingAudioPreload"
+		preloadAudioFolder.Parent = SoundService
+		local seenAudioIds: { [string]: boolean } = {}
+		for key, def in pairs(EffectsController.getSfxRegistry()) do
+			if type(def.id) == "string" and def.id ~= "" and not seenAudioIds[def.id] then
+				seenAudioIds[def.id] = true
+				local snd = Instance.new("Sound")
+				snd.Name = "Preload_" .. key
+				snd.SoundId = def.id
+				snd.Volume = 0
+				snd.Parent = preloadAudioFolder
+				table.insert(preloadTargets, snd)
+			end
+		end
 		if #preloadTargets > 0 then
 			local donePreload = false
 			task.spawn(function()
@@ -400,6 +418,9 @@ function LoadingScreenController.beginPreload()
 					ContentProvider:PreloadAsync(preloadTargets)
 				end)
 				donePreload = true
+				if preloadAudioFolder.Parent then
+					preloadAudioFolder:Destroy()
+				end
 			end)
 			local preStart = os.clock()
 			while not donePreload and (os.clock() - preStart) < 3.5 do
@@ -407,6 +428,11 @@ function LoadingScreenController.beginPreload()
 				setProgress(0.26 + pFrac * 0.24, "Preloading Harbor Textures & Audio...")
 				task.wait(0.10)
 			end
+			if donePreload and preloadAudioFolder.Parent then
+				preloadAudioFolder:Destroy()
+			end
+		else
+			preloadAudioFolder:Destroy()
 		end
 		setProgress(0.50, "Warming 3D Fish & Rod Models...")
 

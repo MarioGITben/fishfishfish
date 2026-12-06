@@ -98,8 +98,9 @@ function MarketService.onCustomerSale(cb: (Player, number) -> ())
 	table.insert(onCustomerSaleCallbacks, cb)
 end
 
--- Pure helper (unit-testable): Lv.8+ Auto-Stocking fills open stall slots from unlocked Bucket fish first, then unlocked Bag fish!
--- Strictly NEVER touches `locked == true` trophies so Rare+ collections stay 100% protected.
+-- Pure helper (unit-testable): Lv.8+ Auto-Stocking fills open stall slots STRICTLY from unlocked Harbor Bucket fish (Auto-Rods & Nets)!
+-- NEVER touches data.bagContents (manual rod catches stay safely in the player's Inventory until stocked/sold manually!)
+-- and strictly NEVER touches `locked == true` trophies so Rare+ collections stay 100% protected.
 function MarketService.autoStockUnlockedFish(data: DataService.PlayerData): number
 	local stockCap = DataService.getMarketStockCapacity(data)
 	local freeSlots = math.max(0, stockCap - #data.marketStock)
@@ -108,29 +109,22 @@ function MarketService.autoStockUnlockedFish(data: DataService.PlayerData): numb
 	end
 
 	local moved = 0
-	local function pullFrom(sourceList: { DataService.CaughtFish })
+	if type(data.bucketContents) == "table" then
 		local idx = 1
-		while idx <= #sourceList and moved < freeSlots do
-			local candidate = sourceList[idx]
+		while idx <= #data.bucketContents and moved < freeSlots do
+			local candidate = data.bucketContents[idx]
 			if type(candidate) ~= "table" then
-				table.remove(sourceList, idx)
+				table.remove(data.bucketContents, idx)
 			elseif candidate.locked == true then
 				idx += 1
 			else
-				local fish = table.remove(sourceList, idx)
+				local fish = table.remove(data.bucketContents, idx)
 				if fish then
 					table.insert(data.marketStock, fish)
 					moved += 1
 				end
 			end
 		end
-	end
-
-	if type(data.bucketContents) == "table" then
-		pullFrom(data.bucketContents)
-	end
-	if moved < freeSlots and type(data.bagContents) == "table" then
-		pullFrom(data.bagContents)
 	end
 	return moved
 end
@@ -612,7 +606,7 @@ function MarketService.Start()
 
 				if runAutoCheck then
 					local changed = false
-					-- Lv.8+ Auto-Stocking: automatically move unlocked Bucket + Bag fish into open Stall slots!
+					-- Lv.8+ Auto-Stocking: automatically move unlocked Harbor Bucket (Auto-Rod / Net) fish into open Stall slots (never touches manual Bag catches!)
 					if
 						Progression.isUnlocked("Automation", "AutoStock", data.level)
 						and (not data.settings or data.settings.autoStock ~= false)

@@ -25,6 +25,7 @@ local SizeTiers = require(Shared.Config.SizeTiers)
 local TitlesConfig = require(Shared.Config.Titles)
 local Progression = require(Shared.Config.Progression)
 local Format = require(Shared.Util.Format)
+local CatchFilter = require(Shared.Util.CatchFilter)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 
@@ -72,7 +73,7 @@ export type PlayerData = {
 	lastDailyClaim: number,
 	potions: { [string]: number },
 	activeLuckBoost: ActiveLuckBoost?,
-	catchFilter: { [string]: boolean },
+	catchFilter: CatchFilter.CatchFilterConfig,
 	equippedTitle: string?,
 	bait: { [string]: number },
 	equippedBait: string?,
@@ -172,14 +173,7 @@ function DataService.createDefaultData(): PlayerData
 			MegaLuckPotion = 0,
 		},
 		activeLuckBoost = nil,
-		catchFilter = {
-			Common = true,
-			Uncommon = true,
-			Rare = true,
-			Epic = true,
-			Legendary = true,
-			Mythic = true,
-		},
+		catchFilter = CatchFilter.createDefault(),
 		equippedTitle = nil,
 		bait = {},
 		equippedBait = nil,
@@ -397,23 +391,8 @@ function DataService.reconcile(saved: any): PlayerData
 		merged.potions = if type(merged.potions) == "table" then merged.potions else {}
 	end
 
-	-- Migration v5 -> v6: Rarity Catch Filter & Equippable Player Titles
-	local cleanFilter: { [string]: boolean } = {}
-	local rawFilter = if type(merged.catchFilter) == "table" then merged.catchFilter else {}
-	local enabledTiers = 0
-	for _, rId in ipairs(RarityConfig.Order) do
-		local v = if rawFilter[rId] == nil then true else (rawFilter[rId] == true)
-		cleanFilter[rId] = v
-		if v then
-			enabledTiers += 1
-		end
-	end
-	if enabledTiers == 0 then
-		for _, rId in ipairs(RarityConfig.Order) do
-			cleanFilter[rId] = true
-		end
-	end
-	merged.catchFilter = cleanFilter
+	-- Migration v5 -> v7: Rarity + Weight + Safety Keep Catch Filter & Equippable Player Titles
+	merged.catchFilter = CatchFilter.normalize(merged.catchFilter)
 	if type(merged.equippedTitle) == "string" then
 		local migratedTitle = TitlesConfig.LegacyMigrations[merged.equippedTitle]
 		if migratedTitle then
@@ -1325,48 +1304,51 @@ function DataService.Init()
 		DataService.syncClient(player)
 	end)
 
-	-- Rarity Catch Filter Toggle (exclusively unlocked when equipping CaptainRod or above!)
-	Net.get("UpdateCatchFilter").OnServerEvent:Connect(function(player, rarityId, enabled)
-		if not RateLimiter.allow(player, "UpdateCatchFilter", 0.12) or type(rarityId) ~= "string" or type(enabled) ~= "boolean" then
-			return
-		end
-		if not RarityConfig.Tiers[rarityId] then
+	-- Unified Rarity + Min Weight + Trophy Safety Catch Filter Update (available on ALL rods!)
+	Net.get("UpdateCatchFilter").OnServerEvent:Connect(function(player, keyOrRarity, value)
+		if not RateLimiter.allow(player, "UpdateCatchFilter", 0.10) or type(keyOrRarity) ~= "string" then
 			return
 		end
 		local data = profiles[player]
 		if not data then
 			return
 		end
-		if not RodsConfig.canUseCatchFilter(data.equippedRod) then
-			Net.get("ActionError"):FireClient(player, {
-				code = "FilterRequiresCaptainRod",
-				message = "🔒 Equip Harbor Captain Rod (or higher) to use Rarity Catch Filter!",
-			})
-			return
-		end
-		if type(data.catchFilter) ~= "table" then
-			data.catchFilter = {}
-			for _, r in ipairs(RarityConfig.Order) do
-				data.catchFilter[r] = true
-			end
-		end
-		-- Enforce at least 1 rarity tier stays enabled so player can never block 100% of catches!
-		if not enabled then
-			local othersOn = 0
-			for _, r in ipairs(RarityConfig.Order) do
-				if r ~= rarityId and data.catchFilter[r] ~= false then
-					othersOn += 1
-				end
-			end
-			if othersOn == 0 then
-				Net.get("ActionError"):FireClient(player, {
-					code = "FilterNeedOne",
-					message = "At least 1 rarity tier must stay enabled in your Catch Filter!",
-				})
+		data.catchFilter = CatchFilter.normalize(data.catchFilter)
+
+		if keyOrRarity == "Preset" and type(value) == "string" then
+			if not CatchFilter.applyPreset(data.catchFilter, value) then
 				return
 			end
+		elseif keyOrRarity == "MinWeight" then
+			data.catchFilter.minWeight = CatchFilter.sanitizeMinWeight(value)
+		elseif keyOrRarity == "KeepMutated" and type(value) == "boolean" then
+			data.catchFilter.keepMutated = value
+		elseif keyOrRarity == "KeepGiants" and type(value) == "boolean" then
+			data.catchFilter.keepGiants = value
+		elseif keyOrRarity == "KeepNewIndex" and type(value) == "boolean" then
+			data.catchFilter.keepNewIndex = value
+		elseif RarityConfig.Tiers[keyOrRarity] and type(value) == "boolean" then
+			-- Enforce at least 1 rarity tier stays enabled so player can never block 100% of catches!
+			if not value then
+				local othersOn = 0
+				for _, r in ipairs(RarityConfig.Order) do
+					if r ~= keyOrRarity and data.catchFilter[r] ~= false then
+						othersOn += 1
+					end
+				end
+				if othersOn == 0 then
+					Net.get("ActionError"):FireClient(player, {
+						code = "FilterNeedOne",
+						message = "At least 1 rarity tier must stay enabled in your Catch Filter!",
+					})
+					return
+				end
+			end
+			data.catchFilter[keyOrRarity] = value
+		else
+			return
 		end
-		data.catchFilter[rarityId] = enabled
+
 		DataService.syncClient(player)
 		DataService.saveNow(player)
 	end)

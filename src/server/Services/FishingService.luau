@@ -15,6 +15,7 @@ local BaitConfig = require(Shared.Config.Bait)
 local Progression = require(Shared.Config.Progression)
 local SizeTiers = require(Shared.Config.SizeTiers)
 local WaterCheck = require(Shared.Util.WaterCheck)
+local CatchFilter = require(Shared.Util.CatchFilter)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -109,6 +110,13 @@ local function sendCastError(player: Player, code: string, message: string)
 	})
 end
 
+function FishingService.cancelCast(player: Player, reason: string?)
+	if states[player] ~= nil then
+		clearState(player)
+		Net.get("FishEscaped"):FireClient(player, { reason = reason or "UnequippedRod" })
+	end
+end
+
 function FishingService.handleCast(player: Player, aimedPos: any?)
 	if not RateLimiter.allow(player, "Cast", 0.4) then
 		return
@@ -144,10 +152,13 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 		return
 	end
 
-	-- Seamless UX: if player was flexing a 3D fish in hand and taps Cast, auto-swap back to their Fishing Rod!
+	-- Strict held-rod check: players MUST have a Fishing Rod equipped in hand (Slot [1]) to cast!
+	-- Prevents Auto-Fish or rogue cast events from fishing while flexing a fish on hotbar slots [2..5] or empty hand.
 	local heldTool = character:FindFirstChildOfClass("Tool")
 	if not heldTool or heldTool:GetAttribute("RodId") == nil then
-		RodToolService.giveEquippedRod(player)
+		Net.get("FishEscaped"):FireClient(player, { reason = "NoRodEquipped" })
+		sendCastError(player, "NoRodEquipped", "Equip your Fishing Rod [1] to fish!")
+		return
 	end
 
 	-- Strict 6-layer server-authoritative open-water verification (NEVER trust client coords!)
@@ -164,25 +175,42 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 	local splashPos = check.splashPos
 
 	-- Every open harbor/ocean water surface ("ShallowDock", "DeepOcean") is fishable;
-	-- "CoralBay" and "MythicZone" are gated by arriving via boat!
+	-- Co-op Friendly: any player riding/standing on ANY boat (their own OR a friend's boat, even if their own boat is parked at Harbor!)
+	-- or standing physically on Coral Bay / Mythic Zone island land can fish out of the harbor seamlessly!
+	if character:GetAttribute("BoatMoving") == true then
+		Net.get("FishEscaped"):FireClient(player, { reason = "BoatMoving" })
+		sendCastError(player, "BoatMoving", "Wait for the boat to stop moving before casting!")
+		return
+	end
 	if zoneId ~= "CoralBay" and zoneId ~= "MythicZone" and zoneId ~= "ShallowDock" and zoneId ~= "DeepOcean" and not data.zones[zoneId] then
 		Net.get("FishEscaped"):FireClient(player, { reason = "ZoneLocked", zoneId = zoneId })
 		sendCastError(player, "ZoneLocked", "Unlock this fishing zone first!")
 		return
 	end
-	if zoneId == "DeepOcean" and not (character:GetAttribute("OnBoat") == true) then
+	local onAnyBoat = (character:GetAttribute("OnBoat") == true)
+	local function isPhysicallyInsideIsland(islandName: string, boundsName: string, pos: Vector3): boolean
+		local isl = workspace:FindFirstChild(islandName)
+		local bnd = if isl then isl:FindFirstChild(boundsName, true) else nil
+		if bnd and bnd:IsA("BasePart") then
+			local rel = bnd.CFrame:PointToObjectSpace(pos)
+			local half = bnd.Size * 0.5
+			return math.abs(rel.X) <= (half.X + 35) and math.abs(rel.Z) <= (half.Z + 35) and pos.Y >= 2.2
+		end
+		return false
+	end
+	if zoneId == "DeepOcean" and not onAnyBoat then
 		Net.get("FishEscaped"):FireClient(player, { reason = "NeedBoat" })
-		sendCastError(player, "NeedBoat", "Sail your Boat out to the Open Sea to fish Deep Ocean waters!")
+		sendCastError(player, "NeedBoat", "Sail out on a Boat (yours or a friend's!) to fish Deep Ocean waters!")
 		return
 	end
-	if zoneId == "CoralBay" and not DataService.isOnCoralBay(player) and not (character:GetAttribute("OnBoat") == true) then
+	if zoneId == "CoralBay" and not DataService.isOnCoralBay(player) and not onAnyBoat and not isPhysicallyInsideIsland("CoralBayIsland", "CoralBayBounds", root.Position) then
 		Net.get("FishEscaped"):FireClient(player, { reason = "NeedBoat" })
-		sendCastError(player, "NeedBoat", "Buy a Boat at the Harbor Shop to sail to Coral Bay!")
+		sendCastError(player, "NeedBoat", "Sail on a Boat (yours or a friend's!) to fish at Coral Bay!")
 		return
 	end
-	if zoneId == "MythicZone" and not DataService.isOnMythicZone(player) and not (character:GetAttribute("OnBoat") == true) then
+	if zoneId == "MythicZone" and not DataService.isOnMythicZone(player) and not onAnyBoat and not isPhysicallyInsideIsland("MythicZoneIsland", "MythicZoneBounds", root.Position) then
 		Net.get("FishEscaped"):FireClient(player, { reason = "NeedBoat" })
-		sendCastError(player, "NeedBoat", "Buy a Boat at the Harbor Shop to sail to the Mythic Zone!")
+		sendCastError(player, "NeedBoat", "Sail on a Boat (yours or a friend's!) to fish in the Mythic Zone!")
 		return
 	end
 	if zoneId == "MythicZone" then
@@ -288,17 +316,31 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				roll.value = math.max(1, math.floor(roll.value * valueMult + 0.5))
 			end
 
-			-- Rarity Catch Filter (unlocked exclusively on CaptainRod and above!)
+			-- Unified Rarity + Min Weight + Trophy/Bounty Safety Catch Filter (unlocked for ALL rods; CaptainRod+ gets faster skip bounce!)
 			if not current.isFirstCatch and RodsConfig.canUseCatchFilter(liveData.equippedRod) then
-				if type(liveData.catchFilter) == "table" and liveData.catchFilter[roll.rarity] == false then
+				local idxEntry = if type(liveData.index) == "table" then liveData.index[roll.fishId] else nil
+				local isNewIdx = (idxEntry == nil) or ((tonumber(idxEntry.caught) or 0) <= 0)
+				local activeBountyId = if type(liveData.bounty) == "table" then liveData.bounty.fishId else nil
+				local shouldSkip, skipReason = CatchFilter.evaluateSkip(liveData.catchFilter, roll, {
+					isNewIndex = isNewIdx,
+					activeBountyFishId = activeBountyId,
+				})
+				if shouldSkip then
 					lastCastEnd[player] = os.clock()
+					local minW = if type(liveData.catchFilter) == "table" then CatchFilter.sanitizeMinWeight(liveData.catchFilter.minWeight) else 0
 					Net.get("FilterSkipped"):FireClient(player, {
 						rarity = roll.rarity,
+						weight = roll.weight,
+						minWeight = minW,
+						reason = skipReason or "Rarity",
 						splashPos = current.waterPoint,
 					})
+					local fastBounce = RodsConfig.hasFastSkipBounce(liveData.equippedRod)
+					local bounceMin = if fastBounce then 0.55 else 0.85
+					local bounceMax = if fastBounce then 1.05 else 1.45
 					local skipDelay = math.max(
-						Progression.Wait.CastCooldownSeconds,
-						rng:NextNumber(0.75, 1.35) * Progression.Wait.BiteDelayScale
+						if fastBounce then 1.0 else Progression.Wait.CastCooldownSeconds,
+						rng:NextNumber(bounceMin, bounceMax) * Progression.Wait.BiteDelayScale
 					)
 					scheduleBite(skipDelay)
 					return
@@ -529,6 +571,10 @@ function FishingService.Init()
 
 	Net.get("Reel").OnServerEvent:Connect(function(player, token, isAuto)
 		FishingService.handleReel(player, token, isAuto)
+	end)
+
+	RodToolService.onUnequipRod(function(player)
+		FishingService.cancelCast(player, "UnequippedRod")
 	end)
 
 	PlotService.onTeleportHome(function(player)

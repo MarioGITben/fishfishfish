@@ -649,7 +649,7 @@ local function wireSkyTelescopePrompt(stallModel: Model)
 			prompt.Parent = desc
 
 			prompt.Triggered:Connect(function()
-				EffectsController.playSound("RareJingle")
+				EffectsController.playSound("RareHarmonic")
 				local isNight = workspace:GetAttribute("IsNightTide") == true
 				local remSec = math.max(0, math.floor(tonumber(workspace:GetAttribute("NightTideRemaining")) or 0))
 				local cycleTxt = if isNight
@@ -1812,6 +1812,7 @@ local function handleAutoRodCatch(payload: any)
 		if rod then
 			animateSpringRod(rod)
 			EffectsController.spawnSplash(rod.waterPos, 1.1)
+			EffectsController.playSoundAt("AutoRodPlop", rod.waterPos)
 			flyFishToBucket(pv.plotModel, rod.waterPos, fishId, mutation)
 		end
 	else
@@ -1820,6 +1821,7 @@ local function handleAutoRodCatch(payload: any)
 		if water then
 			local startPos = Vector3.new(water.Position.X + 6, water.Position.Y + water.Size.Y * 0.5, water.Position.Z + 8)
 			EffectsController.spawnSplash(startPos, 0.9)
+			EffectsController.playSoundAt("AutoRodPlop", startPos, { pitch = 0.88 })
 			flyFishToBucket(pv.plotModel, startPos, fishId, mutation)
 		end
 	end

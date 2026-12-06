@@ -6,6 +6,7 @@
 --   and viewport-safe detached right-side rarity rail!
 -- • Crisp pop-in (Center) or slide-in (Right) animations, single-menu UIState integration, tap-outside close
 
+local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -165,11 +166,35 @@ function SidePanel.create(props: {
 	end)
 
 	local isShown = false
+	local function playMenuSwoosh(opening: boolean)
+		if SoundService:GetAttribute("_HarborSfxMuted") == true then
+			return
+		end
+		pcall(function()
+			local s = Instance.new("Sound")
+			s.SoundId = "rbxassetid://9126015484"
+			s.Volume = if opening then 0.16 else 0.13
+			s.PlaybackSpeed = (if opening then 1.68 else 1.22) + (math.random() - 0.5) * 0.04
+			local grp = SoundService:FindFirstChild("HarborSfxGroup")
+			if grp and grp:IsA("SoundGroup") then
+				s.SoundGroup = grp
+			end
+			s.Parent = SoundService
+			s:Play()
+			task.delay(0.8, function()
+				if s.Parent then
+					s:Destroy()
+				end
+			end)
+		end)
+	end
+
 	local function setVisible(visible: boolean)
 		if visible == isShown then
 			return
 		end
 		isShown = visible
+		playMenuSwoosh(visible)
 		if visible then
 			backdrop.Visible = true
 			if layoutMode == "Center" then

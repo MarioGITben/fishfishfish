@@ -311,8 +311,16 @@ local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number
 	}
 end
 
--- Rarity Catch Filter perk: exclusively unlocked on Harbor Captain Rod (order >= 4) and above!
+-- Rarity & Weight Catch Filter: unlocked for ALL rods (Lv.1+!) so Player Auto-Fishing & Filter Guide work immediately!
+-- CaptainRod+ owners still enjoy a faster re-bite bounce when skipping filtered catches (see FishingService).
 local function canUseCatchFilter(rodId: string?): boolean
+	if type(rodId) ~= "string" then
+		return false
+	end
+	return ById[rodId] ~= nil
+end
+
+local function hasFastSkipBounce(rodId: string?): boolean
 	if type(rodId) ~= "string" then
 		return false
 	end
@@ -332,4 +340,5 @@ return {
 	getAutoFishReelInterval = getAutoFishReelInterval,
 	canUseAutoTap = canUseAutoTap,
 	canUseCatchFilter = canUseCatchFilter,
+	hasFastSkipBounce = hasFastSkipBounce,
 }

@@ -137,18 +137,59 @@ local function ensureAuraVfxLoop()
 	end)
 end
 
+local lastUiClickAt = 0
+local lastUiHoverAt = 0
+
+local function attachSfxGroup(s: Sound)
+	local grp = SoundService:FindFirstChild("HarborSfxGroup")
+	if grp and grp:IsA("SoundGroup") then
+		s.SoundGroup = grp
+	end
+end
+
 local function playUiClick()
 	if SoundService:GetAttribute("_HarborSfxMuted") == true then
 		return
 	end
+	local now = os.clock()
+	if (now - lastUiClickAt) < 0.04 then
+		return
+	end
+	lastUiClickAt = now
 	pcall(function()
 		local s = Instance.new("Sound")
-		s.SoundId = "rbxasset://sounds/button.wav"
-		s.Volume = 0.20
-		s.PlaybackSpeed = 1.24 + (math.random() - 0.5) * 0.08
+		s.SoundId = "rbxassetid://74354585591493"
+		s.Volume = 0.24
+		s.PlaybackSpeed = 1.06 + (math.random() - 0.5) * 0.06
+		attachSfxGroup(s)
 		s.Parent = SoundService
 		s:Play()
 		task.delay(0.8, function()
+			if s.Parent then
+				s:Destroy()
+			end
+		end)
+	end)
+end
+
+local function playUiHover()
+	if SoundService:GetAttribute("_HarborSfxMuted") == true then
+		return
+	end
+	local now = os.clock()
+	if (now - lastUiHoverAt) < 0.055 then
+		return
+	end
+	lastUiHoverAt = now
+	pcall(function()
+		local s = Instance.new("Sound")
+		s.SoundId = "rbxassetid://92708987611847"
+		s.Volume = 0.08
+		s.PlaybackSpeed = 1.08 + (math.random() - 0.5) * 0.05
+		attachSfxGroup(s)
+		s.Parent = SoundService
+		s:Play()
+		task.delay(0.5, function()
 			if s.Parent then
 				s:Destroy()
 			end
@@ -385,6 +426,7 @@ function ChunkyUI.createGlossyButton(props: {
 		baseStrokeCol = borderStroke.Color
 		borderStroke.Color = Palette.Colors.HarborBrass
 		topEdge.BackgroundTransparency = 0.56
+		playUiHover()
 	end)
 	btn.MouseButton1Down:Connect(function()
 		TweenService:Create(uiScale, snapDown, { Scale = 0.94 }):Play()

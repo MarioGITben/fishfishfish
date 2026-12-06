@@ -15,6 +15,7 @@ local ZonesConfig = require(Shared.Config.Zones)
 local RarityConfig = require(Shared.Config.Rarity)
 local RetentionConfig = require(Shared.Config.Retention)
 local Progression = require(Shared.Config.Progression)
+local CatchFilter = require(Shared.Util.CatchFilter)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -161,10 +162,19 @@ function BucketService.Start()
 								isNight = isNight,
 								maxTierIndex = 3, -- Epic max: Legendary & Mythic are strictly Manual Rod offshore catches!
 							})
-							-- Auto-Rods equipped with CaptainRod+ also respect the player's Rarity Catch Filter!
+							-- Planted Auto-Rods honor the player's Rarity + Min Weight Catch Filter (while protecting Bounty / New Index / Mutated!)
 							local spotRodId = spotInfo.rodId or data.equippedRod
-							if RodsConfig.canUseCatchFilter(spotRodId) and type(data.catchFilter) == "table" and data.catchFilter[roll.rarity] == false then
-								continue
+							if RodsConfig.canUseCatchFilter(spotRodId) then
+								local idxEntry = if type(data.index) == "table" then data.index[roll.fishId] else nil
+								local isNewIdx = (idxEntry == nil) or ((tonumber(idxEntry.caught) or 0) <= 0)
+								local activeBountyId = if type(data.bounty) == "table" then data.bounty.fishId else nil
+								local skip = CatchFilter.evaluateSkip(data.catchFilter, roll, {
+									isNewIndex = isNewIdx,
+									activeBountyFishId = activeBountyId,
+								})
+								if skip then
+									continue
+								end
 							end
 							local added = InventoryService.addCatch(player, roll, "AutoRod", "Bucket")
 							if added and plotId then

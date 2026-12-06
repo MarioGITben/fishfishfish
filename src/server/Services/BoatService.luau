@@ -362,10 +362,75 @@ local function syncRiderUI(player: Player, rec: BoatRecord?, isSeated: boolean)
 	Net.get("BoatStateSync"):FireClient(player, {
 		seated = true,
 		isDriver = (rec.owner == player),
+		ownerName = rec.owner.DisplayName,
 		boatId = rec.boatId,
 		boatName = if boatInfo then boatInfo.displayName else rec.boatId,
 		location = rec.location,
 	})
+end
+
+-- Pure, unit-tested boat deck check (works identically for boat owner AND co-op friend passengers!)
+function BoatService.isPointOnBoatDeck(hullCF: CFrame, hullSize: Vector3, worldPos: Vector3): boolean
+	local rel = hullCF:PointToObjectSpace(worldPos)
+	local half = hullSize * 0.5
+	return math.abs(rel.X) <= (half.X + 2.5)
+		and math.abs(rel.Z) <= (half.Z + 2.8)
+		and rel.Y >= -1.2
+		and rel.Y <= 9.5
+end
+
+-- Returns the BoatRecord a player is currently riding OR standing on (owner OR friend passenger on ANY boat!)
+function BoatService.findBoatForPlayer(player: Player): BoatRecord?
+	local seatedRec = boatByRider[player]
+	if seatedRec and seatedRec.model.Parent and seatedRec.model.PrimaryPart then
+		return seatedRec
+	end
+	local char = player.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	if not hrp then
+		return nil
+	end
+	for _, rec in pairs(boatByOwner) do
+		local hull = rec.model.PrimaryPart
+		if rec.model.Parent and hull and BoatService.isPointOnBoatDeck(hull.CFrame, hull.Size, hrp.Position) then
+			return rec
+		end
+	end
+	return nil
+end
+
+function BoatService.isPlayerOnAnyBoat(player: Player): boolean
+	return BoatService.findBoatForPlayer(player) ~= nil
+end
+
+-- Collects EVERY player aboard a boat (both seated riders AND friends standing on deck!)
+local function getAllAboardPlayers(rec: BoatRecord): { Player }
+	local seen: { [Player]: boolean } = {}
+	local out: { Player } = {}
+	for _, seat in ipairs(rec.allSeats) do
+		local occ = seat.Occupant
+		if occ and occ.Parent then
+			local p = Players:GetPlayerFromCharacter(occ.Parent)
+			if p and not seen[p] then
+				seen[p] = true
+				table.insert(out, p)
+			end
+		end
+	end
+	local hull = rec.model.PrimaryPart
+	if hull and rec.model.Parent then
+		for _, p in ipairs(Players:GetPlayers()) do
+			if not seen[p] then
+				local ch = p.Character
+				local hrp = if ch then ch:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+				if hrp and BoatService.isPointOnBoatDeck(hull.CFrame, hull.Size, hrp.Position) then
+					seen[p] = true
+					table.insert(out, p)
+				end
+			end
+		end
+	end
+	return out
 end
 
 local function getSeatedPlayers(rec: BoatRecord): { Player }
@@ -660,10 +725,6 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 end
 
 function BoatService.boardBoat(player: Player, targetRec: BoatRecord?)
-	local rec = targetRec or boatByOwner[player]
-	if not rec or not rec.model.Parent then
-		return
-	end
 	local char = player.Character
 	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
 	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
@@ -671,9 +732,37 @@ function BoatService.boardBoat(player: Player, targetRec: BoatRecord?)
 		return
 	end
 
+	-- Resolve target boat: explicit prompt boat -> player's own nearby boat -> nearest friend's boat within 26 studs!
+	local rec = targetRec
+	if not rec then
+		local ownRec = boatByOwner[player]
+		if ownRec and ownRec.model.Parent and ownRec.model.PrimaryPart then
+			if (hrp.Position - ownRec.model.PrimaryPart.Position).Magnitude <= 26 then
+				rec = ownRec
+			end
+		end
+		if not rec then
+			local bestDist = 26
+			for _, candidate in pairs(boatByOwner) do
+				local hull = candidate.model.PrimaryPart
+				if candidate.model.Parent and hull then
+					local d = (hrp.Position - hull.Position).Magnitude
+					if d <= bestDist then
+						bestDist = d
+						rec = candidate
+					end
+				end
+			end
+		end
+	end
+
+	if not rec or not rec.model.Parent then
+		return
+	end
+
 	local primary = rec.model.PrimaryPart
 	if not primary or (hrp.Position - primary.Position).Magnitude > 26 then
-		Net.get("ActionError"):FireClient(player, { code = "TooFarBoat", message = "Walk closer to your Boat to board!" })
+		Net.get("ActionError"):FireClient(player, { code = "TooFarBoat", message = "Walk closer to a Boat to board!" })
 		return
 	end
 
@@ -688,6 +777,10 @@ function BoatService.boardBoat(player: Player, targetRec: BoatRecord?)
 				return
 			end
 		end
+		Net.get("ActionError"):FireClient(player, {
+			code = "BoatSeatsFull",
+			message = "Seats are full — jump onto the deck to ride & fish with your friends!",
+		})
 	end
 end
 
@@ -1027,6 +1120,8 @@ function BoatService.Start()
 	-- • Grants owner network ownership in "Manual" mode so client BoatMotionController runs silky 60-144 FPS helm physics!
 	-- • Enforces ocean bounds, speed caps, Mythic Zone Lv.25 gate, Coral Bay / Mythic arrival, and deck Shark protection!
 	RunService.Heartbeat:Connect(function()
+		local movingByRec: { [BoatRecord]: boolean } = {}
+
 		for owner, rec in pairs(boatByOwner) do
 			if not rec.model.Parent or not rec.model.PrimaryPart then
 				continue
@@ -1038,6 +1133,7 @@ function BoatService.Start()
 			local vel = hull.AssemblyLinearVelocity
 			local horizSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
 			local movingNow = (rec.location == "Sailing") or (horizSpeed > 1.5)
+			movingByRec[rec] = movingNow
 
 			if rec.location ~= "Sailing" then
 				local seat = rec.driverSeat
@@ -1104,30 +1200,38 @@ function BoatService.Start()
 							})
 						elseif rec.location ~= "MythicZone" then
 							rec.location = "MythicZone"
-							for _, r in ipairs(getSeatedPlayers(rec)) do
+							for _, r in ipairs(getAllAboardPlayers(rec)) do
 								CoralBayService.onReturnHome(r)
 								DataService.setOnMythicZone(r, true)
-								syncRiderUI(r, rec, true)
+								if boatByRider[r] == rec then
+									syncRiderUI(r, rec, true)
+								end
 							end
 						end
 					elseif not inMythic and rec.location == "MythicZone" then
 						rec.location = "Exploring"
-						for _, r in ipairs(getSeatedPlayers(rec)) do
+						for _, r in ipairs(getAllAboardPlayers(rec)) do
 							DataService.setOnMythicZone(r, false)
-							syncRiderUI(r, rec, true)
+							if boatByRider[r] == rec then
+								syncRiderUI(r, rec, true)
+							end
 						end
 					elseif inBay and rec.location ~= "CoralBay" then
 						rec.location = "CoralBay"
-						for _, r in ipairs(getSeatedPlayers(rec)) do
+						for _, r in ipairs(getAllAboardPlayers(rec)) do
 							DataService.setOnMythicZone(r, false)
 							CoralBayService.onArriveCoralBay(r)
-							syncRiderUI(r, rec, true)
+							if boatByRider[r] == rec then
+								syncRiderUI(r, rec, true)
+							end
 						end
 					elseif not inBay and rec.location == "CoralBay" then
 						rec.location = "Exploring"
-						for _, r in ipairs(getSeatedPlayers(rec)) do
+						for _, r in ipairs(getAllAboardPlayers(rec)) do
 							CoralBayService.onReturnHome(r)
-							syncRiderUI(r, rec, true)
+							if boatByRider[r] == rec then
+								syncRiderUI(r, rec, true)
+							end
 						end
 					elseif rec.location == "Home" and horizSpeed > 2.5 then
 						rec.location = "Exploring"
@@ -1145,25 +1249,24 @@ function BoatService.Start()
 					end
 				end
 			end
+		end
 
-			-- Keep OnBoat=true while standing on the boat deck (so players can stand, fish, & stay 100% Shark-safe!)
-			local char = owner.Character
-			local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-			if char and hrp then
-				local seatedHere = (boatByRider[owner] == rec)
-				local rel = hull.CFrame:PointToObjectSpace(hrp.Position)
-				local half = hull.Size * 0.5
-				local onDeck = math.abs(rel.X) <= (half.X + 2.2)
-					and math.abs(rel.Z) <= (half.Z + 2.5)
-					and rel.Y >= -1.0
-					and rel.Y <= 9.5
-				local isOnBoatNow = seatedHere or onDeck
-				if char:GetAttribute("OnBoat") ~= isOnBoatNow then
-					char:SetAttribute("OnBoat", isOnBoatNow)
-				end
-				if char:GetAttribute("BoatMoving") ~= (isOnBoatNow and movingNow) then
-					char:SetAttribute("BoatMoving", isOnBoatNow and movingNow)
-				end
+		-- Co-op Multi-Boat Presence Check across ALL players & ALL boats!
+		-- Any player seated in OR standing on ANY player's boat (even if their own boat is parked back at Harbor!)
+		-- keeps OnBoat=true, stays 100% Shark-safe, and can fish together with friends out in Deep Ocean / Coral Bay / Mythic Zone!
+		for _, p in ipairs(Players:GetPlayers()) do
+			local char = p.Character
+			if not char then
+				continue
+			end
+			local activeRec = BoatService.findBoatForPlayer(p)
+			local isOnBoatNow = activeRec ~= nil
+			local isBoatMovingNow = isOnBoatNow and (movingByRec[activeRec :: BoatRecord] == true)
+			if char:GetAttribute("OnBoat") ~= isOnBoatNow then
+				char:SetAttribute("OnBoat", isOnBoatNow)
+			end
+			if char:GetAttribute("BoatMoving") ~= isBoatMovingNow then
+				char:SetAttribute("BoatMoving", isBoatMovingNow)
 			end
 		end
 	end)

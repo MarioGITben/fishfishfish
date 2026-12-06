@@ -25,6 +25,7 @@ local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local SidePanel = require(script.Parent.Parent.UI.SidePanel)
 local UIState = require(script.Parent.Parent.UI.UIState)
+local EffectsController = require(script.Parent.EffectsController)
 
 local AquariumController = {}
 
@@ -283,6 +284,7 @@ local function refresh()
 			if type(fish) == "table" and type(fish.uid) == "string" then
 				local uid = fish.uid
 				createFishCard(i, fish, "TAKE OUT", Palette.Colors.HeaderSky, function()
+					EffectsController.playSound("AquariumSplash", { pitch = 1.08 })
 					Net.get("AquariumWithdraw"):FireServer(uid)
 				end)
 			end
@@ -334,6 +336,11 @@ local function refresh()
 				if tankFull then "FULL" else "PUT IN TANK",
 				if tankFull then Color3.fromRGB(74, 82, 98) else Palette.Colors.Success,
 				function()
+					if tankFull then
+						EffectsController.playSound("UiError")
+					else
+						EffectsController.playSound("AquariumSplash")
+					end
 					Net.get("AquariumDeposit"):FireServer(uid)
 				end
 			)
@@ -525,6 +532,9 @@ function AquariumController.Init()
 		parent = tabBar,
 		zIndex = 27,
 		onClick = function()
+			if activeTab ~= "InTank" then
+				EffectsController.playSound("TabSwitch")
+			end
 			activeTab = "InTank"
 			refresh()
 		end,
@@ -541,6 +551,9 @@ function AquariumController.Init()
 		parent = tabBar,
 		zIndex = 27,
 		onClick = function()
+			if activeTab ~= "FromBag" then
+				EffectsController.playSound("TabSwitch")
+			end
 			activeTab = "FromBag"
 			refresh()
 		end,
