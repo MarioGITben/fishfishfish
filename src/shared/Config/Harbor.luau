@@ -53,7 +53,7 @@ return {
 		spotOffsetY = -1.6,
 		spotOffsetZ = -29.0,
 		displayName = "Spring Auto Rod",
-		description = "Planted on your shore! Catches fish into your Bucket automatically.",
+		description = "Planted on your shore! Catches Common–Epic fish automatically (Legendary & Mythic require casting your Rod offshore!).",
 		-- Per-spot Auto Rod upgrades (NO forced tier order! Upgrade any individual planted spot to ANY rod you own!)
 		byRodId = {
 			StarterRod = {

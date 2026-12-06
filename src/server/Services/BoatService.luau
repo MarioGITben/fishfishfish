@@ -439,7 +439,7 @@ end
 -- Full-hull 5-point open-water clearance probe (center, bow, stern, port-bow, starboard-bow)!
 local function isBoatWaterClear(boatModel: Model, cf: CFrame): boolean
 	local pos = cf.Position
-	if pos.X < -1680 or pos.X > 1440 or pos.Z < -1320 or pos.Z > 1780 then
+	if pos.X < -2540 or pos.X > 2272 or pos.Z < -2406 or pos.Z > 2406 then
 		return false
 	end
 
@@ -685,7 +685,18 @@ function BoatService.boardBoat(player: Player, targetRec: BoatRecord?)
 	end
 end
 
-function BoatService.sailBoat(player: Player, destination: any)
+function BoatService.sailBoat(player: Player, _destination: any)
+	-- Auto-Sailing is intentionally disabled so players manually steer & explore the open sea!
+	if not RateLimiter.allow(player, "SailBoat", 1.0) then
+		return
+	end
+	Net.get("ActionError"):FireClient(player, {
+		code = "ManualSailOnly",
+		message = "Steer your boat manually to explore Deep Ocean, Coral Bay & Mythic Zone!",
+	})
+end
+
+function BoatService._legacyAutoSailUnused(player: Player, destination: any)
 	if not RateLimiter.allow(player, "SailBoat", 1.0) then
 		return
 	end
@@ -1051,7 +1062,7 @@ function BoatService.Start()
 			end
 			local hull = rec.model.PrimaryPart
 			local boatInfo = BoatsConfig.ById[rec.boatId] or BoatsConfig.List[1]
-			local maxAllowedSpeed = boatInfo.speed * 1.35
+			local maxAllowedSpeed = boatInfo.speed * 1.55
 
 			local vel = hull.AssemblyLinearVelocity
 			local horizSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
@@ -1072,10 +1083,10 @@ function BoatService.Start()
 					if rec.mode ~= "Manual" then
 						setBoatPhysicsMode(rec, "Manual")
 					end
-					-- Server anti-cheat bounds, Y clamp & speed cap
+					-- Server anti-cheat bounds, Y clamp & speed cap (matches symmetric 5400x5400 ocean!)
 					local p = hull.Position
-					if p.X < -1680 or p.X > 1440 or p.Z < -1320 or p.Z > 1780 or math.abs(p.Y - WATER_Y) > 6 then
-						local clamped = Vector3.new(math.clamp(p.X, -1660, 1420), WATER_Y, math.clamp(p.Z, -1300, 1760))
+					if p.X < -2540 or p.X > 2272 or p.Z < -2406 or p.Z > 2406 or math.abs(p.Y - WATER_Y) > 6 then
+						local clamped = Vector3.new(math.clamp(p.X, -2520, 2252), WATER_Y, math.clamp(p.Z, -2386, 2386))
 						rec.model:PivotTo(CFrame.new(clamped) * CFrame.Angles(0, extractYaw(hull.CFrame), 0))
 						hull.AssemblyLinearVelocity = Vector3.zero
 					elseif horizSpeed > maxAllowedSpeed then

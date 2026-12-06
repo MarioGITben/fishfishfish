@@ -22,6 +22,8 @@ export type RollOptions = {
 	isNight: boolean?,
 	mutationChanceMultiplier: number?,
 	rareBoost: number?, -- Optional bad-luck protection multiplier applied to Rare/Epic weights
+	legendaryBoost: number?, -- Optional extra multiplier applied to Legendary weight (e.g. Deep-Sea Hotspots!)
+	maxTierIndex: number?, -- Optional rarity tierIndex cap (3 = Epic max for AutoRod / offline idle so Legendary+ are Manual Rod only!)
 	allowGiants: boolean?, -- Epic+ Giant size roll (Rod catches only; AutoRod/Net/Bucket/Fusion leave this off)
 	forceGiant: boolean?, -- Test hook: guarantees a giant on Epic+ catches
 }
@@ -128,9 +130,30 @@ function RollService.rollMutation(rng: Random, eventActive: boolean?, chanceMult
 	return nil
 end
 
+-- Resolves the species bucket for a given zone & rarity:
+-- • MythicZone borrows CoralBay buckets for Common..Legendary
+-- • DeepOcean uses DeepOcean Legendary/Mythic + ShallowDock Common..Epic
+local function getZoneBucket(zoneId: string, rarityId: string): { FishConfig.FishInfo }?
+	if zoneId == "MythicZone" then
+		local cb = FishConfig.ByZoneAndRarity.CoralBay
+		return if cb then cb[rarityId] else nil
+	elseif zoneId == "DeepOcean" then
+		local deep = FishConfig.ByZoneAndRarity.DeepOcean
+		if deep and deep[rarityId] and #deep[rarityId] > 0 then
+			return deep[rarityId]
+		end
+		local sd = FishConfig.ByZoneAndRarity.ShallowDock
+		return if sd then sd[rarityId] else nil
+	end
+	local zb = FishConfig.ByZoneAndRarity[zoneId] or FishConfig.ByZoneAndRarity.ShallowDock
+	return if zb then zb[rarityId] else nil
+end
+
 -- Exact Mythic drop probability:
--- • Outside MythicZone: strictly 0.0001% (0.000001 = 1 in 1,000,000)
--- • Inside MythicZone: boosted 2.5% base scaling cleanly up to 6.5% with Rod/Bait luck!
+-- • ShallowDock: 0% (Legendary & Mythic are strictly offshore!)
+-- • DeepOcean (Open Sea): 0.05% (1 in 2,000)
+-- • CoralBay: 0.0001% (1 in 1,000,000)
+-- • MythicZone: boosted 2.5% base scaling cleanly up to 6.5% with Rod luck!
 function RollService.getMythicChance(zoneId: string, luck: number): number
 	local rates = ZonesConfig.MythicRates
 	if zoneId == "MythicZone" then
@@ -138,40 +161,59 @@ function RollService.getMythicChance(zoneId: string, luck: number): number
 		local clampedLuck = math.clamp(luck, 1.0, maxCap)
 		local boosted = rates.MythicZoneBaseChance * (1 + (clampedLuck - 1) * rates.MythicZoneLuckSlope)
 		return math.clamp(boosted, rates.MythicZoneBaseChance, rates.MythicZoneMaxChance)
+	elseif zoneId == "DeepOcean" then
+		return rates.DeepOceanMythicChance or 0.0005
+	elseif zoneId == "ShallowDock" then
+		return 0
 	end
 	return rates.OutsideMythicZoneChance
 end
 
-function RollService.rollRarity(zoneId: string, luck: number, rng: Random, rareBoost: number?): string
+function RollService.rollRarity(
+	zoneId: string,
+	luck: number,
+	rng: Random,
+	rareBoost: number?,
+	maxTierIndex: number?,
+	legendaryBoost: number?
+): string
 	local maxCap = DailyRewardsConfig.MaxPotionLuckCap or RodsConfig.MaxLuckCap
 	local clampedLuck = math.clamp(luck, 1.0, maxCap)
 	local isMythicZone = (zoneId == "MythicZone")
-	local zoneBuckets = if isMythicZone
-		then FishConfig.ByZoneAndRarity.CoralBay
-		else (FishConfig.ByZoneAndRarity[zoneId] or FishConfig.ByZoneAndRarity.ShallowDock)
+	local isDeepOcean = (zoneId == "DeepOcean")
+	local capTier = maxTierIndex or 99
 
-	local canRollMythic = isMythicZone or (zoneBuckets.Mythic ~= nil and #zoneBuckets.Mythic > 0)
+	local mythicBucket = getZoneBucket(zoneId, "Mythic")
+	local canRollMythic = (capTier >= 5) and (isMythicZone or (mythicBucket ~= nil and #mythicBucket > 0))
 	if canRollMythic then
 		local mythicProb = RollService.getMythicChance(zoneId, clampedLuck)
-		if rng:NextNumber() < mythicProb then
+		if mythicProb > 0 and rng:NextNumber() < mythicProb then
 			return "Mythic"
 		end
 	end
 
 	local luckSlope = RarityConfig.LuckSlope or 0.30
 	local boost = if rareBoost and rareBoost > 1 then rareBoost else 1
+	local legMult = (if isDeepOcean then ZonesConfig.DeepOcean.LegendaryWeightMult else 1.0)
+		* (if legendaryBoost and legendaryBoost > 1 then legendaryBoost else 1.0)
+
 	local entries = {}
 	for _, rarityId in ipairs(RarityConfig.Order) do
 		if rarityId == "Mythic" then
 			continue
 		end
-		local bucket = zoneBuckets[rarityId]
+		local tier = RarityConfig.Tiers[rarityId]
+		if tier.tierIndex > capTier then
+			continue
+		end
+		local bucket = getZoneBucket(zoneId, rarityId)
 		if bucket and #bucket > 0 then
-			local tier = RarityConfig.Tiers[rarityId]
 			-- Luck gently shifts weight toward higher tiers without inverting tier rarity order
 			local boostedWeight = tier.weight * (1 + (clampedLuck - 1) * tier.tierIndex * luckSlope)
 			if (rarityId == "Rare" or rarityId == "Epic") and boost > 1 then
 				boostedWeight *= boost
+			elseif rarityId == "Legendary" and legMult > 1 then
+				boostedWeight *= legMult
 			end
 			table.insert(entries, {
 				item = rarityId,
@@ -186,10 +228,8 @@ end
 function RollService.rollCatch(zoneId: string, luck: number, rng: Random, options: RollOptions?): RollResult
 	local opts = options or {}
 	local isMythicZone = (zoneId == "MythicZone")
-	local resolvedZone = if isMythicZone or FishConfig.ByZoneAndRarity[zoneId] then zoneId else "ShallowDock"
-	local zoneBuckets = if isMythicZone
-		then FishConfig.ByZoneAndRarity.CoralBay
-		else FishConfig.ByZoneAndRarity[resolvedZone]
+	local isDeepOcean = (zoneId == "DeepOcean")
+	local resolvedZone = if isMythicZone or isDeepOcean or FishConfig.ByZoneAndRarity[zoneId] then zoneId else "ShallowDock"
 
 	local rarity: string
 	if opts.commonOnly then
@@ -198,7 +238,7 @@ function RollService.rollCatch(zoneId: string, luck: number, rng: Random, option
 		-- First catch is always a bright Common/Uncommon starter fish so the celebration hits fast
 		rarity = if rng:NextNumber() < 0.35 then "Uncommon" else "Common"
 	else
-		rarity = RollService.rollRarity(resolvedZone, luck, rng, opts.rareBoost)
+		rarity = RollService.rollRarity(resolvedZone, luck, rng, opts.rareBoost, opts.maxTierIndex, opts.legendaryBoost)
 	end
 
 	local fish: FishConfig.FishInfo
@@ -219,7 +259,7 @@ function RollService.rollCatch(zoneId: string, luck: number, rng: Random, option
 		end
 	else
 		local pool = {}
-		local rawPool = zoneBuckets[rarity] or zoneBuckets.Common
+		local rawPool = getZoneBucket(resolvedZone, rarity) or getZoneBucket(resolvedZone, "Common") or FishConfig.ByZoneAndRarity.ShallowDock.Common
 		for _, f in ipairs(rawPool) do
 			if not (f :: any).nightOnly or opts.isNight then
 				table.insert(pool, f)

@@ -11,6 +11,9 @@
   - `MarketDemandBoard`: displays rotating `+50%` In-Demand fish (`DemandBoardText`)
   - `WestSpawnPlaza`, `PublicHub`, `HarborBoulevard` (runs along `Z = 0`), `ShallowDock` (spawn `(95, 6, -6)`), `Ocean`, `OceanChannelBuoys`, `SharkZones`, `SharkWaterVisuals`, `BoulevardDecor`, `BlockyClouds`.
 - **`Workspace.CoralBayIsland`**: Dock at `(-150, 0.85, 616)`, fishing spawn `(215, 6, -6)` / island bounds; contains `IslandSellStall` (70% quick-sell), `TreasureChest` (10m CD), `ReturnBoatPost`, 12 rotating Hot Spots.
+- **Expanded Ocean (`5400 × 5400`) & Open Sea (`DeepOcean`)**: Symmetric 3×3 `OuterOcean_*` / `WaterSafetyFloor_*` / `OceanFloor_*` grid centered on Harbor `(-134, 0)` (`X ∈ [-2834, +2566]`, `Z ∈ [-2700, +2700]`, Boat clamp `±2,386` studs, Walls `±2,466` studs).
+  - **Mid-Sea Future Island Belt (`350..1,350` studs, 360°)**: Reserves 1,000 studs in every direction for Coral Bay (`682m S`), Mythic Zone (`826m SE`), and future islands/zones (register new islands in `Zones.IslandExclusions` + tag bounds `"IslandZoneBounds"` with a `ZoneId` attribute).
+  - **Deep Ocean (`R >= 1,350` studs, 360°)**: Harbor barely visible through dynamic `Lighting.Atmosphere` horizon mist (`Density 0.10 → 0.24`, `Haze 0.60 → 1.45`); requires Boat + Manual Rod; `+15%` Open-Sea Boat Tailwind past `500` studs; `×2.0` Legendary (`SunburstMarlin`), `0.05%` Mythic (`HarborKingKoi`), and **3 truly random Deep-Sea Hotspots** (`>= 750` studs apart, live obstacle clearance, `+0.60 Luck`, `×3.0` Legendary, `+25%` value, 5-minute rotation with 30s Deep-Sea shift warning, subtle translucent sea-mist visuals + discovery-based Hot/Cold Compass Sonar). Pure manual boat exploration (Auto-Sailing disabled).
 - **`Workspace.MythicZoneIsland`**: Dock at `(190, 0.85, 696)`, spawn `(190, 6, 760)` — Poseidon's Sanctuary (boosted Mythic drop rates; requires Boat + **Player Lv.25**).
 
 ---

@@ -55,6 +55,7 @@ local lastCastEnd: { [Player]: number } = {}
 local dryStreakByPlayer: { [Player]: number } = {}
 local rng = Random.new()
 local coralBonusProvider: ((Player, Vector3) -> (number, number))? = nil
+local deepOceanBonusProvider: ((Vector3) -> (number, number, number))? = nil
 
 -- Pure, unit-tested cast cooldown check (seconds left, 0 when ready)
 function FishingService.getCastCooldownRemaining(lastEndAt: number?, now: number): number
@@ -72,6 +73,10 @@ end
 
 function FishingService.setCoralBonusProvider(fn: (Player, Vector3) -> (number, number))
 	coralBonusProvider = fn
+end
+
+function FishingService.setDeepOceanBonusProvider(fn: (Vector3) -> (number, number, number))
+	deepOceanBonusProvider = fn
 end
 
 local function nextGeneration(player: Player): number
@@ -165,6 +170,11 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 		sendCastError(player, "ZoneLocked", "Unlock this fishing zone first!")
 		return
 	end
+	if zoneId == "DeepOcean" and not (character:GetAttribute("OnBoat") == true) then
+		Net.get("FishEscaped"):FireClient(player, { reason = "NeedBoat" })
+		sendCastError(player, "NeedBoat", "Sail your Boat out to the Open Sea to fish Deep Ocean waters!")
+		return
+	end
 	if zoneId == "CoralBay" and not DataService.isOnCoralBay(player) and not (character:GetAttribute("OnBoat") == true) then
 		Net.get("FishEscaped"):FireClient(player, { reason = "NeedBoat" })
 		sendCastError(player, "NeedBoat", "Buy a Boat at the Harbor Shop to sail to Coral Bay!")
@@ -247,6 +257,7 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 			local mutMult = liveStats.mutationMultiplier
 			local extraPearlChance = liveStats.pearlChanceBonus
 			local valueMult = 1.0
+			local legendaryBoost = 1.0
 
 			if current.zoneId == "CoralBay" and coralBonusProvider then
 				local char = player.Character
@@ -254,6 +265,11 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				local pos = if hrp then hrp.Position else current.waterPoint
 				local extraLuck, extraValMult = coralBonusProvider(player, pos)
 				effectiveLuck += extraLuck
+				valueMult = extraValMult
+			elseif current.zoneId == "DeepOcean" and deepOceanBonusProvider then
+				local extraLuck, extraLegMult, extraValMult = deepOceanBonusProvider(current.waterPoint)
+				effectiveLuck += extraLuck
+				legendaryBoost = extraLegMult
 				valueMult = extraValMult
 			end
 
@@ -265,6 +281,7 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				isNight = isNight,
 				mutationChanceMultiplier = mutMult,
 				rareBoost = rareBoost,
+				legendaryBoost = legendaryBoost,
 				allowGiants = true, -- Epic+ Giant size roll applies to Rod catches only
 			})
 			if valueMult > 1.0 then

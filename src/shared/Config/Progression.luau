@@ -19,6 +19,27 @@ function Progression.xpForNextLevel(level: number): number
 	return math.floor((40 + 35 * l ^ 1.5 + 3 * l ^ 2.5) / 5 + 0.5) * 5
 end
 
+-- Pure total XP delta across 0, 1, or multiple level-ups (used by HUD XP count-up & unit tests)
+function Progression.computeXpDelta(fromLevel: number, fromXp: number, toLevel: number, toXp: number): number
+	local fl = math.clamp(math.floor(fromLevel), 1, Progression.MaxLevel)
+	local tl = math.clamp(math.floor(toLevel), 1, Progression.MaxLevel)
+	local fx = math.max(0, math.floor(fromXp))
+	local tx = math.max(0, math.floor(toXp))
+	if tl < fl then
+		return 0
+	elseif tl == fl then
+		return math.max(0, tx - fx)
+	end
+	local total = math.max(0, Progression.xpForNextLevel(fl) - fx)
+	for lvl = fl + 1, tl - 1 do
+		total += Progression.xpForNextLevel(lvl)
+	end
+	if tl < Progression.MaxLevel then
+		total += tx
+	end
+	return total
+end
+
 -- Idle income earns reduced XP so AFK can't be levelled. Manual catches are full XP.
 Progression.XpMultiplierBySource = {
 	Rod = 1.0,

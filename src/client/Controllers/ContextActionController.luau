@@ -46,7 +46,7 @@ local actionScale: UIScale
 local actionCdFill: Frame
 local currentSpec: ActionSpec? = nil
 local actionListeners: { (ActionSpec?) -> () } = {}
-local boatState = { seated = false, isDriver = false, location = "Home" }
+local boatState = { seated = false, isDriver = false, location = "Home", anchored = false }
 
 function ContextActionController.getCurrentAction(): ActionSpec?
 	return currentSpec
@@ -124,27 +124,17 @@ local function evaluateContext(): ActionSpec?
 		}
 	end
 
-	-- 2. Seated in Boat -> Big thumb-friendly Auto-Sail button!
+	-- 2. Seated in Boat -> 1-Tap Anchor/Unanchor button for manual Open-Sea exploration & fishing!
 	if boatState.seated and boatState.isDriver then
-		if boatState.location == "Home" then
-			return {
-				key = "SailBay",
-				label = "⛵\nSAIL BAY",
-				color = Palette.Colors.Success,
-				execute = function()
-					Net.get("SailBoat"):FireServer("CoralBay")
-				end,
-			}
-		elseif boatState.location == "CoralBay" then
-			return {
-				key = "SailHome",
-				label = "🏠\nSAIL HOME",
-				color = Palette.Colors.Water,
-				execute = function()
-					Net.get("SailBoat"):FireServer("Home")
-				end,
-			}
-		end
+		local isAnchored = boatState.anchored == true
+		return {
+			key = if isAnchored then "RaiseAnchor" else "AnchorBoat",
+			label = if isAnchored then "⛵\nSAIL" else "⚓\nANCHOR",
+			color = if isAnchored then Palette.Colors.Highlight else Palette.Colors.HeaderSky,
+			execute = function()
+				Net.get("BoatAnchorToggle"):FireServer()
+			end,
+		}
 	end
 
 	local char = localPlayer.Character
@@ -417,11 +407,13 @@ function ContextActionController.Init()
 			boatState.seated = false
 			boatState.isDriver = false
 			boatState.location = "Home"
+			boatState.anchored = false
 			UIState.setInBoat(false)
 		else
 			boatState.seated = true
 			boatState.isDriver = payload.isDriver == true
 			boatState.location = tostring(payload.location or "Home")
+			boatState.anchored = payload.anchored == true
 			UIState.setInBoat(true)
 		end
 		applySpec(evaluateContext())

@@ -3251,6 +3251,65 @@ function EffectsController.onSell(earned: number)
 	end
 end
 
+-- World-space XP pop mirroring onSell (skips tiny < 5 XP idle AutoRod/Net ticks so AFK doesn't spam overhead text)
+function EffectsController.onXpGain(amount: number)
+	if type(amount) ~= "number" or amount < 5 then
+		return
+	end
+	local char = localPlayer.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	if not hrp then
+		return
+	end
+	local count = math.clamp(math.floor(10 + amount * 0.08), 10, 28)
+	spawnBurstParticles(
+		hrp.Position + Vector3.new(0, 2.2, 0),
+		ColorSequence.new(Color3.fromRGB(255, 236, 112), Color3.fromRGB(255, 178, 36)),
+		count,
+		0.42
+	)
+	-- Slight lateral offset (+1.2 X) so "+XX XP" never collides directly with "+$X" or catch text overhead
+	EffectsController.spawnFloatingText(
+		hrp.Position + Vector3.new(1.2, 3.6, 0),
+		string.format("+%d XP", math.floor(amount + 0.5)),
+		Color3.fromRGB(255, 224, 78)
+	)
+end
+
+-- Celebratory world-space Level-Up burst (golden ring + sky beam + star fountain + floating "⭐ LEVEL N!")
+function EffectsController.onLevelUp(newLevel: number)
+	playSound("Upgrade")
+	task.delay(0.11, function()
+		playSound("UpgradeTop")
+	end)
+	local char = localPlayer.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	if not hrp then
+		return
+	end
+	local feetPos = hrp.Position - Vector3.new(0, 2.6, 0)
+	spawnShockwaveRing(feetPos, Palette.Colors.HeaderGold, 1.8, 15.0, 0.58)
+	task.delay(0.14, function()
+		spawnShockwaveRing(feetPos + Vector3.new(0, 0.3, 0), Color3.fromRGB(255, 246, 168), 1.4, 11.5, 0.52)
+	end)
+	spawnRareBeam(feetPos, Palette.Colors.HeaderGold, 3.2, 42, 0.95)
+	spawnBurstParticles(
+		hrp.Position + Vector3.new(0, 2.6, 0),
+		ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 242, 128)),
+			ColorSequenceKeypoint.new(0.5, Palette.Colors.HeaderGold),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255)),
+		}),
+		44,
+		0.65
+	)
+	EffectsController.spawnFloatingText(
+		hrp.Position + Vector3.new(0, 4.8, 0),
+		string.format("⭐ LEVEL %d!", math.max(2, math.floor(newLevel))),
+		Palette.Colors.HeaderGold
+	)
+end
+
 function EffectsController.onUpgrade(displayName: string, soundKey: string?)
 	if soundKey then
 		playSound(soundKey)

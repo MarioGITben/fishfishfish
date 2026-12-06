@@ -18,6 +18,7 @@ export type SizeTier = {
 	extraTapsMult: number, -- boss-fight reel: more taps
 	extraWindowSeconds: number, -- boss-fight reel: more time
 	holdPenalty: number, -- extra line-snap tension on giants (overcome by upgrading Rod Level!)
+	xpMultiplier: number, -- bonus XP multiplier for landing a giant catch
 	aquariumBonusMult: number, -- extra Aquarium Market bonus for storing this giant
 }
 
@@ -33,6 +34,7 @@ local Tiers: { [string]: SizeTier } = {
 		extraTapsMult = 1.35,
 		extraWindowSeconds = 0.6,
 		holdPenalty = 0.08,
+		xpMultiplier = 1.5,
 		aquariumBonusMult = 1.25,
 	},
 	Legendary = {
@@ -46,6 +48,7 @@ local Tiers: { [string]: SizeTier } = {
 		extraTapsMult = 1.55,
 		extraWindowSeconds = 0.8,
 		holdPenalty = 0.14,
+		xpMultiplier = 2.0,
 		aquariumBonusMult = 1.5,
 	},
 	Mythic = {
@@ -59,6 +62,7 @@ local Tiers: { [string]: SizeTier } = {
 		extraTapsMult = 1.80,
 		extraWindowSeconds = 1.0,
 		holdPenalty = 0.20,
+		xpMultiplier = 3.0,
 		aquariumBonusMult = 2.0,
 	},
 }

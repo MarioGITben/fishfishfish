@@ -685,11 +685,13 @@ local function updateLeaderstats(player: Player, data: PlayerData)
 end
 
 -- Pure, testable: XP gained for a catch from `source` (Rod 100%, AutoRod 40%, Net 25%)
-function DataService.computeXpGain(rarity: string, source: string?): number
+function DataService.computeXpGain(rarity: string, source: string?, sizeTierId: string?): number
 	local tier = RarityConfig.Tiers[rarity]
 	local base = if tier then tier.xpReward else 10
 	local mult = Progression.XpMultiplierBySource[source or "Rod"] or 1.0
-	return math.max(1, math.floor(base * mult + 0.5))
+	local giantTier = if type(sizeTierId) == "string" then SizeTiers.ById[sizeTierId] else nil
+	local giantMult = if giantTier then (giantTier.xpMultiplier or 1.0) else 1.0
+	return math.max(1, math.floor(base * mult * giantMult + 0.5))
 end
 
 function DataService.getXpForNextLevel(level: number): number

@@ -117,8 +117,8 @@ function InventoryService.addCatch(
 		idxEntry.mutations[roll.mutation] = true
 	end
 
-	-- Idle sources (AutoRod / Net) earn reduced XP so AFK can't be levelled (see Progression.XpMultiplierBySource)
-	local xpGain = DataService.computeXpGain(roll.rarity, source)
+	-- Idle sources (AutoRod / Net) earn reduced XP so AFK can't be levelled (see Progression.XpMultiplierBySource); Giants grant bonus XP!
+	local xpGain = DataService.computeXpGain(roll.rarity, source, roll.sizeTier)
 	local leveledUp = DataService.addXp(player, xpGain)
 
 	for _, cb in ipairs(onCatchCallbacks) do

@@ -58,9 +58,10 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		end
 	end
 
-	test("Config integrity (27 fish, 6 rods, 2 nets, 3 boats, 3 baits, 6 index milestones)", function()
+	test("Config integrity (27 fish, 6 rods, 2 nets, 3 boats, 3 baits, 7 index milestones)", function()
 		assert(#FishConfig.List == 27, "Expected 27 fish, got " .. #FishConfig.List)
-		assert(#FishConfig.ByZone.ShallowDock == 10, "Expected 10 Shallow Dock fish")
+		assert(#FishConfig.ByZone.ShallowDock == 8, "Expected 8 Shallow Dock fish (Common-Epic)")
+		assert(#FishConfig.ByZone.DeepOcean == 2, "Expected 2 Deep Ocean fish (SunburstMarlin & HarborKingKoi)")
 		assert(#FishConfig.ByZone.CoralBay == 13, "Expected 13 Coral Bay fish")
 		assert(#FishConfig.ByZone.NightTide == 3, "Expected 3 Night Tide Glow fish")
 		assert(#FishConfig.ByZone.MythicZone == 1, "Expected 1 Mythic Zone fish")
@@ -70,7 +71,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(#NetsConfig.List == 2, "Expected 2 nets")
 		assert(#BoatsConfig.List == 3, "Expected 3 boats")
 		assert(#BaitConfig.List == 3, "Expected 3 bait packs")
-		assert(#RetentionConfig.IndexMilestones == 6, "Expected 6 index milestones")
+		assert(#RetentionConfig.IndexMilestones == 7, "Expected 7 index milestones")
 		assert(BoatsConfig.ById.Rowboat.price == 14000 and BoatsConfig.ById.Rowboat.pearlCost == 3)
 		assert(BoatsConfig.ById.Motorboat.price == 150000 and BoatsConfig.ById.Motorboat.pearlCost == 8)
 		assert(BoatsConfig.ById.Trawler.price == 750000 and BoatsConfig.ById.Trawler.pearlCost == 15 and BoatsConfig.ById.Trawler.indexRequired == 15)
@@ -331,10 +332,10 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(MonetizationService.isReceiptProcessed(d, "rcpt_1") == true)
 	end)
 
-	test("Mythic Zone boosted chances vs exact 0.0001% outside-zone rule", function()
-		assert(math.abs(RollService.getMythicChance("ShallowDock", 1.0) - 0.000001) < 1e-10, "ShallowDock Mythic must be exact 0.0001%")
+	test("Mythic Zone boosted chances vs offshore-only DeepOcean / CoralBay / ShallowDock rules", function()
+		assert(RollService.getMythicChance("ShallowDock", 3.8) == 0, "ShallowDock must have 0% Mythic (offshore only)")
 		assert(math.abs(RollService.getMythicChance("CoralBay", 99.0) - 0.000001) < 1e-10, "CoralBay Mythic must be exact 0.0001%")
-		assert(math.abs(RollService.getMythicChance("DeepOcean", 2.5) - 0.000001) < 1e-10, "DeepOcean Mythic must be exact 0.0001%")
+		assert(math.abs(RollService.getMythicChance("DeepOcean", 2.5) - 0.0005) < 1e-10, "DeepOcean Mythic must be exact 0.05%")
 		assert(math.abs(RollService.getMythicChance("MythicZone", 1.0) - 0.025) < 1e-6, "MythicZone base Mythic must be 2.5%")
 		assert(RollService.getMythicChance("MythicZone", 2.5) > 0.05, "MythicZone luck-boosted Mythic should exceed 5%")
 
@@ -1138,6 +1139,112 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(gMythPrisLv1.holdChancePct == 70, "Prismatic Lv.1 Unbelievable Giant Hold should be 70%, got " .. tostring(gMythPrisLv1.holdChancePct))
 		assert(gMythPrisMax.holdChancePct == 100, "Prismatic Lv.5 MAX MUST hit 100% Hold even on Unbelievable Giants, got " .. tostring(gMythPrisMax.holdChancePct))
 		assert(gMythPrisMax.effectiveTaps < gMythPrisLv1.effectiveTaps, "Prismatic Lv.5 must need fewer taps than Lv.1 on Unbelievable Giants")
+	end)
+
+	test("EXP Animation: Progression.computeXpDelta (same level, wrap, multi-level, max) & Giant bonus XP", function()
+		assert(Progression.computeXpDelta(1, 10, 1, 50) == 40)
+		assert(Progression.computeXpDelta(2, 10, 2, 10) == 0)
+		assert(Progression.computeXpDelta(2, 10, 1, 5) == 0)
+		-- Single level-up wrap: Lv.1 (need 80) from 60 -> Lv.2 25 => (80 - 60) + 25 = 45
+		assert(Progression.computeXpDelta(1, 60, 2, 25) == (Progression.xpForNextLevel(1) - 60) + 25)
+		-- Multi-level jump: Lv.1 70 -> Lv.3 15
+		local expectedMulti = (Progression.xpForNextLevel(1) - 70) + Progression.xpForNextLevel(2) + 15
+		assert(Progression.computeXpDelta(1, 70, 3, 15) == expectedMulti)
+		-- MaxLevel cap
+		assert(Progression.computeXpDelta(Progression.MaxLevel - 1, 100, Progression.MaxLevel, 0) == Progression.xpForNextLevel(Progression.MaxLevel - 1) - 100)
+
+		-- Giant bonus XP multipliers (Colossal x1.5, Titanic x2.0, Unbelievable x3.0)
+		assert(DataService.computeXpGain("Epic", "Rod", nil) == 80)
+		assert(DataService.computeXpGain("Epic", "Rod", "Colossal") == 120)
+		assert(DataService.computeXpGain("Legendary", "Rod", "Titanic") == 360)
+		assert(DataService.computeXpGain("Mythic", "Rod", "Unbelievable") == 1200)
+	end)
+
+	test("Manual-Rod-Only Legendary+ & DeepOcean Open Sea zone rules + CatchRates parity", function()
+		local ZonesConfig = require(Shared.Config.Zones)
+		local CatchRates = require(Shared.Util.CatchRates)
+		local rng = Random.new(9090)
+
+		-- 1. Auto-Rod Epic cap (maxTierIndex = 3): ZERO Legendary & ZERO Mythic across every zone!
+		for _, zone in ipairs({ "ShallowDock", "DeepOcean", "CoralBay", "MythicZone" }) do
+			for _ = 1, 10000 do
+				local r = RollService.rollCatch(zone, 3.8, rng, { maxTierIndex = 3, isNight = true })
+				assert(r.rarity ~= "Legendary" and r.rarity ~= "Mythic", "AutoRod maxTierIndex=3 must NEVER roll Legendary/Mythic in " .. zone)
+			end
+		end
+
+		-- 2. ShallowDock (Harbor): ZERO Legendary & ZERO Mythic even on Manual Rod!
+		for _ = 1, 15000 do
+			local r = RollService.rollCatch("ShallowDock", 3.8, rng, { allowGiants = true, isNight = true })
+			assert(r.rarity ~= "Legendary" and r.rarity ~= "Mythic", "ShallowDock must never roll Legendary/Mythic")
+		end
+
+		-- 3. ZonesConfig.isDeepOceanPosition enforces radial R >= 1,350, reserves 350..1,350m Future Island Belt, and excludes all Islands
+		local CoralBayService = require(ServerScriptService.Server.Services.CoralBayService)
+		assert(ZonesConfig.isDeepOceanPosition(Vector3.new(-134, 0, 0)) == false, "Harbor center is not DeepOcean")
+		assert(ZonesConfig.isDeepOceanPosition(Vector3.new(-52, 0, -72)) == false, "Plot4 shore is not DeepOcean")
+		assert(ZonesConfig.isDeepOceanPosition(Vector3.new(-150, 0, 682)) == false, "CoralBay is not DeepOcean")
+		assert(ZonesConfig.isDeepOceanPosition(Vector3.new(190, 0, 760)) == false, "MythicZone is not DeepOcean")
+		-- Mid-Sea Future Island Belt (R = 400, 900, 1250 in all 4 cardinal directions) must NOT be DeepOcean
+		for _, r in ipairs({ 400, 900, 1250 }) do
+			assert(ZonesConfig.isDeepOceanPosition(Vector3.new(-134, 0, -r)) == false)
+			assert(ZonesConfig.isDeepOceanPosition(Vector3.new(-134, 0, r)) == false)
+			assert(ZonesConfig.isDeepOceanPosition(Vector3.new(-134 + r, 0, 0)) == false)
+			assert(ZonesConfig.isDeepOceanPosition(Vector3.new(-134 - r, 0, 0)) == false)
+		end
+		-- All 8 compass directions at R = 1,500 studs MUST be DeepOcean
+		for _, pt in ipairs({
+			Vector3.new(-134, 0, -1500),       -- N
+			Vector3.new(-134 + 1061, 0, -1061),-- NE
+			Vector3.new(-134 + 1500, 0, 0),    -- E
+			Vector3.new(-134 + 1061, 0, 1061), -- SE
+			Vector3.new(-134, 0, 1500),        -- S
+			Vector3.new(-134 - 1061, 0, 1061), -- SW
+			Vector3.new(-134 - 1500, 0, 0),    -- W
+			Vector3.new(-134 - 1061, 0, -1061),-- NW
+		}) do
+			assert(ZonesConfig.isDeepOceanPosition(pt) == true, "Every 8-compass R=1500 DeepOcean point must be true: " .. tostring(pt))
+		end
+		assert(math.abs(ZonesConfig.distanceToDeepOcean(Vector3.new(-134, 0, -950)) - 400) < 1)
+		assert(ZonesConfig.distanceToDeepOcean(Vector3.new(-134, 0, -1500)) == 0)
+
+		-- 3B. Procedural Random Deep-Sea Hotspots: 50-seed stress test (3 active, DeepOcean only, >=750 separation, all 4 quadrants)
+		local quadHits = { NE = 0, NW = 0, SE = 0, SW = 0 }
+		local sb = ZonesConfig.DeepOcean.SpawnBounds
+		for seed = 1, 50 do
+			local spots = CoralBayService.generateRandomDeepHotspots(Random.new(seed * 97), 3)
+			assert(#spots == 3, "Must generate exactly 3 random Deep-Sea Hotspots")
+			for i = 1, #spots do
+				local a = spots[i]
+				assert(ZonesConfig.isDeepOceanPosition(a) == true, "Random Hotspot must be inside DeepOcean: " .. tostring(a))
+				assert(a.X >= sb.minX and a.X <= sb.maxX and a.Z >= sb.minZ and a.Z <= sb.maxZ, "Hotspot out of SpawnBounds")
+				if a.X >= -134 and a.Z < 0 then quadHits.NE += 1
+				elseif a.X < -134 and a.Z < 0 then quadHits.NW += 1
+				elseif a.X >= -134 and a.Z >= 0 then quadHits.SE += 1
+				else quadHits.SW += 1 end
+				for j = i + 1, #spots do
+					local b = spots[j]
+					local sep = math.sqrt((a.X - b.X) ^ 2 + (a.Z - b.Z) ^ 2)
+					assert(sep >= 749, "Hotspots must be separated by >=750 studs, got " .. tostring(sep))
+				end
+			end
+		end
+		assert(quadHits.NE > 5 and quadHits.NW > 5 and quadHits.SE > 5 and quadHits.SW > 5, "Random Hotspots must span all 4 quadrants")
+
+		-- 4. DeepOcean rolls SunburstMarlin with x2 Legendary boost and matches CatchRates
+		local marlinRate = CatchRates.getFishChance("SunburstMarlin", "DeepOcean", 1.0, false)
+		local sharkRate = CatchRates.getFishChance("GoldenReefShark", "CoralBay", 1.0, false)
+		assert(marlinRate > sharkRate * 1.6, "DeepOcean x2 Legendary boost should make SunburstMarlin ~2x more common than CoralBay base Legendary")
+		assert(CatchRates.getFishChance("HarborKingKoi", "DeepOcean", 1.0, false) == 0.0005)
+		local deepLegHits = 0
+		for _ = 1, 8000 do
+			local r = RollService.rollCatch("DeepOcean", 1.5, rng, { allowGiants = true })
+			if r.rarity == "Legendary" then
+				assert(r.fishId == "SunburstMarlin", "DeepOcean Legendary must be SunburstMarlin")
+				deepLegHits += 1
+			end
+		end
+		assert(deepLegHits >= 120, "Expected boosted Legendary hits in DeepOcean, got " .. tostring(deepLegHits))
 	end)
 
 	return {

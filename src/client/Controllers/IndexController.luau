@@ -45,6 +45,13 @@ local ZONE_TABS: { ZoneTabDef } = {
 		milestoneId = "ShallowDockComplete",
 	},
 	{
+		id = "DeepOcean",
+		title = "Open\nSea",
+		icon = "🌊",
+		bgColor = Color3.fromRGB(26, 98, 206),
+		milestoneId = "DeepOceanComplete",
+	},
+	{
 		id = "CoralBay",
 		title = "Coral\nBay",
 		icon = "🏝",
@@ -114,6 +121,10 @@ local function getZoneFishList(zoneId: string): { any }
 			end
 		elseif zoneId == "ShallowDock" then
 			if f.zone == "ShallowDock" and not isNight then
+				table.insert(out, f)
+			end
+		elseif zoneId == "DeepOcean" then
+			if f.zone == "DeepOcean" and not isNight then
 				table.insert(out, f)
 			end
 		elseif zoneId == "CoralBay" then
@@ -248,8 +259,10 @@ local function refreshInspector(state: any)
 	local whereStr = if (fish :: any).nightOnly
 		then "Night Tide"
 		elseif fish.zone == "MythicZone" then "Mythic Zone"
+		elseif fish.zone == "DeepOcean" then "Deep Ocean (Open Sea)"
 		elseif fish.zone == "CoralBay" then "Coral Bay"
 		else "Shallow Dock"
+	local rodOnlyTag = if fish.rarity == "Legendary" or fish.rarity == "Mythic" then " • 🎣 Manual Rod Only" else ""
 
 	if discovered then
 		local bestW = tonumber(entry.bestWeight) or 0
@@ -261,16 +274,17 @@ local function refreshInspector(state: any)
 		previewNameLbl.Text = fish.displayName
 		previewNameLbl.TextColor3 = if bestGiant then bestGiant.color else Color3.fromRGB(255, 255, 255)
 		previewStatsLbl.Text = string.format(
-			"Lifetime Caught: x%d  •  Best: %s\nBase: %s  •  Zone: %s",
+			"Lifetime Caught: x%d  •  Best: %s\nBase: %s  •  Zone: %s%s",
 			entry.caught or 1,
 			bestStr,
 			Format.money(fish.baseValue),
-			whereStr
+			whereStr,
+			rodOnlyTag
 		)
 	else
 		previewNameLbl.Text = "???"
 		previewNameLbl.TextColor3 = Color3.fromRGB(214, 222, 236)
-		previewStatsLbl.Text = string.format("Undiscovered Species\nFound in: %s", whereStr)
+		previewStatsLbl.Text = string.format("Undiscovered Species\nFound in: %s%s", whereStr, rodOnlyTag)
 	end
 
 	-- Right-bottom Rewards Box for the active zone's milestone (or Collector10/20 if zone already claimed!)
@@ -573,7 +587,7 @@ function IndexController.mount(menusGui: ScreenGui)
 	for i, z in ipairs(ZONE_TABS) do
 		local btn = Instance.new("TextButton")
 		btn.Name = "Zone_" .. z.id
-		btn.Size = UDim2.new(1, 0, 0.25, -5)
+		btn.Size = UDim2.new(1, 0, 1 / #ZONE_TABS, -4)
 		btn.BackgroundColor3 = z.bgColor
 		btn.BorderSizePixel = 0
 		btn.Text = ""

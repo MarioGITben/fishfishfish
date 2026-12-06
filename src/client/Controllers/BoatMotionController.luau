@@ -68,7 +68,7 @@ end
 
 local function isLocalWaterClear(boatModel: Model, hull: BasePart, cf: CFrame): boolean
 	local pos = cf.Position
-	if pos.X < -1660 or pos.X > 1420 or pos.Z < -1300 or pos.Z > 1760 then
+	if pos.X < -2520 or pos.X > 2252 or pos.Z < -2386 or pos.Z > 2386 then
 		return false
 	end
 	local halfW = hull.Size.X * 0.45
@@ -246,7 +246,13 @@ function BoatMotionController.Init()
 			local throttle = if isSeated and seat then seat.ThrottleFloat else 0
 			local steer = if isSeated and seat then seat.SteerFloat else 0
 
-			local maxFwd = tonumber(model:GetAttribute("MaxFwdSpeed")) or 32
+			-- Smooth +15% Open-Sea Tailwind once sailing past 500 studs from Harbor (-134, 0)
+			local dxHarbor = entry.hull.Position.X - (-134)
+			local dzHarbor = entry.hull.Position.Z
+			local distHarbor = math.sqrt(dxHarbor * dxHarbor + dzHarbor * dzHarbor)
+			local tailwindMult = 1.0 + 0.15 * math.clamp((distHarbor - 450) / 200, 0, 1)
+
+			local maxFwd = (tonumber(model:GetAttribute("MaxFwdSpeed")) or 32) * tailwindMult
 			local maxRev = tonumber(model:GetAttribute("MaxRevSpeed")) or 14
 			local maxTurnRate = 1.78
 

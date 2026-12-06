@@ -14,7 +14,7 @@ export type FishInfo = {
 	nightOnly: boolean?,
 }
 
--- 27 fish: 10 Shallow Dock, 13 Coral Bay, 3 Night Tide Glow Fish, and 1 Mythic Zone Sovereign
+-- 27 fish: 8 Shallow Dock (Common-Epic), 2 Deep Ocean (Open Sea Legendary/Mythic), 13 Coral Bay, 3 Night Tide Glow Fish, and 1 Mythic Zone Sovereign
 local List: { FishInfo } = {
 	-- Shallow Dock (10 fish)
 	{
@@ -113,29 +113,30 @@ local List: { FishInfo } = {
 		shape = "Long",
 		description = "A majestic tuna infused with the power of violet seas.",
 	},
+	-- Deep Ocean / Open Sea (2 offshore Legendary & Mythic fish — requires sailing out past the Harbor with your Rod!)
 	{
 		id = "SunburstMarlin",
 		displayName = "Sunburst Marlin",
-		zone = "ShallowDock",
+		zone = "DeepOcean",
 		rarity = "Legendary",
 		baseValue = 420,
 		weightRange = { 18.0, 38.0 },
 		bodyColor = Color3.fromRGB(24, 62, 152),
 		accentColor = Color3.fromRGB(255, 206, 48),
 		shape = "Shark",
-		description = "A radiant marlin that spears the seas with sunlight.",
+		description = "A radiant pelagic marlin that spears the distant open sea with sunlight.",
 	},
 	{
 		id = "HarborKingKoi",
 		displayName = "Harbor King Koi",
-		zone = "ShallowDock",
+		zone = "DeepOcean",
 		rarity = "Mythic",
 		baseValue = 1250,
 		weightRange = { 12.0, 26.0 },
 		bodyColor = Color3.fromRGB(255, 98, 204),
 		accentColor = Color3.fromRGB(255, 232, 92),
 		shape = "Round",
-		description = "Crowned ruler of the Shallow Dock waters.",
+		description = "Crowned monarch that roams the deep open sea far beyond the harbor.",
 	},
 
 	-- Coral Bay (10 fish)

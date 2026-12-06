@@ -14,6 +14,22 @@ local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 
 local CatchRates = {}
 
+local function getZoneBucket(zoneId: string, rarityId: string): { FishConfig.FishInfo }?
+	if zoneId == "MythicZone" then
+		local cb = FishConfig.ByZoneAndRarity.CoralBay
+		return if cb then cb[rarityId] else nil
+	elseif zoneId == "DeepOcean" then
+		local deep = FishConfig.ByZoneAndRarity.DeepOcean
+		if deep and deep[rarityId] and #deep[rarityId] > 0 then
+			return deep[rarityId]
+		end
+		local sd = FishConfig.ByZoneAndRarity.ShallowDock
+		return if sd then sd[rarityId] else nil
+	end
+	local zb = FishConfig.ByZoneAndRarity[zoneId] or FishConfig.ByZoneAndRarity.ShallowDock
+	return if zb then zb[rarityId] else nil
+end
+
 function CatchRates.getMythicChance(zoneId: string, luck: number): number
 	local rates = ZonesConfig.MythicRates
 	if zoneId == "MythicZone" then
@@ -21,6 +37,10 @@ function CatchRates.getMythicChance(zoneId: string, luck: number): number
 		local clampedLuck = math.clamp(luck, 1.0, maxCap)
 		local boosted = rates.MythicZoneBaseChance * (1 + (clampedLuck - 1) * rates.MythicZoneLuckSlope)
 		return math.clamp(boosted, rates.MythicZoneBaseChance, rates.MythicZoneMaxChance)
+	elseif zoneId == "DeepOcean" then
+		return rates.DeepOceanMythicChance or 0.0005
+	elseif zoneId == "ShallowDock" then
+		return 0
 	end
 	return rates.OutsideMythicZoneChance
 end
@@ -35,6 +55,9 @@ function CatchRates.resolveZoneForFish(fish: FishConfig.FishInfo, tabZoneId: str
 	end
 	if tabZoneId == "MythicZone" or fish.zone == "MythicZone" then
 		return "MythicZone", false
+	end
+	if tabZoneId == "DeepOcean" or fish.zone == "DeepOcean" then
+		return "DeepOcean", false
 	end
 	if fish.zone == "CoralBay" then
 		return "CoralBay", false
@@ -57,11 +80,10 @@ function CatchRates.getFishChance(fishId: string, zoneId: string, luck: number, 
 	local maxCap = DailyRewardsConfig.MaxPotionLuckCap or RodsConfig.MaxLuckCap
 	local clampedLuck = math.clamp(luck, 1.0, maxCap)
 	local isMythicZone = (zoneId == "MythicZone")
-	local zoneBuckets = if isMythicZone
-		then FishConfig.ByZoneAndRarity.CoralBay
-		else (FishConfig.ByZoneAndRarity[zoneId] or FishConfig.ByZoneAndRarity.ShallowDock)
+	local isDeepOcean = (zoneId == "DeepOcean")
 
-	local canRollMythic = isMythicZone or (zoneBuckets.Mythic ~= nil and #zoneBuckets.Mythic > 0)
+	local mythicBucket = getZoneBucket(zoneId, "Mythic")
+	local canRollMythic = isMythicZone or (mythicBucket ~= nil and #mythicBucket > 0)
 	local mythicProb = if canRollMythic then CatchRates.getMythicChance(zoneId, clampedLuck) else 0
 
 	if fish.rarity == "Mythic" then
@@ -85,7 +107,7 @@ function CatchRates.getFishChance(fishId: string, zoneId: string, luck: number, 
 				return mythicProb * (1.0 - rates.MythicZoneFeaturedWeight) / otherCount
 			end
 		else
-			local rawPool = zoneBuckets.Mythic or {}
+			local rawPool = mythicBucket or {}
 			local poolCount = 0
 			local inPool = false
 			for _, f in ipairs(rawPool) do
@@ -115,16 +137,20 @@ function CatchRates.getFishChance(fishId: string, zoneId: string, luck: number, 
 
 	-- Non-Mythic rarity share
 	local luckSlope = RarityConfig.LuckSlope or 0.30
+	local legMult = if isDeepOcean then ZonesConfig.DeepOcean.LegendaryWeightMult else 1.0
 	local totalWeight = 0
 	local targetTierWeight = 0
 	for _, rarityId in ipairs(RarityConfig.Order) do
 		if rarityId == "Mythic" then
 			continue
 		end
-		local bucket = zoneBuckets[rarityId]
+		local bucket = getZoneBucket(zoneId, rarityId)
 		if bucket and #bucket > 0 then
 			local tier = RarityConfig.Tiers[rarityId]
 			local w = tier.weight * (1 + (clampedLuck - 1) * tier.tierIndex * luckSlope)
+			if rarityId == "Legendary" and legMult > 1 then
+				w *= legMult
+			end
 			totalWeight += w
 			if rarityId == fish.rarity then
 				targetTierWeight = w
@@ -137,8 +163,8 @@ function CatchRates.getFishChance(fishId: string, zoneId: string, luck: number, 
 
 	local rarityProb = (1.0 - mythicProb) * (targetTierWeight / totalWeight)
 
-	-- Species share inside that rarity pool (matching RollService.rollCatch lines 203-221)
-	local rawPool = zoneBuckets[fish.rarity] or {}
+	-- Species share inside that rarity pool (matching RollService.rollCatch)
+	local rawPool = getZoneBucket(zoneId, fish.rarity) or {}
 	local poolCount = 0
 	local inPool = false
 	for _, f in ipairs(rawPool) do

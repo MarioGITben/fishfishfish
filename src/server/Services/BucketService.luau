@@ -159,6 +159,7 @@ function BucketService.Start()
 							local roll = RollService.rollCatch(zoneId, autoLuck, rng, {
 								eventActive = false,
 								isNight = isNight,
+								maxTierIndex = 3, -- Epic max: Legendary & Mythic are strictly Manual Rod offshore catches!
 							})
 							-- Auto-Rods equipped with CaptainRod+ also respect the player's Rarity Catch Filter!
 							local spotRodId = spotInfo.rodId or data.equippedRod
@@ -166,27 +167,14 @@ function BucketService.Start()
 								continue
 							end
 							local added = InventoryService.addCatch(player, roll, "AutoRod", "Bucket")
-							if added then
-								if plotId then
-									Net.get("AutoRodCatch"):FireAllClients({
-										plotId = plotId,
-										rodIndex = rodIndex,
-										fishId = roll.fishId,
-										rarity = roll.rarity,
-										mutation = roll.mutation,
-									})
-								end
-
-								local tier = RarityConfig.Tiers[roll.rarity]
-								if tier and tier.announceServer then
-									Net.get("RareAnnouncement"):FireAllClients({
-										playerName = player.DisplayName,
-										fishName = roll.displayName,
-										rarity = roll.rarity,
-										mutation = roll.mutation,
-										weight = roll.weight,
-									})
-								end
+							if added and plotId then
+								Net.get("AutoRodCatch"):FireAllClients({
+									plotId = plotId,
+									rodIndex = rodIndex,
+									fishId = roll.fishId,
+									rarity = roll.rarity,
+									mutation = roll.mutation,
+								})
 							end
 						end
 					end

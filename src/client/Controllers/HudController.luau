@@ -57,8 +57,11 @@ local hudGui: ScreenGui
 local menusGui: ScreenGui
 local hudRoot: Frame
 
+local moneyPill: Frame
+local moneyPillScale: UIScale
 local moneyLabel: TextLabel
 local levelPill: Frame
+local levelPillScale: UIScale
 local levelLabel: TextLabel
 local levelXpFill: Frame
 local pearlsPill: Frame
@@ -116,10 +119,170 @@ local offlineGui: ScreenGui
 local offlineModal: Frame
 local offlineInfoLabel: TextLabel
 
--- 10Hz throttled money counter
+-- 10Hz throttled money counter + smooth HUD XP count-up & multi-level wraparound animation
+local moneyInitialized = false
 local displayedMoney = 0
 local targetMoney = 0
 local moneyAccum = 0
+
+local xpInitialized = false
+local displayedLevel = 1
+local displayedXp = 0
+local targetLevel = 1
+local targetXp = 0
+local xpWrapFlashUntil = 0
+local xpWasClimbing = false
+
+type HudPopState = {
+	label: TextLabel?,
+	total: number,
+	token: number,
+	lastAt: number,
+}
+local moneyPopState: HudPopState = { label = nil, total = 0, token = 0, lastAt = 0 }
+local xpPopState: HudPopState = { label = nil, total = 0, token = 0, lastAt = 0 }
+
+local function pulseTopPill(scaleObj: UIScale?, peakScale: number)
+	if not scaleObj then
+		return
+	end
+	scaleObj.Scale = peakScale
+	TweenService:Create(scaleObj, TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Scale = 1.0,
+	}):Play()
+end
+
+-- Coalescing floating "+$X" / "+XX XP" pop chip anchored cleanly under its top-bar pill (merges rapid ticks!)
+local function showPillDeltaPop(
+	pill: Frame?,
+	scaleObj: UIScale?,
+	popState: HudPopState,
+	delta: number,
+	formatter: (number) -> string,
+	color: Color3,
+	peakScale: number
+)
+	if not pill or delta <= 0 then
+		return
+	end
+	local now = os.clock()
+	if popState.label and popState.label.Parent and (now - popState.lastAt) <= 0.45 then
+		popState.total += delta
+	else
+		if popState.label and popState.label.Parent then
+			popState.label:Destroy()
+		end
+		popState.total = delta
+		local lbl = ChunkyUI.createLabel({
+			name = "DeltaPop",
+			text = formatter(popState.total),
+			size = UDim2.fromOffset(124, 22),
+			position = UDim2.new(0.5, 0, 1, 14),
+			anchorPoint = Vector2.new(0.5, 0.5),
+			textColor = color,
+			textSize = 14,
+			font = Palette.Fonts.Banner,
+			parent = pill,
+			zIndex = 24,
+			stroke = true,
+		})
+		popState.label = lbl
+	end
+
+	popState.lastAt = now
+	popState.token += 1
+	local myToken = popState.token
+	local lbl = popState.label :: TextLabel
+	lbl.Text = formatter(popState.total)
+	lbl.TextTransparency = 0
+	local st = lbl:FindFirstChildOfClass("UIStroke")
+	if st then
+		st.Transparency = 0
+	end
+	lbl.Position = UDim2.new(0.5, 0, 1, 18)
+	pulseTopPill(scaleObj, peakScale)
+
+	TweenService:Create(lbl, TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Position = UDim2.new(0.5, 0, 0.4, 0),
+		TextTransparency = 1,
+	}):Play()
+	if st then
+		TweenService:Create(st, TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Transparency = 1,
+		}):Play()
+	end
+	task.delay(0.88, function()
+		if popState.token == myToken and popState.label == lbl then
+			if lbl.Parent then
+				lbl:Destroy()
+			end
+			popState.label = nil
+			popState.total = 0
+		end
+	end)
+end
+
+-- Flying golden star orbs into LevelPill on big XP gains (>= 40 XP, i.e., Rare+ catches!)
+local function spawnFlyingXpOrbs(xpGain: number)
+	if not hudGui or not levelPill or xpGain < 40 then
+		return
+	end
+	local guiPos = hudGui.AbsolutePosition
+	local pillCenter = levelPill.AbsolutePosition + levelPill.AbsoluteSize * 0.5 - guiPos
+	local orbCount = if xpGain >= 200 then 5 elseif xpGain >= 80 then 4 else 3
+	for i = 1, orbCount do
+		local orb = ChunkyUI.createLabel({
+			name = "XpOrb_" .. tostring(i),
+			text = "⭐",
+			size = UDim2.fromOffset(22, 22),
+			position = UDim2.fromScale(0.5 + (i - (orbCount + 1) * 0.5) * 0.045, 0.60 + (i % 2) * 0.035),
+			anchorPoint = Vector2.new(0.5, 0.5),
+			textColor = Palette.Colors.Highlight,
+			textSize = 18,
+			font = Palette.Fonts.Banner,
+			parent = hudGui,
+			zIndex = 26,
+			stroke = true,
+		})
+		local dur = 0.40 + i * 0.055
+		TweenService:Create(orb, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			Position = UDim2.fromOffset(pillCenter.X, pillCenter.Y),
+			TextTransparency = 0.2,
+		}):Play()
+		task.delay(dur, function()
+			if orb.Parent then
+				orb:Destroy()
+			end
+			if i == orbCount then
+				pulseTopPill(levelPillScale, 1.15)
+			end
+		end)
+	end
+end
+
+local function renderLevelDisplay(isClimbing: boolean, isWrapFlash: boolean)
+	if not levelLabel or not levelXpFill then
+		return
+	end
+	local lvl = math.clamp(math.floor(displayedLevel), 1, Progression.MaxLevel)
+	if lvl >= Progression.MaxLevel then
+		levelLabel.Text = string.format("★ LV.%d MAX", lvl)
+		levelXpFill.Size = UDim2.fromScale(1, 1)
+		levelXpFill.BackgroundColor3 = if isWrapFlash then Color3.fromRGB(255, 255, 224) else Palette.Colors.HeaderGold
+	else
+		local need = math.max(1, Progression.xpForNextLevel(lvl))
+		local shownXp = math.clamp(math.floor(displayedXp + 0.5), 0, need)
+		levelLabel.Text = string.format("⭐ LV.%d  %d/%d", lvl, shownXp, need)
+		levelXpFill.Size = UDim2.fromScale(math.clamp(displayedXp / need, 0, 1), 1)
+		if isWrapFlash then
+			levelXpFill.BackgroundColor3 = Color3.fromRGB(255, 255, 224)
+		elseif isClimbing then
+			levelXpFill.BackgroundColor3 = Color3.fromRGB(255, 242, 128)
+		else
+			levelXpFill.BackgroundColor3 = Palette.Colors.Highlight
+		end
+	end
+end
 
 local function countDiscoveredFish(state: any): number
 	local n = 0
@@ -1242,21 +1405,65 @@ local function updateDemandDisplays()
 end
 
 local function updateHud(state: any)
-	targetMoney = tonumber(state.money) or 0
+	local newMoney = tonumber(state.money) or 0
+	if not moneyInitialized then
+		moneyInitialized = true
+		displayedMoney = newMoney
+		targetMoney = newMoney
+		if moneyLabel then
+			moneyLabel.Text = Format.money(math.floor(newMoney + 0.5))
+		end
+	else
+		local moneyDelta = newMoney - targetMoney
+		targetMoney = newMoney
+		if moneyDelta >= 1 then
+			showPillDeltaPop(
+				moneyPill,
+				moneyPillScale,
+				moneyPopState,
+				math.floor(moneyDelta + 0.5),
+				function(amt)
+					return "+" .. Format.money(amt)
+				end,
+				Palette.Colors.Success,
+				1.10
+			)
+		end
+	end
 
-	-- Live Player Level + XP Progress Pill
-	local pLvl = math.max(1, math.floor(tonumber(state.level) or 1))
+	-- Live Player Level + Smooth Animated XP Progress Pill
+	local pLvl = math.clamp(math.floor(tonumber(state.level) or 1), 1, Progression.MaxLevel)
 	local pXp = math.max(0, math.floor(tonumber(state.xp) or 0))
-	local pNeed = math.max(1, math.floor(tonumber(state.xpNeeded) or Progression.xpForNextLevel(pLvl)))
-	if levelLabel and levelXpFill then
-		if pLvl >= Progression.MaxLevel then
-			levelLabel.Text = string.format("★ LV.%d MAX", pLvl)
-			levelXpFill.Size = UDim2.fromScale(1, 1)
-			levelXpFill.BackgroundColor3 = Palette.Colors.HeaderGold
-		else
-			levelLabel.Text = string.format("⭐ LV.%d  %d/%d", pLvl, pXp, pNeed)
-			levelXpFill.Size = UDim2.fromScale(math.clamp(pXp / pNeed, 0, 1), 1)
-			levelXpFill.BackgroundColor3 = Palette.Colors.Highlight
+	if not xpInitialized then
+		xpInitialized = true
+		displayedLevel = pLvl
+		displayedXp = pXp
+		targetLevel = pLvl
+		targetXp = pXp
+		renderLevelDisplay(false, false)
+	else
+		local xpGain = Progression.computeXpDelta(targetLevel, targetXp, pLvl, pXp)
+		targetLevel = pLvl
+		targetXp = pXp
+		if xpGain > 0 then
+			showPillDeltaPop(
+				levelPill,
+				levelPillScale,
+				xpPopState,
+				xpGain,
+				function(amt)
+					return string.format("+%d XP", amt)
+				end,
+				Color3.fromRGB(255, 232, 92),
+				if xpGain >= 40 then 1.14 else 1.09
+			)
+			spawnFlyingXpOrbs(xpGain)
+			EffectsController.onXpGain(xpGain)
+		elseif pLvl < displayedLevel or (pLvl == displayedLevel and pXp < displayedXp) then
+			-- Handle non-gain syncs (e.g. profile reset) cleanly
+			displayedLevel = pLvl
+			displayedXp = pXp
+			renderLevelDisplay(false, false)
 		end
 	end
 
@@ -1496,7 +1703,7 @@ function HudController.Init()
 	topLayout.Padding = UDim.new(0, 6)
 	topLayout.Parent = topRow
 
-	local moneyPill = ChunkyUI.createPanel({
+	moneyPill = ChunkyUI.createPanel({
 		name = "MoneyPill",
 		size = UDim2.fromOffset(112, 36),
 		position = UDim2.new(0, 0, 0, 0),
@@ -1506,6 +1713,9 @@ function HudController.Init()
 	})
 	moneyPill.LayoutOrder = 1
 	ChunkyUI.addStroke(moneyPill, 2.6, Palette.Colors.Success)
+	moneyPillScale = Instance.new("UIScale")
+	moneyPillScale.Scale = 1
+	moneyPillScale.Parent = moneyPill
 
 	moneyLabel = ChunkyUI.createLabel({
 		name = "MoneyText",
@@ -1530,6 +1740,9 @@ function HudController.Init()
 	})
 	levelPill.LayoutOrder = 2
 	ChunkyUI.addStroke(levelPill, 2.6, Palette.Colors.HeaderGold)
+	levelPillScale = Instance.new("UIScale")
+	levelPillScale.Scale = 1
+	levelPillScale.Parent = levelPill
 
 	levelLabel = ChunkyUI.createLabel({
 		name = "LevelText",
@@ -1890,6 +2103,7 @@ function HudController.Init()
 		end
 		EffectsController.playSound("RareJingle")
 		local lvl = tonumber(payload.level) or 2
+		EffectsController.onLevelUp(lvl)
 		local coins = tonumber(payload.coins) or 0
 		local pearls = tonumber(payload.pearls) or 0
 		local parts = { string.format("⭐ LEVEL UP! Lv.%d", lvl) }
@@ -1930,8 +2144,68 @@ function HudController.Init()
 		offlineModal.Visible = true
 	end)
 
-	-- 10Hz throttled money count-up
+	-- 10Hz throttled money counter + smooth frame-accurate XP count-up & multi-level wraparound!
 	RunService.Heartbeat:Connect(function(dt)
+		-- 1. Smooth XP count-up & multi-level 100% wraparound (zero idle work when caught up!)
+		if xpInitialized then
+			local now = os.clock()
+			local inFlash = (now < xpWrapFlashUntil)
+			local needsAnim = (displayedLevel ~= targetLevel) or (math.abs(displayedXp - targetXp) > 0.25) or inFlash
+			if needsAnim then
+				xpWasClimbing = true
+				local safeDt = math.min(dt, 0.08)
+				if inFlash then
+					renderLevelDisplay(true, true)
+				elseif displayedLevel < targetLevel then
+					local need = math.max(1, Progression.xpForNextLevel(displayedLevel))
+					if displayedXp >= need - 0.5 then
+						-- Finished 100% wrap flash -> advance to next level!
+						displayedLevel += 1
+						displayedXp = 0
+						pulseTopPill(levelPillScale, 1.24)
+						renderLevelDisplay(true, false)
+					else
+						local step = math.max(need * 1.45, (need - displayedXp) * 8.5) * safeDt
+						displayedXp = math.min(need, displayedXp + step)
+						if displayedXp >= need - 0.5 then
+							displayedXp = need
+							xpWrapFlashUntil = now + 0.16
+							pulseTopPill(levelPillScale, 1.24)
+							renderLevelDisplay(true, true)
+						else
+							renderLevelDisplay(true, false)
+						end
+					end
+				elseif displayedLevel == targetLevel then
+					local diff = targetXp - displayedXp
+					if math.abs(diff) <= 0.5 then
+						displayedXp = targetXp
+						xpWasClimbing = false
+						renderLevelDisplay(false, false)
+					else
+						local need = math.max(1, Progression.xpForNextLevel(displayedLevel))
+						local minStep = math.max(12, need * 0.22) * safeDt
+						local step = math.max(minStep, math.abs(diff) * 7.5 * safeDt)
+						if diff > 0 then
+							displayedXp = math.min(targetXp, displayedXp + step)
+						else
+							displayedXp = math.max(targetXp, displayedXp - step)
+						end
+						renderLevelDisplay(true, false)
+					end
+				else
+					displayedLevel = targetLevel
+					displayedXp = targetXp
+					xpWasClimbing = false
+					renderLevelDisplay(false, false)
+				end
+			elseif xpWasClimbing then
+				xpWasClimbing = false
+				renderLevelDisplay(false, false)
+			end
+		end
+
+		-- 2. 10Hz throttled money count-up
 		moneyAccum += dt
 		if moneyAccum < 0.1 then
 			return

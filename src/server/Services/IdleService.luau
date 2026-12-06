@@ -132,7 +132,8 @@ function IdleService.Init()
 			if InventoryService.isBucketFull(player) then
 				break
 			end
-			local roll = RollService.rollCatch(zoneId, rod.luck, rng, { eventActive = false })
+			-- Offline Auto-Rods cap strictly at Epic (Legendary & Mythic are Manual Rod offshore catches only!)
+			local roll = RollService.rollCatch(zoneId, rod.luck, rng, { eventActive = false, maxTierIndex = 3 })
 			if filterActive and data.catchFilter[roll.rarity] == false then
 				continue
 			end

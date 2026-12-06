@@ -6,6 +6,7 @@
 -- • Big thumb-friendly Auto-Sail controls + Return Home button while on Coral Bay
 -- • Routes Achievements & Shark Warnings cleanly to ToastQueue / Overlays layer (DisplayOrder = 35, DeviceSafeInsets)
 
+local HttpService = game:GetService("HttpService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -16,6 +17,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
 local BoatsConfig = require(Shared.Config.Boats)
+local ZonesConfig = require(Shared.Config.Zones)
 local Progression = require(Shared.Config.Progression)
 local Format = require(Shared.Util.Format)
 local VoxelFishEngine = require(Shared.Util.VoxelFishEngine)
@@ -42,8 +44,6 @@ local sharkPopupBody: TextLabel
 
 local boatHud: Frame
 local boatTitle: TextLabel
-local sailBtn: TextButton
-local mythicSailBtn: TextButton
 local anchorBtn: TextButton
 local resetBoatBtn: TextButton
 local compassPill: Frame
@@ -51,9 +51,16 @@ local compassLabel: TextLabel
 local currentBoatLocation = "Home"
 local isSeatedInBoat = false
 local wasInMythicZone = false
+local wasInDeepOcean = false
+local wasInDeepHotspot = false
 local mythicColorCorr: ColorCorrectionEffect? = nil
+local deepOceanColorCorr: ColorCorrectionEffect? = nil
+local baseAtmoDensity: number? = nil
+local baseAtmoHaze: number? = nil
 
 local hotSpotModel: Model? = nil
+local deepHotspotPositions: { Vector3 } = {}
+local deepHotspotModels: { Model } = {}
 local ambientSharks: { {
 	model: Model,
 	tailWag: VoxelFishEngine.TailWagState?,
@@ -108,6 +115,11 @@ local function spawnAmbientSharks()
 		-- 2 Mythic Zone perimeter sentinel sharks
 		{ center = Vector3.new(95,   -1.05, 625), radius = 32, speed = 0.56, angle = 1.1 },
 		{ center = Vector3.new(305,  -1.05, 665), radius = 34, speed = -0.54, angle = 4.2 },
+		-- 4 Far Deep-Sea patrol sharks (R ~ 1,500 studs in N, E, W, Far-S!)
+		{ center = Vector3.new(-134, -1.05, -1520), radius = 42, speed = 0.50, angle = 0.4 },
+		{ center = Vector3.new(1420, -1.05, 40),    radius = 42, speed = -0.52, angle = 2.1 },
+		{ center = Vector3.new(-1680,-1.05, -60),   radius = 42, speed = 0.52, angle = 3.7 },
+		{ center = Vector3.new(-120, -1.05, 1520),  radius = 42, speed = -0.50, angle = 5.0 },
 	}
 	for i, orb in ipairs(orbits) do
 		local shark = GreatWhiteShark.buildOceanShark(1.0, false)
@@ -391,10 +403,10 @@ function BoatAndSharkController.Init()
 		end,
 	})
 
-	-- 2. Compact Interactive Boat Controls HUD (sits cleanly ABOVE the bottom-center Flex Hotbar!)
+	-- 2. Compact Manual Captain's Controls HUD (Auto-Sailing removed — steer & explore the open sea!)
 	boatHud = ChunkyUI.createPanel({
 		name = "BoatControlsHud",
-		size = UDim2.fromOffset(554, 90),
+		size = UDim2.fromOffset(312, 90),
 		position = UDim2.new(0.5, 0, 1, -78),
 		anchorPoint = Vector2.new(0.5, 1),
 		bgColor = Palette.Colors.DarkPanelBg,
@@ -403,10 +415,10 @@ function BoatAndSharkController.Init()
 	})
 	boatHud.Visible = false
 
-	-- 2B. Slim Marine Compass & Speedometer Pill (shown ONLY while boating across the vast Deep Ocean!)
+	-- 2B. Slim Marine Compass & Speedometer Pill (with live bearing to nearest Drifting Deep-Sea Hotspot!)
 	compassPill = ChunkyUI.createPanel({
 		name = "MarineCompassPill",
-		size = UDim2.fromOffset(564, 34),
+		size = UDim2.fromOffset(640, 34),
 		position = UDim2.new(0.5, 0, 0, 12),
 		anchorPoint = Vector2.new(0.5, 0),
 		bgColor = Palette.Colors.DarkPanelBg,
@@ -418,11 +430,11 @@ function BoatAndSharkController.Init()
 
 	compassLabel = ChunkyUI.createLabel({
 		name = "CompassText",
-		text = "🌊 Deep Ocean • Coral Bay: South • Mythic Zone: SE • Harbor: North",
+		text = "🌊 Deep Ocean • Hotspot • Coral Bay • Mythic Zone • Harbor",
 		size = UDim2.new(1, -16, 1, 0),
 		position = UDim2.new(0, 8, 0, 0),
 		textColor = Color3.fromRGB(224, 244, 255),
-		textSize = 13,
+		textSize = 12,
 		parent = compassPill,
 		zIndex = 31,
 		stroke = true,
@@ -430,62 +442,29 @@ function BoatAndSharkController.Init()
 
 	boatTitle = ChunkyUI.createLabel({
 		name = "BoatTitle",
-		text = "BRICK ROWBOAT  •  WASD to Explore or Auto-Sail!",
-		size = UDim2.new(1, -20, 0, 22),
-		position = UDim2.new(0, 10, 0, 6),
+		text = "BRICK ROWBOAT  •  STEER TO EXPLORE",
+		size = UDim2.new(1, -16, 0, 22),
+		position = UDim2.new(0, 8, 0, 6),
 		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 14,
+		textSize = 13,
 		parent = boatHud,
 		zIndex = 31,
 		stroke = true,
 	})
-
-	sailBtn = ChunkyUI.createGlossyButton({
-		name = "SailBtn",
-		text = "SAIL CORAL BAY",
-		size = UDim2.fromOffset(140, 46),
-		position = UDim2.new(0, 10, 1, -10),
-		anchorPoint = Vector2.new(0, 1),
-		color = Palette.Colors.Success,
-		textSize = 13,
-		parent = boatHud,
-		zIndex = 31,
-		onClick = function()
-			if currentBoatLocation == "CoralBay" then
-				Net.get("SailBoat"):FireServer("Home")
-			else
-				Net.get("SailBoat"):FireServer("CoralBay")
-			end
-		end,
-	})
-
-	mythicSailBtn = ChunkyUI.createGlossyButton({
-		name = "MythicSailBtn",
-		text = "🔱 MYTHIC ZONE",
-		size = UDim2.fromOffset(146, 46),
-		position = UDim2.new(0, 156, 1, -10),
-		anchorPoint = Vector2.new(0, 1),
-		color = Color3.fromRGB(36, 162, 242),
-		textSize = 13,
-		parent = boatHud,
-		zIndex = 31,
-		onClick = function()
-			if currentBoatLocation == "MythicZone" then
-				Net.get("SailBoat"):FireServer("Home")
-			else
-				Net.get("SailBoat"):FireServer("MythicZone")
-			end
-		end,
-	})
+	boatTitle.TextScaled = true
+	local boatTitleSize = Instance.new("UITextSizeConstraint")
+	boatTitleSize.MaxTextSize = 14
+	boatTitleSize.MinTextSize = 10
+	boatTitleSize.Parent = boatTitle
 
 	anchorBtn = ChunkyUI.createGlossyButton({
 		name = "AnchorFishBtn",
 		text = "⚓ ANCHOR & FISH",
-		size = UDim2.fromOffset(146, 46),
-		position = UDim2.new(0, 308, 1, -10),
+		size = UDim2.fromOffset(186, 46),
+		position = UDim2.new(0, 10, 1, -10),
 		anchorPoint = Vector2.new(0, 1),
 		color = Palette.Colors.HeaderSky,
-		textSize = 13,
+		textSize = 14,
 		parent = boatHud,
 		zIndex = 31,
 		onClick = function()
@@ -495,8 +474,8 @@ function BoatAndSharkController.Init()
 
 	resetBoatBtn = ChunkyUI.createGlossyButton({
 		name = "ResetBoatBtn",
-		text = "DOCK",
-		size = UDim2.fromOffset(84, 46),
+		text = "🏠 DOCK",
+		size = UDim2.fromOffset(100, 46),
 		position = UDim2.new(1, -10, 1, -10),
 		anchorPoint = Vector2.new(1, 1),
 		color = Palette.Colors.DockWood,
@@ -573,51 +552,21 @@ function BoatAndSharkController.Init()
 		currentBoatLocation = tostring(payload.location or "Home")
 		local isAnchored = payload.anchored == true
 		local statusSuffix = if isAnchored
-			then "  •  ⚓ ANCHORED (CAST TO FISH!)"
-			elseif currentBoatLocation == "Sailing" then "  •  ⛵ AUTO-SAILING (WASD to take helm!)"
-			else "  •  WASD to Explore or Auto-Sail!"
+			then "  •  ⚓ ANCHORED (CAST!)"
+			else "  •  STEER TO EXPLORE"
 		boatTitle.Text = string.upper(tostring(payload.boatName or "YOUR BOAT")) .. statusSuffix
 		boatHud.Visible = true
 		compassPill.Visible = true
 
 		if not payload.isDriver then
-			sailBtn.Text = "PASSENGER"
-			sailBtn.BackgroundColor3 = Palette.Colors.Water
-			mythicSailBtn.Visible = false
+			boatTitle.Text = string.upper(tostring(payload.boatName or "BOAT")) .. "  •  PASSENGER"
 			anchorBtn.Visible = false
 			resetBoatBtn.Visible = false
 		else
-			mythicSailBtn.Visible = true
 			anchorBtn.Visible = true
 			anchorBtn.Text = if isAnchored then "⛵ RAISE ANCHOR" else "⚓ ANCHOR & FISH"
 			anchorBtn.BackgroundColor3 = if isAnchored then Palette.Colors.Highlight else Palette.Colors.HeaderSky
 			resetBoatBtn.Visible = true
-			local pLvl = math.max(1, math.floor(tonumber(State.get().level) or 1))
-			local mythicReq = Progression.getRequiredLevel("Zone", "MythicZone")
-			local mythicUnlocked = Progression.isUnlocked("Zone", "MythicZone", pLvl)
-			local mythicBtnText = if mythicUnlocked then "🔱 MYTHIC ZONE" else string.format("🔒 MYTHIC LV.%d", mythicReq)
-			local mythicBtnColor = if mythicUnlocked then Color3.fromRGB(36, 162, 242) else Color3.fromRGB(74, 82, 98)
-			if currentBoatLocation == "CoralBay" then
-				sailBtn.Text = "SAIL HOME!"
-				sailBtn.BackgroundColor3 = Palette.Colors.Water
-				mythicSailBtn.Text = mythicBtnText
-				mythicSailBtn.BackgroundColor3 = mythicBtnColor
-			elseif currentBoatLocation == "MythicZone" then
-				sailBtn.Text = "SAIL CORAL BAY"
-				sailBtn.BackgroundColor3 = Palette.Colors.Success
-				mythicSailBtn.Text = "SAIL HOME!"
-				mythicSailBtn.BackgroundColor3 = Palette.Colors.Water
-			elseif currentBoatLocation == "Sailing" then
-				sailBtn.Text = "SAILING..."
-				sailBtn.BackgroundColor3 = Palette.Colors.Highlight
-				mythicSailBtn.Text = "SAILING..."
-				mythicSailBtn.BackgroundColor3 = Palette.Colors.Highlight
-			else
-				sailBtn.Text = "SAIL CORAL BAY"
-				sailBtn.BackgroundColor3 = Palette.Colors.Success
-				mythicSailBtn.Text = mythicBtnText
-				mythicSailBtn.BackgroundColor3 = mythicBtnColor
-			end
 		end
 	end)
 
@@ -639,9 +588,122 @@ function BoatAndSharkController.Init()
 		end
 	end)
 
-	spawnAmbientSharks()
+	-- Drifting Deep-Sea Hotspot Horizon Beacons (3 rotating open-sea golden-cyan rings + sky beacons!)
+	local function rebuildDeepHotspotVisuals()
+		for _, m in ipairs(deepHotspotModels) do
+			if m.Parent then
+				m:Destroy()
+			end
+		end
+		table.clear(deepHotspotModels)
+		table.clear(deepHotspotPositions)
 
-	-- Live Marine Compass + Mythic Zone Arrival & "Poseidon's Blessing" Ambient Atmosphere loop!
+		local rawJson = workspace:GetAttribute("DeepOceanHotspotsJson")
+		if type(rawJson) ~= "string" or rawJson == "" then
+			return
+		end
+		local ok, decoded = pcall(HttpService.JSONDecode, HttpService, rawJson)
+		if not ok or type(decoded) ~= "table" then
+			return
+		end
+		for idx, pt in ipairs(decoded) do
+			if type(pt) == "table" and tonumber(pt.x) and tonumber(pt.z) then
+				local pos = Vector3.new(tonumber(pt.x) :: number, tonumber(pt.y) or 0.5, tonumber(pt.z) :: number)
+				table.insert(deepHotspotPositions, pos)
+
+				local m = Instance.new("Model")
+				m.Name = "DeepOceanHotspot_" .. tostring(idx)
+
+				local outer = Instance.new("Part")
+				outer.Name = "OuterRing"
+				outer.Shape = Enum.PartType.Cylinder
+				outer.Size = Vector3.new(0.28, 52, 52)
+				outer.CFrame = CFrame.new(pos + Vector3.new(0, 0.22, 0)) * CFrame.Angles(0, 0, math.rad(90))
+				outer.Color = Color3.fromRGB(58, 224, 255)
+				outer.Material = Enum.Material.Neon
+				outer.Transparency = 0.62
+				outer.Anchored = true
+				outer.CanCollide = false
+				outer.CanQuery = false
+				outer.CanTouch = false
+				outer.CastShadow = false
+				outer.Parent = m
+
+				local inner = Instance.new("Part")
+				inner.Name = "InnerRing"
+				inner.Shape = Enum.PartType.Cylinder
+				inner.Size = Vector3.new(0.35, 20, 20)
+				inner.CFrame = CFrame.new(pos + Vector3.new(0, 0.30, 0)) * CFrame.Angles(0, 0, math.rad(90))
+				inner.Color = Color3.fromRGB(255, 206, 56)
+				inner.Material = Enum.Material.Neon
+				inner.Transparency = 0.52
+				inner.Anchored = true
+				inner.CanCollide = false
+				inner.CanQuery = false
+				inner.CanTouch = false
+				inner.CastShadow = false
+				inner.Parent = m
+
+				-- Subtle translucent golden sea-mist (invisible from Harbor, barely visible on the distant Deep-Sea horizon!)
+				local beacon = Instance.new("Part")
+				beacon.Name = "SeaBeacon"
+				beacon.Shape = Enum.PartType.Cylinder
+				beacon.Size = Vector3.new(42, 6.5, 6.5)
+				beacon.CFrame = CFrame.new(pos + Vector3.new(0, 21, 0)) * CFrame.Angles(0, 0, math.rad(90))
+				beacon.Color = Color3.fromRGB(255, 224, 118)
+				beacon.Material = Enum.Material.Neon
+				beacon.Transparency = 0.85
+				beacon.Anchored = true
+				beacon.CanCollide = false
+				beacon.CanQuery = false
+				beacon.CanTouch = false
+				beacon.CastShadow = false
+				beacon.Parent = m
+
+				local sp = Instance.new("ParticleEmitter")
+				sp.Color = ColorSequence.new(Color3.fromRGB(255, 228, 112), Color3.fromRGB(82, 232, 255))
+				sp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.7), NumberSequenceKeypoint.new(1, 0) })
+				sp.Lifetime = NumberRange.new(1.4, 2.4)
+				sp.Rate = 12
+				sp.Speed = NumberRange.new(5, 11)
+				sp.EmissionDirection = Enum.NormalId.Top
+				sp.LightEmission = 0.85
+				sp.Parent = inner
+
+				local bb = Instance.new("BillboardGui")
+				bb.Name = "HotspotSign"
+				bb.Size = UDim2.fromOffset(210, 44)
+				bb.StudsOffset = Vector3.new(0, 11, 0)
+				bb.MaxDistance = 190
+				bb.AlwaysOnTop = false
+				bb.Parent = inner
+				local lbl = ChunkyUI.createLabel({
+					name = "Text",
+					text = "🌟 DEEP-SEA HOTSPOT\n+Luck • ×3 Legendary • +25% Val",
+					size = UDim2.fromScale(1, 1),
+					textColor = Color3.fromRGB(255, 224, 92),
+					textSize = 12,
+					font = Palette.Fonts.Heading,
+					parent = bb,
+					zIndex = 2,
+					stroke = true,
+				})
+				lbl.BackgroundColor3 = Color3.fromRGB(14, 24, 44)
+				lbl.BackgroundTransparency = 0.18
+				ChunkyUI.addCorner(lbl, UDim.new(0, 8))
+				ChunkyUI.addStroke(lbl, 2, Color3.fromRGB(255, 206, 56))
+
+				m.Parent = fxFolder
+				table.insert(deepHotspotModels, m)
+			end
+		end
+	end
+
+	spawnAmbientSharks()
+	rebuildDeepHotspotVisuals()
+	workspace:GetAttributeChangedSignal("DeepOceanHotspotsJson"):Connect(rebuildDeepHotspotVisuals)
+
+	-- Live Marine Compass + Mythic Zone & Deep Ocean Arrival Atmosphere loop!
 	task.spawn(function()
 		local function cardinalDir(dx: number, dz: number): string
 			if math.abs(dx) < 25 and math.abs(dz) < 25 then
@@ -699,34 +761,128 @@ function BoatAndSharkController.Init()
 					end
 				end
 
+				local inDeepOceanNow = (not inMythicNow) and ZonesConfig.isDeepOceanPosition(p)
+				local nearestHotspotDist = math.huge
+				local nearestHotspotDelta = Vector3.zero
+				for _, hp in ipairs(deepHotspotPositions) do
+					local dVec = hp - p
+					local dMag = Vector3.new(dVec.X, 0, dVec.Z).Magnitude
+					if dMag < nearestHotspotDist then
+						nearestHotspotDist = dMag
+						nearestHotspotDelta = dVec
+					end
+				end
+				local inDeepHotspotNow = inDeepOceanNow and (nearestHotspotDist <= (ZonesConfig.DeepOcean.HotspotRadius or 60))
+
+				-- Deep Ocean biome lighting & subtle horizon mist shift (makes the distant Harbor barely visible!)
+				if inDeepOceanNow ~= wasInDeepOcean then
+					wasInDeepOcean = inDeepOceanNow
+					if not deepOceanColorCorr or not deepOceanColorCorr.Parent then
+						local cc = Instance.new("ColorCorrectionEffect")
+						cc.Name = "DeepOceanAtmosphere"
+						cc.Saturation = 0
+						cc.Contrast = 0
+						cc.TintColor = Color3.fromRGB(255, 255, 255)
+						cc.Parent = Lighting
+						deepOceanColorCorr = cc
+					end
+					local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
+					if atmo and baseAtmoDensity == nil then
+						baseAtmoDensity = atmo.Density
+						baseAtmoHaze = atmo.Haze
+					end
+					if inDeepOceanNow then
+						ToastQueue.push({
+							text = "🌊 Entered Deep Ocean — Legendary & Mythic Waters! (×2 Legendary)",
+							color = Color3.fromRGB(72, 186, 255),
+							duration = 3.0,
+							channel = "Center",
+							priority = "High",
+							mergeKey = "DeepOceanEnter",
+						})
+						TweenService:Create(deepOceanColorCorr :: ColorCorrectionEffect, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+							Saturation = 0.08,
+							Contrast = 0.05,
+							TintColor = Color3.fromRGB(218, 232, 255),
+						}):Play()
+						if atmo then
+							TweenService:Create(atmo, TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+								Density = 0.24,
+								Haze = 1.45,
+							}):Play()
+						end
+					else
+						TweenService:Create(deepOceanColorCorr :: ColorCorrectionEffect, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+							Saturation = 0,
+							Contrast = 0,
+							TintColor = Color3.fromRGB(255, 255, 255),
+						}):Play()
+						if atmo then
+							TweenService:Create(atmo, TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+								Density = baseAtmoDensity or 0.10,
+								Haze = baseAtmoHaze or 0.60,
+							}):Play()
+						end
+					end
+				end
+				if inDeepHotspotNow ~= wasInDeepHotspot then
+					wasInDeepHotspot = inDeepHotspotNow
+					if inDeepHotspotNow then
+						EffectsController.playSound("RareJingle")
+						ToastQueue.push({
+							text = "🌟 Deep-Sea Hotspot! Anchor & cast for +Luck, ×3 Legendary & +25% Value!",
+							color = Color3.fromRGB(255, 224, 92),
+							duration = 3.2,
+							channel = "Center",
+							priority = "High",
+							mergeKey = "DeepHotspotEnter",
+						})
+					end
+				end
+
 				if isSeatedInBoat and compassPill.Visible then
-					local inShallow = (p.X >= -385 and p.X <= 175 and p.Z >= -95 and p.Z <= 95)
 					local island = workspace:FindFirstChild("CoralBayIsland")
 					local dock = if island then island:FindFirstChild("IslandBoatParking", true) else nil
 					local bayPos = if dock and dock:IsA("BasePart") then dock.Position else Vector3.new(-150, 0, 616)
 					local bayDelta = bayPos - p
 					local bayDist = math.floor(Vector3.new(bayDelta.X, 0, bayDelta.Z).Magnitude)
-					local homeDelta = Vector3.new(-140, 0, 0) - p
+					local homeDelta = Vector3.new(-134, 0, 0) - p
 					local homeDist = math.floor(Vector3.new(homeDelta.X, 0, homeDelta.Z).Magnitude)
+					local deepRem = math.floor(ZonesConfig.distanceToDeepOcean(p))
 					local zoneTag = if inMythicNow
 						then "🔱 Mythic Zone"
 						elseif bayDist < 120 then "🏝 Coral Bay"
-						elseif inShallow then "⛵ Harbor Waters"
-						else "🌊 Deep Ocean"
+						elseif inDeepHotspotNow then "🌟 Deep-Sea Hotspot"
+						elseif inDeepOceanNow then "🌊 Deep Ocean"
+						elseif homeDist < 360 then "⛵ Harbor Waters"
+						else string.format("🌊 Open Sea (Deep Sea: %dm out)", deepRem)
 					local knots = 0
 					local boatsFolder = workspace:FindFirstChild("PlayerBoats")
 					local myBoat = if boatsFolder then boatsFolder:FindFirstChild("Boat_" .. tostring(localPlayer.UserId)) else nil
 					if myBoat and myBoat:IsA("Model") and myBoat.PrimaryPart then
 						knots = tonumber(myBoat.PrimaryPart:GetAttribute("SpeedKnots")) or 0
 					end
+					-- Discovery-based Sonar: NO Hotspot spoilers while near Harbor/Mid-Sea; hot/cold signal once in Deep Ocean!
+					local hsPart = ""
+					if inDeepOceanNow and not inDeepHotspotNow and nearestHotspotDist < 9999 then
+						local dirStr = cardinalDir(nearestHotspotDelta.X, nearestHotspotDelta.Z)
+						if nearestHotspotDist < 300 then
+							hsPart = string.format("  •  🌟 Hotspot Nearby! (%dm %s)", math.floor(nearestHotspotDist), dirStr)
+						elseif nearestHotspotDist <= 750 then
+							hsPart = string.format("  •  🌟 Signal: Warm! (%s)", dirStr)
+						else
+							hsPart = string.format("  •  🌟 Signal: Faint (%s)", dirStr)
+						end
+					end
 					compassLabel.Text = string.format(
-						"⛵ %d kts  •  %s  •  🔱 Mythic: %dm %s  •  Coral: %dm %s  •  Home: %dm %s",
+						"⛵ %d kts  •  %s%s  •  🏝 %dm %s  •  🔱 %dm %s  •  🏠 %dm %s",
 						knots,
 						zoneTag,
-						mythicDist,
-						cardinalDir(mythicDelta.X, mythicDelta.Z),
+						hsPart,
 						bayDist,
 						cardinalDir(bayDelta.X, bayDelta.Z),
+						mythicDist,
+						cardinalDir(mythicDelta.X, mythicDelta.Z),
 						homeDist,
 						cardinalDir(homeDelta.X, homeDelta.Z)
 					)

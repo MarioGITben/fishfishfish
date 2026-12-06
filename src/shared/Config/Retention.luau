@@ -43,7 +43,7 @@ return {
 		},
 		{
 			id = "ShallowDockComplete",
-			title = "Shallow Dock Master (10/10)",
+			title = "Shallow Dock Master (8/8)",
 			kind = "Zone",
 			zone = "ShallowDock",
 			rewardMoney = 450,
@@ -80,6 +80,14 @@ return {
 			zone = "MythicZone",
 			rewardMoney = 3000,
 			rewardPearls = 6,
+		},
+		{
+			id = "DeepOceanComplete",
+			title = "Deep Ocean Master (2/2)",
+			kind = "Zone",
+			zone = "DeepOcean",
+			rewardMoney = 1200,
+			rewardPearls = 4,
 		},
 	},
 

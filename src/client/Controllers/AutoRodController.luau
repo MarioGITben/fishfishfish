@@ -51,7 +51,7 @@ function AutoRodController.refresh(state: any)
 		infoBannerLbl.Text = "Stand on your orange Rod Spot #1 on the pier shore to plant your first Auto Rod!"
 		infoBannerLbl.TextColor3 = Palette.Colors.Highlight
 	else
-		infoBannerLbl.Text = string.format("Select Spot #1–#%d below, then assign any owned rod (inherits your Rod Upgrade level!)", HarborConfig.AutoRod.maxSpots)
+		infoBannerLbl.Text = string.format("Select Spot #1–#%d to assign a rod (catches Common–Epic • Legendary+ require casting your Rod offshore!)", HarborConfig.AutoRod.maxSpots)
 		infoBannerLbl.TextColor3 = Color3.fromRGB(182, 224, 255)
 	end
 

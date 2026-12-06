@@ -6,6 +6,10 @@
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local ZonesConfig = require(Shared.Config.Zones)
 
 export type ValidationResult = {
 	ok: boolean,
@@ -255,6 +259,19 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 		if type(attr) == "string" and attr ~= "" then
 			return attr
 		end
+		-- Future-island plug-and-play support: any bounds BasePart tagged "IslandZoneBounds" with a ZoneId attribute resolves automatically!
+		for _, tagPart in ipairs(CollectionService:GetTagged("IslandZoneBounds")) do
+			if tagPart:IsA("BasePart") then
+				local zId = tagPart:GetAttribute("ZoneId")
+				if type(zId) == "string" and zId ~= "" then
+					local rel = tagPart.CFrame:PointToObjectSpace(hitPos)
+					local half = tagPart.Size * 0.5
+					if math.abs(rel.X) <= half.X + 45 and math.abs(rel.Z) <= half.Z + 45 then
+						return zId
+					end
+				end
+			end
+		end
 		local mythicIsland = workspace:FindFirstChild("MythicZoneIsland")
 		local mythicBounds = if mythicIsland then mythicIsland:FindFirstChild("MythicZoneBounds", true) else nil
 		if mythicBounds and mythicBounds:IsA("BasePart") then
@@ -274,7 +291,7 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 			end
 		end
 		if string.sub(areaPart.Name, 1, 10) == "OuterOcean" or areaPart.Name == "MidOceanWater" then
-			return "DeepOcean"
+			return if ZonesConfig.isDeepOceanPosition(hitPos) then "DeepOcean" else "ShallowDock"
 		end
 		return "ShallowDock"
 	end
