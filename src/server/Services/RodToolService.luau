@@ -93,7 +93,8 @@ function RodToolService.buildFlexFishTool(fish: DataService.CaughtFish): Tool
 	local maxW = if fInfo then fInfo.weightRange[2] else 10
 	local weightFrac = math.clamp(((fish.weight or minW) - minW) / math.max(0.1, maxW - minW), 0, 1)
 	local rarityBonus = if fish.rarity == "Mythic" then 0.62 elseif fish.rarity == "Legendary" then 0.44 elseif fish.rarity == "Epic" then 0.28 elseif fish.rarity == "Rare" then 0.16 else 0
-	local scaleFactor = 0.90 + weightFrac * 0.62 + rarityBonus
+	local speciesHeldMult = if fInfo and type((fInfo :: any).heldScaleMult) == "number" then (fInfo :: any).heldScaleMult else 1.0
+	local scaleFactor = (0.90 + weightFrac * 0.62 + rarityBonus) * speciesHeldMult
 	-- Giants: scale by how far past the species max they are (capped so the fish never swallows the player)
 	local giantTier = SizeTiers.classify(fish.fishId, tonumber(fish.weight))
 	if giantTier then
@@ -115,33 +116,65 @@ function RodToolService.buildFlexFishTool(fish: DataService.CaughtFish): Tool
 				d.CanTouch = false
 			end
 		end
-		-- Dynamic forward torso clearance so oversized fish sit proudly in front of the player without clipping!
-		fishModel:PivotTo(handle.CFrame * CFrame.new(0, 0.42 + scaleFactor * 0.18, -0.68 - scaleFactor * 0.28) * CFrame.Angles(0, math.rad(90), math.rad(10)))
+		-- Dynamic forward/upward torso clearance so colossal leviathans (like CelestialWhale!) float proudly above & ahead of your hands!
+		local extraLift = if speciesHeldMult > 1.2 then 2.6 + scaleFactor * 0.75 else 0.42 + scaleFactor * 0.18
+		local extraFwd = if speciesHeldMult > 1.2 then -2.2 - scaleFactor * 0.95 else -0.68 - scaleFactor * 0.28
+		fishModel:PivotTo(handle.CFrame * CFrame.new(0, extraLift, extraFwd) * CFrame.Angles(0, math.rad(90), math.rad(10)))
 
-		-- Keep TailPivot / TailSegment articulated via a Motor6D so the held fish wags its tail LIVE in your hands!
-		local tailPivotInst = fishModel:FindFirstChild("TailPivot", true)
-		local tailPivot: BasePart? = if tailPivotInst and tailPivotInst:IsA("BasePart") then tailPivotInst else nil
-		local tailSeg = fishModel:FindFirstChild("TailSegment", true)
+		-- Keep Tail, Mythic Mouth/Jaw & Mythic Left/Right Wings articulated via Motor6Ds so held fish come ALIVE in your hands!
+		local swimStyle = tostring(fishModel:GetAttribute("SwimStyle") or "Wiggle")
+		local tailAxis = tostring(fishModel:GetAttribute("TailAxis") or "Yaw")
 
-		if tailPivot then
-			local tailJoint = Instance.new("Motor6D")
-			tailJoint.Name = "HeldFishTailJoint"
-			tailJoint.Part0 = handle
-			tailJoint.Part1 = tailPivot
-			tailJoint.C0 = handle.CFrame:ToObjectSpace(tailPivot.CFrame)
-			tailJoint.C1 = CFrame.new()
-			tailJoint:SetAttribute("SwimStyle", tostring(fishModel:GetAttribute("SwimStyle") or "Wiggle"))
-			tailJoint.Parent = handle
-			CollectionService:AddTag(tailJoint, "HeldFishTailJoint")
+		local function bindArticulatedSegment(pivotName: string, segName: string, jointName: string, tagName: string): (BasePart?, Instance?)
+			local pivInst = fishModel:FindFirstChild(pivotName, true)
+			local piv: BasePart? = if pivInst and pivInst:IsA("BasePart") then pivInst else nil
+			local seg = fishModel:FindFirstChild(segName, true)
+			if piv then
+				local joint = Instance.new("Motor6D")
+				joint.Name = jointName
+				joint.Part0 = handle
+				joint.Part1 = piv
+				joint.C0 = handle.CFrame:ToObjectSpace(piv.CFrame)
+				joint.C1 = CFrame.new()
+				joint:SetAttribute("SwimStyle", swimStyle)
+				joint:SetAttribute("TailAxis", tailAxis)
+				joint.Parent = handle
+				CollectionService:AddTag(joint, tagName)
+			end
+			return piv, seg
 		end
+
+		local tailPivot, tailSeg = bindArticulatedSegment("TailPivot", "TailSegment", "HeldFishTailJoint", "HeldFishTailJoint")
+		local jawPivot, jawSeg = bindArticulatedSegment("JawPivot", "JawSegment", "HeldFishJawJoint", "HeldFishJawJoint")
+		local wingLPivot, wingLSeg = bindArticulatedSegment("LeftWingPivot", "LeftWingSegment", "HeldFishWingLJoint", "HeldFishWingLJoint")
+		local wingRPivot, wingRSeg = bindArticulatedSegment("RightWingPivot", "RightWingSegment", "HeldFishWingRJoint", "HeldFishWingRJoint")
 
 		for _, d in ipairs(fishModel:GetDescendants()) do
 			if d:IsA("BasePart") then
-				if tailPivot and d == tailPivot then
-					-- Connected via HeldFishTailJoint Motor6D above!
+				if (tailPivot and d == tailPivot)
+					or (jawPivot and d == jawPivot)
+					or (wingLPivot and d == wingLPivot)
+					or (wingRPivot and d == wingRPivot)
+				then
+					-- Connected via Motor6D above!
 				elseif tailPivot and tailSeg and d:IsDescendantOf(tailSeg) then
 					local w = Instance.new("WeldConstraint")
 					w.Part0 = tailPivot
+					w.Part1 = d
+					w.Parent = d
+				elseif jawPivot and jawSeg and d:IsDescendantOf(jawSeg) then
+					local w = Instance.new("WeldConstraint")
+					w.Part0 = jawPivot
+					w.Part1 = d
+					w.Parent = d
+				elseif wingLPivot and wingLSeg and d:IsDescendantOf(wingLSeg) then
+					local w = Instance.new("WeldConstraint")
+					w.Part0 = wingLPivot
+					w.Part1 = d
+					w.Parent = d
+				elseif wingRPivot and wingRSeg and d:IsDescendantOf(wingRSeg) then
+					local w = Instance.new("WeldConstraint")
+					w.Part0 = wingRPivot
 					w.Part1 = d
 					w.Parent = d
 				else

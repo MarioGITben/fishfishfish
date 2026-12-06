@@ -13,6 +13,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local HarborConfig = require(Shared.Config.Harbor)
+local FishConfig = require(Shared.Config.Fish)
 local Progression = require(Shared.Config.Progression)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
@@ -29,9 +30,11 @@ type ActiveOffer = {
 	title: string,
 	subtitle: string,
 	price: number,
+	pearlCost: number?,
 	buttonVerb: string,
 	requiredLevel: number?,
 	lockMsg: string?,
+	lockBadge: string?,
 }
 
 local localPlayer = Players.LocalPlayer
@@ -236,9 +239,21 @@ local function refreshRings()
 					false
 				)
 				marketRing.model.Parent = ringsFolder
+			elseif (marketRing.model:GetPivot().Position - npcSpot.Position).Magnitude > 0.2 then
+				marketRing.model:PivotTo(CFrame.new(npcSpot.Position))
 			end
 			local pLvl = math.max(1, math.floor(tonumber(state.level) or 1))
-			styleRing(marketRing, money >= nextCust.price and Progression.isUnlocked("CustomerUpgrade", nextCust.level, pLvl), nil)
+			local pearls = tonumber(state.pearls) or 0
+			local reqPearls = tonumber((nextCust :: any).pearlCost) or 0
+			local reqFishId = (nextCust :: any).requiredFishId
+			local hasReqFish = if type(reqFishId) == "string" and reqFishId ~= ""
+				then (type(state.fishIndex) == "table" and state.fishIndex[reqFishId] ~= nil)
+				else true
+			styleRing(
+				marketRing,
+				money >= nextCust.price and pearls >= reqPearls and hasReqFish and Progression.isUnlocked("CustomerUpgrade", nextCust.level, pLvl),
+				nil
+			)
 		end
 	elseif marketRing then
 		marketRing.model:Destroy()
@@ -259,16 +274,19 @@ local function updateCard(offer: ActiveOffer?)
 	end
 
 	local money = tonumber(State.get().money) or 0
-	local canAfford = money >= offer.price
+	local pearls = tonumber(State.get().pearls) or 0
+	local pCost = tonumber(offer.pearlCost) or 0
+	local canAfford = (money >= offer.price) and (pearls >= pCost)
+	local costTxt = Format.money(offer.price) .. (if pCost > 0 then string.format(" +%d🦪", pCost) else "")
 
 	titleLabel.Text = offer.title
 	if offer.lockMsg then
-		subLabel.Text = "🔒 " .. offer.lockMsg .. " • " .. Format.money(offer.price)
-		buyBtn.Text = string.format("🔒 LV.%d", offer.requiredLevel or 1)
+		subLabel.Text = "🔒 " .. offer.lockMsg .. " • " .. costTxt
+		buyBtn.Text = offer.lockBadge or string.format("🔒 LV.%d", offer.requiredLevel or 1)
 		buyBtn.BackgroundColor3 = Palette.Colors.PanelDark
 	else
 		subLabel.Text = offer.subtitle
-		buyBtn.Text = string.format("%s %s", offer.buttonVerb, Format.money(offer.price))
+		buyBtn.Text = string.format("%s %s", offer.buttonVerb, costTxt)
 		buyBtn.BackgroundColor3 = if canAfford then Palette.Colors.Success else Palette.Colors.PanelDark
 	end
 
@@ -360,6 +378,18 @@ local function evaluateProximity(): ActiveOffer?
 			local dynamicRadius = HarborConfig.Interaction.marketClientRadius + math.max(0, cLvl - 1) * 0.75
 			if dist <= dynamicRadius and dist < bestDist then
 				bestDist = dist
+				local reqFishId = (nextCust :: any).requiredFishId
+				local fishLockMsg: string? = nil
+				local lockBadge: string? = nil
+				if type(reqFishId) == "string" and reqFishId ~= "" then
+					if not (type(state.fishIndex) == "table" and state.fishIndex[reqFishId]) then
+						local fInfo = FishConfig.ById[reqFishId]
+						local fName = if fInfo then fInfo.displayName else reqFishId
+						fishLockMsg = "Catch Mythic " .. fName
+						lockBadge = "🔒 WHALE"
+					end
+				end
+				local levelLock = Progression.describeLock("CustomerUpgrade", nextCust.level, playerLevel)
 				bestOffer = {
 					key = "Market_" .. tostring(nextCust.level),
 					category = "CustomerUpgrade",
@@ -367,9 +397,11 @@ local function evaluateProximity(): ActiveOffer?
 					title = string.format("STALL LV.%d: %s", nextCust.level, string.upper(nextCust.label)),
 					subtitle = nextCust.designDesc or string.format("Stack %d fish • Customers every %.1fs!", nextCust.stockCapacity or 10, nextCust.interval),
 					price = nextCust.price,
+					pearlCost = tonumber((nextCust :: any).pearlCost) or 0,
 					buttonVerb = "UPGRADE",
 					requiredLevel = Progression.getRequiredLevel("CustomerUpgrade", nextCust.level),
-					lockMsg = Progression.describeLock("CustomerUpgrade", nextCust.level, playerLevel),
+					lockMsg = fishLockMsg or levelLock,
+					lockBadge = if fishLockMsg then lockBadge else nil,
 				}
 			end
 		end

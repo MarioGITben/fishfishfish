@@ -25,14 +25,24 @@ local BASE_PALETTE: VoxelFishEngine.PaletteMap = {
 	eyeObsidian = { color = Color3.fromRGB(22, 18, 32), material = Enum.Material.SmoothPlastic, studs = false },
 }
 
-local cachedGrid: VoxelFishEngine.VoxelGrid? = nil
+type KoiRigGrids = {
+	body: VoxelFishEngine.VoxelGrid,
+	jaw: VoxelFishEngine.VoxelGrid,
+	leftWing: VoxelFishEngine.VoxelGrid,
+	rightWing: VoxelFishEngine.VoxelGrid,
+}
 
-local function buildVoxelGrid(): VoxelFishEngine.VoxelGrid
-	if cachedGrid then
-		return cachedGrid
+local cachedGrids: KoiRigGrids? = nil
+
+local function buildVoxelGrids(): KoiRigGrids
+	if cachedGrids then
+		return cachedGrids
 	end
 
 	local g = VoxelFishEngine.createGrid(VOXEL_SIZE)
+	local jawGrid = VoxelFishEngine.createGrid(VOXEL_SIZE)
+	local leftWingGrid = VoxelFishEngine.createGrid(VOXEL_SIZE)
+	local rightWingGrid = VoxelFishEngine.createGrid(VOXEL_SIZE)
 
 	-- 1. Plump imperial Koi torso (z = -12 .. +10)
 	for z = -12, 10 do
@@ -73,10 +83,13 @@ local function buildVoxelGrid(): VoxelFishEngine.VoxelGrid
 		end
 	end
 
-	-- Broad gentle Koi snout & mouth (z = -14 .. -11)
-	g:fillBox(-2, -1, -13, 2, 1, -11, "pearlWhite", false)
+	-- Broad gentle Koi upper snout + dark inner mouth + articulated lower lip (JawSegment!)
+	g:fillBox(-2, 0, -13, 2, 1, -11, "pearlWhite", false)
 	g:fillBox(-1, 0, -14, 1, 1, -13, "royalRose", false)
-	g:fillBox(-1, -1, -14, 1, -1, -13, "softCream", false)
+	g:fillBox(-1, 0, -13, 1, 0, -12, "eyeObsidian", false)
+	jawGrid:fillBox(-2, -1, -13, 2, -1, -11, "softCream", false)
+	jawGrid:fillBox(-1, -1, -14, 1, -1, -13, "pearlWhite", false)
+	jawGrid:fillBox(-1, -2, -13, 1, -2, -11, "softCream", false)
 
 	-- Iconic flowing golden Koi Whisker Barbels sweeping outward & backward!
 	g:drawLine(2, -1, -13, 5, -2, -11, "royalGold", true)
@@ -125,7 +138,7 @@ local function buildVoxelGrid(): VoxelFishEngine.VoxelGrid
 		end
 	end
 
-	-- 4. Broad Flowing Veil Pectoral Fins (x = ±4 .. ±10)
+	-- 4. Articulated Flowing Veil Pectoral Wing-Fins (LeftWing & RightWing!)
 	for ix = 4, 10 do
 		local frac = (ix - 4) / 6
 		local zLead = math.floor(-6 + frac * 5.5)
@@ -140,7 +153,8 @@ local function buildVoxelGrid(): VoxelFishEngine.VoxelGrid
 			elseif ix >= 7 then
 				role = "glowPink"
 			end
-			g:setMirrored(ix, yPos, z, role)
+			rightWingGrid:set(ix, yPos, z, role)
+			leftWingGrid:set(-ix, yPos, z, role)
 		end
 	end
 
@@ -179,20 +193,28 @@ local function buildVoxelGrid(): VoxelFishEngine.VoxelGrid
 		end
 	end
 
-	cachedGrid = g
-	return g
+	cachedGrids = {
+		body = g,
+		jaw = jawGrid,
+		leftWing = leftWingGrid,
+		rightWing = rightWingGrid,
+	}
+	return cachedGrids :: KoiRigGrids
 end
 
 function HarborKingKoi.build(scale: number?, mutationId: string?, includeHighlight: boolean?): Model
-	local grid = buildVoxelGrid()
+	local grids = buildVoxelGrids()
 	local palette = VoxelFishEngine.applyMutationPalette(BASE_PALETTE, mutationId)
-	return VoxelFishEngine.compile(grid, palette, {
+	return VoxelFishEngine.compile(grids.body, palette, {
 		name = "HarborKingKoi",
 		scale = scale or 1.0,
 		includeHighlight = includeHighlight,
 		tailSplitZ = 10,
 		tailPivotY = 0,
 		swimStyle = "Graceful",
+		jaw = { grid = grids.jaw, pivotVoxel = Vector3.new(0, -1, -11) },
+		leftWing = { grid = grids.leftWing, pivotVoxel = Vector3.new(-4, -1, -4) },
+		rightWing = { grid = grids.rightWing, pivotVoxel = Vector3.new(4, -1, -4) },
 		glowColor = Color3.fromRGB(255, 168, 224),
 		glowBrightness = 1.05,
 		glowRange = 10,

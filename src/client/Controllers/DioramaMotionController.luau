@@ -66,12 +66,33 @@ type SeagullEntry = {
 	phase: number,
 }
 
+type OrbitalRingEntry = {
+	model: Model,
+	baseCF: CFrame,
+	speed: number,
+	phase: number,
+}
+
+type StallFloatEntry = {
+	inst: Instance,
+	isModel: boolean,
+	baseCF: CFrame,
+	phase: number,
+	bobAmp: number,
+	bobSpeed: number,
+	spinSpeed: number,
+	pitchAmp: number,
+	swayX: number,
+}
+
 local bobbers: { [Instance]: BobEntry } = {}
 local spinners: { [Instance]: SpinEntry } = {}
 local clouds: { [Instance]: CloudEntry } = {}
 local lighthouseBeams: { [Instance]: { part: BasePart, baseCF: CFrame } } = {}
 local waterTextures: { [Instance]: WaterTexEntry } = {}
 local shoreFoams: { [Instance]: ShoreFoamEntry } = {}
+local orbitalRings: { [Instance]: OrbitalRingEntry } = {}
+local stallFloaters: { [Instance]: StallFloatEntry } = {}
 local seagulls: { SeagullEntry } = {}
 local harborWaveSound: Sound? = nil
 local deepSwellSound: Sound? = nil
@@ -286,6 +307,41 @@ local function registerLighthouseBeam(inst: Instance)
 	}
 end
 
+local function registerOrbitalRing(inst: Instance)
+	if not inst:IsA("Model") or orbitalRings[inst] or not inst:IsDescendantOf(workspace) then
+		return
+	end
+	local piv = inst:GetPivot()
+	orbitalRings[inst] = {
+		model = inst,
+		baseCF = piv,
+		speed = tonumber(inst:GetAttribute("SpinSpeed")) or 0.65,
+		phase = (piv.Position.X * 0.07 + piv.Position.Z * 0.11) % (math.pi * 2),
+	}
+end
+
+local function registerStallFloater(inst: Instance)
+	if stallFloaters[inst] or not inst:IsDescendantOf(workspace) then
+		return
+	end
+	local isModel = inst:IsA("Model")
+	if not isModel and not inst:IsA("BasePart") then
+		return
+	end
+	local baseCF = if isModel then (inst :: Model):GetPivot() else (inst :: BasePart).CFrame
+	stallFloaters[inst] = {
+		inst = inst,
+		isModel = isModel,
+		baseCF = baseCF,
+		phase = (baseCF.Position.X * 0.17 + baseCF.Position.Z * 0.13) % (math.pi * 2),
+		bobAmp = tonumber(inst:GetAttribute("BobAmp")) or 0.40,
+		bobSpeed = tonumber(inst:GetAttribute("BobSpeed")) or 1.8,
+		spinSpeed = tonumber(inst:GetAttribute("SpinSpeed")) or 0,
+		pitchAmp = math.rad(tonumber(inst:GetAttribute("PitchAmp")) or 0),
+		swayX = tonumber(inst:GetAttribute("SwayX")) or 0,
+	}
+end
+
 function DioramaMotionController.Init()
 	for _, inst in ipairs(CollectionService:GetTagged("WaveBobber")) do registerBobber(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("FusionSpinner")) do registerSpinner(inst) end
@@ -293,6 +349,8 @@ function DioramaMotionController.Init()
 	for _, inst in ipairs(CollectionService:GetTagged("LighthouseBeamPivot")) do registerLighthouseBeam(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("AnimatedWaterTex")) do registerWaterTex(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("HarborShoreFoam")) do registerShoreFoam(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("StallOrbitalRing")) do registerOrbitalRing(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("StallFloatBob")) do registerStallFloater(inst) end
 
 	CollectionService:GetInstanceAddedSignal("WaveBobber"):Connect(registerBobber)
 	CollectionService:GetInstanceRemovedSignal("WaveBobber"):Connect(function(inst) bobbers[inst] = nil end)
@@ -311,6 +369,16 @@ function DioramaMotionController.Init()
 
 	CollectionService:GetInstanceAddedSignal("HarborShoreFoam"):Connect(registerShoreFoam)
 	CollectionService:GetInstanceRemovedSignal("HarborShoreFoam"):Connect(function(inst) shoreFoams[inst] = nil end)
+
+	CollectionService:GetInstanceAddedSignal("StallOrbitalRing"):Connect(function(inst)
+		task.defer(registerOrbitalRing, inst)
+	end)
+	CollectionService:GetInstanceRemovedSignal("StallOrbitalRing"):Connect(function(inst) orbitalRings[inst] = nil end)
+
+	CollectionService:GetInstanceAddedSignal("StallFloatBob"):Connect(function(inst)
+		task.defer(registerStallFloater, inst)
+	end)
+	CollectionService:GetInstanceRemovedSignal("StallFloatBob"):Connect(function(inst) stallFloaters[inst] = nil end)
 
 	CollectionService:GetInstanceAddedSignal("NightLanternLight"):Connect(function()
 		syncLanterns(workspace:GetAttribute("IsNightTide") == true)
@@ -413,6 +481,40 @@ function DioramaMotionController.Init()
 				sf.part.Transparency = 0.28 - wave * 0.08
 			else
 				shoreFoams[inst] = nil
+			end
+		end
+
+		-- Level 9 & Level 10 Animated Landmarks: Spinning 3D Celestial Orbital Rings & Floating/Gliding Mythic Objects!
+		local cam = workspace.CurrentCamera
+		local camPos = if cam then cam.CFrame.Position else nil
+
+		for inst, orb in pairs(orbitalRings) do
+			if orb.model.Parent then
+				if not camPos or (camPos - orb.baseCF.Position).Magnitude <= 180 then
+					orb.model:PivotTo(orb.baseCF * CFrame.Angles(0, t * orb.speed + orb.phase, 0))
+				end
+			else
+				orbitalRings[inst] = nil
+			end
+		end
+
+		for inst, fl in pairs(stallFloaters) do
+			if fl.inst.Parent then
+				if not camPos or (camPos - fl.baseCF.Position).Magnitude <= 165 then
+					local bob = math.sin(t * fl.bobSpeed + fl.phase) * fl.bobAmp
+					local swayX = if fl.swayX ~= 0 then math.sin(t * (fl.bobSpeed * 0.55) + fl.phase) * fl.swayX else 0
+					local pitch = if fl.pitchAmp ~= 0 then math.cos(t * fl.bobSpeed + fl.phase) * fl.pitchAmp else 0
+					local yaw = if fl.spinSpeed ~= 0 then t * fl.spinSpeed + fl.phase else 0
+					local roll = if fl.swayX ~= 0 then -math.cos(t * (fl.bobSpeed * 0.55) + fl.phase) * math.rad(10) else 0
+					local targetCF = fl.baseCF * CFrame.new(swayX, bob, 0) * CFrame.Angles(pitch, yaw, roll)
+					if fl.isModel then
+						(fl.inst :: Model):PivotTo(targetCF)
+					else
+						(fl.inst :: BasePart).CFrame = targetCF
+					end
+				end
+			else
+				stallFloaters[inst] = nil
 			end
 		end
 

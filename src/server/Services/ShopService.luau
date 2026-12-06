@@ -13,6 +13,7 @@ local BagsConfig = require(Shared.Config.Bags)
 local NetsConfig = require(Shared.Config.Nets)
 local ZonesConfig = require(Shared.Config.Zones)
 local HarborConfig = require(Shared.Config.Harbor)
+local FishConfig = require(Shared.Config.Fish)
 local BoatsConfig = require(Shared.Config.Boats)
 local BaitConfig = require(Shared.Config.Bait)
 local QuestConfig = require(Shared.Config.Quest)
@@ -333,8 +334,34 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		if not lvlOk then
 			return false, lvlMsg or "LevelLocked"
 		end
+		local reqFishId = (info :: any).requiredFishId
+		if type(reqFishId) == "string" and reqFishId ~= "" then
+			local fishIdx = data.fishIndex
+			if not (type(fishIdx) == "table" and fishIdx[reqFishId]) then
+				local fishInfo = FishConfig.ById[reqFishId]
+				local fishName = if fishInfo then fishInfo.displayName else reqFishId
+				sendError(
+					player,
+					"FishLocked",
+					string.format("Catch the Mythic %s first to unlock %s!", fishName, info.label)
+				)
+				return false, "Requires fish: " .. fishName
+			end
+		end
+		local pearlCost = math.max(0, math.floor(tonumber((info :: any).pearlCost) or 0))
+		if pearlCost > 0 and (data.pearls or 0) < pearlCost then
+			sendError(
+				player,
+				"NeedPearls",
+				string.format("Need %d Pearls! (You have %d — catch Rare+ fish or complete Bounties!)", pearlCost, data.pearls or 0)
+			)
+			return false, "Need " .. tostring(pearlCost) .. " Pearls"
+		end
 		if not checkCoins(player, data, info.price) then
 			return false, "Not enough coins"
+		end
+		if pearlCost > 0 then
+			data.pearls = math.max(0, (data.pearls or 0) - pearlCost)
 		end
 		data.customerLevel = nextLevel
 		PlotService.updatePlotAttributes(player, data)

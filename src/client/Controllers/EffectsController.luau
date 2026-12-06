@@ -2294,7 +2294,7 @@ local function spawnJumpingFish(fishId: string, mutation: string?, startPos: Vec
 		currentFocusPos = pos
 		fishModel:PivotTo(CFrame.new(pos) * orient)
 		if tailWag then
-			VoxelFishEngine.applyTailWag(tailWag, math.sin(t * math.pi * 10) * math.rad(22))
+			VoxelFishEngine.applyFishAnimation(tailWag, t * 4.5, 0, math.pi * 2.2, math.rad(22))
 		end
 	end)
 end
@@ -3928,8 +3928,24 @@ function EffectsController.Init()
 	local prismLightSet: { [PointLight]: boolean } = {}
 	local prismOrbitSet: { [Motor6D]: { baseZ: number, baseY: number, idx: number } } = {}
 	local prismHaloSet: { [Motor6D]: CFrame } = {}
-	local heldTailSet: { [Motor6D]: { baseC0: CFrame, phase: number, amp: number, speed: number } } = {}
+	local heldTailSet: { [Motor6D]: { baseC0: CFrame, phase: number, amp: number, speed: number, isPitch: boolean } } = {}
+	local heldJawSet: { [Motor6D]: { baseC0: CFrame, phase: number, isPitch: boolean } } = {}
+	local heldWingSet: { [Motor6D]: { baseC0: CFrame, phase: number, side: number, isPitch: boolean } } = {}
+	local handlePhaseMap: { [Instance]: number } = {}
 	local prismSeedCounter = 0
+
+	local function getHandlePhase(handleInst: Instance?): number
+		if not handleInst then
+			return 0
+		end
+		local existing = handlePhaseMap[handleInst]
+		if existing then
+			return existing
+		end
+		local p = math.random() * math.pi * 2
+		handlePhaseMap[handleInst] = p
+		return p
+	end
 
 	local function trackPrismNeon(inst: Instance)
 		if inst:IsA("BasePart") then
@@ -3958,22 +3974,50 @@ function EffectsController.Init()
 	local function trackHeldTail(inst: Instance)
 		if inst:IsA("Motor6D") then
 			local style = tostring(inst:GetAttribute("SwimStyle") or "Standard")
-			local speed = if style == "Dart" or style == "Serpent" then 11.5 elseif style == "Graceful" then 6.2 else 8.8
-			local amp = if style == "Serpent" then math.rad(28) elseif style == "Graceful" then math.rad(16) else math.rad(22)
+			local isPitch = tostring(inst:GetAttribute("TailAxis") or "Yaw") == "Pitch"
+			local speed = if isPitch then 3.4 elseif style == "Dart" or style == "Serpent" then 11.5 elseif style == "Graceful" then 6.2 else 8.8
+			local amp = if isPitch then math.rad(20) elseif style == "Serpent" then math.rad(28) elseif style == "Graceful" then math.rad(16) else math.rad(22)
 			heldTailSet[inst] = {
 				baseC0 = inst.C0,
-				phase = (math.random() * math.pi * 2),
+				phase = getHandlePhase(inst.Part0),
 				amp = amp,
 				speed = speed,
+				isPitch = isPitch,
 			}
 		end
 	end
+	local function trackHeldJaw(inst: Instance)
+		if inst:IsA("Motor6D") then
+			heldJawSet[inst] = {
+				baseC0 = inst.C0,
+				phase = getHandlePhase(inst.Part0),
+				isPitch = tostring(inst:GetAttribute("TailAxis") or "Yaw") == "Pitch",
+			}
+		end
+	end
+	local function trackHeldWing(side: number)
+		return function(inst: Instance)
+			if inst:IsA("Motor6D") then
+				heldWingSet[inst] = {
+					baseC0 = inst.C0,
+					phase = getHandlePhase(inst.Part0),
+					side = side,
+					isPitch = tostring(inst:GetAttribute("TailAxis") or "Yaw") == "Pitch",
+				}
+			end
+		end
+	end
+	local trackHeldWingL = trackHeldWing(-1)
+	local trackHeldWingR = trackHeldWing(1)
 
 	for _, inst in ipairs(CollectionService:GetTagged("PrismaticRodNeon")) do trackPrismNeon(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("PrismaticRodLight")) do trackPrismLight(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("PrismaticOrbitShard")) do trackPrismOrbit(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("PrismaticTipHalo")) do trackPrismHalo(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("HeldFishTailJoint")) do trackHeldTail(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("HeldFishJawJoint")) do trackHeldJaw(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("HeldFishWingLJoint")) do trackHeldWingL(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("HeldFishWingRJoint")) do trackHeldWingR(inst) end
 
 	CollectionService:GetInstanceAddedSignal("PrismaticRodNeon"):Connect(trackPrismNeon)
 	CollectionService:GetInstanceRemovedSignal("PrismaticRodNeon"):Connect(function(inst)
@@ -3993,7 +4037,22 @@ function EffectsController.Init()
 	end)
 	CollectionService:GetInstanceAddedSignal("HeldFishTailJoint"):Connect(trackHeldTail)
 	CollectionService:GetInstanceRemovedSignal("HeldFishTailJoint"):Connect(function(inst)
-		if inst:IsA("Motor6D") then heldTailSet[inst] = nil end
+		if inst:IsA("Motor6D") then
+			if inst.Part0 then handlePhaseMap[inst.Part0] = nil end
+			heldTailSet[inst] = nil
+		end
+	end)
+	CollectionService:GetInstanceAddedSignal("HeldFishJawJoint"):Connect(trackHeldJaw)
+	CollectionService:GetInstanceRemovedSignal("HeldFishJawJoint"):Connect(function(inst)
+		if inst:IsA("Motor6D") then heldJawSet[inst] = nil end
+	end)
+	CollectionService:GetInstanceAddedSignal("HeldFishWingLJoint"):Connect(trackHeldWingL)
+	CollectionService:GetInstanceRemovedSignal("HeldFishWingLJoint"):Connect(function(inst)
+		if inst:IsA("Motor6D") then heldWingSet[inst] = nil end
+	end)
+	CollectionService:GetInstanceAddedSignal("HeldFishWingRJoint"):Connect(trackHeldWingR)
+	CollectionService:GetInstanceRemovedSignal("HeldFishWingRJoint"):Connect(function(inst)
+		if inst:IsA("Motor6D") then heldWingSet[inst] = nil end
 	end)
 
 	-- Proud Two-Hand Showcase Arm Pose whenever holding a Flex Fish Tool (leaves legs 100% free for walking!)
@@ -4092,15 +4151,41 @@ function EffectsController.Init()
 			end
 		end
 
-		-- 3. Live Articulated Tail Wiggle on Held Flex Fish Tools (distance-culled at 90 studs!)
+		-- 3. Live Articulated Tail (Up/Down Pitch on Whales, Yaw on Fish!) + Mythic Mouth/Jaw + Pectoral Wings!
 		for joint, info in pairs(heldTailSet) do
 			if not joint.Parent then
 				heldTailSet[joint] = nil
 			else
 				local p0 = joint.Part0
-				if p0 and p0:IsDescendantOf(workspace) and (not camPos or (camPos - p0.Position).Magnitude <= 90) then
+				if p0 and p0:IsDescendantOf(workspace) and (not camPos or (camPos - p0.Position).Magnitude <= 125) then
 					local wag = math.sin(tNow * info.speed + info.phase) * info.amp
-					joint.C0 = info.baseC0 * CFrame.Angles(0, wag, 0)
+					joint.C0 = info.baseC0 * (if info.isPitch then CFrame.Angles(wag, 0, 0) else CFrame.Angles(0, wag, 0))
+				end
+			end
+		end
+		for joint, info in pairs(heldJawSet) do
+			if not joint.Parent then
+				heldJawSet[joint] = nil
+			else
+				local p0 = joint.Part0
+				if p0 and p0:IsDescendantOf(workspace) and (not camPos or (camPos - p0.Position).Magnitude <= 125) then
+					local breath = (0.5 - 0.5 * math.cos(tNow * 1.9 + info.phase * 1.3)) ^ 1.65
+					local jawOpen = breath * math.rad(if info.isPitch then 22 else 25)
+					joint.C0 = info.baseC0 * CFrame.Angles(-jawOpen, 0, 0)
+				end
+			end
+		end
+		for joint, info in pairs(heldWingSet) do
+			if not joint.Parent then
+				heldWingSet[joint] = nil
+			else
+				local p0 = joint.Part0
+				if p0 and p0:IsDescendantOf(workspace) and (not camPos or (camPos - p0.Position).Magnitude <= 125) then
+					local wFreq = if info.isPitch then 2.5 else 3.8
+					local wAmp = math.rad(if info.isPitch then 22 else 26)
+					local flap = math.sin(tNow * wFreq + info.phase - 0.75) * wAmp
+					local feather = math.cos(tNow * wFreq + info.phase - 0.75) * math.rad(8)
+					joint.C0 = info.baseC0 * CFrame.Angles(feather, 0, flap * info.side)
 				end
 			end
 		end

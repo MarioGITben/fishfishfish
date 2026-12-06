@@ -17,6 +17,11 @@ export type RoleStyle = {
 
 export type PaletteMap = { [string]: RoleStyle }
 
+export type ArticulatedPartSpec = {
+	grid: VoxelGrid,
+	pivotVoxel: Vector3,
+}
+
 export type CompileOptions = {
 	name: string,
 	scale: number?,
@@ -24,6 +29,10 @@ export type CompileOptions = {
 	outlineColor: Color3?,
 	tailSplitZ: number?,
 	tailPivotY: number?,
+	tailAxis: ("Yaw" | "Pitch")?,
+	jaw: ArticulatedPartSpec?,
+	leftWing: ArticulatedPartSpec?,
+	rightWing: ArticulatedPartSpec?,
 	glowColor: Color3?,
 	glowBrightness: number?,
 	glowRange: number?,
@@ -640,6 +649,31 @@ function VoxelFishEngine.compile(grid: VoxelGrid, palette: PaletteMap, options: 
 	core.Parent = model
 	model.PrimaryPart = core
 
+	local tailAxis = options.tailAxis or "Yaw"
+	model:SetAttribute("TailAxis", tailAxis)
+
+	local function buildSubSegment(pivotName: string, folderName: string, prefix: string, spec: ArticulatedPartSpec)
+		local p = Instance.new("Part")
+		p.Name = pivotName
+		p.Size = Vector3.new(0.2 * scale, 0.2 * scale, 0.2 * scale)
+		p.CFrame = CFrame.new(spec.pivotVoxel * step)
+		p.Material = Enum.Material.SmoothPlastic
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Transparency = 1
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Parent = model
+
+		local folder = Instance.new("Folder")
+		folder.Name = folderName
+		folder.Parent = model
+		greedyMergeRegion(spec.grid, palette, spec.grid.minZ, spec.grid.maxZ, scale, folder, prefix)
+	end
+
 	if options.tailSplitZ ~= nil and options.tailSplitZ <= grid.maxZ then
 		local splitZ = roundInt(options.tailSplitZ)
 		greedyMergeRegion(grid, palette, grid.minZ, splitZ - 1, scale, model, "B")
@@ -659,6 +693,7 @@ function VoxelFishEngine.compile(grid: VoxelGrid, palette: PaletteMap, options: 
 		tailPivot.CanQuery = false
 		tailPivot.CanTouch = false
 		tailPivot.CastShadow = false
+		tailPivot:SetAttribute("TailAxis", tailAxis)
 		tailPivot.Parent = model
 
 		local tailFolder = Instance.new("Folder")
@@ -667,6 +702,17 @@ function VoxelFishEngine.compile(grid: VoxelGrid, palette: PaletteMap, options: 
 		greedyMergeRegion(grid, palette, splitZ, grid.maxZ, scale, tailFolder, "T")
 	else
 		greedyMergeRegion(grid, palette, grid.minZ, grid.maxZ, scale, model, "B")
+	end
+
+	-- Optional Mythic Multi-Part Articulated Segments (Mouth/Jaw + Left & Right Pectoral Wings!)
+	if options.jaw then
+		buildSubSegment("JawPivot", "JawSegment", "J", options.jaw)
+	end
+	if options.leftWing then
+		buildSubSegment("LeftWingPivot", "LeftWingSegment", "WL", options.leftWing)
+	end
+	if options.rightWing then
+		buildSubSegment("RightWingPivot", "RightWingSegment", "WR", options.rightWing)
 	end
 
 	-- Clean matte MagicaVoxel finish (no black Highlight outlines; preserves crisp voxel color & saves GPU Highlight slots!)
@@ -726,21 +772,30 @@ function VoxelFishEngine.compile(grid: VoxelGrid, palette: PaletteMap, options: 
 	return model
 end
 
--- Drift-free articulated tail wag animator for Ocean Sharks & Aquarium Swimmers!
--- Call AFTER model:PivotTo(...) each frame. Caches each tail brick's un-wagged offset from TailPivot on first call.
-export type TailWagState = {
+-- Drift-free articulated multi-part animator (Tail Pitch/Yaw + Mythic Jaw/Mouth + Left/Right Wings!)
+-- Call AFTER model:PivotTo(...) each frame. Caches each sub-segment's offset from its pivot on first call.
+export type ArticulatedPartCache = {
 	pivot: BasePart,
 	parts: { { part: BasePart, relCF: CFrame } },
 }
 
-function VoxelFishEngine.captureTailWagState(model: Model): TailWagState?
-	local pivot = model:FindFirstChild("TailPivot")
-	local seg = model:FindFirstChild("TailSegment")
-	if not pivot or not pivot:IsA("BasePart") or not seg then
+export type TailWagState = {
+	pivot: BasePart,
+	parts: { { part: BasePart, relCF: CFrame } },
+	tailAxis: string,
+	jaw: ArticulatedPartCache?,
+	leftWing: ArticulatedPartCache?,
+	rightWing: ArticulatedPartCache?,
+}
+
+local function captureSubPart(model: Model, pivotName: string, segName: string): ArticulatedPartCache?
+	local piv = model:FindFirstChild(pivotName)
+	local seg = model:FindFirstChild(segName)
+	if not piv or not piv:IsA("BasePart") or not seg then
 		return nil
 	end
 	local list: { { part: BasePart, relCF: CFrame } } = {}
-	local invPivot = pivot.CFrame:Inverse()
+	local invPivot = piv.CFrame:Inverse()
 	for _, desc in ipairs(seg:GetDescendants()) do
 		if desc:IsA("BasePart") then
 			table.insert(list, {
@@ -753,19 +808,81 @@ function VoxelFishEngine.captureTailWagState(model: Model): TailWagState?
 		return nil
 	end
 	return {
-		pivot = pivot,
+		pivot = piv,
 		parts = list,
 	}
 end
 
-function VoxelFishEngine.applyTailWag(state: TailWagState?, yawRadians: number)
+local function applySubPartAngles(cache: ArticulatedPartCache?, rotCF: CFrame)
+	if not cache or not cache.pivot.Parent then
+		return
+	end
+	local swung = cache.pivot.CFrame * rotCF
+	for _, entry in ipairs(cache.parts) do
+		if entry.part.Parent then
+			entry.part.CFrame = swung * entry.relCF
+		end
+	end
+end
+
+function VoxelFishEngine.captureTailWagState(model: Model): TailWagState?
+	local tail = captureSubPart(model, "TailPivot", "TailSegment")
+	if not tail then
+		return nil
+	end
+	local axisAttr = model:GetAttribute("TailAxis") or tail.pivot:GetAttribute("TailAxis")
+	return {
+		pivot = tail.pivot,
+		parts = tail.parts,
+		tailAxis = if tostring(axisAttr) == "Pitch" then "Pitch" else "Yaw",
+		jaw = captureSubPart(model, "JawPivot", "JawSegment"),
+		leftWing = captureSubPart(model, "LeftWingPivot", "LeftWingSegment"),
+		rightWing = captureSubPart(model, "RightWingPivot", "RightWingSegment"),
+	}
+end
+
+function VoxelFishEngine.applyTailWag(state: TailWagState?, angleRadians: number)
 	if not state or not state.pivot.Parent then
 		return
 	end
-	local swung = state.pivot.CFrame * CFrame.Angles(0, yawRadians, 0)
+	local rotCF = if state.tailAxis == "Pitch"
+		then CFrame.Angles(angleRadians, 0, 0)
+		else CFrame.Angles(0, angleRadians, 0)
+	local swung = state.pivot.CFrame * rotCF
 	for _, entry in ipairs(state.parts) do
 		if entry.part.Parent then
 			entry.part.CFrame = swung * entry.relCF
+		end
+	end
+end
+
+-- Drives full multi-part Mythic animations (Tail Pitch/Yaw + Jaw Open/Close + Symmetrical Wing Flapping!)
+function VoxelFishEngine.applyFishAnimation(state: TailWagState?, tNow: number, phase: number, tailFreq: number?, tailAmpRad: number?)
+	if not state or not state.pivot.Parent then
+		return
+	end
+	local freq = tailFreq or (if state.tailAxis == "Pitch" then 3.2 else 6.5)
+	local amp = tailAmpRad or (if state.tailAxis == "Pitch" then math.rad(19) else math.rad(16))
+	VoxelFishEngine.applyTailWag(state, math.sin(tNow * freq + phase) * amp)
+
+	-- Articulated Mythic Mouth/Jaw: smooth organic breathing / majestic open-close cycle (drops front -Z jaw tip downward!)
+	if state.jaw then
+		local breath = (0.5 - 0.5 * math.cos(tNow * 1.85 + phase * 1.3)) ^ 1.65
+		local jawOpen = breath * math.rad(if state.tailAxis == "Pitch" then 22 else 25)
+		applySubPartAngles(state.jaw, CFrame.Angles(-jawOpen, 0, 0))
+	end
+
+	-- Articulated Mythic Left & Right Pectoral Wings: sweeping symmetrical vertical flapping + gentle pitch feathering!
+	if state.leftWing or state.rightWing then
+		local wingFreq = if state.tailAxis == "Pitch" then 2.4 else 3.8
+		local wingAmp = math.rad(if state.tailAxis == "Pitch" then 22 else 26)
+		local flap = math.sin(tNow * wingFreq + phase - 0.75) * wingAmp
+		local feather = math.cos(tNow * wingFreq + phase - 0.75) * math.rad(8)
+		if state.leftWing then
+			applySubPartAngles(state.leftWing, CFrame.Angles(feather, 0, -flap))
+		end
+		if state.rightWing then
+			applySubPartAngles(state.rightWing, CFrame.Angles(feather, 0, flap))
 		end
 	end
 end

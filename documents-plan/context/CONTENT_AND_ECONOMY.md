@@ -2,7 +2,7 @@
 
 > Attach alongside `@documents-plan/PROJECT_CONTEXT.md` when balancing economy, tuning prices/drop rates, or adding fish, gear, or progression content.
 
-## 1. Fish Catalog (`src/shared/Config/Fish.luau` — 27 Fish Total)
+## 1. Fish Catalog (`src/shared/Config/Fish.luau` — 28 Fish Total)
 
 | Zone (Count) | Fish ID | Rarity | Base `$` | Weight Range |
 |---|---|---|---:|---|
@@ -19,7 +19,8 @@
 | | `GoldenReefShark` | Legendary | 1150 | 25.0–60.0 |
 | | `PrismaticLeviathan` ("Prismatic Coral Dragon") | Mythic | 3400 | 30.0–75.0 |
 | **NightTide (3)** | `LanternTetra` / `MoonlightJelly` / `AbyssalStarfin` | Uncommon / Rare / Epic | 48 / 145 / 390 | 1.0–2.8 / 1.8–4.6 / 7.5–17.5 |
-| **MythicZone (1)** | `PoseidonsTridentFish` | Mythic | 4800 | 35.0–90.0 |
+| **MythicZone (2)** | `PoseidonsTridentFish` | Mythic | 4800 | 35.0–90.0 |
+| | `CelestialWhale` (colossal `heldScaleMult = 1.65`, unlocks Stall Lv.10!) | Mythic | 6800 | 180.0–520.0 |
 
 ---
 

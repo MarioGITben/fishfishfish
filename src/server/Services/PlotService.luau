@@ -43,25 +43,34 @@ local function setNameplate(plotModel: Model, text: string)
 	end
 end
 
--- Dynamically moves CashRegister + MV_PlotCashRegister right beside the plot's current Market Stall tier!
+-- Dynamically moves CashRegister + MV_PlotCashRegister AND NpcCounter to match the plot's active Market Stall tier!
 function PlotService.syncCashRegisterPosition(plotModel: Model, customerLevel: number)
 	local mc = plotModel:FindFirstChild("MarketCounter", true)
+	if not (mc and mc:IsA("BasePart")) then
+		return
+	end
+
+	-- 1. Sync CashRegister + MV_PlotCashRegister (front-right Lv.1–7, Rear Courtyard facing 180° on Lv.8–10!)
 	local reg = plotModel:FindFirstChild("CashRegister", true)
-	if not (mc and mc:IsA("BasePart") and reg and reg:IsA("BasePart")) then
-		return
-	end
-	local targetCF = MarketStallBuilder.getCashRegisterCFrame(mc.CFrame, customerLevel)
-	if (reg.Position - targetCF.Position).Magnitude < 0.05 then
-		return
-	end
-	local deltaCF = targetCF * reg.CFrame:Inverse()
-	reg.CFrame = targetCF
-	local mvReg = plotModel:FindFirstChild("MV_PlotCashRegister")
-	if mvReg and mvReg:IsA("Model") then
-		for _, desc in ipairs(mvReg:GetDescendants()) do
-			if desc:IsA("BasePart") then
-				desc.CFrame = deltaCF * desc.CFrame
+	if reg and reg:IsA("BasePart") then
+		local targetCF = MarketStallBuilder.getCashRegisterCFrame(mc.CFrame, customerLevel)
+		local posDiff = (reg.Position - targetCF.Position).Magnitude
+		local rotDot = reg.CFrame.LookVector:Dot(targetCF.LookVector)
+		if posDiff >= 0.05 or rotDot < 0.999 then
+			reg.CFrame = targetCF
+			local mvReg = plotModel:FindFirstChild("MV_PlotCashRegister")
+			if mvReg and mvReg:IsA("Model") then
+				mvReg:PivotTo(targetCF * CFrame.new(0, -1.6, 0))
 			end
+		end
+	end
+
+	-- 2. Sync NpcCounter right in front of the stall (slides forward toward Harbor Boulevard on giant Lv.8–Lv.10!)
+	local npcSpot = plotModel:FindFirstChild("NpcCounter", true)
+	if npcSpot and npcSpot:IsA("BasePart") then
+		local targetNpcCF = MarketStallBuilder.getNpcCounterCFrame(mc.CFrame, customerLevel)
+		if (npcSpot.Position - targetNpcCF.Position).Magnitude >= 0.05 or npcSpot.CFrame.LookVector:Dot(targetNpcCF.LookVector) < 0.999 then
+			npcSpot.CFrame = targetNpcCF
 		end
 	end
 end

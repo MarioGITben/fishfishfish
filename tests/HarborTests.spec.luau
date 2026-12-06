@@ -355,8 +355,8 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(poseidonHits > mythicHits * 0.4, "Expected Poseidon's Trident Fish to be featured Mythic in MythicZone")
 	end)
 
-	test("Unified MagicaVoxel models (all 27/27 fish + Ocean Shark) & mutations build cleanly with zero Highlight outlines", function()
-		assert(#FishConfig.List == 27, "Expected 27 fish species in FishConfig.List")
+	test("Unified MagicaVoxel models (all 28/28 fish + Ocean Shark) & mutations build cleanly with zero Highlight outlines", function()
+		assert(#FishConfig.List == 28, "Expected 28 fish species in FishConfig.List")
 
 		for _, info in ipairs(FishConfig.List) do
 			local fishId = info.id
@@ -859,7 +859,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(flexTool:FindFirstChildWhichIsA("Highlight", true) == nil, "Held Flex Fish tool must have zero Highlight outlines")
 		flexTool:Destroy()
 
-		-- 9. Remodeled MagicaVoxel Market Stall (10-Tier Progressive Scale + Lv.1–7 Bespoke & Walkable 2-Story Lv.6–10!)
+		-- 9. Remodeled MagicaVoxel Market Stall (ALL 10/10 Bespoke! Walkable 2F Lv.6–8, Walkable 3F Lv.9–10, Pearl Costs & Mythic Whale Gate!)
 		local CollectionService = game:GetService("CollectionService")
 		local MarketStallBuilder = require(Shared.Util.MarketStallBuilder)
 		assert(#HarborConfig.Market.customerLevels == 10, "Market must define 10 upgrade tiers")
@@ -870,8 +870,17 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(HarborConfig.Market.customerLevels[5].label == "Grand Lighthouse Market", "Lv.5 Market Stall label must be Grand Lighthouse Market")
 		assert(HarborConfig.Market.customerLevels[6].label == "Oceanic Bazaar", "Lv.6 Market Stall label must be Oceanic Bazaar")
 		assert(HarborConfig.Market.customerLevels[7].label == "Celestial Aquarium", "Lv.7 Market Stall label must be Celestial Aquarium")
+		assert(HarborConfig.Market.customerLevels[8].label == "Oceanic Emporium", "Lv.8 Market Stall label must be Oceanic Emporium")
+		assert(HarborConfig.Market.customerLevels[9].label == "Ethereal Marine Sanctuary", "Lv.9 Market Stall label must be Ethereal Marine Sanctuary")
+		assert(HarborConfig.Market.customerLevels[10].label == "The Oceanic Atlas", "Lv.10 Market Stall label must be The Oceanic Atlas")
+		-- High-tier luxury palaces (Lv.8–Lv.10) require Pearl currency alongside Coins, and Lv.10 requires Mythic CelestialWhale!
+		assert(((HarborConfig.Market.customerLevels[8] :: any).pearlCost or 0) > 0, "Lv.8 Oceanic Emporium must define pearlCost")
+		assert(((HarborConfig.Market.customerLevels[9] :: any).pearlCost or 0) > ((HarborConfig.Market.customerLevels[8] :: any).pearlCost or 0), "Lv.9 pearlCost must exceed Lv.8")
+		assert(((HarborConfig.Market.customerLevels[10] :: any).pearlCost or 0) > ((HarborConfig.Market.customerLevels[9] :: any).pearlCost or 0), "Lv.10 pearlCost must exceed Lv.9")
+		assert((HarborConfig.Market.customerLevels[10] :: any).requiredFishId == "CelestialWhale", "Lv.10 The Oceanic Atlas must require catching CelestialWhale")
 		local prevWidth = 0
 		local prevCashX = 0
+		local lv8Depth = 0
 		for lvl = 1, 10 do
 			local stall = HarborPropBuilder.buildMarketUpgrades(CFrame.new(), lvl)
 			assert(stall ~= nil, "Market stall must build for tier " .. tostring(lvl))
@@ -879,12 +888,16 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			if lvl <= 5 then
 				assert(stall:FindFirstChild("StallCollider") ~= nil, "Single-story Stall Lv." .. tostring(lvl) .. " must include StallCollider")
 			else
-				-- Walkable 2-story landmarks (Lv.6–Lv.10) expose precision 1F/2F floors, climb ramp & counter-only collider!
-				assert(stall:FindFirstChild("StallCollider") == nil, "Walkable 2-story Stall Lv." .. tostring(lvl) .. " must NOT have blocking StallCollider")
+				-- Walkable multi-story landmarks (Lv.6–Lv.10) expose precision floors, climb ramps & counter-only collider!
+				assert(stall:FindFirstChild("StallCollider") == nil, "Walkable Stall Lv." .. tostring(lvl) .. " must NOT have blocking StallCollider")
 				assert(stall:FindFirstChild("WalkableFloor_1F", true) ~= nil, "Stall Lv." .. tostring(lvl) .. " missing WalkableFloor_1F")
 				assert(stall:FindFirstChild("WalkableFloor_2F", true) ~= nil, "Stall Lv." .. tostring(lvl) .. " missing WalkableFloor_2F")
 				assert(stall:FindFirstChild("WalkableStairRamp", true) ~= nil, "Stall Lv." .. tostring(lvl) .. " missing WalkableStairRamp")
 				assert(stall:FindFirstChild("CounterCollider", true) ~= nil, "Stall Lv." .. tostring(lvl) .. " missing CounterCollider")
+				if lvl >= 9 then
+					assert(stall:FindFirstChild("WalkableFloor_3F", true) ~= nil, "3-story Stall Lv." .. tostring(lvl) .. " missing WalkableFloor_3F")
+					assert(stall:FindFirstChild("WalkableStairRamp_3F", true) ~= nil, "3-story Stall Lv." .. tostring(lvl) .. " missing WalkableStairRamp_3F")
+				end
 			end
 			if lvl == 2 then
 				assert(stall:FindFirstChild("StallRoofWheelAndSign") ~= nil, "Lv.2 stall must include StallRoofWheelAndSign")
@@ -911,6 +924,22 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 				assert(stall:FindFirstChild("CelestialSanctuaryLandmarks") ~= nil, "Lv.7 stall must include CelestialSanctuaryLandmarks")
 				assert(stall:FindFirstChild("StallRoofCelestialWhale") ~= nil, "Lv.7 stall must include StallRoofCelestialWhale")
 				assert(stall:FindFirstChild("AquariumGlassDome", true) ~= nil, "Lv.7 stall must include AquariumGlassDome")
+			elseif lvl == 8 then
+				assert(stall:FindFirstChild("OceanicEmporiumLandmarks") ~= nil, "Lv.8 stall must include OceanicEmporiumLandmarks")
+				assert(stall:FindFirstChild("StallRoofCelestialMarlin") ~= nil, "Lv.8 stall must include StallRoofCelestialMarlin")
+				assert(stall:FindFirstChild("LowerAquariumTank", true) ~= nil, "Lv.8 stall must include LowerAquariumTank")
+				assert(stall:FindFirstChild("UpperAquariumTank", true) ~= nil, "Lv.8 stall must include UpperAquariumTank")
+			elseif lvl == 9 then
+				assert(stall:FindFirstChild("EtherealSanctuaryLandmarks") ~= nil, "Lv.9 stall must include EtherealSanctuaryLandmarks")
+				assert(stall:FindFirstChild("StallRoofCelestialJellyfish") ~= nil, "Lv.9 stall must include StallRoofCelestialJellyfish")
+				assert(stall:FindFirstChild("CelestialJellyfishDome", true) ~= nil, "Lv.9 stall must include CelestialJellyfishDome")
+				assert(stall:FindFirstChild("LowerSanctuaryTank", true) ~= nil, "Lv.9 stall must include LowerSanctuaryTank")
+				assert(stall:FindFirstChild("UpperSanctuaryTank", true) ~= nil, "Lv.9 stall must include UpperSanctuaryTank")
+			elseif lvl == 10 then
+				assert(stall:FindFirstChild("OceanicAtlasLandmarks") ~= nil, "Lv.10 stall must include OceanicAtlasLandmarks")
+				assert(stall:FindFirstChild("StallRoofAtlasWhale") ~= nil, "Lv.10 stall must include StallRoofAtlasWhale")
+				assert(stall:FindFirstChild("MegaAquariumDome", true) ~= nil, "Lv.10 stall must include MegaAquariumDome")
+				assert(stall:FindFirstChild("CenterAtlasAquarium", true) ~= nil, "Lv.10 stall must include CenterAtlasAquarium")
 			end
 			assertZeroStuds(stall, "MarketStall_Lv" .. tostring(lvl))
 			assert(stall:FindFirstChildWhichIsA("Highlight", true) == nil, "MarketStall must have zero Highlight outlines")
@@ -927,22 +956,37 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 					hasLanternLight = true
 				end
 			end
-			local maxParts = if lvl <= 5 then 480 else 650
+			local maxParts = if lvl <= 5 then 480 elseif lvl <= 7 then 650 elseif lvl == 8 then 750 elseif lvl == 9 then 800 else 900
 			assert(partCount >= 40 and partCount < maxParts, string.format("MarketStall Lv.%d partCount %d outside [40, %d)", lvl, partCount, maxParts))
 			assert(hasLanternTag and hasLanternLight, "MarketStall Lv." .. tostring(lvl) .. " must include NightLantern & NightLanternLight tags")
 			local cf, size = stall:GetBoundingBox()
 			assert(size.X > prevWidth, string.format("MarketStall Lv.%d width %.2f must strictly exceed Lv.%d width %.2f", lvl, size.X, lvl - 1, prevWidth))
 			prevWidth = size.X
+			if lvl == 8 then
+				lv8Depth = size.Z
+			elseif lvl == 9 then
+				assert(size.Z > lv8Depth + 3.0, string.format("Lv.9 depth %.2f must scale deeply rearward beyond Lv.8 %.2f", size.Z, lv8Depth))
+			end
 			local minX, maxX = cf.Position.X - size.X * 0.5, cf.Position.X + size.X * 0.5
 			local minZ, maxZ = cf.Position.Z - size.Z * 0.5, cf.Position.Z + size.Z * 0.5
-			assert(minX >= -19.2 and maxX <= 19.2, string.format("MarketStall Lv.%d X bounds [%.2f, %.2f] exceed expanded courtyard", lvl, minX, maxX))
-			assert(minZ >= -12.2 and maxZ <= 5.0, string.format("MarketStall Lv.%d Z bounds [%.2f, %.2f] exceed walkway clearance", lvl, minZ, maxZ))
+			assert(minX >= -22.0 and maxX <= 22.0, string.format("MarketStall Lv.%d X bounds [%.2f, %.2f] exceed expanded courtyard", lvl, minX, maxX))
+			assert(minZ >= -15.5 and maxZ <= 9.0, string.format("MarketStall Lv.%d Z bounds [%.2f, %.2f] exceed front/rear clearance", lvl, minZ, maxZ))
 			local slot1 = MarketStallBuilder.getDisplaySlotCFrame(CFrame.new(), lvl, 1)
 			assert(slot1.Position.X > minX and slot1.Position.X < maxX, "Display slot 1 must stay inside stall X bounds")
+			local npcCF = MarketStallBuilder.getNpcCounterCFrame(CFrame.new(), lvl)
+			assert(npcCF.Position.Z <= 10.6, string.format("Dynamic NpcCounter Lv.%d Z=%.2f crosses MainBoulevard (+11.0)", lvl, npcCF.Position.Z))
+			assert(npcCF.Position.Z > maxZ + 1.3, string.format("Dynamic NpcCounter Lv.%d clips stall front (npcZ=%.2f, maxZ=%.2f)", lvl, npcCF.Position.Z, maxZ))
 			local cashCF = MarketStallBuilder.getCashRegisterCFrame(CFrame.new(), lvl)
-			assert(cashCF.Position.X > prevCashX, "Dynamic CashRegister X must strictly step outward per tier")
-			assert(cashCF.Position.X - 2.2 > maxX + 0.5, string.format("Dynamic CashRegister Lv.%d clips stall right edge (cashLeft=%.2f, stallMaxX=%.2f)", lvl, cashCF.Position.X - 2.2, maxX))
-			prevCashX = cashCF.Position.X
+			if lvl <= 7 then
+				assert(cashCF.Position.X > prevCashX, "Dynamic CashRegister X must strictly step outward for Lv.1-7")
+				assert(cashCF.Position.X - 2.2 > maxX + 0.5, string.format("Dynamic CashRegister Lv.%d clips stall right edge (cashLeft=%.2f, stallMaxX=%.2f)", lvl, cashCF.Position.X - 2.2, maxX))
+				assert(cashCF.Position.X + 2.2 < 29.8, string.format("Dynamic CashRegister Lv.%d crowds Lv.4 Aquarium (+30.4)", lvl))
+				prevCashX = cashCF.Position.X
+			else
+				-- Lv.8-Lv.10 giant palaces place Cashier cleanly in the Rear Courtyard facing 180° (clear of stall back & on MarketPatio!)
+				assert(cashCF.Position.Z + 1.9 < minZ - 0.4, string.format("Rear CashRegister Lv.%d clips stall back (cashFront=%.2f, stallMinZ=%.2f)", lvl, cashCF.Position.Z + 1.9, minZ))
+				assert(cashCF.Position.Z >= -18.5, string.format("Rear CashRegister Lv.%d overhangs MarketPatio (-19.0): Z=%.2f", lvl, cashCF.Position.Z))
+			end
 			stall:Destroy()
 		end
 		MarketStallBuilder.clearCache()
@@ -1294,6 +1338,53 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			end
 		end
 		assert(deepLegHits >= 120, "Expected boosted Legendary hits in DeepOcean, got " .. tostring(deepLegHits))
+	end)
+
+	test("All 4 Mythic fishes articulate Mouth + Wings + Whale vertical Pitch tail & Lv.1-10 stall contrast balanced", function()
+		local CollectionService = game:GetService("CollectionService")
+		local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
+		local VoxelFishEngine = require(Shared.Util.VoxelFishEngine)
+		local MarketStallBuilder = require(Shared.Util.MarketStallBuilder)
+
+		for _, fishId in ipairs({ "CelestialWhale", "PoseidonsTridentFish", "PrismaticLeviathan", "HarborKingKoi" }) do
+			local m = BrickFishBuilder.build(fishId)
+			assert(m:FindFirstChild("TailPivot") ~= nil and m:FindFirstChild("TailSegment") ~= nil, fishId .. " missing tail rig")
+			assert(m:FindFirstChild("JawPivot") ~= nil and m:FindFirstChild("JawSegment") ~= nil, fishId .. " missing jaw rig")
+			assert(m:FindFirstChild("LeftWingPivot") ~= nil and m:FindFirstChild("LeftWingSegment") ~= nil, fishId .. " missing left wing rig")
+			assert(m:FindFirstChild("RightWingPivot") ~= nil and m:FindFirstChild("RightWingSegment") ~= nil, fishId .. " missing right wing rig")
+			local expectedAxis = if fishId == "CelestialWhale" then "Pitch" else "Yaw"
+			assert(m:GetAttribute("TailAxis") == expectedAxis, fishId .. " expected TailAxis=" .. expectedAxis)
+			local state = VoxelFishEngine.captureTailWagState(m)
+			assert(state ~= nil and state.jaw ~= nil and state.leftWing ~= nil and state.rightWing ~= nil, fishId .. " incomplete rig state")
+			VoxelFishEngine.applyFishAnimation(state, 1.25, 0)
+			m:Destroy()
+		end
+
+		for lvl = 1, 10 do
+			local stall = MarketStallBuilder.build(CFrame.new(0, 5.2, 0), lvl)
+			local hasOrbital, hasFloat = false, false
+			for _, d in ipairs(stall:GetDescendants()) do
+				if d:IsA("PointLight") then
+					local dayB = tonumber(d:GetAttribute("DayBrightness")) or d.Brightness
+					local nightB = tonumber(d:GetAttribute("NightBrightness")) or d.Brightness
+					assert(dayB <= 0.35, string.format("Lv.%d DayBrightness %.2f > 0.35", lvl, dayB))
+					assert(nightB <= 2.10, string.format("Lv.%d NightBrightness %.2f > 2.10", lvl, nightB))
+				end
+				if CollectionService:HasTag(d, "StallOrbitalRing") then hasOrbital = true end
+				if CollectionService:HasTag(d, "StallFloatBob") then hasFloat = true end
+			end
+			if lvl == 9 then
+				assert(hasFloat, "Lv.9 must tag StallFloatBob animated objects")
+			elseif lvl == 10 then
+				assert(hasOrbital and hasFloat, "Lv.10 must tag StallOrbitalRing and StallFloatBob animated objects")
+			end
+			-- Verify Rear Courtyard Cashier placement on Lv.8-Lv.10 (facing 180° & cleanly behind stall!)
+			local spec = MarketStallBuilder.getTierSpec(lvl)
+			if lvl >= 8 then
+				assert(spec.cashYawDeg == 180 and spec.cashZ <= -11.5 and spec.cashZ >= -18.5, string.format("Lv.%d Cashier must sit on Rear Courtyard facing 180°", lvl))
+			end
+			stall:Destroy()
+		end
 	end)
 
 	return {

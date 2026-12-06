@@ -658,10 +658,10 @@ local function syncCashPile(pv: PlotVisuals, cash: number)
 		built.model.Parent = pv.folder
 		pv.cashPile = built
 	else
-		-- Keep client cash pile + CASHOUT billboard locked flush atop CashRegister whenever tier upgrades move it!
+		-- Keep client cash pile + CASHOUT billboard locked flush atop CashRegister whenever tier upgrades move or rotate it!
 		local primary = pv.cashPile.model.PrimaryPart
 		local targetPivotCF = regTopCF * CFrame.new(0, 0.2, 0)
-		if primary and (primary.Position - targetPivotCF.Position).Magnitude > 0.05 then
+		if primary and ((primary.Position - targetPivotCF.Position).Magnitude > 0.05 or primary.CFrame.LookVector:Dot(targetPivotCF.LookVector) < 0.999) then
 			pv.cashPile.model:PivotTo(targetPivotCF)
 		end
 	end
@@ -921,7 +921,7 @@ local function refreshPlotVisuals(pv: PlotVisuals)
 		end
 
 		if not pv.sideStandModel or not pv.sideStandModel.Parent then
-			local standCF = counter.CFrame * CFrame.new(-26.5, -1.65, 7.5) * CFrame.Angles(0, math.rad(-12), 0)
+			local standCF = counter.CFrame * CFrame.new(-32.0, -1.65, -4.0) * CFrame.Angles(0, math.rad(-12), 0)
 			local stand = HarborPropBuilder.buildSideNauticalStand(standCF)
 			stand.Parent = pv.folder
 			pv.sideStandModel = stand
@@ -1195,6 +1195,8 @@ local function walkNpcAlong(npc: ActiveNpc, startPos: Vector3, endPos: Vector3, 
 	local safeDuration = math.max(0.2, duration)
 	local flatLookDir = Vector3.new(endPos.X - startPos.X, 0, endPos.Z - startPos.Z)
 	local moveLookOffset = if flatLookDir.Magnitude > 0.05 then flatLookDir.Unit else Vector3.new(0, 0, -1)
+	local startRot = npc.hrp.CFrame.Rotation
+	local targetWalkRot = CFrame.lookAt(Vector3.zero, moveLookOffset).Rotation
 
 	local conn: RBXScriptConnection
 	conn = RunService.RenderStepped:Connect(function()
@@ -1203,10 +1205,13 @@ local function walkNpcAlong(npc: ActiveNpc, startPos: Vector3, endPos: Vector3, 
 			return
 		end
 
-		local t = math.clamp((os.clock() - startTime) / safeDuration, 0, 1)
+		local elapsed = os.clock() - startTime
+		local t = math.clamp(elapsed / safeDuration, 0, 1)
 		local pos = startPos:Lerp(endPos, t)
-		local cf = CFrame.lookAt(pos, pos + moveLookOffset)
-		npc.hrp.CFrame = cf
+		-- Smooth heading turn blend over the first 0.18s of each leg so NPCs corner gracefully instead of snapping 90°!
+		local turnAlpha = math.clamp(elapsed / 0.18, 0, 1)
+		local rot = startRot:Lerp(targetWalkRot, turnAlpha)
+		npc.hrp.CFrame = CFrame.new(pos) * rot
 
 		if t >= 1 then
 			conn:Disconnect()
@@ -1388,17 +1393,33 @@ local function handleCustomerSpawn(payload: any)
 		return
 	end
 
-	-- Exact non-overlapping counter slot positioning across the wide 15-stud counter (supports 3 or 4 slots!)
+	-- Exact non-overlapping counter slot positioning across the counter using plot-local axes (auto-mirrors Plot5..Plot8!)
 	local slotSpacing = if maxSlots >= 4 then 3.5 else 4.2
 	local slotOffset = (slotIndex - (maxSlots + 1) * 0.5) * slotSpacing
 	local hipY = hum.HipHeight + hrp.Size.Y * 0.5
 
-	-- Smooth 2-segment Boulevard Walk-In: stroll down the boulevard -> turn cleanly into Market Courtyard -> assigned slot!
-	local blvdStart = Vector3.new(entrance.Position.X - 14, entrance.Position.Y + hipY, entrance.Position.Z)
-	local turnPoint = Vector3.new(counterSpot.Position.X + slotOffset, entrance.Position.Y + hipY, entrance.Position.Z)
-	local destPos = Vector3.new(counterSpot.Position.X + slotOffset, counterSpot.Position.Y + hipY, counterSpot.Position.Z)
+	local rightVec = Vector3.new(1, 0, 0)
+	local intoStall = Vector3.new(0, 0, -1)
+	local liveCounterPos = counterSpot.Position
+	if counterPart then
+		local rv = Vector3.new(counterPart.CFrame.RightVector.X, 0, counterPart.CFrame.RightVector.Z)
+		if rv.Magnitude > 0.01 then rightVec = rv.Unit end
+		local lv = Vector3.new(counterPart.CFrame.LookVector.X, 0, counterPart.CFrame.LookVector.Z)
+		if lv.Magnitude > 0.01 then intoStall = lv.Unit end
+		local stallLvl = math.max(1, pv.marketUpgradeLevel > 0 and pv.marketUpgradeLevel or (tonumber(pv.plotModel:GetAttribute("CustomerLevel")) or 1))
+		liveCounterPos = MarketStallBuilder.getNpcCounterCFrame(counterPart.CFrame, stallLvl).Position
+	end
 
-	hrp.CFrame = CFrame.new(blvdStart)
+	-- Smooth 2-segment Plot-Local Boulevard Walk-In (works identically on Plot1..4 and 180°-mirrored Plot5..8!)
+	local entranceBase = Vector3.new(entrance.Position.X, entrance.Position.Y + hipY, entrance.Position.Z)
+	local blvdStart = entranceBase - rightVec * 14
+	local destPos = Vector3.new(liveCounterPos.X, liveCounterPos.Y + hipY, liveCounterPos.Z) + rightVec * slotOffset
+	-- Project destPos onto entrance's boulevard line so NPC walks straight along boulevard then turns cleanly 90° into counter!
+	local deltaToDest = destPos - entranceBase
+	local alongBlvd = deltaToDest:Dot(rightVec)
+	local turnPoint = entranceBase + rightVec * alongBlvd
+
+	hrp.CFrame = CFrame.lookAt(blvdStart, blvdStart + rightVec)
 	rig.Parent = pv.folder
 
 	local animator = hum:FindFirstChildOfClass("Animator")
@@ -1436,7 +1457,8 @@ local function handleCustomerSpawn(payload: any)
 		showNpcReactionBubble(npc, "⭐ VIP BUYER!", Palette.Colors.Highlight)
 	end
 
-	local lookTarget = if counterPart then counterPart.Position else nil
+	-- Always face straight into the stall counter on ALL 8 plots (never diagonally sideways or backwards!)
+	local lookTarget = destPos + intoStall * 6
 	walkNpcPath(npc, { blvdStart, turnPoint, destPos }, lookTarget, walkSeconds, function()
 		if not npc.released then
 			playNpcAnim(npc, "Idle")
@@ -1539,12 +1561,20 @@ local function handleCustomerPurchase(payload: any)
 		end
 
 		local exitPart = if pv then getPart(pv.plotModel, "NpcExit") else nil
+		local counterPart = if pv then getPart(pv.plotModel, "MarketCounter") else nil
 		if exitPart then
 			local curPos = npc.hrp.Position
 			local hum = npc.rig:FindFirstChildOfClass("Humanoid")
 			local hipY = if hum then (hum.HipHeight + npc.hrp.Size.Y * 0.5) else 3
-			local turnOut = Vector3.new(curPos.X, exitPart.Position.Y + hipY, exitPart.Position.Z)
-			local exitPos = Vector3.new(exitPart.Position.X + 14, exitPart.Position.Y + hipY, exitPart.Position.Z)
+			local rightVec = Vector3.new(1, 0, 0)
+			if counterPart then
+				local rv = Vector3.new(counterPart.CFrame.RightVector.X, 0, counterPart.CFrame.RightVector.Z)
+				if rv.Magnitude > 0.01 then rightVec = rv.Unit end
+			end
+			local exitBase = Vector3.new(exitPart.Position.X, exitPart.Position.Y + hipY, exitPart.Position.Z)
+			local alongExit = (curPos - exitBase):Dot(rightVec)
+			local turnOut = exitBase + rightVec * alongExit
+			local exitPos = exitBase + rightVec * 14
 
 			task.delay(0.38, function()
 				if npc.released then
@@ -1799,9 +1829,10 @@ function PlotController.Init()
 									end
 									sw.model:PivotTo(cf)
 									if sw.tailWag then
-										local wagFreq = if sw.swimStyle == "PuffBob" then 9.0 elseif sw.swimStyle == "Dart" then 8.5 elseif sw.swimStyle == "FlatGlide" then 4.2 else 6.5
-										local wagDeg = if sw.swimStyle == "FlatGlide" then 11 elseif sw.swimStyle == "Dart" then 20 else 16
-										VoxelFishEngine.applyTailWag(sw.tailWag, math.sin(tNow * wagFreq + sw.phase) * math.rad(wagDeg))
+										local isPitch = sw.tailWag.tailAxis == "Pitch"
+										local wagFreq = if isPitch then 3.2 elseif sw.swimStyle == "PuffBob" then 9.0 elseif sw.swimStyle == "Dart" then 8.5 elseif sw.swimStyle == "FlatGlide" then 4.2 else 6.5
+										local wagDeg = if isPitch then 19 elseif sw.swimStyle == "FlatGlide" then 11 elseif sw.swimStyle == "Dart" then 20 else 16
+										VoxelFishEngine.applyFishAnimation(sw.tailWag, tNow, sw.phase, wagFreq, math.rad(wagDeg))
 									end
 								end
 							end

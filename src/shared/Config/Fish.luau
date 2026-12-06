@@ -12,9 +12,10 @@ export type FishInfo = {
 	shape: "Round" | "Long" | "Flat" | "Shark" | "Puffer" | "Eel",
 	description: string,
 	nightOnly: boolean?,
+	heldScaleMult: number?, -- Optional extra held-in-hand trophy flex scale (e.g. colossal Celestial Whale!)
 }
 
--- 27 fish: 8 Shallow Dock (Common-Epic), 2 Deep Ocean (Open Sea Legendary/Mythic), 13 Coral Bay, 3 Night Tide Glow Fish, and 1 Mythic Zone Sovereign
+-- 28 fish: 8 Shallow Dock (Common-Epic), 2 Deep Ocean (Open Sea Legendary/Mythic), 13 Coral Bay, 3 Night Tide Glow Fish, and 2 Mythic Zone Sovereigns
 local List: { FishInfo } = {
 	-- Shallow Dock (10 fish)
 	{
@@ -339,7 +340,7 @@ local List: { FishInfo } = {
 		nightOnly = true,
 	},
 
-	-- Mythic Zone Sovereign (Poseidon's Sanctuary!)
+	-- Mythic Zone Sovereigns (Poseidon's Sanctuary!)
 	{
 		id = "PoseidonsTridentFish",
 		displayName = "Poseidon's Trident Fish",
@@ -351,6 +352,19 @@ local List: { FishInfo } = {
 		accentColor = Color3.fromRGB(238, 186, 56),
 		shape = "Shark",
 		description = "A majestic aquatic ruler inspired by Poseidon, crowned with a glowing golden trident.",
+	},
+	{
+		id = "CelestialWhale",
+		displayName = "Celestial Whale",
+		zone = "MythicZone",
+		rarity = "Mythic",
+		baseValue = 6800,
+		weightRange = { 180.0, 520.0 },
+		bodyColor = Color3.fromRGB(26, 98, 224),
+		accentColor = Color3.fromRGB(112, 238, 255),
+		shape = "Shark",
+		heldScaleMult = 1.65,
+		description = "Colossal 50m mythic star-whale of the abyss; catching it unlocks The Oceanic Atlas (Stall Lv.10)!",
 	},
 }
 

@@ -25,14 +25,24 @@ local BASE_PALETTE: VoxelFishEngine.PaletteMap = {
 	fangWhite = { color = Color3.fromRGB(250, 252, 255), material = Enum.Material.SmoothPlastic, studs = false },
 }
 
-local cachedGrid: VoxelFishEngine.VoxelGrid? = nil
+type DragonRigGrids = {
+	body: VoxelFishEngine.VoxelGrid,
+	jaw: VoxelFishEngine.VoxelGrid,
+	leftWing: VoxelFishEngine.VoxelGrid,
+	rightWing: VoxelFishEngine.VoxelGrid,
+}
 
-local function buildVoxelGrid(): VoxelFishEngine.VoxelGrid
-	if cachedGrid then
-		return cachedGrid
+local cachedGrids: DragonRigGrids? = nil
+
+local function buildVoxelGrids(): DragonRigGrids
+	if cachedGrids then
+		return cachedGrids
 	end
 
 	local g = VoxelFishEngine.createGrid(VOXEL_SIZE)
+	local jawGrid = VoxelFishEngine.createGrid(VOXEL_SIZE)
+	local leftWingGrid = VoxelFishEngine.createGrid(VOXEL_SIZE)
+	local rightWingGrid = VoxelFishEngine.createGrid(VOXEL_SIZE)
 
 	-- 1. Majestic Undulating Prismatic Dragon Torso (z = -12 .. +14)
 	for z = -12, 14 do
@@ -93,12 +103,14 @@ local function buildVoxelGrid(): VoxelFishEngine.VoxelGrid
 	g:fillBox(-3, 0, -16, 3, 3, -12, "prismViolet", false)
 	g:fillBox(-2, 1, -19, 2, 3, -16, "prismMagenta", false)
 	g:fillBox(-1, 1, -20, 1, 2, -19, "glowGold", false) -- crowned nose ridge
-	-- Open dragon jaw + sharp fangs
-	g:fillBox(-2, -2, -18, 2, -1, -12, "deepCoral", false)
-	g:fillBox(-1, -2, -19, 1, -2, -18, "pearlBelly", false)
+	-- Articulated open dragon jaw + sharp fangs (JawSegment!)
+	g:fillBox(-2, 0, -17, 2, 0, -13, "deepCoral", false) -- dark upper palate inside snout
 	g:setMirrored(1, 0, -19, "fangWhite")
 	g:setMirrored(2, 0, -17, "fangWhite")
-	g:setMirrored(2, -1, -15, "fangWhite")
+	jawGrid:fillBox(-2, -2, -18, 2, -1, -12, "deepCoral", false)
+	jawGrid:fillBox(-1, -2, -19, 1, -2, -18, "pearlBelly", false)
+	jawGrid:setMirrored(2, -1, -15, "fangWhite")
+	jawGrid:setMirrored(1, -1, -18, "fangWhite")
 
 	-- Twin Swept Crystal Dragon Horns curving majestically upward & backward!
 	g:drawLine(2, 3, -15, 4, 7, -11, "glowGold", true)
@@ -115,7 +127,7 @@ local function buildVoxelGrid(): VoxelFishEngine.VoxelGrid
 	g:setMirrored(3, 2, -15, "glowCyan")
 	g:setMirrored(3, 3, -16, "deepCoral")
 
-	-- 3. Broad Scalloped Dragon Pectoral Wing-Fins (x = ±4 .. ±11)
+	-- 3. Articulated Scalloped Dragon Pectoral Wing-Fins (LeftWing & RightWing!)
 	for ix = 4, 11 do
 		local frac = (ix - 4) / 7
 		local zLead = math.floor(-8 + frac * 6.5)
@@ -130,7 +142,8 @@ local function buildVoxelGrid(): VoxelFishEngine.VoxelGrid
 			elseif ix <= 6 then
 				role = "prismViolet"
 			end
-			g:setMirrored(ix, yPos, z, role)
+			rightWingGrid:set(ix, yPos, z, role)
+			leftWingGrid:set(-ix, yPos, z, role)
 		end
 	end
 
@@ -162,20 +175,28 @@ local function buildVoxelGrid(): VoxelFishEngine.VoxelGrid
 		end
 	end
 
-	cachedGrid = g
-	return g
+	cachedGrids = {
+		body = g,
+		jaw = jawGrid,
+		leftWing = leftWingGrid,
+		rightWing = rightWingGrid,
+	}
+	return cachedGrids :: DragonRigGrids
 end
 
 function PrismaticLeviathan.build(scale: number?, mutationId: string?, includeHighlight: boolean?): Model
-	local grid = buildVoxelGrid()
+	local grids = buildVoxelGrids()
 	local palette = VoxelFishEngine.applyMutationPalette(BASE_PALETTE, mutationId)
-	return VoxelFishEngine.compile(grid, palette, {
+	return VoxelFishEngine.compile(grids.body, palette, {
 		name = "PrismaticLeviathan",
 		scale = scale or 1.0,
 		includeHighlight = includeHighlight,
 		tailSplitZ = 14,
 		tailPivotY = 0,
 		swimStyle = "Serpent",
+		jaw = { grid = grids.jaw, pivotVoxel = Vector3.new(0, -1, -12) },
+		leftWing = { grid = grids.leftWing, pivotVoxel = Vector3.new(-4, 0, -6) },
+		rightWing = { grid = grids.rightWing, pivotVoxel = Vector3.new(4, 0, -6) },
 		glowColor = Color3.fromRGB(112, 238, 255),
 		glowBrightness = 1.25,
 		glowRange = 12,

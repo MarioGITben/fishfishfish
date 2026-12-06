@@ -16,7 +16,9 @@
 --   • Lv.5 ("Grand Lighthouse Market"): Bespoke MagicaVoxel blueprint (native ~25.1w x ~19.2h lighthouse landmark).
 --   • Lv.6 ("Oceanic Bazaar"): Bespoke Mythic Craft walkable 2-story + furnished interior + 360° Front & Rear View!
 --   • Lv.7 ("Celestial Aquarium"): Bespoke Divine Craft walkable 2-story sanctuary + Celestial Whale + Glass Aquarium Dome!
---   • Lv.8–10: Progressive scaled walkable 2-story slots (32.8w -> 37.3w) ready for upcoming bespoke blueprints!
+--   • Lv.8 ("Oceanic Emporium"): Bespoke Legendary Craft monumental 2-story palace pushed forward toward road (~35.8w x ~30.5h)!
+--   • Lv.9 ("Ethereal Marine Sanctuary"): Bespoke walkable 3-story sanctuary scaled front & deep rear (~39.5w x ~22.5d x ~34.8h)!
+--   • Lv.10 ("The Oceanic Atlas"): Bespoke Mythic Craft walkable 3-story citadel (~41.8w x ~23.6d x ~40.5h) — requires Mythic CelestialWhale!
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -209,6 +211,72 @@ local LEVEL_THEMES: { [number]: TierTheme } = {
 		chalkTitle = "DIVINE CATCH",
 		chalkSub = "CELESTIAL AQUARIUM",
 		chalkAccent = Color3.fromRGB(118, 246, 255),
+	},
+	[8] = {
+		-- Level 8: Oceanic Emporium (Legendary Craft • Pearl, Coral Stone, Gold, Royal Violet, Sapphire & Aqua Crystal!)
+		awningA = Color3.fromRGB(98, 48, 178), -- Royal Emporium Violet
+		awningAShade = Color3.fromRGB(64, 30, 128),
+		awningB = Color3.fromRGB(244, 240, 252), -- Pearl Ivory Silk
+		awningBShade = Color3.fromRGB(206, 200, 226),
+		woodWarm = Color3.fromRGB(168, 108, 60), -- Polished Gilded Mahogany Planks
+		woodMid = Color3.fromRGB(122, 74, 40),
+		woodDark = Color3.fromRGB(72, 42, 26),
+		woodSeam = Color3.fromRGB(48, 28, 18),
+		woodLight = Color3.fromRGB(224, 174, 104),
+		crateAccent = Color3.fromRGB(36, 134, 224),
+		crateAccentDark = Color3.fromRGB(22, 82, 158),
+		fishMain = Color3.fromRGB(26, 98, 220),
+		fishLight = Color3.fromRGB(92, 222, 255),
+		fishBelly = Color3.fromRGB(238, 248, 255),
+		lanternColor = Color3.fromRGB(255, 224, 122),
+		lightColor = Color3.fromRGB(96, 242, 255),
+		chalkTitle = "LEGENDARY CATCH",
+		chalkSub = "OCEANIC EMPORIUM",
+		chalkAccent = Color3.fromRGB(246, 204, 84),
+	},
+	[9] = {
+		-- Level 9: Ethereal Marine Sanctuary (High-Contrast Abyssal Slate, Burnished Gold, Deep Walnut, Ethereal Indigo & Ivory Bones!)
+		awningA = Color3.fromRGB(64, 28, 138), -- Deep Ethereal Abyssal Indigo-Violet
+		awningAShade = Color3.fromRGB(38, 16, 86),
+		awningB = Color3.fromRGB(224, 212, 192), -- Carved Whale-Bone Warm Ivory
+		awningBShade = Color3.fromRGB(178, 164, 142),
+		woodWarm = Color3.fromRGB(118, 72, 42), -- Rich Burnished Sanctuary Walnut
+		woodMid = Color3.fromRGB(84, 48, 28),
+		woodDark = Color3.fromRGB(48, 28, 18),
+		woodSeam = Color3.fromRGB(30, 18, 12),
+		woodLight = Color3.fromRGB(172, 122, 68),
+		crateAccent = Color3.fromRGB(38, 118, 206),
+		crateAccentDark = Color3.fromRGB(22, 62, 132),
+		fishMain = Color3.fromRGB(24, 86, 198),
+		fishLight = Color3.fromRGB(84, 202, 242),
+		fishBelly = Color3.fromRGB(222, 232, 246),
+		lanternColor = Color3.fromRGB(178, 114, 248),
+		lightColor = Color3.fromRGB(86, 216, 248),
+		chalkTitle = "ETHEREAL CATCH",
+		chalkSub = "MARINE SANCTUARY",
+		chalkAccent = Color3.fromRGB(168, 124, 255),
+	},
+	[10] = {
+		-- Level 10: The Oceanic Atlas (High-Contrast Abyssal Navy-Slate, Midnight Violet, Antique Gold & Deep Sapphire!)
+		awningA = Color3.fromRGB(54, 24, 128), -- Deep Mythic Atlas Indigo
+		awningAShade = Color3.fromRGB(32, 14, 82),
+		awningB = Color3.fromRGB(218, 214, 232), -- Muted Celestial Pearl-Silver
+		awningBShade = Color3.fromRGB(162, 158, 192),
+		woodWarm = Color3.fromRGB(112, 66, 38), -- Deep Celestial Port Walnut
+		woodMid = Color3.fromRGB(78, 44, 26),
+		woodDark = Color3.fromRGB(44, 26, 18),
+		woodSeam = Color3.fromRGB(28, 16, 12),
+		woodLight = Color3.fromRGB(168, 118, 66),
+		crateAccent = Color3.fromRGB(32, 112, 204),
+		crateAccentDark = Color3.fromRGB(18, 56, 128),
+		fishMain = Color3.fromRGB(18, 78, 196),
+		fishLight = Color3.fromRGB(72, 204, 244),
+		fishBelly = Color3.fromRGB(220, 232, 246),
+		lanternColor = Color3.fromRGB(174, 112, 248),
+		lightColor = Color3.fromRGB(78, 218, 248),
+		chalkTitle = "MYTHIC ATLAS",
+		chalkSub = "THE OCEANIC ATLAS",
+		chalkAccent = Color3.fromRGB(96, 230, 255),
 	},
 }
 
@@ -1031,8 +1099,8 @@ local function buildHarborFishStall(level: number): Model
 		lightColor = theme.lightColor,
 		lightOffset = Vector3.new(-8.4, 5.0, 1.6), -- Exact center of raised hanging iron lantern!
 		lightRange = 24,
-		lightDayBrightness = 0.45,
-		lightNightBrightness = 2.4,
+		lightDayBrightness = 0.30,
+		lightNightBrightness = 2.00,
 		tagAsRemodel = false,
 	})
 
@@ -1457,8 +1525,8 @@ local function buildCaptainsWharfStall(): Model
 		lightColor = theme.lightColor,
 		lightOffset = Vector3.new(-9.6, 5.0, 2.0), -- Far-left hanging lantern
 		lightRange = 28,
-		lightDayBrightness = 0.50,
-		lightNightBrightness = 2.6,
+		lightDayBrightness = 0.26,
+		lightNightBrightness = 1.85,
 		tagAsRemodel = false,
 	})
 
@@ -1475,9 +1543,9 @@ local function buildCaptainsWharfStall(): Model
 	local rightLight = Instance.new("PointLight")
 	rightLight.Color = theme.lightColor
 	rightLight.Range = 26
-	rightLight.Brightness = 0.50
-	rightLight:SetAttribute("DayBrightness", 0.50)
-	rightLight:SetAttribute("NightBrightness", 2.6)
+	rightLight.Brightness = 0.26
+	rightLight:SetAttribute("DayBrightness", 0.26)
+	rightLight:SetAttribute("NightBrightness", 1.85)
 	rightLight.Parent = rightLightHost
 	CollectionService:AddTag(rightLight, "NightLanternLight")
 
@@ -1724,7 +1792,8 @@ local function buildSailFlagMast(parent: Model, theme: TierTheme)
 end
 
 -- Helper: adds a single Night-Tide reactive PointLight anchor at a given local position
-local function addNightLanternLight(parent: Instance, name: string, localPos: Vector3, lightColor: Color3, range: number, nightBright: number)
+local function addNightLanternLight(parent: Instance, name: string, localPos: Vector3, lightColor: Color3, range: number, nightBright: number, dayBright: number?)
+	local dayB = dayBright or 0.18
 	local host = makeSmoothPart({
 		name = name,
 		size = Vector3.new(0.4, 0.4, 0.4),
@@ -1737,8 +1806,8 @@ local function addNightLanternLight(parent: Instance, name: string, localPos: Ve
 	local pl = Instance.new("PointLight")
 	pl.Color = lightColor
 	pl.Range = range
-	pl.Brightness = 0.55
-	pl:SetAttribute("DayBrightness", 0.55)
+	pl.Brightness = dayB
+	pl:SetAttribute("DayBrightness", dayB)
 	pl:SetAttribute("NightBrightness", nightBright)
 	pl.Parent = host
 	CollectionService:AddTag(pl, "NightLanternLight")
@@ -1968,15 +2037,15 @@ local function buildCommodoresPierStall(): Model
 		defaultCanQuery = false,
 		lightColor = theme.lightColor,
 		lightOffset = Vector3.new(-9.8, 5.2, 2.0), -- Far-left lantern
-		lightRange = 30,
-		lightDayBrightness = 0.55,
-		lightNightBrightness = 2.8,
+		lightRange = 28,
+		lightDayBrightness = 0.24,
+		lightNightBrightness = 1.70,
 		tagAsRemodel = false,
 	})
 
-	-- Two additional Night-Tide warm PointLights (#2 center-front, #3 far-right) for brighter 3-zone glow!
-	addNightLanternLight(model, "CenterLanternLightHost", Vector3.new(1.6, 3.6, 2.8), theme.lightColor, 28, 2.8)
-	addNightLanternLight(model, "RightLanternLightHost", Vector3.new(9.6, 4.2, 2.4), theme.lightColor, 30, 2.8)
+	-- Two additional Night-Tide warm PointLights (#2 center-front, #3 far-right) for balanced 3-zone glow!
+	addNightLanternLight(model, "CenterLanternLightHost", Vector3.new(1.6, 3.6, 2.8), theme.lightColor, 26, 1.70, 0.24)
+	addNightLanternLight(model, "RightLanternLightHost", Vector3.new(9.6, 4.2, 2.4), theme.lightColor, 28, 1.70, 0.24)
 
 	-- =========================================================================
 	-- 7. DOUBLE-LAYER BLUE & WHITE STRIPED CANOPY (4 CLEAN SLOPED PLANES!)
@@ -2609,16 +2678,16 @@ local function buildAdmiralsWatchtowerStall(): Model
 		defaultCanQuery = false,
 		lightColor = theme.lightColor,
 		lightOffset = Vector3.new(-9.8, 5.2, 2.0), -- Far-left lantern
-		lightRange = 30,
-		lightDayBrightness = 0.55,
-		lightNightBrightness = 3.0,
+		lightRange = 28,
+		lightDayBrightness = 0.22,
+		lightNightBrightness = 1.55,
 		tagAsRemodel = false,
 	})
 
 	-- Three additional Night-Tide warm PointLights (#2 Watchtower, #3 Center-Front, #4 Right Eave) = 4 total!
-	addNightLanternLight(model, "WatchtowerLightHost", Vector3.new(-5.6, 8.7, -1.65), theme.lightColor, 30, 3.0)
-	addNightLanternLight(model, "CenterLanternLightHost", Vector3.new(2.8, 3.6, 2.8), theme.lightColor, 28, 3.0)
-	addNightLanternLight(model, "RightLanternLightHost", Vector3.new(9.6, 4.2, 2.4), theme.lightColor, 30, 3.0)
+	addNightLanternLight(model, "WatchtowerLightHost", Vector3.new(-5.6, 8.7, -1.65), theme.lightColor, 28, 1.65, 0.22)
+	addNightLanternLight(model, "CenterLanternLightHost", Vector3.new(2.8, 3.6, 2.8), theme.lightColor, 26, 1.55, 0.22)
+	addNightLanternLight(model, "RightLanternLightHost", Vector3.new(9.6, 4.2, 2.4), theme.lightColor, 28, 1.55, 0.22)
 
 	-- =========================================================================
 	-- 7. MASTER DOUBLE-LAYER BLUE & WHITE STRIPED CANOPY (4 CLEAN PLANES!)
@@ -3283,16 +3352,16 @@ local function buildGrandLighthouseMarket(): Model
 		defaultCanQuery = false,
 		lightColor = theme.lightColor,
 		lightOffset = Vector3.new(-11.4, 5.4, 2.2),
-		lightRange = 32,
-		lightDayBrightness = 0.55,
-		lightNightBrightness = 3.0,
+		lightRange = 30,
+		lightDayBrightness = 0.22,
+		lightNightBrightness = 1.50,
 		tagAsRemodel = false,
 	})
 
 	-- Three additional Night-Tide warm PointLights (#2 Lighthouse Beacon, #3 Center Counter, #4 Grand Archway) = 4 total!
-	addNightLanternLight(model, "LighthouseBeaconLight", Vector3.new(7.8, 13.65, -2.3), theme.lightColor, 38, 3.4)
-	addNightLanternLight(model, "CenterLanternLight", Vector3.new(-1.2, 4.0, 3.0), theme.lightColor, 30, 3.0)
-	addNightLanternLight(model, "GrandArchLight", Vector3.new(8.2, 4.2, 2.8), theme.lightColor, 32, 3.0)
+	addNightLanternLight(model, "LighthouseBeaconLight", Vector3.new(7.8, 13.65, -2.3), theme.lightColor, 36, 1.75, 0.22)
+	addNightLanternLight(model, "CenterLanternLight", Vector3.new(-1.2, 4.0, 3.0), theme.lightColor, 28, 1.50, 0.22)
+	addNightLanternLight(model, "GrandArchLight", Vector3.new(8.2, 4.2, 2.8), theme.lightColor, 28, 1.50, 0.22)
 
 	-- =========================================================================
 	-- 6. TRIPLE-LAYER BLUE & WHITE STRIPED LUXURY CANOPY (5 CLEAN SLOPED WINGS!)
@@ -4001,17 +4070,17 @@ local function buildOceanicBazaar(): Model
 		defaultCanQuery = false,
 		lightColor = Color3.fromRGB(255, 214, 110),
 		lightOffset = Vector3.new(-11.5, 5.6, 2.3),
-		lightRange = 32,
-		lightDayBrightness = 0.55,
-		lightNightBrightness = 3.0,
+		lightRange = 28,
+		lightDayBrightness = 0.20,
+		lightNightBrightness = 1.35,
 		tagAsRemodel = false,
 	})
 
 	-- Four additional Night-Tide PointLights: Aqua Beacon (#2), Front Arch (#3), Rear Aqua Fountain (#4), 1F Interior Chandelier (#5)!
-	addNightLanternLight(model, "AquaBeaconLight", Vector3.new(9.4, 17.35, -2.4), Color3.fromRGB(92, 242, 255), 42, 3.6)
-	addNightLanternLight(model, "FrontArchLight", Vector3.new(-1.0, 4.6, 3.2), Color3.fromRGB(168, 238, 255), 30, 2.8)
-	addNightLanternLight(model, "RearFountainLight", Vector3.new(0, 3.4, -3.7), Color3.fromRGB(92, 242, 255), 28, 3.0)
-	addNightLanternLight(model, "InteriorChandelierLight", Vector3.new(-1.8, 4.2, -2.4), Color3.fromRGB(142, 240, 255), 26, 2.8)
+	addNightLanternLight(model, "AquaBeaconLight", Vector3.new(9.4, 17.35, -2.4), Color3.fromRGB(92, 242, 255), 38, 1.65, 0.20)
+	addNightLanternLight(model, "FrontArchLight", Vector3.new(-1.0, 4.6, 3.2), Color3.fromRGB(168, 238, 255), 26, 1.35, 0.20)
+	addNightLanternLight(model, "RearFountainLight", Vector3.new(0, 3.4, -3.7), Color3.fromRGB(92, 242, 255), 26, 1.40, 0.20)
+	addNightLanternLight(model, "InteriorChandelierLight", Vector3.new(-1.8, 4.2, -2.4), Color3.fromRGB(142, 240, 255), 24, 1.35, 0.20)
 
 	-- Build Landmarks (Aqua Beacon Tower, Billowing Oceanic Sail, Harpoon Crane, Sweeping Canopies, Rear Palms!)
 	buildOceanicBazaarLandmarks(model, theme)
@@ -4696,18 +4765,18 @@ local function buildCelestialAquarium(): Model
 		defaultCanQuery = false,
 		lightColor = Color3.fromRGB(168, 146, 255),
 		lightOffset = Vector3.new(-10.4, 12.2, 1.0),
-		lightRange = 36,
-		lightDayBrightness = 0.55,
-		lightNightBrightness = 3.2,
+		lightRange = 30,
+		lightDayBrightness = 0.18,
+		lightNightBrightness = 1.35,
 		tagAsRemodel = false,
 	})
 
 	-- Four additional Night-Tide PointLights: Aqua Crystal Spire (#2), Glass Aquarium Dome (#3),
 	-- 1F Interior Jellyfish Chandelier (#4), and Rear Coral Archway & Pearl Shrine (#5)!
-	addNightLanternLight(model, "AquaSpireLight", Vector3.new(10.2, 20.4, -2.2), Color3.fromRGB(92, 244, 255), 46, 3.8)
-	addNightLanternLight(model, "AquariumDomeLight", Vector3.new(-1.6, 8.6, 0.35), Color3.fromRGB(82, 232, 255), 34, 3.2)
-	addNightLanternLight(model, "SanctuaryInteriorLight", Vector3.new(-1.8, 4.4, -3.1), Color3.fromRGB(158, 176, 255), 30, 3.0)
-	addNightLanternLight(model, "RearShrineLight", Vector3.new(-1.4, 3.6, -5.6), Color3.fromRGB(92, 244, 255), 30, 3.0)
+	addNightLanternLight(model, "AquaSpireLight", Vector3.new(10.2, 20.4, -2.2), Color3.fromRGB(92, 244, 255), 40, 1.65, 0.18)
+	addNightLanternLight(model, "AquariumDomeLight", Vector3.new(-1.6, 8.6, 0.35), Color3.fromRGB(82, 232, 255), 30, 1.35, 0.18)
+	addNightLanternLight(model, "SanctuaryInteriorLight", Vector3.new(-1.8, 4.4, -3.1), Color3.fromRGB(158, 176, 255), 26, 1.30, 0.18)
+	addNightLanternLight(model, "RearShrineLight", Vector3.new(-1.4, 3.6, -5.6), Color3.fromRGB(92, 244, 255), 26, 1.30, 0.18)
 
 	-- Build Landmarks (Glass Aquarium Dome, Astrolabe Rings, Aqua Spire, 4 Jellyfish Lanterns, Walkable 2F & Interior!)
 	buildCelestialSanctuaryLandmarks(model, theme)
@@ -4720,11 +4789,2382 @@ local function buildCelestialAquarium(): Model
 	return model
 end
 
+-- Helper: builds the Colossal Sculpted 3D Celestial Marlin Statue crowning Level 8 Oceanic Emporium!
+local function buildCelestialMarlinCrown(parent: Model, theme: TierTheme)
+	local g = MagicaVoxelKit.createGrid(0.36)
+	local pal: MagicaVoxelKit.VoxelPalette = {
+		marlinDeep = { color = Color3.fromRGB(20, 74, 194) },
+		marlinMid = { color = Color3.fromRGB(54, 152, 242) },
+		marlinBelly = { color = Color3.fromRGB(234, 246, 255) },
+		marlinAqua = { color = Color3.fromRGB(96, 242, 255), material = Enum.Material.Neon, nightLantern = true },
+		gold = { color = Color3.fromRGB(246, 198, 66), material = Enum.Material.Metal },
+		violet = { color = Color3.fromRGB(116, 56, 196) },
+		eyeGlow = { color = Color3.fromRGB(255, 246, 186), material = Enum.Material.Neon, nightLantern = true },
+	}
+
+	-- Ornate Golden Crest Base supporting the leaping Celestial Marlin!
+	g:fillBox(-12, -5, -1, 12, -4, 1, "gold", false)
+	g:fillBox(-9, -4, -1, 9, -3, 1, "violet", false)
+	g:fillBox(-2, -3, -1, 2, 0, 1, "gold", false)
+	g:set(0, -2, 1, "marlinAqua")
+	g:set(0, -2, -1, "marlinAqua")
+
+	-- Sweeping Heroic 3D Marlin Torso (facing front-left -X bill -> +X forked crescent tail!)
+	for ix = -12, 12 do
+		local t = (ix + 12) / 24
+		local archY = 2.5 + math.sin(t * math.pi) * 2.4
+		local halfH = if t < 0.22
+			then 1.0 + t * 11.0
+			elseif t < 0.62 then 3.4 - (t - 0.22) * 2.2
+			else math.max(0.7, 2.5 - (t - 0.62) * 4.8)
+		local zR = if halfH >= 2.2 then 2 else 1
+
+		local yLo = math.floor(archY - halfH)
+		local yHi = math.ceil(archY + halfH)
+		for iy = yLo, yHi do
+			local dy = (iy - archY) / math.max(0.5, halfH)
+			local role = if dy > 0.28
+				then "marlinDeep"
+				elseif dy > -0.22 then "marlinMid"
+				else "marlinBelly"
+			g:fillBox(ix, iy, -zR, ix, iy, zR, role, false)
+		end
+		if ix >= -8 and ix <= 8 and (ix % 4 == 0) then
+			g:set(ix, math.floor(archY + 0.5), zR, "marlinAqua")
+			g:set(ix, math.floor(archY + 0.5), -zR, "marlinAqua")
+		end
+	end
+
+	-- Long Gleaming Golden-Tipped Marlin Sword Bill pointing front-left (-X)!
+	g:fillBox(-21, 3, 0, -13, 3, 0, "gold", false)
+	g:fillBox(-17, 4, 0, -12, 4, 0, "marlinMid", false)
+	-- Expressive Glowing Marlin Eyes
+	g:set(-9, 4, 2, "eyeGlow")
+	g:set(-9, 4, -2, "eyeGlow")
+	-- Iconic Tall Sweeping Sail Dorsal Fin + Golden Edge!
+	g:fillBox(-6, 7, 0, 5, 8, 0, "marlinDeep", false)
+	g:fillBox(-4, 9, 0, 4, 10, 0, "marlinMid", false)
+	g:fillBox(-2, 11, 0, 3, 11, 0, "marlinAqua", false)
+	g:fillBox(-5, 7, 0, -5, 10, 0, "gold", false)
+	-- Sweeping Pectoral Fins
+	g:fillBox(-7, 1, 2, -2, 1, 4, "marlinMid", false)
+	g:fillBox(-7, 1, -4, -2, 1, -2, "marlinMid", false)
+	-- Dramatic Forked Crescent Tail (+X)
+	g:fillBox(12, 2, 0, 14, 3, 0, "marlinMid", false)
+	g:fillBox(14, 4, 0, 17, 7, 0, "marlinDeep", false)
+	g:fillBox(16, 7, 0, 18, 8, 0, "gold", false)
+	g:fillBox(14, -2, 0, 17, 1, 0, "marlinDeep", false)
+	g:fillBox(16, -3, 0, 18, -2, 0, "gold", false)
+
+	MagicaVoxelKit.compile(g, pal, {
+		name = "StallRoofCelestialMarlin",
+		originCF = CFrame.new(-1.4, 16.25, -0.8) * CFrame.Angles(math.rad(4), math.rad(8), math.rad(-4)),
+		parent = parent,
+		defaultCanCollide = false,
+		defaultCanQuery = false,
+		tagAsRemodel = false,
+	})
+end
+
+-- Helper: builds Level 8's Dual Panoramic Reef Aquariums (1F + 2F), Left Luxury Lounge + Parasol,
+-- Rooftop Aqua Dome Turret, Grand Violet Sail & Mast, 6 Hanging Jellyfish/Gold Lamps,
+-- Walkable 2-Story Floors, Royal Staircase & Full 360° Rear View!
+local function buildOceanicEmporiumLandmarks(parent: Model, theme: TierTheme)
+	local lm = Instance.new("Model")
+	lm.Name = "OceanicEmporiumLandmarks"
+	lm.Parent = parent
+
+	local C_GOLD = Color3.fromRGB(246, 198, 66)
+	local C_PEARL = Color3.fromRGB(234, 238, 250)
+	local C_STONE = Color3.fromRGB(166, 176, 206)
+	local C_STONE_D = Color3.fromRGB(92, 102, 134)
+	local C_AQUA = Color3.fromRGB(84, 242, 255)
+	local C_WATER = Color3.fromRGB(28, 172, 232)
+	local C_ROYAL_B = Color3.fromRGB(36, 104, 218)
+	local C_VIOLET = Color3.fromRGB(108, 52, 188)
+	local C_VIOLET_L = Color3.fromRGB(172, 112, 252)
+	local C_CORAL_P = Color3.fromRGB(244, 92, 162)
+	local C_CORAL_O = Color3.fromRGB(255, 146, 82)
+	local C_LEAF = Color3.fromRGB(72, 164, 62)
+
+	local FLOOR1_Y = -0.40
+	local FLOOR2_Y = 6.55
+
+	-- Helper: builds an open-windowed Panoramic Reef Aquarium Tank (Glass Front + Back, glowing corals & neon fish!)
+	local function buildPanoramicReefTank(tankName: string, center: Vector3, w: number, h: number, d: number, numFish: number)
+		-- Solid stone-and-gold tank base plinth + top gold cornice
+		makeWalkablePart({
+			name = tankName .. "_Base",
+			size = Vector3.new(w + 0.4, 0.72, d + 0.4),
+			cf = CFrame.new(center.X, center.Y + 0.36, center.Z),
+			color = C_STONE_D,
+			parent = lm,
+		})
+		makeSmoothPart({
+			name = tankName .. "_TopGold",
+			size = Vector3.new(w + 0.5, 0.34, d + 0.5),
+			cf = CFrame.new(center.X, center.Y + h, center.Z),
+			color = C_GOLD,
+			material = Enum.Material.Metal,
+			parent = lm,
+		})
+		-- Invisible solid tank collider so players walk cleanly around both Front & Rear viewing faces
+		makeWalkablePart({
+			name = tankName .. "_Collider",
+			size = Vector3.new(w, h, d),
+			cf = CFrame.new(center.X, center.Y + h * 0.5, center.Z),
+			transparency = 1,
+			castShadow = false,
+			parent = lm,
+		})
+		-- 4 Golden Corner Mullion Posts (leaving Front & Back 100% open crystal glass!)
+		for _, sx in ipairs({ -1, 1 }) do
+			for _, sz in ipairs({ -1, 1 }) do
+				makeSmoothPart({
+					name = tankName .. "_CornerGold",
+					size = Vector3.new(0.32, h, 0.32),
+					cf = CFrame.new(center.X + sx * (w * 0.5), center.Y + h * 0.5, center.Z + sz * (d * 0.5)),
+					color = C_GOLD,
+					material = Enum.Material.Metal,
+					parent = lm,
+				})
+			end
+		end
+		-- Crystal-clear Translucent Ocean Glass Shell + Inner Glowing Turquoise Water Volume
+		makeSmoothPart({
+			name = tankName,
+			size = Vector3.new(w - 0.16, h - 0.78, d - 0.12),
+			cf = CFrame.new(center.X, center.Y + 0.72 + (h - 0.78) * 0.5, center.Z),
+			color = Color3.fromRGB(116, 226, 255),
+			material = Enum.Material.Glass,
+			transparency = 0.56,
+			castShadow = false,
+			parent = lm,
+		})
+		makeSmoothPart({
+			name = tankName .. "_Water",
+			size = Vector3.new(w - 0.55, h - 1.15, d - 0.50),
+			cf = CFrame.new(center.X, center.Y + 0.78 + (h - 1.15) * 0.5, center.Z),
+			color = C_WATER,
+			material = Enum.Material.Glass,
+			transparency = 0.72,
+			castShadow = false,
+			parent = lm,
+		})
+		-- Vibrant Reef Coral Clusters along the tank floor
+		local coralCols = { C_CORAL_P, C_VIOLET_L, C_CORAL_O, C_CORAL_P }
+		for i = 1, 4 do
+			local frac = (i - 2.5) / 2.2
+			makeSmoothPart({
+				name = tankName .. "_Coral_" .. tostring(i),
+				size = Vector3.new(1.35, 1.15 + (i % 2) * 0.55, 0.85),
+				cf = CFrame.new(center.X + frac * (w * 0.40), center.Y + 1.25, center.Z + ((i % 2 == 0) and 0.25 or -0.25)),
+				color = coralCols[i],
+				parent = lm,
+			})
+		end
+		-- Glowing Bioluminescent Reef Fish swimming inside the tank!
+		local fishCols = { C_AQUA, C_GOLD, C_CORAL_P, C_AQUA, C_VIOLET_L, C_GOLD }
+		for i = 1, numFish do
+			local fracX = ((i - 1) / math.max(1, numFish - 1)) * 2 - 1
+			local fy = center.Y + 2.0 + ((i * 7) % 3) * 0.85
+			local fz = center.Z + ((i % 2 == 0) and 0.28 or -0.28)
+			local fCol = fishCols[((i - 1) % #fishCols) + 1]
+			local rf = makeSmoothPart({
+				name = tankName .. "_Fish_" .. tostring(i),
+				size = Vector3.new(1.25, 0.44, 0.34),
+				cf = CFrame.new(center.X + fracX * (w * 0.36), fy, fz) * CFrame.Angles(0, math.rad((i % 2 == 0) and 16 or -18), 0),
+				color = fCol,
+				material = Enum.Material.Neon,
+				castShadow = false,
+				parent = lm,
+			})
+			CollectionService:AddTag(rf, "NightLantern")
+			rf:SetAttribute("DayColor", fCol)
+		end
+	end
+
+	-- Helper: builds a Royal Fish Banner (Blue or Purple with Golden Border & Crisp 🐟 Icon!)
+	local function addFishBanner(name: string, cf: CFrame, size: Vector3, bgCol: Color3, face: Enum.NormalId)
+		local b = makeSmoothPart({ name = name, size = size, cf = cf, color = bgCol, parent = lm })
+		local sg = Instance.new("SurfaceGui")
+		sg.Face = face
+		sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		sg.PixelsPerStud = 55
+		sg.LightInfluence = 0.2
+		sg.Parent = b
+		local bg = Instance.new("Frame")
+		bg.Size = UDim2.fromScale(1, 1)
+		bg.BackgroundColor3 = bgCol
+		bg.BorderSizePixel = 0
+		bg.Parent = sg
+		local st = Instance.new("UIStroke")
+		st.Thickness = 6
+		st.Color = C_GOLD
+		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		st.Parent = bg
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(0.8, 0, 0.72, 0)
+		lbl.Position = UDim2.new(0.1, 0, 0.14, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.FontFace = Palette.Fonts.Banner
+		lbl.Text = "🐟"
+		lbl.TextColor3 = Color3.fromRGB(246, 248, 255)
+		lbl.TextScaled = true
+		lbl.Parent = bg
+	end
+
+	-- =========================================================================
+	-- 0. WALKABLE 2-STORY PALACE FLOORS, ROYAL STAIRCASE & FURNISHED 1F HALL!
+	-- =========================================================================
+	-- Walkable 1st-Floor Extended Grand Dock (top Y = -0.40) + Smooth Front-Right & Rear Entry Ramps!
+	makeWalkablePart({
+		name = "WalkableFloor_1F",
+		size = Vector3.new(34.8, 1.15, 14.4),
+		cf = CFrame.new(0, FLOOR1_Y - 0.575, -0.54),
+		transparency = 1,
+		castShadow = false,
+		parent = lm,
+	})
+	addSmoothEntryRamp(lm, "EntryRamp_FrontRight", Vector3.new(10.5, FLOOR_Y, 7.60), Vector3.new(0, 0, -1), 5.6, 1.15, 1.55)
+	addSmoothEntryRamp(lm, "EntryRamp_Rear", Vector3.new(0, FLOOR_Y, -8.55), Vector3.new(0, 0, 1), 7.6, 1.15, 1.45)
+	-- Solid collider covering ONLY the expanded 1st-floor fish display counter
+	makeWalkablePart({
+		name = "CounterCollider",
+		size = Vector3.new(15.2, 2.70, 3.90),
+		cf = CFrame.new(-3.5, FLOOR1_Y + 1.35, 2.16),
+		transparency = 1,
+		castShadow = false,
+		parent = lm,
+	})
+
+	-- Walkable 2nd-Floor Observation Deck & Luxury Lounge (3 flush slabs leaving open stairwell X: +7.1..+10.5, Z: -2.8..+4.8!)
+	local deckThick = 0.48
+	local deckMidY = FLOOR2_Y - deckThick * 0.5
+	makeWalkablePart({
+		name = "WalkableFloor_2F",
+		size = Vector3.new(22.5, deckThick, 11.6),
+		cf = CFrame.new(-4.15, deckMidY, -0.60),
+		color = theme.woodWarm,
+		parent = lm,
+	})
+	makeWalkablePart({
+		name = "WalkableFloor_2F_Landing",
+		size = Vector3.new(7.7, deckThick, 3.6),
+		cf = CFrame.new(10.95, deckMidY, -4.60),
+		color = theme.woodWarm,
+		parent = lm,
+	})
+	makeWalkablePart({
+		name = "WalkableFloor_2F_EastBalcony",
+		size = Vector3.new(4.3, deckThick, 8.0),
+		cf = CFrame.new(12.65, deckMidY, 1.20),
+		color = theme.woodWarm,
+		parent = lm,
+	})
+	-- Gleaming Divine Gold & Pearl 2nd-Floor Fascia Cornice wrapping Front & Rear!
+	makeSmoothPart({ name = "Deck2F_GoldFront", size = Vector3.new(30.6, 0.42, 0.36), cf = CFrame.new(-0.3, deckMidY, 5.26), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	makeSmoothPart({ name = "Deck2F_GoldRear", size = Vector3.new(30.6, 0.42, 0.36), cf = CFrame.new(-0.3, deckMidY, -6.46), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+
+	-- Walkable Royal Interior Staircase (Right Archway Bay X = +8.8, climbing smoothly rearward Z = +4.8 -> -2.8!)
+	addWalkableStaircase({
+		parent = lm,
+		rampName = "WalkableStairRamp",
+		bottomCenter = Vector3.new(8.8, FLOOR1_Y, 4.8),
+		climbDir = Vector3.new(0, 0, -1),
+		width = 3.2,
+		height = FLOOR2_Y - FLOOR1_Y,
+		runLength = 7.6,
+		numSteps = 10,
+		stepColor = C_PEARL,
+		trimColor = C_GOLD,
+		trimMaterial = Enum.Material.Metal,
+	})
+
+	-- Solid Waist-High Golden Fish Balcony Balustrades (CanCollide = true around entire 2F perimeter & stairwell!)
+	local rH = 2.20
+	addWalkableRailing(lm, "Rail2F_Front", Vector3.new(-15.25, FLOOR2_Y, 5.05), Vector3.new(6.95, FLOOR2_Y, 5.05), rH, theme.woodDark, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail2F_Left", Vector3.new(-15.25, FLOOR2_Y, -6.25), Vector3.new(-15.25, FLOOR2_Y, 5.05), rH, theme.woodDark, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail2F_Rear", Vector3.new(-15.25, FLOOR2_Y, -6.25), Vector3.new(14.65, FLOOR2_Y, -6.25), rH, theme.woodDark, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail2F_Right", Vector3.new(14.65, FLOOR2_Y, -6.25), Vector3.new(14.65, FLOOR2_Y, 5.05), rH, theme.woodDark, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail2F_StairGuard", Vector3.new(7.05, FLOOR2_Y, -2.75), Vector3.new(7.05, FLOOR2_Y, 5.05), rH, theme.woodDark, C_GOLD, Enum.Material.Metal)
+
+	-- =========================================================================
+	-- 1. DUAL PANORAMIC REEF AQUARIUMS (1ST FLOOR WALL + 2ND FLOOR GALLERY!)
+	-- =========================================================================
+	-- 1st-Floor Panoramic Reef Aquarium directly behind the expanded crushed-ice counter!
+	buildPanoramicReefTank("LowerAquariumTank", Vector3.new(-3.2, FLOOR1_Y, -1.1), 12.6, 5.85, 2.2, 6)
+	-- 2nd-Floor Center Upper Panoramic Reef Aquarium Gallery (walkable 360° around both Front & Rear!)
+	buildPanoramicReefTank("UpperAquariumTank", Vector3.new(-1.6, FLOOR2_Y, -0.3), 10.6, 5.55, 2.8, 5)
+
+	-- Open Hollow Golden Crown Filigree Arch framing the Front of the 2nd-Floor Upper Aquarium!
+	local archRad = 4.6
+	local archC = Vector3.new(-1.6, FLOOR2_Y + 3.2, 1.35)
+	for seg = 0, 5 do
+		local a0 = math.rad(20) + (seg / 6) * math.rad(140)
+		local a1 = math.rad(20) + ((seg + 1) / 6) * math.rad(140)
+		local p0 = archC + Vector3.new(math.cos(a0) * archRad, math.sin(a0) * archRad * 0.65, 0)
+		local p1 = archC + Vector3.new(math.cos(a1) * archRad, math.sin(a1) * archRad * 0.65, 0)
+		makeSmoothPart({
+			name = "UpperAquariumGoldArch_" .. tostring(seg + 1),
+			size = Vector3.new(0.42, 0.42, (p1 - p0).Magnitude + 0.16),
+			cf = CFrame.lookAt((p0 + p1) * 0.5, p1),
+			color = C_GOLD,
+			material = Enum.Material.Metal,
+			parent = lm,
+		})
+	end
+	local crownGem = makeSmoothPart({
+		name = "EmporiumCrownDiamond",
+		size = Vector3.new(1.65, 1.65, 0.72),
+		cf = CFrame.new(-1.6, FLOOR2_Y + 6.55, 1.45) * CFrame.Angles(0, 0, math.rad(45)),
+		color = C_AQUA,
+		material = Enum.Material.Neon,
+		castShadow = false,
+		parent = lm,
+	})
+	CollectionService:AddTag(crownGem, "NightLantern")
+	crownGem:SetAttribute("DayColor", C_AQUA)
+
+	-- Furnished 1st-Floor Interior Gallery (behind Lower Aquarium: Mosaic, Appraisal Desk, Vault Chest!)
+	makeSmoothPart({ name = "Emporium1F_Mosaic", size = Vector3.new(14.4, 0.08, 3.2), cf = CFrame.new(-2.4, FLOOR1_Y + 0.04, -4.5), color = C_VIOLET, parent = lm })
+	makeSmoothPart({ name = "Emporium1F_MosaicGlow", size = Vector3.new(12.2, 0.09, 1.5), cf = CFrame.new(-2.4, FLOOR1_Y + 0.05, -4.5), color = C_AQUA, material = Enum.Material.Neon, castShadow = false, parent = lm })
+	makeSmoothPart({ name = "AppraisalDeskBase", size = Vector3.new(3.8, 1.65, 1.8), cf = CFrame.new(-11.2, FLOOR1_Y + 0.82, -4.2), color = theme.woodDark, parent = lm })
+	makeSmoothPart({ name = "AppraisalDeskGold", size = Vector3.new(4.1, 0.24, 2.0), cf = CFrame.new(-11.2, FLOOR1_Y + 1.72, -4.2), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	makeSmoothPart({ name = "VaultChestBase", size = Vector3.new(2.4, 1.35, 1.6), cf = CFrame.new(4.4, FLOOR1_Y + 0.68, -4.6), color = theme.woodDark, parent = lm })
+	makeSmoothPart({ name = "VaultChestGold", size = Vector3.new(2.5, 0.36, 1.7), cf = CFrame.new(4.4, FLOOR1_Y + 1.40, -4.6), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+
+	-- =========================================================================
+	-- 2. 2ND-FLOOR LEFT LUXURY LOUNGE (RELAX AREA) + OCTAGONAL PARASOL CANOPY!
+	-- =========================================================================
+	local lgX, lgZ = -11.4, -0.4
+	-- Gold Center Parasol Pole & Sweeping Octagonal Violet & Pearl Canopy Roof!
+	makeSmoothPart({ name = "LoungeParasolPole", size = Vector3.new(0.42, 6.2, 0.42), cf = CFrame.new(lgX, FLOOR2_Y + 3.1, lgZ), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	local pCap = makeSmoothPart({ name = "LoungeParasolFinial", size = Vector3.new(1.05, 1.05, 1.05), cf = CFrame.new(lgX, FLOOR2_Y + 7.25, lgZ), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	pCap.Shape = Enum.PartType.Ball
+	for i = 0, 5 do
+		local ang = (i / 6) * math.pi * 2
+		local col = if (i % 2 == 0) then C_VIOLET else theme.awningB
+		local segCF = CFrame.new(lgX, FLOOR2_Y + 6.05, lgZ) * CFrame.Angles(0, ang, 0) * CFrame.new(0, 0, 2.2) * CFrame.Angles(math.rad(20), 0, 0)
+		makeSmoothPart({ name = "LoungeParasolPanel_" .. tostring(i + 1), size = Vector3.new(4.1, 0.24, 4.6), cf = segCF, color = col, parent = lm })
+	end
+	-- Plush Royal Velvet & Gold Lounge Sofa + Glowing Pearl Tea Table!
+	makeSmoothPart({ name = "LoungeSofaSeat", size = Vector3.new(4.6, 0.95, 1.85), cf = CFrame.new(lgX, FLOOR2_Y + 0.48, lgZ - 2.3), color = C_VIOLET, parent = lm })
+	makeSmoothPart({ name = "LoungeSofaBack", size = Vector3.new(4.6, 1.65, 0.55), cf = CFrame.new(lgX, FLOOR2_Y + 1.25, lgZ - 3.0), color = C_ROYAL_B, parent = lm })
+	makeSmoothPart({ name = "LoungeSofaGoldTrim", size = Vector3.new(4.8, 0.22, 2.0), cf = CFrame.new(lgX, FLOOR2_Y + 0.98, lgZ - 2.3), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	local teaTable = makeSmoothPart({ name = "LoungePearlTable", size = Vector3.new(0.24, 2.2, 2.2), cf = CFrame.new(lgX, FLOOR2_Y + 1.05, lgZ + 0.35) * CFrame.Angles(0, 0, math.rad(90)), color = C_PEARL, parent = lm })
+	teaTable.Shape = Enum.PartType.Cylinder
+	makeSmoothPart({ name = "LoungeTablePedestal", size = Vector3.new(0.55, 1.0, 0.55), cf = CFrame.new(lgX, FLOOR2_Y + 0.50, lgZ + 0.35), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	local tableOrb = makeSmoothPart({ name = "LoungeTableLamp", size = Vector3.new(0.65, 0.65, 0.65), cf = CFrame.new(lgX, FLOOR2_Y + 1.48, lgZ + 0.35), color = C_AQUA, material = Enum.Material.Neon, castShadow = false, parent = lm })
+	tableOrb.Shape = Enum.PartType.Ball
+	CollectionService:AddTag(tableOrb, "NightLantern")
+	tableOrb:SetAttribute("DayColor", C_AQUA)
+
+	-- =========================================================================
+	-- 3. UPPER ROOF PAVILION, GRAND VIOLET SAIL & ROOFTOP AQUA DOME TURRET!
+	-- =========================================================================
+	-- 4 Upper Pearl & Gold Columns supporting the 2nd-Floor Curved Violet & Sapphire Pagoda Roofs
+	for _, cp in ipairs({ { -7.4, 3.8 }, { 4.2, 3.8 }, { -7.4, -5.2 }, { 4.2, -5.2 } }) do
+		makeSmoothPart({ name = "UpperEmporiumCol", size = Vector3.new(0.98, 6.2, 0.98), cf = CFrame.new(cp[1], FLOOR2_Y + 3.1, cp[2]), color = C_PEARL, parent = lm })
+		makeSmoothPart({ name = "UpperEmporiumColCap", size = Vector3.new(1.22, 0.38, 1.22), cf = CFrame.new(cp[1], FLOOR2_Y + 6.05, cp[2]), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	end
+	-- Sweeping Upper Curved Royal Sapphire & Violet Pagoda Roofs (Front + Rear 360°!)
+	makeSmoothPart({ name = "UpperRoofFront", size = Vector3.new(14.8, 0.34, 6.8), cf = CFrame.new(-1.6, FLOOR2_Y + 6.95, 1.8) * CFrame.Angles(math.rad(16), 0, 0), color = C_ROYAL_B, parent = lm })
+	makeSmoothPart({ name = "UpperRoofFrontGold", size = Vector3.new(15.2, 0.30, 0.72), cf = CFrame.new(-1.6, FLOOR2_Y + 6.05, 5.05) * CFrame.Angles(math.rad(16), 0, 0), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	makeSmoothPart({ name = "UpperRoofRear", size = Vector3.new(15.4, 0.34, 6.6), cf = CFrame.new(-1.6, FLOOR2_Y + 6.95, -3.4) * CFrame.Angles(math.rad(-16), 0, 0), color = C_VIOLET, parent = lm })
+	makeSmoothPart({ name = "UpperRoofRearGold", size = Vector3.new(15.8, 0.30, 0.72), cf = CFrame.new(-1.6, FLOOR2_Y + 6.05, -6.55) * CFrame.Angles(math.rad(-16), 0, 0), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	makeSmoothPart({ name = "UpperRoofRidge", size = Vector3.new(15.2, 0.44, 0.52), cf = CFrame.new(-1.6, FLOOR2_Y + 7.95, -0.8), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+
+	-- Sweeping Royal Violet & Gold Grand Sail + Tall Golden Mast grounded solidly on UpperRoofRidge!
+	makeSmoothPart({ name = "EmporiumMainMast", size = Vector3.new(0.50, 13.2, 0.50), cf = CFrame.new(4.4, 20.8, -1.8), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	local mastOrb = makeSmoothPart({ name = "EmporiumMastFinial", size = Vector3.new(0.95, 0.95, 0.95), cf = CFrame.new(4.4, 27.6, -1.8), color = C_AQUA, material = Enum.Material.Neon, castShadow = false, parent = lm })
+	mastOrb.Shape = Enum.PartType.Ball
+	CollectionService:AddTag(mastOrb, "NightLantern")
+	mastOrb:SetAttribute("DayColor", C_AQUA)
+	makeSmoothPart({
+		name = "EmporiumVioletGrandSail",
+		size = Vector3.new(9.6, 5.2, 0.18),
+		cf = CFrame.new(-0.4, 17.8, -2.1) * CFrame.Angles(math.rad(-6), math.rad(-8), math.rad(14)),
+		color = C_VIOLET_L,
+		parent = lm,
+	})
+	makeSmoothPart({
+		name = "EmporiumSailGoldYard",
+		size = Vector3.new(10.2, 0.30, 0.30),
+		cf = CFrame.new(-0.4, 20.4, -2.3) * CFrame.Angles(0, math.rad(-8), math.rad(14)),
+		color = C_GOLD,
+		material = Enum.Material.Metal,
+		parent = lm,
+	})
+
+	-- Right-Wing Rooftop AQUA DOME GAZEBO TURRET (Grounded solidly on 2nd-Floor East Balcony X = +12.2, Z = -1.6!)
+	local tx, tz = 12.2, -1.6
+	makeSmoothPart({ name = "AquaDomeTowerLower", size = Vector3.new(4.4, 6.4, 4.4), cf = CFrame.new(tx, FLOOR2_Y + 3.2, tz), color = C_STONE_D, parent = lm })
+	makeSmoothPart({ name = "AquaDomeTowerMid", size = Vector3.new(3.8, 3.6, 3.8), cf = CFrame.new(tx, FLOOR2_Y + 8.1, tz), color = C_PEARL, parent = lm })
+	makeSmoothPart({ name = "AquaDomeGoldRing", size = Vector3.new(4.3, 0.38, 4.3), cf = CFrame.new(tx, FLOOR2_Y + 6.4, tz), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	-- Vaulted Royal Violet & Gold Gazebo Dome + Glowing Aqua Crystal Beacon Orb!
+	local tDome = makeSmoothPart({ name = "RooftopVioletDome", size = Vector3.new(5.6, 4.4, 5.6), cf = CFrame.new(tx, FLOOR2_Y + 11.4, tz), color = C_VIOLET, parent = lm })
+	tDome.Shape = Enum.PartType.Ball
+	local tEave = makeSmoothPart({ name = "RooftopDomeGoldEave", size = Vector3.new(0.42, 6.4, 6.4), cf = CFrame.new(tx, FLOOR2_Y + 10.2, tz) * CFrame.Angles(0, 0, math.rad(90)), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	tEave.Shape = Enum.PartType.Cylinder
+	local tOrb = makeSmoothPart({
+		name = "RooftopAquaBeaconOrb",
+		size = Vector3.new(2.8, 2.8, 2.8),
+		cf = CFrame.new(tx, FLOOR2_Y + 15.2, tz),
+		color = C_AQUA,
+		material = Enum.Material.Neon,
+		castShadow = false,
+		parent = lm,
+	})
+	tOrb.Shape = Enum.PartType.Ball
+	CollectionService:AddTag(tOrb, "NightLantern")
+	tOrb:SetAttribute("DayColor", C_AQUA)
+	for _, ang in ipairs({ 0, 90 }) do
+		makeSmoothPart({ name = "RooftopBeaconCage", size = Vector3.new(3.2, 0.24, 0.24), cf = CFrame.new(tx, FLOOR2_Y + 15.2, tz) * CFrame.Angles(0, math.rad(ang), 0), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	end
+	local tSpire = makeSmoothPart({ name = "RooftopBeaconSpire", size = Vector3.new(0.36, 2.2, 0.36), cf = CFrame.new(tx, FLOOR2_Y + 17.5, tz), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	local sp = Instance.new("ParticleEmitter")
+	sp.Name = "AquaDomeSparkles"
+	sp.Color = ColorSequence.new(C_AQUA, Color3.fromRGB(255, 255, 255))
+	sp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.38), NumberSequenceKeypoint.new(1, 0) })
+	sp.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.12), NumberSequenceKeypoint.new(1, 1) })
+	sp.Lifetime = NumberRange.new(1.1, 2.0)
+	sp.Rate = 10
+	sp.Speed = NumberRange.new(1.4, 3.0)
+	sp.SpreadAngle = Vector2.new(80, 80)
+	sp.LightEmission = 0.95
+	sp.Parent = tSpire
+
+	-- =========================================================================
+	-- 4. SWEEPING CANOPY DRAPES, FISH BANNERS, 6 JELLYFISH LAMPS & COASTAL PALMS!
+	-- =========================================================================
+	-- Sweeping Royal Violet & Sapphire Draped Canopy Valances along 1F Front Eaves!
+	for _, vx in ipairs({ -10.8, -4.4, 2.4, 9.6 }) do
+		makeSmoothPart({
+			name = "EmporiumVioletDrape",
+			size = Vector3.new(5.6, 0.32, 2.2),
+			cf = CFrame.new(vx, FLOOR2_Y - 0.85, 5.2) * CFrame.Angles(math.rad(24), 0, 0),
+			color = if (vx < 0) then C_ROYAL_B else C_VIOLET,
+			parent = lm,
+		})
+	end
+	-- Twin 2F Royal Blue Fish Banners + Central 1F Royal Purple Fish Banner (Front & Rear, clear of valances!)
+	addFishBanner("UpperFishBanner_L", CFrame.new(-7.4, FLOOR2_Y + 3.4, 5.15), Vector3.new(2.15, 3.7, 0.14), C_ROYAL_B, Enum.NormalId.Back)
+	addFishBanner("UpperFishBanner_R", CFrame.new(4.2, FLOOR2_Y + 3.4, 5.15), Vector3.new(2.15, 3.7, 0.14), C_ROYAL_B, Enum.NormalId.Back)
+	addFishBanner("CenterPurpleBanner", CFrame.new(-7.6, FLOOR2_Y - 1.1, 6.22), Vector3.new(2.05, 3.2, 0.14), C_VIOLET, Enum.NormalId.Back)
+	addFishBanner("RearFishBanner_L", CFrame.new(-7.4, FLOOR2_Y + 3.4, -6.38), Vector3.new(2.15, 3.7, 0.14), C_ROYAL_B, Enum.NormalId.Front)
+	addFishBanner("RearFishBanner_R", CFrame.new(4.2, FLOOR2_Y + 3.4, -6.38), Vector3.new(2.15, 3.7, 0.14), C_ROYAL_B, Enum.NormalId.Front)
+
+	-- 6 Hanging Bioluminescent Jellyfish Lamps (2F Lounge, 1F Archways, Front-Right Royal Stairs, 1F Interior, Rear Archway!)
+	drawJellyfishLantern(lm, "Jellyfish_2FLounge",   Vector3.new(-13.8, FLOOR2_Y + 4.3,  3.2), C_VIOLET_L, C_AQUA, 0.92)
+	drawJellyfishLantern(lm, "Jellyfish_1FLeft",     Vector3.new(-13.2, FLOOR2_Y - 1.7,  4.4), C_VIOLET_L, C_AQUA, 0.86)
+	drawJellyfishLantern(lm, "Jellyfish_1FRight",    Vector3.new(  6.4, FLOOR2_Y - 1.6,  4.4), C_VIOLET_L, C_AQUA, 0.84)
+	drawJellyfishLantern(lm, "Jellyfish_RoyalArch",  Vector3.new( 11.4, FLOOR2_Y - 1.4,  4.8), C_VIOLET_L, C_AQUA, 0.95)
+	drawJellyfishLantern(lm, "Jellyfish_1FInterior", Vector3.new( -2.4, FLOOR2_Y - 1.5, -4.5), C_VIOLET_L, C_AQUA, 0.85)
+	drawJellyfishLantern(lm, "Jellyfish_RearArch",   Vector3.new( -1.6, FLOOR2_Y - 1.4, -6.6), C_VIOLET_L, C_AQUA, 0.90)
+
+	-- Lush Coastal Palms flanking the Coral Archways & 2F Terrace!
+	local palmSpots = {
+		{ x = 7.2,   y = FLOOR1_Y + 3.6, z = 5.4,  lean = 12 },
+		{ x = 14.8,  y = FLOOR1_Y + 3.6, z = 5.0,  lean = -14 },
+		{ x = -14.6, y = FLOOR2_Y + 2.0, z = -4.6, lean = 10 },
+		{ x = -14.6, y = FLOOR1_Y + 2.4, z = -6.2, lean = 12 },
+		{ x = 14.4,  y = FLOOR1_Y + 2.4, z = -6.2, lean = -12 },
+	}
+	for idx, ps in ipairs(palmSpots) do
+		makeSmoothPart({ name = "EmporiumPalmTrunk_" .. tostring(idx), size = Vector3.new(0.46, 3.2, 0.46), cf = CFrame.new(ps.x, ps.y, ps.z) * CFrame.Angles(0, 0, math.rad(ps.lean)), color = theme.woodMid, parent = lm })
+		for _, rotY in ipairs({ 0, 90, 180, 270 }) do
+			makeSmoothPart({
+				name = "EmporiumPalmLeaf",
+				size = Vector3.new(2.3, 0.20, 0.86),
+				cf = CFrame.new(ps.x, ps.y + 1.65, ps.z) * CFrame.Angles(0, math.rad(rotY), math.rad(22)),
+				color = C_LEAF,
+				parent = lm,
+			})
+		end
+	end
+
+	-- Extended Front-Left Waterfront Pier Bow & Gold Trim!
+	local bowCF = CFrame.new(-15.6, -1.10, 4.4) * CFrame.Angles(0, math.rad(12), 0)
+	makeSmoothPart({ name = "EmporiumPierBow", size = Vector3.new(4.8, 0.88, 2.0), cf = bowCF, color = theme.woodMid, parent = lm })
+	makeSmoothPart({ name = "EmporiumPierBowGold", size = Vector3.new(5.0, 0.22, 2.16), cf = bowCF * CFrame.new(0, 0.44, 0), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+end
+
+-- Level 8: Oceanic Emporium (Legendary Craft — Monumental 2-Story Palace pushed forward toward Harbor Boulevard!)
+local function buildOceanicEmporium(): Model
+	local theme = LEVEL_THEMES[8]
+
+	local model = Instance.new("Model")
+	model.Name = "MarketStall_Lv8"
+
+	local pivot = makeSmoothPart({
+		name = "StallPivot",
+		size = Vector3.new(0.4, 0.4, 0.4),
+		cf = CFrame.new(0, 0, 0),
+		color = Color3.fromRGB(255, 255, 255),
+		transparency = 1,
+		castShadow = false,
+		parent = model,
+	})
+	model.PrimaryPart = pivot
+
+	-- Monumental Architecture Grid: V = 0.54 studs (~35.6w x ~15.8d pushed forward toward the road!)
+	local g = MagicaVoxelKit.createGrid(0.54)
+
+	local pal: MagicaVoxelKit.VoxelPalette = {
+		woodWarm = { color = theme.woodWarm },
+		woodMid = { color = theme.woodMid },
+		woodDark = { color = theme.woodDark },
+		woodSeam = { color = theme.woodSeam },
+		woodLight = { color = theme.woodLight },
+		pearl = { color = Color3.fromRGB(234, 238, 250) },
+		stoneMid = { color = Color3.fromRGB(162, 174, 204) },
+		stoneDark = { color = Color3.fromRGB(92, 102, 134) },
+		gold = { color = Color3.fromRGB(246, 198, 66), material = Enum.Material.Metal },
+		aquaCrystal = { color = Color3.fromRGB(84, 242, 255), material = Enum.Material.Neon, nightLantern = true },
+		violet = { color = Color3.fromRGB(110, 54, 190) },
+		royalBlue = { color = Color3.fromRGB(36, 104, 218) },
+		coralPink = { color = Color3.fromRGB(244, 92, 162) },
+		coralViolet = { color = Color3.fromRGB(172, 90, 244) },
+		rope = { color = Color3.fromRGB(246, 206, 98), material = Enum.Material.Metal },
+		iceBright = { color = Color3.fromRGB(234, 248, 255) },
+		iceMid = { color = Color3.fromRGB(156, 224, 255) },
+		lanternGlow = { color = theme.lanternColor, material = Enum.Material.Neon, nightLantern = true },
+	}
+
+	-- Helper: draws a Monumental Carved Coral Pillar inlaid with Glowing Aqua Crystal & Gold!
+	local function drawCoralPillar(px: number, pz: number, yTop: number)
+		g:fillBox(px, 3, pz, px + 1, yTop, pz + 1, "pearl", false)
+		g:fillBox(px, 3, pz, px + 1, 4, pz + 1, "stoneDark", false)
+		g:fillBox(px, 5, pz, px + 1, 5, pz + 1, "gold", false)
+		g:fillBox(px, yTop - 1, pz, px + 1, yTop - 1, pz + 1, "gold", false)
+		g:fillBox(px, yTop, pz, px + 1, yTop, pz + 1, "violet", false)
+		g:fillBox(px, 7, pz + 1, px, yTop - 3, pz + 1, "aquaCrystal", false)
+		g:fillBox(px, 7, pz, px, yTop - 3, pz, "aquaCrystal", false)
+	end
+
+	-- =========================================================================
+	-- 1. EXTENDED GRAND WATERFRONT DOCK + FRONT-RIGHT ROYAL STAIRS + REAR STEPS!
+	-- =========================================================================
+	g:fillBox(-32, 0, -14, 32, 1, -13, "stoneDark", false)
+	g:fillBox(-32, 0, 11, 32, 1, 12, "stoneDark", false)
+	g:fillBox(-32, 0, -13, -31, 1, 11, "stoneMid", false)
+	g:fillBox(31, 0, -13, 32, 1, 11, "stoneMid", false)
+	-- Front-Right Premium Royal Entrance Staircase (ix = +14..+25, iz = +12..+13)
+	g:fillBox(14, 0, 13, 25, 1, 13, "pearl", false)
+	g:fillBox(15, 1, 12, 24, 1, 12, "gold", false)
+	-- Rear Royal Entrance Steps (ix = -8..+8, iz = -15)
+	g:fillBox(-8, 0, -15, 8, 1, -15, "pearl", false)
+	g:fillBox(-7, 1, -14, 7, 1, -14, "gold", false)
+
+	-- Wide Extended Mahogany & Pearl Pier Deck (iy = 2 -> top Y = -0.40)
+	g:fillBox(-32, 2, -14, 32, 2, 12, "woodWarm", false)
+	for _, sz in ipairs({ -10, -5, 0, 5, 9 }) do
+		g:fillBox(-31, 2, sz, 31, 2, sz, "woodSeam", false)
+	end
+	g:fillBox(-32, 2, -14, 32, 2, -14, "pearl", false)
+	g:fillBox(-32, 2, 12, 32, 2, 12, "pearl", false)
+	g:fillBox(-32, 2, -13, -32, 2, 11, "pearl", false)
+	g:fillBox(32, 2, -13, 32, 2, 11, "pearl", false)
+
+	-- Ornate Dock Bollards with Glowing Aqua Crystal Gems & Gold Rail Chains (Front + Rear!)
+	for _, bx in ipairs({ -31, -22, -12, -2, 8, 30 }) do
+		g:fillBox(bx, 0, 11, bx + 1, 5, 12, "stoneMid", false)
+		g:fillBox(bx, 6, 11, bx + 1, 6, 12, "gold", false)
+		g:set(bx, 7, 12, "aquaCrystal")
+	end
+	for _, bx in ipairs({ -31, -15, 12, 30 }) do
+		g:fillBox(bx, 0, -14, bx + 1, 5, -13, "stoneMid", false)
+		g:fillBox(bx, 6, -14, bx + 1, 6, -13, "gold", false)
+		g:set(bx, 7, -14, "aquaCrystal")
+	end
+	g:fillBox(-29, 4, 12, -23, 4, 12, "rope", false)
+	g:fillBox(-20, 4, 12, -13, 4, 12, "rope", false)
+	g:fillBox(-10, 4, 12, -3, 4, 12, "rope", false)
+	g:fillBox(0, 4, 12, 7, 4, 12, "rope", false)
+
+	-- =========================================================================
+	-- 2. EXPANDED 1ST-FLOOR FISH DISPLAY COUNTER + CRUSHED ICE BED
+	-- =========================================================================
+	-- Counter spans ix: -20..+7, iz: +1..+7 -> crushed ice top at iy = 7 (local Y = +2.30!)
+	g:fillBox(-20, 3, 1, 7, 6, 7, "stoneMid", false)
+	g:fillBox(-20, 4, 7, 7, 4, 7, "royalBlue", false)
+	g:fillBox(-20, 5, 7, 7, 5, 7, "gold", false)
+	g:fillBox(-20, 7, 7, 7, 7, 7, "pearl", false)
+	g:fillBox(-20, 7, 1, -20, 7, 7, "pearl", false)
+	g:fillBox(7, 7, 1, 7, 7, 7, "pearl", false)
+	g:fillBox(-20, 7, 1, 7, 8, 1, "pearl", false)
+	for _, bx in ipairs({ -20, -11, -2, 7 }) do
+		g:fillBox(bx, 3, 7, bx, 7, 7, "gold", false)
+	end
+	g:fillBox(-19, 7, 2, 6, 7, 6, "iceBright", false)
+	g:fillBox(-16, 7, 3, -6, 7, 5, "iceMid", false)
+	g:fillBox(-1, 7, 3, 5, 7, 5, "iceMid", false)
+
+	-- =========================================================================
+	-- 3. ENHANCED CORAL ARCHWAY COLONNADE (FRONT & REAR OPEN WALKABLE BAYS!)
+	-- =========================================================================
+	drawCoralPillar(-26, 8, 15)
+	drawCoralPillar(-13, 8, 15)
+	drawCoralPillar(10, 8, 15)
+	drawCoralPillar(25, 8, 15)
+	-- Rear Coral Colonnade Pillars framing Rear View 2-Story Palace!
+	drawCoralPillar(-26, -11, 15)
+	drawCoralPillar(-11, -11, 15)
+	drawCoralPillar(10, -11, 15)
+	drawCoralPillar(25, -11, 15)
+
+	-- Gilded Archway Entablature Lintels (Front & Rear!)
+	g:fillBox(-28, 15, 8, 28, 15, 9, "violet", false)
+	g:fillBox(-28, 14, 9, 28, 14, 9, "gold", false)
+	g:fillBox(-27, 15, -11, 27, 15, -10, "violet", false)
+	g:fillBox(-27, 14, -11, 27, 14, -11, "gold", false)
+
+	-- =========================================================================
+	-- 4. REAR CRYSTAL SHRINE + VIBRANT CORAL PLANTERS (FRONT & REAR!)
+	-- =========================================================================
+	g:fillBox(-3, 3, -14, 3, 4, -11, "stoneDark", false)
+	g:fillBox(-2, 5, -13, 2, 5, -12, "gold", false)
+	g:fillBox(-1, 6, -13, 1, 8, -12, "aquaCrystal", false)
+
+	local coralBeds = {
+		{ -30, -28, 7, 9, "coralPink" },
+		{ 9, 11, 10, 11, "coralPink" },
+		{ 27, 29, 8, 10, "coralViolet" },
+		{ -11, -9, -14, -12, "coralPink" },
+		{ 7, 9, -14, -12, "coralViolet" },
+		{ 27, 29, -11, -9, "coralPink" },
+	}
+	for _, cb in ipairs(coralBeds) do
+		g:fillBox(cb[1], 3, cb[3], cb[2], 4, cb[4], "stoneDark", false)
+		g:fillBox(cb[1], 5, cb[3], cb[2], 7, cb[4], cb[5], false)
+	end
+
+	-- Compile main monumental MagicaVoxel palace + Left Lounge Jellyfish Light (#1)
+	MagicaVoxelKit.compile(g, pal, {
+		name = "StallMainVoxels",
+		originCF = CFrame.new(0, -1.75, 0),
+		parent = model,
+		defaultCanCollide = false,
+		defaultCanQuery = false,
+		lightColor = Color3.fromRGB(172, 144, 255),
+		lightOffset = Vector3.new(-11.4, 11.2, 0.2),
+		lightRange = 32,
+		lightDayBrightness = 0.16,
+		lightNightBrightness = 1.25,
+		tagAsRemodel = false,
+	})
+
+	-- Five additional Night-Tide PointLights: Rooftop Aqua Dome Beacon (#2), Upper Reef Aquarium (#3),
+	-- Lower Reef Aquarium (#4), 1F Interior Gallery (#5), and Rear Coral Shrine (#6)!
+	addNightLanternLight(model, "AquaDomeBeaconLight", Vector3.new(12.2, 21.8, -1.6), Color3.fromRGB(92, 244, 255), 42, 1.50, 0.16)
+	addNightLanternLight(model, "UpperAquariumLight", Vector3.new(-1.6, 9.6, 0.6), Color3.fromRGB(82, 232, 255), 30, 1.25, 0.16)
+	addNightLanternLight(model, "LowerAquariumLight", Vector3.new(-3.2, 2.8, 0.4), Color3.fromRGB(82, 232, 255), 28, 1.25, 0.16)
+	addNightLanternLight(model, "EmporiumInteriorLight", Vector3.new(-2.4, 4.6, -4.5), Color3.fromRGB(168, 178, 255), 28, 1.20, 0.16)
+	addNightLanternLight(model, "RearEmporiumLight", Vector3.new(-1.6, 4.2, -6.6), Color3.fromRGB(92, 244, 255), 28, 1.20, 0.16)
+
+	-- Build Landmarks (Dual Reef Aquariums, Left Luxury Lounge + Parasol, Rooftop Aqua Dome, Walkable 2F & Stairs!)
+	buildOceanicEmporiumLandmarks(model, theme)
+	-- Build Colossal 3D Sculpted Celestial Marlin Statue crowning the Emporium!
+	buildCelestialMarlinCrown(model, theme)
+	-- Chalkboard Menu beside Front-Right Royal Entrance Stairs
+	buildChalkboardMenu(model, theme, CFrame.new(5.2, -0.36, 5.95) * CFrame.Angles(0, math.rad(-14), 0))
+
+	CollectionService:AddTag(model, "MagicaVoxelArt")
+	return model
+end
+
+-- Helper: builds a sculpted curved Pearl-Ivory Whale-Bone Rib Archway with flanking ribs & gold brackets!
+local function buildWhaleBoneArch(
+	parent: Instance,
+	namePrefix: string,
+	pLeft: Vector3,
+	pRight: Vector3,
+	archHeight: number,
+	ribDroop: number,
+	numRibs: number
+)
+	local C_IVORY = Color3.fromRGB(242, 234, 214)
+	local C_IVORY_S = Color3.fromRGB(210, 198, 174)
+	local C_GOLD = Color3.fromRGB(246, 198, 66)
+
+	local segs = 8
+	local pts: { Vector3 } = {}
+	for i = 0, segs do
+		local t = i / segs
+		local base = pLeft:Lerp(pRight, t)
+		local lift = math.sin(t * math.pi) * archHeight
+		table.insert(pts, Vector3.new(base.X, base.Y + lift, base.Z))
+	end
+
+	for i = 1, segs do
+		local a, b = pts[i], pts[i + 1]
+		local mid = (a + b) * 0.5
+		local len = (b - a).Magnitude + 0.22
+		local thick = 0.52 + math.sin(((i - 0.5) / segs) * math.pi) * 0.42
+		makeSmoothPart({
+			name = namePrefix .. "_Spine_" .. tostring(i),
+			size = Vector3.new(thick, thick * 1.15, len),
+			cf = CFrame.lookAt(mid, b),
+			color = C_IVORY,
+			parent = parent,
+		})
+	end
+
+	-- Golden clasp rings anchoring arch ends & crown
+	for _, idx in ipairs({ 2, 5, 8 }) do
+		makeSmoothPart({
+			name = namePrefix .. "_GoldClasp",
+			size = Vector3.new(1.08, 1.08, 0.34),
+			cf = CFrame.lookAt(pts[idx], pts[math.min(segs + 1, idx + 1)]),
+			color = C_GOLD,
+			material = Enum.Material.Metal,
+			parent = parent,
+		})
+	end
+
+	-- Downward-curving whale ribs branching symmetrically off the main ivory spine!
+	if numRibs > 0 and ribDroop > 0.2 then
+		local spanDir = (pRight - pLeft)
+		local outNormal = Vector3.new(-spanDir.Z, 0, spanDir.X)
+		if outNormal.Magnitude > 0.01 then
+			outNormal = outNormal.Unit
+		else
+			outNormal = Vector3.new(0, 0, 1)
+		end
+		for r = 1, numRibs do
+			local t = r / (numRibs + 1)
+			local base = pLeft:Lerp(pRight, t)
+			local origin = Vector3.new(base.X, base.Y + math.sin(t * math.pi) * archHeight, base.Z)
+			local ribTip = origin + outNormal * (ribDroop * 0.45) + Vector3.new(0, -ribDroop, 0)
+			makeSmoothPart({
+				name = namePrefix .. "_Rib_" .. tostring(r),
+				size = Vector3.new(0.32, 0.38, (ribTip - origin).Magnitude),
+				cf = CFrame.lookAt((origin + ribTip) * 0.5, ribTip),
+				color = C_IVORY_S,
+				parent = parent,
+			})
+		end
+	end
+end
+
+-- Helper: builds the Giant Sculpted 3D Bioluminescent Celestial Jellyfish crowning Level 9's Rooftop Dome!
+local function buildCelestialJellyfishCrown(parent: Model, theme: TierTheme)
+	local g = MagicaVoxelKit.createGrid(0.42)
+	local pal: MagicaVoxelKit.VoxelPalette = {
+		bellOuter = { color = Color3.fromRGB(72, 34, 168) },
+		bellDeep = { color = Color3.fromRGB(36, 18, 96) },
+		bellGlow = { color = Color3.fromRGB(64, 212, 246), material = Enum.Material.Neon, nightLantern = true },
+		bellViolet = { color = Color3.fromRGB(142, 84, 232) },
+		bellRim = { color = Color3.fromRGB(168, 226, 255), material = Enum.Material.Neon, nightLantern = true },
+		gold = { color = Color3.fromRGB(218, 168, 48), material = Enum.Material.Metal },
+	}
+
+	-- Sculpted High-Contrast Umbrella Bell (deep royal violet exterior + concentrated glowing aqua inner heart!)
+	for iy = 0, 6 do
+		local t = iy / 6
+		local r = math.max(1.5, math.sqrt(math.max(0, 1 - t * t * 0.85)) * 7.8)
+		local ri = math.floor(r + 0.5)
+		local role = if iy == 0 then "bellRim" elseif iy == 1 then "bellGlow" elseif iy <= 3 then "bellOuter" elseif iy <= 5 then "bellDeep" else "bellViolet"
+		g:fillBox(-ri, iy, -math.floor(ri * 0.72), ri, iy, math.floor(ri * 0.72), role, false)
+		g:fillBox(-math.floor(ri * 0.72), iy, -ri, math.floor(ri * 0.72), iy, ri, role, false)
+	end
+	-- Burnished Golden Halo Crest Ring around lower bell margin + Crown Finial
+	g:fillBox(-7, 0, -2, -7, 0, 2, "gold", false)
+	g:fillBox(7, 0, -2, 7, 0, 2, "gold", false)
+	g:fillBox(-2, 0, 7, 2, 0, 7, "gold", false)
+	g:fillBox(-2, 0, -7, 2, 0, -7, "gold", false)
+	g:set(0, 7, 0, "gold")
+
+	-- 8 Flowing Luminous Tentacles streaming gracefully down into the Rooftop Glass Jellyfish Dome!
+	local tendrilSpots = {
+		{ -5, -2, 12, "bellGlow" }, { 5, -2, 11, "bellViolet" },
+		{ -4,  3, 13, "bellViolet" }, { 4,  3, 12, "bellGlow" },
+		{ -2, -4, 15, "bellGlow" }, { 2, -4, 14, "bellViolet" },
+		{ -1,  2, 16, "bellRim" }, { 1,  1, 15, "bellGlow" },
+	}
+	for _, ts in ipairs(tendrilSpots) do
+		g:fillBox(ts[1], -ts[3], ts[2], ts[1], -1, ts[2], ts[4], false)
+	end
+
+	local jellyModel = MagicaVoxelKit.compile(g, pal, {
+		name = "StallRoofCelestialJellyfish",
+		originCF = CFrame.new(-1.8, 25.6, -2.2),
+		parent = parent,
+		defaultCanCollide = false,
+		defaultCanQuery = false,
+		tagAsRemodel = false,
+	})
+	if jellyModel then
+		-- Animated levitating Celestial Jellyfish Crown!
+		local piv = makeSmoothPart({
+			name = "JellyFloatPivot",
+			size = Vector3.new(0.3, 0.3, 0.3),
+			cf = CFrame.new(-1.8, 25.6, -2.2),
+			color = Color3.fromRGB(255, 255, 255),
+			transparency = 1,
+			castShadow = false,
+			parent = jellyModel,
+		})
+		jellyModel.PrimaryPart = piv
+		jellyModel:SetAttribute("BobAmp", 0.72)
+		jellyModel:SetAttribute("BobSpeed", 1.55)
+		jellyModel:SetAttribute("SpinSpeed", 0.24)
+		CollectionService:AddTag(jellyModel, "StallFloatBob")
+	end
+end
+
+-- Helper: builds Level 9's Deep Walkable 3-Story Sanctuary, 2-Flight Curved Grand Staircase,
+-- Grand Whale-Bone Archways, Rooftop Celestial Jellyfish Dome, Towering Ethereal Crystal Spire,
+-- Dual Panoramic Reef Aquariums, Carved Gothic Facades, Deep Rear Coral Fountain Shrine & 360° Rear View!
+local function buildEtherealSanctuaryLandmarks(parent: Model, theme: TierTheme)
+	local lm = Instance.new("Model")
+	lm.Name = "EtherealSanctuaryLandmarks"
+	lm.Parent = parent
+
+	local C_GOLD = Color3.fromRGB(216, 166, 46)       -- Burnished Antique Gold (high contrast!)
+	local C_PEARL = Color3.fromRGB(72, 82, 120)       -- Deep Twilight Slate-Stone (replaces washed-out white!)
+	local C_IVORY = Color3.fromRGB(224, 212, 192)     -- Warm Carved Whale-Bone Ivory
+	local C_STONE_D = Color3.fromRGB(44, 52, 82)      -- Deep Abyssal Obsidian-Slate
+	local C_AQUA = Color3.fromRGB(64, 218, 246)       -- Rich Bioluminescent Aqua
+	local C_WATER = Color3.fromRGB(22, 118, 198)      -- Deep Ocean Sapphire Water
+	local C_VIOLET = Color3.fromRGB(56, 26, 124)      -- Rich Royal Obsidian-Violet
+	local C_VIOLET_L = Color3.fromRGB(134, 78, 224)   -- Deep Amethyst Crystal
+	local C_CORAL_P = Color3.fromRGB(214, 68, 142)    -- Rich Deep Reef Coral Pink
+	local C_CORAL_O = Color3.fromRGB(224, 118, 56)    -- Deep Amber Coral
+
+	local FLOOR1_Y = -0.35
+	local MID_Y = 3.30
+	local FLOOR2_Y = 6.95
+
+	-- Helper: builds an open-windowed Panoramic Abyssal Reef Aquarium Tank (Front + Back translucent glass!)
+	local function buildSanctuaryTank(tankName: string, center: Vector3, w: number, h: number, d: number, numFish: number)
+		makeWalkablePart({
+			name = tankName .. "_Base",
+			size = Vector3.new(w + 0.4, 0.72, d + 0.4),
+			cf = CFrame.new(center.X, center.Y + 0.36, center.Z),
+			color = C_STONE_D,
+			parent = lm,
+		})
+		makeSmoothPart({
+			name = tankName .. "_TopGold",
+			size = Vector3.new(w + 0.5, 0.36, d + 0.5),
+			cf = CFrame.new(center.X, center.Y + h, center.Z),
+			color = C_GOLD,
+			material = Enum.Material.Metal,
+			parent = lm,
+		})
+		makeWalkablePart({
+			name = tankName .. "_Collider",
+			size = Vector3.new(w, h, d),
+			cf = CFrame.new(center.X, center.Y + h * 0.5, center.Z),
+			transparency = 1,
+			castShadow = false,
+			parent = lm,
+		})
+		for _, sx in ipairs({ -1, 1 }) do
+			for _, sz in ipairs({ -1, 1 }) do
+				makeSmoothPart({
+					name = tankName .. "_CornerGold",
+					size = Vector3.new(0.34, h, 0.34),
+					cf = CFrame.new(center.X + sx * (w * 0.5), center.Y + h * 0.5, center.Z + sz * (d * 0.5)),
+					color = C_GOLD,
+					material = Enum.Material.Metal,
+					parent = lm,
+				})
+			end
+		end
+		makeSmoothPart({
+			name = tankName,
+			size = Vector3.new(w - 0.16, h - 0.78, d - 0.12),
+			cf = CFrame.new(center.X, center.Y + 0.72 + (h - 0.78) * 0.5, center.Z),
+			color = Color3.fromRGB(116, 224, 255),
+			material = Enum.Material.Glass,
+			transparency = 0.56,
+			castShadow = false,
+			parent = lm,
+		})
+		makeSmoothPart({
+			name = tankName .. "_Water",
+			size = Vector3.new(w - 0.55, h - 1.15, d - 0.50),
+			cf = CFrame.new(center.X, center.Y + 0.78 + (h - 1.15) * 0.5, center.Z),
+			color = C_WATER,
+			material = Enum.Material.Glass,
+			transparency = 0.72,
+			castShadow = false,
+			parent = lm,
+		})
+		local coralCols = { C_CORAL_P, C_VIOLET_L, C_CORAL_O, C_CORAL_P }
+		for i = 1, 4 do
+			local frac = (i - 2.5) / 2.2
+			makeSmoothPart({
+				name = tankName .. "_Coral_" .. tostring(i),
+				size = Vector3.new(1.45, 1.2 + (i % 2) * 0.6, 0.90),
+				cf = CFrame.new(center.X + frac * (w * 0.40), center.Y + 1.3, center.Z + ((i % 2 == 0) and 0.25 or -0.25)),
+				color = coralCols[i],
+				parent = lm,
+			})
+		end
+		local fishCols = { C_AQUA, C_VIOLET_L, C_GOLD, C_CORAL_P, C_AQUA, C_GOLD }
+		for i = 1, numFish do
+			local fracX = ((i - 1) / math.max(1, numFish - 1)) * 2 - 1
+			local fy = center.Y + 2.0 + ((i * 7) % 3) * 0.90
+			local fz = center.Z + ((i % 2 == 0) and 0.30 or -0.30)
+			local fCol = fishCols[((i - 1) % #fishCols) + 1]
+			local rf = makeSmoothPart({
+				name = tankName .. "_Fish_" .. tostring(i),
+				size = Vector3.new(1.30, 0.46, 0.34),
+				cf = CFrame.new(center.X + fracX * (w * 0.36), fy, fz) * CFrame.Angles(0, math.rad((i % 2 == 0) and 16 or -18), 0),
+				color = fCol,
+				material = Enum.Material.Neon,
+				castShadow = false,
+				parent = lm,
+			})
+			CollectionService:AddTag(rf, "NightLantern")
+			rf:SetAttribute("DayColor", fCol)
+		end
+	end
+
+	-- Helper: Tideweave Royal Purple & Gold Trident Banner (🔱)
+	local function addTideweaveBanner(name: string, cf: CFrame, size: Vector3, face: Enum.NormalId)
+		local b = makeSmoothPart({ name = name, size = size, cf = cf, color = C_VIOLET, parent = lm })
+		local sg = Instance.new("SurfaceGui")
+		sg.Face = face
+		sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		sg.PixelsPerStud = 55
+		sg.LightInfluence = 0.2
+		sg.Parent = b
+		local bg = Instance.new("Frame")
+		bg.Size = UDim2.fromScale(1, 1)
+		bg.BackgroundColor3 = C_VIOLET
+		bg.BorderSizePixel = 0
+		bg.Parent = sg
+		local st = Instance.new("UIStroke")
+		st.Thickness = 6
+		st.Color = C_GOLD
+		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		st.Parent = bg
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(0.8, 0, 0.72, 0)
+		lbl.Position = UDim2.new(0.1, 0, 0.14, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.FontFace = Palette.Fonts.Banner
+		lbl.Text = "🔱"
+		lbl.TextColor3 = C_GOLD
+		lbl.TextScaled = true
+		lbl.Parent = bg
+	end
+
+	-- =========================================================================
+	-- 0. DEEP WALKABLE 2-STORY FLOORS, 2-FLIGHT CURVED GRAND STAIRCASE & 1F HALL!
+	-- =========================================================================
+	-- Deep Walkable 1st-Floor Enchanted Dock (38.2w x 20.2d, top Y = -0.35!) + Front-Right & Rear Entry Ramps!
+	makeWalkablePart({
+		name = "WalkableFloor_1F",
+		size = Vector3.new(38.2, 1.20, 20.2),
+		cf = CFrame.new(0, FLOOR1_Y - 0.60, -1.96),
+		transparency = 1,
+		castShadow = false,
+		parent = lm,
+	})
+	addSmoothEntryRamp(lm, "EntryRamp_FrontRight", Vector3.new(12.2, FLOOR_Y, 8.95), Vector3.new(0, 0, -1), 6.2, 1.20, 1.65)
+	addSmoothEntryRamp(lm, "EntryRamp_Rear", Vector3.new(0, FLOOR_Y, -12.80), Vector3.new(0, 0, 1), 8.6, 1.20, 1.55)
+	-- Solid collider covering ONLY the expanded luxury crushed-ice counter
+	makeWalkablePart({
+		name = "CounterCollider",
+		size = Vector3.new(16.2, 2.80, 4.00),
+		cf = CFrame.new(-3.9, FLOOR1_Y + 1.40, 3.36),
+		transparency = 1,
+		castShadow = false,
+		parent = lm,
+	})
+
+	-- Deep Walkable 2nd-Floor Aquatic Observation Deck (32.4w x 17.0d! Open curved-stair cutout X:+9.8..+15.6, Z:-7.6..+6.2)
+	local deckThick = 0.48
+	local deckMidY = FLOOR2_Y - deckThick * 0.5
+	makeWalkablePart({
+		name = "WalkableFloor_2F",
+		size = Vector3.new(26.6, deckThick, 17.0),
+		cf = CFrame.new(-3.5, deckMidY, -2.30),
+		color = theme.woodWarm,
+		parent = lm,
+	})
+	makeWalkablePart({
+		name = "WalkableFloor_2F_RearLanding",
+		size = Vector3.new(4.8, deckThick, 3.2),
+		cf = CFrame.new(12.2, deckMidY, -9.20),
+		color = theme.woodWarm,
+		parent = lm,
+	})
+	-- Grounded East-Rear Support Columns anchoring 2F Rear Landing & Stair Mid-Landing solidly to 1F!
+	for _, sc in ipairs({ { 14.2, -10.4, FLOOR2_Y - FLOOR1_Y }, { 14.2, -7.8, FLOOR2_Y - FLOOR1_Y }, { 13.5, -1.2, MID_Y - FLOOR1_Y } }) do
+		makeSmoothPart({ name = "StairSupportCol", size = Vector3.new(0.76, sc[3], 0.76), cf = CFrame.new(sc[1], FLOOR1_Y + sc[3] * 0.5, sc[2]), color = C_STONE_D, parent = lm })
+		makeSmoothPart({ name = "StairSupportCap", size = Vector3.new(0.98, 0.30, 0.98), cf = CFrame.new(sc[1], FLOOR1_Y + sc[3] - 0.16, sc[2]), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	end
+	-- Gleaming Gold & Pearl 2nd-Floor Sanctuary Cornice Trim wrapping Front & Deep Rear!
+	makeSmoothPart({ name = "Deck2F_GoldFront", size = Vector3.new(27.0, 0.44, 0.38), cf = CFrame.new(-3.5, deckMidY, 6.28), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	makeSmoothPart({ name = "Deck2F_GoldRear", size = Vector3.new(31.6, 0.44, 0.38), cf = CFrame.new(-1.1, deckMidY, -10.88), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+
+	-- 2-FLIGHT GRAND STAIRCASE (Cleanly aligned on X = 12.0: Flight 1 -> Mid-Landing -> Flight 2 -> Unobstructed 2F Rear Landing!)
+	-- Flight 1: Z = +5.4 -> +0.4 (Y: -0.35 -> +3.30, smooth 36° climb!)
+	addWalkableStaircase({
+		parent = lm,
+		rampName = "WalkableStairRamp",
+		bottomCenter = Vector3.new(12.0, FLOOR1_Y, 5.4),
+		climbDir = Vector3.new(0, 0, -1),
+		width = 3.2,
+		height = MID_Y - FLOOR1_Y,
+		runLength = 5.0,
+		numSteps = 6,
+		stepColor = C_PEARL,
+		trimColor = C_GOLD,
+		trimMaterial = Enum.Material.Metal,
+	})
+	-- Flush Mid-Landing Platform (X: +10.2..+13.8, Z: -2.8..+0.4, Y = +3.30)
+	makeWalkablePart({
+		name = "StairMidLanding",
+		size = Vector3.new(3.6, 0.42, 3.2),
+		cf = CFrame.new(12.0, MID_Y - 0.21, -1.20),
+		color = C_PEARL,
+		parent = lm,
+	})
+	addWalkableRailing(lm, "MidLanding_OuterRail", Vector3.new(13.7, MID_Y, -2.7), Vector3.new(13.7, MID_Y, 0.3), 2.1, theme.woodDark, C_GOLD, Enum.Material.Metal)
+	-- Flight 2: Z = -2.6 -> -7.6 (Y: +3.30 -> +6.95, smooth 36° climb right onto unobstructed 2F Rear Landing!)
+	addWalkableStaircase({
+		parent = lm,
+		rampName = "WalkableStairRamp_2",
+		bottomCenter = Vector3.new(12.0, MID_Y, -2.6),
+		climbDir = Vector3.new(0, 0, -1),
+		width = 3.2,
+		height = FLOOR2_Y - MID_Y,
+		runLength = 5.0,
+		numSteps = 6,
+		stepColor = C_PEARL,
+		trimColor = C_GOLD,
+		trimMaterial = Enum.Material.Metal,
+	})
+
+	-- Solid Waist-High Golden Sanctuary Balustrades wrapping Front, Left, Deep Rear & Stairwell!
+	local rH = 2.25
+	addWalkableRailing(lm, "Rail2F_Front", Vector3.new(-16.65, FLOOR2_Y, 6.05), Vector3.new(9.65, FLOOR2_Y, 6.05), rH, theme.woodDark, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail2F_Left", Vector3.new(-16.65, FLOOR2_Y, -10.65), Vector3.new(-16.65, FLOOR2_Y, 6.05), rH, theme.woodDark, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail2F_Rear", Vector3.new(-16.65, FLOOR2_Y, -10.65), Vector3.new(14.45, FLOOR2_Y, -10.65), rH, theme.woodDark, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail2F_RightRear", Vector3.new(14.45, FLOOR2_Y, -10.65), Vector3.new(14.45, FLOOR2_Y, -7.65), rH, theme.woodDark, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail2F_StairGuard", Vector3.new(9.75, FLOOR2_Y, -7.55), Vector3.new(9.75, FLOOR2_Y, 6.05), rH, theme.woodDark, C_GOLD, Enum.Material.Metal)
+
+	-- =========================================================================
+	-- 1. DUAL PANORAMIC REEF AQUARIUMS + DEEP REAR 1F SANCTUARY HALL & FOUNTAIN!
+	-- =========================================================================
+	buildSanctuaryTank("LowerSanctuaryTank", Vector3.new(-3.4, FLOOR1_Y, -0.2), 13.4, 6.20, 2.4, 6)
+	buildSanctuaryTank("UpperSanctuaryTank", Vector3.new(-2.4, FLOOR2_Y, -1.6), 11.4, 5.65, 3.2, 6)
+
+	-- Deep Rear 1st-Floor Sanctuary Hall (Z: -10.6..-2.6): Glowing Star-Constellation Mosaic, Coral Fountain, Reliquary & Vaults!
+	makeSmoothPart({ name = "SanctuaryConstellationBase", size = Vector3.new(18.6, 0.08, 6.2), cf = CFrame.new(-2.0, FLOOR1_Y + 0.04, -6.4), color = C_VIOLET, parent = lm })
+	makeSmoothPart({ name = "SanctuaryConstellationGlow", size = Vector3.new(12.4, 0.09, 1.4), cf = CFrame.new(-2.0, FLOOR1_Y + 0.05, -6.4), color = C_AQUA, material = Enum.Material.Neon, castShadow = false, parent = lm })
+	-- Central Deep Rear Coral Fountain Shrine (X = -1.8, Z = -9.6) with Levitating Animated Crystal!
+	local fBasin = makeWalkablePart({ name = "RearCoralFountainBasin", size = Vector3.new(0.85, 4.8, 4.8), cf = CFrame.new(-1.8, FLOOR1_Y + 0.42, -9.6) * CFrame.Angles(0, 0, math.rad(90)), color = C_STONE_D, parent = lm })
+	fBasin.Shape = Enum.PartType.Cylinder
+	local fWater = makeSmoothPart({ name = "RearCoralFountainWater", size = Vector3.new(0.24, 4.2, 4.2), cf = CFrame.new(-1.8, FLOOR1_Y + 0.88, -9.6) * CFrame.Angles(0, 0, math.rad(90)), color = C_WATER, material = Enum.Material.Glass, transparency = 0.25, castShadow = false, parent = lm })
+	fWater.Shape = Enum.PartType.Cylinder
+	local fCrystal = makeSmoothPart({ name = "RearCoralFountainCrystal", size = Vector3.new(1.25, 3.2, 1.25), cf = CFrame.new(-1.8, FLOOR1_Y + 2.55, -9.6) * CFrame.Angles(0, math.rad(45), 0), color = C_VIOLET_L, material = Enum.Material.Neon, castShadow = false, parent = lm })
+	CollectionService:AddTag(fCrystal, "NightLantern")
+	fCrystal:SetAttribute("DayColor", C_VIOLET_L)
+	fCrystal:SetAttribute("BobAmp", 0.36)
+	fCrystal:SetAttribute("BobSpeed", 1.9)
+	fCrystal:SetAttribute("SpinSpeed", 0.72)
+	CollectionService:AddTag(fCrystal, "StallFloatBob")
+
+	-- Better Front & Rear Architectural Facades: Carved Gothic-Nautical Colonnade Arch Spandrels & Golden Keystones!
+	for _, zFace in ipairs({ 6.08, -10.82 }) do
+		for _, bayX in ipairs({ -12.2, -2.4, 5.4 }) do
+			-- Carved dark-slate arched lintel brackets + burnished gold keystone crest
+			makeSmoothPart({ name = "SanctuaryFacadeBracketL", size = Vector3.new(2.2, 0.52, 0.38), cf = CFrame.new(bayX - 2.6, FLOOR2_Y - 1.15, zFace) * CFrame.Angles(0, 0, math.rad(28)), color = C_STONE_D, parent = lm })
+			makeSmoothPart({ name = "SanctuaryFacadeBracketR", size = Vector3.new(2.2, 0.52, 0.38), cf = CFrame.new(bayX + 2.6, FLOOR2_Y - 1.15, zFace) * CFrame.Angles(0, 0, math.rad(-28)), color = C_STONE_D, parent = lm })
+			makeSmoothPart({ name = "SanctuaryFacadeKeystone", size = Vector3.new(1.05, 1.05, 0.44), cf = CFrame.new(bayX, FLOOR2_Y - 0.35, zFace) * CFrame.Angles(0, 0, math.rad(45)), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+			local kGem = makeSmoothPart({ name = "SanctuaryFacadeRune", size = Vector3.new(0.44, 0.44, 0.48), cf = CFrame.new(bayX, FLOOR2_Y - 0.35, zFace) * CFrame.Angles(0, 0, math.rad(45)), color = C_AQUA, material = Enum.Material.Neon, castShadow = false, parent = lm })
+			CollectionService:AddTag(kGem, "NightLantern")
+			kGem:SetAttribute("DayColor", C_AQUA)
+		end
+	end
+	-- Warm Antique Brass Dock Sconce Lanterns flanking the Front-Right Royal Stairs!
+	for _, lx in ipairs({ 9.6, 15.8 }) do
+		makeSmoothPart({ name = "SanctuaryStairPost", size = Vector3.new(0.56, 3.1, 0.56), cf = CFrame.new(lx, FLOOR1_Y + 1.55, 7.2), color = C_STONE_D, parent = lm })
+		makeSmoothPart({ name = "SanctuaryStairCap", size = Vector3.new(0.84, 0.28, 0.84), cf = CFrame.new(lx, FLOOR1_Y + 3.2, 7.2), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+		local warmBulb = makeSmoothPart({ name = "SanctuaryStairWarmOrb", size = Vector3.new(0.56, 0.72, 0.56), cf = CFrame.new(lx, FLOOR1_Y + 3.68, 7.2), color = Color3.fromRGB(255, 198, 92), material = Enum.Material.Neon, castShadow = false, parent = lm })
+		CollectionService:AddTag(warmBulb, "NightLantern")
+		warmBulb:SetAttribute("DayColor", Color3.fromRGB(255, 198, 92))
+	end
+	-- Pearl Reliquary Altar (Rear-Left) & Twin Abyssal Gold Treasure Vaults (Rear-Right)
+	makeSmoothPart({ name = "PearlReliquaryBase", size = Vector3.new(4.2, 1.75, 2.0), cf = CFrame.new(-12.2, FLOOR1_Y + 0.88, -6.8), color = C_STONE_D, parent = lm })
+	makeSmoothPart({ name = "PearlReliquaryGold", size = Vector3.new(4.5, 0.28, 2.2), cf = CFrame.new(-12.2, FLOOR1_Y + 1.82, -6.8), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	local relOrb = makeSmoothPart({ name = "PearlReliquaryOrb", size = Vector3.new(1.25, 1.25, 1.25), cf = CFrame.new(-12.2, FLOOR1_Y + 2.60, -6.8), color = C_PEARL, material = Enum.Material.Neon, castShadow = false, parent = lm })
+	relOrb.Shape = Enum.PartType.Ball
+	CollectionService:AddTag(relOrb, "NightLantern")
+	relOrb:SetAttribute("DayColor", C_AQUA)
+	for _, vx in ipairs({ 4.6, 7.6 }) do
+		makeSmoothPart({ name = "AbyssalVaultChest", size = Vector3.new(2.3, 1.35, 1.65), cf = CFrame.new(vx, FLOOR1_Y + 0.68, -7.8), color = theme.woodDark, parent = lm })
+		makeSmoothPart({ name = "AbyssalVaultGold", size = Vector3.new(2.4, 0.36, 1.75), cf = CFrame.new(vx, FLOOR1_Y + 1.42, -7.8), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	end
+
+	-- =========================================================================
+	-- 2. GRAND PEARL-IVORY WHALE-BONE ARCHWAYS (FRONT, ROOFTOP RIB CAGE & REAR!)
+	-- =========================================================================
+	-- Iconic Sweeping Front-Left Grand Whale-Bone Entrance Arch!
+	buildWhaleBoneArch(lm, "GrandWhaleBoneArch_FrontL", Vector3.new(-17.8, FLOOR1_Y + 2.2, 6.2), Vector3.new(-5.6, FLOOR1_Y + 2.2, 6.2), 8.2, 2.8, 5)
+	-- Dramatic Rooftop Whale-Bone Rib Cage flanking the Celestial Jellyfish Dome!
+	buildWhaleBoneArch(lm, "RooftopWhaleRibs_Front", Vector3.new(-14.6, FLOOR2_Y + 6.4, 4.6), Vector3.new(8.8, FLOOR2_Y + 6.4, 4.6), 4.6, 3.6, 6)
+	-- Deep Rear Whale-Bone Sanctuary Arches (trimmed cleanly west of the staircase at X = +8.6 so zero ribs poke through stairs!)
+	buildWhaleBoneArch(lm, "RearWhaleBoneArch_1F", Vector3.new(-15.6, FLOOR1_Y + 2.2, -10.8), Vector3.new(8.6, FLOOR1_Y + 2.2, -10.8), 6.2, 2.2, 5)
+	buildWhaleBoneArch(lm, "RearWhaleBoneArch_2F", Vector3.new(-14.6, FLOOR2_Y + 6.2, -10.6), Vector3.new(8.4, FLOOR2_Y + 6.2, -10.6), 5.2, 2.4, 5)
+
+	-- =========================================================================
+	-- 3. WALKABLE 3RD-FLOOR SKY-DOME MEZZANINE, CELESTIAL JELLYFISH DOME & ETHEREAL SPIRE!
+	-- =========================================================================
+	local FLOOR3_Y = 13.75
+	-- 6 Upper Pearl & Gold Sanctuary Columns supporting the walkable 3rd-floor Sky-Dome Deck!
+	for _, cp in ipairs({ { -15.0, 4.8 }, { -15.0, -9.2 }, { -8.6, 4.8 }, { 4.4, 4.8 }, { -8.6, -9.2 }, { 4.4, -9.2 } }) do
+		makeSmoothPart({ name = "UpperSanctuaryCol", size = Vector3.new(0.98, 6.4, 0.98), cf = CFrame.new(cp[1], FLOOR2_Y + 3.2, cp[2]), color = C_PEARL, parent = lm })
+		makeSmoothPart({ name = "UpperSanctuaryColCap", size = Vector3.new(1.24, 0.40, 1.24), cf = CFrame.new(cp[1], FLOOR2_Y + 6.25, cp[2]), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	end
+
+	-- Walkable 2F -> 3F West Sky Staircase (X = -12.6, climbing smoothly rearward Z = +4.4 -> -3.4, slope 41°!)
+	addWalkableStaircase({
+		parent = lm,
+		rampName = "WalkableStairRamp_3F",
+		bottomCenter = Vector3.new(-12.6, FLOOR2_Y, 4.4),
+		climbDir = Vector3.new(0, 0, -1),
+		width = 2.8,
+		height = FLOOR3_Y - FLOOR2_Y,
+		runLength = 7.8,
+		numSteps = 10,
+		stepColor = C_PEARL,
+		trimColor = C_GOLD,
+		trimMaterial = Enum.Material.Metal,
+	})
+
+	-- Walkable 3rd-Floor Sky-Dome Mezzanine (3 flush slabs leaving open stairwell cutout X: -14.2..-11.0, Z: -3.4..+4.4!)
+	local f3MidY = FLOOR3_Y - 0.24
+	makeWalkablePart({
+		name = "WalkableFloor_3F",
+		size = Vector3.new(20.6, 0.48, 16.4),
+		cf = CFrame.new(-0.7, f3MidY, -2.2),
+		color = C_VIOLET,
+		parent = lm,
+	})
+	makeWalkablePart({
+		name = "WalkableFloor_3F_WestRearLanding",
+		size = Vector3.new(4.4, 0.48, 7.0),
+		cf = CFrame.new(-13.2, f3MidY, -6.9),
+		color = C_VIOLET,
+		parent = lm,
+	})
+	makeWalkablePart({
+		name = "WalkableFloor_3F_WestFrontStrip",
+		size = Vector3.new(4.4, 0.48, 1.6),
+		cf = CFrame.new(-13.2, f3MidY, 5.2),
+		color = C_VIOLET,
+		parent = lm,
+	})
+	-- Solid Waist-High Golden 3rd-Floor Sky Balustrades (CanCollide = true!)
+	local r3H = 2.15
+	addWalkableRailing(lm, "Rail3F_Front", Vector3.new(-15.2, FLOOR3_Y, 5.85), Vector3.new(9.4, FLOOR3_Y, 5.85), r3H, C_PEARL, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail3F_Left", Vector3.new(-15.2, FLOOR3_Y, -10.25), Vector3.new(-15.2, FLOOR3_Y, 5.85), r3H, C_PEARL, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail3F_Rear", Vector3.new(-15.2, FLOOR3_Y, -10.25), Vector3.new(9.4, FLOOR3_Y, -10.25), r3H, C_PEARL, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail3F_Right", Vector3.new(9.4, FLOOR3_Y, -10.25), Vector3.new(9.4, FLOOR3_Y, 5.85), r3H, C_PEARL, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail3F_StairGuard", Vector3.new(-10.9, FLOOR3_Y, -3.3), Vector3.new(-10.9, FLOOR3_Y, 4.4), r3H, C_PEARL, C_GOLD, Enum.Material.Metal)
+
+	-- 3rd-Floor Sky-Dome Furnishings: Abyssal Pearl Sky Telescope & Glowing 3F Coral Planters!
+	makeSmoothPart({ name = "SkyTelescopeStand", size = Vector3.new(0.40, 2.3, 0.40), cf = CFrame.new(-8.2, FLOOR3_Y + 1.15, 4.6), color = C_STONE_D, parent = lm })
+	local skyScope = makeSmoothPart({ name = "AbyssalSkyTelescope", size = Vector3.new(2.6, 0.46, 0.46), cf = CFrame.new(-8.2, FLOOR3_Y + 2.45, 4.6) * CFrame.Angles(0, math.rad(90), math.rad(16)), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	skyScope.Shape = Enum.PartType.Cylinder
+	for _, cx in ipairs({ -13.6, 7.6 }) do
+		makeSmoothPart({ name = "Sky3F_CoralPot", size = Vector3.new(1.8, 1.0, 1.8), cf = CFrame.new(cx, FLOOR3_Y + 0.5, -8.8), color = C_STONE_D, parent = lm })
+		makeSmoothPart({ name = "Sky3F_CoralBloom", size = Vector3.new(1.5, 1.9, 1.5), cf = CFrame.new(cx, FLOOR3_Y + 1.9, -8.8), color = if cx < 0 then C_CORAL_P else C_VIOLET_L, parent = lm })
+	end
+
+	-- Sweeping Deep Violet & Gold Sanctuary Roof Eaves flanking the 3rd-floor Sky Deck!
+	makeSmoothPart({ name = "SanctuaryRoofFrontEave", size = Vector3.new(26.2, 0.34, 4.8), cf = CFrame.new(-3.2, FLOOR2_Y + 6.05, 6.2) * CFrame.Angles(math.rad(16), 0, 0), color = C_VIOLET, parent = lm })
+	makeSmoothPart({ name = "SanctuaryRoofRearEave", size = Vector3.new(26.2, 0.34, 5.2), cf = CFrame.new(-3.2, FLOOR2_Y + 6.05, -10.8) * CFrame.Angles(math.rad(-16), 0, 0), color = C_VIOLET, parent = lm })
+	makeSmoothPart({ name = "SanctuaryRoofGoldFront", size = Vector3.new(26.6, 0.32, 0.70), cf = CFrame.new(-3.2, FLOOR2_Y + 5.38, 8.45) * CFrame.Angles(math.rad(16), 0, 0), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	makeSmoothPart({ name = "SanctuaryRoofGoldRear", size = Vector3.new(26.6, 0.32, 0.70), cf = CFrame.new(-3.2, FLOOR2_Y + 5.38, -13.15) * CFrame.Angles(math.rad(-16), 0, 0), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+
+	-- COLOSSAL ROOFTOP CELESTIAL JELLYFISH GLASS DOME (seated on circular dark-slate plinth so ZERO glass pokes into 2F ceiling!)
+	local dx, dy, dz = -1.8, FLOOR3_Y, -2.2
+	local domeCol = makeWalkablePart({
+		name = "JellyfishDomeCollider",
+		size = Vector3.new(5.2, 11.4, 11.4),
+		cf = CFrame.new(dx, dy + 2.6, dz) * CFrame.Angles(0, 0, math.rad(90)),
+		transparency = 1,
+		castShadow = false,
+		parent = lm,
+	})
+	domeCol.Shape = Enum.PartType.Cylinder
+	local domePlinth = makeSmoothPart({
+		name = "JellyfishDomePlinth",
+		size = Vector3.new(1.40, 11.9, 11.9),
+		cf = CFrame.new(dx, dy + 0.70, dz) * CFrame.Angles(0, 0, math.rad(90)),
+		color = C_STONE_D,
+		parent = lm,
+	})
+	domePlinth.Shape = Enum.PartType.Cylinder
+	local domeRing = makeSmoothPart({
+		name = "JellyfishDomeGoldBase",
+		size = Vector3.new(0.44, 12.4, 12.4),
+		cf = CFrame.new(dx, dy + 1.48, dz) * CFrame.Angles(0, 0, math.rad(90)),
+		color = C_GOLD,
+		material = Enum.Material.Metal,
+		parent = lm,
+	})
+	domeRing.Shape = Enum.PartType.Cylinder
+	local glassDome = makeSmoothPart({
+		name = "CelestialJellyfishDome",
+		size = Vector3.new(11.6, 8.2, 11.6),
+		cf = CFrame.new(dx, dy + 4.35, dz),
+		color = Color3.fromRGB(102, 218, 255),
+		material = Enum.Material.Glass,
+		transparency = 0.54,
+		castShadow = false,
+		parent = lm,
+	})
+	glassDome.Shape = Enum.PartType.Ball
+	local abyssWater = makeSmoothPart({
+		name = "JellyfishDomeWater",
+		size = Vector3.new(10.2, 6.8, 10.2),
+		cf = CFrame.new(dx, dy + 3.85, dz),
+		color = C_WATER,
+		material = Enum.Material.Glass,
+		transparency = 0.68,
+		castShadow = false,
+		parent = lm,
+	})
+	abyssWater.Shape = Enum.PartType.Ball
+	-- Glowing Reef Corals & Luminous Abyssal Orbs swirling inside the Glass Dome!
+	for i, cOff in ipairs({ Vector3.new(-2.4, 2.4, 1.8), Vector3.new(2.6, 2.6, -1.6), Vector3.new(0, 2.2, 2.8), Vector3.new(-1.2, 2.8, -2.6) }) do
+		makeSmoothPart({ name = "DomeCoral_" .. tostring(i), size = Vector3.new(1.6, 2.2, 1.4), cf = CFrame.new(Vector3.new(dx, dy, dz) + cOff), color = if i % 2 == 1 then C_CORAL_P else C_VIOLET_L, parent = lm })
+	end
+	-- Gleaming Front Golden Abyssal Pearl Medallion Beacon (facing Front Boulevard, animated hover!)
+	local pearlRing = makeSmoothPart({ name = "AbyssalBeaconRing", size = Vector3.new(0.45, 3.6, 3.6), cf = CFrame.new(dx, dy + 2.4, dz + 5.8) * CFrame.Angles(0, math.rad(90), 0), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	pearlRing.Shape = Enum.PartType.Cylinder
+	local pearlOrb = makeSmoothPart({ name = "AbyssalBeaconOrb", size = Vector3.new(2.2, 2.2, 2.2), cf = CFrame.new(dx, dy + 2.4, dz + 6.05), color = Color3.fromRGB(164, 214, 255), material = Enum.Material.Neon, castShadow = false, parent = lm })
+	pearlOrb.Shape = Enum.PartType.Ball
+	CollectionService:AddTag(pearlOrb, "NightLantern")
+	pearlOrb:SetAttribute("DayColor", C_AQUA)
+	pearlOrb:SetAttribute("BobAmp", 0.24)
+	pearlOrb:SetAttribute("BobSpeed", 2.2)
+	CollectionService:AddTag(pearlOrb, "StallFloatBob")
+
+	-- TOWERING EAST-REAR CORNER ETHEREAL CRYSTAL SPIRE (Grounded all the way to 1F at X = +16.6, Z = -9.2, 100% clear of stairs!)
+	local sx, sz = 16.6, -9.2
+	local spireBaseH = (FLOOR2_Y + 7.6) - FLOOR1_Y
+	makeSmoothPart({ name = "EtherealSpireBase", size = Vector3.new(4.0, spireBaseH, 4.0), cf = CFrame.new(sx, FLOOR1_Y + spireBaseH * 0.5, sz), color = C_STONE_D, parent = lm })
+	makeSmoothPart({ name = "EtherealSpireGoldBelt1", size = Vector3.new(4.3, 0.42, 4.3), cf = CFrame.new(sx, FLOOR2_Y, sz), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	makeSmoothPart({ name = "EtherealSpireMid", size = Vector3.new(3.4, 4.2, 3.4), cf = CFrame.new(sx, FLOOR2_Y + 9.6, sz) * CFrame.Angles(0, math.rad(45), 0), color = C_PEARL, parent = lm })
+	makeSmoothPart({ name = "EtherealSpireGoldRing", size = Vector3.new(4.4, 0.44, 4.4), cf = CFrame.new(sx, FLOOR2_Y + 7.6, sz), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	makeSmoothPart({ name = "EtherealSpireGoldRing2", size = Vector3.new(3.7, 0.36, 3.7), cf = CFrame.new(sx, FLOOR2_Y + 11.7, sz) * CFrame.Angles(0, math.rad(45), 0), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	-- Translucent Deep Amethyst Crystal Housing around a concentrated glowing Neon Core (zero daytime glare!)
+	makeSmoothPart({
+		name = "EtherealMainShard",
+		size = Vector3.new(2.5, 9.6, 2.5),
+		cf = CFrame.new(sx, FLOOR2_Y + 16.5, sz) * CFrame.Angles(0, math.rad(45), 0),
+		color = Color3.fromRGB(108, 48, 212),
+		material = Enum.Material.Glass,
+		transparency = 0.22,
+		castShadow = false,
+		parent = lm,
+	})
+	local mainCore = makeSmoothPart({
+		name = "EtherealMainCore",
+		size = Vector3.new(0.95, 8.2, 0.95),
+		cf = CFrame.new(sx, FLOOR2_Y + 16.5, sz) * CFrame.Angles(0, math.rad(45), 0),
+		color = C_VIOLET_L,
+		material = Enum.Material.Neon,
+		castShadow = false,
+		parent = lm,
+	})
+	CollectionService:AddTag(mainCore, "NightLantern")
+	mainCore:SetAttribute("DayColor", C_VIOLET_L)
+	-- Animated Levitating & Spinning Apex Crystal Shard!
+	local apexShard = makeSmoothPart({
+		name = "EtherealApexShard",
+		size = Vector3.new(1.35, 4.5, 1.35),
+		cf = CFrame.new(sx, FLOOR2_Y + 23.6, sz) * CFrame.Angles(0, math.rad(45), 0),
+		color = C_AQUA,
+		material = Enum.Material.Neon,
+		castShadow = false,
+		parent = lm,
+	})
+	CollectionService:AddTag(apexShard, "NightLantern")
+	apexShard:SetAttribute("DayColor", C_AQUA)
+	apexShard:SetAttribute("BobAmp", 0.48)
+	apexShard:SetAttribute("BobSpeed", 2.1)
+	apexShard:SetAttribute("SpinSpeed", 0.85)
+	CollectionService:AddTag(apexShard, "StallFloatBob")
+	for _, off in ipairs({ { -1.6, 13.8, 1.0, 18 }, { 1.6, 14.2, -1.0, -16 }, { 0.8, 13.4, 1.6, 14 } }) do
+		makeSmoothPart({
+			name = "EtherealSubShard",
+			size = Vector3.new(1.20, 5.2, 1.20),
+			cf = CFrame.new(sx + off[1], FLOOR2_Y + off[2], sz + off[3]) * CFrame.Angles(0, math.rad(45), math.rad(off[4])),
+			color = if off[1] < 0 then Color3.fromRGB(36, 152, 224) else Color3.fromRGB(98, 42, 198),
+			material = Enum.Material.Glass,
+			transparency = 0.20,
+			castShadow = false,
+			parent = lm,
+		})
+	end
+	local spEmit = Instance.new("ParticleEmitter")
+	spEmit.Name = "EtherealSpireSparkles"
+	spEmit.Color = ColorSequence.new(C_VIOLET_L, C_AQUA)
+	spEmit.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.42), NumberSequenceKeypoint.new(1, 0) })
+	spEmit.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.10), NumberSequenceKeypoint.new(1, 1) })
+	spEmit.Lifetime = NumberRange.new(1.2, 2.2)
+	spEmit.Rate = 12
+	spEmit.Speed = NumberRange.new(1.4, 3.2)
+	spEmit.SpreadAngle = Vector2.new(85, 85)
+	spEmit.LightEmission = 0.95
+	spEmit.Parent = apexShard
+
+	-- =========================================================================
+	-- 4. TIDEWEAVE TRIDENT BANNERS, 6 JELLYFISH LAMPS & CARVED IVORY SKIFF BOW!
+	-- =========================================================================
+	-- Prominent Front & Deep Rear Tideweave Royal Purple Trident Banners (🔱)!
+	addTideweaveBanner("TideweaveBanner_Front", CFrame.new(2.8, FLOOR2_Y + 0.6, 6.42), Vector3.new(2.35, 4.2, 0.16), Enum.NormalId.Back)
+	addTideweaveBanner("TideweaveBanner_Rear", CFrame.new(-1.8, FLOOR2_Y + 0.8, -11.02), Vector3.new(2.35, 4.2, 0.16), Enum.NormalId.Front)
+
+	-- 6 Floating Bioluminescent Jellyfish Lamps (Front-Left Arch, Front-Right Arch, 2F Terrace, Deep Rear 1F & 2F!)
+	drawJellyfishLantern(lm, "Jellyfish_ArchFrontL",  Vector3.new(-12.6, FLOOR2_Y - 1.3,  6.2), C_VIOLET_L, C_AQUA, 1.05)
+	drawJellyfishLantern(lm, "Jellyfish_ArchFrontR",  Vector3.new(  6.8, FLOOR2_Y - 1.6,  5.6), C_VIOLET_L, C_AQUA, 1.00)
+	drawJellyfishLantern(lm, "Jellyfish_2FLeftDeck",  Vector3.new(-13.8, FLOOR2_Y + 4.4,  2.2), C_VIOLET_L, C_AQUA, 0.95)
+	drawJellyfishLantern(lm, "Jellyfish_1FDeepHall",  Vector3.new( -2.0, FLOOR2_Y - 1.4, -6.4), C_VIOLET_L, C_AQUA, 0.95)
+	drawJellyfishLantern(lm, "Jellyfish_RearArch1F",  Vector3.new( -8.2, FLOOR2_Y - 1.5, -10.8), C_VIOLET_L, C_AQUA, 0.90)
+	drawJellyfishLantern(lm, "Jellyfish_RearArch2F",  Vector3.new(  4.8, FLOOR2_Y + 4.2, -10.4), C_VIOLET_L, C_AQUA, 0.95)
+
+	-- Moored Front-Left Carved Ivory Whale-Bone Skiff Bow!
+	local skiffCF = CFrame.new(-16.5, -1.05, 4.8) * CFrame.Angles(0, math.rad(16), 0)
+	makeSmoothPart({ name = "IvorySkiffHull", size = Vector3.new(4.8, 0.92, 2.0), cf = skiffCF, color = theme.woodMid, parent = lm })
+	makeSmoothPart({ name = "IvorySkiffTrim", size = Vector3.new(5.1, 0.24, 2.2), cf = skiffCF * CFrame.new(0, 0.48, 0), color = C_IVORY, parent = lm })
+	makeSmoothPart({ name = "IvorySkiffProw", size = Vector3.new(1.8, 2.2, 0.55), cf = skiffCF * CFrame.new(-2.4, 0.85, 0) * CFrame.Angles(0, 0, math.rad(28)), color = C_IVORY, parent = lm })
+end
+
+-- Level 9: Ethereal Marine Sanctuary (Colossal Front + Deep Rear Scaled 2-Story Sanctuary!)
+local function buildEtherealMarineSanctuary(): Model
+	local theme = LEVEL_THEMES[9]
+
+	local model = Instance.new("Model")
+	model.Name = "MarketStall_Lv9"
+
+	local pivot = makeSmoothPart({
+		name = "StallPivot",
+		size = Vector3.new(0.4, 0.4, 0.4),
+		cf = CFrame.new(0, 0, 0),
+		color = Color3.fromRGB(255, 255, 255),
+		transparency = 1,
+		castShadow = false,
+		parent = model,
+	})
+	model.PrimaryPart = pivot
+
+	-- Colossal Front + Deep Rear Grid: V = 0.56 studs (~39.0w x ~21.2d!)
+	local g = MagicaVoxelKit.createGrid(0.56)
+
+	local pal: MagicaVoxelKit.VoxelPalette = {
+		woodWarm = { color = theme.woodWarm },
+		woodMid = { color = theme.woodMid },
+		woodDark = { color = theme.woodDark },
+		woodSeam = { color = theme.woodSeam },
+		woodLight = { color = theme.woodLight },
+		pearl = { color = Color3.fromRGB(72, 82, 118) },      -- Deep Twilight Slate-Stone (replaces bright white wash!)
+		stoneMid = { color = Color3.fromRGB(58, 66, 98) },    -- Rich Abyssal Masonry
+		stoneDark = { color = Color3.fromRGB(36, 42, 68) },   -- Deep Shadow Stone
+		gold = { color = Color3.fromRGB(216, 166, 46), material = Enum.Material.Metal },
+		aquaCrystal = { color = Color3.fromRGB(58, 212, 242), material = Enum.Material.Neon, nightLantern = true },
+		amethyst = { color = Color3.fromRGB(142, 82, 232), material = Enum.Material.Neon, nightLantern = true },
+		violet = { color = Color3.fromRGB(56, 26, 124) },
+		coralPink = { color = Color3.fromRGB(214, 68, 142) },
+		coralViolet = { color = Color3.fromRGB(128, 58, 212) },
+		rope = { color = Color3.fromRGB(216, 174, 68), material = Enum.Material.Metal },
+		iceBright = { color = Color3.fromRGB(212, 232, 246) },
+		iceMid = { color = Color3.fromRGB(126, 192, 234) },
+	}
+
+	local function drawSanctuaryPillar(px: number, pz: number, yTop: number)
+		g:fillBox(px, 3, pz, px + 1, yTop, pz + 1, "pearl", false)
+		g:fillBox(px, 3, pz, px + 1, 4, pz + 1, "stoneDark", false)
+		g:fillBox(px, 5, pz, px + 1, 5, pz + 1, "gold", false)
+		g:fillBox(px, yTop - 1, pz, px + 1, yTop - 1, pz + 1, "gold", false)
+		g:fillBox(px, yTop, pz, px + 1, yTop, pz + 1, "violet", false)
+		g:fillBox(px, 7, pz + 1, px, yTop - 3, pz + 1, "aquaCrystal", false)
+		g:fillBox(px, 7, pz, px, yTop - 3, pz, "amethyst", false)
+	end
+
+	-- =========================================================================
+	-- 1. EXTENDED ENCHANTED DOCK (SCALED DEEP TO THE BACK: iz = -21..+14!)
+	-- =========================================================================
+	g:fillBox(-34, 0, -21, 34, 1, -20, "stoneDark", false)
+	g:fillBox(-34, 0, 13, 34, 1, 14, "stoneDark", false)
+	g:fillBox(-34, 0, -20, -33, 1, 13, "stoneMid", false)
+	g:fillBox(33, 0, -20, 34, 1, 13, "stoneMid", false)
+	-- Front-Right Grand Entry Stairs (ix = +15..+28, iz = +14..+15)
+	g:fillBox(15, 0, 15, 28, 1, 15, "pearl", false)
+	g:fillBox(16, 1, 14, 27, 1, 14, "gold", false)
+	-- Deep Rear Sanctuary Entry Stairs (ix = -9..+9, iz = -22)
+	g:fillBox(-9, 0, -22, 9, 1, -22, "pearl", false)
+	g:fillBox(-8, 1, -21, 8, 1, -21, "gold", false)
+
+	-- Wide Enchanted Plank & Pearl Pier Deck (iy = 2 -> top Y = -0.35, 38.6w x 20.2d!)
+	g:fillBox(-34, 2, -21, 34, 2, 14, "woodWarm", false)
+	for _, sz in ipairs({ -16, -10, -4, 2, 8 }) do
+		g:fillBox(-33, 2, sz, 33, 2, sz, "woodSeam", false)
+	end
+	g:fillBox(-34, 2, -21, 34, 2, -21, "pearl", false)
+	g:fillBox(-34, 2, 14, 34, 2, 14, "pearl", false)
+	g:fillBox(-34, 2, -20, -34, 2, 13, "pearl", false)
+	g:fillBox(34, 2, -20, 34, 2, 13, "pearl", false)
+
+	-- Faceted Crystal Dock Bollards & Golden Chains (Front + Deep Rear!)
+	for _, bx in ipairs({ -33, -24, -14, -3, 8, 32 }) do
+		g:fillBox(bx, 0, 13, bx + 1, 5, 14, "stoneMid", false)
+		g:fillBox(bx, 6, 13, bx + 1, 6, 14, "gold", false)
+		g:fillBox(bx, 7, 14, bx, 8, 14, if (bx % 2 == 0) then "aquaCrystal" else "amethyst", false)
+	end
+	for _, bx in ipairs({ -33, -18, 14, 32 }) do
+		g:fillBox(bx, 0, -21, bx + 1, 5, -20, "stoneMid", false)
+		g:fillBox(bx, 6, -21, bx + 1, 6, -20, "gold", false)
+		g:fillBox(bx, 7, -21, bx, 8, -21, "aquaCrystal", false)
+	end
+	g:fillBox(-31, 4, 14, -25, 4, 14, "rope", false)
+	g:fillBox(-22, 4, 14, -15, 4, 14, "rope", false)
+	g:fillBox(-12, 4, 14, -4, 4, 14, "rope", false)
+	g:fillBox(-1, 4, 14, 7, 4, 14, "rope", false)
+
+	-- =========================================================================
+	-- 2. EXPANDED LUXURY FISH DISPLAY COUNTER + CRUSHED ICE BED
+	-- =========================================================================
+	-- Counter spans ix: -21..+7, iz: +3..+9 -> crushed ice top at iy = 7 (local Y = +2.45!)
+	g:fillBox(-21, 3, 3, 7, 6, 9, "stoneMid", false)
+	g:fillBox(-21, 4, 9, 7, 4, 9, "violet", false)
+	g:fillBox(-21, 5, 9, 7, 5, 9, "gold", false)
+	g:fillBox(-21, 7, 9, 7, 7, 9, "pearl", false)
+	g:fillBox(-21, 7, 3, -21, 7, 9, "pearl", false)
+	g:fillBox(7, 7, 3, 7, 7, 9, "pearl", false)
+	g:fillBox(-21, 7, 3, 7, 8, 3, "pearl", false)
+	for _, bx in ipairs({ -21, -12, -2, 7 }) do
+		g:fillBox(bx, 3, 9, bx, 7, 9, "gold", false)
+	end
+	g:fillBox(-20, 7, 4, 6, 7, 8, "iceBright", false)
+	g:fillBox(-17, 7, 5, -6, 7, 7, "iceMid", false)
+	g:fillBox(-1, 7, 5, 5, 7, 7, "iceMid", false)
+
+	-- =========================================================================
+	-- 3. DEEP SANCTUARY CORAL PILLAR COLONNADE (OPEN FRONT, SIDES & DEEP REAR!)
+	-- =========================================================================
+	-- Front Row (iz = +10)
+	drawSanctuaryPillar(-29, 10, 15)
+	drawSanctuaryPillar(-15, 10, 15)
+	drawSanctuaryPillar(11, 10, 15)
+	drawSanctuaryPillar(29, 10, 15)
+	-- Deep Rear Row (iz = -19 -> full 2-story deep sanctuary!)
+	drawSanctuaryPillar(-29, -19, 15)
+	drawSanctuaryPillar(-14, -19, 15)
+	drawSanctuaryPillar(11, -19, 15)
+	drawSanctuaryPillar(29, -19, 15)
+	-- Mid-West Wall Pillar supporting deep 2F floor span
+	drawSanctuaryPillar(-29, -5, 15)
+
+	-- Gilded Archway Lintels (Front & Deep Rear!)
+	g:fillBox(-30, 15, 10, 30, 15, 11, "violet", false)
+	g:fillBox(-30, 14, 11, 30, 14, 11, "gold", false)
+	g:fillBox(-30, 15, -19, 30, 15, -18, "violet", false)
+	g:fillBox(-30, 14, -19, 30, 14, -19, "gold", false)
+
+	-- =========================================================================
+	-- 4. LUSH BIODIVERSE CORAL GARDENS (FRONT, SIDES & DEEP REAR!)
+	-- =========================================================================
+	local gardens = {
+		{ -32, -30, 8, 11, "coralPink" },
+		{ 9, 12, 11, 13, "coralViolet" },
+		{ 30, 32, 8, 11, "coralPink" },
+		{ -14, -11, -21, -19, "coralPink" },
+		{ 8, 11, -21, -19, "coralViolet" },
+		{ 30, 32, -16, -13, "coralPink" },
+		{ -32, -30, -16, -13, "coralViolet" },
+	}
+	for _, gd in ipairs(gardens) do
+		g:fillBox(gd[1], 3, gd[3], gd[2], 4, gd[4], "stoneDark", false)
+		g:fillBox(gd[1], 5, gd[3], gd[2], 8, gd[4], gd[5], false)
+	end
+
+	-- Compile deep MagicaVoxel sanctuary + Front-Left Whale-Bone Arch Glow (#1)
+	MagicaVoxelKit.compile(g, pal, {
+		name = "StallMainVoxels",
+		originCF = CFrame.new(0, -1.75, 0),
+		parent = model,
+		defaultCanCollide = false,
+		defaultCanQuery = false,
+		lightColor = Color3.fromRGB(186, 132, 255),
+		lightOffset = Vector3.new(-12.6, 5.6, 6.2),
+		lightRange = 34,
+		lightDayBrightness = 0.14,
+		lightNightBrightness = 1.15,
+		tagAsRemodel = false,
+	})
+
+	-- Six additional Night-Tide PointLights (7 total!): balanced for rich bioluminescent glow with zero blowout!
+	addNightLanternLight(model, "JellyfishDomeLight", Vector3.new(-1.8, 19.2, -2.2), Color3.fromRGB(86, 212, 248), 42, 1.35, 0.14)
+	addNightLanternLight(model, "EtherealSpireLight", Vector3.new(16.6, 25.5, -9.2), Color3.fromRGB(158, 102, 248), 42, 1.35, 0.14)
+	addNightLanternLight(model, "UpperSanctuaryLight", Vector3.new(-2.4, 9.8, -1.6), Color3.fromRGB(72, 218, 246), 30, 1.10, 0.14)
+	addNightLanternLight(model, "LowerSanctuaryLight", Vector3.new(-3.4, 3.2, 0.2), Color3.fromRGB(72, 218, 246), 28, 1.10, 0.14)
+	addNightLanternLight(model, "DeepHallLight", Vector3.new(-2.0, 5.2, -6.4), Color3.fromRGB(148, 128, 246), 28, 1.05, 0.14)
+	addNightLanternLight(model, "RearFountainLight", Vector3.new(-1.8, 4.4, -9.8), Color3.fromRGB(76, 224, 248), 28, 1.10, 0.14)
+
+	-- Build Landmarks (Whale-Bone Arches, Celestial Jellyfish Glass Dome, Ethereal Spire, 2-Flight Curved Stairs, Deep 2F!)
+	buildEtherealSanctuaryLandmarks(model, theme)
+	-- Build Giant Sculpted 3D Bioluminescent Celestial Jellyfish crowning the Rooftop Glass Dome!
+	buildCelestialJellyfishCrown(model, theme)
+	-- Chalkboard Menu beside Front-Right Royal Stairs
+	buildChalkboardMenu(model, theme, CFrame.new(5.8, -0.30, 7.10) * CFrame.Angles(0, math.rad(-14), 0))
+
+	CollectionService:AddTag(model, "MagicaVoxelArt")
+	return model
+end
+
+-- Helper: builds the Colossal Sculpted 3D Celestial Atlas Whale arcing across Level 10's 3rd-Floor Sky Garden!
+local function buildAtlasWhaleSculpture(parent: Model, theme: TierTheme)
+	local g = MagicaVoxelKit.createGrid(0.42)
+	local pal: MagicaVoxelKit.VoxelPalette = {
+		whaleDeep = { color = Color3.fromRGB(16, 52, 164) },
+		whaleMid = { color = Color3.fromRGB(36, 128, 236) },
+		whaleViolet = { color = Color3.fromRGB(106, 52, 204) },
+		whaleBelly = { color = Color3.fromRGB(232, 244, 255) },
+		whaleGroove = { color = Color3.fromRGB(168, 206, 242) },
+		whaleAqua = { color = Color3.fromRGB(88, 242, 255), material = Enum.Material.Neon, nightLantern = true },
+		gold = { color = Color3.fromRGB(246, 198, 66), material = Enum.Material.Metal },
+		eyeGlow = { color = Color3.fromRGB(255, 248, 194), material = Enum.Material.Neon, nightLantern = true },
+	}
+
+	-- Sweeping monumental 3D Atlas Whale torso (ix = -21 snout -> +18 tail flukes -> ~17 studs long!)
+	for ix = -21, 14 do
+		local t = (ix + 21) / 35
+		local archY = math.sin(t * math.pi) * 4.2 - t * 2.8
+		local halfH = if t < 0.20
+			then 1.4 + t * 16.0
+			elseif t < 0.58 then 4.6 - (t - 0.20) * 2.0
+			else math.max(0.9, 3.8 - (t - 0.58) * 6.5)
+		local zR = math.max(1, math.floor(halfH * 0.68 + 0.5))
+		local yLo = math.floor(archY - halfH)
+		local yHi = math.ceil(archY + halfH)
+		local jawY = math.floor(archY - halfH * 0.12)
+
+		for iy = yLo, yHi do
+			local dy = (iy - archY) / math.max(0.6, halfH)
+			local role: string
+			if iy < jawY and ix <= 2 then
+				role = if (iy % 2 == 0) then "whaleBelly" else "whaleGroove"
+			elseif iy == jawY and ix <= -4 then
+				role = "gold"
+			elseif dy > 0.45 then
+				role = if (ix >= -6 and ix <= 6) then "whaleViolet" else "whaleDeep"
+			elseif dy > -0.15 then
+				role = "whaleMid"
+			else
+				role = "whaleDeep"
+			end
+			g:fillBox(ix, iy, -zR, ix, iy, zR, role, false)
+		end
+
+		-- Bioluminescent starlight constellation markings along flanks & spine
+		if ix >= -14 and ix <= 10 and (ix % 4 == 0) then
+			g:set(ix, math.floor(archY + halfH * 0.35), zR, "whaleAqua")
+			g:set(ix, math.floor(archY + halfH * 0.35), -zR, "whaleAqua")
+		end
+	end
+
+	-- Ornate Sculpted Whale Face: Deep Sapphire Brow Ridge, Recessed Dark Eye Sockets, Golden Filigree Curls & Glowing Eyes!
+	g:fillBox(-17, 3, -3, -11, 4, 3, "whaleDeep", false)
+	g:fillBox(-15, 2, 3, -11, 2, 3, "gold", false)
+	g:fillBox(-15, 2, -3, -11, 2, -3, "gold", false)
+	g:fillBox(-14, 3, 3, -11, 3, 3, "gold", false)
+	g:fillBox(-14, 3, -3, -11, 3, -3, "gold", false)
+	g:set(-13, 2, 3, "eyeGlow")
+	g:set(-13, 2, -3, "eyeGlow")
+	g:set(-12, 2, 3, "whaleAqua")
+	g:set(-12, 2, -3, "whaleAqua")
+	-- Golden Crown Diadem & Sculpted Nose Rim
+	g:fillBox(-19, 0, -2, -18, 0, 2, "gold", false)
+	g:set(-15, 4, 0, "whaleAqua")
+	-- Golden Mythic Harness Ribbing
+	g:fillBox(-4, 5, -2, -3, 5, 2, "gold", false)
+	g:fillBox(4, 4, -2, 5, 4, 2, "gold", false)
+	-- Sweeping Gold-Edged Pectoral Flippers (Front & Back!)
+	g:fillBox(-11, -1, 3, -4, -1, 6, "whaleMid", false)
+	g:fillBox(-10, -2, 6, -3, -2, 8, "whaleAqua", false)
+	g:fillBox(-11, -1, 3, -9, -1, 7, "gold", false)
+	g:fillBox(-11, -1, -6, -4, -1, -3, "whaleMid", false)
+	g:fillBox(-10, -2, -8, -3, -2, -6, "whaleAqua", false)
+	-- Broad Forked Horizontal Tail Flukes (+X)
+	g:fillBox(14, -2, -2, 16, -2, 2, "whaleMid", false)
+	g:fillBox(16, -2, -7, 19, -2, -1, "whaleDeep", false)
+	g:fillBox(16, -2, 1, 19, -2, 7, "whaleDeep", false)
+	g:fillBox(18, -2, -8, 20, -2, -4, "whaleAqua", false)
+	g:fillBox(18, -2, 4, 20, -2, 8, "whaleAqua", false)
+
+	local whaleModel = MagicaVoxelKit.compile(g, pal, {
+		name = "StallRoofAtlasWhale",
+		originCF = CFrame.new(-6.2, 22.8, 3.6) * CFrame.Angles(math.rad(4), math.rad(8), math.rad(-12)),
+		parent = parent,
+		defaultCanCollide = false,
+		defaultCanQuery = false,
+		tagAsRemodel = false,
+	})
+	if whaleModel then
+		-- Animated levitating & gently swimming Colossal Atlas Whale!
+		local piv = makeSmoothPart({
+			name = "AtlasWhaleFloatPivot",
+			size = Vector3.new(0.3, 0.3, 0.3),
+			cf = CFrame.new(-6.2, 22.8, 3.6) * CFrame.Angles(math.rad(4), math.rad(8), math.rad(-12)),
+			color = Color3.fromRGB(255, 255, 255),
+			transparency = 1,
+			castShadow = false,
+			parent = whaleModel,
+		})
+		whaleModel.PrimaryPart = piv
+		whaleModel:SetAttribute("BobAmp", 0.62)
+		whaleModel:SetAttribute("BobSpeed", 1.25)
+		whaleModel:SetAttribute("PitchAmp", 2.8)
+		CollectionService:AddTag(whaleModel, "StallFloatBob")
+	end
+end
+
+-- Helper: builds Level 10 ("The Oceanic Atlas") Walkable 3-Story Citadel Landmarks:
+-- 3 Walkable Floors, Symmetrical Left+Right 1F->2F Grand Staircases, 2F->3F Sky Staircase,
+-- Center Open-Arch Mega Manta Aquarium (gliding Manta Ray!), Central Glowing Royal Portal, Infinity Mega Aquarium Dome,
+-- Spinning 3-Ring Celestial Orbital Spire, Sculpted Right Aqua Crystal Beacon, Deep Royal Manta Canopies,
+-- 4 Cascading Infinity Waterfalls (Front + Rear!), 3F Sky Garden & Twin Moored Sailing Skiffs!
+local function buildOceanicAtlasLandmarks(parent: Model, theme: TierTheme)
+	local lm = Instance.new("Model")
+	lm.Name = "OceanicAtlasLandmarks"
+	lm.Parent = parent
+
+	local C_GOLD = Color3.fromRGB(214, 162, 44)        -- Burnished Antique Gold (crisp high contrast!)
+	local C_PEARL = Color3.fromRGB(64, 74, 112)        -- Deep Abyssal Twilight Slate (replaces bright white wash!)
+	local C_STONE_D = Color3.fromRGB(38, 46, 76)       -- Deep Obsidian-Navy Masonry
+	local C_AQUA = Color3.fromRGB(62, 214, 244)        -- Rich Bioluminescent Aqua
+	local C_WATER = Color3.fromRGB(18, 108, 192)       -- Deep Abyssal Ocean Sapphire Water
+	local C_SAPPHIRE = Color3.fromRGB(22, 68, 178)     -- Deep Royal Sapphire
+	local C_VIOLET = Color3.fromRGB(52, 24, 118)       -- Deep Royal Obsidian-Violet
+	local C_VIOLET_L = Color3.fromRGB(128, 74, 218)    -- Rich Amethyst Crystal (replaces pale pastel lavender!)
+	local C_CORAL_P = Color3.fromRGB(212, 66, 140)     -- Deep Reef Magenta Coral
+	local C_CORAL_O = Color3.fromRGB(222, 116, 54)     -- Deep Amber Coral
+	local C_LEAF = Color3.fromRGB(48, 128, 52)         -- Deep Tropical Palm Green
+
+	local FLOOR1_Y = -0.30
+	local FLOOR2_Y = 6.95
+	local FLOOR3_Y = 13.95
+
+	-- Helper: builds a Royal Atlas Banner (Purple & Gold with sculpted 3D star-diamond crystal crest!)
+	local function addAtlasBanner(name: string, cf: CFrame, size: Vector3, face: Enum.NormalId)
+		makeSmoothPart({ name = name, size = size, cf = cf, color = C_VIOLET, parent = lm })
+		-- Golden horizontal top rod & lower trim border
+		makeSmoothPart({ name = name .. "_TopBar", size = Vector3.new(size.X + 0.34, 0.22, size.Z + 0.16), cf = cf * CFrame.new(0, size.Y * 0.5, 0), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+		makeSmoothPart({ name = name .. "_BotBar", size = Vector3.new(size.X + 0.12, 0.18, size.Z + 0.10), cf = cf * CFrame.new(0, -size.Y * 0.46, 0), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+		-- Sculpted 3D golden diamond + inner glowing aqua crystal (zero font-glyph '?' fallback!)
+		local zDir = if face == Enum.NormalId.Front then -1 else 1
+		local zOff = zDir * (size.Z * 0.5 + 0.05)
+		makeSmoothPart({
+			name = name .. "_GoldCrest",
+			size = Vector3.new(0.95, 0.95, 0.10),
+			cf = cf * CFrame.new(0, 0.12, zOff) * CFrame.Angles(0, 0, math.rad(45)),
+			color = C_GOLD,
+			material = Enum.Material.Metal,
+			parent = lm,
+		})
+		local gem = makeSmoothPart({
+			name = name .. "_AquaGem",
+			size = Vector3.new(0.56, 0.56, 0.12),
+			cf = cf * CFrame.new(0, 0.12, zOff + zDir * 0.03) * CFrame.Angles(0, 0, math.rad(45)),
+			color = C_AQUA,
+			material = Enum.Material.Neon,
+			castShadow = false,
+			parent = lm,
+		})
+		CollectionService:AddTag(gem, "NightLantern")
+		gem:SetAttribute("DayColor", C_AQUA)
+	end
+
+	-- Helper: builds a High-Contrast Cascading Infinity Waterfall (Deep Sapphire Glass + Subtle Mist Core + Carved Stone Head!)
+	local function addInfinityWaterfall(name: string, x: number, yTop: number, yBot: number, z: number, w: number)
+		local h = yTop - yBot
+		-- Carved dark-stone crest lip framing the waterfall top
+		makeSmoothPart({
+			name = name .. "_StoneCrest",
+			size = Vector3.new(w + 0.9, 0.56, 0.72),
+			cf = CFrame.new(x, yTop + 0.08, z),
+			color = C_STONE_D,
+			parent = lm,
+		})
+		makeSmoothPart({
+			name = name,
+			size = Vector3.new(w, h, 0.42),
+			cf = CFrame.new(x, yBot + h * 0.5, z),
+			color = C_WATER,
+			material = Enum.Material.Glass,
+			transparency = 0.28,
+			castShadow = false,
+			parent = lm,
+		})
+		-- Slim bioluminescent aqua center stream (zero whiteout glare!)
+		makeSmoothPart({
+			name = name .. "_Foam",
+			size = Vector3.new(w * 0.26, h - 0.5, 0.16),
+			cf = CFrame.new(x, yBot + h * 0.5, z),
+			color = C_AQUA,
+			material = Enum.Material.Neon,
+			transparency = 0.42,
+			castShadow = false,
+			parent = lm,
+		})
+		local pool = makeSmoothPart({
+			name = name .. "_Pool",
+			size = Vector3.new(w + 1.2, 0.22, 2.2),
+			cf = CFrame.new(x, yBot + 0.10, z),
+			color = C_WATER,
+			material = Enum.Material.Glass,
+			transparency = 0.24,
+			castShadow = false,
+			parent = lm,
+		})
+		makeSmoothPart({
+			name = name .. "_PoolGlow",
+			size = Vector3.new(w * 0.65, 0.14, 1.1),
+			cf = CFrame.new(x, yBot + 0.12, z),
+			color = C_AQUA,
+			material = Enum.Material.Neon,
+			transparency = 0.35,
+			castShadow = false,
+			parent = lm,
+		})
+	end
+
+	-- =========================================================================
+	-- 0. WALKABLE 3-STORY CITADEL FLOORS & SYMMETRICAL SWEEPING STAIRCASES!
+	-- =========================================================================
+	-- 1st Floor: Walkable Grand Celestial Port (40.4w x 22.0d, top Y = -0.30) + Central Front & Deep Rear Entry Ramps!
+	makeWalkablePart({
+		name = "WalkableFloor_1F",
+		size = Vector3.new(40.4, 1.25, 22.0),
+		cf = CFrame.new(0, FLOOR1_Y - 0.625, -2.32),
+		transparency = 1,
+		castShadow = false,
+		parent = lm,
+	})
+	addSmoothEntryRamp(lm, "EntryRamp_FrontCenter", Vector3.new(0, FLOOR_Y, 9.75), Vector3.new(0, 0, -1), 7.8, 1.25, 1.80)
+	addSmoothEntryRamp(lm, "EntryRamp_Rear", Vector3.new(0, FLOOR_Y, -14.35), Vector3.new(0, 0, 1), 9.4, 1.25, 1.70)
+	-- Solid collider covering ONLY the Front-Left Luxury Crushed-Ice Counter
+	makeWalkablePart({
+		name = "CounterCollider",
+		size = Vector3.new(12.6, 2.90, 4.10),
+		cf = CFrame.new(-8.1, FLOOR1_Y + 1.45, 4.06),
+		transparency = 1,
+		castShadow = false,
+		parent = lm,
+	})
+
+	-- Central Monumental Royal Portal Archway on 1st Floor Front (X = 0, Z = +7.0) with Recessed Dark Jambs, Keystone & Sconces!
+	local pCenter = Vector3.new(0, FLOOR1_Y + 2.6, 7.0)
+	for _, sx in ipairs({ -3.9, 3.9 }) do
+		makeSmoothPart({ name = "RoyalPortalJamb", size = Vector3.new(0.85, 5.4, 0.95), cf = CFrame.new(sx, FLOOR1_Y + 2.7, 6.95), color = C_STONE_D, parent = lm })
+		makeSmoothPart({ name = "RoyalPortalJambCap", size = Vector3.new(1.08, 0.34, 1.12), cf = CFrame.new(sx, FLOOR1_Y + 5.4, 6.95), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+		local sconce = makeSmoothPart({ name = "RoyalPortalSconce", size = Vector3.new(0.46, 0.68, 0.46), cf = CFrame.new(sx * 1.18, FLOOR1_Y + 3.4, 7.42), color = Color3.fromRGB(255, 198, 92), material = Enum.Material.Neon, castShadow = false, parent = lm })
+		CollectionService:AddTag(sconce, "NightLantern")
+		sconce:SetAttribute("DayColor", Color3.fromRGB(255, 198, 92))
+	end
+	for seg = 0, 7 do
+		local a0 = (seg / 8) * math.pi
+		local a1 = ((seg + 1) / 8) * math.pi
+		local p0 = pCenter + Vector3.new(math.cos(a0) * 3.8, math.sin(a0) * 3.6, 0)
+		local p1 = pCenter + Vector3.new(math.cos(a1) * 3.8, math.sin(a1) * 3.6, 0)
+		makeSmoothPart({
+			name = "RoyalPortalArch_" .. tostring(seg + 1),
+			size = Vector3.new(0.52, 0.52, (p1 - p0).Magnitude + 0.18),
+			cf = CFrame.lookAt((p0 + p1) * 0.5, p1),
+			color = C_GOLD,
+			material = Enum.Material.Metal,
+			parent = lm,
+		})
+	end
+	-- Diamond Crown Keystone atop the Royal Portal Arch
+	makeSmoothPart({ name = "RoyalPortalKeystone", size = Vector3.new(1.2, 1.2, 0.62), cf = CFrame.new(0, FLOOR1_Y + 6.35, 7.05) * CFrame.Angles(0, 0, math.rad(45)), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	local pKeyGem = makeSmoothPart({ name = "RoyalPortalKeyGem", size = Vector3.new(0.56, 0.56, 0.68), cf = CFrame.new(0, FLOOR1_Y + 6.35, 7.08) * CFrame.Angles(0, 0, math.rad(45)), color = C_AQUA, material = Enum.Material.Neon, castShadow = false, parent = lm })
+	CollectionService:AddTag(pKeyGem, "NightLantern")
+	pKeyGem:SetAttribute("DayColor", C_AQUA)
+	-- Deep Translucent Royal Indigo Portal Veil + Focused Glowing Inner Rune (high contrast, zero glare!)
+	makeSmoothPart({
+		name = "RoyalPortalGlow",
+		size = Vector3.new(5.6, 4.6, 0.22),
+		cf = CFrame.new(0, FLOOR1_Y + 2.5, 6.75),
+		color = Color3.fromRGB(82, 34, 178),
+		material = Enum.Material.Glass,
+		transparency = 0.48,
+		castShadow = false,
+		parent = lm,
+	})
+	local portalCore = makeSmoothPart({
+		name = "RoyalPortalRuneCore",
+		size = Vector3.new(1.3, 1.8, 0.14),
+		cf = CFrame.new(0, FLOOR1_Y + 2.5, 6.75),
+		color = C_AQUA,
+		material = Enum.Material.Neon,
+		transparency = 0.25,
+		castShadow = false,
+		parent = lm,
+	})
+	CollectionService:AddTag(portalCore, "NightLantern")
+	portalCore:SetAttribute("DayColor", C_AQUA)
+
+	-- Symmetrical Left & Right 1F -> 2F Sweeping Grand Staircases (smooth 41.5° climb!)
+	addWalkableStaircase({
+		parent = lm,
+		rampName = "WalkableStairRamp",
+		bottomCenter = Vector3.new(14.6, FLOOR1_Y, 6.6),
+		climbDir = Vector3.new(0, 0, -1),
+		width = 3.2,
+		height = FLOOR2_Y - FLOOR1_Y,
+		runLength = 8.2,
+		numSteps = 10,
+		stepColor = C_PEARL,
+		trimColor = C_GOLD,
+		trimMaterial = Enum.Material.Metal,
+	})
+	addWalkableStaircase({
+		parent = lm,
+		rampName = "WalkableStairRamp_L",
+		bottomCenter = Vector3.new(-15.4, FLOOR1_Y, 6.6),
+		climbDir = Vector3.new(0, 0, -1),
+		width = 3.2,
+		height = FLOOR2_Y - FLOOR1_Y,
+		runLength = 8.2,
+		numSteps = 10,
+		stepColor = C_PEARL,
+		trimColor = C_GOLD,
+		trimMaterial = Enum.Material.Metal,
+	})
+
+	-- 2nd Floor: Walkable Mega Aquarium & Royal Gallery Deck (top Y = +6.95, 36.4w x 18.6d!)
+	-- Clean open stairwell cutouts at Left (X:-17.0..-13.8, Z:-1.6..+6.6) & Right (X:+13.0..+16.2, Z:-1.6..+6.6)
+	local f2MidY = FLOOR2_Y - 0.24
+	makeWalkablePart({
+		name = "WalkableFloor_2F",
+		size = Vector3.new(26.8, 0.48, 18.6),
+		cf = CFrame.new(-0.4, f2MidY, -2.50),
+		color = theme.woodWarm,
+		parent = lm,
+	})
+	makeWalkablePart({
+		name = "WalkableFloor_2F_WestRearLanding",
+		size = Vector3.new(4.4, 0.48, 10.2),
+		cf = CFrame.new(-16.0, f2MidY, -6.70),
+		color = theme.woodWarm,
+		parent = lm,
+	})
+	makeWalkablePart({
+		name = "WalkableFloor_2F_EastRearLanding",
+		size = Vector3.new(4.6, 0.48, 10.2),
+		cf = CFrame.new(15.3, f2MidY, -6.70),
+		color = theme.woodWarm,
+		parent = lm,
+	})
+	makeSmoothPart({ name = "Deck2F_AtlasGoldFront", size = Vector3.new(27.2, 0.44, 0.38), cf = CFrame.new(-0.4, f2MidY, 6.86), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	makeSmoothPart({ name = "Deck2F_AtlasGoldRear", size = Vector3.new(36.2, 0.44, 0.38), cf = CFrame.new(-0.3, f2MidY, -11.86), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+
+	-- Solid 2nd-Floor Golden Balustrades (CanCollide = true!)
+	local r2H = 2.20
+	addWalkableRailing(lm, "Rail2F_Front", Vector3.new(-13.6, FLOOR2_Y, 6.65), Vector3.new(12.8, FLOOR2_Y, 6.65), r2H, theme.woodDark, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail2F_Rear", Vector3.new(-18.0, FLOOR2_Y, -11.65), Vector3.new(17.4, FLOOR2_Y, -11.65), r2H, theme.woodDark, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail2F_Left", Vector3.new(-18.0, FLOOR2_Y, -11.65), Vector3.new(-18.0, FLOOR2_Y, -1.7), r2H, theme.woodDark, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail2F_Right", Vector3.new(17.4, FLOOR2_Y, -11.65), Vector3.new(17.4, FLOOR2_Y, -1.7), r2H, theme.woodDark, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail2F_StairGuardL", Vector3.new(-13.7, FLOOR2_Y, -1.6), Vector3.new(-13.7, FLOOR2_Y, 6.65), r2H, theme.woodDark, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail2F_StairGuardR", Vector3.new(12.9, FLOOR2_Y, -1.6), Vector3.new(12.9, FLOOR2_Y, 6.65), r2H, theme.woodDark, C_GOLD, Enum.Material.Metal)
+
+	-- Walkable 2F -> 3F Sky Garden Grand Staircase (Rear-Right Gallery X = +10.2, Z = -1.6 -> -9.6, smooth 41° climb!)
+	addWalkableStaircase({
+		parent = lm,
+		rampName = "WalkableStairRamp_3F",
+		bottomCenter = Vector3.new(10.2, FLOOR2_Y, -1.6),
+		climbDir = Vector3.new(0, 0, -1),
+		width = 3.0,
+		height = FLOOR3_Y - FLOOR2_Y,
+		runLength = 8.0,
+		numSteps = 10,
+		stepColor = C_PEARL,
+		trimColor = C_GOLD,
+		trimMaterial = Enum.Material.Metal,
+	})
+
+	-- 3rd Floor: Walkable SKY GARDEN OBSERVATION DECK (top Y = +13.95, 32.8w x 17.6d!)
+	-- Clean open stairwell cutout at X: +8.7..+11.7, Z: -9.6..-1.6 so avatar glides straight onto 3F Sky Garden!
+	local f3MidY = FLOOR3_Y - 0.24
+	makeWalkablePart({
+		name = "WalkableFloor_3F",
+		size = Vector3.new(25.2, 0.48, 17.6),
+		cf = CFrame.new(-3.9, f3MidY, -2.50),
+		color = C_VIOLET,
+		parent = lm,
+	})
+	makeWalkablePart({
+		name = "WalkableFloor_3F_EastRearBridge",
+		size = Vector3.new(7.6, 0.48, 2.6),
+		cf = CFrame.new(12.5, f3MidY, -10.00),
+		color = C_VIOLET,
+		parent = lm,
+	})
+	makeWalkablePart({
+		name = "WalkableFloor_3F_EastFrontTerrace",
+		size = Vector3.new(7.6, 0.48, 8.0),
+		cf = CFrame.new(12.5, f3MidY, 2.30),
+		color = C_VIOLET,
+		parent = lm,
+	})
+	makeWalkablePart({
+		name = "WalkableFloor_3F_EastRim",
+		size = Vector3.new(4.6, 0.48, 7.0),
+		cf = CFrame.new(14.0, f3MidY, -5.20),
+		color = C_VIOLET,
+		parent = lm,
+	})
+	makeSmoothPart({ name = "Deck3F_GoldFront", size = Vector3.new(33.2, 0.44, 0.38), cf = CFrame.new(-0.1, f3MidY, 6.38), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	makeSmoothPart({ name = "Deck3F_GoldRear", size = Vector3.new(33.2, 0.44, 0.38), cf = CFrame.new(-0.1, f3MidY, -11.38), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+
+	-- Solid Waist-High 3rd-Floor Sky Garden Golden Balustrades (CanCollide = true!)
+	local r3H = 2.20
+	addWalkableRailing(lm, "Rail3F_Front", Vector3.new(-16.3, FLOOR3_Y, 6.15), Vector3.new(16.1, FLOOR3_Y, 6.15), r3H, C_PEARL, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail3F_Left", Vector3.new(-16.3, FLOOR3_Y, -11.15), Vector3.new(-16.3, FLOOR3_Y, 6.15), r3H, C_PEARL, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail3F_Rear", Vector3.new(-16.3, FLOOR3_Y, -11.15), Vector3.new(16.1, FLOOR3_Y, -11.15), r3H, C_PEARL, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail3F_Right", Vector3.new(16.1, FLOOR3_Y, -11.15), Vector3.new(16.1, FLOOR3_Y, 6.15), r3H, C_PEARL, C_GOLD, Enum.Material.Metal)
+	addWalkableRailing(lm, "Rail3F_StairGuard", Vector3.new(8.6, FLOOR3_Y, -8.4), Vector3.new(8.6, FLOOR3_Y, -1.6), r3H, C_PEARL, C_GOLD, Enum.Material.Metal)
+
+	-- 6 Upper 2F->3F Pearl & Gold Support Columns
+	for _, cp in ipairs({ { -12.6, 5.2 }, { -12.6, -10.2 }, { -6.4, 5.2 }, { 6.4, 5.2 }, { -6.4, -10.2 }, { 6.4, -10.2 } }) do
+		makeSmoothPart({ name = "AtlasUpperCol", size = Vector3.new(1.02, 6.6, 1.02), cf = CFrame.new(cp[1], FLOOR2_Y + 3.3, cp[2]), color = C_PEARL, parent = lm })
+		makeSmoothPart({ name = "AtlasUpperColCap", size = Vector3.new(1.28, 0.40, 1.28), cf = CFrame.new(cp[1], FLOOR2_Y + 6.45, cp[2]), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	end
+
+	-- =========================================================================
+	-- 1. CENTER 2F OPEN-ARCH MEGA AQUARIUM WINDOW + SCULPTED 3D MANTA RAY!
+	-- =========================================================================
+	local ax, ay, az = 0.0, FLOOR2_Y, 1.8
+	local aw, ah, ad = 12.0, 6.0, 3.6
+	makeWalkablePart({ name = "CenterAtlasAquarium_Base", size = Vector3.new(aw + 0.5, 0.72, ad + 0.5), cf = CFrame.new(ax, ay + 0.36, az), color = C_STONE_D, parent = lm })
+	makeWalkablePart({ name = "CenterAtlasAquarium_Collider", size = Vector3.new(aw, ah, ad), cf = CFrame.new(ax, ay + ah * 0.5, az), transparency = 1, castShadow = false, parent = lm })
+	makeSmoothPart({ name = "CenterAtlasAquarium", size = Vector3.new(aw - 0.16, ah - 0.80, ad - 0.14), cf = CFrame.new(ax, ay + 0.72 + (ah - 0.80) * 0.5, az), color = Color3.fromRGB(112, 224, 255), material = Enum.Material.Glass, transparency = 0.54, castShadow = false, parent = lm })
+	makeSmoothPart({ name = "CenterAtlasAquarium_Water", size = Vector3.new(aw - 0.55, ah - 1.20, ad - 0.55), cf = CFrame.new(ax, ay + 0.80 + (ah - 1.20) * 0.5, az), color = C_WATER, material = Enum.Material.Glass, transparency = 0.70, castShadow = false, parent = lm })
+	-- Open Hollow Golden Arch & Aqua Diamond Jewel framing the Front of the Mega Manta Aquarium!
+	for seg = 0, 7 do
+		local a0 = (seg / 8) * math.pi
+		local a1 = ((seg + 1) / 8) * math.pi
+		local p0 = Vector3.new(ax + math.cos(a0) * 6.0, ay + 1.4 + math.sin(a0) * 5.2, az + 1.95)
+		local p1 = Vector3.new(ax + math.cos(a1) * 6.0, ay + 1.4 + math.sin(a1) * 5.2, az + 1.95)
+		makeSmoothPart({ name = "AtlasAquariumGoldArch_" .. tostring(seg + 1), size = Vector3.new(0.46, 0.46, (p1 - p0).Magnitude + 0.18), cf = CFrame.lookAt((p0 + p1) * 0.5, p1), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	end
+	local mantaGem = makeSmoothPart({ name = "AtlasArchDiamond", size = Vector3.new(1.8, 1.8, 0.76), cf = CFrame.new(ax, ay + 6.95, az + 2.05) * CFrame.Angles(0, 0, math.rad(45)), color = C_AQUA, material = Enum.Material.Neon, castShadow = false, parent = lm })
+	CollectionService:AddTag(mantaGem, "NightLantern")
+	mantaGem:SetAttribute("DayColor", C_AQUA)
+	-- Carved Dark-Slate Corner Spandrels & Rear Gallery Facade Framing!
+	for _, sx in ipairs({ -6.1, 6.1 }) do
+		makeSmoothPart({ name = "AtlasAquariumSpandrel", size = Vector3.new(0.75, 5.8, 0.75), cf = CFrame.new(ax + sx, ay + 2.9, az + 1.92), color = C_STONE_D, parent = lm })
+		makeSmoothPart({ name = "AtlasAquariumSpandrelCap", size = Vector3.new(1.05, 0.34, 1.05), cf = CFrame.new(ax + sx, ay + 5.8, az + 1.92), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	end
+	-- Rear Facade Ornate Gilded Arch Brackets flanking the Rear Infinity Cascade (Z = -11.65)
+	for _, rx in ipairs({ -5.6, 5.6 }) do
+		makeSmoothPart({ name = "AtlasRearFacadePillar", size = Vector3.new(0.82, 6.4, 0.82), cf = CFrame.new(rx, FLOOR2_Y + 3.2, -11.45), color = C_STONE_D, parent = lm })
+		makeSmoothPart({ name = "AtlasRearFacadeCap", size = Vector3.new(1.12, 0.36, 1.12), cf = CFrame.new(rx, FLOOR2_Y + 6.4, -11.45), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+		makeSmoothPart({ name = "AtlasRearFacadeKeystone", size = Vector3.new(0.95, 0.95, 0.42), cf = CFrame.new(rx * 1.95, FLOOR2_Y - 0.35, -11.65) * CFrame.Angles(0, 0, math.rad(45)), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	end
+	-- Animated Gliding 3D Sapphire & Violet Manta Ray swimming smoothly inside the Center 2F Mega Aquarium!
+	local mantaModel = Instance.new("Model")
+	mantaModel.Name = "AquariumMantaModel"
+	mantaModel.Parent = lm
+	local mantaBody = makeSmoothPart({ name = "AquariumMantaBody", size = Vector3.new(2.4, 0.45, 2.2), cf = CFrame.new(ax, ay + 3.4, az) * CFrame.Angles(math.rad(-8), 0, 0), color = C_SAPPHIRE, parent = mantaModel })
+	makeSmoothPart({ name = "AquariumMantaWingL", size = Vector3.new(3.2, 0.24, 1.6), cf = CFrame.new(ax - 2.3, ay + 3.65, az + 0.1) * CFrame.Angles(math.rad(-8), math.rad(14), math.rad(14)), color = C_VIOLET_L, material = Enum.Material.Neon, castShadow = false, parent = mantaModel })
+	makeSmoothPart({ name = "AquariumMantaWingR", size = Vector3.new(3.2, 0.24, 1.6), cf = CFrame.new(ax + 2.3, ay + 3.65, az + 0.1) * CFrame.Angles(math.rad(-8), math.rad(-14), math.rad(-14)), color = C_VIOLET_L, material = Enum.Material.Neon, castShadow = false, parent = mantaModel })
+	makeSmoothPart({ name = "AquariumMantaTail", size = Vector3.new(0.24, 0.20, 2.4), cf = CFrame.new(ax, ay + 3.2, az - 2.0), color = C_AQUA, material = Enum.Material.Neon, castShadow = false, parent = mantaModel })
+	mantaModel.PrimaryPart = mantaBody
+	mantaModel:SetAttribute("BobAmp", 0.45)
+	mantaModel:SetAttribute("BobSpeed", 1.85)
+	mantaModel:SetAttribute("SwayX", 1.85)
+	mantaModel:SetAttribute("PitchAmp", 5.5)
+	CollectionService:AddTag(mantaModel, "StallFloatBob")
+	for i, cOff in ipairs({ Vector3.new(-4.0, 1.35, 0.4), Vector3.new(-1.5, 1.25, -0.5), Vector3.new(2.0, 1.40, 0.5), Vector3.new(4.2, 1.30, -0.4) }) do
+		makeSmoothPart({ name = "AtlasTankCoral_" .. tostring(i), size = Vector3.new(1.5, 1.45, 1.1), cf = CFrame.new(Vector3.new(ax, ay, az) + cOff), color = if i % 2 == 1 then C_CORAL_P else C_CORAL_O, parent = lm })
+	end
+
+	-- 1st-Floor Interior Hall Furnishings: Glowing Celestial Star-Map Floor Mosaic + Twin Golden Reliquary Pedestals!
+	makeSmoothPart({ name = "Atlas1F_StarMosaic", size = Vector3.new(18.0, 0.08, 6.8), cf = CFrame.new(0, FLOOR1_Y + 0.04, -5.2), color = C_VIOLET, parent = lm })
+	makeSmoothPart({ name = "Atlas1F_StarGlow", size = Vector3.new(14.8, 0.09, 3.2), cf = CFrame.new(0, FLOOR1_Y + 0.05, -5.2), color = C_AQUA, material = Enum.Material.Neon, castShadow = false, parent = lm })
+	for _, rx in ipairs({ -9.6, 9.6 }) do
+		makeSmoothPart({ name = "AtlasReliquaryPedestal", size = Vector3.new(2.2, 2.2, 2.2), cf = CFrame.new(rx, FLOOR1_Y + 1.1, -6.4), color = C_STONE_D, parent = lm })
+		local rOrb = makeSmoothPart({ name = "AtlasReliquaryOrb", size = Vector3.new(1.3, 1.3, 1.3), cf = CFrame.new(rx, FLOOR1_Y + 2.85, -6.4), color = C_AQUA, material = Enum.Material.Neon, castShadow = false, parent = lm })
+		rOrb.Shape = Enum.PartType.Ball
+		CollectionService:AddTag(rOrb, "NightLantern")
+		rOrb:SetAttribute("DayColor", C_AQUA)
+	end
+
+	-- =========================================================================
+	-- 2. INFINITY MEGA AQUARIUM DOME + 3-RING CELESTIAL ORBITAL SPIRE + AQUA BEACON!
+	-- =========================================================================
+	-- Infinity Mega Aquarium Dome grounded solidly on circular dark-slate plinth (ZERO glass poking into 2F ceiling!)
+	local dx, dy, dz = 1.0, FLOOR3_Y, -2.4
+	local domeCol = makeWalkablePart({ name = "MegaDomeCollider", size = Vector3.new(6.4, 11.2, 11.2), cf = CFrame.new(dx, dy + 3.2, dz) * CFrame.Angles(0, 0, math.rad(90)), transparency = 1, castShadow = false, parent = lm })
+	domeCol.Shape = Enum.PartType.Cylinder
+	local domePlinth = makeSmoothPart({ name = "MegaDomePlinth", size = Vector3.new(1.60, 14.3, 14.3), cf = CFrame.new(dx, dy + 0.80, dz) * CFrame.Angles(0, 0, math.rad(90)), color = C_STONE_D, parent = lm })
+	domePlinth.Shape = Enum.PartType.Cylinder
+	local domeBase = makeSmoothPart({ name = "MegaDomeGoldBase", size = Vector3.new(0.46, 14.9, 14.9), cf = CFrame.new(dx, dy + 1.66, dz) * CFrame.Angles(0, 0, math.rad(90)), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	domeBase.Shape = Enum.PartType.Cylinder
+	local megaDome = makeSmoothPart({ name = "MegaAquariumDome", size = Vector3.new(14.2, 9.8, 14.2), cf = CFrame.new(dx, dy + 5.15, dz), color = Color3.fromRGB(98, 218, 255), material = Enum.Material.Glass, transparency = 0.52, castShadow = false, parent = lm })
+	megaDome.Shape = Enum.PartType.Ball
+	local megaWater = makeSmoothPart({ name = "MegaDomeWater", size = Vector3.new(12.6, 8.2, 12.6), cf = CFrame.new(dx, dy + 4.55, dz), color = C_WATER, material = Enum.Material.Glass, transparency = 0.68, castShadow = false, parent = lm })
+	megaWater.Shape = Enum.PartType.Ball
+	for i, cOff in ipairs({ Vector3.new(-3.0, 2.8, 2.2), Vector3.new(3.2, 3.0, -2.0), Vector3.new(0.4, 2.6, 3.6), Vector3.new(-1.8, 3.2, -3.2) }) do
+		makeSmoothPart({ name = "MegaDomeCoral_" .. tostring(i), size = Vector3.new(1.8, 2.6, 1.6), cf = CFrame.new(Vector3.new(dx, dy, dz) + cOff), color = if i % 2 == 1 then C_CORAL_P else C_VIOLET_L, parent = lm })
+	end
+
+	-- CELESTIAL ORBITAL SPIRE (Apex of Mega Aquarium Dome: Y = 25.0..38.8 — Deep Cosmic Orb + 3 LIVE SPINNING Golden Gyroscopic Rings!)
+	local ox, oy, oz = dx, dy + 15.8, dz
+	makeSmoothPart({ name = "OrbitalSpireStem", size = Vector3.new(1.8, 6.4, 1.8), cf = CFrame.new(ox, dy + 11.8, oz), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	local orbitalCore = makeSmoothPart({ name = "CelestialOrbitalCore", size = Vector3.new(4.1, 4.1, 4.1), cf = CFrame.new(ox, oy, oz), color = Color3.fromRGB(116, 62, 224), material = Enum.Material.Neon, castShadow = false, parent = lm })
+	orbitalCore.Shape = Enum.PartType.Ball
+	CollectionService:AddTag(orbitalCore, "NightLantern")
+	orbitalCore:SetAttribute("DayColor", Color3.fromRGB(116, 62, 224))
+	local orbitalSpireTop = makeSmoothPart({ name = "CelestialOrbitalCrownTip", size = Vector3.new(0.85, 3.6, 0.85), cf = CFrame.new(ox, oy + 4.4, oz) * CFrame.Angles(0, math.rad(45), 0), color = C_AQUA, material = Enum.Material.Neon, castShadow = false, parent = lm })
+	CollectionService:AddTag(orbitalSpireTop, "NightLantern")
+	orbitalSpireTop:SetAttribute("DayColor", C_AQUA)
+	orbitalSpireTop:SetAttribute("BobAmp", 0.36)
+	orbitalSpireTop:SetAttribute("BobSpeed", 2.1)
+	orbitalSpireTop:SetAttribute("SpinSpeed", 0.95)
+	CollectionService:AddTag(orbitalSpireTop, "StallFloatBob")
+	local orbEmit = Instance.new("ParticleEmitter")
+	orbEmit.Name = "AtlasOrbitalSparkles"
+	orbEmit.Color = ColorSequence.new(C_AQUA, C_VIOLET_L)
+	orbEmit.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.48), NumberSequenceKeypoint.new(1, 0) })
+	orbEmit.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.10), NumberSequenceKeypoint.new(1, 1) })
+	orbEmit.Lifetime = NumberRange.new(1.2, 2.2)
+	orbEmit.Rate = 14
+	orbEmit.Speed = NumberRange.new(1.6, 3.4)
+	orbEmit.SpreadAngle = Vector2.new(90, 90)
+	orbEmit.LightEmission = 0.95
+	orbEmit.Parent = orbitalSpireTop
+
+	-- 3 Counter-Rotating Golden Gyroscopic Orbital Rings (LIVE animated via DioramaMotionController!)
+	for rIdx, spec in ipairs({ { 8.4, 18, 12, -16, 0.52 }, { 6.8, -24, -18, 24, -0.74 }, { 5.4, 58, 22, 10, 0.96 } }) do
+		local ringCF = CFrame.new(ox, oy, oz) * CFrame.Angles(math.rad(spec[2]), math.rad(spec[3]), math.rad(spec[4]))
+		local rad = spec[1]
+		local ringModel = Instance.new("Model")
+		ringModel.Name = "OrbitalRingModel_" .. tostring(rIdx)
+		ringModel.Parent = lm
+		local ringPivot = makeSmoothPart({
+			name = "OrbitalRingPivot_" .. tostring(rIdx),
+			size = Vector3.new(0.3, 0.3, 0.3),
+			cf = ringCF,
+			color = C_GOLD,
+			transparency = 1,
+			castShadow = false,
+			parent = ringModel,
+		})
+		ringModel.PrimaryPart = ringPivot
+		for seg = 0, 11 do
+			local a0 = (seg / 12) * math.pi * 2
+			local a1 = ((seg + 1) / 12) * math.pi * 2
+			local p0 = Vector3.new(math.cos(a0) * rad, 0, math.sin(a0) * rad)
+			local p1 = Vector3.new(math.cos(a1) * rad, 0, math.sin(a1) * rad)
+			makeSmoothPart({
+				name = "OrbitalRing_" .. tostring(rIdx),
+				size = Vector3.new(0.32, 0.32, (p1 - p0).Magnitude + 0.16),
+				cf = ringCF * CFrame.lookAt((p0 + p1) * 0.5, p1),
+				color = C_GOLD,
+				material = Enum.Material.Metal,
+				parent = ringModel,
+			})
+			if seg % 4 == 0 then
+				local starGem = makeSmoothPart({ name = "OrbitalStarNode", size = Vector3.new(0.82, 0.82, 0.82), cf = ringCF * CFrame.new(p0), color = C_AQUA, material = Enum.Material.Neon, castShadow = false, parent = ringModel })
+				starGem.Shape = Enum.PartType.Ball
+				CollectionService:AddTag(starGem, "NightLantern")
+				starGem:SetAttribute("DayColor", C_AQUA)
+			end
+		end
+		ringModel:SetAttribute("SpinSpeed", spec[5])
+		CollectionService:AddTag(ringModel, "StallOrbitalRing")
+	end
+
+	-- Right-Wing AQUA CRYSTAL BEACON SPIRE (High-Contrast Dark Slate + Translucent Sapphire Glass + Animated Levitating Tip!)
+	local bx, bz = 13.8, -4.2
+	makeSmoothPart({ name = "AtlasBeaconBase", size = Vector3.new(3.8, 4.4, 3.8), cf = CFrame.new(bx, FLOOR3_Y + 2.2, bz) * CFrame.Angles(0, math.rad(45), 0), color = C_STONE_D, parent = lm })
+	makeSmoothPart({ name = "AtlasBeaconGoldCollar1", size = Vector3.new(4.2, 0.42, 4.2), cf = CFrame.new(bx, FLOOR3_Y + 4.45, bz) * CFrame.Angles(0, math.rad(45), 0), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	makeSmoothPart({ name = "AtlasBeaconMid", size = Vector3.new(2.7, 3.8, 2.7), cf = CFrame.new(bx, FLOOR3_Y + 6.45, bz) * CFrame.Angles(0, math.rad(45), 0), color = C_PEARL, parent = lm })
+	makeSmoothPart({ name = "AtlasBeaconGoldCollar2", size = Vector3.new(3.1, 0.36, 3.1), cf = CFrame.new(bx, FLOOR3_Y + 8.45, bz) * CFrame.Angles(0, math.rad(45), 0), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	-- 4 Angled Deep Translucent Amethyst Crystal Prongs flaring around the spire waist
+	for _, angDeg in ipairs({ 0, 90, 180, 270 }) do
+		local rad = math.rad(angDeg)
+		local pCF = CFrame.new(bx + math.cos(rad) * 1.95, FLOOR3_Y + 7.4, bz + math.sin(rad) * 1.95)
+			* CFrame.Angles(0, -rad, math.rad(-18))
+		makeSmoothPart({ name = "AtlasBeaconProng", size = Vector3.new(0.76, 4.6, 0.76), cf = pCF, color = Color3.fromRGB(98, 44, 206), material = Enum.Material.Glass, transparency = 0.20, castShadow = false, parent = lm })
+	end
+	-- Translucent Deep Sapphire Crystal Obelisk + Concentrated Inner Neon Core + Levitating Apex Tip!
+	makeSmoothPart({ name = "AtlasAquaBeaconCrystal", size = Vector3.new(1.85, 5.6, 1.85), cf = CFrame.new(bx, FLOOR3_Y + 11.4, bz) * CFrame.Angles(0, math.rad(45), 0), color = Color3.fromRGB(28, 138, 224), material = Enum.Material.Glass, transparency = 0.22, castShadow = false, parent = lm })
+	local beaconCore = makeSmoothPart({ name = "AtlasAquaBeaconCore", size = Vector3.new(0.76, 4.6, 0.76), cf = CFrame.new(bx, FLOOR3_Y + 11.4, bz) * CFrame.Angles(0, math.rad(45), 0), color = C_AQUA, material = Enum.Material.Neon, castShadow = false, parent = lm })
+	CollectionService:AddTag(beaconCore, "NightLantern")
+	beaconCore:SetAttribute("DayColor", C_AQUA)
+	local beaconTip = makeSmoothPart({ name = "AtlasAquaBeaconTip", size = Vector3.new(0.95, 3.8, 0.95), cf = CFrame.new(bx, FLOOR3_Y + 16.0, bz) * CFrame.Angles(0, math.rad(45), 0), color = C_AQUA, material = Enum.Material.Neon, castShadow = false, parent = lm })
+	CollectionService:AddTag(beaconTip, "NightLantern")
+	beaconTip:SetAttribute("DayColor", C_AQUA)
+	beaconTip:SetAttribute("BobAmp", 0.44)
+	beaconTip:SetAttribute("BobSpeed", 2.0)
+	beaconTip:SetAttribute("SpinSpeed", 0.88)
+	CollectionService:AddTag(beaconTip, "StallFloatBob")
+	local bSp = Instance.new("ParticleEmitter")
+	bSp.Name = "AtlasBeaconSparkles"
+	bSp.Color = ColorSequence.new(C_AQUA, Color3.fromRGB(255, 255, 255))
+	bSp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.40), NumberSequenceKeypoint.new(1, 0) })
+	bSp.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.12), NumberSequenceKeypoint.new(1, 1) })
+	bSp.Lifetime = NumberRange.new(1.0, 1.9)
+	bSp.Rate = 10
+	bSp.Speed = NumberRange.new(1.4, 2.8)
+	bSp.SpreadAngle = Vector2.new(80, 80)
+	bSp.LightEmission = 0.95
+	bSp.Parent = beaconTip
+
+	-- =========================================================================
+	-- 3. TWIN MANTA WING CANOPIES, 4 INFINITY WATERFALLS, SKY GARDEN & TWIN SKIFFS!
+	-- =========================================================================
+	-- Twin Sweeping Deep Royal-Indigo & Antique Gold Manta Wing Canopies (rich high contrast, zero pastel wash!)
+	makeSmoothPart({ name = "MantaWingCanopy_L", size = Vector3.new(8.6, 0.34, 11.4), cf = CFrame.new(-14.6, FLOOR3_Y + 5.2, -1.6) * CFrame.Angles(0, 0, math.rad(22)), color = C_VIOLET, parent = lm })
+	makeSmoothPart({ name = "MantaWingGoldRim_L", size = Vector3.new(8.8, 0.28, 1.2), cf = CFrame.new(-14.6, FLOOR3_Y + 5.2, 4.4) * CFrame.Angles(0, 0, math.rad(22)), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	makeSmoothPart({ name = "MantaWingCanopy_R", size = Vector3.new(8.4, 0.34, 11.4), cf = CFrame.new(14.4, FLOOR3_Y + 5.2, -1.6) * CFrame.Angles(0, 0, math.rad(-22)), color = C_VIOLET, parent = lm })
+	makeSmoothPart({ name = "MantaWingGoldRim_R", size = Vector3.new(8.6, 0.28, 1.2), cf = CFrame.new(14.4, FLOOR3_Y + 5.2, 4.4) * CFrame.Angles(0, 0, math.rad(-22)), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	-- Sweeping Harmonic Whale-Bone Arch supporting the Colossal Atlas Whale!
+	buildWhaleBoneArch(lm, "AtlasHarmonicWhaleArch", Vector3.new(-15.6, FLOOR3_Y + 0.6, 4.8), Vector3.new(6.8, FLOOR3_Y + 0.6, 4.8), 6.2, 2.2, 5)
+
+	-- 4 CASCADING INFINITY WATERFALLS (Front-Left, Front-Right, East Spire & MASSIVE Rear Centerpiece Cascade!)
+	addInfinityWaterfall("InfinityWaterfall_FrontL", -10.8, FLOOR3_Y, FLOOR1_Y, 6.4, 2.4)
+	addInfinityWaterfall("InfinityWaterfall_FrontR",  10.2, FLOOR3_Y, FLOOR1_Y, 6.4, 2.4)
+	addInfinityWaterfall("InfinityWaterfall_Spire",   15.2, FLOOR3_Y + 6.0, FLOOR2_Y, -1.2, 2.0)
+	addInfinityWaterfall("InfinityWaterfall_Rear",     0.0, FLOOR3_Y, FLOOR1_Y, -11.6, 5.4)
+
+	-- Twin Front & Rear Royal Purple Atlas Banners (✦)
+	addAtlasBanner("AtlasBanner_FrontL", CFrame.new(-7.4, FLOOR3_Y - 1.0, 6.65), Vector3.new(2.15, 3.8, 0.14), Enum.NormalId.Back)
+	addAtlasBanner("AtlasBanner_FrontR", CFrame.new( 7.4, FLOOR3_Y - 1.0, 6.65), Vector3.new(2.15, 3.8, 0.14), Enum.NormalId.Back)
+	addAtlasBanner("AtlasBanner_RearL",  CFrame.new(-7.4, FLOOR3_Y - 1.0, -11.65), Vector3.new(2.15, 3.8, 0.14), Enum.NormalId.Front)
+	addAtlasBanner("AtlasBanner_RearR",  CFrame.new( 7.4, FLOOR3_Y - 1.0, -11.65), Vector3.new(2.15, 3.8, 0.14), Enum.NormalId.Front)
+
+	-- 6 Floating Bioluminescent Jellyfish Lamps & 3rd-Floor Sky Garden Coastal Palms!
+	drawJellyfishLantern(lm, "AtlasJelly_3FLeft",   Vector3.new(-15.2, FLOOR3_Y + 3.2,  4.4), C_VIOLET_L, C_AQUA, 1.05)
+	drawJellyfishLantern(lm, "AtlasJelly_3FRight",  Vector3.new( 15.2, FLOOR3_Y + 3.2,  4.4), C_VIOLET_L, C_AQUA, 1.05)
+	drawJellyfishLantern(lm, "AtlasJelly_2FLeft",   Vector3.new(-10.8, FLOOR2_Y + 4.4,  4.6), C_VIOLET_L, C_AQUA, 0.95)
+	drawJellyfishLantern(lm, "AtlasJelly_2FRight",  Vector3.new( 10.8, FLOOR2_Y + 4.4,  4.6), C_VIOLET_L, C_AQUA, 0.95)
+	drawJellyfishLantern(lm, "AtlasJelly_1FHall",   Vector3.new(  0.0, FLOOR2_Y - 1.5, -5.2), C_VIOLET_L, C_AQUA, 1.00)
+	drawJellyfishLantern(lm, "AtlasJelly_Rear3F",   Vector3.new( -8.6, FLOOR3_Y + 3.2, -9.8), C_VIOLET_L, C_AQUA, 1.00)
+
+	for idx, ps in ipairs({
+		{ x = -14.8, y = FLOOR3_Y + 1.8, z = -9.6, lean = 12 },
+		{ x = -14.8, y = FLOOR3_Y + 1.8, z =  4.6, lean = 10 },
+		{ x =  14.8, y = FLOOR3_Y + 1.8, z =  4.6, lean = -10 },
+		{ x = -14.8, y = FLOOR2_Y + 1.8, z = -10.2, lean = 12 },
+		{ x =  14.8, y = FLOOR2_Y + 1.8, z = -10.2, lean = -12 },
+	}) do
+		makeSmoothPart({ name = "AtlasSkyPalmTrunk_" .. tostring(idx), size = Vector3.new(0.46, 3.2, 0.46), cf = CFrame.new(ps.x, ps.y, ps.z) * CFrame.Angles(0, 0, math.rad(ps.lean)), color = theme.woodMid, parent = lm })
+		for _, rotY in ipairs({ 0, 90, 180, 270 }) do
+			makeSmoothPart({ name = "AtlasSkyPalmLeaf", size = Vector3.new(2.3, 0.20, 0.86), cf = CFrame.new(ps.x, ps.y + 1.65, ps.z) * CFrame.Angles(0, math.rad(rotY), math.rad(22)), color = C_LEAF, parent = lm })
+		end
+	end
+
+	-- Twin Moored Royal Sailing Skiffs (Front-Left & Front-Right of the Grand Celestial Port!)
+	for _, sk in ipairs({ { x = -17.4, z = 6.2, yaw = 16, col = theme.woodMid }, { x = 16.8, z = 6.2, yaw = -16, col = C_VIOLET } }) do
+		local scf = CFrame.new(sk.x, -1.05, sk.z) * CFrame.Angles(0, math.rad(sk.yaw), 0)
+		makeSmoothPart({ name = "AtlasPortSkiffHull", size = Vector3.new(4.4, 0.86, 1.8), cf = scf, color = sk.col, parent = lm })
+		makeSmoothPart({ name = "AtlasPortSkiffGold", size = Vector3.new(4.6, 0.22, 1.98), cf = scf * CFrame.new(0, 0.42, 0), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+		makeSmoothPart({ name = "AtlasPortSkiffMast", size = Vector3.new(0.18, 3.8, 0.18), cf = scf * CFrame.new(0, 2.1, 0), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+		makeSmoothPart({ name = "AtlasPortSkiffSail", size = Vector3.new(2.4, 2.5, 0.12), cf = scf * CFrame.new(0.4, 2.3, 0) * CFrame.Angles(0, math.rad(10), math.rad(-8)), color = C_PEARL, parent = lm })
+	end
+end
+
+-- Level 10: The Oceanic Atlas (Mythic Craft — Walkable 3-Story Citadel, Colossal Atlas Whale, Mega Dome & Orbital Spire!)
+local function buildTheOceanicAtlas(): Model
+	local theme = LEVEL_THEMES[10]
+
+	local model = Instance.new("Model")
+	model.Name = "MarketStall_Lv10"
+
+	local pivot = makeSmoothPart({
+		name = "StallPivot",
+		size = Vector3.new(0.4, 0.4, 0.4),
+		cf = CFrame.new(0, 0, 0),
+		color = Color3.fromRGB(255, 255, 255),
+		transparency = 1,
+		castShadow = false,
+		parent = model,
+	})
+	model.PrimaryPart = pivot
+
+	-- Colossal 3-Story Mythic Citadel Grid: V = 0.58 studs (~41.6w x ~23.6d!)
+	local g = MagicaVoxelKit.createGrid(0.58)
+
+	local pal: MagicaVoxelKit.VoxelPalette = {
+		woodWarm = { color = theme.woodWarm },
+		woodMid = { color = theme.woodMid },
+		woodDark = { color = theme.woodDark },
+		woodSeam = { color = theme.woodSeam },
+		woodLight = { color = theme.woodLight },
+		pearl = { color = Color3.fromRGB(64, 74, 112) },      -- Deep Twilight Slate-Stone (replaces washed-out white!)
+		stoneMid = { color = Color3.fromRGB(52, 62, 96) },    -- Rich Abyssal Slate Masonry
+		stoneDark = { color = Color3.fromRGB(32, 38, 64) },   -- Deep Shadow Obsidian Stone
+		gold = { color = Color3.fromRGB(214, 162, 44), material = Enum.Material.Metal },
+		aquaCrystal = { color = Color3.fromRGB(56, 208, 240), material = Enum.Material.Neon, nightLantern = true },
+		amethyst = { color = Color3.fromRGB(134, 76, 224), material = Enum.Material.Neon, nightLantern = true },
+		violet = { color = Color3.fromRGB(52, 24, 118) },
+		coralPink = { color = Color3.fromRGB(212, 66, 140) },
+		coralViolet = { color = Color3.fromRGB(122, 54, 208) },
+		rope = { color = Color3.fromRGB(214, 172, 66), material = Enum.Material.Metal },
+		iceBright = { color = Color3.fromRGB(210, 230, 244) },
+		iceMid = { color = Color3.fromRGB(124, 190, 232) },
+	}
+
+	local function drawAtlasPillar(px: number, pz: number, yTop: number)
+		g:fillBox(px, 3, pz, px + 1, yTop, pz + 1, "pearl", false)
+		g:fillBox(px, 3, pz, px + 1, 4, pz + 1, "stoneDark", false)
+		g:fillBox(px, 5, pz, px + 1, 5, pz + 1, "gold", false)
+		g:fillBox(px, yTop - 1, pz, px + 1, yTop - 1, pz + 1, "gold", false)
+		g:fillBox(px, yTop, pz, px + 1, yTop, pz + 1, "violet", false)
+		g:fillBox(px, 7, pz + 1, px, yTop - 3, pz + 1, "aquaCrystal", false)
+		g:fillBox(px, 7, pz, px, yTop - 3, pz, "amethyst", false)
+	end
+
+	-- =========================================================================
+	-- 1. GRAND CELESTIAL DOCK (PORT: ix = -35..+35, iz = -23..+15 -> 41.2w x 22.6d!)
+	-- =========================================================================
+	g:fillBox(-35, 0, -23, 35, 1, -22, "stoneDark", false)
+	g:fillBox(-35, 0, 14, 35, 1, 15, "stoneDark", false)
+	g:fillBox(-35, 0, -22, -34, 1, 14, "stoneMid", false)
+	g:fillBox(34, 0, -22, 35, 1, 14, "stoneMid", false)
+	-- Central Royal Port Entrance Steps (ix = -7..+7, iz = +15..+16)
+	g:fillBox(-7, 0, 16, 7, 1, 16, "pearl", false)
+	g:fillBox(-6, 1, 15, 6, 1, 15, "gold", false)
+	-- Deep Rear Port Entry Steps (ix = -9..+9, iz = -24)
+	g:fillBox(-9, 0, -24, 9, 1, -24, "pearl", false)
+	g:fillBox(-8, 1, -23, 8, 1, -23, "gold", false)
+
+	-- Wide Celestial Port Deck (iy = 2 -> top Y = -0.30!)
+	g:fillBox(-35, 2, -23, 35, 2, 15, "woodWarm", false)
+	for _, sz in ipairs({ -18, -11, -4, 3, 10 }) do
+		g:fillBox(-34, 2, sz, 34, 2, sz, "woodSeam", false)
+	end
+	g:fillBox(-35, 2, -23, 35, 2, -23, "pearl", false)
+	g:fillBox(-35, 2, 15, 35, 2, 15, "pearl", false)
+	g:fillBox(-35, 2, -22, -35, 2, 14, "pearl", false)
+	g:fillBox(35, 2, -22, 35, 2, 14, "pearl", false)
+
+	-- Glowing Amethyst & Aqua Crystal Bollards + Golden Chains (Front + Deep Rear!)
+	for _, bx in ipairs({ -34, -24, -15, -8, 7, 14, 23, 33 }) do
+		g:fillBox(bx, 0, 14, bx + 1, 5, 15, "stoneMid", false)
+		g:fillBox(bx, 6, 14, bx + 1, 6, 15, "gold", false)
+		g:fillBox(bx, 7, 15, bx, 8, 15, if (bx % 2 == 0) then "aquaCrystal" else "amethyst", false)
+	end
+	for _, bx in ipairs({ -34, -18, 16, 33 }) do
+		g:fillBox(bx, 0, -23, bx + 1, 5, -22, "stoneMid", false)
+		g:fillBox(bx, 6, -23, bx + 1, 6, -22, "gold", false)
+		g:fillBox(bx, 7, -23, bx, 8, -23, "aquaCrystal", false)
+	end
+	g:fillBox(-32, 4, 15, -25, 4, 15, "rope", false)
+	g:fillBox(-22, 4, 15, -16, 4, 15, "rope", false)
+	g:fillBox(16, 4, 15, 22, 4, 15, "rope", false)
+	g:fillBox(25, 4, 15, 32, 4, 15, "rope", false)
+
+	-- =========================================================================
+	-- 2. FRONT-LEFT LUXURY FISH DISPLAY COUNTER + CRUSHED ICE BED
+	-- =========================================================================
+	-- Counter spans ix: -24..-4, iz: +4..+10 -> crushed ice top at iy = 7 (local Y = +2.60!)
+	g:fillBox(-24, 3, 4, -4, 6, 10, "stoneMid", false)
+	g:fillBox(-24, 4, 10, -4, 4, 10, "violet", false)
+	g:fillBox(-24, 5, 10, -4, 5, 10, "gold", false)
+	g:fillBox(-24, 7, 10, -4, 7, 10, "pearl", false)
+	g:fillBox(-24, 7, 4, -24, 7, 10, "pearl", false)
+	g:fillBox(-4, 7, 4, -4, 7, 10, "pearl", false)
+	g:fillBox(-24, 7, 4, -4, 8, 4, "pearl", false)
+	for _, bx in ipairs({ -24, -17, -11, -4 }) do
+		g:fillBox(bx, 3, 10, bx, 7, 10, "gold", false)
+	end
+	g:fillBox(-23, 7, 5, -5, 7, 9, "iceBright", false)
+	g:fillBox(-20, 7, 6, -12, 7, 8, "iceMid", false)
+	g:fillBox(-10, 7, 6, -6, 7, 8, "iceMid", false)
+
+	-- =========================================================================
+	-- 3. CITADEL COLONNADE PILLARS (CLEAR OF SYMMETRICAL STAIRCASE BAYS!)
+	-- =========================================================================
+	drawAtlasPillar(-32, 11, 14)
+	drawAtlasPillar(-10, 11, 14)
+	drawAtlasPillar(9, 11, 14)
+	drawAtlasPillar(31, 11, 14)
+	drawAtlasPillar(-32, -20, 14)
+	drawAtlasPillar(-12, -20, 14)
+	drawAtlasPillar(11, -20, 14)
+	drawAtlasPillar(31, -20, 14)
+	-- Gilded Archway Lintels (Front & Deep Rear!)
+	g:fillBox(-32, 14, 11, 32, 14, 12, "violet", false)
+	g:fillBox(-32, 13, 12, 32, 13, 12, "gold", false)
+	g:fillBox(-32, 14, -20, 32, 14, -19, "violet", false)
+	g:fillBox(-32, 13, -20, 32, 13, -20, "gold", false)
+
+	-- =========================================================================
+	-- 4. LUSH MYTHIC CORAL GARDENS FLANKING PORT & REAR TERRACES!
+	-- =========================================================================
+	for _, gd in ipairs({
+		{ -33, -31, 8, 10, "coralPink" },
+		{ 31, 33, 8, 10, "coralViolet" },
+		{ -14, -11, -23, -21, "coralPink" },
+		{ 11, 14, -23, -21, "coralViolet" },
+		{ -33, -31, -18, -15, "coralViolet" },
+		{ 31, 33, -18, -15, "coralPink" },
+	}) do
+		g:fillBox(gd[1], 3, gd[3], gd[2], 4, gd[4], "stoneDark", false)
+		g:fillBox(gd[1], 5, gd[3], gd[2], 8, gd[4], gd[5], false)
+	end
+
+	-- Compile Citadel Voxel Architecture + 1F Royal Portal Glow (#1)
+	MagicaVoxelKit.compile(g, pal, {
+		name = "StallMainVoxels",
+		originCF = CFrame.new(0, -1.75, 0),
+		parent = model,
+		defaultCanCollide = false,
+		defaultCanQuery = false,
+		lightColor = Color3.fromRGB(182, 132, 255),
+		lightOffset = Vector3.new(0, 3.6, 7.0),
+		lightRange = 30,
+		lightDayBrightness = 0.12,
+		lightNightBrightness = 1.05,
+		tagAsRemodel = false,
+	})
+
+	-- Seven additional Night-Tide PointLights (8 total!): balanced for rich bioluminescent contrast with zero washout!
+	addNightLanternLight(model, "OrbitalApexLight", Vector3.new(1.0, 29.8, -2.4), Color3.fromRGB(158, 102, 248), 40, 1.25, 0.12)
+	addNightLanternLight(model, "AquaBeaconLight", Vector3.new(13.8, 28.2, -4.2), Color3.fromRGB(72, 222, 248), 38, 1.25, 0.12)
+	addNightLanternLight(model, "MegaDomeLight", Vector3.new(1.0, 18.2, -2.4), Color3.fromRGB(72, 212, 246), 30, 1.05, 0.12)
+	addNightLanternLight(model, "MantaAquariumLight", Vector3.new(0, 10.2, 2.2), Color3.fromRGB(72, 216, 246), 26, 0.98, 0.12)
+	addNightLanternLight(model, "SkyGardenLight", Vector3.new(-12.0, 17.5, 1.0), Color3.fromRGB(148, 122, 246), 28, 0.95, 0.12)
+	addNightLanternLight(model, "AtlasHallLight", Vector3.new(0, 5.2, -5.2), Color3.fromRGB(132, 158, 246), 26, 0.95, 0.12)
+	addNightLanternLight(model, "RearCascadeLight", Vector3.new(0, 6.2, -11.8), Color3.fromRGB(72, 224, 248), 28, 1.00, 0.12)
+
+	-- Build Landmarks (Walkable 3F Sky Garden, Symmetrical Stairs, Mega Manta Aquarium, Orbital Spire, 4 Waterfalls!)
+	buildOceanicAtlasLandmarks(model, theme)
+	-- Build Colossal 3D Sculpted Celestial Atlas Whale arcing across the 3rd-Floor Sky Garden!
+	buildAtlasWhaleSculpture(model, theme)
+	-- Chalkboard Menu beside Central Royal Entrance
+	buildChalkboardMenu(model, theme, CFrame.new(6.6, -0.25, 7.6) * CFrame.Angles(0, math.rad(-14), 0))
+
+	CollectionService:AddTag(model, "MagicaVoxelArt")
+	return model
+end
+
 -- =============================================================================
 -- 10-TIER PROGRESSIVE PHYSICAL SCALE SYSTEM, DYNAMIC SLOTS & DYNAMIC CASHIER
 -- =============================================================================
--- Every tier visibly scales up in width, depth, and height around FLOOR_Y (-1.55) while
--- keeping front eaves <= +4.85 (clear of NpcCounter at +6.5) by growing cleanly back into -Z!
+-- Every tier visibly scales up in width, depth, and height around FLOOR_Y (-1.55);
+-- Lv.8–Lv.10 push forward toward Harbor Boulevard (dynamic NpcCounter) AND Lv.9–Lv.10 scale deep rearward (3-story!)
 export type TierLayoutSpec = {
 	scale: number,
 	zShift: number,
@@ -4735,29 +7175,31 @@ export type TierLayoutSpec = {
 	iceCenterZ: number,
 	iceHalfD: number,
 	-- Approximate scaled solid collider box (width, height, depth) around (0, FLOOR_Y + h/2, zShift):
-	-- (Ignored when hasWalkableInterior == true, since walkable tiers provide precision 1F/2F/stair/counter colliders!)
+	-- (Ignored when hasWalkableInterior == true, since walkable tiers provide precision 1F/2F/3F/stair/counter colliders!)
 	colW: number,
 	colH: number,
 	colD: number,
-	-- Dynamic per-tier CashRegister local offset (X, Z) hugging right beside this tier's right edge!
+	-- Dynamic per-tier CashRegister local offset (X, Z) + yaw (0 = front-right Lv.1-7; 180 = Rear Courtyard Lv.8-10!)
 	cashX: number,
 	cashZ: number,
-	-- True for walkable 2-story landmarks (Lv.6–Lv.10) that embed their own walkable floors, stairs & counter collider
+	cashYawDeg: number?,
+	-- Dynamic per-tier NpcCounter local Z offset (stays 6.5 for Lv.1-7, slides toward Harbor Boulevard for Lv.8-10!)
+	npcZ: number?,
+	-- True for walkable multi-story landmarks (Lv.6–Lv.10) that embed their own walkable floors, stairs & counter collider
 	hasWalkableInterior: boolean?,
 }
 
 local TIER_SPECS: { [number]: TierLayoutSpec } = {
-	[1]  = { scale = 0.76, zShift =  0.00, iceCenterX =  0.0, iceHalfW = 4.9, iceTopY = 1.65, iceCenterZ = 0.0, iceHalfD = 1.1, colW = 10.6, colH = 3.2, colD = 4.2,  cashX = 10.3, cashZ = 1.2 },
-	[2]  = { scale = 0.86, zShift =  0.00, iceCenterX = -0.4, iceHalfW = 4.9, iceTopY = 1.65, iceCenterZ = 0.0, iceHalfD = 1.1, colW = 14.0, colH = 3.4, colD = 4.8,  cashX = 12.2, cashZ = 1.6 },
-	[3]  = { scale = 0.97, zShift =  0.00, iceCenterX = -0.6, iceHalfW = 4.7, iceTopY = 1.65, iceCenterZ = 0.0, iceHalfD = 1.1, colW = 16.4, colH = 3.6, colD = 5.6,  cashX = 13.6, cashZ = 2.0 },
-	[4]  = { scale = 1.10, zShift = -0.35, iceCenterX = -0.6, iceHalfW = 4.7, iceTopY = 1.65, iceCenterZ = 0.0, iceHalfD = 1.1, colW = 19.0, colH = 3.8, colD = 6.4,  cashX = 15.0, cashZ = 2.6 },
-	[5]  = { scale = 1.00, zShift = -0.60, iceCenterX = -1.7, iceHalfW = 4.8, iceTopY = 1.99, iceCenterZ = 0.0, iceHalfD = 1.2, colW = 21.6, colH = 4.0, colD = 7.2,  cashX = 16.2, cashZ = 3.4 },
-	[6]  = { scale = 1.00, zShift = -0.95, iceCenterX = -2.2, iceHalfW = 5.0, iceTopY = 2.16, iceCenterZ = 0.2, iceHalfD = 1.2, colW = 24.4, colH = 4.2, colD = 8.4,  cashX = 17.5, cashZ = 4.0, hasWalkableInterior = true },
-	[7]  = { scale = 1.00, zShift = -1.75, iceCenterX = -2.6, iceHalfW = 5.4, iceTopY = 2.33, iceCenterZ = 0.2, iceHalfD = 1.2, colW = 27.6, colH = 4.4, colD = 9.8,  cashX = 19.0, cashZ = 4.6, hasWalkableInterior = true },
-	-- Progressive scaled walkable 2-story placeholder slots for Lv.8..Lv.10 until bespoke blueprints arrive:
-	[8]  = { scale = 1.07, zShift = -2.20, iceCenterX = -2.6, iceHalfW = 5.4, iceTopY = 2.33, iceCenterZ = 0.2, iceHalfD = 1.2, colW = 29.6, colH = 4.6, colD = 10.6, cashX = 20.0, cashZ = 4.9, hasWalkableInterior = true },
-	[9]  = { scale = 1.14, zShift = -2.65, iceCenterX = -2.6, iceHalfW = 5.4, iceTopY = 2.33, iceCenterZ = 0.2, iceHalfD = 1.2, colW = 31.6, colH = 4.8, colD = 11.4, cashX = 21.0, cashZ = 5.2, hasWalkableInterior = true },
-	[10] = { scale = 1.21, zShift = -2.75, iceCenterX = -2.6, iceHalfW = 5.4, iceTopY = 2.33, iceCenterZ = 0.2, iceHalfD = 1.2, colW = 33.6, colH = 5.0, colD = 12.2, cashX = 22.0, cashZ = 5.6, hasWalkableInterior = true },
+	[1]  = { scale = 0.76, zShift =  0.00, iceCenterX =  0.0, iceHalfW = 4.9, iceTopY = 1.65, iceCenterZ = 0.00, iceHalfD = 1.10, colW = 10.6, colH = 3.2, colD = 4.2,  cashX = 10.3, cashZ =   1.2, cashYawDeg =   0, npcZ =  6.5 },
+	[2]  = { scale = 0.86, zShift =  0.00, iceCenterX = -0.4, iceHalfW = 4.9, iceTopY = 1.65, iceCenterZ = 0.00, iceHalfD = 1.10, colW = 14.0, colH = 3.4, colD = 4.8,  cashX = 12.2, cashZ =   1.6, cashYawDeg =   0, npcZ =  6.5 },
+	[3]  = { scale = 0.97, zShift =  0.00, iceCenterX = -0.6, iceHalfW = 4.7, iceTopY = 1.65, iceCenterZ = 0.00, iceHalfD = 1.10, colW = 16.4, colH = 3.6, colD = 5.6,  cashX = 13.6, cashZ =   2.0, cashYawDeg =   0, npcZ =  6.5 },
+	[4]  = { scale = 1.10, zShift = -0.35, iceCenterX = -0.6, iceHalfW = 4.7, iceTopY = 1.65, iceCenterZ = 0.00, iceHalfD = 1.10, colW = 19.0, colH = 3.8, colD = 6.4,  cashX = 15.0, cashZ =   2.6, cashYawDeg =   0, npcZ =  6.5 },
+	[5]  = { scale = 1.00, zShift = -0.60, iceCenterX = -1.7, iceHalfW = 4.8, iceTopY = 1.99, iceCenterZ = 0.00, iceHalfD = 1.20, colW = 21.6, colH = 4.0, colD = 7.2,  cashX = 16.2, cashZ =   3.4, cashYawDeg =   0, npcZ =  6.5 },
+	[6]  = { scale = 1.00, zShift = -0.95, iceCenterX = -2.2, iceHalfW = 5.0, iceTopY = 2.16, iceCenterZ = 0.20, iceHalfD = 1.20, colW = 24.4, colH = 4.2, colD = 8.4,  cashX = 17.5, cashZ =   4.0, cashYawDeg =   0, npcZ =  6.5, hasWalkableInterior = true },
+	[7]  = { scale = 1.00, zShift = -1.75, iceCenterX = -2.6, iceHalfW = 5.4, iceTopY = 2.33, iceCenterZ = 0.20, iceHalfD = 1.20, colW = 27.6, colH = 4.4, colD = 9.8,  cashX = 19.0, cashZ =   4.6, cashYawDeg =   0, npcZ =  6.5, hasWalkableInterior = true },
+	[8]  = { scale = 1.00, zShift =  0.55, iceCenterX = -3.5, iceHalfW = 6.6, iceTopY = 2.30, iceCenterZ = 2.16, iceHalfD = 1.25, colW = 34.0, colH = 4.8, colD = 14.5, cashX = 11.5, cashZ = -12.0, cashYawDeg = 180, npcZ =  9.6, hasWalkableInterior = true },
+	[9]  = { scale = 1.00, zShift = -0.35, iceCenterX = -3.9, iceHalfW = 7.0, iceTopY = 2.45, iceCenterZ = 3.36, iceHalfD = 1.30, colW = 38.0, colH = 5.2, colD = 19.6, cashX = 11.5, cashZ = -16.8, cashYawDeg = 180, npcZ = 10.0, hasWalkableInterior = true },
+	[10] = { scale = 1.00, zShift = -0.85, iceCenterX = -8.1, iceHalfW = 5.5, iceTopY = 2.60, iceCenterZ = 4.06, iceHalfD = 1.30, colW = 40.6, colH = 5.5, colD = 22.0, cashX = 11.5, cashZ = -17.6, cashYawDeg = 180, npcZ = 10.4, hasWalkableInterior = true },
 }
 
 local function scaleModelAroundFloor(model: Model, spec: TierLayoutSpec)
@@ -4779,14 +7221,14 @@ local function scaleModelAroundFloor(model: Model, spec: TierLayoutSpec)
 				desc.Size = desc.Size * s
 				desc.CFrame = CFrame.new(newPos) * cf.Rotation
 			elseif desc:IsA("PointLight") then
-				desc.Range = math.clamp(desc.Range * math.clamp(s, 0.85, 1.35), 18, 52)
+				desc.Range = math.clamp(desc.Range * math.clamp(s, 0.85, 1.35), 18, 56)
 			end
 		end
 	end
 
 	-- Single-story tiers (Lv.1–Lv.5) use a single invisible StallCollider box.
-	-- Walkable 2-story landmarks (Lv.6–Lv.10) ship precision WalkableFloor_1F/2F, WalkableStairRamp,
-	-- CounterCollider & solid 2nd-floor balustrades so players freely explore inside & upstairs!
+	-- Walkable multi-story landmarks (Lv.6–Lv.10) ship precision WalkableFloor_1F/2F/3F, WalkableStairRamp,
+	-- CounterCollider & solid perimeter balustrades so players freely explore every story!
 	if not spec.hasWalkableInterior then
 		local col = makeSmoothPart({
 			name = "StallCollider",
@@ -4802,7 +7244,7 @@ local function scaleModelAroundFloor(model: Model, spec: TierLayoutSpec)
 	end
 end
 
--- Per-tier builder registry (Lv.1–Lv.7 bespoke complete; Lv.8–Lv.10 walkable scaled slots ready for upcoming blueprints!)
+-- Per-tier builder registry (ALL 10 / 10 BESPOKE TIERS COMPLETE!)
 local TIER_BUILDERS: { [number]: () -> Model } = {
 	[1]  = function() return buildHarborFishStall(1) end,
 	[2]  = function() return buildCaptainsWharfStall() end,
@@ -4811,9 +7253,9 @@ local TIER_BUILDERS: { [number]: () -> Model } = {
 	[5]  = function() return buildGrandLighthouseMarket() end,
 	[6]  = function() return buildOceanicBazaar() end,
 	[7]  = function() return buildCelestialAquarium() end,
-	[8]  = function() return buildCelestialAquarium() end,
-	[9]  = function() return buildCelestialAquarium() end,
-	[10] = function() return buildCelestialAquarium() end,
+	[8]  = function() return buildOceanicEmporium() end,
+	[9]  = function() return buildEtherealMarineSanctuary() end,
+	[10] = function() return buildTheOceanicAtlas() end,
 }
 
 function MarketStallBuilder.getTierSpec(customerLevel: number): TierLayoutSpec
@@ -4821,10 +7263,16 @@ function MarketStallBuilder.getTierSpec(customerLevel: number): TierLayoutSpec
 	return TIER_SPECS[safeLvl] or TIER_SPECS[1]
 end
 
--- Returns exact world CFrame for CashRegister right beside this tier's right edge (auto-mirrors Plot5..8!)
+-- Returns exact world CFrame for CashRegister (front-right on Lv.1–7, Rear Courtyard facing 180° on Lv.8–10; auto-mirrors Plot5..8!)
 function MarketStallBuilder.getCashRegisterCFrame(counterCFrame: CFrame, customerLevel: number): CFrame
 	local spec = MarketStallBuilder.getTierSpec(customerLevel)
-	return counterCFrame * CFrame.new(spec.cashX, -0.1, spec.cashZ)
+	return counterCFrame * CFrame.new(spec.cashX, -0.1, spec.cashZ) * CFrame.Angles(0, math.rad(spec.cashYawDeg or 0), 0)
+end
+
+-- Returns exact world CFrame for NpcCounter right in front of this tier (slides toward road on Lv.8–10!)
+function MarketStallBuilder.getNpcCounterCFrame(counterCFrame: CFrame, customerLevel: number): CFrame
+	local spec = MarketStallBuilder.getTierSpec(customerLevel)
+	return counterCFrame * CFrame.new(0, -1.6, spec.npcZ or 6.5)
 end
 
 -- Returns exact world CFrame on top of this tier's scaled crushed-ice display bed for slotIndex 1..12!

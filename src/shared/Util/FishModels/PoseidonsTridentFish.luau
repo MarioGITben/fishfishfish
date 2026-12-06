@@ -29,14 +29,24 @@ local BASE_PALETTE: VoxelFishEngine.PaletteMap = {
 	mouthDark = { color = Color3.fromRGB(10, 14, 28), material = Enum.Material.SmoothPlastic, studs = false },
 }
 
-local cachedGrid: VoxelFishEngine.VoxelGrid? = nil
+type PoseidonRigGrids = {
+	body: VoxelFishEngine.VoxelGrid,
+	jaw: VoxelFishEngine.VoxelGrid,
+	leftWing: VoxelFishEngine.VoxelGrid,
+	rightWing: VoxelFishEngine.VoxelGrid,
+}
 
-local function buildVoxelGrid(): VoxelFishEngine.VoxelGrid
-	if cachedGrid then
-		return cachedGrid
+local cachedGrids: PoseidonRigGrids? = nil
+
+local function buildVoxelGrids(): PoseidonRigGrids
+	if cachedGrids then
+		return cachedGrids
 	end
 
 	local g = VoxelFishEngine.createGrid(VOXEL_SIZE)
+	local jawGrid = VoxelFishEngine.createGrid(VOXEL_SIZE)
+	local leftWingGrid = VoxelFishEngine.createGrid(VOXEL_SIZE)
+	local rightWingGrid = VoxelFishEngine.createGrid(VOXEL_SIZE)
 
 	------------------------------------------------------------------------
 	-- 1. BODY CORE (z = -9 .. +11): Tapered armored hydrodynamic torso
@@ -164,28 +174,29 @@ local function buildVoxelGrid(): VoxelFishEngine.VoxelGrid
 	g:setMirrored(2, 1, -13, "glowCyan")
 	g:setMirrored(3, 0, -12, "deepNavy")
 
-	-- Dark open mouth cavity + armored lower jaw
-	g:fillBox(-2, -1, -15, 2, 0, -11, "mouthDark", false)
+	-- Dark open mouth cavity + articulated armored lower jaw (JawSegment!)
+	g:fillBox(-2, -1, -15, 2, 0, -10, "mouthDark", false)
 	for z = -16, -9 do
 		local frac = (z + 16) / 7
 		local rx = 0.8 + frac * 2.2
 		local maxX = math.floor(rx + 0.4)
 		for x = -maxX, maxX do
-			g:set(x, -2, z, if math.abs(x) == maxX then "oceanBlue" else "deepNavy")
+			jawGrid:set(x, -2, z, if math.abs(x) == maxX then "oceanBlue" else "deepNavy")
 			if z >= -14 then
-				g:set(x, -3, z, "deepNavy")
+				jawGrid:set(x, -3, z, "deepNavy")
 			end
 		end
 	end
-	-- Lower jaw armored chin tip
-	g:set(0, -2, -16, "ceruleanLight")
-	g:setMirrored(1, -2, -16, "oceanBlue")
-
-	-- Sharp white voxel fangs along upper & lower jaw edges
-	g:setMirrored(1, -1, -16, "teethWhite")
-	g:setMirrored(2, -1, -14, "teethWhite")
-	g:setMirrored(2, -1, -12, "teethWhite")
-	g:set(0, -1, -16, "teethWhite")
+	-- Lower jaw armored chin tip & articulated fangs!
+	jawGrid:set(0, -2, -16, "ceruleanLight")
+	jawGrid:setMirrored(1, -2, -16, "oceanBlue")
+	jawGrid:setMirrored(1, -1, -16, "teethWhite")
+	jawGrid:setMirrored(2, -1, -14, "teethWhite")
+	jawGrid:setMirrored(2, -1, -12, "teethWhite")
+	jawGrid:set(0, -1, -16, "teethWhite")
+	-- Upper sharp fangs mounted on upper helmet snout
+	g:setMirrored(1, 0, -16, "teethWhite")
+	g:setMirrored(2, 0, -14, "teethWhite")
 
 	------------------------------------------------------------------------
 	-- 4. POSEIDON'S GOLDEN TRIDENT CREST (z = -15 .. -10, y = +4 .. +12)
@@ -308,10 +319,13 @@ local function buildVoxelGrid(): VoxelFishEngine.VoxelGrid
 			elseif z == zLead then
 				role = "ceruleanLight"
 			end
-			g:setMirrored(ix, yPos, z, role)
+			rightWingGrid:set(ix, yPos, z, role)
+			leftWingGrid:set(-ix, yPos, z, role)
 			-- Extra thickness near shoulder root
 			if ix <= 6 then
-				g:setMirrored(ix, yPos - 1, z, if ix == 4 then "deepNavy" else "oceanBlue")
+				local subRole = if ix == 4 then "deepNavy" else "oceanBlue"
+				rightWingGrid:set(ix, yPos - 1, z, subRole)
+				leftWingGrid:set(-ix, yPos - 1, z, subRole)
 			end
 		end
 	end
@@ -396,12 +410,17 @@ local function buildVoxelGrid(): VoxelFishEngine.VoxelGrid
 		end
 	end
 
-	cachedGrid = g
-	return g
+	cachedGrids = {
+		body = g,
+		jaw = jawGrid,
+		leftWing = leftWingGrid,
+		rightWing = rightWingGrid,
+	}
+	return cachedGrids :: PoseidonRigGrids
 end
 
 function PoseidonsTridentFish.build(scale: number?, mutationId: string?, includeHighlight: boolean?): Model
-	local grid = buildVoxelGrid()
+	local grids = buildVoxelGrids()
 	local palette = VoxelFishEngine.applyMutationPalette(BASE_PALETTE, mutationId)
 
 	local glowColor = Color3.fromRGB(58, 232, 255)
@@ -417,13 +436,16 @@ function PoseidonsTridentFish.build(scale: number?, mutationId: string?, include
 		sparkleB = Color3.fromRGB(255, 42, 180)
 	end
 
-	return VoxelFishEngine.compile(grid, palette, {
+	return VoxelFishEngine.compile(grids.body, palette, {
 		name = "PoseidonsTridentFish",
 		scale = scale or 1.0,
 		includeHighlight = includeHighlight,
 		outlineColor = Color3.fromRGB(10, 14, 26),
 		tailSplitZ = 11,
 		tailPivotY = 0,
+		jaw = { grid = grids.jaw, pivotVoxel = Vector3.new(0, -2, -9) },
+		leftWing = { grid = grids.leftWing, pivotVoxel = Vector3.new(-4, -1, -4) },
+		rightWing = { grid = grids.rightWing, pivotVoxel = Vector3.new(4, -1, -4) },
 		glowColor = glowColor,
 		glowBrightness = 1.1,
 		glowRange = 11,
