@@ -2,6 +2,13 @@
 
 -- Boat System, Coral Bay Island bonuses, and Shark Water settings (Coral Bay Expansion Plan)
 
+export type BoatBoostSpec = {
+	label: string,
+	speedMult: number, -- forward speed multiplier while boosting
+	duration: number, -- seconds of continuous boost from full bar
+	recharge: number, -- seconds to recharge from empty to full
+}
+
 export type BoatInfo = {
 	id: string,
 	displayName: string,
@@ -16,6 +23,7 @@ export type BoatInfo = {
 	accentColor: Color3,
 	order: number,
 	description: string,
+	boost: BoatBoostSpec?, -- model-specific turbo/sail boost (nil for oar-powered Rowboat)
 }
 
 local List: { BoatInfo } = {
@@ -29,8 +37,8 @@ local List: { BoatInfo } = {
 		seats = 1,
 		coolerBonus = 5,
 		lagoonBonus = 0,
-		color = Color3.fromRGB(214, 128, 62),
-		accentColor = Color3.fromRGB(255, 212, 48),
+		color = Color3.fromRGB(156, 92, 48),
+		accentColor = Color3.fromRGB(48, 102, 182),
 		order = 1,
 		description = "1 seat • Sturdy • +5 Boat Cooler. Explores the Deep Ocean safely!",
 	},
@@ -44,10 +52,16 @@ local List: { BoatInfo } = {
 		seats = 2,
 		coolerBonus = 12,
 		lagoonBonus = 0,
-		color = Color3.fromRGB(46, 198, 226),
-		accentColor = Color3.fromRGB(248, 250, 255),
+		color = Color3.fromRGB(38, 86, 154),
+		accentColor = Color3.fromRGB(224, 174, 114),
 		order = 2,
-		description = "2 seats (bring a friend!) • Fast • +12 Boat Cooler.",
+		description = "2 seats (bring a friend!) • Diesel Boost • +12 Boat Cooler.",
+		boost = {
+			label = "DIESEL OVERDRIVE",
+			speedMult = 1.32,
+			duration = 4.2,
+			recharge = 6.2,
+		},
 	},
 	{
 		id = "Trawler",
@@ -59,10 +73,58 @@ local List: { BoatInfo } = {
 		seats = 4,
 		coolerBonus = 25,
 		lagoonBonus = 0.15,
-		color = Color3.fromRGB(44, 88, 178),
-		accentColor = Color3.fromRGB(242, 76, 58),
+		color = Color3.fromRGB(208, 214, 222),
+		accentColor = Color3.fromRGB(46, 134, 174),
 		order = 3,
-		description = "4 seats • Fastest • +25 Boat Cooler • +15% Lagoon value!",
+		description = "4 seats • Outboard Nitro Boost • +25 Cooler • +15% Lagoon!",
+		boost = {
+			label = "OUTBOARD NITRO",
+			speedMult = 1.52,
+			duration = 5.0,
+			recharge = 5.0,
+		},
+	},
+	{
+		id = "SolarYacht",
+		displayName = "Solar Flybridge Yacht",
+		price = 2200000,
+		pearlCost = 28,
+		indexRequired = 20,
+		speed = 92,
+		seats = 6,
+		coolerBonus = 45,
+		lagoonBonus = 0.25,
+		color = Color3.fromRGB(214, 220, 228),
+		accentColor = Color3.fromRGB(36, 68, 118),
+		order = 4,
+		description = "6 seats • Solar Surge Boost • +45 Cooler • +25% Lagoon!",
+		boost = {
+			label = "SOLAR SURGE",
+			speedMult = 1.42,
+			duration = 6.2,
+			recharge = 4.4,
+		},
+	},
+	{
+		id = "RoyalSchooner",
+		displayName = "Grand Harbor Schooner",
+		price = 4800000,
+		pearlCost = 42,
+		indexRequired = 24,
+		speed = 108,
+		seats = 8,
+		coolerBonus = 70,
+		lagoonBonus = 0.35,
+		color = Color3.fromRGB(224, 228, 234),
+		accentColor = Color3.fromRGB(34, 62, 108),
+		order = 5,
+		description = "8 seats • Full-Sail Gale Boost • +70 Cooler • +35% Lagoon!",
+		boost = {
+			label = "FULL-SAIL GALE",
+			speedMult = 1.48,
+			duration = 7.0,
+			recharge = 5.5,
+		},
 	},
 }
 

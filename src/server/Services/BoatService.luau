@@ -308,8 +308,13 @@ local function getBerthCFrame(plotId: number, boatId: string?): CFrame
 			baseCF = CFrame.new(berth.Position.X, WATER_Y, berth.Position.Z) * (berth.CFrame - berth.CFrame.Position)
 		end
 	end
-	-- Keep larger hulls (Motorboat/Trawler) cleanly clear of the pier plank behind BoatBerth!
-	local fwdClear = if boatId == "Trawler" then 3.5 elseif boatId == "Motorboat" then 2.0 else 0
+	-- Keep grand-upscaled hulls cleanly clear of the pier plank behind BoatBerth!
+	local fwdClear = if boatId == "RoyalSchooner"
+		then 27.0
+		elseif boatId == "SolarYacht" then 21.0
+		elseif boatId == "Trawler" then 16.5
+		elseif boatId == "Motorboat" then 12.5
+		else 1.5
 	if fwdClear > 0 then
 		baseCF = baseCF * CFrame.new(0, 0, -fwdClear)
 	end
@@ -320,7 +325,7 @@ local function getIslandParkingCFrame(plotId: number): CFrame
 	local island = workspace:FindFirstChild("CoralBayIsland")
 	local dock = if island then island:FindFirstChild("IslandBoatParking", true) else nil
 	local basePos = if dock and dock:IsA("BasePart") then dock.Position else Vector3.new(-150, WATER_Y, 616)
-	local slotOffsetX = ((plotId - 4.5) * 11.5)
+	local slotOffsetX = ((plotId - 4.5) * 24.0)
 	return CFrame.new(basePos.X + slotOffsetX, WATER_Y, basePos.Z)
 end
 
@@ -337,7 +342,7 @@ local function getMythicParkingCFrame(plotId: number): CFrame
 	local island = workspace:FindFirstChild("MythicZoneIsland")
 	local dock = if island then island:FindFirstChild("MythicBoatParking", true) else nil
 	local basePos = if dock and dock:IsA("BasePart") then dock.Position else Vector3.new(190, WATER_Y, 696)
-	local slotOffsetX = ((plotId - 4.5) * 11.5)
+	local slotOffsetX = ((plotId - 4.5) * 24.0)
 	return CFrame.new(basePos.X + slotOffsetX, WATER_Y, basePos.Z)
 end
 
@@ -370,13 +375,14 @@ local function syncRiderUI(player: Player, rec: BoatRecord?, isSeated: boolean)
 end
 
 -- Pure, unit-tested boat deck check (works identically for boat owner AND co-op friend passengers!)
+-- Tight deck bounds (rel.Y >= 1.15) ensure players who drop into open water right beside their boat immediately lose OnBoat!
 function BoatService.isPointOnBoatDeck(hullCF: CFrame, hullSize: Vector3, worldPos: Vector3): boolean
 	local rel = hullCF:PointToObjectSpace(worldPos)
 	local half = hullSize * 0.5
-	return math.abs(rel.X) <= (half.X + 2.5)
-		and math.abs(rel.Z) <= (half.Z + 2.8)
-		and rel.Y >= -1.2
-		and rel.Y <= 9.5
+	return math.abs(rel.X) <= (half.X + 0.65)
+		and math.abs(rel.Z) <= (half.Z + 0.75)
+		and rel.Y >= 1.15
+		and rel.Y <= 24.0
 end
 
 -- Returns the BoatRecord a player is currently riding OR standing on (owner OR friend passenger on ANY boat!)

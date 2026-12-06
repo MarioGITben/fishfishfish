@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local QuestConfig = require(Shared.Config.Quest)
+local FishConfig = require(Shared.Config.Fish)
 local RarityConfig = require(Shared.Config.Rarity)
 local RetentionConfig = require(Shared.Config.Retention)
 local Net = require(Shared.Net)
@@ -236,6 +237,86 @@ function QuestService.claimMission(player: Player, missionId: any): (boolean, st
 	return true, "Claimed " .. missionId
 end
 
+local function bumpStoryProgress(player: Player, questId: string, delta: number)
+	local data = DataService.get(player)
+	local sq = QuestConfig.StoryById[questId]
+	if not data or not sq or delta <= 0 then
+		return
+	end
+	if type(data.storyQuestProgress) ~= "table" then
+		data.storyQuestProgress = {}
+	end
+	local cur = math.max(0, math.floor(tonumber(data.storyQuestProgress[questId]) or 0))
+	if cur >= sq.target then
+		return
+	end
+	data.storyQuestProgress[questId] = math.min(sq.target, cur + delta)
+	DataService.syncClient(player)
+end
+
+-- Claims the player's currently active progressive Harbor Story Quest and advances to the next chapter!
+function QuestService.claimStoryQuest(player: Player): (boolean, string)
+	local data = DataService.get(player)
+	if not data then
+		return false, "No profile"
+	end
+	if (tonumber(data.questStep) or 1) <= #QuestConfig.Steps then
+		return false, "Complete starter tutorial first"
+	end
+	local idx = math.max(1, math.floor(tonumber(data.storyQuestIndex) or 1))
+	local sq = QuestConfig.StoryQuests[idx]
+	if not sq then
+		return false, "All story quests completed"
+	end
+
+	local prog, target, ready, levelLocked = QuestConfig.getStoryProgress(sq, data)
+	if levelLocked then
+		Net.get("ActionError"):FireClient(player, {
+			code = "QuestLevelLocked",
+			message = string.format("Reach Lv.%d to unlock %s!", sq.minLevel, sq.title),
+		})
+		return false, "Level locked"
+	end
+	if not ready then
+		Net.get("ActionError"):FireClient(player, {
+			code = "QuestIncomplete",
+			message = string.format("%s not ready yet! (%d/%d)", sq.title, prog, target),
+		})
+		return false, "Quest incomplete"
+	end
+
+	data.storyQuestIndex = math.min(QuestConfig.AllStoryCompleteIndex, idx + 1)
+	if sq.rewardMoney > 0 then
+		DataService.addMoney(player, sq.rewardMoney)
+	end
+	local xpTxt = ""
+	if sq.rewardXp > 0 then
+		DataService.addXp(player, sq.rewardXp)
+		xpTxt = " | +" .. tostring(sq.rewardXp) .. " XP"
+	end
+	local pearlTxt = ""
+	if sq.rewardPearls > 0 then
+		DataService.addPearls(player, sq.rewardPearls)
+		Net.get("PearlDropped"):FireClient(player, { amount = sq.rewardPearls, source = "StoryQuest" })
+		pearlTxt = " + " .. tostring(sq.rewardPearls) .. "🦪"
+	end
+	DataService.syncClient(player)
+	DataService.saveNow(player)
+
+	local nextSq = QuestConfig.StoryQuests[data.storyQuestIndex]
+	local nextSubtitle = if nextSq
+		then string.format("Next Quest: Ch.%d — %s!", nextSq.chapter, nextSq.title)
+		else "All Harbor Quests Complete! Next Quest: ???"
+
+	Net.get("RewardClaimed"):FireClient(player, {
+		title = string.format("Chapter %d Complete!", sq.chapter),
+		rewardText = string.format("+$%d%s%s", sq.rewardMoney, xpTxt, pearlTxt),
+		icon = "📜",
+		subtitle = nextSubtitle,
+	})
+	return true, "Claimed " .. sq.id
+end
+
 function QuestService.Init()
 	DataService.onProfileLoaded(function(player)
 		QuestService.reconcileProgress(player, true)
@@ -248,6 +329,21 @@ function QuestService.Init()
 			bumpMission(player, "Catch10", 1)
 			if RarityConfig.RareOrBetter[caught.rarity] == true then
 				bumpMission(player, "CatchRare", 1)
+				bumpStoryProgress(player, "Story_RareCatch3", 1)
+			end
+			if caught.rarity == "Epic" or caught.rarity == "Legendary" or caught.rarity == "Mythic" then
+				bumpStoryProgress(player, "Story_EpicCatch", 1)
+			end
+			if caught.rarity == "Legendary" or caught.rarity == "Mythic" then
+				bumpStoryProgress(player, "Story_LegendaryCatch", 1)
+			end
+			local fInfo = FishConfig.ById[caught.fishId]
+			if fInfo then
+				if fInfo.zone == "CoralBay" then
+					bumpStoryProgress(player, "Story_CoralVoyage", 1)
+				elseif fInfo.zone == "MythicZone" then
+					bumpStoryProgress(player, "Story_MythicVoyage", 1)
+				end
 			end
 		end
 	end)
@@ -280,6 +376,13 @@ function QuestService.Init()
 			return
 		end
 		QuestService.claimMission(player, missionId)
+	end)
+
+	Net.get("ClaimStoryQuest").OnServerEvent:Connect(function(player)
+		if not RateLimiter.allow(player, "ClaimStoryQuest", 0.4) then
+			return
+		end
+		QuestService.claimStoryQuest(player)
 	end)
 end
 

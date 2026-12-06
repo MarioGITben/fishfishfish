@@ -29,6 +29,7 @@ local BaitConfig = require(Shared.Config.Bait)
 local MonetizationConfig = require(Shared.Config.Monetization)
 local HarborConfig = require(Shared.Config.Harbor)
 local FishConfig = require(Shared.Config.Fish)
+local RarityConfig = require(Shared.Config.Rarity)
 local QuestConfig = require(Shared.Config.Quest)
 local Progression = require(Shared.Config.Progression)
 local Format = require(Shared.Util.Format)
@@ -70,8 +71,7 @@ local levelLabel: TextLabel
 local levelXpFill: Frame
 local xpFlashBar: Frame
 local autoStockChipBtn: TextButton
-local autoCollectTimerPill: Frame
-local autoCollectTimerLbl: TextLabel
+local passTimerChipBtn: TextButton
 local autoCollectLowWarned = false
 local autoCollectWasActive = false
 local pearlsPill: Frame
@@ -112,11 +112,13 @@ local shopBagsOnly = false
 local lastShopSignature = ""
 local pendingShopBuy: { category: string, itemId: string }? = nil
 
--- Center Missions & Market Modal (5-Step Tutorial Checklist + 3 Repeatable Missions + Bounty + In-Demand!)
+-- Center Missions & Market Modal (5-Step Tutorial + 11 Progressive Harbor Chapters + 3 Repeatable Missions + Bounty + In-Demand!)
 local missionsPanel: SidePanel.SidePanelHandle
 local missionsScroll: ScrollingFrame
 local demandDetailLabel: TextLabel? = nil
 local bountyDetailLabel: TextLabel? = nil
+local lastMissionsSignature = ""
+local claimDebounceAt: { [string]: number } = {}
 
 -- Minimal Floating Right-Side "Quests" HUD Tracker (right-aligned text, thin progress bar, color-coded rewards, 1-tap claim!)
 type SideQuestRow = {
@@ -126,9 +128,10 @@ type SideQuestRow = {
 	barFill: Frame,
 	barTrack: Frame,
 	rewardLabel: TextLabel,
-	actionKind: "ClaimMission" | "OpenQuests",
+	actionKind: "ClaimStoryQuest" | "ClaimMission" | "OpenQuests",
 	missionId: string?,
 	lastProgressKey: string,
+	lastFrac: number,
 }
 local sideQuestFrame: Frame
 local sideQuestScale: UIScale
@@ -349,6 +352,18 @@ end
 
 function HudController.getClaimableMissionCount(state: any): number
 	local count = 0
+	-- Count active Progressive Harbor Story Quest if post-tutorial & ready to claim!
+	local curStepIdx = tonumber(state.questStep) or 1
+	if curStepIdx > #QuestConfig.Steps then
+		local sqIdx = math.max(1, math.floor(tonumber(state.storyQuestIndex) or 1))
+		local sq = QuestConfig.StoryQuests[sqIdx]
+		if sq then
+			local _, _, sqReady = QuestConfig.getStoryProgress(sq, state)
+			if sqReady then
+				count += 1
+			end
+		end
+	end
 	local mMap = if type(state.missions) == "table" then state.missions else {}
 	for _, m in ipairs(QuestConfig.RepeatableMissions) do
 		if (tonumber(mMap[m.id]) or 0) >= m.target then
@@ -380,6 +395,14 @@ local function isNextGoalAffordable(state: any): boolean
 		local tr = BoatsConfig.ById.Trawler
 		return m >= tr.price and p >= tr.pearlCost and countDiscoveredFish(state) >= tr.indexRequired and Progression.isUnlocked("Boat", "Trawler", lvl)
 	end
+	if not (state.boats and state.boats.SolarYacht) then
+		local sy = BoatsConfig.ById.SolarYacht
+		return m >= sy.price and p >= sy.pearlCost and countDiscoveredFish(state) >= sy.indexRequired and Progression.isUnlocked("Boat", "SolarYacht", lvl)
+	end
+	if not (state.boats and state.boats.RoyalSchooner) then
+		local rs = BoatsConfig.ById.RoyalSchooner
+		return m >= rs.price and p >= rs.pearlCost and countDiscoveredFish(state) >= rs.indexRequired and Progression.isUnlocked("Boat", "RoyalSchooner", lvl)
+	end
 	return false
 end
 
@@ -391,6 +414,54 @@ local function showClientError(msg: string)
 		mergeKey = "ClientShopErr",
 		channel = "Center",
 	})
+end
+
+-- Shared updater for Top-Right Offline Cap & Auto-Collect Pass Timer Chip (beside Day/Night TideChip!)
+local function refreshPassTimerChip(state: any)
+	if not passTimerChipBtn then
+		return
+	end
+	local curLvl = math.max(1, math.floor(tonumber(state.level) or 1))
+	local offCap = math.max(2, math.floor(tonumber(state.offlineCapHours) or 2))
+	local unlocked = Progression.isUnlocked("Automation", "AutoCollectCash", curLvl)
+	local nowSec = os.time()
+	local acRem = math.max(0, (tonumber(state.autoCollectExpiresAt) or 0) - nowSec)
+	local maxSec = HarborConfig.AutoCollectPasses.maxDurationSeconds
+	local minBuf = HarborConfig.AutoCollectPasses.minAddBufferSeconds
+
+	passTimerChipBtn.Visible = true
+	if not unlocked then
+		passTimerChipBtn.Text = string.format("⏱ Off %dh Cap", offCap)
+		passTimerChipBtn.BackgroundColor3 = Color3.fromRGB(44, 54, 74)
+		passTimerChipBtn.Size = UDim2.fromOffset(122, 38)
+	elseif acRem <= 0 then
+		passTimerChipBtn.Text = string.format("💰 Auto: OFF • %dh", offCap)
+		passTimerChipBtn.BackgroundColor3 = Color3.fromRGB(108, 62, 42)
+		passTimerChipBtn.Size = UDim2.fromOffset(146, 38)
+	else
+		local hrs = math.floor(acRem / 3600)
+		local mins = math.floor((acRem % 3600) / 60)
+		local secs = acRem % 60
+		local nearMax = acRem >= (maxSec - minBuf)
+		local lowTime = acRem <= 900
+		if nearMax then
+			passTimerChipBtn.Text = string.format("💰 MAX %dh %02dm", hrs, mins)
+			passTimerChipBtn.BackgroundColor3 = Palette.Colors.Success
+			passTimerChipBtn.Size = UDim2.fromOffset(142, 38)
+		elseif lowTime then
+			passTimerChipBtn.Text = string.format("💰 %dm %02ds! • %dh", mins, secs, offCap)
+			passTimerChipBtn.BackgroundColor3 = Color3.fromRGB(214, 134, 36)
+			passTimerChipBtn.Size = UDim2.fromOffset(152, 38)
+		elseif hrs > 0 then
+			passTimerChipBtn.Text = string.format("💰 %dh %02dm • %dh", hrs, mins, offCap)
+			passTimerChipBtn.BackgroundColor3 = Color3.fromRGB(34, 132, 86)
+			passTimerChipBtn.Size = UDim2.fromOffset(146, 38)
+		else
+			passTimerChipBtn.Text = string.format("💰 %dm %02ds • %dh", mins, secs, offCap)
+			passTimerChipBtn.BackgroundColor3 = Color3.fromRGB(34, 132, 86)
+			passTimerChipBtn.Size = UDim2.fromOffset(148, 38)
+		end
+	end
 end
 
 -- Coordinates the single active 2D Bouncing UI Tutorial Arrow across Shop, Index, Missions & HUD tabs!
@@ -1279,11 +1350,35 @@ local function buildShopSidePanel()
 	end)
 end
 
--- Rebuild dynamic Missions Panel: 5-Step Tutorial Checklist + 3 Repeatable Harbor Missions + Bounty + In-Demand!
+-- Compact signature so background Auto-Rod / Customer-Sale StateSyncs NEVER destroy Claim buttons mid-click!
+local function computeMissionsSignature(state: any): string
+	local curStepIdx = tonumber(state.questStep) or 1
+	local curProg = tonumber(state.questProgress) or 0
+	local lvl = math.max(1, math.floor(tonumber(state.level) or 1))
+	local sqIdx = math.max(1, math.floor(tonumber(state.storyQuestIndex) or 1))
+	local sq = QuestConfig.StoryQuests[sqIdx]
+	local sqSig = "DONE"
+	if sq then
+		local sp, st, sr, sl = QuestConfig.getStoryProgress(sq, state)
+		sqSig = string.format("%s:%d/%d:%s:%s", sq.id, sp, st, tostring(sr), tostring(sl))
+	end
+	local mMap = if type(state.missions) == "table" then state.missions else {}
+	local mParts = {}
+	for _, m in ipairs(QuestConfig.RepeatableMissions) do
+		table.insert(mParts, m.id .. "=" .. tostring(math.min(m.target, tonumber(mMap[m.id]) or 0)))
+	end
+	local bId = if type(state.bounty) == "table" then tostring(state.bounty.fishId or "") else ""
+	local dId = tostring(workspace:GetAttribute("InDemandFishId") or "")
+	return string.format("s%d:%d|L%d|q%d:%s|%s|b%s|d%s", curStepIdx, curProg, lvl, sqIdx, sqSig, table.concat(mParts, ","), bId, dId)
+end
+
+-- Rebuild dynamic Missions Panel: 5-Step Tutorial + 11 Progressive Harbor Chapters (or "Next Quest: ???") + 3 Repeatable Missions + Bounty + In-Demand!
 local function rebuildMissionsPanel(state: any)
 	if not missionsScroll then
 		return
 	end
+	lastMissionsSignature = computeMissionsSignature(state)
+	local prevCanvasPos = missionsScroll.CanvasPosition
 	UiArrowTutorial.unregisterTarget("MissionClaimBtn")
 	for _, ch in ipairs(missionsScroll:GetChildren()) do
 		if ch:IsA("Frame") or ch:IsA("TextLabel") then
@@ -1308,9 +1403,11 @@ local function rebuildMissionsPanel(state: any)
 		h.LayoutOrder = order
 	end
 
-	-- 1. 5-STEP STARTER TUTORIAL CHECKLIST
+	-- 1. 5-STEP STARTER TUTORIAL CHECKLIST OR PROGRESSIVE HARBOR STORY QUESTS (CHAPTERS 1..11 -> "Next Quest: ???")
 	local curStepIdx = tonumber(state.questStep) or 1
 	local curProg = tonumber(state.questProgress) or 0
+	local registeredClaimArrow = false
+
 	if curStepIdx <= #QuestConfig.Steps then
 		addSectionHeader(string.format("⭐ HARBOR TUTORIAL (STEP %d / %d — COMPLETE IN ORDER!)", curStepIdx, #QuestConfig.Steps), Palette.Colors.Highlight)
 		for i, step in ipairs(QuestConfig.Steps) do
@@ -1345,7 +1442,7 @@ local function rebuildMissionsPanel(state: any)
 				textSize = 14,
 				xAlign = Enum.TextXAlignment.Left,
 				parent = row,
-				zIndex = 28,
+				zIndex = 29,
 				stroke = isActive,
 			})
 
@@ -1359,7 +1456,7 @@ local function rebuildMissionsPanel(state: any)
 				textSize = 13,
 				xAlign = Enum.TextXAlignment.Right,
 				parent = row,
-				zIndex = 28,
+				zIndex = 29,
 				stroke = true,
 			})
 
@@ -1374,33 +1471,186 @@ local function rebuildMissionsPanel(state: any)
 					textSize = 12,
 					xAlign = Enum.TextXAlignment.Left,
 					parent = row,
-					zIndex = 28,
+					zIndex = 29,
 				})
 				local track = Instance.new("Frame")
 				track.Size = UDim2.new(1, -20, 0, 10)
 				track.Position = UDim2.new(0, 10, 1, -14)
 				track.BackgroundColor3 = Palette.Colors.DarkInnerBg
 				track.BorderSizePixel = 0
-				track.ZIndex = 28
+				track.ZIndex = 29
 				track.Parent = row
 				ChunkyUI.addCorner(track, UDim.new(1, 0))
 				local fill = Instance.new("Frame")
 				fill.Size = UDim2.fromScale(math.clamp(pVal / math.max(1, step.target), 0, 1), 1)
 				fill.BackgroundColor3 = Palette.Colors.Success
 				fill.BorderSizePixel = 0
-				fill.ZIndex = 29
+				fill.ZIndex = 30
 				fill.Parent = track
 				ChunkyUI.addCorner(fill, UDim.new(1, 0))
 			end
 		end
 	else
-		addSectionHeader("🏆 STARTER HARBOR TUTORIAL COMPLETE!", Palette.Colors.Success)
+		local totalCh = #QuestConfig.StoryQuests
+		local sqIdx = math.max(1, math.floor(tonumber(state.storyQuestIndex) or 1))
+		local activeSq = QuestConfig.StoryQuests[sqIdx]
+
+		if activeSq then
+			local curLvl = math.max(1, math.floor(tonumber(state.level) or 1))
+			local sqProg, sqTarget, sqReady, sqLevelLocked = QuestConfig.getStoryProgress(activeSq, state)
+			addSectionHeader(string.format("📜 HARBOR QUEST (CHAPTER %d / %d)", activeSq.chapter, totalCh), Palette.Colors.Highlight)
+
+			order += 1
+			local row = ChunkyUI.createPanel({
+				name = "StoryQuestCard_" .. activeSq.id,
+				size = UDim2.new(1, -6, 0, 78),
+				position = UDim2.new(0, 0, 0, 0),
+				bgColor = if sqReady then Color3.fromRGB(30, 64, 42) elseif sqLevelLocked then Color3.fromRGB(46, 40, 62) else Color3.fromRGB(44, 54, 76),
+				parent = missionsScroll,
+				zIndex = 27,
+			})
+			row.LayoutOrder = order
+			ChunkyUI.addStroke(row, 2.8, if sqReady then Palette.Colors.Success elseif sqLevelLocked then Palette.Colors.HeaderPurple else Palette.Colors.Highlight)
+
+			local rewStr = Format.money(activeSq.rewardMoney)
+				.. " | " .. tostring(activeSq.rewardXp) .. "XP"
+				.. (if activeSq.rewardPearls > 0 then (" +" .. tostring(activeSq.rewardPearls) .. "🦪") else "")
+
+			ChunkyUI.createLabel({
+				name = "SQTitle",
+				text = string.format("%s Ch.%d: %s — %s", if sqLevelLocked then "🔒" else "📜", activeSq.chapter, activeSq.title, rewStr),
+				size = UDim2.new(1, -134, 0, 22),
+				position = UDim2.new(0, 12, 0, 6),
+				textColor = Color3.fromRGB(255, 255, 255),
+				textSize = 14,
+				xAlign = Enum.TextXAlignment.Left,
+				parent = row,
+				zIndex = 29,
+				stroke = true,
+			})
+
+			local subText = if sqLevelLocked
+				then string.format("Reach Player Level %d to unlock! (Lv.%d / Lv.%d) — %s", activeSq.minLevel, curLvl, activeSq.minLevel, activeSq.prompt)
+				else string.format("%s (%d/%d)", activeSq.prompt, sqProg, sqTarget)
+			ChunkyUI.createLabel({
+				name = "SQSub",
+				text = subText,
+				size = UDim2.new(1, -134, 0, 28),
+				position = UDim2.new(0, 12, 0, 28),
+				textColor = if sqLevelLocked then Color3.fromRGB(224, 198, 255) else Palette.Colors.DarkMutedText,
+				textSize = 12,
+				xAlign = Enum.TextXAlignment.Left,
+				parent = row,
+				zIndex = 29,
+			}).TextWrapped = true
+
+			local barFrac = if sqLevelLocked
+				then math.clamp(curLvl / math.max(1, activeSq.minLevel), 0, 1)
+				else math.clamp(sqProg / math.max(1, sqTarget), 0, 1)
+			local track = Instance.new("Frame")
+			track.Size = UDim2.new(1, -136, 0, 10)
+			track.Position = UDim2.new(0, 12, 1, -14)
+			track.BackgroundColor3 = Palette.Colors.DarkInnerBg
+			track.BorderSizePixel = 0
+			track.ZIndex = 29
+			track.Parent = row
+			ChunkyUI.addCorner(track, UDim.new(1, 0))
+			local fill = Instance.new("Frame")
+			fill.Size = UDim2.fromScale(barFrac, 1)
+			fill.BackgroundColor3 = if sqReady then Palette.Colors.Success elseif sqLevelLocked then Palette.Colors.HeaderPurple else Palette.Colors.Highlight
+			fill.BorderSizePixel = 0
+			fill.ZIndex = 30
+			fill.Parent = track
+			ChunkyUI.addCorner(fill, UDim.new(1, 0))
+
+			local claimBtn: TextButton
+			claimBtn = ChunkyUI.createGlossyButton({
+				name = "ClaimStoryQuestBtn",
+				text = if sqReady then "CLAIM!" elseif sqLevelLocked then ("LV." .. tostring(activeSq.minLevel)) else string.format("%d/%d", sqProg, sqTarget),
+				size = UDim2.fromOffset(108, 44),
+				position = UDim2.new(1, -10, 0.5, 0),
+				anchorPoint = Vector2.new(1, 0.5),
+				color = if sqReady then Palette.Colors.Success elseif sqLevelLocked then Color3.fromRGB(92, 68, 124) else Color3.fromRGB(72, 80, 96),
+				textSize = 14,
+				parent = row,
+				zIndex = 31,
+				onClick = function()
+					if sqLevelLocked then
+						ToastQueue.push({
+							text = string.format("🔒 Reach Lv.%d to unlock %s!", activeSq.minLevel, activeSq.title),
+							color = Palette.Colors.HeaderPurple,
+							duration = 2.2,
+							mergeKey = "StoryQuestLock",
+						})
+						return
+					end
+					if not sqReady then
+						ToastQueue.push({
+							text = string.format("📜 %s (%d/%d) — keep going!", activeSq.title, sqProg, sqTarget),
+							color = Palette.Colors.HeaderSky,
+							duration = 2.0,
+							mergeKey = "StoryQuestHint",
+						})
+						return
+					end
+					local now = os.clock()
+					if (now - (claimDebounceAt["StoryQuest"] or 0)) < 0.45 then
+						return
+					end
+					claimDebounceAt["StoryQuest"] = now
+					claimBtn.Text = "CLAIMING..."
+					EffectsController.playSound("MilestoneClaim")
+					Net.get("ClaimStoryQuest"):FireServer()
+				end,
+			})
+			if sqReady and not registeredClaimArrow then
+				registeredClaimArrow = true
+				UiArrowTutorial.registerTarget("MissionClaimBtn", claimBtn, "Left", "CLAIM!")
+			end
+		else
+			-- ALL 11 CHAPTERS COMPLETE -> Mystery "Next Quest: ???" Card!
+			addSectionHeader(string.format("🏆 ALL %d HARBOR CHAPTERS COMPLETE!", totalCh), Palette.Colors.Success)
+			order += 1
+			local mysteryCard = ChunkyUI.createPanel({
+				name = "NextQuestMysteryCard",
+				size = UDim2.new(1, -6, 0, 68),
+				position = UDim2.new(0, 0, 0, 0),
+				bgColor = Color3.fromRGB(36, 30, 56),
+				parent = missionsScroll,
+				zIndex = 27,
+			})
+			mysteryCard.LayoutOrder = order
+			ChunkyUI.addStroke(mysteryCard, 2.6, Color3.fromRGB(234, 194, 82))
+
+			ChunkyUI.createLabel({
+				name = "MysteryTitle",
+				text = "✨ Next Quest: ???",
+				size = UDim2.new(1, -24, 0, 26),
+				position = UDim2.new(0, 12, 0, 8),
+				textColor = Color3.fromRGB(255, 224, 112),
+				textSize = 17,
+				xAlign = Enum.TextXAlignment.Left,
+				parent = mysteryCard,
+				zIndex = 29,
+				stroke = true,
+			})
+			ChunkyUI.createLabel({
+				name = "MysterySub",
+				text = "You conquered every current Harbor Chapter! Stay tuned for the next mystery sea chapter — repeatable missions below stay active!",
+				size = UDim2.new(1, -24, 0, 28),
+				position = UDim2.new(0, 12, 0, 34),
+				textColor = Color3.fromRGB(214, 206, 240),
+				textSize = 12,
+				xAlign = Enum.TextXAlignment.Left,
+				parent = mysteryCard,
+				zIndex = 29,
+			}).TextWrapped = true
+		end
 	end
 
 	-- 2. REPEATABLE HARBOR MISSIONS (with clickable CLAIM! buttons + UI tutorial arrow!)
 	addSectionHeader("🎯 HARBOR MISSIONS (REPEATABLE REWARDS)", Palette.Colors.HeaderSky)
 	local mMap = if type(state.missions) == "table" then state.missions else {}
-	local registeredClaimArrow = false
 	for _, m in ipairs(QuestConfig.RepeatableMissions) do
 		order += 1
 		local prog = math.min(m.target, tonumber(mMap[m.id]) or 0)
@@ -1430,7 +1680,7 @@ local function rebuildMissionsPanel(state: any)
 			textSize = 14,
 			xAlign = Enum.TextXAlignment.Left,
 			parent = row,
-			zIndex = 28,
+			zIndex = 29,
 			stroke = true,
 		})
 
@@ -1443,7 +1693,7 @@ local function rebuildMissionsPanel(state: any)
 			textSize = 12,
 			xAlign = Enum.TextXAlignment.Left,
 			parent = row,
-			zIndex = 28,
+			zIndex = 29,
 		})
 
 		local track = Instance.new("Frame")
@@ -1451,18 +1701,19 @@ local function rebuildMissionsPanel(state: any)
 		track.Position = UDim2.new(0, 12, 1, -14)
 		track.BackgroundColor3 = Palette.Colors.DarkInnerBg
 		track.BorderSizePixel = 0
-		track.ZIndex = 28
+		track.ZIndex = 29
 		track.Parent = row
 		ChunkyUI.addCorner(track, UDim.new(1, 0))
 		local fill = Instance.new("Frame")
 		fill.Size = UDim2.fromScale(math.clamp(prog / math.max(1, m.target), 0, 1), 1)
 		fill.BackgroundColor3 = if ready then Palette.Colors.Success else Palette.Colors.HeaderSky
 		fill.BorderSizePixel = 0
-		fill.ZIndex = 29
+		fill.ZIndex = 30
 		fill.Parent = track
 		ChunkyUI.addCorner(fill, UDim.new(1, 0))
 
-		local btn = ChunkyUI.createGlossyButton({
+		local btn: TextButton
+		btn = ChunkyUI.createGlossyButton({
 			name = "ClaimMissionBtn",
 			text = if ready then "CLAIM!" else string.format("%d/%d", prog, m.target),
 			size = UDim2.fromOffset(104, 42),
@@ -1471,8 +1722,24 @@ local function rebuildMissionsPanel(state: any)
 			color = if ready then Palette.Colors.Success else Color3.fromRGB(72, 80, 96),
 			textSize = 14,
 			parent = row,
-			zIndex = 28,
+			zIndex = 31,
 			onClick = function()
+				if not ready then
+					ToastQueue.push({
+						text = string.format("🎯 %s (%d/%d) — finish to claim!", m.title, prog, m.target),
+						color = Palette.Colors.HeaderSky,
+						duration = 2.0,
+						mergeKey = "MissionHint_" .. m.id,
+					})
+					return
+				end
+				local now = os.clock()
+				if (now - (claimDebounceAt[m.id] or 0)) < 0.45 then
+					return
+				end
+				claimDebounceAt[m.id] = now
+				btn.Text = "CLAIMING..."
+				EffectsController.playSound("MilestoneClaim")
 				Net.get("ClaimMission"):FireServer(m.id)
 			end,
 		})
@@ -1509,7 +1776,7 @@ local function rebuildMissionsPanel(state: any)
 		textSize = 13,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = bountyCard,
-		zIndex = 28,
+		zIndex = 29,
 		stroke = true,
 	})
 
@@ -1537,10 +1804,11 @@ local function rebuildMissionsPanel(state: any)
 		textSize = 13,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = demandCard,
-		zIndex = 28,
+		zIndex = 29,
 		stroke = true,
 	})
 
+	missionsScroll.CanvasPosition = prevCanvasPos
 	refreshUiTutorialArrow()
 end
 
@@ -2090,7 +2358,7 @@ local function updateHud(state: any)
 		sideQuestList.Visible = not sideQuestCollapsed
 		sideQuestDivider.Visible = not sideQuestCollapsed
 		sideQuestToggleBtn.Text = if sideQuestCollapsed then "[+] Quests" else "Quests"
-		sideQuestFrame.Size = if sideQuestCollapsed then UDim2.fromOffset(124, 30) else UDim2.fromOffset(252, 166)
+		sideQuestFrame.Size = if sideQuestCollapsed then UDim2.fromOffset(124, 30) else UDim2.fromOffset(266, 166)
 		if sideQuestCollapsed then
 			return
 		end
@@ -2098,12 +2366,14 @@ local function updateHud(state: any)
 		type EntrySpec = {
 			id: string,
 			objRich: string,
+			rewardRichOverride: string?,
+			barColor: Color3?,
 			frac: number,
 			ready: boolean,
 			money: number,
 			xp: number,
 			pearls: number,
-			actionKind: "ClaimMission" | "OpenQuests",
+			actionKind: "ClaimStoryQuest" | "ClaimMission" | "OpenQuests",
 			missionId: string?,
 			progressKey: string,
 		}
@@ -2113,7 +2383,7 @@ local function updateHud(state: any)
 		local curStep = QuestConfig.Steps[curStepIdx]
 		local mMap = if type(state.missions) == "table" then state.missions else {}
 
-		-- 1. Pin active Harbor Tutorial Step first while incomplete
+		-- 1. SLOT 1: Active Tutorial Step -> Progressive Level-Reactive Harbor Chapter -> "Next Quest: ???"
 		if curStep then
 			local pVal = math.min(curStep.target, tonumber(state.questProgress) or 0)
 			table.insert(entries, {
@@ -2128,9 +2398,62 @@ local function updateHud(state: any)
 				missionId = nil,
 				progressKey = curStep.id .. ":" .. tostring(pVal),
 			})
+		else
+			local sqIdx = math.max(1, math.floor(tonumber(state.storyQuestIndex) or 1))
+			local sq = QuestConfig.StoryQuests[sqIdx]
+			if sq then
+				local curLvl = math.max(1, math.floor(tonumber(state.level) or 1))
+				local sqProg, sqTarget, sqReady, sqLocked = QuestConfig.getStoryProgress(sq, state)
+				if sqLocked then
+					table.insert(entries, {
+						id = "sq_lock_" .. sq.id,
+						objRich = string.format('<font color="#D2A8FF"><b>🔒 Reach Lv.%d</b></font> (%d/%d)', sq.minLevel, curLvl, sq.minLevel),
+						rewardRichOverride = string.format('<font color="#C8D6EA">Unlocks: <b>%s</b></font>', sq.shortTitle),
+						barColor = Color3.fromRGB(168, 118, 255),
+						frac = math.clamp(curLvl / math.max(1, sq.minLevel), 0, 1),
+						ready = false,
+						money = sq.rewardMoney,
+						xp = sq.rewardXp,
+						pearls = sq.rewardPearls,
+						actionKind = "OpenQuests",
+						missionId = nil,
+						progressKey = sq.id .. ":L" .. tostring(curLvl),
+					})
+				else
+					table.insert(entries, {
+						id = "sq_" .. sq.id,
+						objRich = string.format('<font color="#FFD44A"><b>Ch.%d %s</b></font> (%d/%d)', sq.chapter, sq.shortTitle, sqProg, sqTarget),
+						barColor = if sqReady then Color3.fromRGB(78, 236, 126) else Color3.fromRGB(255, 206, 74),
+						frac = math.clamp(sqProg / math.max(1, sqTarget), 0, 1),
+						ready = sqReady,
+						money = sq.rewardMoney,
+						xp = sq.rewardXp,
+						pearls = sq.rewardPearls,
+						actionKind = if sqReady then "ClaimStoryQuest" else "OpenQuests",
+						missionId = sq.id,
+						progressKey = sq.id .. ":" .. tostring(sqProg),
+					})
+				end
+			else
+				-- All 11 progressive chapters finished! Show signature mystery "Next Quest: ???" in Slot 1!
+				table.insert(entries, {
+					id = "sq_mystery_done",
+					objRich = '<font color="#FFE066"><b>Next Quest: ???</b></font>',
+					rewardRichOverride = '<font color="#D4C6F8">All Chapters Complete • Coming Soon</font>',
+					barColor = Color3.fromRGB(216, 166, 255),
+					frac = 1,
+					ready = false,
+					money = 0,
+					xp = 0,
+					pearls = 0,
+					actionKind = "OpenQuests",
+					missionId = nil,
+					progressKey = "sq_mystery_done",
+				})
+			end
 		end
 
-		-- 2. Sort Repeatable Missions: CLAIM!-ready first, then highest progress %
+		-- 2. SLOT 2: Highest-priority Repeatable Mission (CLAIM!-ready first, then highest progress) OR Rare Bounty!
 		local sortedMissions = {}
 		for _, m in ipairs(QuestConfig.RepeatableMissions) do
 			local prog = math.min(m.target, tonumber(mMap[m.id]) or 0)
@@ -2149,7 +2472,7 @@ local function updateHud(state: any)
 		end)
 
 		local topM = sortedMissions[1]
-		if topM then
+		if topM and (topM.ready or topM.prog > 0 or type(state.bounty) ~= "table" or not FishConfig.ById[state.bounty.fishId]) then
 			local m = topM.cfg
 			local objRich: string
 			if m.id == "CatchRare" then
@@ -2171,57 +2494,23 @@ local function updateHud(state: any)
 				missionId = m.id,
 				progressKey = m.id .. ":" .. tostring(topM.prog),
 			})
-		end
-
-		-- 3. If slot 2 is still free (post-tutorial!), pin active Rare Fish Bounty (or 2nd mission if ready!)
-		if #entries < 2 then
-			local secondM = sortedMissions[2]
-			if secondM and secondM.ready then
-				local m = secondM.cfg
-				table.insert(entries, {
-					id = "miss_" .. m.id,
-					objRich = string.format('<font color="#56E878"><b>%s</b></font> (%d/%d)', m.title, secondM.prog, m.target),
-					frac = 1,
-					ready = true,
-					money = m.rewardMoney,
-					xp = m.rewardXp or 0,
-					pearls = m.rewardPearls,
-					actionKind = "ClaimMission",
-					missionId = m.id,
-					progressKey = m.id .. ":" .. tostring(secondM.prog),
-				})
-			elseif type(state.bounty) == "table" and FishConfig.ById[state.bounty.fishId] then
-				local bf = FishConfig.ById[state.bounty.fishId]
-				local bTier = RarityConfig.Tiers[bf.rarity] or RarityConfig.Tiers.Rare
-				local bReward = tonumber(state.bounty.reward) or 150
-				local bXp = math.max(50, math.floor(bReward * 0.35))
-				table.insert(entries, {
-					id = "bounty_" .. bf.id,
-					objRich = string.format('<font color="%s"><b>%s</b></font> Bounty', colorToHex(bTier.color), bf.displayName),
-					frac = 0.08,
-					ready = false,
-					money = bReward,
-					xp = bXp,
-					pearls = 1,
-					actionKind = "OpenQuests",
-					missionId = nil,
-					progressKey = "bounty:" .. bf.id,
-				})
-			elseif secondM then
-				local m = secondM.cfg
-				table.insert(entries, {
-					id = "miss_" .. m.id,
-					objRich = string.format('<font color="#58D2FF"><b>%s</b></font> (%d/%d)', m.title, secondM.prog, m.target),
-					frac = math.clamp(secondM.frac, 0, 1),
-					ready = false,
-					money = m.rewardMoney,
-					xp = m.rewardXp or 0,
-					pearls = m.rewardPearls,
-					actionKind = "OpenQuests",
-					missionId = m.id,
-					progressKey = m.id .. ":" .. tostring(secondM.prog),
-				})
-			end
+		elseif type(state.bounty) == "table" and FishConfig.ById[state.bounty.fishId] then
+			local bf = FishConfig.ById[state.bounty.fishId]
+			local bTier = RarityConfig.Tiers[bf.rarity] or RarityConfig.Tiers.Rare
+			local bReward = tonumber(state.bounty.reward) or 150
+			local bXp = math.max(50, math.floor(bReward * 0.35))
+			table.insert(entries, {
+				id = "bounty_" .. bf.id,
+				objRich = string.format('<font color="%s"><b>%s</b></font> Bounty', colorToHex(bTier.color), bf.displayName),
+				frac = 0.08,
+				ready = false,
+				money = bReward,
+				xp = bXp,
+				pearls = 1,
+				actionKind = "OpenQuests",
+				missionId = nil,
+				progressKey = "bounty:" .. bf.id,
+			})
 		end
 
 		for i, row in ipairs(sideQuestRows) do
@@ -2234,13 +2523,20 @@ local function updateHud(state: any)
 			row.actionKind = spec.actionKind
 			row.missionId = spec.missionId
 			row.objLabel.Text = spec.objRich
-			row.rewardLabel.Text = formatSideRewardLine(spec.money, spec.xp, spec.pearls, spec.ready)
+			row.rewardLabel.Text = spec.rewardRichOverride or formatSideRewardLine(spec.money, spec.xp, spec.pearls, spec.ready)
 
-			local targetFillCol = if spec.ready then Color3.fromRGB(78, 236, 126) else Color3.fromRGB(58, 214, 255)
+			local targetFillCol = spec.barColor or (if spec.ready then Color3.fromRGB(78, 236, 126) else Color3.fromRGB(58, 214, 255))
 			row.barFill.BackgroundColor3 = targetFillCol
-			TweenService:Create(row.barFill, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				Size = UDim2.fromScale(math.max(0.03, spec.frac), 1),
-			}):Play()
+			local clampedFrac = math.max(0.03, spec.frac)
+			if row.lastFrac < 0 then
+				row.barFill.Size = UDim2.fromScale(clampedFrac, 1)
+				row.lastFrac = clampedFrac
+			elseif math.abs(clampedFrac - row.lastFrac) > 0.002 then
+				row.lastFrac = clampedFrac
+				TweenService:Create(row.barFill, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					Size = UDim2.fromScale(clampedFrac, 1),
+				}):Play()
+			end
 
 			if row.lastProgressKey ~= "" and row.lastProgressKey ~= spec.progressKey then
 				row.scale.Scale = 1.07
@@ -2328,22 +2624,10 @@ local function updateHud(state: any)
 				autoStockSettingBtn.BackgroundColor3 = Color3.fromRGB(58, 64, 78)
 			end
 		end
-		local autoCollectRem = math.max(0, (tonumber(state.autoCollectExpiresAt) or 0) - os.time())
-		local autoCollectActive = Progression.isUnlocked("Automation", "AutoCollectCash", curLvl) and autoCollectRem > 0
-		if autoCollectTimerPill and autoCollectTimerLbl then
-			autoCollectTimerPill.Visible = autoCollectActive
-			if autoCollectActive then
-				local hrs = math.floor(autoCollectRem / 3600)
-				local mins = math.floor((autoCollectRem % 3600) / 60)
-				local secs = autoCollectRem % 60
-				autoCollectTimerLbl.Text = if hrs > 0
-					then string.format("💰 Auto: %dh %02dm", hrs, mins)
-					else string.format("💰 Auto: %dm %02ds", mins, secs)
-			end
-		end
+		refreshPassTimerChip(state)
 		if autoStockChipBtn then
 			autoStockChipBtn.Visible = stockUnlocked
-			autoStockChipBtn.Position = if autoCollectActive then UDim2.new(1, -120, 0.5, 0) else UDim2.new(1, -6, 0.5, 0)
+			autoStockChipBtn.Position = UDim2.new(1, -6, 0.5, 0)
 			autoStockChipBtn.Text = if stockOn then "🤖 Stock: ON" else "🤖 Stock: OFF"
 			autoStockChipBtn.BackgroundColor3 = if stockOn then Palette.Colors.Success else Palette.Colors.PanelDark
 		end
@@ -2356,7 +2640,10 @@ local function updateHud(state: any)
 		end
 	end
 	if UIState.isMenuOpen("Quests") then
-		rebuildMissionsPanel(state)
+		local missSig = computeMissionsSignature(state)
+		if missSig ~= lastMissionsSignature then
+			rebuildMissionsPanel(state)
+		end
 	end
 
 	refreshUiTutorialArrow()
@@ -2616,32 +2903,6 @@ function HudController.Init()
 	})
 	levelLabel.TextTruncate = Enum.TextTruncate.AtEnd
 
-	-- Non-toggleable Live Timed Auto-Collect Countdown Badge (visible ONLY while Quartermaster pass is active!)
-	autoCollectTimerPill = ChunkyUI.createPanel({
-		name = "AutoCollectTimerBadge",
-		size = UDim2.fromOffset(108, 20),
-		position = UDim2.new(1, -6, 0.5, 0),
-		anchorPoint = Vector2.new(1, 0.5),
-		bgColor = Palette.Colors.DarkInnerBg,
-		rimColor = Palette.Colors.HarborBrass,
-		strokeThickness = 1.6,
-		parent = levelPill,
-		zIndex = 21,
-	})
-	autoCollectTimerPill.Visible = false
-
-	autoCollectTimerLbl = ChunkyUI.createLabel({
-		name = "TimerText",
-		text = "💰 Auto: 0m",
-		size = UDim2.fromScale(1, 1),
-		textColor = Palette.Colors.HarborBrass,
-		textSize = 10,
-		font = Palette.Fonts.Heading,
-		parent = autoCollectTimerPill,
-		zIndex = 22,
-		stroke = true,
-	})
-
 	autoStockChipBtn = ChunkyUI.createGlossyButton({
 		name = "AutoStockChip",
 		text = "🤖 Stock: ON",
@@ -2763,7 +3024,55 @@ function HudController.Init()
 	})
 	tideChipBtn.LayoutOrder = 2
 
-	-- Live Active Luck Potion Countdown Pill (auto-shown left of TideChip while a Luck Potion is active!)
+	-- Live Top-Right Offline Cap & Auto-Collect Pass Timer Chip (sits directly left of TideChip so players know when to buy/renew!)
+	passTimerChipBtn = ChunkyUI.createGlossyButton({
+		name = "PassTimerChip",
+		text = "⏱ Off 2h Cap",
+		size = UDim2.fromOffset(122, 38),
+		color = Color3.fromRGB(44, 54, 74),
+		textSize = 11,
+		font = Palette.Fonts.Body,
+		parent = topRightBar,
+		zIndex = 10,
+		onClick = function()
+			local st = State.get()
+			local curLvl = math.max(1, math.floor(tonumber(st.level) or 1))
+			local offCap = math.max(2, math.floor(tonumber(st.offlineCapHours) or 2))
+			local unlocked = Progression.isUnlocked("Automation", "AutoCollectCash", curLvl)
+			local acRem = math.max(0, (tonumber(st.autoCollectExpiresAt) or 0) - os.time())
+			local maxSec = HarborConfig.AutoCollectPasses.maxDurationSeconds
+			local minBuf = HarborConfig.AutoCollectPasses.minAddBufferSeconds
+			local msg: string
+			local col: Color3 = Palette.Colors.HeaderSky
+			if not unlocked then
+				msg = string.format("⏱ Offline Cap: %dh • Timed Auto-Collect Passes unlock at Lv.12 (Harbor Quartermaster)!", offCap)
+			elseif acRem <= 0 then
+				msg = string.format("💰 Auto-Collect Pass is OFF! Buy a 1h / 4h / 8h pass at your Harbor Quartermaster • Offline Cap: %dh.", offCap)
+				col = Palette.Colors.HarborBrass
+			elseif acRem >= (maxSec - minBuf) then
+				local hrs = math.floor(acRem / 3600)
+				local mins = math.floor((acRem % 3600) / 60)
+				msg = string.format("✅ Auto-Collect Pass FULL (%dh %02dm / 8h max) — no need to buy yet! Offline Cap: %dh.", hrs, mins, offCap)
+				col = Palette.Colors.Success
+			else
+				local hrs = math.floor(acRem / 3600)
+				local mins = math.floor((acRem % 3600) / 60)
+				local secs = acRem % 60
+				local tStr = if hrs > 0 then string.format("%dh %02dm", hrs, mins) else string.format("%dm %02ds", mins, secs)
+				msg = string.format("💰 Auto-Collect active (%s left of 8h max) • Offline Cap: %dh — extendable at Harbor Quartermaster!", tStr, offCap)
+				col = if acRem <= 900 then Palette.Colors.HarborBrass else Palette.Colors.Success
+			end
+			ToastQueue.push({
+				text = msg,
+				color = col,
+				duration = 3.2,
+				mergeKey = "PassTimerInfo",
+			})
+		end,
+	})
+	passTimerChipBtn.LayoutOrder = 1
+
+	-- Live Active Luck Potion Countdown Pill (auto-shown left of PassTimerChip while a Luck Potion is active!)
 	potionPill = ChunkyUI.createPanel({
 		name = "PotionPill",
 		size = UDim2.fromOffset(138, 38),
@@ -2773,7 +3082,7 @@ function HudController.Init()
 		parent = topRightBar,
 		zIndex = 10,
 	})
-	potionPill.LayoutOrder = 1
+	potionPill.LayoutOrder = 0
 	potionPill.Visible = false
 
 	potionLabel = ChunkyUI.createLabel({
@@ -3010,7 +3319,7 @@ function HudController.Init()
 	-- FLOATING RIGHT-SIDE "Quests" HUD TRACKER (minimal translucent scrim, right-aligned text, thin cyan/green bar & colored rewards!)
 	sideQuestFrame = Instance.new("Frame")
 	sideQuestFrame.Name = "SideQuestTracker"
-	sideQuestFrame.Size = UDim2.fromOffset(252, 166)
+	sideQuestFrame.Size = UDim2.fromOffset(266, 166)
 	sideQuestFrame.Position = UDim2.new(1, -10, 0, 108)
 	sideQuestFrame.AnchorPoint = Vector2.new(1, 0)
 	sideQuestFrame.BackgroundColor3 = Color3.fromRGB(10, 16, 28)
@@ -3110,10 +3419,9 @@ function HudController.Init()
 		objLbl.RichText = true
 		objLbl.Text = ""
 		objLbl.TextColor3 = Color3.fromRGB(246, 250, 255)
-		objLbl.TextSize = 15
+		objLbl.TextSize = 14
 		objLbl.FontFace = Palette.Fonts.Body
 		objLbl.TextXAlignment = Enum.TextXAlignment.Right
-		objLbl.TextTruncate = Enum.TextTruncate.AtEnd
 		objLbl.ZIndex = 13
 		objLbl.Parent = rowBtn
 		ChunkyUI.addTextStroke(objLbl, 1.8, Color3.fromRGB(8, 12, 22))
@@ -3163,11 +3471,27 @@ function HudController.Init()
 			actionKind = "OpenQuests",
 			missionId = nil,
 			lastProgressKey = "",
+			lastFrac = -1,
 		}
 		table.insert(sideQuestRows, rowEntry)
 
 		rowBtn.Activated:Connect(function()
-			if rowEntry.actionKind == "ClaimMission" and rowEntry.missionId then
+			if rowEntry.actionKind == "ClaimStoryQuest" then
+				local now = os.clock()
+				if (now - (claimDebounceAt["StoryQuest"] or 0)) < 0.45 then
+					return
+				end
+				claimDebounceAt["StoryQuest"] = now
+				rowEntry.rewardLabel.Text = '<font color="#56E878"><b>CLAIMING...</b></font>'
+				EffectsController.playSound("MilestoneClaim")
+				Net.get("ClaimStoryQuest"):FireServer()
+			elseif rowEntry.actionKind == "ClaimMission" and rowEntry.missionId then
+				local now = os.clock()
+				if (now - (claimDebounceAt[rowEntry.missionId] or 0)) < 0.45 then
+					return
+				end
+				claimDebounceAt[rowEntry.missionId] = now
+				rowEntry.rewardLabel.Text = '<font color="#56E878"><b>CLAIMING...</b></font>'
 				EffectsController.playSound("MilestoneClaim")
 				Net.get("ClaimMission"):FireServer(rowEntry.missionId)
 			else
@@ -3539,45 +3863,31 @@ function HudController.Init()
 			local curLvl = math.max(1, math.floor(tonumber(st.level) or 1))
 			local acRem = math.max(0, (tonumber(st.autoCollectExpiresAt) or 0) - nowSec)
 			local acActive = Progression.isUnlocked("Automation", "AutoCollectCash", curLvl) and acRem > 0
-			if autoCollectTimerPill and autoCollectTimerLbl then
-				autoCollectTimerPill.Visible = acActive
-				if acActive then
-					local hrs = math.floor(acRem / 3600)
-					local mins = math.floor((acRem % 3600) / 60)
-					local secs = acRem % 60
-					autoCollectTimerLbl.Text = if hrs > 0
-						then string.format("💰 Auto: %dh %02dm", hrs, mins)
-						else string.format("💰 Auto: %dm %02ds", mins, secs)
-					autoCollectWasActive = true
-					if acRem <= 300 and not autoCollectLowWarned then
-						autoCollectLowWarned = true
-						ToastQueue.push({
-							text = "⏱ Auto-Collect Cash expires in under 5m! Visit your Harbor Quartermaster to extend.",
-							color = Palette.Colors.HarborBrass,
-							duration = 3.2,
-							channel = "Center",
-							mergeKey = "AutoCollectLow",
-						})
-					elseif acRem > 360 then
-						autoCollectLowWarned = false
-					end
-				elseif autoCollectWasActive then
-					autoCollectWasActive = false
-					autoCollectLowWarned = false
+			refreshPassTimerChip(st)
+			if acActive then
+				autoCollectWasActive = true
+				if acRem <= 300 and not autoCollectLowWarned then
+					autoCollectLowWarned = true
 					ToastQueue.push({
-						text = "⏱ Auto-Collect Cash expired — cash will accumulate in your Register until renewed at your Harbor Quartermaster!",
-						color = Palette.Colors.HeaderSky,
-						duration = 3.4,
+						text = "⏱ Auto-Collect Cash expires in under 5m! Visit your Harbor Quartermaster to extend.",
+						color = Palette.Colors.HarborBrass,
+						duration = 3.2,
 						channel = "Center",
-						mergeKey = "AutoCollectExpired",
+						mergeKey = "AutoCollectLow",
 					})
-					if autoStockChipBtn then
-						autoStockChipBtn.Position = UDim2.new(1, -6, 0.5, 0)
-					end
+				elseif acRem > 360 then
+					autoCollectLowWarned = false
 				end
-			end
-			if autoStockChipBtn and autoStockChipBtn.Visible then
-				autoStockChipBtn.Position = if acActive then UDim2.new(1, -120, 0.5, 0) else UDim2.new(1, -6, 0.5, 0)
+			elseif autoCollectWasActive then
+				autoCollectWasActive = false
+				autoCollectLowWarned = false
+				ToastQueue.push({
+					text = "⏱ Auto-Collect Cash expired — cash will accumulate in your Register until renewed at your Harbor Quartermaster!",
+					color = Palette.Colors.HeaderSky,
+					duration = 3.4,
+					channel = "Center",
+					mergeKey = "AutoCollectExpired",
+				})
 			end
 			if potionPill and potionLabel then
 				local st = State.get()

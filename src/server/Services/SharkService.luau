@@ -43,11 +43,24 @@ function SharkService.isPointInBox(cf: CFrame, size: Vector3, pos: Vector3): boo
 		and math.abs(localPos.Z) <= half.Z
 end
 
+-- Safe Harbor shallow water basin surrounding the 8 player plots & Harbor Boulevard
+function SharkService.isInSafeHarborBasin(position: Vector3): boolean
+	return position.X >= -442 and position.X <= 175 and position.Z >= -93 and position.Z <= 93
+end
+
+-- Zero-gap open-water SharkZone check: covers all tagged SharkZone boxes PLUS analytic open ocean
+-- everywhere outside Safe Harbor shallow waters, Coral Bay Lagoon, and Mythic Zone!
 function SharkService.isInSharkZone(position: Vector3): boolean
+	if SharkService.isInCoralBayBounds(position) or SharkService.isInMythicZoneBounds(position) then
+		return false
+	end
 	for _, zone in ipairs(sharkZones) do
 		if zone.Parent and SharkService.isPointInBox(zone.CFrame, zone.Size, position) then
 			return true
 		end
+	end
+	if position.Y >= -10 and position.Y <= 22 and not SharkService.isInSafeHarborBasin(position) then
+		return true
 	end
 	return false
 end
@@ -86,13 +99,24 @@ function SharkService.isInMythicZoneWater(position: Vector3, onBoat: boolean, on
 end
 
 local function isOnBoat(character: Model): boolean
-	return character:GetAttribute("OnBoat") == true
+	if character:GetAttribute("OnBoat") == true then
+		return true
+	end
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if hum and hum.SeatPart then
+		local boatsFolder = workspace:FindFirstChild("PlayerBoats")
+		if boatsFolder and hum.SeatPart:IsDescendantOf(boatsFolder) then
+			return true
+		end
+	end
+	return false
 end
 
--- Bulletproof solid-land guard: Sharks can NEVER bite a player standing on solid land, plazas, piers, or islands!
-local function isStandingOnSolidLand(character: Model, root: BasePart): boolean
-	-- Water surface sits at Y ≈ 0.0 (wading HRP is at Y ≈ 0.4..1.8); plazas/docks/sand sit at Y >= 3.5 (HRP >= 5.5)!
-	if root.Position.Y >= 2.8 then
+-- Bulletproof solid-land guard: Sharks can NEVER bite a player standing on solid land, plazas, piers, or islands,
+-- while airborne jumps/falls in open water can NEVER falsely count as solid land or cancel a shark bite!
+local function isStandingOnSolidLand(character: Model, root: BasePart, hum: Humanoid?): boolean
+	-- High grounded elevation (plazas/docks/sand sit at Y >= 3.5 -> grounded HRP >= 5.5)
+	if root.Position.Y >= 3.4 and (not hum or hum.FloorMaterial ~= Enum.Material.Air) then
 		return true
 	end
 	local params = RaycastParams.new()
@@ -237,7 +261,7 @@ local function triggerSharkEncounter(player: Player, character: Model, root: Bas
 		local latestHum = if latestChar then latestChar:FindFirstChildOfClass("Humanoid") else nil
 
 		-- If player managed to climb back onto safe land/boat during warning, cancel cleanly
-		if not latestChar or not latestRoot or isOnBoat(latestChar) or isStandingOnSolidLand(latestChar, latestRoot) or not SharkService.isInSharkZone(latestRoot.Position) then
+		if not latestChar or not latestRoot or isOnBoat(latestChar) or isStandingOnSolidLand(latestChar, latestRoot, latestHum) or not SharkService.isInSharkZone(latestRoot.Position) then
 			if latestHum then
 				setWaterImpairment(player, latestHum, false)
 			end
@@ -344,7 +368,7 @@ function SharkService.Start()
 			end
 			-- Poseidon Zone (MythicZone) Whirlpool Auto-Kill Hazard (runs BEFORE dry-land bounce so ANY drop into Poseidon water triggers whirlpool!)
 			if not whirlpooling[player] and not hum.Sit then
-				local onLand = isStandingOnSolidLand(character, root)
+				local onLand = isStandingOnSolidLand(character, root, hum)
 				local nearBoatBoard = (Vector3.new(root.Position.X - 190, 0, root.Position.Z - 688)).Magnitude <= 9.0
 				if not nearBoatBoard and SharkService.isInMythicZoneWater(root.Position, onBoat, onLand) then
 					triggerMythicWhirlpool(player, character, root, hum)
@@ -364,7 +388,7 @@ function SharkService.Start()
 			end
 
 			-- Shark Zone check (ONLY when actually wading in dark water, NEVER when standing on solid land or on a Boat!)
-			if not onBoat and not isStandingOnSolidLand(character, root) and SharkService.isInSharkZone(root.Position) then
+			if not onBoat and not isStandingOnSolidLand(character, root, hum) and SharkService.isInSharkZone(root.Position) then
 				setWaterImpairment(player, hum, true)
 				if not eating[player] then
 					triggerSharkEncounter(player, character, root)

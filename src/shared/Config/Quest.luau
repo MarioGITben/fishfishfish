@@ -22,6 +22,19 @@ export type RepeatableMission = {
 	rewardPearls: number,
 }
 
+export type StoryQuest = {
+	id: string,
+	chapter: number,
+	minLevel: number,
+	title: string,
+	shortTitle: string,
+	prompt: string,
+	target: number,
+	rewardMoney: number,
+	rewardXp: number,
+	rewardPearls: number,
+}
+
 -- Strict sequential 5-step starter tutorial:
 -- Catch 5 Fish -> Stock at Market Stall -> Collect Cash -> Upgrade Bag at Harbor Shop -> Plant Auto Rod #1!
 local Steps: { QuestStep } = {
@@ -110,6 +123,211 @@ for _, m in ipairs(RepeatableMissions) do
 	RepeatableById[m.id] = m
 end
 
+-- Level-reactive 11-Chapter Progressive Harbor Quest Chain (unlocks post-tutorial as the game goes on;
+-- once all chapters are claimed, displays "Next Quest: ???"!)
+local StoryQuests: { StoryQuest } = {
+	{
+		id = "Story_FirstRodUpgrade",
+		chapter = 1,
+		minLevel = 1,
+		title = "Upgrade Your Rod",
+		shortTitle = "Upgrade Rod",
+		prompt = "Buy a new Rod or upgrade any Rod to Lv.2+ at the Harbor Shop!",
+		target = 1,
+		rewardMoney = 350,
+		rewardXp = 90,
+		rewardPearls = 1,
+	},
+	{
+		id = "Story_RareCatch3",
+		chapter = 2,
+		minLevel = 3,
+		title = "Chasing Shimmer",
+		shortTitle = "Catch 3 Rare+",
+		prompt = "Catch 3 Rare or better fish with your fishing rod!",
+		target = 3,
+		rewardMoney = 650,
+		rewardXp = 160,
+		rewardPearls = 2,
+	},
+	{
+		id = "Story_StallLv3",
+		chapter = 3,
+		minLevel = 8,
+		title = "Growing Harbor Market",
+		shortTitle = "Stall Lv.3",
+		prompt = "Upgrade your Market Stall to Level 3!",
+		target = 3,
+		rewardMoney = 1500,
+		rewardXp = 260,
+		rewardPearls = 2,
+	},
+	{
+		id = "Story_FirstBoat",
+		chapter = 4,
+		minLevel = 10,
+		title = "Set Sail!",
+		shortTitle = "Own a Boat",
+		prompt = "Unlock your first Boat (Rowboat or higher) at the Harbor Shop!",
+		target = 1,
+		rewardMoney = 3500,
+		rewardXp = 420,
+		rewardPearls = 3,
+	},
+	{
+		id = "Story_CoralVoyage",
+		chapter = 5,
+		minLevel = 10,
+		title = "Coral Bay Explorer",
+		shortTitle = "Coral Bay Fish",
+		prompt = "Sail to Coral Bay Island and catch 8 Coral Bay fish!",
+		target = 8,
+		rewardMoney = 8000,
+		rewardXp = 650,
+		rewardPearls = 4,
+	},
+	{
+		id = "Story_Index10",
+		chapter = 6,
+		minLevel = 14,
+		title = "Master Naturalist",
+		shortTitle = "10 Index Fish",
+		prompt = "Discover 10 unique fish species in your Fish Index!",
+		target = 10,
+		rewardMoney = 18000,
+		rewardXp = 950,
+		rewardPearls = 5,
+	},
+	{
+		id = "Story_EpicCatch",
+		chapter = 7,
+		minLevel = 18,
+		title = "Deep-Sea Trophy",
+		shortTitle = "Catch Epic+",
+		prompt = "Reel in an Epic or better fish!",
+		target = 1,
+		rewardMoney = 35000,
+		rewardXp = 1400,
+		rewardPearls = 6,
+	},
+	{
+		id = "Story_StallLv6",
+		chapter = 8,
+		minLevel = 20,
+		title = "Oceanic Bazaar",
+		shortTitle = "Stall Lv.6",
+		prompt = "Upgrade your Market Stall to the 2-Story Oceanic Bazaar (Lv.6)!",
+		target = 6,
+		rewardMoney = 75000,
+		rewardXp = 2000,
+		rewardPearls = 8,
+	},
+	{
+		id = "Story_MythicVoyage",
+		chapter = 9,
+		minLevel = 25,
+		title = "Enter the Mythic Zone",
+		shortTitle = "Mythic Zone",
+		prompt = "Voyage to the Mythic Zone and catch 5 Mythic Zone fish!",
+		target = 5,
+		rewardMoney = 160000,
+		rewardXp = 3200,
+		rewardPearls = 10,
+	},
+	{
+		id = "Story_LegendaryCatch",
+		chapter = 10,
+		minLevel = 30,
+		title = "Harbor Legend",
+		shortTitle = "Legendary+",
+		prompt = "Catch a Legendary or Mythic trophy fish!",
+		target = 1,
+		rewardMoney = 400000,
+		rewardXp = 5000,
+		rewardPearls = 15,
+	},
+	{
+		id = "Story_MasterFleet",
+		chapter = 11,
+		minLevel = 34,
+		title = "Fleet Admiral",
+		shortTitle = "Flagship Yacht",
+		prompt = "Own the Solar Flybridge Yacht or Grand Harbor Schooner!",
+		target = 1,
+		rewardMoney = 900000,
+		rewardXp = 8000,
+		rewardPearls = 20,
+	},
+}
+
+local StoryById: { [string]: StoryQuest } = {}
+for _, sq in ipairs(StoryQuests) do
+	StoryById[sq.id] = sq
+end
+
+-- Pure shared progress evaluator for StoryQuests (used identically by Server QuestService & Client HudController!)
+local function getStoryProgress(quest: StoryQuest, data: any): (number, number, boolean, boolean)
+	if type(data) ~= "table" then
+		return 0, quest.target, false, true
+	end
+	local curLevel = math.max(1, math.floor(tonumber(data.level) or 1))
+	local levelLocked = curLevel < quest.minLevel
+	local savedMap = if type(data.storyQuestProgress) == "table" then data.storyQuestProgress else {}
+	local prog = math.max(0, math.floor(tonumber(savedMap[quest.id]) or 0))
+
+	if quest.id == "Story_FirstRodUpgrade" then
+		local hasExtraRod = false
+		if type(data.rods) == "table" then
+			for rodId, owned in pairs(data.rods) do
+				if owned == true and rodId ~= "StarterRod" then
+					hasExtraRod = true
+					break
+				end
+			end
+		end
+		local hasUpgradedRod = false
+		if type(data.rodLevels) == "table" then
+			for _, lv in pairs(data.rodLevels) do
+				if (tonumber(lv) or 1) >= 2 then
+					hasUpgradedRod = true
+					break
+				end
+			end
+		end
+		if hasExtraRod or hasUpgradedRod then
+			prog = 1
+		end
+	elseif quest.id == "Story_StallLv3" or quest.id == "Story_StallLv6" then
+		local stallLv = math.max(1, math.floor(tonumber(data.customerLevel) or 1))
+		prog = math.max(prog, stallLv)
+	elseif quest.id == "Story_FirstBoat" then
+		if type(data.boats) == "table" then
+			for _, owned in pairs(data.boats) do
+				if owned == true then
+					prog = 1
+					break
+				end
+			end
+		end
+	elseif quest.id == "Story_Index10" then
+		local idxCount = 0
+		if type(data.index) == "table" then
+			for _ in pairs(data.index) do
+				idxCount += 1
+			end
+		end
+		prog = math.max(prog, idxCount)
+	elseif quest.id == "Story_MasterFleet" then
+		if type(data.boats) == "table" and (data.boats.SolarYacht == true or data.boats.RoyalSchooner == true) then
+			prog = 1
+		end
+	end
+
+	prog = math.min(quest.target, prog)
+	local ready = (not levelLocked) and (prog >= quest.target)
+	return prog, quest.target, ready, levelLocked
+end
+
 -- Pure sequential tutorial gate helper (shared by server MarketService/ShopService & client UI):
 -- Guarantees players complete each step in order before jumping ahead!
 local function checkActionGate(
@@ -154,5 +372,9 @@ return {
 	CompletedStepIndex = #Steps + 1,
 	RepeatableMissions = RepeatableMissions,
 	RepeatableById = RepeatableById,
+	StoryQuests = StoryQuests,
+	StoryById = StoryById,
+	AllStoryCompleteIndex = #StoryQuests + 1,
+	getStoryProgress = getStoryProgress,
 	checkActionGate = checkActionGate,
 }

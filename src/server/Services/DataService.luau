@@ -24,6 +24,7 @@ local RarityConfig = require(Shared.Config.Rarity)
 local SizeTiers = require(Shared.Config.SizeTiers)
 local TitlesConfig = require(Shared.Config.Titles)
 local Progression = require(Shared.Config.Progression)
+local QuestConfig = require(Shared.Config.Quest)
 local Format = require(Shared.Util.Format)
 local CatchFilter = require(Shared.Util.CatchFilter)
 
@@ -112,6 +113,8 @@ export type PlayerData = {
 	index: { [string]: { caught: number, bestWeight: number, mutations: { [string]: boolean } } },
 	questStep: number,
 	questProgress: number,
+	storyQuestIndex: number,
+	storyQuestProgress: { [string]: number },
 	missions: { [string]: number },
 	bounty: BountyData?,
 	offlineCapHours: number,
@@ -223,6 +226,8 @@ function DataService.createDefaultData(): PlayerData
 		index = {},
 		questStep = 1,
 		questProgress = 0,
+		storyQuestIndex = 1,
+		storyQuestProgress = {},
 		missions = {
 			Catch10 = 0,
 			Sell10 = 0,
@@ -324,6 +329,7 @@ function DataService.reconcile(saved: any): PlayerData
 					or key == "seenHints"
 					or key == "processedReceipts"
 					or key == "missions"
+					or key == "storyQuestProgress"
 					or key == "autoRodRods"
 					or key == "rodLevels"
 					or key == "potions"
@@ -440,6 +446,20 @@ function DataService.reconcile(saved: any): PlayerData
 		merged.missions.Sell10 = math.max(0, math.floor(tonumber(merged.missions.Sell10) or 0))
 		merged.missions.CatchRare = math.max(0, math.floor(tonumber(merged.missions.CatchRare) or 0))
 	end
+	merged.storyQuestIndex = math.clamp(
+		math.floor(tonumber(merged.storyQuestIndex) or 1),
+		1,
+		QuestConfig.AllStoryCompleteIndex
+	)
+	local cleanStoryProg: { [string]: number } = {}
+	if type(merged.storyQuestProgress) == "table" then
+		for k, v in pairs(merged.storyQuestProgress) do
+			if type(k) == "string" and QuestConfig.StoryById[k] ~= nil then
+				cleanStoryProg[k] = math.max(0, math.floor(tonumber(v) or 0))
+			end
+		end
+	end
+	merged.storyQuestProgress = cleanStoryProg
 	merged.lastVipCall = math.max(0, math.floor(tonumber(merged.lastVipCall) or 0))
 	merged.pearls = math.max(0, math.floor(tonumber(merged.pearls) or 0))
 	-- Legacy consumable Bait replaced by permanent Per-Rod Upgrades (clear equippedBait cleanly)
@@ -917,6 +937,32 @@ function DataService.computeNextGoal(data: PlayerData): string
 			lvlSuffix("Boat", "Trawler")
 		)
 	end
+	if not data.boats.SolarYacht then
+		local sy = BoatsConfig.ById.SolarYacht
+		local idx = DataService.getIndexCount(data)
+		return string.format(
+			"Next: %s (%s + %d🦪 + %d/%d Index%s)",
+			sy.displayName,
+			Format.money(sy.price),
+			sy.pearlCost,
+			idx,
+			sy.indexRequired,
+			lvlSuffix("Boat", "SolarYacht")
+		)
+	end
+	if not data.boats.RoyalSchooner then
+		local rs = BoatsConfig.ById.RoyalSchooner
+		local idx = DataService.getIndexCount(data)
+		return string.format(
+			"Next: %s (%s + %d🦪 + %d/%d Index%s)",
+			rs.displayName,
+			Format.money(rs.price),
+			rs.pearlCost,
+			idx,
+			rs.indexRequired,
+			lvlSuffix("Boat", "RoyalSchooner")
+		)
+	end
 	if not data.rods.PrismaticIndexRod then
 		local idx = DataService.getIndexCount(data)
 		return string.format("Next: Prismatic Index Rod (%d/20 Unique Fish!)", idx)
@@ -1129,6 +1175,8 @@ function DataService.syncClient(player: Player)
 		index = data.index,
 		questStep = data.questStep,
 		questProgress = data.questProgress,
+		storyQuestIndex = data.storyQuestIndex or 1,
+		storyQuestProgress = data.storyQuestProgress or {},
 		missions = data.missions,
 		bounty = data.bounty,
 		offlineCapHours = data.offlineCapHours,
@@ -1172,6 +1220,7 @@ function DataService.addXp(player: Player, amount: number): boolean
 		return false
 	end
 	data.xp += math.floor(amount)
+	local prevLevel = data.level
 	local leveledUp = false
 	local coinsTotal, pearlsTotal = 0, 0
 	while data.level < Progression.MaxLevel and data.xp >= DataService.getXpForNextLevel(data.level) do
@@ -1188,11 +1237,18 @@ function DataService.addXp(player: Player, amount: number): boolean
 	if leveledUp then
 		data.money += coinsTotal
 		data.pearls += pearlsTotal
+		local unlocks = Progression.getUnlocksAtLevel(data.level)
+		-- React to Level-Ups: surface any newly unlocked Harbor Story Quest right in the Level-Up banner!
+		for _, sq in ipairs(QuestConfig.StoryQuests) do
+			if sq.minLevel > prevLevel and sq.minLevel <= data.level and sq.chapter >= (data.storyQuestIndex or 1) then
+				table.insert(unlocks, "📜 Quest: " .. sq.title)
+			end
+		end
 		Net.get("LevelUp"):FireClient(player, {
 			level = data.level,
 			coins = coinsTotal,
 			pearls = pearlsTotal,
-			unlocks = Progression.getUnlocksAtLevel(data.level),
+			unlocks = unlocks,
 		})
 	end
 	return leveledUp

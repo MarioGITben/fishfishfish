@@ -166,12 +166,12 @@ function ToastQueue.Init()
 	})
 	centerLabel.TextWrapped = true
 
-	-- 2. COMPACT SIDE TOAST (Minor Common Catches / Tips — sits cleanly below Top-Right Day/Night Timer!)
+	-- 2. COMPACT SIDE TOAST (Minor Common Catches / Tips — sits cleanly below Top-Left Coins/Pearls so it NEVER overlaps Right-Side Quests!)
 	sideCard = Instance.new("Frame")
 	sideCard.Name = "SideToastCard"
 	sideCard.Size = UDim2.fromOffset(250, 40)
-	sideCard.Position = UDim2.new(1, -12, 0, 108)
-	sideCard.AnchorPoint = Vector2.new(1, 0)
+	sideCard.Position = UDim2.new(0, 12, 0, 106)
+	sideCard.AnchorPoint = Vector2.new(0, 0)
 	sideCard.BackgroundColor3 = Palette.Colors.DarkPanelBg
 	sideCard.BackgroundTransparency = 0.12
 	sideCard.BorderSizePixel = 0

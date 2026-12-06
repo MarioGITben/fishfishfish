@@ -326,15 +326,19 @@ function ChunkyUI.createPanel(props: {
 
 	ChunkyUI.addStroke(frame, props.strokeThickness or Palette.UI.ThickStroke, props.strokeColor or Palette.Colors.OutlineDark)
 
-	-- Classic Stardew/Minecraft double-bordered inner pixel inset line
+	-- Classic Stardew/Minecraft double-bordered inner pixel inset line (strictly non-interactive!)
 	local innerFrame = Instance.new("Frame")
 	innerFrame.Name = "PixelInnerFrame"
 	innerFrame.Size = UDim2.new(1, -6, 1, -6)
 	innerFrame.Position = UDim2.fromOffset(3, 3)
 	innerFrame.BackgroundTransparency = 1
 	innerFrame.BorderSizePixel = 0
+	innerFrame.Active = false
 	innerFrame.ZIndex = frame.ZIndex + 1
 	innerFrame.Parent = frame
+	pcall(function()
+		(innerFrame :: any).Interactable = false
+	end)
 	local innerStroke = Instance.new("UIStroke")
 	innerStroke.Thickness = 1.6
 	innerStroke.Color = props.rimColor or Palette.Colors.PixelBorder

@@ -25,11 +25,13 @@ local GreatWhiteShark = require(Shared.Util.FishModels.GreatWhiteShark)
 
 local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
+local InputMode = require(script.Parent.Parent.UI.InputMode)
 local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
 local UIState = require(script.Parent.Parent.UI.UIState)
 local RareSaleGuard = require(script.Parent.Parent.UI.RareSaleGuard)
 local EffectsController = require(script.Parent.EffectsController)
 local QuestController = require(script.Parent.QuestController)
+local BoatMotionController = require(script.Parent.BoatMotionController)
 
 local localPlayer = Players.LocalPlayer
 
@@ -45,11 +47,17 @@ local sharkPopupBody: TextLabel
 local boatHud: Frame
 local boatTitle: TextLabel
 local boatStatusLabel: TextLabel
-local resetBoatBtn: TextButton
+local boostBarHolder: Frame
+local boostBarFill: Frame
+local boostBarLabel: TextLabel
+local mobileBoostBtn: TextButton
+local mobileBoostScale: UIScale
 local compassPill: Frame
 local compassLabel: TextLabel
 local currentBoatLocation = "Home"
 local currentBoatName = "YOUR BOAT"
+local currentBoatId = "Rowboat"
+local currentBoatHasBoost = false
 local isBoatDriver = false
 local isSeatedInBoat = false
 local wasInMythicZone = false
@@ -71,6 +79,60 @@ local ambientSharks: { {
 	speed: number,
 	angle: number,
 } } = {}
+
+-- Dynamic Open-Water Stalker Great White Shark:
+-- Emerges behind boats sailing far from Harbor (>= 420m), TAILGATES their wake while moving,
+-- transitions smoothly into menacing CIRCLING when the boat stops (waiting for a mistake!),
+-- dives away when returning near Harbor (< 360m) or islands, and lunges straight out of orbit on SharkWarning!
+type StalkerStateName = "Hidden" | "Emerging" | "Tailgating" | "Circling" | "Diving"
+local stalker = {
+	state = "Hidden" :: StalkerStateName,
+	model = nil :: Model?,
+	tailWag = nil :: VoxelFishEngine.TailWagState?,
+	pos = Vector3.zero,
+	heading = Vector3.new(0, 0, -1),
+	orbitAngle = 0,
+	circleElapsed = 0,
+	emergeY = -8.0,
+	cooldownUntil = 0,
+	lastTailgateToast = 0,
+	lastCircleToast = 0,
+}
+
+local STALKER_ENGAGE_DIST = 420
+local STALKER_DISENGAGE_DIST = 360
+
+local function findPlayerActiveBoat(hrpPos: Vector3): Model?
+	local boatsFolder = workspace:FindFirstChild("PlayerBoats")
+	if not boatsFolder then
+		return nil
+	end
+	local bestBoat: Model? = nil
+	local bestDist = 28
+	for _, b in ipairs(boatsFolder:GetChildren()) do
+		if b:IsA("Model") and b.PrimaryPart then
+			local d = (b.PrimaryPart.Position - hrpPos).Magnitude
+			if d < bestDist then
+				bestDist = d
+				bestBoat = b
+			end
+		end
+	end
+	return bestBoat
+end
+
+local function clearStalkerShark(cooldownSec: number?)
+	if stalker.model and stalker.model.Parent then
+		stalker.model:Destroy()
+	end
+	stalker.model = nil
+	stalker.tailWag = nil
+	stalker.state = "Hidden"
+	stalker.circleElapsed = 0
+	if cooldownSec and cooldownSec > 0 then
+		stalker.cooldownUntil = os.clock() + cooldownSec
+	end
+end
 
 local function attachWaterlineWake(sharkModel: Model, scale: number)
 	local core = sharkModel.PrimaryPart
@@ -160,6 +222,171 @@ local function spawnAmbientSharks()
 			end
 		end
 
+		-- Dynamic Open-Water Stalker Great White Shark (Emerges -> Tailgates wake -> Circles stopped boat -> Dives!)
+		local char = localPlayer.Character
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+		local boatsFolder = workspace:FindFirstChild("PlayerBoats")
+		local seatedInBoat = hum ~= nil and hum.SeatPart ~= nil and boatsFolder ~= nil and hum.SeatPart:IsDescendantOf(boatsFolder)
+		local onBoatNow = if char then (char:GetAttribute("OnBoat") == true or isSeatedInBoat or seatedInBoat) else false
+		local activeBoat = if hrp and onBoatNow then findPlayerActiveBoat(hrp.Position) else nil
+		local boatHull = if activeBoat then activeBoat.PrimaryPart else nil
+		local shouldStalk = false
+		if boatHull then
+			local distHarbor = ZonesConfig.distanceFromHarbor(boatHull.Position)
+			local outsideIslands = not ZonesConfig.isInsideIslandExclusion(boatHull.Position)
+			local threshold = if stalker.state == "Hidden" then STALKER_ENGAGE_DIST else STALKER_DISENGAGE_DIST
+			shouldStalk = outsideIslands and distHarbor >= threshold
+		end
+
+		if stalker.state == "Hidden" then
+			if shouldStalk and boatHull and tNow >= stalker.cooldownUntil then
+				local shark = GreatWhiteShark.buildOceanShark(1.18, false)
+				shark.Name = "StalkerGreatWhite"
+				local tw = VoxelFishEngine.captureTailWagState(shark)
+				attachWaterlineWake(shark, 1.18)
+				shark.Parent = fxFolder
+
+				local fwd = Vector3.new(boatHull.CFrame.LookVector.X, 0, boatHull.CFrame.LookVector.Z)
+				if fwd.Magnitude < 0.01 then fwd = Vector3.new(0, 0, -1) else fwd = fwd.Unit end
+				local trailDist = boatHull.Size.Z * 0.5 + 16.5
+				local startP = Vector3.new(boatHull.Position.X, -7.8, boatHull.Position.Z) - fwd * trailDist
+				stalker.model = shark
+				stalker.tailWag = tw
+				stalker.pos = startP
+				stalker.heading = fwd
+				stalker.emergeY = -7.8
+				stalker.circleElapsed = 0
+				stalker.state = "Emerging"
+				shark:PivotTo(CFrame.lookAt(startP, startP + fwd))
+				workspace:SetAttribute("_ClientStalkerSharkState", "Emerging")
+
+				if (tNow - stalker.lastTailgateToast) > 45 then
+					stalker.lastTailgateToast = tNow
+					ToastQueue.push({
+						text = "🦈 A Great White Shark is stalking your wake — stay on board!",
+						color = Palette.Colors.DangerAlert,
+						duration = 3.2,
+						channel = "Center",
+						priority = "High",
+						mergeKey = "StalkerSharkTailgate",
+					})
+				end
+			end
+		elseif stalker.model and stalker.model.Parent then
+			local safeDt = math.min(dt, 0.05)
+			if not shouldStalk and stalker.state ~= "Diving" then
+				stalker.state = "Diving"
+				workspace:SetAttribute("_ClientStalkerSharkState", "Diving")
+			end
+
+			if stalker.state == "Diving" then
+				stalker.emergeY -= safeDt * 6.5
+				local nextPos = stalker.pos + stalker.heading * (safeDt * 18)
+				stalker.pos = Vector3.new(nextPos.X, stalker.emergeY, nextPos.Z)
+				stalker.model:PivotTo(CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(math.rad(-22), 0, 0))
+				if stalker.tailWag then
+					VoxelFishEngine.applyTailWag(stalker.tailWag, math.sin(tNow * 6.5) * math.rad(16))
+				end
+				if stalker.emergeY <= -10.5 then
+					clearStalkerShark(2.0)
+					workspace:SetAttribute("_ClientStalkerSharkState", "Hidden")
+				end
+			elseif boatHull then
+				local bPos = boatHull.Position
+				local bVel = boatHull.AssemblyLinearVelocity
+				local boatSpeed = Vector3.new(bVel.X, 0, bVel.Z).Magnitude
+				local bFwd = Vector3.new(boatHull.CFrame.LookVector.X, 0, boatHull.CFrame.LookVector.Z)
+				if bFwd.Magnitude < 0.01 then bFwd = Vector3.new(0, 0, -1) else bFwd = bFwd.Unit end
+				local bRight = Vector3.new(boatHull.CFrame.RightVector.X, 0, boatHull.CFrame.RightVector.Z)
+				if bRight.Magnitude < 0.01 then bRight = Vector3.new(1, 0, 0) else bRight = bRight.Unit end
+
+				if stalker.state == "Emerging" then
+					stalker.emergeY = math.min(-0.45, stalker.emergeY + safeDt * 5.8)
+					local trailDist = boatHull.Size.Z * 0.5 + 15.0
+					local targetXZ = Vector3.new(bPos.X, stalker.emergeY, bPos.Z) - bFwd * trailDist
+					stalker.pos = stalker.pos:Lerp(targetXZ, math.min(1, safeDt * 3.8))
+					stalker.heading = stalker.heading:Lerp(bFwd, math.min(1, safeDt * 4.5)).Unit
+					local risePitch = math.rad(14 * math.clamp((-0.45 - stalker.emergeY) / 7.0, 0, 1))
+					stalker.model:PivotTo(CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(risePitch, 0, 0))
+					if stalker.tailWag then
+						VoxelFishEngine.applyTailWag(stalker.tailWag, math.sin(tNow * 7.8) * math.rad(22))
+					end
+					if stalker.emergeY >= -0.46 then
+						if boatSpeed <= 2.5 then
+							stalker.state = "Circling"
+							stalker.orbitAngle = math.atan2(stalker.pos.Z - bPos.Z, stalker.pos.X - bPos.X)
+							stalker.circleElapsed = 0
+						else
+							stalker.state = "Tailgating"
+						end
+						workspace:SetAttribute("_ClientStalkerSharkState", stalker.state)
+					end
+				elseif stalker.state == "Tailgating" then
+					if boatSpeed <= 2.2 then
+						stalker.state = "Circling"
+						stalker.orbitAngle = math.atan2(stalker.pos.Z - bPos.Z, stalker.pos.X - bPos.X)
+						stalker.circleElapsed = 0
+						workspace:SetAttribute("_ClientStalkerSharkState", "Circling")
+						if (tNow - stalker.lastCircleToast) > 35 then
+							stalker.lastCircleToast = tNow
+							ToastQueue.push({
+								text = "🦈 Shark circling your boat — don't fall in!",
+								color = Palette.Colors.DangerAlert,
+								duration = 2.6,
+								priority = "High",
+								mergeKey = "StalkerSharkCircle",
+							})
+						end
+					else
+						local trailDist = boatHull.Size.Z * 0.5 + 13.5 + math.clamp(boatSpeed * 0.08, 0, 5.5)
+						local weave = math.sin(tNow * 1.65) * 2.8
+						local bobY = -0.45 + math.sin(tNow * 2.8) * 0.16
+						local targetPos = Vector3.new(bPos.X, bobY, bPos.Z) - bFwd * trailDist + bRight * weave
+						local prevPos = stalker.pos
+						stalker.pos = stalker.pos:Lerp(targetPos, math.min(1, safeDt * 4.4))
+						local moveDir = Vector3.new(stalker.pos.X - prevPos.X, 0, stalker.pos.Z - prevPos.Z)
+						local aimDir = if moveDir.Magnitude > 0.04 then moveDir.Unit else bFwd
+						stalker.heading = stalker.heading:Lerp(aimDir, math.min(1, safeDt * 6.5)).Unit
+						local swayYaw = math.sin(tNow * 5.2) * math.rad(4.5)
+						stalker.model:PivotTo(CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(0, swayYaw, 0))
+						if stalker.tailWag then
+							VoxelFishEngine.applyTailWag(stalker.tailWag, math.sin(tNow * 8.6) * math.rad(24))
+						end
+					end
+				elseif stalker.state == "Circling" then
+					if boatSpeed > 3.2 then
+						stalker.state = "Tailgating"
+						stalker.circleElapsed = 0
+						workspace:SetAttribute("_ClientStalkerSharkState", "Tailgating")
+					else
+						stalker.circleElapsed += safeDt
+						-- Gradually tighten circle from 18.5 -> 13.5 studs as it prowls around the stopped boat!
+						local baseRad = math.max(boatHull.Size.X, boatHull.Size.Z) * 0.5 + 9.0
+						local tightAlpha = math.clamp(stalker.circleElapsed / 10.0, 0, 1)
+						local radius = baseRad - tightAlpha * 4.2
+						local angSpeed = 0.56 + tightAlpha * 0.18
+						stalker.orbitAngle += angSpeed * safeDt
+						local bobY = -0.42 + math.sin(tNow * 2.4) * 0.18
+						local targetX = bPos.X + math.cos(stalker.orbitAngle) * radius
+						local targetZ = bPos.Z + math.sin(stalker.orbitAngle) * radius
+						local targetPos = Vector3.new(targetX, bobY, targetZ)
+						stalker.pos = stalker.pos:Lerp(targetPos, math.min(1, safeDt * 5.2))
+						-- Tangent direction along clockwise orbit
+						local tangDir = Vector3.new(-math.sin(stalker.orbitAngle), 0, math.cos(stalker.orbitAngle)).Unit
+						stalker.heading = stalker.heading:Lerp(tangDir, math.min(1, safeDt * 7.0)).Unit
+						local swayYaw = math.sin(tNow * 4.6) * math.rad(4.0)
+						stalker.model:PivotTo(CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(0, swayYaw, math.rad(-9)))
+						if stalker.tailWag then
+							VoxelFishEngine.applyTailWag(stalker.tailWag, math.sin(tNow * 6.8) * math.rad(20))
+						end
+					end
+				end
+			end
+		else
+			stalker.state = "Hidden"
+		end
+
 		-- Animate rotating glowing cyan & gold rune rings above Poseidon's Sanctuary (MythicZoneIsland)!
 		local mythicIsland = workspace:FindFirstChild("MythicZoneIsland")
 		if mythicIsland then
@@ -175,21 +402,29 @@ local function spawnAmbientSharks()
 	end)
 end
 
--- Dramatic breaching Great White Shark attack animation with open toothed jaws, wake trail & Highlight!
-local function animateSharkCharge(targetPos: Vector3, duration: number)
+-- Dramatic breaching Great White Shark attack animation with open toothed jaws, wake trail & live target homing!
+-- If `startOrigin` is supplied (from an active circling/tailgating Stalker Shark), the shark lunges directly out of its orbit!
+local function animateSharkCharge(targetPos: Vector3, duration: number, startOrigin: Vector3?)
 	local shark = GreatWhiteShark.buildOceanShark(1.25, true)
 	shark.Name = "ChargingGreatWhite"
 	local tailWag = VoxelFishEngine.captureTailWagState(shark)
 	attachWaterlineWake(shark, 1.25)
 	shark.Parent = fxFolder
 
-	local startPos = Vector3.new(targetPos.X + 26, -1.2, targetPos.Z + 22)
-	local endPos = Vector3.new(targetPos.X, 0.9, targetPos.Z)
+	local startPos = if startOrigin
+		then Vector3.new(startOrigin.X, -0.8, startOrigin.Z)
+		else Vector3.new(targetPos.X + 24, -1.2, targetPos.Z + 20)
 	local startTime = os.clock()
 
 	local conn: RBXScriptConnection
 	conn = RunService.RenderStepped:Connect(function()
 		local t = math.clamp((os.clock() - startTime) / math.max(0.25, duration), 0, 1)
+		-- Track the victim's live position so swimming sideways can't dodge the jaws!
+		local liveChar = localPlayer.Character
+		local liveHrp = if liveChar then liveChar:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		local aimXZ = if liveHrp then liveHrp.Position else targetPos
+		local endPos = Vector3.new(aimXZ.X, 0.9, aimXZ.Z)
+
 		if t >= 1 or not shark.Parent then
 			conn:Disconnect()
 			EffectsController.spawnSplash(endPos, 3.0)
@@ -204,7 +439,10 @@ local function animateSharkCharge(targetPos: Vector3, duration: number)
 		local breachY = if t > 0.65 then math.sin(((t - 0.65) / 0.35) * math.pi) * 2.4 else 0
 		pos = Vector3.new(pos.X, pos.Y + breachY, pos.Z)
 		local pitchUp = if t > 0.62 then math.rad(((t - 0.62) / 0.38) * 28) else math.rad(-4)
-		shark:PivotTo(CFrame.lookAt(pos, Vector3.new(endPos.X, pos.Y, endPos.Z)) * CFrame.Angles(pitchUp, 0, 0))
+		local lookTarget = Vector3.new(endPos.X, pos.Y, endPos.Z)
+		if (lookTarget - pos).Magnitude > 0.05 then
+			shark:PivotTo(CFrame.lookAt(pos, lookTarget) * CFrame.Angles(pitchUp, 0, 0))
+		end
 		if tailWag then
 			VoxelFishEngine.applyTailWag(tailWag, math.sin(t * math.pi * 14) * math.rad(26))
 		end
@@ -673,20 +911,91 @@ function BoatAndSharkController.Init()
 		stroke = true,
 	})
 
-	resetBoatBtn = ChunkyUI.createGlossyButton({
-		name = "ResetBoatBtn",
-		text = "🏠 RETURN TO DOCK",
-		size = UDim2.fromOffset(220, 34),
-		position = UDim2.new(0.5, 0, 1, -8),
-		anchorPoint = Vector2.new(0.5, 1),
-		color = Palette.Colors.DockWood,
-		textSize = 13,
-		parent = boatHud,
-		zIndex = 31,
-		onClick = function()
-			Net.get("ResetBoat"):FireServer()
-		end,
+	-- Model-Driven Boat Boost Meter inside boatHud (shown ONLY for boat models with a boost spec, e.g. Motorboat -> RoyalSchooner!)
+	boostBarHolder = Instance.new("Frame")
+	boostBarHolder.Name = "BoatBoostBar"
+	boostBarHolder.Size = UDim2.new(1, -18, 0, 20)
+	boostBarHolder.Position = UDim2.new(0, 9, 1, -8)
+	boostBarHolder.AnchorPoint = Vector2.new(0, 1)
+	boostBarHolder.BackgroundColor3 = Palette.Colors.DarkInnerBg
+	boostBarHolder.BorderSizePixel = 0
+	boostBarHolder.Visible = false
+	boostBarHolder.ZIndex = 31
+	boostBarHolder.Parent = boatHud
+	ChunkyUI.addStroke(boostBarHolder, 1.8, Palette.Colors.HeaderSky)
+
+	boostBarFill = Instance.new("Frame")
+	boostBarFill.Name = "BoostFill"
+	boostBarFill.Size = UDim2.fromScale(1, 1)
+	boostBarFill.BackgroundColor3 = Palette.Colors.HeaderSky
+	boostBarFill.BorderSizePixel = 0
+	boostBarFill.ZIndex = 32
+	boostBarFill.Parent = boostBarHolder
+
+	boostBarLabel = ChunkyUI.createLabel({
+		name = "BoostLabel",
+		text = "⚡ BOOST [SHIFT]",
+		size = UDim2.fromScale(1, 1),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 11,
+		parent = boostBarHolder,
+		zIndex = 33,
+		stroke = true,
 	})
+
+	-- Dedicated Thumb-Friendly Mobile Touch BOOST Hold Button (visible ONLY when driving a boost-capable boat on Touch!)
+	mobileBoostBtn = Instance.new("TextButton")
+	mobileBoostBtn.Name = "MobileBoatBoostBtn"
+	mobileBoostBtn.Size = UDim2.fromOffset(92, 92)
+	mobileBoostBtn.Position = UDim2.new(1, -24, 1, -124)
+	mobileBoostBtn.AnchorPoint = Vector2.new(1, 1)
+	mobileBoostBtn.BackgroundColor3 = Color3.fromRGB(36, 152, 232)
+	mobileBoostBtn.BorderSizePixel = 0
+	mobileBoostBtn.Text = "⚡\nBOOST"
+	mobileBoostBtn.FontFace = Palette.Fonts.Banner
+	mobileBoostBtn.TextSize = 16
+	mobileBoostBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	mobileBoostBtn.AutoButtonColor = false
+	mobileBoostBtn.Visible = false
+	mobileBoostBtn.ZIndex = 34
+	mobileBoostBtn.Parent = overlayGui
+	ChunkyUI.addCorner(mobileBoostBtn, UDim.new(1, 0))
+	local mobBoostStroke = ChunkyUI.addStroke(mobileBoostBtn, 3.2, Color3.fromRGB(255, 224, 92))
+	ChunkyUI.addTextStroke(mobileBoostBtn, 2.0, Palette.Colors.OutlineDark)
+
+	mobileBoostScale = Instance.new("UIScale")
+	mobileBoostScale.Scale = 1
+	mobileBoostScale.Parent = mobileBoostBtn
+
+	local function releaseMobileBoost()
+		BoatMotionController.setMobileBoostHeld(false)
+		mobileBoostScale.Scale = 1.0
+		mobileBoostBtn.BackgroundColor3 = Color3.fromRGB(36, 152, 232)
+		mobBoostStroke.Color = Color3.fromRGB(255, 224, 92)
+	end
+	mobileBoostBtn.MouseButton1Down:Connect(function()
+		if not (isSeatedInBoat and isBoatDriver and currentBoatHasBoost) then
+			return
+		end
+		BoatMotionController.setMobileBoostHeld(true)
+		mobileBoostScale.Scale = 0.92
+		mobileBoostBtn.BackgroundColor3 = Palette.Colors.Success
+		mobBoostStroke.Color = Color3.fromRGB(255, 255, 255)
+	end)
+	mobileBoostBtn.MouseButton1Up:Connect(releaseMobileBoost)
+	mobileBoostBtn.MouseLeave:Connect(releaseMobileBoost)
+
+	local function refreshMobileBoostVisibility()
+		if not mobileBoostBtn then
+			return
+		end
+		local shouldShow = isSeatedInBoat and isBoatDriver and currentBoatHasBoost and (not InputMode.isPC())
+		mobileBoostBtn.Visible = shouldShow
+		if not shouldShow then
+			releaseMobileBoost()
+		end
+	end
+	InputMode.onChanged(refreshMobileBoostVisibility)
 
 	-- Network Listeners
 	Net.get("SharkWarning").OnClientEvent:Connect(function(payload)
@@ -698,7 +1007,13 @@ function BoatAndSharkController.Init()
 			priority = "High",
 		})
 		if type(payload) == "table" and payload.pos then
-			animateSharkCharge(payload.pos, if payload.isFirstBump then 0.95 else 1.45)
+			local lungeOrigin: Vector3? = nil
+			if stalker.model and stalker.model.Parent and stalker.state ~= "Hidden" then
+				lungeOrigin = stalker.pos
+				clearStalkerShark(5.0)
+				workspace:SetAttribute("_ClientStalkerSharkState", "Lunging")
+			end
+			animateSharkCharge(payload.pos, if payload.isFirstBump then 0.95 else 1.45, lungeOrigin)
 		end
 	end)
 
@@ -763,13 +1078,19 @@ function BoatAndSharkController.Init()
 		if type(payload) ~= "table" or not payload.seated then
 			isSeatedInBoat = false
 			isBoatDriver = false
+			currentBoatHasBoost = false
 			boatHud.Visible = false
+			boostBarHolder.Visible = false
 			compassPill.Visible = false
+			refreshMobileBoostVisibility()
 			return
 		end
 		isSeatedInBoat = true
 		isBoatDriver = payload.isDriver == true
 		currentBoatLocation = tostring(payload.location or "Home")
+		currentBoatId = tostring(payload.boatId or "Rowboat")
+		local bInfo = BoatsConfig.ById[currentBoatId]
+		currentBoatHasBoost = (bInfo ~= nil and bInfo.boost ~= nil)
 		currentBoatName = string.upper(tostring(payload.boatName or "YOUR BOAT"))
 		boatHud.Visible = true
 		compassPill.Visible = true
@@ -781,15 +1102,16 @@ function BoatAndSharkController.Init()
 			boatTitle.Text = "⛵ " .. captainTag .. "  •  CO-OP CREW"
 			boatStatusLabel.Text = "🎣 FISH TOGETHER WHEN STOPPED (SEATED OR DECK!)"
 			boatStatusLabel.TextColor3 = Palette.Colors.HeaderSky
-			resetBoatBtn.Visible = false
+			boostBarHolder.Visible = false
 			boatHud.Size = UDim2.fromOffset(304, 54)
 		else
 			boatTitle.Text = "⛵ " .. currentBoatName
 			boatStatusLabel.Text = "🎣 STOPPED — CAST TO FISH! (WASD TO STEER)"
 			boatStatusLabel.TextColor3 = Palette.Colors.Success
-			resetBoatBtn.Visible = true
-			boatHud.Size = UDim2.fromOffset(276, 86)
+			boostBarHolder.Visible = currentBoatHasBoost
+			boatHud.Size = if currentBoatHasBoost then UDim2.fromOffset(296, 74) else UDim2.fromOffset(276, 54)
 		end
+		refreshMobileBoostVisibility()
 	end)
 
 	Net.get("AchievementUnlocked").OnClientEvent:Connect(function(payload)
@@ -1092,13 +1414,31 @@ function BoatAndSharkController.Init()
 					end
 					if boatStatusLabel and boatHud.Visible then
 						local isMovingNow = (char:GetAttribute("BoatMoving") == true) or (knots >= 1)
+						local canB, bFuel, bActive, bLabel = BoatMotionController.getLocalBoostStatus()
 						if isBoatDriver then
-							if isMovingNow then
-								boatStatusLabel.Text = "⛵ SAILING  •  RELEASE CONTROLS TO STOP & FISH"
+							if bActive then
+								boatStatusLabel.Text = "⚡ " .. (if bLabel ~= "" then bLabel else "TURBO BOOST") .. " ACTIVE!"
+								boatStatusLabel.TextColor3 = Color3.fromRGB(255, 224, 92)
+							elseif isMovingNow then
+								boatStatusLabel.Text = if canB
+									then (if InputMode.isPC() then "⛵ SAILING  •  HOLD [SHIFT] TO BOOST!" else "⛵ SAILING  •  HOLD ⚡ BOOST!")
+									else "⛵ SAILING  •  RELEASE CONTROLS TO STOP & FISH"
 								boatStatusLabel.TextColor3 = Palette.Colors.HeaderSky
 							else
 								boatStatusLabel.Text = "🎣 STOPPED — CAST TO FISH! (WASD TO STEER)"
 								boatStatusLabel.TextColor3 = Palette.Colors.Success
+							end
+							if boostBarHolder and boostBarHolder.Visible then
+								boostBarFill.Size = UDim2.fromScale(math.clamp(bFuel, 0, 1), 1)
+								boostBarFill.BackgroundColor3 = if bActive
+									then Color3.fromRGB(255, 206, 56)
+									elseif bFuel < 0.25 then Palette.Colors.DangerAlert
+									else Palette.Colors.HeaderSky
+								local tagName = if bLabel ~= "" then bLabel else "BOOST"
+								local hint = if InputMode.isPC() then "[SHIFT]" else "HOLD ⚡"
+								boostBarLabel.Text = if bActive
+									then string.format("⚡ %s! (%d%%)", tagName, math.floor(bFuel * 100 + 0.5))
+									else string.format("⚡ %s %s (%d%%)", tagName, hint, math.floor(bFuel * 100 + 0.5))
 							end
 						else
 							boatStatusLabel.Text = if isMovingNow then "⛵ SAILING AS PASSENGER" else "🎣 STOPPED — CAST TO FISH!"

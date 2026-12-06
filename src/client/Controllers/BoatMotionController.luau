@@ -6,9 +6,13 @@
 --    and BowSpray / BoatWakeTrail smoothly on RenderStepped for EVERY nearby boat with zero server PivotTo jitter!
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local BoatsConfig = require(Shared.Config.Boats)
 
 local localPlayer = Players.LocalPlayer
 local controlModule: any = nil
@@ -32,7 +36,22 @@ local WATER_Y = 0.85
 local MAX_ANIM_DIST = 240
 local BASE_FOV = 70
 local MAX_BOAT_FOV = 76
+local MAX_BOOST_FOV = 82
 local boatFovActive = false
+
+local mobileBoostHeld = false
+local localBoostCan = false
+local localBoostFuel = 1.0
+local localBoostActive = false
+local localBoostLabel = ""
+
+function BoatMotionController.setMobileBoostHeld(held: boolean)
+	mobileBoostHeld = held == true
+end
+
+function BoatMotionController.getLocalBoostStatus(): (boolean, number, boolean, string)
+	return localBoostCan, localBoostFuel, localBoostActive, localBoostLabel
+end
 
 type BoatAnimEntry = {
 	model: Model,
@@ -43,15 +62,31 @@ type BoatAnimEntry = {
 	hullJoint: Motor6D?,
 	oarL: Motor6D?,
 	oarLBase: CFrame?,
+	oarLRow: CFrame?,
 	oarR: Motor6D?,
 	oarRBase: CFrame?,
+	oarRRow: CFrame?,
+	oarDeploy: number,
+	sternFlag: Motor6D?,
+	sternFlagBase: CFrame?,
+	radar: Motor6D?,
+	radarBase: CFrame?,
+	craneNet: Motor6D?,
+	craneNetBase: CFrame?,
+	sailBooms: { { motor: Motor6D, base: CFrame, idx: number } }?,
 	propeller: Motor6D?,
 	propBase: CFrame?,
 	wakeTrail: Trail?,
 	bowSpray: ParticleEmitter?,
+	idleRipple: ParticleEmitter?,
+	sternChurn: ParticleEmitter?,
 	wakeSound: Sound?,
 	engineSound: Sound?,
 	isMotorized: boolean,
+	boostSpec: BoatsConfig.BoatBoostSpec?,
+	boostFuel: number,
+	boostLockUntil: number,
+	isBoosting: boolean,
 	phase: number,
 	-- Local driver helm smoothing state
 	helmSpeed: number,
@@ -62,6 +97,7 @@ type BoatAnimEntry = {
 	visPitch: number,
 	oarPhase: number,
 	propAngle: number,
+	radarAngle: number,
 }
 
 local trackedBoats: { [Model]: BoatAnimEntry } = {}
@@ -126,6 +162,12 @@ end
 local function refreshBoatRefs(entry: BoatAnimEntry)
 	local model = entry.model
 	local hull = entry.hull
+	local attrBoatId = model:GetAttribute("BoatId")
+	if type(attrBoatId) == "string" and attrBoatId ~= "" then
+		local bInfo = BoatsConfig.ById[attrBoatId]
+		entry.boostSpec = if bInfo then bInfo.boost else nil
+		entry.isMotorized = (entry.boostSpec ~= nil) or (attrBoatId ~= "Rowboat")
+	end
 	if not entry.driverSeat or not entry.driverSeat.Parent then
 		local ds = model:FindFirstChild("DriverSeat")
 		entry.driverSeat = if ds and ds:IsA("VehicleSeat") then ds else nil
@@ -151,14 +193,38 @@ local function refreshBoatRefs(entry: BoatAnimEntry)
 		local bs = if bowAtt then bowAtt:FindFirstChild("BowSpray") else nil
 		entry.bowSpray = if bs and bs:IsA("ParticleEmitter") then bs else nil
 	end
-	if not entry.oarL or not entry.oarR or not entry.propeller then
+	if not entry.idleRipple or not entry.idleRipple.Parent then
+		local ripAtt = hull:FindFirstChild("WaterRippleAtt")
+		local rip = if ripAtt then ripAtt:FindFirstChild("IdleWaterRipple") else nil
+		entry.idleRipple = if rip and rip:IsA("ParticleEmitter") then rip else nil
+	end
+	if not entry.sternChurn or not entry.sternChurn.Parent then
+		local stAtt = hull:FindFirstChild("SternChurnAtt")
+		local sc = if stAtt then stAtt:FindFirstChild("SternChurn") else nil
+		entry.sternChurn = if sc and sc:IsA("ParticleEmitter") then sc else nil
+	end
+	if not entry.oarL or not entry.oarR or not entry.propeller or not entry.sternFlag or not entry.radar or not entry.craneNet or not entry.sailBooms then
 		local vr = model:FindFirstChild("BoatVisualRoot")
 		if vr then
+			if not entry.sailBooms then
+				local foundBooms: { { motor: Motor6D, base: CFrame, idx: number } } = {}
+				for idx = 1, 3 do
+					local sb = vr:FindFirstChild("SailBoomPivot_" .. tostring(idx))
+					if sb and sb:IsA("Motor6D") then
+						table.insert(foundBooms, { motor = sb, base = sb.C0, idx = idx })
+					end
+				end
+				if #foundBooms > 0 then
+					entry.sailBooms = foundBooms
+				end
+			end
 			if not entry.oarL then
 				local oL = vr:FindFirstChild("OarPivotL")
 				if oL and oL:IsA("Motor6D") then
 					entry.oarL = oL
 					entry.oarLBase = oL.C0
+					local rc = oL:GetAttribute("RowC0")
+					entry.oarLRow = if typeof(rc) == "CFrame" then rc else oL.C0
 				end
 			end
 			if not entry.oarR then
@@ -166,6 +232,29 @@ local function refreshBoatRefs(entry: BoatAnimEntry)
 				if oR and oR:IsA("Motor6D") then
 					entry.oarR = oR
 					entry.oarRBase = oR.C0
+					local rc = oR:GetAttribute("RowC0")
+					entry.oarRRow = if typeof(rc) == "CFrame" then rc else oR.C0
+				end
+			end
+			if not entry.sternFlag then
+				local sf = vr:FindFirstChild("SternFlagPivot")
+				if sf and sf:IsA("Motor6D") then
+					entry.sternFlag = sf
+					entry.sternFlagBase = sf.C0
+				end
+			end
+			if not entry.radar then
+				local rd = vr:FindFirstChild("RadarPivot")
+				if rd and rd:IsA("Motor6D") then
+					entry.radar = rd
+					entry.radarBase = rd.C0
+				end
+			end
+			if not entry.craneNet then
+				local cn = vr:FindFirstChild("CraneNetPivot")
+				if cn and cn:IsA("Motor6D") then
+					entry.craneNet = cn
+					entry.craneNetBase = cn.C0
 				end
 			end
 			if not entry.propeller then
@@ -240,12 +329,21 @@ local function trackBoat(model: Instance)
 	local visualRoot = model:FindFirstChild("BoatVisualRoot") or model:WaitForChild("BoatVisualRoot", 2)
 	local oarL = if visualRoot then visualRoot:FindFirstChild("OarPivotL") else nil
 	local oarR = if visualRoot then visualRoot:FindFirstChild("OarPivotR") else nil
+	local sternFlag = if visualRoot then visualRoot:FindFirstChild("SternFlagPivot") else nil
+	local radar = if visualRoot then visualRoot:FindFirstChild("RadarPivot") else nil
+	local craneNet = if visualRoot then visualRoot:FindFirstChild("CraneNetPivot") else nil
 	local prop = if visualRoot then visualRoot:FindFirstChild("PropellerPivot") else nil
 	local bowAtt = hull:FindFirstChild("BowSprayAtt")
 	local bowSpray = if bowAtt then bowAtt:FindFirstChild("BowSpray") else nil
+	local ripAtt = hull:FindFirstChild("WaterRippleAtt")
+	local idleRipple = if ripAtt then ripAtt:FindFirstChild("IdleWaterRipple") else nil
+	local stAtt = hull:FindFirstChild("SternChurnAtt")
+	local sternChurn = if stAtt then stAtt:FindFirstChild("SternChurn") else nil
 	local plotId = tonumber(model:GetAttribute("PlotId")) or math.random(1, 8)
 	local boatId = tostring(model:GetAttribute("BoatId") or "Rowboat")
-	local isMotorized = (boatId ~= "Rowboat")
+	local boatInfo = BoatsConfig.ById[boatId]
+	local boostSpec = if boatInfo then boatInfo.boost else nil
+	local isMotorized = (boostSpec ~= nil) or (boatId ~= "Rowboat")
 
 	-- Local speed-scaled boat audio (volume & pitch driven on RenderStepped, respects settings.sfx!)
 	local wakeSound = hull:FindFirstChild("BoatWakeSound") :: Sound?
@@ -297,15 +395,30 @@ local function trackBoat(model: Instance)
 		hullJoint = if hullJoint and hullJoint:IsA("Motor6D") then hullJoint else nil,
 		oarL = if oarL and oarL:IsA("Motor6D") then oarL else nil,
 		oarLBase = if oarL and oarL:IsA("Motor6D") then oarL.C0 else nil,
+		oarLRow = if oarL and oarL:IsA("Motor6D") and typeof(oarL:GetAttribute("RowC0")) == "CFrame" then oarL:GetAttribute("RowC0") :: CFrame else (if oarL and oarL:IsA("Motor6D") then oarL.C0 else nil),
 		oarR = if oarR and oarR:IsA("Motor6D") then oarR else nil,
 		oarRBase = if oarR and oarR:IsA("Motor6D") then oarR.C0 else nil,
+		oarRRow = if oarR and oarR:IsA("Motor6D") and typeof(oarR:GetAttribute("RowC0")) == "CFrame" then oarR:GetAttribute("RowC0") :: CFrame else (if oarR and oarR:IsA("Motor6D") then oarR.C0 else nil),
+		oarDeploy = 0,
+		sternFlag = if sternFlag and sternFlag:IsA("Motor6D") then sternFlag else nil,
+		sternFlagBase = if sternFlag and sternFlag:IsA("Motor6D") then sternFlag.C0 else nil,
+		radar = if radar and radar:IsA("Motor6D") then radar else nil,
+		radarBase = if radar and radar:IsA("Motor6D") then radar.C0 else nil,
+		craneNet = if craneNet and craneNet:IsA("Motor6D") then craneNet else nil,
+		craneNetBase = if craneNet and craneNet:IsA("Motor6D") then craneNet.C0 else nil,
 		propeller = if prop and prop:IsA("Motor6D") then prop else nil,
 		propBase = if prop and prop:IsA("Motor6D") then prop.C0 else nil,
 		wakeTrail = hull:FindFirstChild("BoatWakeTrail") :: Trail?,
 		bowSpray = if bowSpray and bowSpray:IsA("ParticleEmitter") then bowSpray else nil,
+		idleRipple = if idleRipple and idleRipple:IsA("ParticleEmitter") then idleRipple else nil,
+		sternChurn = if sternChurn and sternChurn:IsA("ParticleEmitter") then sternChurn else nil,
 		wakeSound = wakeSound,
 		engineSound = engineSound,
 		isMotorized = isMotorized,
+		boostSpec = boostSpec,
+		boostFuel = 1.0,
+		boostLockUntil = 0,
+		isBoosting = false,
 		phase = plotId * 1.15,
 		helmSpeed = 0,
 		helmTurnRate = 0,
@@ -314,6 +427,7 @@ local function trackBoat(model: Instance)
 		visPitch = 0,
 		oarPhase = 0,
 		propAngle = 0,
+		radarAngle = 0,
 	}
 end
 
@@ -348,12 +462,12 @@ function BoatMotionController.Init()
 	-- 1. Zero-latency Client Helm Physics Loop (runs ONLY for local driver's Manual-mode boat!)
 	RunService.Heartbeat:Connect(function(dt)
 		local safeDt = math.min(dt, 0.06)
+		local foundLocalDriverBoat = false
 		for model, entry in pairs(trackedBoats) do
 			if not model.Parent or not entry.hull.Parent then
 				trackedBoats[model] = nil
 				continue
 			end
-			refreshBoatRefs(entry)
 			refreshBoatRefs(entry)
 			local ownerId = tonumber(model:GetAttribute("OwnerUserId")) or 0
 			local mode = tostring(model:GetAttribute("BoatMode") or "Idle")
@@ -364,12 +478,21 @@ function BoatMotionController.Init()
 				entry.helmSpeed = 0
 				entry.helmTurnRate = 0
 				entry.helmYaw = extractYaw(entry.hull.CFrame)
+				entry.isBoosting = false
 				continue
 			end
 			if entry.hull.Anchored then
 				entry.helmSpeed = 0
 				entry.helmTurnRate = 0
 				entry.helmYaw = extractYaw(entry.hull.CFrame)
+				entry.isBoosting = false
+				if isSeated and entry.boostSpec ~= nil then
+					foundLocalDriverBoat = true
+					localBoostCan = true
+					localBoostFuel = entry.boostFuel
+					localBoostActive = false
+					localBoostLabel = entry.boostSpec.label
+				end
 				continue
 			end
 
@@ -378,13 +501,43 @@ function BoatMotionController.Init()
 				throttle, steer = readHelmInput(seat)
 			end
 
+			-- Model-Specific Turbo / Sail Boost (PC LeftShift/RightShift OR Mobile Boost Hold Button — based strictly on Boat Model!)
+			local boostSpec = entry.boostSpec
+			local nowT = os.clock()
+			if isSeated and boostSpec ~= nil then
+				foundLocalDriverBoat = true
+				local pcShift = (UserInputService:GetFocusedTextBox() == nil)
+					and (UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift))
+				local wantBoost = (pcShift or mobileBoostHeld) and (throttle > 0.05)
+				if wantBoost and entry.boostFuel > 0.01 and nowT >= entry.boostLockUntil then
+					entry.isBoosting = true
+					entry.boostFuel = math.max(0, entry.boostFuel - safeDt / math.max(0.5, boostSpec.duration))
+					if entry.boostFuel <= 0.001 then
+						entry.boostLockUntil = nowT + 0.8
+					end
+				else
+					entry.isBoosting = false
+					entry.boostFuel = math.min(1, entry.boostFuel + safeDt / math.max(0.5, boostSpec.recharge))
+				end
+				localBoostCan = true
+				localBoostFuel = entry.boostFuel
+				localBoostActive = entry.isBoosting
+				localBoostLabel = boostSpec.label
+			else
+				entry.isBoosting = false
+				if boostSpec ~= nil then
+					entry.boostFuel = math.min(1, entry.boostFuel + safeDt / math.max(0.5, boostSpec.recharge))
+				end
+			end
+
 			-- Smooth +15% Open-Sea Tailwind once sailing past 500 studs from Harbor (-134, 0)
 			local dxHarbor = entry.hull.Position.X - (-134)
 			local dzHarbor = entry.hull.Position.Z
 			local distHarbor = math.sqrt(dxHarbor * dxHarbor + dzHarbor * dzHarbor)
 			local tailwindMult = 1.0 + 0.15 * math.clamp((distHarbor - 450) / 200, 0, 1)
+			local boostMult = if entry.isBoosting and boostSpec ~= nil then boostSpec.speedMult else 1.0
 
-			local maxFwd = (tonumber(model:GetAttribute("MaxFwdSpeed")) or 32) * tailwindMult
+			local maxFwd = (tonumber(model:GetAttribute("MaxFwdSpeed")) or 32) * tailwindMult * boostMult
 			local maxRev = tonumber(model:GetAttribute("MaxRevSpeed")) or 14
 			local maxTurnRate = 1.78
 
@@ -395,7 +548,7 @@ function BoatMotionController.Init()
 				targetSpeed = throttle * maxRev
 			end
 			-- Crisp self-stop braking (~0.4s) when releasing throttle so players stop naturally and cast right away!
-			local speedLerp = if math.abs(targetSpeed) > math.abs(entry.helmSpeed) then 3.2 else 5.5
+			local speedLerp = if entry.isBoosting then 5.4 elseif math.abs(targetSpeed) > math.abs(entry.helmSpeed) then 3.2 else 5.5
 			entry.helmSpeed += (targetSpeed - entry.helmSpeed) * math.min(1, safeDt * speedLerp)
 			if math.abs(entry.helmSpeed) < 0.35 and math.abs(targetSpeed) < 0.05 then
 				entry.helmSpeed = 0
@@ -453,6 +606,12 @@ function BoatMotionController.Init()
 				entry.alignOri.CFrame = CFrame.Angles(0, entry.helmYaw, 0)
 			end
 		end
+		if not foundLocalDriverBoat then
+			localBoostCan = false
+			localBoostActive = false
+			localBoostLabel = ""
+			mobileBoostHeld = false
+		end
 	end)
 
 	-- 2. 60-144 FPS Visual Motion Loop (Wave Heave, Banking Roll, Bow Pitch, Oars, Propeller, Bow Spray, Boat Audio & Cruise FOV!)
@@ -491,70 +650,124 @@ function BoatMotionController.Init()
 				ridingSpeedFrac = speedFrac
 			end
 
-			-- Silky 60-144 FPS wave bob + dynamic turn banking + throttle bow-lift via HullMotionJoint
-			local waveBob = math.sin(tNow * 2.25 + entry.phase) * (0.14 + speedFrac * 0.06)
-			local waveRoll = math.sin(tNow * 1.45 + entry.phase) * math.rad(1.4)
-			local wavePitch = math.cos(tNow * 1.25 + entry.phase) * math.rad(0.9)
+			-- Silky 60-144 FPS dual-harmonic idle ocean swell (lush visible rocking/heaving even when parked!)
+			-- + dynamic turn banking + throttle bow-lift via HullMotionJoint
+			local waveBob = math.sin(tNow * 1.95 + entry.phase) * (0.22 + speedFrac * 0.08)
+				+ math.sin(tNow * 3.15 + entry.phase * 1.7) * 0.06
+			local waveRoll = math.sin(tNow * 1.35 + entry.phase) * math.rad(3.1)
+				+ math.cos(tNow * 2.25 + entry.phase) * math.rad(0.9)
+			local wavePitch = math.cos(tNow * 1.18 + entry.phase) * math.rad(2.1)
+				+ math.sin(tNow * 2.05 + entry.phase) * math.rad(0.6)
+			local waveSway = math.sin(tNow * 0.95 + entry.phase) * (0.10 * (1 - speedFrac * 0.7))
 
 			local targetRoll = math.clamp(-angVelY * 0.14, -math.rad(7.5), math.rad(7.5)) * math.max(0.25, speedFrac)
-			local targetPitch = math.rad(3.2) * math.clamp(signedSpeed / maxFwd, -0.35, 1)
+			local boostPitchBonus = if entry.isBoosting then math.rad(2.2) else 0
+			local targetPitch = math.rad(3.2) * math.clamp(signedSpeed / maxFwd, -0.35, 1) + boostPitchBonus
 			entry.visRoll += (targetRoll - entry.visRoll) * math.min(1, safeDt * 7.5)
 			entry.visPitch += (targetPitch - entry.visPitch) * math.min(1, safeDt * 6.0)
 
 			if entry.hullJoint then
-				entry.hullJoint.C0 = CFrame.new(0, waveBob, 0)
+				entry.hullJoint.C0 = CFrame.new(waveSway, waveBob, 0)
 					* CFrame.Angles(entry.visPitch + wavePitch, 0, entry.visRoll + waveRoll)
 			end
 
-			-- Articulated Rowboat Oars: smooth sweeping rowing stroke scaled by speed!
+			-- Articulated Rowboat Oars: dual stow-to-row mode!
+			-- Stows neatly lengthwise on the wooden benches when docked, smoothly swings out & rows when sailing!
 			if entry.oarL and entry.oarLBase and entry.oarR and entry.oarRBase then
+				local rowL = entry.oarLRow or entry.oarLBase
+				local rowR = entry.oarRRow or entry.oarRBase
+				local targetDeploy = if speedMag > 1.2 then 1 else 0
+				local deployRate = if targetDeploy > entry.oarDeploy then 4.8 else 3.2
+				entry.oarDeploy += (targetDeploy - entry.oarDeploy) * math.min(1, safeDt * deployRate)
+
 				if speedMag > 1.2 then
 					local dir = if signedSpeed >= -0.5 then 1 else -1
 					entry.oarPhase += safeDt * (3.2 + speedFrac * 4.8) * dir
-					local sweep = math.sin(entry.oarPhase) * math.rad(28)
-					local dip = math.cos(entry.oarPhase) * math.rad(14)
-					entry.oarL.C0 = entry.oarLBase * CFrame.Angles(0, sweep, dip)
-					entry.oarR.C0 = entry.oarRBase * CFrame.Angles(0, -sweep, -dip)
-				else
-					-- Gently return oars to calm resting feather
-					local idleDip = math.sin(tNow * 1.6 + entry.phase) * math.rad(3)
-					entry.oarL.C0 = entry.oarL.C0:Lerp(entry.oarLBase * CFrame.Angles(0, 0, idleDip), math.min(1, safeDt * 5))
-					entry.oarR.C0 = entry.oarR.C0:Lerp(entry.oarRBase * CFrame.Angles(0, 0, -idleDip), math.min(1, safeDt * 5))
+				end
+
+				local sweep = math.sin(entry.oarPhase) * math.rad(28) * entry.oarDeploy
+				local dip = math.cos(entry.oarPhase) * math.rad(14) * entry.oarDeploy
+				local activeL = rowL * CFrame.Angles(0, sweep, dip)
+				local activeR = rowR * CFrame.Angles(0, -sweep, -dip)
+				entry.oarL.C0 = entry.oarLBase:Lerp(activeL, entry.oarDeploy)
+				entry.oarR.C0 = entry.oarRBase:Lerp(activeR, entry.oarDeploy)
+			end
+
+			-- Articulated Stern Pennant Flag breeze flutter (gently waves at dock, briskly streams while sailing!)
+			if entry.sternFlag and entry.sternFlagBase then
+				local flutterFreq = 3.2 + speedFrac * 6.5
+				local flutterAmp = math.rad(8 + speedFrac * 14)
+				local flutter = math.sin(tNow * flutterFreq + entry.phase) * flutterAmp
+				entry.sternFlag.C0 = entry.sternFlagBase * CFrame.Angles(0, flutter, 0)
+			end
+
+			-- Articulated Spinning Rooftop Radar Scanner Bar (continuous live sweep!)
+			if entry.radar and entry.radarBase then
+				entry.radarAngle = (entry.radarAngle + safeDt * (2.2 + speedFrac * 1.4)) % (math.pi * 2)
+				entry.radar.C0 = entry.radarBase * CFrame.Angles(0, entry.radarAngle, 0)
+			end
+
+			-- Articulated Swaying Hanging Crane Fish Net (natural wave pendulum + turn inertia swing!)
+			if entry.craneNet and entry.craneNetBase then
+				local swayZ = math.sin(tNow * 1.55 + entry.phase) * math.rad(6.5) + math.clamp(angVelY * 0.20, -math.rad(14), math.rad(14))
+				local swayX = math.cos(tNow * 1.25 + entry.phase * 1.3) * math.rad(4.2) + math.rad(7.0) * speedFrac
+				entry.craneNet.C0 = entry.craneNetBase * CFrame.Angles(swayX, 0, swayZ)
+			end
+
+			-- Articulated Grand Schooner Sail Booms (gentle ocean-breeze tacking at dock + gale-filled lean when boosting!)
+			if entry.sailBooms then
+				local boostLean = if entry.isBoosting then math.rad(7.5) else 0
+				for _, sb in ipairs(entry.sailBooms) do
+					local windBase = math.rad(4.5 + speedFrac * 12.0) + boostLean
+					local breezeSway = math.sin(tNow * (1.25 + speedFrac * 1.4) + entry.phase + sb.idx * 0.45) * math.rad(4.2 + speedFrac * 3.5)
+					local turnTack = math.clamp(-angVelY * 0.22, -math.rad(14), math.rad(14))
+					sb.motor.C0 = sb.base * CFrame.Angles(0, windBase + breezeSway + turnTack, 0)
 				end
 			end
 
 			-- Articulated Motorboat / Trawler Propeller spin
 			if entry.propeller and entry.propBase then
-				local rpm = 1.5 + speedFrac * 26.0
+				local rpm = 1.5 + speedFrac * 26.0 + (if entry.isBoosting then 16.0 else 0)
 				entry.propAngle = (entry.propAngle + safeDt * rpm) % (math.pi * 2)
 				entry.propeller.C0 = entry.propBase * CFrame.Angles(entry.propAngle, 0, 0)
 			end
 
-			-- Smooth client-side Wake Trail, Bow Spray & Speed-Scaled Hull/Motor Audio!
+			-- Smooth client-side Waterline Idle Ripples, Stern Churn, Wake Trail, Bow Spray & Speed-Scaled Audio!
+			local boostFxMult = if entry.isBoosting then 1.6 else 1.0
 			if entry.wakeTrail then
 				entry.wakeTrail.Enabled = speedMag > 4.0
 			end
 			if entry.bowSpray then
-				entry.bowSpray.Rate = if speedMag > 8.0 then math.floor(6 + speedFrac * 28) else 0
+				entry.bowSpray.Rate = if speedMag > 8.0 then math.floor((6 + speedFrac * 28) * boostFxMult) else 0
+			end
+			if entry.idleRipple then
+				entry.idleRipple.Rate = math.floor(5 + speedFrac * 7)
+			end
+			if entry.sternChurn then
+				entry.sternChurn.Rate = if speedMag > 2.0
+					then math.floor((8 + speedFrac * 24) * boostFxMult)
+					elseif entry.isMotorized then 2
+					else 0
 			end
 			if entry.wakeSound and entry.wakeSound.Parent then
-				local targetVol = if sfxMuted or speedMag < 2.0 then 0 else (0.04 + speedFrac * 0.22)
+				local targetVol = if sfxMuted or speedMag < 2.0 then 0 else (0.04 + speedFrac * 0.22) * (if entry.isBoosting then 1.25 else 1.0)
 				entry.wakeSound.Volume += (targetVol - entry.wakeSound.Volume) * math.min(1, safeDt * 6)
-				entry.wakeSound.PlaybackSpeed = 0.65 + speedFrac * 0.58
+				entry.wakeSound.PlaybackSpeed = 0.65 + speedFrac * 0.58 + (if entry.isBoosting then 0.22 else 0)
 			end
 			if entry.engineSound and entry.engineSound.Parent then
-				local targetEng = if sfxMuted or speedMag < 2.0 then 0 else (0.03 + speedFrac * 0.13)
+				local targetEng = if sfxMuted or speedMag < 2.0 then 0 else (0.03 + speedFrac * 0.13) * (if entry.isBoosting then 1.35 else 1.0)
 				entry.engineSound.Volume += (targetEng - entry.engineSound.Volume) * math.min(1, safeDt * 6)
-				entry.engineSound.PlaybackSpeed = 0.34 + speedFrac * 0.42
+				entry.engineSound.PlaybackSpeed = 0.34 + speedFrac * 0.42 + (if entry.isBoosting then 0.24 else 0)
 			end
 		end
 
-		-- Subtle Dynamic Cruise FOV (70 -> 76) when riding a moving boat; strictly yields during CatchZoomActive!
+		-- Subtle Dynamic Cruise FOV (70 -> 76, or -> 82 while Boosting!); strictly yields during CatchZoomActive!
 		if cam and cam:GetAttribute("CatchZoomActive") ~= true then
 			if ridingSpeedFrac ~= nil then
 				boatFovActive = true
-				local targetFov = BASE_FOV + ridingSpeedFrac * (MAX_BOAT_FOV - BASE_FOV)
-				cam.FieldOfView += (targetFov - cam.FieldOfView) * math.min(1, safeDt * 5.0)
+				local maxFov = if localBoostActive then MAX_BOOST_FOV else MAX_BOAT_FOV
+				local targetFov = BASE_FOV + ridingSpeedFrac * (maxFov - BASE_FOV) + (if localBoostActive then 2.5 else 0)
+				cam.FieldOfView += (targetFov - cam.FieldOfView) * math.min(1, safeDt * 5.5)
 			elseif boatFovActive then
 				cam.FieldOfView += (BASE_FOV - cam.FieldOfView) * math.min(1, safeDt * 6.0)
 				if math.abs(cam.FieldOfView - BASE_FOV) < 0.08 then
