@@ -14,6 +14,7 @@ local RodsConfig = require(Shared.Config.Rods)
 local FishConfig = require(Shared.Config.Fish)
 local RarityConfig = require(Shared.Config.Rarity)
 local StationsConfig = require(Shared.Config.Stations)
+local MarketStallBuilder = require(Shared.Util.MarketStallBuilder)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -38,6 +39,29 @@ local function setNameplate(plotModel: Model, text: string)
 	for _, desc in ipairs(signPart:GetDescendants()) do
 		if desc:IsA("TextLabel") then
 			desc.Text = text
+		end
+	end
+end
+
+-- Dynamically moves CashRegister + MV_PlotCashRegister right beside the plot's current Market Stall tier!
+function PlotService.syncCashRegisterPosition(plotModel: Model, customerLevel: number)
+	local mc = plotModel:FindFirstChild("MarketCounter", true)
+	local reg = plotModel:FindFirstChild("CashRegister", true)
+	if not (mc and mc:IsA("BasePart") and reg and reg:IsA("BasePart")) then
+		return
+	end
+	local targetCF = MarketStallBuilder.getCashRegisterCFrame(mc.CFrame, customerLevel)
+	if (reg.Position - targetCF.Position).Magnitude < 0.05 then
+		return
+	end
+	local deltaCF = targetCF * reg.CFrame:Inverse()
+	reg.CFrame = targetCF
+	local mvReg = plotModel:FindFirstChild("MV_PlotCashRegister")
+	if mvReg and mvReg:IsA("Model") then
+		for _, desc in ipairs(mvReg:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				desc.CFrame = deltaCF * desc.CFrame
+			end
 		end
 	end
 end
@@ -70,6 +94,7 @@ local function resetPlotAttributes(plotModel: Model)
 	plotModel:SetAttribute("TopOwnedRodsJson", "[]")
 	plotModel:SetAttribute("TrophyFishId", "")
 	setNameplate(plotModel, "")
+	PlotService.syncCashRegisterPosition(plotModel, 1)
 end
 
 function PlotService.discoverPlots()
@@ -262,6 +287,7 @@ function PlotService.updatePlotAttributes(player: Player, data: DataService.Play
 	plot:SetAttribute("BucketCount", #data.bucketContents)
 	plot:SetAttribute("BucketCapacity", DataService.getBucketCapacity(data))
 	plot:SetAttribute("CustomerLevel", data.customerLevel)
+	PlotService.syncCashRegisterPosition(plot, data.customerLevel or 1)
 	plot:SetAttribute("StockCount", #data.marketStock)
 	plot:SetAttribute("StockCapacity", DataService.getMarketStockCapacity(data))
 	plot:SetAttribute("RegisterCash", data.registerCash)

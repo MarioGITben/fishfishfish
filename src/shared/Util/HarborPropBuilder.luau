@@ -467,10 +467,11 @@ function HarborPropBuilder.buildBucket(padCFrame: CFrame, level: number?): {
 	}
 end
 
--- 3. Market Stall Full Standalone MagicaVoxel Models per Upgrade Tier (Levels 1, 2, 3, 4!)
+-- 3. Market Stall Full Standalone MagicaVoxel Models per Upgrade Tier (10-Tier Progressive Scale!)
 -- Delegates to MarketStallBuilder (cached per-tier templates, 0 Studs, Night-Tide reactive lanterns).
 function HarborPropBuilder.buildMarketUpgrades(counterCFrame: CFrame, customerLevel: number): Model?
-	local safeLvl = math.clamp(math.floor(customerLevel or 1), 1, 4)
+	local maxLvl = #HarborConfig.Market.customerLevels
+	local safeLvl = math.clamp(math.floor(customerLevel or 1), 1, maxLvl)
 	return MarketStallBuilder.build(counterCFrame, safeLvl)
 end
 

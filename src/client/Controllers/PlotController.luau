@@ -26,6 +26,7 @@ local Format = require(Shared.Util.Format)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
 local VoxelFishEngine = require(Shared.Util.VoxelFishEngine)
 local HarborPropBuilder = require(Shared.Util.HarborPropBuilder)
+local MarketStallBuilder = require(Shared.Util.MarketStallBuilder)
 
 local State = require(script.Parent.Parent.State)
 local UIState = require(script.Parent.Parent.UI.UIState)
@@ -614,7 +615,8 @@ local function hideLegacyBaseStallParts(plotModel: Model)
 end
 
 local function syncMarketUpgrades(pv: PlotVisuals, customerLevel: number)
-	local safeLvl = math.clamp(customerLevel, 1, 4)
+	local maxLvl = #HarborConfig.Market.customerLevels
+	local safeLvl = math.clamp(math.floor(customerLevel or 1), 1, maxLvl)
 	local counter = getPart(pv.plotModel, "MarketCounter")
 	if counter then
 		hideLegacyBaseStallParts(pv.plotModel)
@@ -637,18 +639,31 @@ local function syncMarketUpgrades(pv: PlotVisuals, customerLevel: number)
 		built.Parent = pv.folder
 		pv.marketUpgradeProps = built
 	end
+	-- Re-snap any already-displayed stocked fish models onto this tier's exact scaled crushed-ice bed!
+	for _, info in pairs(pv.displayFishByUid) do
+		if info.model and info.model.Parent then
+			info.model:PivotTo(MarketStallBuilder.getDisplaySlotCFrame(counter.CFrame, safeLvl, info.slotIndex))
+		end
+	end
 end
 
 local function syncCashPile(pv: PlotVisuals, cash: number)
+	local reg = getPart(pv.plotModel, "CashRegister")
+	if not reg then
+		return
+	end
+	local regTopCF = reg.CFrame * CFrame.new(0, reg.Size.Y * 0.5, 0)
 	if not pv.cashPile then
-		local reg = getPart(pv.plotModel, "CashRegister")
-		if not reg then
-			return
-		end
-		local regCF = reg.CFrame * CFrame.new(0, reg.Size.Y * 0.5, 0)
-		local built = HarborPropBuilder.buildCashPile(regCF)
+		local built = HarborPropBuilder.buildCashPile(regTopCF)
 		built.model.Parent = pv.folder
 		pv.cashPile = built
+	else
+		-- Keep client cash pile + CASHOUT billboard locked flush atop CashRegister whenever tier upgrades move it!
+		local primary = pv.cashPile.model.PrimaryPart
+		local targetPivotCF = regTopCF * CFrame.new(0, 0.2, 0)
+		if primary and (primary.Position - targetPivotCF.Position).Magnitude > 0.05 then
+			pv.cashPile.model:PivotTo(targetPivotCF)
+		end
 	end
 
 	local cp = pv.cashPile
@@ -712,16 +727,8 @@ local function syncStockDisplay(pv: PlotVisuals, stockJson: string)
 				break
 			end
 
-			local slotPart = getPart(pv.plotModel, "DisplaySlot_" .. tostring(freeSlot))
-			local targetCF: CFrame
-			if slotPart then
-				targetCF = slotPart.CFrame * CFrame.new(0, 0.55, 0) * CFrame.Angles(0, math.rad(90), 0)
-			else
-				local col = (freeSlot - 1) % 6
-				local row = math.floor((freeSlot - 1) / 6)
-				local localOff = Vector3.new(-4.5 + col * 1.8, counter.Size.Y * 0.5 + 0.55, -1.0 + row * 2.0)
-				targetCF = counter.CFrame * CFrame.new(localOff) * CFrame.Angles(0, math.rad(90), 0)
-			end
+			local stallLvl = math.max(1, pv.marketUpgradeLevel > 0 and pv.marketUpgradeLevel or (tonumber(pv.plotModel:GetAttribute("CustomerLevel")) or 1))
+			local targetCF = MarketStallBuilder.getDisplaySlotCFrame(counter.CFrame, stallLvl, freeSlot)
 
 			local fishModel = BrickFishBuilder.build(item.fishId, item.mutation)
 			scaleModelAroundPrimary(fishModel, 0.48)
@@ -914,7 +921,7 @@ local function refreshPlotVisuals(pv: PlotVisuals)
 		end
 
 		if not pv.sideStandModel or not pv.sideStandModel.Parent then
-			local standCF = counter.CFrame * CFrame.new(-22.5, -1.65, 7.5) * CFrame.Angles(0, math.rad(-12), 0)
+			local standCF = counter.CFrame * CFrame.new(-26.5, -1.65, 7.5) * CFrame.Angles(0, math.rad(-12), 0)
 			local stand = HarborPropBuilder.buildSideNauticalStand(standCF)
 			stand.Parent = pv.folder
 			pv.sideStandModel = stand
@@ -1633,9 +1640,31 @@ local function bindPlot(plotModel: Model)
 		refreshPlotVisuals(pv)
 	end)
 
+	local watchedReg: BasePart? = nil
+	local function watchCashRegisterCFrame(regPart: BasePart)
+		if watchedReg == regPart then
+			return
+		end
+		watchedReg = regPart
+		regPart:GetPropertyChangedSignal("CFrame"):Connect(function()
+			if pv.cashPile and pv.cashPile.model and pv.cashPile.model.Parent then
+				local targetPivotCF = regPart.CFrame * CFrame.new(0, regPart.Size.Y * 0.5 + 0.2, 0)
+				pv.cashPile.model:PivotTo(targetPivotCF)
+			end
+		end)
+	end
+
+	local initialReg = getPart(plotModel, "CashRegister")
+	if initialReg then
+		watchCashRegisterCFrame(initialReg)
+	end
+
 	-- StreamingEnabled safety: refresh whenever key stall/pier/plot parts stream in after relog!
 	plotModel.DescendantAdded:Connect(function(desc)
 		local n = desc.Name
+		if n == "CashRegister" and desc:IsA("BasePart") then
+			watchCashRegisterCFrame(desc)
+		end
 		if n == "BucketPad" or n == "CashRegister" or n == "MarketCounter"
 			or string.sub(n, 1, 7) == "RodSpot"
 			or string.sub(n, 1, 7) == "Awning_"

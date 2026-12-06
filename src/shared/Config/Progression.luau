@@ -55,7 +55,17 @@ Progression.Gates = {
 	Net = { SmallPierNet = 4, HarborTrawlNet = 12 },
 	AutoRodSpot = { 3, 12, 22 }, -- by spot number
 	BucketLevel = { [2] = 7, [3] = 16 }, -- by TARGET level
-	CustomerLevel = { [2] = 5, [3] = 12, [4] = 22 },
+	CustomerLevel = {
+		[2] = 4,
+		[3] = 8,
+		[4] = 12,
+		[5] = 16,
+		[6] = 20,
+		[7] = 25,
+		[8] = 30,
+		[9] = 35,
+		[10] = 40,
+	},
 	AquariumLevel = { [2] = 8, [3] = 17, [4] = 27 },
 	RodUpgradeLevel = { [2] = 5, [3] = 12, [4] = 20, [5] = 30 }, -- by TARGET upgrade level
 	Zone = { MythicZone = 25 },

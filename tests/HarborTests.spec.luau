@@ -859,17 +859,33 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(flexTool:FindFirstChildWhichIsA("Highlight", true) == nil, "Held Flex Fish tool must have zero Highlight outlines")
 		flexTool:Destroy()
 
-		-- 9. Remodeled MagicaVoxel Market Stall (All 4/4 bespoke tiers Lv.1-4!)
+		-- 9. Remodeled MagicaVoxel Market Stall (10-Tier Progressive Scale + Lv.1–7 Bespoke & Walkable 2-Story Lv.6–10!)
 		local CollectionService = game:GetService("CollectionService")
 		local MarketStallBuilder = require(Shared.Util.MarketStallBuilder)
+		assert(#HarborConfig.Market.customerLevels == 10, "Market must define 10 upgrade tiers")
 		assert(HarborConfig.Market.customerLevels[1].label == "Harbor Fish Stall", "Lv.1 Market Stall label must be Harbor Fish Stall")
 		assert(HarborConfig.Market.customerLevels[2].label == "Captain's Wharf Stall", "Lv.2 Market Stall label must be Captain's Wharf Stall")
 		assert(HarborConfig.Market.customerLevels[3].label == "Commodore's Pier Market", "Lv.3 Market Stall label must be Commodore's Pier Market")
 		assert(HarborConfig.Market.customerLevels[4].label == "Admiral's Watchtower Market", "Lv.4 Market Stall label must be Admiral's Watchtower Market")
-		for lvl = 1, 4 do
+		assert(HarborConfig.Market.customerLevels[5].label == "Grand Lighthouse Market", "Lv.5 Market Stall label must be Grand Lighthouse Market")
+		assert(HarborConfig.Market.customerLevels[6].label == "Oceanic Bazaar", "Lv.6 Market Stall label must be Oceanic Bazaar")
+		assert(HarborConfig.Market.customerLevels[7].label == "Celestial Aquarium", "Lv.7 Market Stall label must be Celestial Aquarium")
+		local prevWidth = 0
+		local prevCashX = 0
+		for lvl = 1, 10 do
 			local stall = HarborPropBuilder.buildMarketUpgrades(CFrame.new(), lvl)
 			assert(stall ~= nil, "Market stall must build for tier " .. tostring(lvl))
 			assert(stall.PrimaryPart ~= nil and stall.PrimaryPart.Name == "StallPivot", "Stall must expose StallPivot PrimaryPart")
+			if lvl <= 5 then
+				assert(stall:FindFirstChild("StallCollider") ~= nil, "Single-story Stall Lv." .. tostring(lvl) .. " must include StallCollider")
+			else
+				-- Walkable 2-story landmarks (Lv.6–Lv.10) expose precision 1F/2F floors, climb ramp & counter-only collider!
+				assert(stall:FindFirstChild("StallCollider") == nil, "Walkable 2-story Stall Lv." .. tostring(lvl) .. " must NOT have blocking StallCollider")
+				assert(stall:FindFirstChild("WalkableFloor_1F", true) ~= nil, "Stall Lv." .. tostring(lvl) .. " missing WalkableFloor_1F")
+				assert(stall:FindFirstChild("WalkableFloor_2F", true) ~= nil, "Stall Lv." .. tostring(lvl) .. " missing WalkableFloor_2F")
+				assert(stall:FindFirstChild("WalkableStairRamp", true) ~= nil, "Stall Lv." .. tostring(lvl) .. " missing WalkableStairRamp")
+				assert(stall:FindFirstChild("CounterCollider", true) ~= nil, "Stall Lv." .. tostring(lvl) .. " missing CounterCollider")
+			end
 			if lvl == 2 then
 				assert(stall:FindFirstChild("StallRoofWheelAndSign") ~= nil, "Lv.2 stall must include StallRoofWheelAndSign")
 				assert(stall:FindFirstChild("DecorativeBanners") ~= nil, "Lv.2 stall must include DecorativeBanners")
@@ -883,6 +899,18 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 				assert(stall:FindFirstChild("StallRoofGrandWheel") ~= nil, "Lv.4 stall must include StallRoofGrandWheel")
 				assert(stall:FindFirstChild("MasterCanopy") ~= nil, "Lv.4 stall must include MasterCanopy")
 				assert(stall:FindFirstChild("DecorativeBanners") ~= nil, "Lv.4 stall must include DecorativeBanners")
+			elseif lvl == 5 then
+				assert(stall:FindFirstChild("LighthouseAndFlagship") ~= nil, "Lv.5 stall must include LighthouseAndFlagship")
+				assert(stall:FindFirstChild("StallRoofLighthouseWheel") ~= nil, "Lv.5 stall must include StallRoofLighthouseWheel")
+				assert(stall:FindFirstChild("TripleLayerCanopy") ~= nil, "Lv.5 stall must include TripleLayerCanopy")
+				assert(stall:FindFirstChild("DecorativeBanners") ~= nil, "Lv.5 stall must include DecorativeBanners")
+			elseif lvl == 6 then
+				assert(stall:FindFirstChild("OceanicBazaarLandmarks") ~= nil, "Lv.6 stall must include OceanicBazaarLandmarks")
+				assert(stall:FindFirstChild("StallRoofMarlinArch") ~= nil, "Lv.6 stall must include StallRoofMarlinArch")
+			elseif lvl == 7 then
+				assert(stall:FindFirstChild("CelestialSanctuaryLandmarks") ~= nil, "Lv.7 stall must include CelestialSanctuaryLandmarks")
+				assert(stall:FindFirstChild("StallRoofCelestialWhale") ~= nil, "Lv.7 stall must include StallRoofCelestialWhale")
+				assert(stall:FindFirstChild("AquariumGlassDome", true) ~= nil, "Lv.7 stall must include AquariumGlassDome")
 			end
 			assertZeroStuds(stall, "MarketStall_Lv" .. tostring(lvl))
 			assert(stall:FindFirstChildWhichIsA("Highlight", true) == nil, "MarketStall must have zero Highlight outlines")
@@ -899,13 +927,22 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 					hasLanternLight = true
 				end
 			end
-			assert(partCount >= 40 and partCount < 480, string.format("MarketStall Lv.%d partCount %d outside [40, 480)", lvl, partCount))
+			local maxParts = if lvl <= 5 then 480 else 650
+			assert(partCount >= 40 and partCount < maxParts, string.format("MarketStall Lv.%d partCount %d outside [40, %d)", lvl, partCount, maxParts))
 			assert(hasLanternTag and hasLanternLight, "MarketStall Lv." .. tostring(lvl) .. " must include NightLantern & NightLanternLight tags")
 			local cf, size = stall:GetBoundingBox()
+			assert(size.X > prevWidth, string.format("MarketStall Lv.%d width %.2f must strictly exceed Lv.%d width %.2f", lvl, size.X, lvl - 1, prevWidth))
+			prevWidth = size.X
 			local minX, maxX = cf.Position.X - size.X * 0.5, cf.Position.X + size.X * 0.5
 			local minZ, maxZ = cf.Position.Z - size.Z * 0.5, cf.Position.Z + size.Z * 0.5
-			assert(minX >= -11.2 and maxX <= 11.2, string.format("MarketStall Lv.%d X bounds [%.2f, %.2f] exceed walkway clearance", lvl, minX, maxX))
-			assert(minZ >= -5.2 and maxZ <= 5.0, string.format("MarketStall Lv.%d Z bounds [%.2f, %.2f] exceed walkway clearance", lvl, minZ, maxZ))
+			assert(minX >= -19.2 and maxX <= 19.2, string.format("MarketStall Lv.%d X bounds [%.2f, %.2f] exceed expanded courtyard", lvl, minX, maxX))
+			assert(minZ >= -12.2 and maxZ <= 5.0, string.format("MarketStall Lv.%d Z bounds [%.2f, %.2f] exceed walkway clearance", lvl, minZ, maxZ))
+			local slot1 = MarketStallBuilder.getDisplaySlotCFrame(CFrame.new(), lvl, 1)
+			assert(slot1.Position.X > minX and slot1.Position.X < maxX, "Display slot 1 must stay inside stall X bounds")
+			local cashCF = MarketStallBuilder.getCashRegisterCFrame(CFrame.new(), lvl)
+			assert(cashCF.Position.X > prevCashX, "Dynamic CashRegister X must strictly step outward per tier")
+			assert(cashCF.Position.X - 2.2 > maxX + 0.5, string.format("Dynamic CashRegister Lv.%d clips stall right edge (cashLeft=%.2f, stallMaxX=%.2f)", lvl, cashCF.Position.X - 2.2, maxX))
+			prevCashX = cashCF.Position.X
 			stall:Destroy()
 		end
 		MarketStallBuilder.clearCache()

@@ -357,7 +357,8 @@ local function evaluateProximity(): ActiveOffer?
 		local counter = plot:FindFirstChild("MarketCounter", true)
 		if counter and counter:IsA("BasePart") then
 			local dist = (hrp.Position - counter.Position).Magnitude
-			if dist <= HarborConfig.Interaction.marketClientRadius and dist < bestDist then
+			local dynamicRadius = HarborConfig.Interaction.marketClientRadius + math.max(0, cLvl - 1) * 0.75
+			if dist <= dynamicRadius and dist < bestDist then
 				bestDist = dist
 				bestOffer = {
 					key = "Market_" .. tostring(nextCust.level),
