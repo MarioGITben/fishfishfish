@@ -16,6 +16,7 @@ local localPlayer = Players.LocalPlayer
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local HarborConfig = require(Shared.Config.Harbor)
+local FishConfig = require(Shared.Config.Fish)
 local RodsConfig = require(Shared.Config.Rods)
 local CustomersConfig = require(Shared.Config.Customers)
 local RarityConfig = require(Shared.Config.Rarity)
@@ -30,6 +31,7 @@ local MarketStallBuilder = require(Shared.Util.MarketStallBuilder)
 
 local State = require(script.Parent.Parent.State)
 local UIState = require(script.Parent.Parent.UI.UIState)
+local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
 local EffectsController = require(script.Parent.EffectsController)
 
 type BuiltRod = {
@@ -96,6 +98,8 @@ type PlotVisuals = {
 	trophySpinner: Model?,
 	trophySpinnerBaseCF: CFrame?,
 	trophyKey: string,
+	palaceTrophyModel: Model?,
+	palaceTrophyFishId: string,
 	sideStandModel: Model?,
 	displayFishByUid: { [string]: { model: Model, slotIndex: number } },
 	usedSlots: { [number]: string },
@@ -224,6 +228,11 @@ local function clearPlotDynamicProps(pv: PlotVisuals)
 	pv.trophySpinner = nil
 	pv.trophySpinnerBaseCF = nil
 	pv.trophyKey = ""
+	if pv.palaceTrophyModel then
+		pv.palaceTrophyModel:Destroy()
+		pv.palaceTrophyModel = nil
+	end
+	pv.palaceTrophyFishId = ""
 	if pv.sideStandModel then
 		pv.sideStandModel:Destroy()
 		pv.sideStandModel = nil
@@ -614,6 +623,131 @@ local function hideLegacyBaseStallParts(plotModel: Model)
 	end
 end
 
+-- Interactive 3F Sky Telescope Forecast (Night-Tide timer, +50% Market Demand Fish & Nearest Deep-Sea Hotspot bearing!)
+local function formatCompassBearing(delta: Vector3): string
+	local ang = math.deg(math.atan2(delta.X, -delta.Z)) -- 0 = North (-Z), 90 = East (+X)
+	if ang < 0 then ang += 360 end
+	local dirs = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" }
+	local idx = (math.floor((ang + 22.5) / 45) % 8) + 1
+	return dirs[idx]
+end
+
+local function wireSkyTelescopePrompt(stallModel: Model)
+	for _, desc in ipairs(stallModel:GetDescendants()) do
+		if desc:IsA("BasePart") and CollectionService:HasTag(desc, "PalaceSkyTelescope") then
+			if desc:FindFirstChild("SkyScoutPrompt") then
+				continue
+			end
+			local prompt = Instance.new("ProximityPrompt")
+			prompt.Name = "SkyScoutPrompt"
+			prompt.ActionText = "Scout Seas"
+			prompt.ObjectText = "3F Sky Telescope"
+			prompt.KeyboardKeyCode = Enum.KeyCode.E
+			prompt.MaxActivationDistance = 11
+			prompt.HoldDuration = 0
+			prompt.RequiresLineOfSight = false
+			prompt.Parent = desc
+
+			prompt.Triggered:Connect(function()
+				EffectsController.playSound("RareJingle")
+				local isNight = workspace:GetAttribute("IsNightTide") == true
+				local remSec = math.max(0, math.floor(tonumber(workspace:GetAttribute("NightTideRemaining")) or 0))
+				local cycleTxt = if isNight
+					then string.format("🌙 Night Tide LIVE (%dm %02ds left!)", math.floor(remSec / 60), remSec % 60)
+					else string.format("☀ Night Tide in %dm %02ds", math.floor(remSec / 60), remSec % 60)
+
+				local demandId = tostring(workspace:GetAttribute("InDemandFishId") or "")
+				local dInfo = FishConfig.ById[demandId]
+				local demandTxt = if dInfo then ("🔥 +50% Demand: " .. dInfo.displayName) else ""
+
+				local hotspotTxt = "🌟 Deep-Sea Hotspots: Scanning..."
+				local rawHotspots = workspace:GetAttribute("DeepOceanHotspotsJson")
+				if type(rawHotspots) == "string" and rawHotspots ~= "" then
+					local ok, arr = pcall(HttpService.JSONDecode, HttpService, rawHotspots)
+					if ok and type(arr) == "table" and #arr > 0 then
+						local bestDist = math.huge
+						local bestDelta = Vector3.zero
+						local originPos = desc.Position
+						for _, pt in ipairs(arr) do
+							if type(pt) == "table" and pt.x and pt.z then
+								local d = Vector3.new(pt.x - originPos.X, 0, pt.z - originPos.Z)
+								local m = d.Magnitude
+								if m < bestDist then
+									bestDist = m
+									bestDelta = d
+								end
+							end
+						end
+						if bestDist < math.huge then
+							hotspotTxt = string.format("🌟 Nearest Deep Hotspot: %s • %dm", formatCompassBearing(bestDelta), math.floor(bestDist))
+						end
+					end
+				end
+
+				local msg = string.format("🔭 %s  |  %s  |  %s", cycleTxt, hotspotTxt, demandTxt)
+				ToastQueue.push({
+					text = msg,
+					color = Color3.fromRGB(112, 238, 255),
+					duration = 5.0,
+					channel = "Center",
+					priority = "High",
+					mergeKey = "SkyTelescopeScout",
+				})
+			end)
+		end
+	end
+end
+
+-- Mounts a hovering, slowly spinning 3D Trophy Fish Figurine atop Lv.9 & Lv.10's 3rd-Floor Palace Trophy Pedestal!
+local function syncPalaceTrophy(pv: PlotVisuals)
+	local stall = pv.marketUpgradeProps
+	local anchor = if stall and stall.Parent then stall:FindFirstChild("PalaceTrophyAnchor", true) else nil
+	if not (anchor and anchor:IsA("BasePart")) then
+		if pv.palaceTrophyModel then
+			pv.palaceTrophyModel:Destroy()
+			pv.palaceTrophyModel = nil
+		end
+		pv.palaceTrophyFishId = ""
+		return
+	end
+
+	local rawId = tostring(pv.plotModel:GetAttribute("TrophyFishId") or "")
+	local fishId = if rawId ~= "" and FishConfig.ById[rawId]
+		then rawId
+		elseif pv.marketUpgradeLevel >= 10 then "CelestialWhale"
+		else "PoseidonsTridentFish"
+
+	if pv.palaceTrophyFishId == fishId and pv.palaceTrophyModel and pv.palaceTrophyModel.Parent then
+		return
+	end
+	if pv.palaceTrophyModel then
+		pv.palaceTrophyModel:Destroy()
+		pv.palaceTrophyModel = nil
+	end
+	pv.palaceTrophyFishId = fishId
+
+	local model = BrickFishBuilder.build(fishId)
+	local ext = model:GetExtentsSize()
+	local maxDim = math.max(0.5, ext.X, ext.Y, ext.Z)
+	local targetSpan = if fishId == "CelestialWhale" then 5.2 else 3.8
+	scaleModelAroundPrimary(model, math.clamp(targetSpan / maxDim, 0.28, 1.35))
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CastShadow = false
+		end
+	end
+	model:PivotTo(anchor.CFrame)
+	model:SetAttribute("BobAmp", 0.28)
+	model:SetAttribute("BobSpeed", 2.0)
+	model:SetAttribute("SpinSpeed", 0.85)
+	model.Parent = pv.folder
+	CollectionService:AddTag(model, "StallFloatBob")
+	pv.palaceTrophyModel = model
+end
+
 local function syncMarketUpgrades(pv: PlotVisuals, customerLevel: number)
 	local maxLvl = #HarborConfig.Market.customerLevels
 	local safeLvl = math.clamp(math.floor(customerLevel or 1), 1, maxLvl)
@@ -622,12 +756,18 @@ local function syncMarketUpgrades(pv: PlotVisuals, customerLevel: number)
 		hideLegacyBaseStallParts(pv.plotModel)
 	end
 	if pv.marketUpgradeLevel == safeLvl and pv.marketUpgradeProps and pv.marketUpgradeProps.Parent then
+		syncPalaceTrophy(pv)
 		return
 	end
 	if pv.marketUpgradeProps then
 		pv.marketUpgradeProps:Destroy()
 		pv.marketUpgradeProps = nil
 	end
+	if pv.palaceTrophyModel then
+		pv.palaceTrophyModel:Destroy()
+		pv.palaceTrophyModel = nil
+	end
+	pv.palaceTrophyFishId = ""
 	if not counter then
 		-- Wait until MarketCounter streams in; DescendantAdded will re-invoke syncMarketUpgrades!
 		pv.marketUpgradeLevel = 0
@@ -638,6 +778,8 @@ local function syncMarketUpgrades(pv: PlotVisuals, customerLevel: number)
 	if built then
 		built.Parent = pv.folder
 		pv.marketUpgradeProps = built
+		wireSkyTelescopePrompt(built)
+		syncPalaceTrophy(pv)
 	end
 	-- Re-snap any already-displayed stocked fish models onto this tier's exact scaled crushed-ice bed!
 	for _, info in pairs(pv.displayFishByUid) do
@@ -899,7 +1041,7 @@ local function refreshPlotVisuals(pv: PlotVisuals)
 
 		local ownerLvl = math.max(1, math.floor(tonumber(pv.plotModel:GetAttribute("OwnerLevel")) or 1))
 		local trophyFishId = tostring(pv.plotModel:GetAttribute("TrophyFishId") or "")
-		local trophyTier = if ownerLvl >= 22 or trophyFishId == "PoseidonsTridentFish" or trophyFishId == "SunburstMarlin" or trophyFishId == "GoldenReefShark" or trophyFishId == "HarborKingKoi" or trophyFishId == "PrismaticLeviathan"
+		local trophyTier = if ownerLvl >= 22 or trophyFishId == "CelestialWhale" or trophyFishId == "PoseidonsTridentFish" or trophyFishId == "SunburstMarlin" or trophyFishId == "GoldenReefShark" or trophyFishId == "HarborKingKoi" or trophyFishId == "PrismaticLeviathan"
 			then 3
 			elseif ownerLvl >= 10 then 2
 			else 1
@@ -1041,11 +1183,11 @@ local function flyFishToBucket(plotModel: Model, startPos: Vector3, fishId: stri
 	end)
 end
 
-local function flyCoinToRegister(fromPos: Vector3, toPos: Vector3, value: number)
+local function flyCoinToRegister(fromPos: Vector3, toPos: Vector3, value: number, showText: boolean?)
 	local coin = Instance.new("Part")
 	coin.Name = "FlyingCoin"
 	coin.Shape = Enum.PartType.Cylinder
-	coin.Size = Vector3.new(0.28, 1.1, 1.1)
+	coin.Size = Vector3.new(0.28, 1.15, 1.15)
 	coin.Color = Palette.Colors.Highlight
 	coin.Material = Enum.Material.Neon
 	coin.Anchored = true
@@ -1053,8 +1195,11 @@ local function flyCoinToRegister(fromPos: Vector3, toPos: Vector3, value: number
 	coin.CanQuery = false
 	coin.Parent = visualsRoot
 
+	local dist = (toPos - fromPos).Magnitude
+	-- Scale arc height dynamically so coins soar gracefully OVER giant Lv.8–Lv.10 palaces to the Rear Courtyard Cashier!
+	local arcHeight = math.clamp(dist * 0.44, 3.8, 17.5)
 	local startTime = os.clock()
-	local duration = 0.45
+	local duration = math.clamp(0.42 + dist * 0.008, 0.45, 0.72)
 
 	local conn: RBXScriptConnection
 	conn = RunService.RenderStepped:Connect(function()
@@ -1064,12 +1209,36 @@ local function flyCoinToRegister(fromPos: Vector3, toPos: Vector3, value: number
 			if coin.Parent then
 				coin:Destroy()
 			end
-			EffectsController.spawnFloatingText(toPos + Vector3.new(0, 3.0, 0), "+" .. Format.money(value), Palette.Colors.Success)
+			if showText ~= false then
+				EffectsController.spawnFloatingText(toPos + Vector3.new(0, 3.0, 0), "+" .. Format.money(value), Palette.Colors.Success)
+			end
 			return
 		end
 		local pos = fromPos:Lerp(toPos, t)
-		pos = Vector3.new(pos.X, pos.Y + 3.5 * math.sin(t * math.pi), pos.Z)
+		pos = Vector3.new(pos.X, pos.Y + arcHeight * math.sin(t * math.pi), pos.Z)
 		coin.CFrame = CFrame.new(pos) * CFrame.Angles(0, t * math.pi * 4, math.rad(90))
+	end)
+end
+
+local function spawnVipCelebrationRing(centerPos: Vector3)
+	local ring = Instance.new("Part")
+	ring.Name = "VipCelebrationRing"
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Size = Vector3.new(0.22, 3.0, 3.0)
+	ring.CFrame = CFrame.new(centerPos.X, centerPos.Y - 2.4, centerPos.Z) * CFrame.Angles(0, 0, math.rad(90))
+	ring.Color = Palette.Colors.Highlight
+	ring.Material = Enum.Material.Neon
+	ring.Transparency = 0.25
+	ring.Anchored = true
+	ring.CanCollide = false
+	ring.CanQuery = false
+	ring.Parent = visualsRoot
+	TweenService:Create(ring, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(0.12, 11.5, 11.5),
+		Transparency = 1,
+	}):Play()
+	task.delay(0.6, function()
+		if ring.Parent then ring:Destroy() end
 	end)
 end
 
@@ -1152,6 +1321,10 @@ local function releaseNpc(npc: ActiveNpc)
 	if npc.heldFish then
 		npc.heldFish:Destroy()
 		npc.heldFish = nil
+	end
+	local vipFx = npc.hrp:FindFirstChild("VipBuyerSparkles")
+	if vipFx then
+		vipFx:Destroy()
 	end
 
 	npc.rig.Parent = nil
@@ -1455,6 +1628,20 @@ local function handleCustomerSpawn(payload: any)
 
 	if isVip then
 		showNpcReactionBubble(npc, "⭐ VIP BUYER!", Palette.Colors.Highlight)
+		-- Gleaming golden sparkle trail following VIP Buyers onto the plot!
+		if not hrp:FindFirstChild("VipBuyerSparkles") then
+			local vipSp = Instance.new("ParticleEmitter")
+			vipSp.Name = "VipBuyerSparkles"
+			vipSp.Color = ColorSequence.new(Color3.fromRGB(255, 224, 78), Color3.fromRGB(255, 248, 192))
+			vipSp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.34), NumberSequenceKeypoint.new(1, 0) })
+			vipSp.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.12), NumberSequenceKeypoint.new(1, 1) })
+			vipSp.Lifetime = NumberRange.new(0.65, 1.15)
+			vipSp.Rate = 16
+			vipSp.Speed = NumberRange.new(1.2, 2.6)
+			vipSp.SpreadAngle = Vector2.new(90, 90)
+			vipSp.LightEmission = 0.9
+			vipSp.Parent = hrp
+		end
 	end
 
 	-- Always face straight into the stall counter on ALL 8 plots (never diagonally sideways or backwards!)
@@ -1511,14 +1698,22 @@ local function handleCustomerPurchase(payload: any)
 		end
 	end
 
-	-- Coin flying into the Cash Register
+	-- Coin flying into the Cash Register (VIP Buyers launch a 3-coin golden arc fountain + celebration ring!)
 	if pv and totalValue > 0 and isPlotWithinRenderDistance(pv.plotModel) then
 		local reg = getPart(pv.plotModel, "CashRegister")
 		local fromPos = if npc and npc.hrp then (npc.hrp.Position + Vector3.new(0, 1.5, 0))
 			elseif reg then (reg.Position + Vector3.new(0, 2, -4))
 			else nil
 		if reg and fromPos then
-			flyCoinToRegister(fromPos, reg.Position + Vector3.new(0, 1.6, 0), totalValue)
+			local targetPos = reg.Position + Vector3.new(0, 1.6, 0)
+			if payload.isVip == true then
+				spawnVipCelebrationRing(fromPos)
+				flyCoinToRegister(fromPos, targetPos, totalValue, true)
+				task.delay(0.10, function() flyCoinToRegister(fromPos + Vector3.new(0.6, 0.4, 0), targetPos, 0, false) end)
+				task.delay(0.20, function() flyCoinToRegister(fromPos + Vector3.new(-0.6, 0.6, 0), targetPos, 0, false) end)
+			else
+				flyCoinToRegister(fromPos, targetPos, totalValue, true)
+			end
 		end
 	end
 
@@ -1660,6 +1855,8 @@ local function bindPlot(plotModel: Model)
 		trophySpinner = nil,
 		trophySpinnerBaseCF = nil,
 		trophyKey = "",
+		palaceTrophyModel = nil,
+		palaceTrophyFishId = "",
 		sideStandModel = nil,
 		displayFishByUid = {},
 		usedSlots = {},

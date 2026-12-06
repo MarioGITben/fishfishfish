@@ -1408,9 +1408,12 @@ local function updateDemandDisplays()
 end
 
 local function updateHud(state: any)
+	local synced = State.isSynced()
 	local newMoney = tonumber(state.money) or 0
-	if not moneyInitialized then
-		moneyInitialized = true
+	if not synced or not moneyInitialized then
+		if synced then
+			moneyInitialized = true
+		end
 		displayedMoney = newMoney
 		targetMoney = newMoney
 		if moneyLabel then
@@ -1434,15 +1437,19 @@ local function updateHud(state: any)
 		end
 	end
 
-	-- Live Player Level + Smooth Animated XP Progress Pill
+	-- Live Player Level + Smooth Animated XP Progress Pill (never animates from pre-sync dummy defaults on join!)
 	local pLvl = math.clamp(math.floor(tonumber(state.level) or 1), 1, Progression.MaxLevel)
 	local pXp = math.max(0, math.floor(tonumber(state.xp) or 0))
-	if not xpInitialized then
-		xpInitialized = true
+	if not synced or not xpInitialized then
+		if synced then
+			xpInitialized = true
+		end
 		displayedLevel = pLvl
 		displayedXp = pXp
 		targetLevel = pLvl
 		targetXp = pXp
+		xpWrapFlashUntil = 0
+		xpWasClimbing = false
 		renderLevelDisplay(false, false)
 	else
 		local xpGain = Progression.computeXpDelta(targetLevel, targetXp, pLvl, pXp)
@@ -1498,7 +1505,7 @@ local function updateHud(state: any)
 	if nextGoalBtn and nextGoalFill and nextGoalText then
 		if curStep then
 			local pVal = math.min(curStep.target, tonumber(state.questProgress) or 0)
-			nextGoalBtn.Size = UDim2.fromOffset(296, 30)
+			nextGoalBtn.Size = UDim2.fromOffset(338, 30)
 			nextGoalBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
 			nextGoalFill.Visible = true
 			nextGoalFill.Size = UDim2.fromScale(math.clamp(pVal / math.max(1, curStep.target), 0, 1), 1)
@@ -1510,10 +1517,10 @@ local function updateHud(state: any)
 			local affordNow = isNextGoalAffordable(state)
 			if goalCollapsed then
 				nextGoalText.Text = "🎯 Goal"
-				nextGoalBtn.Size = UDim2.fromOffset(82, 28)
+				nextGoalBtn.Size = UDim2.fromOffset(94, 30)
 			else
 				nextGoalText.Text = goalText
-				nextGoalBtn.Size = UDim2.fromOffset(252, 28)
+				nextGoalBtn.Size = UDim2.fromOffset(338, 30)
 			end
 			nextGoalBtn.BackgroundColor3 = if affordNow then Palette.Colors.Success else Palette.Colors.DarkPanelBg
 			if affordNow and not lastGoalAffordable then
@@ -1693,7 +1700,7 @@ function HudController.Init()
 	-- TOP BAR: Crisp 0px Clean Dark Voxel stat blocks (zero overlap with CoreUI or Leaderboard!)
 	local topRow = Instance.new("Frame")
 	topRow.Name = "TopBar"
-	topRow.Size = UDim2.fromOffset(440, 40)
+	topRow.Size = UDim2.fromOffset(524, 44)
 	topRow.Position = UDim2.new(0.5, 0, 0, 6)
 	topRow.AnchorPoint = Vector2.new(0.5, 0)
 	topRow.BackgroundTransparency = 1
@@ -1708,7 +1715,7 @@ function HudController.Init()
 
 	moneyPill = ChunkyUI.createPanel({
 		name = "MoneyPill",
-		size = UDim2.fromOffset(122, 38),
+		size = UDim2.fromOffset(142, 42),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkPanelBg,
 		rimColor = Palette.Colors.Success,
@@ -1735,7 +1742,7 @@ function HudController.Init()
 
 	levelPill = ChunkyUI.createPanel({
 		name = "LevelPill",
-		size = UDim2.fromOffset(148, 38),
+		size = UDim2.fromOffset(186, 42),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkPanelBg,
 		rimColor = Palette.Colors.HarborBrass,
@@ -1750,7 +1757,7 @@ function HudController.Init()
 	levelLabel = ChunkyUI.createLabel({
 		name = "LevelText",
 		text = "★ LV.1 0/80",
-		size = UDim2.new(1, -10, 0, 20),
+		size = UDim2.new(1, -10, 0, 22),
 		position = UDim2.new(0, 5, 0, 3),
 		textColor = Palette.Colors.HarborBrass,
 		textSize = 10,
@@ -1783,7 +1790,7 @@ function HudController.Init()
 
 	pearlsPill = ChunkyUI.createPanel({
 		name = "PearlsPill",
-		size = UDim2.fromOffset(74, 38),
+		size = UDim2.fromOffset(88, 42),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkPanelBg,
 		rimColor = Palette.Colors.HeaderPurple,
@@ -1808,7 +1815,7 @@ function HudController.Init()
 	tideChipBtn = ChunkyUI.createGlossyButton({
 		name = "TideChip",
 		text = "☀ 7:00",
-		size = UDim2.fromOffset(82, 38),
+		size = UDim2.fromOffset(98, 42),
 		color = Palette.Colors.HeaderSky,
 		textSize = 12,
 		parent = topRow,
@@ -1828,7 +1835,7 @@ function HudController.Init()
 	-- Live Active Luck Potion Countdown Pill (auto-shown while a Luck Potion is active!)
 	potionPill = ChunkyUI.createPanel({
 		name = "PotionPill",
-		size = UDim2.fromOffset(118, 38),
+		size = UDim2.fromOffset(142, 42),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkPanelBg,
 		rimColor = Palette.Colors.Success,
@@ -2052,6 +2059,7 @@ function HudController.Init()
 		zIndex = 12,
 		stroke = true,
 	})
+	nextGoalText.TextWrapped = false
 	nextGoalText.TextTruncate = Enum.TextTruncate.AtEnd
 
 	nextGoalBtn.Activated:Connect(function()
@@ -2106,7 +2114,7 @@ function HudController.Init()
 		menuBtn.Visible = (not isPC) and not snap.hudDimmed
 		menuDock.Visible = (not isPC) and snap.menuDockOpen and not snap.hudDimmed
 		bagBarBtn.Visible = (not isPC) and not snap.hudDimmed
-		nextGoalBtn.Position = UDim2.new(0.5, 0, 0, 48)
+		nextGoalBtn.Position = UDim2.new(0.5, 0, 0, 54)
 		nextGoalBtn.AnchorPoint = Vector2.new(0.5, 0)
 		refreshUiTutorialArrow()
 	end
@@ -2184,11 +2192,13 @@ function HudController.Init()
 						pulseTopPill(levelPillScale, 1.24)
 						renderLevelDisplay(true, false)
 					else
-						local step = math.max(need * 1.45, (need - displayedXp) * 8.5) * safeDt
+						local levelGap = math.max(1, targetLevel - displayedLevel)
+						local fillRate = if levelGap >= 2 then math.min(4.2, 2.2 + levelGap * 0.45) else 1.85
+						local step = math.max(need * fillRate, (need - displayedXp) * (8.5 + levelGap * 1.5)) * safeDt
 						displayedXp = math.min(need, displayedXp + step)
 						if displayedXp >= need - 0.5 then
 							displayedXp = need
-							xpWrapFlashUntil = now + 0.16
+							xpWrapFlashUntil = now + (if levelGap >= 2 then 0.10 else 0.16)
 							pulseTopPill(levelPillScale, 1.24)
 							renderLevelDisplay(true, true)
 						else

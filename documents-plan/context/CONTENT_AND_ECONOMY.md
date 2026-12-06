@@ -20,7 +20,7 @@
 | | `PrismaticLeviathan` ("Prismatic Coral Dragon") | Mythic | 3400 | 30.0–75.0 |
 | **NightTide (3)** | `LanternTetra` / `MoonlightJelly` / `AbyssalStarfin` | Uncommon / Rare / Epic | 48 / 145 / 390 | 1.0–2.8 / 1.8–4.6 / 7.5–17.5 |
 | **MythicZone (2)** | `PoseidonsTridentFish` | Mythic | 4800 | 35.0–90.0 |
-| | `CelestialWhale` (colossal `heldScaleMult = 1.65`, unlocks Stall Lv.10!) | Mythic | 6800 | 180.0–520.0 |
+| | `CelestialWhale` (colossal `heldScaleMult = 1.15` × `1.65` global held upscale, unlocks Stall Lv.10!) | Mythic | 6800 | 180.0–520.0 |
 
 ---
 
@@ -30,8 +30,9 @@
   - Effective non-Mythic odds: at Luck `1.0` → Rare `7.5%`, Epic `2.0%`, Legendary `1.3%`; at Luck `3.8` → Rare `14.0%`, Epic `4.9%`, Legendary `3.9%`.
   - **Bad-Luck Protection (`Progression.BadLuck`)**: After `40` consecutive manual catches with no Rare+, Rare and Epic weights ramp `+3%` per extra dry catch (capped at `×2.0`) and reset to `0` on any Rare+ catch.
 - **Mythic Rate (`Zones.luau` / `RollService.luau` / `CatchRates.luau`)**:
-  - Outside `MythicZone`: strictly `0.0001%` (`1e-6`).
-  - Inside `MythicZone`: `2.5%` base scaling up to `6.5%` with luck; `PoseidonsTridentFish` gets `60%` featured weight.
+  - `ShallowDock`: `0%` (Legendary & Mythic are strictly offshore).
+  - `DeepOcean` & `CoralBay`: `0.05%` (`0.0005`, 1 in 2,000).
+  - Inside `MythicZone`: `2.5%` base scaling up to `6.5%` with luck; `PoseidonsTridentFish` gets `60%` featured weight (`1.50%` base).
 - **Mutations (`Mutations.luau`)**: Rolled rarest-first (`Glitched` 0.05% ×25 eventOnly, `Rainbow` 0.3% ×10, `Giant` 1% ×6 + 2× scale, `Golden` 2% ×4, `Shiny` 5% ×2).
   - **Additive 2-Mutation Stacking** (Fusion): `1 + Σ(mult_i - 1)`, max 2 (e.g., Shiny ×2 + Golden ×4 = `×5`; Golden ×4 + Rainbow ×10 = `×13`).
 - **Value Formula (`RollService.computeValue`)**: Weight scales base value linearly from `0.8×` (min weight) to `1.2×` (max weight), multiplied by mutation multiplier.
@@ -77,6 +78,6 @@
 - **Tutorial & Missions (`Quest.luau`)**: 5 sequential gated steps (`Catch5` → `StockFish` → `CollectCash` → `BuyBag` → `BuyAutoRod`, awards `$240 + 1 Pearl` total) + 3 repeatable missions (`Catch10`, `Sell10`, `CatchRare`).
 - **Index Milestones (`Retention.luau`, 6 total)**: `Collector10`, `ShallowDockComplete`, `NightGlowComplete`, `CoralBayComplete`, `Collector20` (awards `PrismaticIndexRod`), `MythicZoneComplete`.
 - **Daily Rewards & Potions (`DailyRewards.luau`)**: 7-day calendar (`$150` → `1× LuckPotion` → `$350` → `2× LuckPotion` → `$600` → `1× MegaLuckPotion` → `$1,000 + 2× MegaLuckPotion`). `LuckPotion` (`+0.35` Luck, `5m`), `MegaLuckPotion` (`+0.65` Luck, `8m`).
-- **Titles (`Titles.luau`, 9 total)**: `NoviceAngler`, `PierFisher`, `ReefHunter`, `ProFisher`, `HarborCaptain`, `MarketMogul`, `MasterCollector`, `OceanLegend`, `MythicChampion`.
+- **Titles (`Titles.luau`, 6 exclusive prestige titles — background-free floating gradient text + per-title 3D VFX)**: `HarborArchivist` (15 Fish Index species; migrates legacy `MasterCollector`), `SovereignOfTheTides` (any Legendary fish), `OceanLegend` (Lv.12 or Golden/Prismatic Rod), `MythicChampion` (any Mythic fish), `PrismOfTheFirstSea` (any `0.05%` base Mythic: `HarborKingKoi` or `PrismaticLeviathan`), `AbyssalLaureate` (any `1.50%` base Mythic: `PoseidonsTridentFish`). Default `equippedTitle` is `nil` (no overhead title until unlocked).
 - **Badges (`Badges.luau`, 2 total)**: `FishFood`, `FirstVoyage`.
 - **Fair Monetization (`Monetization.luau`)**: `CallVip` (`$1,500` Cash OR Dev Product, `120s` CD, `+25%` best-fish tip — same as natural `10%` VIPs), `ExtraCounterSlot` Game Pass (`3→4` NPC slots).

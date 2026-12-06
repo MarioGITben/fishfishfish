@@ -38,8 +38,7 @@ type BoatRecord = {
 	alignOri: AlignOrientation?,
 	wakeTrail: Trail?,
 	location: "Home" | "CoralBay" | "MythicZone" | "Sailing" | "Exploring",
-	mode: "Idle" | "Manual" | "AutoSail" | "Anchored",
-	anchored: boolean,
+	mode: "Idle" | "Manual" | "AutoSail",
 	sailToken: number,
 	currentSpeed: number,
 	currentTurnRate: number,
@@ -300,15 +299,21 @@ function BoatService.computeSafeRoute(
 	return route
 end
 
-local function getBerthCFrame(plotId: number): CFrame
+local function getBerthCFrame(plotId: number, boatId: string?): CFrame
+	local baseCF = CFrame.new(-48, WATER_Y, 64) * CFrame.Angles(0, math.pi, 0)
 	local plot = PlotService.getPlotById(plotId)
 	if plot then
 		local berth = plot:FindFirstChild("BoatBerth", true)
 		if berth and berth:IsA("BasePart") then
-			return CFrame.new(berth.Position.X, WATER_Y, berth.Position.Z) * (berth.CFrame - berth.CFrame.Position)
+			baseCF = CFrame.new(berth.Position.X, WATER_Y, berth.Position.Z) * (berth.CFrame - berth.CFrame.Position)
 		end
 	end
-	return CFrame.new(-48, WATER_Y, 64) * CFrame.Angles(0, math.pi, 0)
+	-- Keep larger hulls (Motorboat/Trawler) cleanly clear of the pier plank behind BoatBerth!
+	local fwdClear = if boatId == "Trawler" then 3.5 elseif boatId == "Motorboat" then 2.0 else 0
+	if fwdClear > 0 then
+		baseCF = baseCF * CFrame.new(0, 0, -fwdClear)
+	end
+	return baseCF
 end
 
 local function getIslandParkingCFrame(plotId: number): CFrame
@@ -360,7 +365,6 @@ local function syncRiderUI(player: Player, rec: BoatRecord?, isSeated: boolean)
 		boatId = rec.boatId,
 		boatName = if boatInfo then boatInfo.displayName else rec.boatId,
 		location = rec.location,
-		anchored = rec.anchored,
 	})
 end
 
@@ -495,7 +499,7 @@ local function setBoatSpeedVisuals(rec: BoatRecord, speed: number)
 	end
 end
 
-local function setBoatPhysicsMode(rec: BoatRecord, mode: "Idle" | "Manual" | "AutoSail" | "Anchored")
+local function setBoatPhysicsMode(rec: BoatRecord, mode: "Idle" | "Manual" | "AutoSail")
 	if rec.mode == mode then
 		return
 	end
@@ -506,7 +510,7 @@ local function setBoatPhysicsMode(rec: BoatRecord, mode: "Idle" | "Manual" | "Au
 		return
 	end
 
-	if mode == "Idle" or mode == "Anchored" then
+	if mode == "Idle" then
 		if rec.linVel then
 			rec.linVel.VectorVelocity = Vector3.zero
 			rec.linVel.Enabled = false
@@ -557,7 +561,7 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 
 	destroyBoat(owner)
 
-	local berthCF = getBerthCFrame(plotId)
+	local berthCF = getBerthCFrame(plotId, boatId)
 	local boatInfo = BoatsConfig.ById[boatId] or BoatsConfig.List[1]
 	local model = BoatBuilder.build(boatId, berthCF)
 	model.Name = "Boat_" .. tostring(owner.UserId)
@@ -593,7 +597,6 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 		wakeTrail = wakeTrail,
 		location = "Home",
 		mode = "Idle",
-		anchored = false,
 		sailToken = 0,
 		currentSpeed = 0,
 		currentTurnRate = 0,
@@ -620,6 +623,9 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 					currentOccupantPlayer = p
 					boatByRider[p] = rec
 					occ.Parent:SetAttribute("OnBoat", true)
+					if seat == driverSeat and p == owner and rec.location ~= "Sailing" then
+						setBoatPhysicsMode(rec, "Manual")
+					end
 					syncRiderUI(p, rec, true)
 				end
 			else
@@ -711,7 +717,6 @@ function BoatService._legacyAutoSailUnused(player: Player, destination: any)
 	if rec.location == "Sailing" or rec.location == destination then
 		return
 	end
-	rec.anchored = false
 
 	local occ = rec.driverSeat.Occupant
 	if not occ or not occ.Parent or Players:GetPlayerFromCharacter(occ.Parent) ~= player then
@@ -741,7 +746,7 @@ function BoatService._legacyAutoSailUnused(player: Player, destination: any)
 	local targetCF = if destination == "CoralBay"
 		then getIslandParkingCFrame(rec.plotId)
 		elseif destination == "MythicZone" then getMythicParkingCFrame(rec.plotId)
-		else getBerthCFrame(rec.plotId)
+		else getBerthCFrame(rec.plotId, rec.boatId)
 
 	local waypoints = BoatService.computeSafeRoute(curPos, targetCF.Position, rec.plotId, destination, rec.location)
 
@@ -904,13 +909,12 @@ function BoatService.resetBoatToHome(player: Player)
 		return
 	end
 	rec.sailToken += 1
-	rec.anchored = false
 	rec.currentSpeed = 0
 	rec.currentTurnRate = 0
 	rec.currentRoll = 0
 	rec.currentPitch = 0
 	unseatAll(rec)
-	local berthCF = getBerthCFrame(rec.plotId)
+	local berthCF = getBerthCFrame(rec.plotId, rec.boatId)
 	rec.currentYaw = extractYaw(berthCF)
 	setBoatPhysicsMode(rec, "Idle")
 	rec.model:PivotTo(berthCF)
@@ -995,41 +999,8 @@ function BoatService.Init()
 		BoatService.sailBoat(player, destination)
 	end)
 
-	Net.get("BoatAnchorToggle").OnServerEvent:Connect(function(player)
-		if not RateLimiter.allow(player, "BoatAnchorToggle", 0.35) then
-			return
-		end
-		local rec = boatByOwner[player]
-		if not rec or not rec.model.Parent then
-			return
-		end
-		if rec.location == "Sailing" then
-			rec.sailToken += 1
-			rec.location = "Exploring"
-		end
-		rec.anchored = not rec.anchored
-		if rec.anchored then
-			rec.currentSpeed = 0
-			rec.currentTurnRate = 0
-			setBoatPhysicsMode(rec, "Anchored")
-			setBoatSpeedVisuals(rec, 0)
-		else
-			local occ = rec.driverSeat and rec.driverSeat.Occupant
-			if occ and occ.Parent and Players:GetPlayerFromCharacter(occ.Parent) == player then
-				setBoatPhysicsMode(rec, "Manual")
-			else
-				setBoatPhysicsMode(rec, "Idle")
-			end
-		end
-		for _, rider in ipairs(getSeatedPlayers(rec)) do
-			syncRiderUI(rider, rec, true)
-		end
-		Net.get("UpgradeFeedback"):FireClient(player, {
-			category = "Boat",
-			itemId = "Anchor",
-			displayName = if rec.anchored then "⚓ Boat Anchored! Cast your rod to fish from the boat!" else "⛵ Anchor raised — WASD to explore!",
-		})
-	end)
+	-- Legacy remote kept as a safe no-op: players stop on their own by releasing steering controls!
+	Net.get("BoatAnchorToggle").OnServerEvent:Connect(function(_player) end)
 
 	Net.get("ResetBoat").OnServerEvent:Connect(function(player)
 		if not RateLimiter.allow(player, "ResetBoat", BoatsConfig.ResetBoatCooldown) then
@@ -1066,22 +1037,37 @@ function BoatService.Start()
 
 			local vel = hull.AssemblyLinearVelocity
 			local horizSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
-			local movingNow = (rec.location == "Sailing") or (horizSpeed > 3.0)
+			local movingNow = (rec.location == "Sailing") or (horizSpeed > 1.5)
 
 			if rec.location ~= "Sailing" then
 				local seat = rec.driverSeat
 				local occ = seat and seat.Occupant
-				local hasDriver = (not rec.anchored)
-					and occ ~= nil
+				local hasDriver = occ ~= nil
 					and occ.Parent ~= nil
 					and Players:GetPlayerFromCharacter(occ.Parent) == owner
 
-				if rec.anchored then
-					setBoatPhysicsMode(rec, "Anchored")
-					setBoatSpeedVisuals(rec, 0)
-				elseif hasDriver then
+				if hasDriver then
 					if rec.mode ~= "Manual" then
 						setBoatPhysicsMode(rec, "Manual")
+					else
+						-- Re-assert network ownership & constraints if Roblox ever reset ownership on seat weld or passenger board/exit!
+						if hull.Anchored then
+							hull.Anchored = false
+						end
+						if rec.linVel and not rec.linVel.Enabled then
+							rec.linVel.Enabled = true
+						end
+						if rec.alignOri and not rec.alignOri.Enabled then
+							rec.alignOri.Enabled = true
+						end
+						local okOwner, curOwner = pcall(function()
+							return hull:GetNetworkOwner()
+						end)
+						if okOwner and curOwner ~= owner then
+							pcall(function()
+								hull:SetNetworkOwner(owner)
+							end)
+						end
 					end
 					-- Server anti-cheat bounds, Y clamp & speed cap (matches symmetric 5400x5400 ocean!)
 					local p = hull.Position
@@ -1150,11 +1136,11 @@ function BoatService.Start()
 						end
 					end
 				else
-					-- No driver seated: coast briefly or anchor cleanly in place so boat never drifts away
-					if rec.mode == "Manual" and horizSpeed < 1.8 then
+					-- No driver seated: anchor cleanly in place right away so the boat never drifts while fishing on deck!
+					if rec.mode ~= "Idle" then
 						setBoatPhysicsMode(rec, "Idle")
 						setBoatSpeedVisuals(rec, 0)
-					elseif rec.mode == "Idle" then
+					else
 						setBoatSpeedVisuals(rec, 0)
 					end
 				end

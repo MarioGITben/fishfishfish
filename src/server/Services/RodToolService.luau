@@ -24,6 +24,25 @@ local DataService = require(script.Parent.DataService)
 
 local RodToolService = {}
 
+RodToolService.HELD_FISH_UPSCALE = 1.65
+
+-- Pure, unit-testable held-in-hand fish scale resolver (~1.65x bold trophy flex across all rarities + Giant scaling!)
+function RodToolService.computeHeldFishScale(fishId: string, rarity: string, weight: number?): number
+	local fInfo = FishConfig.ById[fishId]
+	local minW = if fInfo then fInfo.weightRange[1] else 1
+	local maxW = if fInfo then fInfo.weightRange[2] else 10
+	local weightFrac = math.clamp(((weight or minW) - minW) / math.max(0.1, maxW - minW), 0, 1)
+	local rarityBonus = if rarity == "Mythic" then 0.62 elseif rarity == "Legendary" then 0.44 elseif rarity == "Epic" then 0.28 elseif rarity == "Rare" then 0.16 else 0
+	local speciesHeldMult = if fInfo and type((fInfo :: any).heldScaleMult) == "number" then (fInfo :: any).heldScaleMult else 1.0
+	local scaleFactor = (0.90 + weightFrac * 0.62 + rarityBonus) * RodToolService.HELD_FISH_UPSCALE * speciesHeldMult
+	local giantTier = SizeTiers.classify(fishId, tonumber(weight))
+	if giantTier then
+		local ratio = SizeTiers.ratio(fishId, tonumber(weight)) or 1
+		scaleFactor *= SizeTiers.visualScale(ratio, "held")
+	end
+	return scaleFactor
+end
+
 local function createPart(name: string, size: Vector3, color: Color3, material: Enum.Material?): Part
 	local p = Instance.new("Part")
 	p.Name = name
@@ -88,19 +107,10 @@ function RodToolService.buildFlexFishTool(fish: DataService.CaughtFish): Tool
 	handle.Parent = tool
 
 	local fishModel = BrickFishBuilder.build(fish.fishId, fish.mutation)
-	-- Bold, upscaled held 3D fish (~35-40% bigger!) scaled dynamically by caught weight & rarity so trophies look HUGE in hand!
-	local minW = if fInfo then fInfo.weightRange[1] else 1
-	local maxW = if fInfo then fInfo.weightRange[2] else 10
-	local weightFrac = math.clamp(((fish.weight or minW) - minW) / math.max(0.1, maxW - minW), 0, 1)
-	local rarityBonus = if fish.rarity == "Mythic" then 0.62 elseif fish.rarity == "Legendary" then 0.44 elseif fish.rarity == "Epic" then 0.28 elseif fish.rarity == "Rare" then 0.16 else 0
-	local speciesHeldMult = if fInfo and type((fInfo :: any).heldScaleMult) == "number" then (fInfo :: any).heldScaleMult else 1.0
-	local scaleFactor = (0.90 + weightFrac * 0.62 + rarityBonus) * speciesHeldMult
-	-- Giants: scale by how far past the species max they are (capped so the fish never swallows the player)
+	-- Bold ~1.65x upscaled held 3D fish scaled dynamically by caught weight, rarity & Giant tier!
 	local giantTier = SizeTiers.classify(fish.fishId, tonumber(fish.weight))
-	if giantTier then
-		local ratio = SizeTiers.ratio(fish.fishId, tonumber(fish.weight)) or 1
-		scaleFactor *= SizeTiers.visualScale(ratio, "held")
-	end
+	local scaleFactor = RodToolService.computeHeldFishScale(fish.fishId, fish.rarity, fish.weight)
+	tool:SetAttribute("FlexFishScale", scaleFactor)
 	local primary = fishModel.PrimaryPart or fishModel:FindFirstChildWhichIsA("BasePart", true)
 	if primary then
 		local origin = primary.CFrame
@@ -116,9 +126,11 @@ function RodToolService.buildFlexFishTool(fish: DataService.CaughtFish): Tool
 				d.CanTouch = false
 			end
 		end
-		-- Dynamic forward/upward torso clearance so colossal leviathans (like CelestialWhale!) float proudly above & ahead of your hands!
-		local extraLift = if speciesHeldMult > 1.2 then 2.6 + scaleFactor * 0.75 else 0.42 + scaleFactor * 0.18
-		local extraFwd = if speciesHeldMult > 1.2 then -2.2 - scaleFactor * 0.95 else -0.68 - scaleFactor * 0.28
+		-- Bounding-box-driven forward/vertical torso clearance so upscaled fish & leviathans never clip into the player!
+		-- Note: Fish nose faces -Z and width is X before the 90-deg Y pivot, so bboxSize.X = chest-to-flank thickness & bboxSize.Y = height.
+		local _, bboxSize = fishModel:GetBoundingBox()
+		local extraLift = 0.35 + bboxSize.Y * 0.38
+		local extraFwd = -(0.65 + bboxSize.X * 0.55)
 		fishModel:PivotTo(handle.CFrame * CFrame.new(0, extraLift, extraFwd) * CFrame.Angles(0, math.rad(90), math.rad(10)))
 
 		-- Keep Tail, Mythic Mouth/Jaw & Mythic Left/Right Wings articulated via Motor6Ds so held fish come ALIVE in your hands!
@@ -190,8 +202,8 @@ function RodToolService.buildFlexFishTool(fish: DataService.CaughtFish): Tool
 		local bb = Instance.new("BillboardGui")
 		bb.Name = "FlexFishTag"
 		bb.Size = UDim2.fromOffset(if giantTier then 232 else 176, 40)
-		bb.StudsOffset = Vector3.new(0, 1.9 * scaleFactor + 0.75, 0)
-		bb.MaxDistance = 32
+		bb.StudsOffset = Vector3.new(0, bboxSize.Y * 0.58 + 1.1, 0)
+		bb.MaxDistance = 36
 		bb.AlwaysOnTop = false
 		bb.Parent = primary
 

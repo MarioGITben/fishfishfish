@@ -157,7 +157,7 @@ function SizeTiers.getMaxPossibleWeight(fishId: string): number?
 end
 
 local VISUAL_K = { held = 0.6, aquarium = 0.5 }
-local VISUAL_CAP = { held = 2.2, aquarium = 2.6 }
+local VISUAL_CAP = { held = 1.85, aquarium = 2.6 }
 
 -- Visual scale multiplier for a giant, based on weight ratio. Always >= 1.
 function SizeTiers.visualScale(ratio: number, context: "held" | "aquarium"): number

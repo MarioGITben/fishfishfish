@@ -44,11 +44,13 @@ local sharkPopupBody: TextLabel
 
 local boatHud: Frame
 local boatTitle: TextLabel
-local anchorBtn: TextButton
+local boatStatusLabel: TextLabel
 local resetBoatBtn: TextButton
 local compassPill: Frame
 local compassLabel: TextLabel
 local currentBoatLocation = "Home"
+local currentBoatName = "YOUR BOAT"
+local isBoatDriver = false
 local isSeatedInBoat = false
 local wasInMythicZone = false
 local wasInDeepOcean = false
@@ -403,10 +405,10 @@ function BoatAndSharkController.Init()
 		end,
 	})
 
-	-- 2. Compact Manual Captain's Controls HUD (Auto-Sailing removed — steer & explore the open sea!)
+	-- 2. Compact Manual Captain's Controls HUD (Anchor button removed — release controls to stop & fish on your own!)
 	boatHud = ChunkyUI.createPanel({
 		name = "BoatControlsHud",
-		size = UDim2.fromOffset(312, 90),
+		size = UDim2.fromOffset(276, 86),
 		position = UDim2.new(0.5, 0, 1, -78),
 		anchorPoint = Vector2.new(0.5, 1),
 		bgColor = Palette.Colors.DarkPanelBg,
@@ -442,9 +444,9 @@ function BoatAndSharkController.Init()
 
 	boatTitle = ChunkyUI.createLabel({
 		name = "BoatTitle",
-		text = "BRICK ROWBOAT  •  STEER TO EXPLORE",
-		size = UDim2.new(1, -16, 0, 22),
-		position = UDim2.new(0, 8, 0, 6),
+		text = "⛵ BRICK ROWBOAT",
+		size = UDim2.new(1, -16, 0, 20),
+		position = UDim2.new(0, 8, 0, 5),
 		textColor = Color3.fromRGB(255, 255, 255),
 		textSize = 13,
 		parent = boatHud,
@@ -457,27 +459,24 @@ function BoatAndSharkController.Init()
 	boatTitleSize.MinTextSize = 10
 	boatTitleSize.Parent = boatTitle
 
-	anchorBtn = ChunkyUI.createGlossyButton({
-		name = "AnchorFishBtn",
-		text = "⚓ ANCHOR & FISH",
-		size = UDim2.fromOffset(186, 46),
-		position = UDim2.new(0, 10, 1, -10),
-		anchorPoint = Vector2.new(0, 1),
-		color = Palette.Colors.HeaderSky,
-		textSize = 14,
+	boatStatusLabel = ChunkyUI.createLabel({
+		name = "BoatStatus",
+		text = "🎣 STOPPED — CAST TO FISH!",
+		size = UDim2.new(1, -16, 0, 16),
+		position = UDim2.new(0, 8, 0, 24),
+		textColor = Palette.Colors.Success,
+		textSize = 11,
 		parent = boatHud,
 		zIndex = 31,
-		onClick = function()
-			Net.get("BoatAnchorToggle"):FireServer()
-		end,
+		stroke = true,
 	})
 
 	resetBoatBtn = ChunkyUI.createGlossyButton({
 		name = "ResetBoatBtn",
-		text = "🏠 DOCK",
-		size = UDim2.fromOffset(100, 46),
-		position = UDim2.new(1, -10, 1, -10),
-		anchorPoint = Vector2.new(1, 1),
+		text = "🏠 RETURN TO DOCK",
+		size = UDim2.fromOffset(220, 34),
+		position = UDim2.new(0.5, 0, 1, -8),
+		anchorPoint = Vector2.new(0.5, 1),
 		color = Palette.Colors.DockWood,
 		textSize = 13,
 		parent = boatHud,
@@ -544,29 +543,30 @@ function BoatAndSharkController.Init()
 	Net.get("BoatStateSync").OnClientEvent:Connect(function(payload)
 		if type(payload) ~= "table" or not payload.seated then
 			isSeatedInBoat = false
+			isBoatDriver = false
 			boatHud.Visible = false
 			compassPill.Visible = false
 			return
 		end
 		isSeatedInBoat = true
+		isBoatDriver = payload.isDriver == true
 		currentBoatLocation = tostring(payload.location or "Home")
-		local isAnchored = payload.anchored == true
-		local statusSuffix = if isAnchored
-			then "  •  ⚓ ANCHORED (CAST!)"
-			else "  •  STEER TO EXPLORE"
-		boatTitle.Text = string.upper(tostring(payload.boatName or "YOUR BOAT")) .. statusSuffix
+		currentBoatName = string.upper(tostring(payload.boatName or "YOUR BOAT"))
 		boatHud.Visible = true
 		compassPill.Visible = true
 
-		if not payload.isDriver then
-			boatTitle.Text = string.upper(tostring(payload.boatName or "BOAT")) .. "  •  PASSENGER"
-			anchorBtn.Visible = false
+		if not isBoatDriver then
+			boatTitle.Text = "⛵ " .. currentBoatName .. "  •  PASSENGER"
+			boatStatusLabel.Text = "🎣 CAST WHENEVER THE BOAT STOPS!"
+			boatStatusLabel.TextColor3 = Palette.Colors.HeaderSky
 			resetBoatBtn.Visible = false
+			boatHud.Size = UDim2.fromOffset(276, 52)
 		else
-			anchorBtn.Visible = true
-			anchorBtn.Text = if isAnchored then "⛵ RAISE ANCHOR" else "⚓ ANCHOR & FISH"
-			anchorBtn.BackgroundColor3 = if isAnchored then Palette.Colors.Highlight else Palette.Colors.HeaderSky
+			boatTitle.Text = "⛵ " .. currentBoatName
+			boatStatusLabel.Text = "🎣 STOPPED — CAST TO FISH! (WASD TO STEER)"
+			boatStatusLabel.TextColor3 = Palette.Colors.Success
 			resetBoatBtn.Visible = true
+			boatHud.Size = UDim2.fromOffset(276, 86)
 		end
 	end)
 
@@ -830,7 +830,7 @@ function BoatAndSharkController.Init()
 					if inDeepHotspotNow then
 						EffectsController.playSound("RareJingle")
 						ToastQueue.push({
-							text = "🌟 Deep-Sea Hotspot! Anchor & cast for +Luck, ×3 Legendary & +25% Value!",
+							text = "🌟 Deep-Sea Hotspot! Stop your boat & cast for +Luck, ×3 Legendary & +25% Value!",
 							color = Color3.fromRGB(255, 224, 92),
 							duration = 3.2,
 							channel = "Center",
@@ -861,6 +861,21 @@ function BoatAndSharkController.Init()
 					local myBoat = if boatsFolder then boatsFolder:FindFirstChild("Boat_" .. tostring(localPlayer.UserId)) else nil
 					if myBoat and myBoat:IsA("Model") and myBoat.PrimaryPart then
 						knots = tonumber(myBoat.PrimaryPart:GetAttribute("SpeedKnots")) or 0
+					end
+					if boatStatusLabel and boatHud.Visible then
+						local isMovingNow = (char:GetAttribute("BoatMoving") == true) or (knots >= 1)
+						if isBoatDriver then
+							if isMovingNow then
+								boatStatusLabel.Text = "⛵ SAILING  •  RELEASE CONTROLS TO STOP & FISH"
+								boatStatusLabel.TextColor3 = Palette.Colors.HeaderSky
+							else
+								boatStatusLabel.Text = "🎣 STOPPED — CAST TO FISH! (WASD TO STEER)"
+								boatStatusLabel.TextColor3 = Palette.Colors.Success
+							end
+						else
+							boatStatusLabel.Text = if isMovingNow then "⛵ SAILING AS PASSENGER" else "🎣 STOPPED — CAST TO FISH!"
+							boatStatusLabel.TextColor3 = if isMovingNow then Palette.Colors.HeaderSky else Palette.Colors.Success
+						end
 					end
 					-- Discovery-based Sonar: NO Hotspot spoilers while near Harbor/Mid-Sea; hot/cold signal once in Deep Ocean!
 					local hsPart = ""

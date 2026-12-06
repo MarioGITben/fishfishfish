@@ -52,11 +52,16 @@ local currentState: any = {
 }
 
 local assignedPlotId = 0
+local hasSynced = false
 local listeners: { (any) -> () } = {}
 local plotListeners: { (number) -> () } = {}
 
 function State.get(): any
 	return currentState
+end
+
+function State.isSynced(): boolean
+	return hasSynced
 end
 
 function State.getPlotId(): number
@@ -95,6 +100,7 @@ function State.init()
 		if type(payload) ~= "table" then
 			return
 		end
+		hasSynced = true
 		currentState = payload
 		for _, cb in ipairs(listeners) do
 			task.spawn(cb, currentState)

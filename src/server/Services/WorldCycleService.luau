@@ -31,8 +31,8 @@ local DAY_AMBIENT = Color3.fromRGB(94, 106, 124)
 local DAY_OUTDOOR = Color3.fromRGB(114, 128, 148)
 local SUNSET_AMBIENT = Color3.fromRGB(132, 92, 80)
 local SUNSET_OUTDOOR = Color3.fromRGB(178, 118, 86)
-local NIGHT_AMBIENT = Color3.fromRGB(68, 88, 138)
-local NIGHT_OUTDOOR = Color3.fromRGB(78, 104, 162)
+local NIGHT_AMBIENT = Color3.fromRGB(46, 62, 104)
+local NIGHT_OUTDOOR = Color3.fromRGB(56, 78, 126)
 
 local DAY_CLOUD_COLOR = Color3.fromRGB(255, 252, 246)
 local SUNSET_CLOUD_COLOR = Color3.fromRGB(255, 198, 148)
@@ -117,7 +117,7 @@ function WorldCycleService.computeCycleState(elapsedSeconds: number): CycleState
 			sunsetBlend = 0,
 			ambient = NIGHT_AMBIENT,
 			outdoorAmbient = NIGHT_OUTDOOR,
-			brightness = 1.25,
+			brightness = 0.85,
 			cloudColor = NIGHT_CLOUD_COLOR,
 			atmoColor = NIGHT_ATMO_COLOR,
 			atmoDecay = NIGHT_ATMO_DECAY,
@@ -162,6 +162,7 @@ local function applyState(st: CycleState)
 	Lighting.Ambient = st.ambient
 	Lighting.OutdoorAmbient = st.outdoorAmbient
 	Lighting.Brightness = st.brightness
+	Lighting.ExposureCompensation = if st.isNight then -0.28 else -0.18
 
 	syncSkyTextures(st.isNight)
 
@@ -218,9 +219,9 @@ local function tunePostProcessing()
 	Lighting.EnvironmentSpecularScale = 0.45
 	for _, c in ipairs(Lighting:GetChildren()) do
 		if c:IsA("BloomEffect") then
-			c.Intensity = 0.08
-			c.Threshold = 2.0
-			c.Size = 14
+			c.Intensity = 0.06
+			c.Threshold = 2.2
+			c.Size = 12
 		elseif c:IsA("ColorCorrectionEffect") then
 			c.Brightness = -0.02
 			c.Contrast = 0.05
@@ -238,7 +239,12 @@ end
 function WorldCycleService.Start()
 	task.spawn(function()
 		while true do
-			local st = WorldCycleService.computeCycleState(os.clock() - cycleStartTime)
+			local forceNight = workspace:GetAttribute("_DebugForceNightTide")
+			local elapsed = if forceNight == true
+				then RetentionConfig.NightTide.dayDurationSeconds + 60
+				elseif forceNight == false then 120
+				else os.clock() - cycleStartTime
+			local st = WorldCycleService.computeCycleState(elapsed)
 			applyState(st)
 			task.wait(1)
 		end

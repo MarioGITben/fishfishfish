@@ -386,83 +386,173 @@ local function restoreRigMotors(m: RigMotorMap)
 	if m.rAnkle and m.rAnkle.Parent then m.rAnkle.Transform = idCF end
 end
 
--- Rod-themed glowing air-whoosh Trail off the RodTip during the overhead whip throw!
-local function flashRodThrowTrail(char: Model?)
+-- Stylized Dual-Layer Sweeping Energy Slash off the RodTip during the overhead whip throw!
+-- (Ref: high-contrast white-hot razor core + vibrant outer energy arc + sparkling whip motes)
+local function flashRodThrowTrail(char: Model?): boolean
 	if not char then
-		return
+		return false
 	end
 	local tool = char:FindFirstChildOfClass("Tool")
-	if not tool then
-		return
+	if not tool or tool:GetAttribute("RodId") == nil then
+		return false
 	end
 	local tip = tool:FindFirstChild("Tip", true)
 	if not (tip and tip:IsA("BasePart")) then
-		return
+		return false
 	end
 	local rodId = tostring(tool:GetAttribute("RodId") or "StarterRod")
 	local rodLvl = math.clamp(math.floor(tonumber(tool:GetAttribute("RodLevel")) or 1), 1, 5)
-	local theme = RodModelBuilder.getTheme(rodId)
-	local halfW = 0.22 + (rodLvl - 1) * 0.055 + (if theme.prismaticBlank then 0.08 else 0)
+	local ep = RodModelBuilder.getEnergyPalette(rodId)
+	local isPrism = (rodId == "PrismaticIndexRod")
+	local outerHalfW = 0.34 + (rodLvl - 1) * 0.065 + (if isPrism then 0.14 else 0)
+	local coreHalfW = outerHalfW * 0.36
 
-	local a0 = Instance.new("Attachment")
-	a0.Position = Vector3.new(0, halfW, 0)
-	a0.Parent = tip
-	local a1 = Instance.new("Attachment")
-	a1.Position = Vector3.new(0, -halfW, 0)
-	a1.Parent = tip
-	local trail = Instance.new("Trail")
-	trail.Name = "RodCastWhoosh"
-	trail.Attachment0 = a0
-	trail.Attachment1 = a1
-	if theme.prismaticBlank then
-		trail.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(112, 240, 255)),
-			ColorSequenceKeypoint.new(0.35, Color3.fromRGB(216, 148, 255)),
-			ColorSequenceKeypoint.new(0.70, Color3.fromRGB(142, 248, 224)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 224, 92)),
+	local aOuter0 = Instance.new("Attachment")
+	aOuter0.Name = "SlashOuter0"
+	aOuter0.Position = Vector3.new(0, outerHalfW, 0)
+	aOuter0.Parent = tip
+	local aOuter1 = Instance.new("Attachment")
+	aOuter1.Name = "SlashOuter1"
+	aOuter1.Position = Vector3.new(0, -outerHalfW, 0)
+	aOuter1.Parent = tip
+
+	local aCore0 = Instance.new("Attachment")
+	aCore0.Name = "SlashCore0"
+	aCore0.Position = Vector3.new(0, coreHalfW, 0)
+	aCore0.Parent = tip
+	local aCore1 = Instance.new("Attachment")
+	aCore1.Name = "SlashCore1"
+	aCore1.Position = Vector3.new(0, -coreHalfW, 0)
+	aCore1.Parent = tip
+
+	local outerTrail = Instance.new("Trail")
+	outerTrail.Name = "RodCastWhoosh"
+	outerTrail.Attachment0 = aOuter0
+	outerTrail.Attachment1 = aOuter1
+	if isPrism then
+		outerTrail.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, ep.mid),
+			ColorSequenceKeypoint.new(0.35, ep.midB),
+			ColorSequenceKeypoint.new(0.70, ep.accent),
+			ColorSequenceKeypoint.new(1, ep.outer),
 		})
 	else
-		trail.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, theme.trailColorA or Color3.fromRGB(255, 255, 255)),
-			ColorSequenceKeypoint.new(1, theme.trailColorB or theme.glowColor),
+		outerTrail.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, ep.mid),
+			ColorSequenceKeypoint.new(0.55, ep.midB),
+			ColorSequenceKeypoint.new(1, ep.outer),
 		})
 	end
-	trail.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.12),
+	outerTrail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.08),
+		NumberSequenceKeypoint.new(0.55, 0.32),
 		NumberSequenceKeypoint.new(1, 1.0),
 	})
-	trail.Lifetime = 0.22 + (rodLvl - 1) * 0.025
-	trail.LightEmission = 0.85
-	trail.Parent = tip
-	task.delay(0.44, function()
-		if trail.Parent then
-			trail.Enabled = false
-		end
+	outerTrail.WidthScale = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1.0),
+		NumberSequenceKeypoint.new(0.65, 0.62),
+		NumberSequenceKeypoint.new(1, 0.05),
+	})
+	outerTrail.Lifetime = 0.26 + (rodLvl - 1) * 0.025
+	outerTrail.LightEmission = 0.95
+	outerTrail.LightInfluence = 0
+	outerTrail.FaceCamera = true
+	outerTrail.Parent = tip
+
+	local coreTrail = Instance.new("Trail")
+	coreTrail.Name = "RodCastWhooshCore"
+	coreTrail.Attachment0 = aCore0
+	coreTrail.Attachment1 = aCore1
+	coreTrail.Color = ColorSequence.new(ep.core, ep.accent)
+	coreTrail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.0),
+		NumberSequenceKeypoint.new(0.5, 0.22),
+		NumberSequenceKeypoint.new(1, 1.0),
+	})
+	coreTrail.WidthScale = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1.0),
+		NumberSequenceKeypoint.new(1, 0.0),
+	})
+	coreTrail.Lifetime = 0.20 + (rodLvl - 1) * 0.02
+	coreTrail.LightEmission = 1
+	coreTrail.LightInfluence = 0
+	coreTrail.FaceCamera = true
+	coreTrail.Parent = tip
+
+	local whipSparks = Instance.new("ParticleEmitter")
+	whipSparks.Name = "RodCastWhipSparks"
+	whipSparks.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, ep.core),
+		ColorSequenceKeypoint.new(0.4, ep.mid),
+		ColorSequenceKeypoint.new(1, ep.outer),
+	})
+	whipSparks.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.22),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	whipSparks.Squash = NumberSequence.new(0.45)
+	whipSparks.Lifetime = NumberRange.new(0.20, 0.42)
+	whipSparks.Speed = NumberRange.new(2.0, 5.5)
+	whipSparks.Drag = 4.0
+	whipSparks.SpreadAngle = Vector2.new(180, 180)
+	whipSparks.LightEmission = 1
+	whipSparks.Rate = if isPrism then 42 elseif rodLvl >= 4 then 30 else 20
+	whipSparks.Parent = tip
+
+	task.delay(0.40, function()
+		if outerTrail.Parent then outerTrail.Enabled = false end
+		if coreTrail.Parent then coreTrail.Enabled = false end
+		if whipSparks.Parent then whipSparks.Enabled = false end
 	end)
-	task.delay(0.75, function()
-		if trail.Parent then trail:Destroy() end
-		if a0.Parent then a0:Destroy() end
-		if a1.Parent then a1:Destroy() end
+	task.delay(0.85, function()
+		if outerTrail.Parent then outerTrail:Destroy() end
+		if coreTrail.Parent then coreTrail:Destroy() end
+		if whipSparks.Parent then whipSparks:Destroy() end
+		if aOuter0.Parent then aOuter0:Destroy() end
+		if aOuter1.Parent then aOuter1:Destroy() end
+		if aCore0.Parent then aCore0:Destroy() end
+		if aCore1.Parent then aCore1:Destroy() end
 	end)
+	return true
 end
 
--- Rarity-tinted active Bite-Charge aura on the held rod tip while struggling with a fish!
-local function clearRodBiteCharge(char: Model?)
-	if not char then
-		return
-	end
-	local tool = char:FindFirstChildOfClass("Tool")
-	if not tool then
+-- Rarity-tinted stylized Bite-Charge plasma aura + crackling arc on the held rod tip while struggling with a fish!
+local BITE_CHARGE_NAMES = {
+	"RodBiteChargeFx",
+	"RodBiteChargeLight",
+	"RodBitePlasmaArc",
+	"RodBiteArcA",
+	"RodBiteArcB",
+}
+
+local function scrubBiteChargeOnTool(tool: Instance)
+	if not tool:IsA("Tool") then
 		return
 	end
 	local tip = tool:FindFirstChild("Tip", true)
 	if not tip then
 		return
 	end
-	for _, n in ipairs({ "RodBiteChargeFx", "RodBiteChargeLight" }) do
+	for _, n in ipairs(BITE_CHARGE_NAMES) do
 		local old = tip:FindFirstChild(n)
 		if old then
 			old:Destroy()
+		end
+	end
+end
+
+local function clearRodBiteCharge(char: Model?)
+	if not char then
+		return
+	end
+	for _, child in ipairs(char:GetChildren()) do
+		scrubBiteChargeOnTool(child)
+	end
+	local plr = Players:GetPlayerFromCharacter(char)
+	local bp = if plr then plr:FindFirstChildOfClass("Backpack") else nil
+	if bp then
+		for _, child in ipairs(bp:GetChildren()) do
+			scrubBiteChargeOnTool(child)
 		end
 	end
 end
@@ -473,7 +563,7 @@ local function attachRodBiteCharge(char: Model?, rarity: string)
 		return
 	end
 	local tool = char:FindFirstChildOfClass("Tool")
-	if not tool then
+	if not tool or tool:GetAttribute("RodId") == nil then
 		return
 	end
 	local tip = tool:FindFirstChild("Tip", true)
@@ -485,17 +575,64 @@ local function attachRodBiteCharge(char: Model?, rarity: string)
 
 	local em = Instance.new("ParticleEmitter")
 	em.Name = "RodBiteChargeFx"
-	em.Color = ColorSequence.new(tier.color, Color3.fromRGB(255, 255, 255))
+	em.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(0.35, tier.color),
+		ColorSequenceKeypoint.new(1, tier.color:Lerp(Color3.fromRGB(16, 18, 48), 0.55)),
+	})
 	em.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, if isHigh then 0.34 else 0.20),
+		NumberSequenceKeypoint.new(0, 0.10),
+		NumberSequenceKeypoint.new(0.25, if isHigh then 0.36 else 0.24),
 		NumberSequenceKeypoint.new(1, 0),
 	})
-	em.Lifetime = NumberRange.new(0.25, 0.55)
-	em.Rate = if rarity == "Mythic" then 36 elseif rarity == "Legendary" then 28 elseif isHigh then 18 else 8
-	em.Speed = NumberRange.new(2.0, if isHigh then 5.5 else 3.2)
+	em.Squash = NumberSequence.new(0.4)
+	em.Lifetime = NumberRange.new(0.22, 0.48)
+	em.Rate = if rarity == "Mythic" then 40 elseif rarity == "Legendary" then 32 elseif isHigh then 22 else 12
+	em.Speed = NumberRange.new(2.4, if isHigh then 6.2 else 3.6)
+	em.Drag = 3.5
 	em.SpreadAngle = Vector2.new(180, 180)
 	em.LightEmission = 1
 	em.Parent = tip
+
+	-- Crackling rarity-tinted plasma arc snapping around the rod tip during the struggle!
+	local arcR = if isHigh then 0.82 else 0.58
+	local attA = Instance.new("Attachment")
+	attA.Name = "RodBiteArcA"
+	attA.Position = Vector3.new(arcR, 0.15, -0.08)
+	attA.Parent = tip
+	local attB = Instance.new("Attachment")
+	attB.Name = "RodBiteArcB"
+	attB.Position = Vector3.new(-arcR, -0.15, -0.12)
+	attB.Parent = tip
+
+	local arc = Instance.new("Beam")
+	arc.Name = "RodBitePlasmaArc"
+	arc.Attachment0 = attA
+	arc.Attachment1 = attB
+	arc.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, tier.color),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(1, tier.color),
+	})
+	arc.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.8),
+		NumberSequenceKeypoint.new(0.25, 0.0),
+		NumberSequenceKeypoint.new(0.75, 0.0),
+		NumberSequenceKeypoint.new(1, 0.8),
+	})
+	arc.Width0 = if isHigh then 0.11 else 0.075
+	arc.Width1 = if isHigh then 0.07 else 0.05
+	arc.Segments = 10
+	arc.CurveSize0 = 0.65
+	arc.CurveSize1 = -0.65
+	arc.LightEmission = 1
+	arc.LightInfluence = 0
+	arc.FaceCamera = true
+	arc:SetAttribute("ArcIndex", 7)
+	arc:SetAttribute("ArcRadius", arcR)
+	arc:SetAttribute("IsBiteArc", true)
+	arc.Parent = tip
+	CollectionService:AddTag(arc, "RodPlasmaArc")
 
 	if isHigh then
 		local pl = Instance.new("PointLight")
@@ -633,13 +770,13 @@ local function playPrismaticChime(rarity: string)
 	end
 end
 
--- Brief luminous energy bead zipping from RodTip down the line on each reel tap!
+-- Sleek streaking plasma bolt zipping from RodTip down the line on each reel tap!
 local function spawnLineTensionSpark(startPos: Vector3, endPos: Vector3, color: Color3)
 	local orb = Instance.new("Part")
 	orb.Name = "ReelLineSpark"
 	orb.Shape = Enum.PartType.Ball
-	orb.Size = Vector3.new(0.32, 0.32, 0.32)
-	orb.Color = color
+	orb.Size = Vector3.new(0.28, 0.28, 0.28)
+	orb.Color = Color3.fromRGB(255, 255, 255)
 	orb.Material = Enum.Material.Neon
 	orb.Anchored = true
 	orb.CanCollide = false
@@ -649,16 +786,47 @@ local function spawnLineTensionSpark(startPos: Vector3, endPos: Vector3, color: 
 	orb.CFrame = CFrame.new(startPos)
 	orb.Parent = effectsFolder
 
-	local tw = TweenService:Create(orb, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+	local a0 = Instance.new("Attachment")
+	a0.Position = Vector3.new(0, 0.22, 0)
+	a0.Parent = orb
+	local a1 = Instance.new("Attachment")
+	a1.Position = Vector3.new(0, -0.22, 0)
+	a1.Parent = orb
+	local bolt = Instance.new("Trail")
+	bolt.Attachment0 = a0
+	bolt.Attachment1 = a1
+	bolt.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(0.45, color),
+		ColorSequenceKeypoint.new(1, color:Lerp(Color3.fromRGB(24, 18, 64), 0.5)),
+	})
+	bolt.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.0),
+		NumberSequenceKeypoint.new(1, 1.0),
+	})
+	bolt.WidthScale = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1.0),
+		NumberSequenceKeypoint.new(1, 0.0),
+	})
+	bolt.Lifetime = 0.14
+	bolt.LightEmission = 1
+	bolt.LightInfluence = 0
+	bolt.FaceCamera = true
+	bolt.Parent = orb
+
+	local tw = TweenService:Create(orb, TweenInfo.new(0.17, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 		CFrame = CFrame.new(endPos),
-		Size = Vector3.new(0.08, 0.08, 0.08),
+		Size = Vector3.new(0.06, 0.06, 0.06),
 		Transparency = 1,
 	})
 	tw:Play()
 	tw.Completed:Connect(function()
-		if orb.Parent then
-			orb:Destroy()
-		end
+		bolt.Enabled = false
+		task.delay(0.16, function()
+			if orb.Parent then
+				orb:Destroy()
+			end
+		end)
 	end)
 end
 
@@ -1246,12 +1414,12 @@ local function cleanupRemoteFisher(userId: number)
 	remoteFishers[userId] = nil
 end
 
-local function getRodTipAttachmentForChar(char: Model?): Attachment?
+local function getRodTipAttachmentForChar(char: Model?, allowFallback: boolean?): Attachment?
 	if not char then
 		return nil
 	end
 	for _, child in ipairs(char:GetChildren()) do
-		if child:IsA("Tool") then
+		if child:IsA("Tool") and child:GetAttribute("RodId") ~= nil then
 			local tip = child:FindFirstChild("Tip", true)
 			if tip then
 				local att = tip:FindFirstChild("RodTip")
@@ -1261,15 +1429,17 @@ local function getRodTipAttachmentForChar(char: Model?): Attachment?
 			end
 		end
 	end
-	local hrp = char:FindFirstChild("HumanoidRootPart")
-	if hrp then
-		return hrp:FindFirstChildOfClass("Attachment")
+	if allowFallback == true then
+		local hrp = char:FindFirstChild("HumanoidRootPart")
+		if hrp then
+			return hrp:FindFirstChildOfClass("Attachment")
+		end
 	end
 	return nil
 end
 
-local function getRodTipAttachment(): Attachment?
-	return getRodTipAttachmentForChar(localPlayer.Character)
+local function getRodTipAttachment(allowFallback: boolean?): Attachment?
+	return getRodTipAttachmentForChar(localPlayer.Character, allowFallback)
 end
 
 local function ensureRigAnimLoop()
@@ -1313,7 +1483,36 @@ local function ensureRigAnimLoop()
 					local castElapsed = now - rf.castStartTime
 					local windupDur = 0.16
 					local flightDur = 0.40
-					local tipAtt = getRodTipAttachmentForChar(rf.character)
+					local tipAtt = getRodTipAttachmentForChar(rf.character, false)
+					-- Lazily attach or re-bind remote fishing line if rod replicated 1-2 frames after Cast!
+					if tipAtt then
+						if rf.line and rf.line.Parent then
+							if rf.line.Attachment0 ~= tipAtt then
+								rf.line.Attachment0 = tipAtt
+							end
+						elseif rf.bobberRoot then
+							local bobAtt = rf.bobberRoot.Parent and rf.bobberRoot.Parent:FindFirstChild("LineAttach", true)
+							if bobAtt and bobAtt:IsA("Attachment") then
+								local rId = rf.rodId or "StarterRod"
+								local isRPrism = (rId == "PrismaticIndexRod")
+								local isRGold = (rId == "GoldenBrickRod")
+								local b = Instance.new("Beam")
+								b.Name = "RemoteFishingLine"
+								b.Attachment0 = tipAtt
+								b.Attachment1 = bobAtt
+								b.Color = ColorSequence.new(RodModelBuilder.getEnergyPalette(rId).core, RodModelBuilder.getEnergyPalette(rId).mid)
+								b.Width0 = if isRPrism then 0.14 elseif isRGold then 0.12 else 0.10
+								b.Width1 = if isRPrism then 0.11 elseif isRGold then 0.095 else 0.08
+								b.LightEmission = if isRPrism or isRGold then 1.0 else 0.65
+								b.LightInfluence = if isRPrism or isRGold then 0 else 0.2
+								b.FaceCamera = true
+								b.CurveSize0 = -0.35
+								b.CurveSize1 = 0.35
+								b.Parent = rf.bobberRoot
+								rf.line = b
+							end
+						end
+					end
 					if castElapsed < windupDur then
 						local anchor = if tipAtt then tipAtt.WorldPosition else rf.castStartPos
 						local sway = math.sin(castElapsed * 24) * 0.35
@@ -1868,32 +2067,112 @@ local function pulseRarityLighting(rarity: string, tintColor: Color3)
 	end)
 end
 
-local function spawnShockwaveRing(position: Vector3, color: Color3, startRadius: number, endRadius: number, duration: number)
-	local ring = Instance.new("Part")
-	ring.Name = "RarityShockwave"
-	ring.Shape = Enum.PartType.Cylinder
-	ring.Size = Vector3.new(0.28, startRadius, startRadius)
-	ring.Color = color
-	ring.Material = Enum.Material.Neon
-	ring.Transparency = 0.15
-	ring.Anchored = true
-	ring.CanCollide = false
-	ring.CanQuery = false
-	ring.CanTouch = false
-	ring.CastShadow = false
-	ring.CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.rad(90))
-	ring.Parent = effectsFolder
+-- True Hollow Stylized Circular Energy Ring (2 curved half-circle Beams, ZERO opaque flat solid cylinder disks!)
+-- Builds a crisp white-hot inner ring + vibrant outer energy ring in the XZ plane of `centerCF`!
+local function spawnHollowEnergyRing(
+	centerCF: CFrame,
+	colorCore: Color3,
+	colorOuter: Color3,
+	startDiam: number,
+	endDiam: number,
+	thickness: number,
+	duration: number,
+	driftVec: Vector3?
+)
+	local host = Instance.new("Part")
+	host.Name = "StylizedEnergyRing"
+	host.Size = Vector3.new(0.2, 0.2, 0.2)
+	host.Transparency = 1
+	host.Anchored = true
+	host.CanCollide = false
+	host.CanQuery = false
+	host.CanTouch = false
+	host.CastShadow = false
+	host.CFrame = centerCF
+	host.Parent = effectsFolder
 
-	local tw = TweenService:Create(ring, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = Vector3.new(0.08, endRadius, endRadius),
-		Transparency = 1,
+	local aL = Instance.new("Attachment")
+	aL.Name = "RingL"
+	aL.CFrame = CFrame.new(-startDiam * 0.5, 0, 0) * CFrame.Angles(0, math.rad(90), 0)
+	aL.Parent = host
+	local aR = Instance.new("Attachment")
+	aR.Name = "RingR"
+	aR.CFrame = CFrame.new(startDiam * 0.5, 0, 0) * CFrame.Angles(0, math.rad(90), 0)
+	aR.Parent = host
+
+	local function makeHalfBeam(sign: number, col: ColorSequence, w: number): Beam
+		local b = Instance.new("Beam")
+		b.Attachment0 = aL
+		b.Attachment1 = aR
+		b.Color = col
+		b.Width0 = w
+		b.Width1 = w
+		b.Segments = 16
+		b.CurveSize0 = sign * (startDiam * 0.5) * 1.333
+		b.CurveSize1 = -sign * (startDiam * 0.5) * 1.333
+		b.LightEmission = 1
+		b.LightInfluence = 0
+		b.FaceCamera = true
+		b.Transparency = NumberSequence.new(0.06)
+		b.Parent = host
+		return b
+	end
+
+	local outerCol = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, colorOuter),
+		ColorSequenceKeypoint.new(0.5, colorCore),
+		ColorSequenceKeypoint.new(1, colorOuter),
 	})
-	tw:Play()
-	tw.Completed:Connect(function()
-		if ring.Parent then
-			ring:Destroy()
+	local coreCol = ColorSequence.new(Color3.fromRGB(255, 255, 255), colorCore)
+	local bOuterA = makeHalfBeam(1, outerCol, thickness)
+	local bOuterB = makeHalfBeam(-1, outerCol, thickness)
+	local bCoreA = makeHalfBeam(1, coreCol, thickness * 0.42)
+	local bCoreB = makeHalfBeam(-1, coreCol, thickness * 0.42)
+
+	local startT = os.clock()
+	local safeDur = math.max(0.08, duration)
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		local u = (os.clock() - startT) / safeDur
+		if u >= 1 or not host.Parent then
+			conn:Disconnect()
+			if host.Parent then
+				host:Destroy()
+			end
+			return
+		end
+		local ease = 1 - (1 - u) * (1 - u)
+		local r = (startDiam + (endDiam - startDiam) * ease) * 0.5
+		local curve = r * 1.333
+		aL.Position = Vector3.new(-r, 0, 0)
+		aR.Position = Vector3.new(r, 0, 0)
+		bOuterA.CurveSize0 = curve; bOuterA.CurveSize1 = -curve
+		bOuterB.CurveSize0 = -curve; bOuterB.CurveSize1 = curve
+		bCoreA.CurveSize0 = curve; bCoreA.CurveSize1 = -curve
+		bCoreB.CurveSize0 = -curve; bCoreB.CurveSize1 = curve
+
+		local wOuter = thickness * (1 - ease * 0.65)
+		local wCore = wOuter * 0.42
+		bOuterA.Width0 = wOuter; bOuterA.Width1 = wOuter
+		bOuterB.Width0 = wOuter; bOuterB.Width1 = wOuter
+		bCoreA.Width0 = wCore; bCoreA.Width1 = wCore
+		bCoreB.Width0 = wCore; bCoreB.Width1 = wCore
+
+		local alpha = math.clamp(0.06 + (u * u) * 0.94, 0, 1)
+		local ns = NumberSequence.new(alpha)
+		bOuterA.Transparency = ns; bOuterB.Transparency = ns
+		bCoreA.Transparency = ns; bCoreB.Transparency = ns
+
+		if driftVec then
+			host.CFrame = centerCF + driftVec * ease
 		end
 	end)
+end
+
+local function spawnShockwaveRing(position: Vector3, color: Color3, startRadius: number, endRadius: number, duration: number)
+	local outer = color:Lerp(Color3.fromRGB(24, 18, 64), 0.35)
+	local thick = math.clamp((endRadius - startRadius) * 0.065, 0.24, 0.62)
+	spawnHollowEnergyRing(CFrame.new(position), color, outer, startRadius, endRadius, thick, duration, nil)
 end
 
 -- Suspenseful swirling water-vortex buildup before High-Rarity catches (Rare, Epic, Legendary, Mythic) erupt!
@@ -2126,14 +2405,14 @@ local function spawnGroundAuraRing(pos: Vector3, color: Color3, duration: number
 	end)
 end
 
--- Uniformly scales a newly-built leaping fish model when it is a Giant (Colossal / Titanic / Unbelievable)
-local function scaleFishModelForGiant(fishModel: Model, fishId: string, weight: number?): SizeTiers.SizeTier?
+-- Uniformly scales a newly-built leaping fish model to match rarity trophy scale & Giant size tiers!
+local function scaleFishModelForCatch(fishModel: Model, fishId: string, rarity: string, weight: number?): SizeTiers.SizeTier?
 	local giantTier = SizeTiers.classify(fishId, weight)
-	if not giantTier then
-		return nil
+	local s = if rarity == "Mythic" then 1.45 elseif rarity == "Legendary" then 1.38 elseif rarity == "Epic" then 1.28 elseif rarity == "Rare" then 1.20 else 1.12
+	if giantTier then
+		local ratio = SizeTiers.ratio(fishId, weight) or 1
+		s *= SizeTiers.visualScale(ratio, "held")
 	end
-	local ratio = SizeTiers.ratio(fishId, weight) or 1
-	local s = SizeTiers.visualScale(ratio, "held")
 	local primary = fishModel.PrimaryPart or fishModel:FindFirstChildWhichIsA("BasePart", true)
 	if primary and s > 1.01 then
 		local origin = primary.CFrame
@@ -2157,8 +2436,8 @@ local function spawnJumpingFish(fishId: string, mutation: string?, startPos: Vec
 	end
 
 	local fishModel = BrickFishBuilder.build(fishId, mutation)
-	-- Scale BEFORE captureTailWagState & GetBoundingBox so tail pivot and orbit camera auto-frame the Giant cleanly!
-	local giantTier = scaleFishModelForGiant(fishModel, fishId, weight)
+	-- Scale BEFORE captureTailWagState & GetBoundingBox so tail pivot and orbit camera auto-frame the trophy cleanly!
+	local giantTier = scaleFishModelForCatch(fishModel, fishId, rarity, weight)
 	local tailWag = VoxelFishEngine.captureTailWagState(fishModel)
 	fishModel.Parent = effectsFolder
 
@@ -2457,63 +2736,82 @@ local function spawnCastGroundAura(char: Model?, rodId: string)
 	end
 end
 
--- Explosive Air-Cut Shock Ring + Spark Burst right at the RodTip on Whip Release!
+-- Explosive Piercing Air-Cut Hollow Energy Ring(s) + White-Hot Star Flash + Directional Plasma Streaks on Whip Release!
 local function spawnCastReleaseBurst(tipPos: Vector3, castDir: Vector3, rodId: string)
-	local theme = RodModelBuilder.getTheme(rodId)
+	local ep = RodModelBuilder.getEnergyPalette(rodId)
 	local isPrism = (rodId == "PrismaticIndexRod")
 	local isGold = (rodId == "GoldenBrickRod")
 	local dir = if castDir.Magnitude > 0.05 then castDir.Unit else Vector3.new(0, 0, -1)
 
-	-- Tilted neon Air-Cut Shock Ring perpendicular to throw vector!
-	local ring = Instance.new("Part")
-	ring.Name = "CastAirCutRing"
-	ring.Shape = Enum.PartType.Cylinder
-	ring.Size = Vector3.new(0.16, 1.1, 1.1)
-	ring.Color = if isPrism then Color3.fromRGB(112, 244, 255) elseif isGold then Color3.fromRGB(255, 214, 68) else (theme.trailColorA or Color3.fromRGB(238, 250, 255))
-	ring.Material = Enum.Material.Neon
-	ring.Transparency = 0.15
-	ring.Anchored = true
-	ring.CanCollide = false
-	ring.CanQuery = false
-	ring.CanTouch = false
-	ring.CastShadow = false
-	-- Cylinder's axis is its X axis, so align X axis along cast direction!
-	ring.CFrame = CFrame.lookAt(tipPos, tipPos + dir) * CFrame.Angles(0, math.rad(90), 0)
-	ring.Parent = effectsFolder
+	-- Hollow tilted circular Air-Cut Energy Ring perpendicular to throw vector (Ref: piercing spear concentric rings!)
+	local ringCF = CFrame.lookAt(tipPos, tipPos + dir) * CFrame.Angles(math.rad(90), 0, 0)
+	local endDiam = if isPrism then 5.8 elseif isGold then 4.8 else 3.8
+	spawnHollowEnergyRing(ringCF, ep.mid, ep.outer, 0.85, endDiam, if isPrism then 0.36 else 0.26, 0.34, dir * 2.2)
 
-	local endDiam = if isPrism then 5.6 elseif isGold then 4.8 else 3.6
-	TweenService:Create(ring, TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = Vector3.new(0.06, endDiam, endDiam),
-		Transparency = 1,
-		CFrame = ring.CFrame + dir * 2.2,
-	}):Play()
-	task.delay(0.36, function()
-		if ring.Parent then ring:Destroy() end
-	end)
-
-	-- Second magenta counter-ring for PrismaticIndexRod!
-	if isPrism then
-		local ring2 = ring:Clone()
-		ring2.Color = Color3.fromRGB(224, 136, 255)
-		ring2.Size = Vector3.new(0.14, 0.8, 0.8)
-		ring2.Parent = effectsFolder
-		TweenService:Create(ring2, TweenInfo.new(0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			Size = Vector3.new(0.05, 4.4, 4.4),
-			Transparency = 1,
-			CFrame = ring2.CFrame + dir * 3.4,
-		}):Play()
-		task.delay(0.42, function()
-			if ring2.Parent then ring2:Destroy() end
+	-- Second staggered counter-ring for GoldenBrickRod & PrismaticIndexRod!
+	if isPrism or isGold then
+		task.delay(0.05, function()
+			spawnHollowEnergyRing(ringCF + dir * 0.65, ep.midB, ep.outer, 0.65, endDiam * 0.82, 0.28, 0.36, dir * 3.2)
 		end)
 	end
 
-	-- Directional wind/sparkle burst at whip snap!
-	spawnBurstParticles(
-		tipPos,
-		getRodLineColorSequence(rodId),
-		if isPrism then 22 elseif isGold then 16 else 10,
-		if isPrism then 0.34 else 0.24
-	)
+	-- Brief white-hot plasma star flash right at whip snap!
+	local flashOrb = Instance.new("Part")
+	flashOrb.Name = "CastReleaseFlash"
+	flashOrb.Shape = Enum.PartType.Ball
+	flashOrb.Size = Vector3.new(0.45, 0.45, 0.45)
+	flashOrb.Color = ep.core
+	flashOrb.Material = Enum.Material.Neon
+	flashOrb.Transparency = 0.05
+	flashOrb.Anchored = true
+	flashOrb.CanCollide = false
+	flashOrb.CanQuery = false
+	flashOrb.CanTouch = false
+	flashOrb.CastShadow = false
+	flashOrb.CFrame = CFrame.new(tipPos)
+	flashOrb.Parent = effectsFolder
+	local flashPeak = if isPrism then 2.1 elseif isGold then 1.7 else 1.25
+	local tw = TweenService:Create(flashOrb, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(flashPeak, flashPeak, flashPeak),
+		Transparency = 1,
+	})
+	tw:Play()
+	tw.Completed:Connect(function()
+		if flashOrb.Parent then flashOrb:Destroy() end
+	end)
+
+	-- Directional stretched plasma spark burst!
+	local host = Instance.new("Part")
+	host.Anchored = true
+	host.CanCollide = false
+	host.Transparency = 1
+	host.Size = Vector3.new(0.4, 0.4, 0.4)
+	host.CFrame = CFrame.lookAt(tipPos, tipPos + dir)
+	host.Parent = effectsFolder
+	local em = Instance.new("ParticleEmitter")
+	em.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, ep.core),
+		ColorSequenceKeypoint.new(0.35, ep.mid),
+		ColorSequenceKeypoint.new(0.75, ep.midB),
+		ColorSequenceKeypoint.new(1, ep.outer),
+	})
+	em.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, if isPrism then 0.36 else 0.26),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	em.Squash = NumberSequence.new(0.55)
+	em.Lifetime = NumberRange.new(0.28, 0.56)
+	em.Speed = NumberRange.new(8, 18)
+	em.Drag = 4.5
+	em.SpreadAngle = Vector2.new(45, 45)
+	em.EmissionDirection = Enum.NormalId.Front
+	em.LightEmission = 1
+	em.Rate = 0
+	em.Parent = host
+	em:Emit(if isPrism then 24 elseif isGold then 18 else 12)
+	task.delay(0.7, function()
+		if host.Parent then host:Destroy() end
+	end)
 end
 
 -- Rod-Tiered Splashdown Bloom (Prismatic 3-Ring Ripple Bloom / Gold Shimmer / Standard Foam)!
@@ -2647,8 +2945,9 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, _r
 		end)
 	end
 
-	local tipAtt = getRodTipAttachment()
-	local startPos = if tipAtt then tipAtt.WorldPosition else (splashPos + Vector3.new(0, 6, 0))
+	local realTipAtt = getRodTipAttachment(false)
+	local posAtt = realTipAtt or getRodTipAttachment(true)
+	local startPos = if posAtt then posAtt.WorldPosition else (splashPos + Vector3.new(0, 6, 0))
 	local rig, root, bobberAtt, cometTrail, cometSparks = buildMagicaVoxelBobber(CFrame.new(startPos), activeCastRodId)
 	activeBobber = rig
 	activeBobberRoot = root
@@ -2657,9 +2956,16 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, _r
 	bobberIsBiting = false
 	bobberBiteRarity = "Common"
 	bobberLastRipple = 0
+	local throwTrailFired = (realTipAtt ~= nil)
 
 	local function attachFishingLine(tipA: Attachment?)
-		if activeLine or not tipA then
+		if not tipA then
+			return
+		end
+		if activeLine and activeLine.Parent then
+			if activeLine.Attachment0 ~= tipA then
+				activeLine.Attachment0 = tipA
+			end
 			return
 		end
 		local line = Instance.new("Beam")
@@ -2677,7 +2983,7 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, _r
 		line.Parent = root
 		activeLine = line
 	end
-	attachFishingLine(tipAtt)
+	attachFishingLine(realTipAtt)
 
 	-- 4-Stage Choreographed Cast:
 	-- 1) Wind-Up Dangle (0.00-0.16s) -> 2) Whip Release Air-Cut Ring (0.16s) ->
@@ -2697,16 +3003,22 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, _r
 			clearBobber()
 			return
 		end
-		-- Lazy attach if player auto-swapped from a Flex Fish and Rod Tool replicated 1-2 frames after CastAccepted!
-		if not activeLine then
-			attachFishingLine(getRodTipAttachment())
+		-- Strictly bind/re-bind fishing line to live RodTip (NEVER HumanoidRootPart!) once Rod Tool replicates after Flex Fish auto-swap!
+		local liveTip = getRodTipAttachment(false)
+		if liveTip then
+			if not activeLine or not activeLine.Parent or activeLine.Attachment0 ~= liveTip then
+				attachFishingLine(liveTip)
+			end
+			if not throwTrailFired then
+				throwTrailFired = flashRodThrowTrail(localPlayer.Character)
+			end
 		end
 		local now = os.clock()
 		local elapsed = now - castStart
 
 		-- Stage 1: Wind-up — oversized 3D bait visibly swings directly beneath the drawn-back RodTip!
 		if elapsed < windupDur then
-			local curTip = getRodTipAttachment()
+			local curTip = liveTip or getRodTipAttachment(true)
 			local anchor = if curTip then curTip.WorldPosition else startPos
 			local sway = math.sin(elapsed * 26) * 0.42
 			activeBobber:PivotTo(CFrame.new(anchor + Vector3.new(sway, -1.85, 0)) * CFrame.Angles(0, 0, sway * 0.55))
@@ -2720,7 +3032,7 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, _r
 		-- Stage 2: Explosive Whip Release right off the forward-snapping RodTip!
 		if not released then
 			released = true
-			local curTip = getRodTipAttachment()
+			local curTip = liveTip or getRodTipAttachment(true)
 			if curTip then
 				launchPos = curTip.WorldPosition
 			end
@@ -3015,47 +3327,43 @@ local function spawnPrismaticCatchFlourish(char: Model?, splashPos: Vector3, rar
 		end)
 	end
 
-	-- 3. Orbiting Faceted Neon Prism Crystal Shards erupting outward in a ring around the angler!
-	local shardColors = {
-		Color3.fromRGB(96, 244, 255),
-		Color3.fromRGB(224, 132, 255),
-		Color3.fromRGB(255, 228, 92),
-		Color3.fromRGB(124, 252, 210),
-	}
-	for sIdx = 1, shardCount do
-		local shard = Instance.new("Part")
-		shard.Name = "PrismaticCrystalShard"
-		shard.Size = Vector3.new(0.36, 0.92, 0.36)
-		shard.Color = shardColors[((sIdx - 1) % #shardColors) + 1]
-		shard.Material = Enum.Material.Neon
-		shard.Anchored = true
-		shard.CanCollide = false
-		shard.CanQuery = false
-		shard.CanTouch = false
-		shard.CastShadow = false
-		local baseAng = (sIdx - 1) * (math.pi * 2 / shardCount)
-		shard.CFrame = CFrame.new(centerPos) * CFrame.Angles(math.rad(35), baseAng, math.rad(45))
-		shard.Parent = effectsFolder
+	-- 3. Stylized Bursting Cosmic Star-Streaks erupting outward around the angler (non-voxel!)
+	local burstHost = Instance.new("Part")
+	burstHost.Name = "PrismaticCosmicBurst"
+	burstHost.Size = Vector3.new(0.4, 0.4, 0.4)
+	burstHost.Transparency = 1
+	burstHost.Anchored = true
+	burstHost.CanCollide = false
+	burstHost.CanQuery = false
+	burstHost.CanTouch = false
+	burstHost.CastShadow = false
+	burstHost.CFrame = CFrame.new(centerPos + Vector3.new(0, 1.4, 0))
+	burstHost.Parent = effectsFolder
 
-		local tStart = os.clock()
-		local sConn: RBXScriptConnection
-		sConn = RunService.RenderStepped:Connect(function()
-			local u = (os.clock() - tStart) / holdDur
-			if u >= 1 or not shard.Parent then
-				sConn:Disconnect()
-				if shard.Parent then shard:Destroy() end
-				return
-			end
-			local ease = 1 - (1 - u) ^ 3
-			local ang = baseAng + u * math.pi * 2.4
-			local r = 1.2 + burstRadius * ease
-			local yOff = 0.6 + math.sin(u * math.pi) * (if rarity == "Epic" or rarity == "Legendary" or rarity == "Mythic" then 3.2 else 1.8)
-			local anchor = if hrp and hrp.Parent then hrp.Position else centerPos
-			shard.CFrame = CFrame.new(anchor + Vector3.new(math.cos(ang) * r, yOff, math.sin(ang) * r))
-				* CFrame.Angles(u * 6 + sIdx, ang, u * 4.5)
-			shard.Transparency = if u > 0.65 then ((u - 0.65) / 0.35) else 0
-		end)
-	end
+	local starBurst = Instance.new("ParticleEmitter")
+	starBurst.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(0.28, Color3.fromRGB(96, 244, 255)),
+		ColorSequenceKeypoint.new(0.62, Color3.fromRGB(224, 132, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 228, 92)),
+	})
+	starBurst.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.48),
+		NumberSequenceKeypoint.new(0.55, 0.26),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	starBurst.Squash = NumberSequence.new(0.55)
+	starBurst.Lifetime = NumberRange.new(0.55, 1.05)
+	starBurst.Speed = NumberRange.new(10, 22)
+	starBurst.Drag = 3.8
+	starBurst.SpreadAngle = Vector2.new(180, 180)
+	starBurst.LightEmission = 1
+	starBurst.Rate = 0
+	starBurst.Parent = burstHost
+	starBurst:Emit(shardCount * 5)
+	task.delay(1.3, function()
+		if burstHost.Parent then burstHost:Destroy() end
+	end)
 
 	-- 4. World-space Prismatic prestige callout for Epic+ catches!
 	if isLocal and hrp and (rarity == "Epic" or rarity == "Legendary" or rarity == "Mythic") then
@@ -3607,7 +3915,7 @@ function EffectsController.Init()
 		local endPos = if hrp then (hrp.Position + Vector3.new(0, 3.4, 0)) else (splashPos + Vector3.new(0, 5.5, 0))
 		local okBuild, fishModel = pcall(BrickFishBuilder.build, fishId, mutation)
 		if okBuild and fishModel then
-			scaleFishModelForGiant(fishModel, fishId, weight)
+			scaleFishModelForCatch(fishModel, fishId, rarity, weight)
 			fishModel.Name = "RemoteCaughtFish"
 			fishModel.Parent = effectsFolder
 			local tStart = os.clock()
@@ -3735,8 +4043,9 @@ function EffectsController.Init()
 			local isRemotePrism = (remoteRodId == "PrismaticIndexRod")
 			local isRemoteGold = (remoteRodId == "GoldenBrickRod")
 			local splashPos = if typeof(payload.splashPos) == "Vector3" then payload.splashPos else (hrp.Position + hrp.CFrame.LookVector * 12)
-			local tipAtt = getRodTipAttachmentForChar(char)
-			local startPos = if tipAtt then tipAtt.WorldPosition else (hrp.Position + Vector3.new(0, 2, 0))
+			local tipAtt = getRodTipAttachmentForChar(char, false)
+			local posAtt = tipAtt or getRodTipAttachmentForChar(char, true)
+			local startPos = if posAtt then posAtt.WorldPosition else (hrp.Position + Vector3.new(0, 2, 0))
 			local bobRig, bobRoot, bobAtt, cTrail, cSparks = buildMagicaVoxelBobber(CFrame.new(startPos), remoteRodId)
 			local beam: Beam? = nil
 			if tipAtt then
@@ -3866,15 +4175,36 @@ function EffectsController.Init()
 		cleanupRemoteFisher(plr.UserId)
 	end)
 
-	-- Active Luck Potion Rod-Tip Shimmer (visible on your own rod AND other players' rods!)
+	-- Active Luck Potion Rod-Tip Shimmer (strictly on Rod Tools only; cleans both Character & Backpack when expired!)
+	local function removePotionShimmerOnContainer(container: Instance?)
+		if not container then
+			return
+		end
+		for _, child in ipairs(container:GetChildren()) do
+			if child:IsA("Tool") then
+				local tip = child:FindFirstChild("Tip", true)
+				local existing = if tip then tip:FindFirstChild("LuckPotionShimmer") else nil
+				if existing then
+					existing:Destroy()
+				end
+			end
+		end
+	end
+
 	local function syncPlayerPotionShimmer(plr: Player)
 		local active = plr:GetAttribute("ActiveLuckBoost") == true
 		local char = plr.Character
+		local bp = plr:FindFirstChildOfClass("Backpack")
+		removePotionShimmerOnContainer(bp)
+		if not active then
+			removePotionShimmerOnContainer(char)
+			return
+		end
 		if not char then
 			return
 		end
 		local tool = char:FindFirstChildOfClass("Tool")
-		if not tool then
+		if not tool or tool:GetAttribute("RodId") == nil then
 			return
 		end
 		local tip = tool:FindFirstChild("Tip", true)
@@ -3882,39 +4212,56 @@ function EffectsController.Init()
 			return
 		end
 		local existing = tip:FindFirstChild("LuckPotionShimmer") :: ParticleEmitter?
-		if active and not existing then
+		if not existing then
 			local em = Instance.new("ParticleEmitter")
 			em.Name = "LuckPotionShimmer"
-			em.Color = ColorSequence.new(Color3.fromRGB(72, 244, 148), Color3.fromRGB(255, 224, 88))
-			em.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.24), NumberSequenceKeypoint.new(1, 0) })
+			em.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 240)),
+				ColorSequenceKeypoint.new(0.4, Color3.fromRGB(72, 244, 148)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 214, 68)),
+			})
+			em.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.12),
+				NumberSequenceKeypoint.new(0.3, 0.26),
+				NumberSequenceKeypoint.new(1, 0),
+			})
+			em.Squash = NumberSequence.new(0.35)
 			em.Lifetime = NumberRange.new(0.45, 0.85)
 			em.Rate = 10
 			em.Speed = NumberRange.new(0.8, 1.8)
+			em.Drag = 3.2
+			em.Acceleration = Vector3.new(0, 2.2, 0)
 			em.SpreadAngle = Vector2.new(180, 180)
-			em.LightEmission = 0.85
+			em.LightEmission = 0.95
 			em.Parent = tip
-		elseif not active and existing then
-			existing:Destroy()
 		end
+	end
+	local function hookCharTools(plr: Player, ch: Model)
+		ch.ChildAdded:Connect(function(child)
+			if child:IsA("Tool") then
+				task.defer(syncPlayerPotionShimmer, plr)
+			end
+		end)
+		ch.ChildRemoved:Connect(function(child)
+			if child:IsA("Tool") then
+				scrubBiteChargeOnTool(child)
+				if plr == localPlayer and not bobberIsBiting then
+					clearPrismaticPalmAura(ch)
+				end
+				task.defer(syncPlayerPotionShimmer, plr)
+			end
+		end)
 	end
 	local function watchPlayerPotion(plr: Player)
 		plr:GetAttributeChangedSignal("ActiveLuckBoost"):Connect(function()
 			syncPlayerPotionShimmer(plr)
 		end)
 		plr.CharacterAdded:Connect(function(ch)
-			ch.ChildAdded:Connect(function(child)
-				if child:IsA("Tool") then
-					task.defer(syncPlayerPotionShimmer, plr)
-				end
-			end)
+			hookCharTools(plr, ch)
 			task.delay(0.5, syncPlayerPotionShimmer, plr)
 		end)
 		if plr.Character then
-			plr.Character.ChildAdded:Connect(function(child)
-				if child:IsA("Tool") then
-					task.defer(syncPlayerPotionShimmer, plr)
-				end
-			end)
+			hookCharTools(plr, plr.Character)
 			syncPlayerPotionShimmer(plr)
 		end
 	end
@@ -3923,14 +4270,17 @@ function EffectsController.Init()
 	end
 	Players.PlayerAdded:Connect(watchPlayerPotion)
 
-	-- Event-Cached O(1) Tag Sets for Prismatic Index Rod FX & Live Held Flex Fish Tail Wiggle!
+	-- Event-Cached O(1) Tag Sets for Stylized Non-Voxel Rod FX & Live Held Flex Fish Articulation!
 	local prismNeonSet: { [BasePart]: number } = {}
 	local prismLightSet: { [PointLight]: boolean } = {}
-	local prismOrbitSet: { [Motor6D]: { baseZ: number, baseY: number, idx: number } } = {}
-	local prismHaloSet: { [Motor6D]: CFrame } = {}
+	local rodRibbonSet: { [Beam]: { phase: number, amp: number, isPrismatic: boolean } } = {}
+	local rodArcSet: { [Beam]: { idx: number, radius: number, isPrismatic: boolean, isBite: boolean, nextSnap: number } } = {}
+	local rodFlareSet: { [BillboardGui]: { baseSize: number, isPrismatic: boolean, phase: number } } = {}
+	local rodCoreSet: { [BasePart]: { baseDiam: number, isHalo: boolean, phase: number } } = {}
 	local heldTailSet: { [Motor6D]: { baseC0: CFrame, phase: number, amp: number, speed: number, isPitch: boolean } } = {}
 	local heldJawSet: { [Motor6D]: { baseC0: CFrame, phase: number, isPitch: boolean } } = {}
 	local heldWingSet: { [Motor6D]: { baseC0: CFrame, phase: number, side: number, isPitch: boolean } } = {}
+	local titleBillboardSet: { [BillboardGui]: { grad: UIGradient?, glowStroke: UIStroke?, baseOffsetY: number, vfxStyle: string, phase: number } } = {}
 	local handlePhaseMap: { [Instance]: number } = {}
 	local prismSeedCounter = 0
 
@@ -3958,19 +4308,51 @@ function EffectsController.Init()
 			prismLightSet[inst] = true
 		end
 	end
-	local function trackPrismOrbit(inst: Instance)
-		if inst:IsA("Motor6D") then
-			local idx = tonumber(inst:GetAttribute("ShardIndex")) or 1
-			local baseZ = tonumber(inst:GetAttribute("BaseZ")) or -(2.8 + idx * 2.15)
-			local baseY = tonumber(inst:GetAttribute("BaseY")) or (0.15 * idx)
-			prismOrbitSet[inst] = { baseZ = baseZ, baseY = baseY, idx = idx }
+	local function trackRodRibbon(inst: Instance)
+		if inst:IsA("Beam") then
+			rodRibbonSet[inst] = {
+				phase = tonumber(inst:GetAttribute("RibbonPhase")) or 0,
+				amp = tonumber(inst:GetAttribute("RibbonAmp")) or 0.38,
+				isPrismatic = inst:GetAttribute("IsPrismatic") == true,
+			}
 		end
 	end
-	local function trackPrismHalo(inst: Instance)
-		if inst:IsA("Motor6D") then
-			prismHaloSet[inst] = inst.C0
+	local function trackRodArc(inst: Instance)
+		if inst:IsA("Beam") then
+			local idx = tonumber(inst:GetAttribute("ArcIndex")) or 1
+			rodArcSet[inst] = {
+				idx = idx,
+				radius = tonumber(inst:GetAttribute("ArcRadius")) or 0.62,
+				isPrismatic = inst:GetAttribute("IsPrismatic") == true,
+				isBite = inst:GetAttribute("IsBiteArc") == true,
+				nextSnap = 0,
+			}
 		end
 	end
+	local function trackRodFlare(inst: Instance)
+		if inst:IsA("BillboardGui") then
+			prismSeedCounter += 1
+			rodFlareSet[inst] = {
+				baseSize = tonumber(inst:GetAttribute("BaseSize")) or 2.0,
+				isPrismatic = inst:GetAttribute("IsPrismatic") == true,
+				phase = prismSeedCounter * 0.73,
+			}
+		end
+	end
+	local function trackRodCore(isHalo: boolean)
+		return function(inst: Instance)
+			if inst:IsA("BasePart") then
+				prismSeedCounter += 1
+				rodCoreSet[inst] = {
+					baseDiam = tonumber(inst:GetAttribute("BaseDiam")) or inst.Size.X,
+					isHalo = isHalo,
+					phase = prismSeedCounter * 0.55,
+				}
+			end
+		end
+	end
+	local trackRodCoreInner = trackRodCore(false)
+	local trackRodCoreHalo = trackRodCore(true)
 	local function trackHeldTail(inst: Instance)
 		if inst:IsA("Motor6D") then
 			local style = tostring(inst:GetAttribute("SwimStyle") or "Standard")
@@ -4009,15 +4391,36 @@ function EffectsController.Init()
 	end
 	local trackHeldWingL = trackHeldWing(-1)
 	local trackHeldWingR = trackHeldWing(1)
+	local function trackTitleBillboard(inst: Instance)
+		if inst:IsA("BillboardGui") then
+			local titleText = inst:FindFirstChild("TitleText")
+			local grad = if titleText then titleText:FindFirstChild("TitleGradient") else nil
+			local glowLbl = inst:FindFirstChild("TitleGlow")
+			local glowStroke = if glowLbl then glowLbl:FindFirstChild("GlowStroke") else nil
+			local baseY = tonumber(inst:GetAttribute("BaseOffsetY")) or 2.75
+			local style = tostring(inst:GetAttribute("VfxStyle") or "Archivist")
+			titleBillboardSet[inst] = {
+				grad = if grad and grad:IsA("UIGradient") then grad else nil,
+				glowStroke = if glowStroke and glowStroke:IsA("UIStroke") then glowStroke else nil,
+				baseOffsetY = baseY,
+				vfxStyle = style,
+				phase = math.random() * 6.283,
+			}
+		end
+	end
 
 	for _, inst in ipairs(CollectionService:GetTagged("PrismaticRodNeon")) do trackPrismNeon(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("PrismaticRodLight")) do trackPrismLight(inst) end
-	for _, inst in ipairs(CollectionService:GetTagged("PrismaticOrbitShard")) do trackPrismOrbit(inst) end
-	for _, inst in ipairs(CollectionService:GetTagged("PrismaticTipHalo")) do trackPrismHalo(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("RodEnergyRibbon")) do trackRodRibbon(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("RodPlasmaArc")) do trackRodArc(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("RodStarFlare")) do trackRodFlare(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("RodTipCore")) do trackRodCoreInner(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("RodTipHalo")) do trackRodCoreHalo(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("HeldFishTailJoint")) do trackHeldTail(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("HeldFishJawJoint")) do trackHeldJaw(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("HeldFishWingLJoint")) do trackHeldWingL(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("HeldFishWingRJoint")) do trackHeldWingR(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("HarborTitleBillboard")) do trackTitleBillboard(inst) end
 
 	CollectionService:GetInstanceAddedSignal("PrismaticRodNeon"):Connect(trackPrismNeon)
 	CollectionService:GetInstanceRemovedSignal("PrismaticRodNeon"):Connect(function(inst)
@@ -4027,13 +4430,25 @@ function EffectsController.Init()
 	CollectionService:GetInstanceRemovedSignal("PrismaticRodLight"):Connect(function(inst)
 		if inst:IsA("PointLight") then prismLightSet[inst] = nil end
 	end)
-	CollectionService:GetInstanceAddedSignal("PrismaticOrbitShard"):Connect(trackPrismOrbit)
-	CollectionService:GetInstanceRemovedSignal("PrismaticOrbitShard"):Connect(function(inst)
-		if inst:IsA("Motor6D") then prismOrbitSet[inst] = nil end
+	CollectionService:GetInstanceAddedSignal("RodEnergyRibbon"):Connect(trackRodRibbon)
+	CollectionService:GetInstanceRemovedSignal("RodEnergyRibbon"):Connect(function(inst)
+		if inst:IsA("Beam") then rodRibbonSet[inst] = nil end
 	end)
-	CollectionService:GetInstanceAddedSignal("PrismaticTipHalo"):Connect(trackPrismHalo)
-	CollectionService:GetInstanceRemovedSignal("PrismaticTipHalo"):Connect(function(inst)
-		if inst:IsA("Motor6D") then prismHaloSet[inst] = nil end
+	CollectionService:GetInstanceAddedSignal("RodPlasmaArc"):Connect(trackRodArc)
+	CollectionService:GetInstanceRemovedSignal("RodPlasmaArc"):Connect(function(inst)
+		if inst:IsA("Beam") then rodArcSet[inst] = nil end
+	end)
+	CollectionService:GetInstanceAddedSignal("RodStarFlare"):Connect(trackRodFlare)
+	CollectionService:GetInstanceRemovedSignal("RodStarFlare"):Connect(function(inst)
+		if inst:IsA("BillboardGui") then rodFlareSet[inst] = nil end
+	end)
+	CollectionService:GetInstanceAddedSignal("RodTipCore"):Connect(trackRodCoreInner)
+	CollectionService:GetInstanceRemovedSignal("RodTipCore"):Connect(function(inst)
+		if inst:IsA("BasePart") then rodCoreSet[inst] = nil end
+	end)
+	CollectionService:GetInstanceAddedSignal("RodTipHalo"):Connect(trackRodCoreHalo)
+	CollectionService:GetInstanceRemovedSignal("RodTipHalo"):Connect(function(inst)
+		if inst:IsA("BasePart") then rodCoreSet[inst] = nil end
 	end)
 	CollectionService:GetInstanceAddedSignal("HeldFishTailJoint"):Connect(trackHeldTail)
 	CollectionService:GetInstanceRemovedSignal("HeldFishTailJoint"):Connect(function(inst)
@@ -4053,6 +4468,10 @@ function EffectsController.Init()
 	CollectionService:GetInstanceAddedSignal("HeldFishWingRJoint"):Connect(trackHeldWingR)
 	CollectionService:GetInstanceRemovedSignal("HeldFishWingRJoint"):Connect(function(inst)
 		if inst:IsA("Motor6D") then heldWingSet[inst] = nil end
+	end)
+	CollectionService:GetInstanceAddedSignal("HarborTitleBillboard"):Connect(trackTitleBillboard)
+	CollectionService:GetInstanceRemovedSignal("HarborTitleBillboard"):Connect(function(inst)
+		if inst:IsA("BillboardGui") then titleBillboardSet[inst] = nil end
 	end)
 
 	-- Proud Two-Hand Showcase Arm Pose whenever holding a Flex Fish Tool (leaves legs 100% free for walking!)
@@ -4078,25 +4497,27 @@ function EffectsController.Init()
 					end
 					if m then
 						local sway = math.sin(tNow * 2.4 + plr.UserId) * 3.5
+						local flexScale = tonumber(tool and tool:GetAttribute("FlexFishScale")) or 1.65
+						local wideSpread = math.clamp((flexScale - 1.6) * 14, 0, 22)
 						if m.isR6 then
 							if m.rShoulder and m.rShoulder.Parent then
-								m.rShoulder.Transform = CFrame.Angles(0, 0, math.rad(76 + sway))
+								m.rShoulder.Transform = CFrame.Angles(0, math.rad(-wideSpread * 0.5), math.rad(76 + sway + wideSpread * 0.3))
 							end
 							if m.lShoulder and m.lShoulder.Parent then
-								m.lShoulder.Transform = CFrame.Angles(0, 0, math.rad(-(68 - sway)))
+								m.lShoulder.Transform = CFrame.Angles(0, math.rad(wideSpread * 0.5), math.rad(-(68 - sway + wideSpread * 0.3)))
 							end
 						else
 							if m.rShoulder and m.rShoulder.Parent then
-								m.rShoulder.Transform = CFrame.Angles(math.rad(76 + sway), math.rad(-10), math.rad(8))
+								m.rShoulder.Transform = CFrame.Angles(math.rad(76 + sway + wideSpread * 0.25), math.rad(-10 - wideSpread * 0.6), math.rad(8 + wideSpread * 0.45))
 							end
 							if m.rElbow and m.rElbow.Parent then
-								m.rElbow.Transform = CFrame.Angles(math.rad(28), 0, 0)
+								m.rElbow.Transform = CFrame.Angles(math.rad(math.max(12, 28 - wideSpread * 0.45)), 0, 0)
 							end
 							if m.lShoulder and m.lShoulder.Parent then
-								m.lShoulder.Transform = CFrame.Angles(math.rad(68 - sway), math.rad(28), math.rad(-10))
+								m.lShoulder.Transform = CFrame.Angles(math.rad(68 - sway + wideSpread * 0.25), math.rad(28 - wideSpread * 0.7), math.rad(-10 - wideSpread * 0.45))
 							end
 							if m.lElbow and m.lElbow.Parent then
-								m.lElbow.Transform = CFrame.Angles(math.rad(56), 0, 0)
+								m.lElbow.Transform = CFrame.Angles(math.rad(math.max(24, 56 - wideSpread * 0.75)), 0, 0)
 							end
 						end
 					end
@@ -4123,30 +4544,86 @@ function EffectsController.Init()
 		local camPos = if cam then cam.CFrame.Position else nil
 		local tNow = os.clock()
 
-		-- 1. Orbiting 3D Prismatic Crystal Shards (smooth 3D helix wrapping around the -Z rod shaft!)
-		for joint, info in pairs(prismOrbitSet) do
-			if not joint.Parent then
-				prismOrbitSet[joint] = nil
-			else
-				local p0 = joint.Part0
-				if p0 and (not camPos or (camPos - p0.Position).Magnitude <= 140) then
-					local ang = tNow * 3.0 + (info.idx - 1) * (math.pi * 2 / 3)
-					local radius = 0.88 + math.sin(tNow * 2.4 + info.idx) * 0.10
-					local zSlide = info.baseZ + math.sin(tNow * 1.9 + info.idx * 2.1) * 0.55
-					local offset = Vector3.new(math.cos(ang) * radius, info.baseY + math.sin(ang) * radius, zSlide)
-					joint.C0 = CFrame.new(offset) * CFrame.Angles(tNow * 2.4 + info.idx, tNow * 1.8, -ang)
+		-- 1. Stylized Curved Rod Shaft Energy Ribbons (silky wave flow + tension surge during bites; strictly workspace-guarded!)
+		local localChar = localPlayer.Character
+		local localTension = if bobberIsBiting then (0.45 + bobberPullFrac * 0.95) else 0
+		for beam, info in pairs(rodRibbonSet) do
+			if not beam.Parent then
+				rodRibbonSet[beam] = nil
+			elseif beam:IsDescendantOf(workspace) then
+				local pPart = beam.Parent
+				if pPart and pPart:IsA("BasePart") and (not camPos or (camPos - pPart.Position).Magnitude <= 125) then
+					local isLocalRod = localChar ~= nil and beam:IsDescendantOf(localChar)
+					local boost = if isLocalRod then (1 + localTension * 0.75) else 1
+					local w = math.sin(tNow * (3.2 * boost) + info.phase) * (info.amp * boost)
+					local w2 = math.cos(tNow * (2.6 * boost) + info.phase) * (info.amp * 0.85 * boost)
+					beam.CurveSize0 = w
+					beam.CurveSize1 = -w2
 				end
 			end
 		end
 
-		-- 2. Spinning 4-Gem Prismatic Tip Halo (rotates in XY plane around -Z rod tip!)
-		for joint, baseC0 in pairs(prismHaloSet) do
-			if not joint.Parent then
-				prismHaloSet[joint] = nil
-			else
-				local p0 = joint.Part0
-				if p0 and (not camPos or (camPos - p0.Position).Magnitude <= 140) then
-					joint.C0 = baseC0 * CFrame.Angles(0, 0, tNow * 3.8)
+		-- 2. Crackling Electric / Plasma Tip Arcs (snappy electric tendril jitter like the reference plasma spheres!)
+		for arc, info in pairs(rodArcSet) do
+			if not arc.Parent then
+				rodArcSet[arc] = nil
+			elseif arc:IsDescendantOf(workspace) then
+				local pPart = arc.Parent
+				if pPart and pPart:IsA("BasePart") and (not camPos or (camPos - pPart.Position).Magnitude <= 115) then
+					local isLocalRod = localChar ~= nil and arc:IsDescendantOf(localChar)
+					local snapInterval = if info.isBite or (isLocalRod and bobberIsBiting) then math.max(0.045, 0.08 - bobberPullFrac * 0.03) else 0.095
+					if tNow >= info.nextSnap then
+						info.nextSnap = tNow + snapInterval + math.random() * 0.03
+						local a0 = arc.Attachment0
+						local a1 = arc.Attachment1
+						local r = info.radius * (if info.isBite or (isLocalRod and bobberIsBiting) then (1.05 + bobberPullFrac * 0.35) else 1.0)
+						local ang0 = math.random() * math.pi * 2
+						local ang1 = ang0 + math.rad(100 + math.random(0, 120))
+						if a0 then
+							a0.Position = Vector3.new(math.cos(ang0) * r, math.sin(ang0) * r, -0.05 + (math.random() - 0.5) * 0.25)
+						end
+						if a1 then
+							a1.Position = Vector3.new(math.cos(ang1) * r, math.sin(ang1) * r, -0.10 + (math.random() - 0.5) * 0.25)
+						end
+						local curveMag = r * (0.7 + math.random() * 0.75)
+						arc.CurveSize0 = if math.random() > 0.5 then curveMag else -curveMag
+						arc.CurveSize1 = if math.random() > 0.5 then curveMag else -curveMag
+					end
+				end
+			end
+		end
+
+		-- 2B. Rotating Stylized 4-Point Star Flares & Breathing Tip Plasma Cores!
+		for flare, info in pairs(rodFlareSet) do
+			if not flare.Parent then
+				rodFlareSet[flare] = nil
+			elseif flare:IsDescendantOf(workspace) then
+				local pPart = flare.Parent
+				if pPart and pPart:IsA("BasePart") and (not camPos or (camPos - pPart.Position).Magnitude <= 105) then
+					local isLocalRod = localChar ~= nil and flare:IsDescendantOf(localChar)
+					local surge = if isLocalRod and bobberIsBiting then (1.18 + bobberPullFrac * 0.42) else 1.0
+					local pulse = (0.90 + 0.14 * math.sin(tNow * 4.2 + info.phase)) * surge
+					local sz = info.baseSize * pulse
+					flare.Size = UDim2.fromScale(sz, sz)
+					local rootF = flare:FindFirstChild("StarRoot")
+					if rootF and rootF:IsA("Frame") then
+						rootF.Rotation = (tNow * (if isLocalRod and bobberIsBiting then 78 else 28) + info.phase * 40) % 360
+					end
+				end
+			end
+		end
+
+		for part, info in pairs(rodCoreSet) do
+			if not part.Parent then
+				rodCoreSet[part] = nil
+			elseif part:IsDescendantOf(workspace) and (not camPos or (camPos - part.Position).Magnitude <= 105) then
+				local isLocalRod = localChar ~= nil and part:IsDescendantOf(localChar)
+				local surge = if isLocalRod and bobberIsBiting then (1.15 + bobberPullFrac * 0.45) else 1.0
+				local breathe = (0.92 + 0.12 * math.sin(tNow * 4.8 + info.phase)) * surge
+				local d = info.baseDiam * breathe
+				part.Size = Vector3.new(d, d, d)
+				if info.isHalo then
+					part.Transparency = math.clamp((if isLocalRod and bobberIsBiting then 0.40 else 0.58) - 0.08 * math.sin(tNow * 4.8 + info.phase), 0.25, 0.78)
 				end
 			end
 		end
@@ -4190,7 +4667,25 @@ function EffectsController.Init()
 			end
 		end
 
-		-- 4. 30Hz Rainbow Hue Shimmer on Prismatic Rod Neon Parts, Lights & Active Prismatic String!
+		-- 3b. Floating Prestige Overhead Titles (gentle hover + shimmering letter gradient + glow breath!)
+		for bb, info in pairs(titleBillboardSet) do
+			if not bb.Parent then
+				titleBillboardSet[bb] = nil
+			else
+				local ad = bb.Adornee
+				if ad and ad:IsA("BasePart") and ad:IsDescendantOf(workspace) and (not camPos or (camPos - ad.Position).Magnitude <= 80) then
+					bb.StudsOffset = Vector3.new(0, info.baseOffsetY + math.sin(tNow * 2.4 + info.phase) * 0.08, 0)
+					if info.grad and info.grad.Parent then
+						info.grad.Offset = Vector2.new(math.sin(tNow * 1.7 + info.phase) * 0.34, 0)
+					end
+					if info.glowStroke and info.glowStroke.Parent then
+						info.glowStroke.Transparency = 0.52 + 0.16 * math.sin(tNow * 3.0 + info.phase)
+					end
+				end
+			end
+		end
+
+		-- 4. 30Hz Rainbow Hue Shimmer on Prismatic Rod Neon Parts, Ribbons, Flares, Lights, Prism Titles & Active Prismatic String!
 		colorAccum += dt
 		if colorAccum < 0.033 then
 			return
@@ -4200,9 +4695,9 @@ function EffectsController.Init()
 		for part, offset in pairs(prismNeonSet) do
 			if not part.Parent then
 				prismNeonSet[part] = nil
-			elseif not camPos or (camPos - part.Position).Magnitude <= 140 then
+			elseif part:IsDescendantOf(workspace) and (not camPos or (camPos - part.Position).Magnitude <= 130) then
 				local hue = (tNow * 0.28 + offset) % 1
-				part.Color = Color3.fromHSV(hue, 0.72, 1.0)
+				part.Color = Color3.fromHSV(hue, 0.74, 1.0)
 			end
 		end
 		for pl in pairs(prismLightSet) do
@@ -4210,8 +4705,53 @@ function EffectsController.Init()
 				prismLightSet[pl] = nil
 			else
 				local parentPart = pl.Parent
-				if parentPart and parentPart:IsA("BasePart") and (not camPos or (camPos - parentPart.Position).Magnitude <= 140) then
+				if parentPart and parentPart:IsA("BasePart") and parentPart:IsDescendantOf(workspace) and (not camPos or (camPos - parentPart.Position).Magnitude <= 130) then
 					pl.Color = Color3.fromHSV((tNow * 0.26) % 1, 0.65, 1.0)
+				end
+			end
+		end
+		for beam, info in pairs(rodRibbonSet) do
+			if info.isPrismatic and beam.Parent and beam:IsDescendantOf(workspace) then
+				local pPart = beam.Parent
+				if pPart and pPart:IsA("BasePart") and (not camPos or (camPos - pPart.Position).Magnitude <= 125) then
+					local h0 = (tNow * 0.30 + info.phase * 0.15) % 1
+					local h1 = (h0 + 0.30) % 1
+					local h2 = (h0 + 0.62) % 1
+					beam.Color = ColorSequence.new({
+						ColorSequenceKeypoint.new(0, Color3.fromHSV(h0, 0.86, 0.95)),
+						ColorSequenceKeypoint.new(0.5, Color3.fromHSV(h1, 0.84, 1.0)),
+						ColorSequenceKeypoint.new(1, Color3.fromHSV(h2, 0.82, 1.0)),
+					})
+				end
+			end
+		end
+		for flare, info in pairs(rodFlareSet) do
+			if info.isPrismatic and flare.Parent and flare:IsDescendantOf(workspace) then
+				local rootF = flare:FindFirstChild("StarRoot")
+				if rootF then
+					local hA = (tNow * 0.30) % 1
+					local hB = (hA + 0.38) % 1
+					local auraH = rootF:FindFirstChild("AuraH")
+					local auraV = rootF:FindFirstChild("AuraV")
+					if auraH and auraH:IsA("Frame") then auraH.BackgroundColor3 = Color3.fromHSV(hA, 0.78, 1.0) end
+					if auraV and auraV:IsA("Frame") then auraV.BackgroundColor3 = Color3.fromHSV(hB, 0.78, 1.0) end
+				end
+			end
+		end
+		for bb, info in pairs(titleBillboardSet) do
+			if info.vfxStyle == "Prism" and info.grad and info.grad.Parent and bb.Parent and bb:IsDescendantOf(workspace) then
+				local h0 = (tNow * 0.28 + info.phase * 0.1) % 1
+				local h1 = (h0 + 0.28) % 1
+				local h2 = (h0 + 0.56) % 1
+				local h3 = (h0 + 0.84) % 1
+				info.grad.Color = ColorSequence.new({
+					ColorSequenceKeypoint.new(0, Color3.fromHSV(h0, 0.72, 1.0)),
+					ColorSequenceKeypoint.new(0.33, Color3.fromHSV(h1, 0.72, 1.0)),
+					ColorSequenceKeypoint.new(0.66, Color3.fromHSV(h2, 0.72, 1.0)),
+					ColorSequenceKeypoint.new(1, Color3.fromHSV(h3, 0.72, 1.0)),
+				})
+				if info.glowStroke and info.glowStroke.Parent then
+					info.glowStroke.Color = Color3.fromHSV(h1, 0.72, 1.0)
 				end
 			end
 		end

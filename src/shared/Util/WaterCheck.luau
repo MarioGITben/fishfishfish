@@ -395,7 +395,7 @@ function WaterCheck.getReasonMessage(reason: string?): string
 	if reason == "InSharkWater" then
 		return "Get back on the dock — you can't fish inside Shark Water!"
 	elseif reason == "BoatMoving" then
-		return "Stop steering or tap ⚓ Anchor & Fish to cast from your Boat!"
+		return "Slow down and stop your boat to cast your rod!"
 	elseif reason == "TooFarFromWater" then
 		return "Step closer to the water's edge to cast!"
 	elseif reason == "FaceWater" then

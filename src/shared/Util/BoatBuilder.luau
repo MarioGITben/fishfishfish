@@ -33,6 +33,7 @@ local function makeHullBase(size: Vector3, cf: CFrame, color: Color3, parent: In
 	linVel.Name = "BoatLinVel"
 	linVel.Attachment0 = centerAtt
 	linVel.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+	linVel.ForceLimitMode = Enum.ForceLimitMode.Magnitude
 	linVel.RelativeTo = Enum.ActuatorRelativeTo.World
 	linVel.MaxForce = 1e7
 	linVel.VectorVelocity = Vector3.zero

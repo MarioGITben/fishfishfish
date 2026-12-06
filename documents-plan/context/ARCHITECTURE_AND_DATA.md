@@ -60,7 +60,7 @@ Booted sequentially in `src/server/init.server.luau` (`Init()` all → `Start()`
 7. `FishingService` — Server-validated Cast (via `WaterCheck`, `1.5s` `CastCooldown`, Mythic Zone Lv.25 gate) → Bite (`×1.75` delay, scaled filter re-bite, per-player bad-luck `dryStreak` ramp) → multi-tap Reel loop.
 8. `CoralBayService` — Rotating 5m Hot Spot (`+50%` luck), fading arrival luck (`+35%`), Trawler lagoon bonus, 70% quick-sell, 10m Treasure Cove chest.
 9. `SharkService` — Shark water first-bump warning, cartoon chomp respawn (zero loss), anti-teleport Coral Bay / Mythic Zone bounds checks.
-10. `BoatService` — Boat spawning, physics, visibility-graph obstacle-free Auto-Sail (`computeSafeRoute`, `segmentHitsLandBox`), Mythic Zone Lv.25 sailing gate, anchoring, auto-redock.
+10. `BoatService` — Boat spawning (with pier-clear berth offsets), physics with ownership re-assertion, visibility-graph obstacle-free Auto-Sail (`computeSafeRoute`, `segmentHitsLandBox`), Mythic Zone Lv.25 sailing gate, stop-to-fish & deck-park auto-hold, auto-redock.
 11. `BucketService` — Auto-Rod (1..3, `×1.6` interval) & Common-only Net (`×1.5` interval) haul loops filling `bucketContents` + `collectBucket`.
 12. `AquariumService` — Deposit (`uid` or `"AllRare"`), Withdraw, 4-tier Aquarium upgrades near plot tank with `Progression` level gates (`Lv.8 / 17 / 27`).
 13. `MarketService` — `stockFishFromBag`, NPC customer spawn/purchase loop (`executeCustomerPurchase`, Market Pressure, In-Demand `+50%`, Aquarium prestige bonus, VIP `+25%`), `collectRegisterCash`.

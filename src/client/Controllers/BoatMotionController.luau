@@ -8,8 +8,23 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
+local UserInputService = game:GetService("UserInputService")
 
 local localPlayer = Players.LocalPlayer
+local controlModule: any = nil
+task.spawn(function()
+	local ps = localPlayer:WaitForChild("PlayerScripts", 8)
+	local pm = if ps then ps:FindFirstChild("PlayerModule") else nil
+	if pm and pm:IsA("ModuleScript") then
+		local ok, mod = pcall(require, pm)
+		if ok and type(mod) == "table" and type(mod.GetControls) == "function" then
+			local ok2, ctrl = pcall(mod.GetControls, mod)
+			if ok2 and ctrl then
+				controlModule = ctrl
+			end
+		end
+	end
+end)
 
 local BoatMotionController = {}
 
@@ -66,10 +81,12 @@ local function wrapAngle(a: number): number
 	return a
 end
 
-local function isLocalWaterClear(boatModel: Model, hull: BasePart, cf: CFrame): boolean
+-- Counts how many of the 5 hull probe points hit solid land/piers (returns 99 if outside ocean bounds).
+-- Using a count instead of binary pass/fail guarantees reversing or turning AWAY from a dock always frees the boat!
+local function countBlockedWaterPoints(boatModel: Model, hull: BasePart, cf: CFrame): number
 	local pos = cf.Position
 	if pos.X < -2520 or pos.X > 2252 or pos.Z < -2386 or pos.Z > 2386 then
-		return false
+		return 99
 	end
 	local halfW = hull.Size.X * 0.45
 	local halfL = hull.Size.Z * 0.48
@@ -95,14 +112,115 @@ local function isLocalWaterClear(boatModel: Model, hull: BasePart, cf: CFrame): 
 		Vector3.new(-halfW, 0, -halfL * 0.65),
 		Vector3.new(halfW, 0, -halfL * 0.65),
 	}
+	local blocked = 0
 	for _, off in ipairs(offsets) do
 		local pt = cf:PointToWorldSpace(off)
 		local hit = workspace:Raycast(Vector3.new(pt.X, 14, pt.Z), Vector3.new(0, -13.2, 0), params)
 		if hit and hit.Instance:IsA("BasePart") and hit.Instance.CanCollide and hit.Instance.Transparency < 0.95 then
-			return false
+			blocked += 1
 		end
 	end
-	return true
+	return blocked
+end
+
+local function refreshBoatRefs(entry: BoatAnimEntry)
+	local model = entry.model
+	local hull = entry.hull
+	if not entry.driverSeat or not entry.driverSeat.Parent then
+		local ds = model:FindFirstChild("DriverSeat")
+		entry.driverSeat = if ds and ds:IsA("VehicleSeat") then ds else nil
+	end
+	if not entry.linVel or not entry.linVel.Parent then
+		local lv = hull:FindFirstChild("BoatLinVel")
+		entry.linVel = if lv and lv:IsA("LinearVelocity") then lv else nil
+	end
+	if not entry.alignOri or not entry.alignOri.Parent then
+		local ao = hull:FindFirstChild("BoatAlignOri")
+		entry.alignOri = if ao and ao:IsA("AlignOrientation") then ao else nil
+	end
+	if not entry.hullJoint or not entry.hullJoint.Parent then
+		local hj = hull:FindFirstChild("HullMotionJoint")
+		entry.hullJoint = if hj and hj:IsA("Motor6D") then hj else nil
+	end
+	if not entry.wakeTrail or not entry.wakeTrail.Parent then
+		local wt = hull:FindFirstChild("BoatWakeTrail")
+		entry.wakeTrail = if wt and wt:IsA("Trail") then wt else nil
+	end
+	if not entry.bowSpray or not entry.bowSpray.Parent then
+		local bowAtt = hull:FindFirstChild("BowSprayAtt")
+		local bs = if bowAtt then bowAtt:FindFirstChild("BowSpray") else nil
+		entry.bowSpray = if bs and bs:IsA("ParticleEmitter") then bs else nil
+	end
+	if not entry.oarL or not entry.oarR or not entry.propeller then
+		local vr = model:FindFirstChild("BoatVisualRoot")
+		if vr then
+			if not entry.oarL then
+				local oL = vr:FindFirstChild("OarPivotL")
+				if oL and oL:IsA("Motor6D") then
+					entry.oarL = oL
+					entry.oarLBase = oL.C0
+				end
+			end
+			if not entry.oarR then
+				local oR = vr:FindFirstChild("OarPivotR")
+				if oR and oR:IsA("Motor6D") then
+					entry.oarR = oR
+					entry.oarRBase = oR.C0
+				end
+			end
+			if not entry.propeller then
+				local pr = vr:FindFirstChild("PropellerPivot")
+				if pr and pr:IsA("Motor6D") then
+					entry.propeller = pr
+					entry.propBase = pr.C0
+				end
+			end
+		end
+	end
+end
+
+-- Reads VehicleSeat input first (PC/Mobile/Gamepad), with direct PC WASD/Arrow + ControlModule Touch fallback!
+local function readHelmInput(seat: VehicleSeat?): (number, number)
+	local throttle = if seat then seat.ThrottleFloat else 0
+	local steer = if seat then seat.SteerFloat else 0
+
+	if UserInputService:GetFocusedTextBox() == nil then
+		if math.abs(throttle) < 0.05 then
+			local kbT = 0
+			if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then
+				kbT += 1
+			end
+			if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then
+				kbT -= 1
+			end
+			if kbT ~= 0 then
+				throttle = kbT
+			end
+		end
+		if math.abs(steer) < 0.05 then
+			local kbS = 0
+			if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then
+				kbS += 1
+			end
+			if UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then
+				kbS -= 1
+			end
+			if kbS ~= 0 then
+				steer = kbS
+			end
+		end
+	end
+
+	-- Touch / Gamepad ControlModule fallback if VehicleSeat failed to populate ThrottleFloat/SteerFloat
+	if math.abs(throttle) < 0.05 and math.abs(steer) < 0.05 and controlModule and type(controlModule.GetMoveVector) == "function" then
+		local ok, mv = pcall(controlModule.GetMoveVector, controlModule)
+		if ok and typeof(mv) == "Vector3" and mv.Magnitude > 0.12 then
+			throttle = math.clamp(-mv.Z, -1, 1)
+			steer = math.clamp(mv.X, -1, 1)
+		end
+	end
+
+	return math.clamp(throttle, -1, 1), math.clamp(steer, -1, 1)
 end
 
 local function trackBoat(model: Instance)
@@ -114,8 +232,12 @@ local function trackBoat(model: Instance)
 		return
 	end
 
-	local visualRoot = model:FindFirstChild("BoatVisualRoot")
-	local hullJoint = hull:FindFirstChild("HullMotionJoint")
+	-- Wait briefly for StreamingEnabled-replicated seat & physics constraints (also lazily refreshed in Heartbeat!)
+	local driverSeatInst = model:FindFirstChild("DriverSeat") or model:WaitForChild("DriverSeat", 3)
+	local linVelInst = hull:FindFirstChild("BoatLinVel") or hull:WaitForChild("BoatLinVel", 3)
+	local alignOriInst = hull:FindFirstChild("BoatAlignOri") or hull:WaitForChild("BoatAlignOri", 3)
+	local hullJoint = hull:FindFirstChild("HullMotionJoint") or hull:WaitForChild("HullMotionJoint", 2)
+	local visualRoot = model:FindFirstChild("BoatVisualRoot") or model:WaitForChild("BoatVisualRoot", 2)
 	local oarL = if visualRoot then visualRoot:FindFirstChild("OarPivotL") else nil
 	local oarR = if visualRoot then visualRoot:FindFirstChild("OarPivotR") else nil
 	local prop = if visualRoot then visualRoot:FindFirstChild("PropellerPivot") else nil
@@ -169,9 +291,9 @@ local function trackBoat(model: Instance)
 	trackedBoats[model] = {
 		model = model,
 		hull = hull,
-		driverSeat = model:FindFirstChild("DriverSeat") :: VehicleSeat?,
-		linVel = hull:FindFirstChild("BoatLinVel") :: LinearVelocity?,
-		alignOri = hull:FindFirstChild("BoatAlignOri") :: AlignOrientation?,
+		driverSeat = if driverSeatInst and driverSeatInst:IsA("VehicleSeat") then driverSeatInst else nil,
+		linVel = if linVelInst and linVelInst:IsA("LinearVelocity") then linVelInst else nil,
+		alignOri = if alignOriInst and alignOriInst:IsA("AlignOrientation") then alignOriInst else nil,
 		hullJoint = if hullJoint and hullJoint:IsA("Motor6D") then hullJoint else nil,
 		oarL = if oarL and oarL:IsA("Motor6D") then oarL else nil,
 		oarLBase = if oarL and oarL:IsA("Motor6D") then oarL.C0 else nil,
@@ -231,20 +353,30 @@ function BoatMotionController.Init()
 				trackedBoats[model] = nil
 				continue
 			end
+			refreshBoatRefs(entry)
+			refreshBoatRefs(entry)
 			local ownerId = tonumber(model:GetAttribute("OwnerUserId")) or 0
 			local mode = tostring(model:GetAttribute("BoatMode") or "Idle")
-			if ownerId ~= localPlayer.UserId or mode ~= "Manual" then
+			local seat = entry.driverSeat
+			local occ = if seat then seat.Occupant else nil
+			local isSeated = occ ~= nil and occ.Parent == localPlayer.Character
+			if ownerId ~= localPlayer.UserId or (mode ~= "Manual" and not isSeated) then
+				entry.helmSpeed = 0
+				entry.helmTurnRate = 0
+				entry.helmYaw = extractYaw(entry.hull.CFrame)
+				continue
+			end
+			if entry.hull.Anchored then
 				entry.helmSpeed = 0
 				entry.helmTurnRate = 0
 				entry.helmYaw = extractYaw(entry.hull.CFrame)
 				continue
 			end
 
-			local seat = entry.driverSeat
-			local occ = if seat then seat.Occupant else nil
-			local isSeated = occ ~= nil and occ.Parent == localPlayer.Character
-			local throttle = if isSeated and seat then seat.ThrottleFloat else 0
-			local steer = if isSeated and seat then seat.SteerFloat else 0
+			local throttle, steer = 0, 0
+			if isSeated then
+				throttle, steer = readHelmInput(seat)
+			end
 
 			-- Smooth +15% Open-Sea Tailwind once sailing past 500 studs from Harbor (-134, 0)
 			local dxHarbor = entry.hull.Position.X - (-134)
@@ -262,15 +394,16 @@ function BoatMotionController.Init()
 			elseif throttle < -0.05 then
 				targetSpeed = throttle * maxRev
 			end
-			local speedLerp = if math.abs(targetSpeed) > math.abs(entry.helmSpeed) then 3.0 else 2.4
+			-- Crisp self-stop braking (~0.4s) when releasing throttle so players stop naturally and cast right away!
+			local speedLerp = if math.abs(targetSpeed) > math.abs(entry.helmSpeed) then 3.2 else 5.5
 			entry.helmSpeed += (targetSpeed - entry.helmSpeed) * math.min(1, safeDt * speedLerp)
-			if math.abs(entry.helmSpeed) < 0.12 and math.abs(targetSpeed) < 0.05 then
+			if math.abs(entry.helmSpeed) < 0.35 and math.abs(targetSpeed) < 0.05 then
 				entry.helmSpeed = 0
 			end
 
 			local turnSign = if entry.helmSpeed < -1.5 then -1 else 1
 			local targetTurn = -steer * maxTurnRate * turnSign
-			entry.helmTurnRate += (targetTurn - entry.helmTurnRate) * math.min(1, safeDt * 6.0)
+			entry.helmTurnRate += (targetTurn - entry.helmTurnRate) * math.min(1, safeDt * 6.5)
 			if math.abs(entry.helmTurnRate) < 0.01 and math.abs(steer) < 0.05 then
 				entry.helmTurnRate = 0
 			end
@@ -282,29 +415,41 @@ function BoatMotionController.Init()
 			local signDir = if entry.helmSpeed >= 0 then 1 else -1
 			local desiredVel = fwdDir * entry.helmSpeed
 
-			-- Smooth dock wall-sliding collision check before committing velocity
-			local fullProbe = curPos + fwdDir * (signDir * probeDist)
-			if math.abs(entry.helmSpeed) > 0.2 and not isLocalWaterClear(model, entry.hull, CFrame.new(fullProbe) * CFrame.Angles(0, nextYaw, 0)) then
-				local slideX = Vector3.new(curPos.X + fwdDir.X * signDir * probeDist, WATER_Y, curPos.Z)
-				local slideZ = Vector3.new(curPos.X, WATER_Y, curPos.Z + fwdDir.Z * signDir * probeDist)
-				if math.abs(fwdDir.X) > 0.05 and isLocalWaterClear(model, entry.hull, CFrame.new(slideX) * CFrame.Angles(0, nextYaw, 0)) then
-					desiredVel = Vector3.new(desiredVel.X * 0.85, 0, 0)
-					entry.helmSpeed *= 0.88
-				elseif math.abs(fwdDir.Z) > 0.05 and isLocalWaterClear(model, entry.hull, CFrame.new(slideZ) * CFrame.Angles(0, nextYaw, 0)) then
-					desiredVel = Vector3.new(0, 0, desiredVel.Z * 0.85)
-					entry.helmSpeed *= 0.88
-				else
-					desiredVel = Vector3.zero
-					entry.helmSpeed *= 0.35
+			-- Obstacle-escape wall-sliding: always allows moves that stay clear OR reduce obstacle overlap (never traps at piers!)
+			if math.abs(entry.helmSpeed) > 0.2 then
+				local curBlocked = countBlockedWaterPoints(model, entry.hull, CFrame.new(curPos) * CFrame.Angles(0, entry.helmYaw, 0))
+				local fullProbe = curPos + fwdDir * (signDir * probeDist)
+				local fullBlocked = countBlockedWaterPoints(model, entry.hull, CFrame.new(fullProbe) * CFrame.Angles(0, nextYaw, 0))
+				if fullBlocked > 0 and not (curBlocked > 0 and fullBlocked < curBlocked) then
+					local slideX = Vector3.new(curPos.X + fwdDir.X * signDir * probeDist, WATER_Y, curPos.Z)
+					local slideZ = Vector3.new(curPos.X, WATER_Y, curPos.Z + fwdDir.Z * signDir * probeDist)
+					local blkX = countBlockedWaterPoints(model, entry.hull, CFrame.new(slideX) * CFrame.Angles(0, nextYaw, 0))
+					local blkZ = countBlockedWaterPoints(model, entry.hull, CFrame.new(slideZ) * CFrame.Angles(0, nextYaw, 0))
+					if math.abs(fwdDir.X) > 0.05 and (blkX == 0 or (curBlocked > 0 and blkX < curBlocked)) then
+						desiredVel = Vector3.new(desiredVel.X * 0.85, 0, 0)
+						entry.helmSpeed *= 0.88
+					elseif math.abs(fwdDir.Z) > 0.05 and (blkZ == 0 or (curBlocked > 0 and blkZ < curBlocked)) then
+						desiredVel = Vector3.new(0, 0, desiredVel.Z * 0.85)
+						entry.helmSpeed *= 0.88
+					else
+						desiredVel = Vector3.zero
+						entry.helmSpeed *= 0.35
+					end
 				end
 			end
 
 			entry.helmYaw = nextYaw
 			local yVel = (WATER_Y - entry.hull.Position.Y) * 14
 			if entry.linVel then
+				if not entry.linVel.Enabled then
+					entry.linVel.Enabled = true
+				end
 				entry.linVel.VectorVelocity = Vector3.new(desiredVel.X, yVel, desiredVel.Z)
 			end
 			if entry.alignOri then
+				if not entry.alignOri.Enabled then
+					entry.alignOri.Enabled = true
+				end
 				entry.alignOri.CFrame = CFrame.Angles(0, entry.helmYaw, 0)
 			end
 		end
@@ -327,6 +472,7 @@ function BoatMotionController.Init()
 				trackedBoats[model] = nil
 				continue
 			end
+			refreshBoatRefs(entry)
 			if camPos and (camPos - entry.hull.Position).Magnitude > MAX_ANIM_DIST then
 				if entry.wakeSound then entry.wakeSound.Volume = 0 end
 				if entry.engineSound then entry.engineSound.Volume = 0 end

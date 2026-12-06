@@ -152,7 +152,7 @@ end
 -- Exact Mythic drop probability:
 -- • ShallowDock: 0% (Legendary & Mythic are strictly offshore!)
 -- • DeepOcean (Open Sea): 0.05% (1 in 2,000)
--- • CoralBay: 0.0001% (1 in 1,000,000)
+-- • CoralBay: 0.05% (1 in 2,000)
 -- • MythicZone: boosted 2.5% base scaling cleanly up to 6.5% with Rod luck!
 function RollService.getMythicChance(zoneId: string, luck: number): number
 	local rates = ZonesConfig.MythicRates

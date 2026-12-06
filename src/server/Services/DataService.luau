@@ -71,7 +71,7 @@ export type PlayerData = {
 	potions: { [string]: number },
 	activeLuckBoost: ActiveLuckBoost?,
 	catchFilter: { [string]: boolean },
-	equippedTitle: string,
+	equippedTitle: string?,
 	bait: { [string]: number },
 	equippedBait: string?,
 	claimedIndexMilestones: { [string]: boolean },
@@ -177,7 +177,7 @@ function DataService.createDefaultData(): PlayerData
 			Legendary = true,
 			Mythic = true,
 		},
-		equippedTitle = "NoviceAngler",
+		equippedTitle = nil,
 		bait = {},
 		equippedBait = nil,
 		claimedIndexMilestones = {},
@@ -346,6 +346,8 @@ function DataService.reconcile(saved: any): PlayerData
 			merged.equippedBoat = value
 		elseif key == "equippedBait" and type(value) == "string" then
 			merged.equippedBait = value
+		elseif key == "equippedTitle" and type(value) == "string" then
+			merged.equippedTitle = value
 		end
 	end
 
@@ -406,8 +408,16 @@ function DataService.reconcile(saved: any): PlayerData
 		end
 	end
 	merged.catchFilter = cleanFilter
-	if type(merged.equippedTitle) ~= "string" or not TitlesConfig.ById[merged.equippedTitle] then
-		merged.equippedTitle = "NoviceAngler"
+	if type(merged.equippedTitle) == "string" then
+		local migratedTitle = TitlesConfig.LegacyMigrations[merged.equippedTitle]
+		if migratedTitle then
+			merged.equippedTitle = migratedTitle
+		end
+		if not TitlesConfig.ById[merged.equippedTitle] then
+			merged.equippedTitle = nil
+		end
+	else
+		merged.equippedTitle = nil
 	end
 
 	merged.schemaVersion = CURRENT_SCHEMA_VERSION
@@ -1052,7 +1062,7 @@ function DataService.syncClient(player: Player)
 		potions = data.potions or {},
 		activeLuckBoost = data.activeLuckBoost,
 		catchFilter = data.catchFilter or {},
-		equippedTitle = data.equippedTitle or "NoviceAngler",
+		equippedTitle = data.equippedTitle,
 		serverTime = os.time(),
 		bait = data.bait,
 		equippedBait = data.equippedBait,

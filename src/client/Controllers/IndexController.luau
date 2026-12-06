@@ -15,6 +15,7 @@ local RarityConfig = require(Shared.Config.Rarity)
 local SizeTiers = require(Shared.Config.SizeTiers)
 local RodsConfig = require(Shared.Config.Rods)
 local RetentionConfig = require(Shared.Config.Retention)
+local TitlesConfig = require(Shared.Config.Titles)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
 local CatchRates = require(Shared.Util.CatchRates)
@@ -266,7 +267,7 @@ local function refreshInspector(state: any)
 	local livePctStr = CatchRates.formatPercent(liveProb)
 	local basePctStr = CatchRates.formatPercent(baseProb)
 
-	ChunkyUI.setViewportFish(previewViewport, fish.id, not discovered)
+	ChunkyUI.setViewportFish(previewViewport, fish.id, not discovered, nil, 1.24)
 	ChunkyUI.tintCardAura(previewStage, tileCol, not discovered)
 	local stageStroke = previewStage:FindFirstChildOfClass("UIStroke")
 	if stageStroke then
@@ -294,6 +295,12 @@ local function refreshInspector(state: any)
 		elseif fish.zone == "CoralBay" then "Coral Bay"
 		else "Shallow Dock"
 	local rodOnlyTag = if fish.rarity == "Legendary" or fish.rarity == "Mythic" then " • 🎣 Manual Rod" else ""
+	local unlockTitles = TitlesConfig.getFishUnlockTitles(fish.id)
+	local titleHint = ""
+	if #unlockTitles > 0 then
+		local primaryTitle = unlockTitles[1]
+		titleHint = string.format("\n🏅 Unlocks: %s", primaryTitle.displayName)
+	end
 
 	if discovered then
 		local bestW = tonumber(entry.bestWeight) or 0
@@ -305,17 +312,18 @@ local function refreshInspector(state: any)
 		previewNameLbl.Text = fish.displayName
 		previewNameLbl.TextColor3 = if bestGiant then bestGiant.color else Palette.Colors.SailCream
 		previewStatsLbl.Text = string.format(
-			"Caught: x%d  •  Best: %s\nBase: %s  •  %s%s",
+			"Caught: x%d • Best: %s • %s\n%s%s%s",
 			entry.caught or 1,
 			bestStr,
 			Format.money(fish.baseValue),
 			whereStr,
-			rodOnlyTag
+			rodOnlyTag,
+			titleHint
 		)
 	else
 		previewNameLbl.Text = "???"
 		previewNameLbl.TextColor3 = Palette.Colors.DarkMutedText
-		previewStatsLbl.Text = string.format("Undiscovered Species\nFound in: %s%s", whereStr, rodOnlyTag)
+		previewStatsLbl.Text = string.format("Undiscovered • %s%s%s", whereStr, rodOnlyTag, titleHint)
 	end
 
 	-- Right-bottom Rewards Box for the active zone's milestone (or first ready/unclaimed milestone on AllZones!)
@@ -505,8 +513,8 @@ local function rebuildGrid(state: any)
 		-- Subtle % chance pill at top-right of every tile
 		local pctChip = Instance.new("Frame")
 		pctChip.Name = "PctChip"
-		pctChip.Size = UDim2.fromOffset(48, 16)
-		pctChip.Position = UDim2.new(1, -5, 0, 5)
+		pctChip.Size = UDim2.fromOffset(60, 20)
+		pctChip.Position = UDim2.new(1, -4, 0, 4)
 		pctChip.AnchorPoint = Vector2.new(1, 0)
 		pctChip.BackgroundColor3 = Palette.Colors.DarkInnerBg
 		pctChip.BackgroundTransparency = 0.22
@@ -529,18 +537,19 @@ local function rebuildGrid(state: any)
 		ChunkyUI.createFishViewport({
 			parent = tile,
 			fishId = fish.id,
-			size = UDim2.fromScale(0.84, 0.62),
-			position = UDim2.fromScale(0.5, 0.44),
+			size = UDim2.fromScale(0.95, 0.70),
+			position = UDim2.fromScale(0.5, 0.42),
 			anchorPoint = Vector2.new(0.5, 0.5),
 			silhouette = not discovered,
 			zIndex = 29,
+			zoomMult = 1.25,
 		})
 
 		-- Crisp flat dark voxel bottom scrim for Fish Name or "???"
 		local scrim = Instance.new("Frame")
 		scrim.Name = "NameScrim"
-		scrim.Size = UDim2.new(1, -8, 0, 22)
-		scrim.Position = UDim2.new(0, 4, 1, -26)
+		scrim.Size = UDim2.new(1, -8, 0, 26)
+		scrim.Position = UDim2.new(0, 4, 1, -30)
 		scrim.BackgroundColor3 = Palette.Colors.DarkInnerBg
 		scrim.BackgroundTransparency = 0.14
 		scrim.BorderSizePixel = 0
@@ -666,9 +675,9 @@ function IndexController.mount(menusGui: ScreenGui)
 		layout = "Center",
 		widthScale = 0.90,
 		heightScale = 0.85,
-		maxWidth = 884,
-		maxHeight = 530,
-		rightRailWidth = 108,
+		maxWidth = 910,
+		maxHeight = 548,
+		rightRailWidth = 124,
 	})
 
 	-- Detached Right-Side Rarity Filter Rail (Reference 1 signature silhouette in Coastal Wharf style!)
@@ -749,7 +758,7 @@ function IndexController.mount(menusGui: ScreenGui)
 	-- Top Live Luck Strip inside Left Main
 	local luckStrip = ChunkyUI.createPanel({
 		name = "LuckStrip",
-		size = UDim2.new(1, -12, 0, 24),
+		size = UDim2.new(1, -12, 0, 28),
 		position = UDim2.new(0, 6, 0, 6),
 		bgColor = Palette.Colors.DarkCardBg,
 		cornerRadius = UDim.new(0, 7),
@@ -773,8 +782,8 @@ function IndexController.mount(menusGui: ScreenGui)
 	-- Responsive 3-4 Column Double-Framed Fish Grid
 	gridScroll = Instance.new("ScrollingFrame")
 	gridScroll.Name = "FishGrid"
-	gridScroll.Size = UDim2.new(1, -12, 1, -74)
-	gridScroll.Position = UDim2.new(0, 6, 0, 34)
+	gridScroll.Size = UDim2.new(1, -12, 1, -78)
+	gridScroll.Position = UDim2.new(0, 6, 0, 38)
 	gridScroll.BackgroundTransparency = 1
 	gridScroll.BorderSizePixel = 0
 	gridScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
@@ -784,7 +793,7 @@ function IndexController.mount(menusGui: ScreenGui)
 	ChunkyUI.styleScrollFrame(gridScroll)
 
 	local gridLayout = Instance.new("UIGridLayout")
-	gridLayout.CellSize = UDim2.fromOffset(102, 108)
+	gridLayout.CellSize = UDim2.fromOffset(112, 124)
 	gridLayout.CellPadding = UDim2.fromOffset(7, 7)
 	gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	gridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
@@ -793,8 +802,8 @@ function IndexController.mount(menusGui: ScreenGui)
 	recalcGrid = ChunkyUI.bindResponsiveGrid(gridScroll, gridLayout, {
 		minCols = 3,
 		maxCols = 4,
-		targetCellWidth = 104,
-		aspectRatio = 1.06,
+		targetCellWidth = 112,
+		aspectRatio = 1.12,
 		padX = 7,
 		padY = 7,
 	})
@@ -901,7 +910,7 @@ function IndexController.mount(menusGui: ScreenGui)
 
 	local previewBox = ChunkyUI.createPanel({
 		name = "PreviewBox",
-		size = UDim2.new(1, 0, 0.61, -3),
+		size = UDim2.new(1, 0, 0.64, -3),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkCardBg,
 		cornerRadius = UDim.new(0, 12),
@@ -911,7 +920,7 @@ function IndexController.mount(menusGui: ScreenGui)
 
 	previewStage = Instance.new("Frame")
 	previewStage.Name = "PreviewStage"
-	previewStage.Size = UDim2.new(1, -14, 0, 96)
+	previewStage.Size = UDim2.new(1, -14, 0, 110)
 	previewStage.Position = UDim2.new(0, 7, 0, 7)
 	previewStage.BackgroundColor3 = Palette.Colors.DarkInnerBg
 	previewStage.BorderSizePixel = 0
@@ -928,16 +937,17 @@ function IndexController.mount(menusGui: ScreenGui)
 	previewViewport = ChunkyUI.createFishViewport({
 		parent = previewStage,
 		fishId = selectedFishId,
-		size = UDim2.fromScale(0.92, 0.88),
+		size = UDim2.fromScale(0.98, 0.96),
 		position = UDim2.fromScale(0.5, 0.5),
 		anchorPoint = Vector2.new(0.5, 0.5),
 		silhouette = true,
 		zIndex = 29,
+		zoomMult = 1.24,
 	})
 
 	previewRarityPill = Instance.new("Frame")
 	previewRarityPill.Name = "RarityPill"
-	previewRarityPill.Size = UDim2.fromOffset(78, 19)
+	previewRarityPill.Size = UDim2.fromOffset(94, 22)
 	previewRarityPill.Position = UDim2.new(1, -6, 0, 6)
 	previewRarityPill.AnchorPoint = Vector2.new(1, 0)
 	previewRarityPill.BackgroundColor3 = RARITY_TILE_COLORS.Common
@@ -961,8 +971,8 @@ function IndexController.mount(menusGui: ScreenGui)
 	previewNameLbl = ChunkyUI.createLabel({
 		name = "PreviewName",
 		text = "???",
-		size = UDim2.new(1, -14, 0, 21),
-		position = UDim2.new(0, 7, 0, 107),
+		size = UDim2.new(1, -14, 0, 23),
+		position = UDim2.new(0, 7, 0, 120),
 		textColor = Palette.Colors.SailCream,
 		textSize = 15,
 		parent = previewBox,
@@ -973,8 +983,8 @@ function IndexController.mount(menusGui: ScreenGui)
 
 	chancePill = Instance.new("Frame")
 	chancePill.Name = "CatchChancePill"
-	chancePill.Size = UDim2.new(1, -14, 0, 40)
-	chancePill.Position = UDim2.new(0, 7, 0, 131)
+	chancePill.Size = UDim2.new(1, -14, 0, 44)
+	chancePill.Position = UDim2.new(0, 7, 0, 145)
 	chancePill.BackgroundColor3 = Palette.Colors.DarkInnerBg
 	chancePill.BorderSizePixel = 0
 	chancePill.ZIndex = 28
@@ -985,7 +995,7 @@ function IndexController.mount(menusGui: ScreenGui)
 	chanceMainLbl = ChunkyUI.createLabel({
 		name = "ChanceMain",
 		text = "🎯 18.4% Chance",
-		size = UDim2.new(1, -8, 0, 20),
+		size = UDim2.new(1, -8, 0, 22),
 		position = UDim2.new(0, 4, 0, 2),
 		textColor = Palette.Colors.HarborBrass,
 		textSize = 13,
@@ -997,8 +1007,8 @@ function IndexController.mount(menusGui: ScreenGui)
 	chanceBaseLbl = ChunkyUI.createLabel({
 		name = "ChanceBase",
 		text = "Base: 18.4%",
-		size = UDim2.new(1, -8, 0, 15),
-		position = UDim2.new(0, 4, 0, 22),
+		size = UDim2.new(1, -8, 0, 17),
+		position = UDim2.new(0, 4, 0, 24),
 		textColor = Palette.Colors.DarkMutedText,
 		textSize = 10,
 		parent = chancePill,
@@ -1009,8 +1019,8 @@ function IndexController.mount(menusGui: ScreenGui)
 	previewStatsLbl = ChunkyUI.createLabel({
 		name = "PreviewStats",
 		text = "???",
-		size = UDim2.new(1, -14, 0, 34),
-		position = UDim2.new(0, 7, 1, -38),
+		size = UDim2.new(1, -14, 0, 48),
+		position = UDim2.new(0, 7, 1, -51),
 		textColor = Palette.Colors.SeafoamRim,
 		textSize = 10,
 		parent = previewBox,
@@ -1021,8 +1031,8 @@ function IndexController.mount(menusGui: ScreenGui)
 	-- Right-Bottom Milestone Rewards Sub-Card
 	local rewardsBox = ChunkyUI.createPanel({
 		name = "RewardsBox",
-		size = UDim2.new(1, 0, 0.39, -3),
-		position = UDim2.new(0, 0, 0.61, 3),
+		size = UDim2.new(1, 0, 0.36, -3),
+		position = UDim2.new(0, 0, 0.64, 3),
 		bgColor = Palette.Colors.DarkCardBg,
 		rimColor = Palette.Colors.Success,
 		strokeColor = Palette.Colors.Success,

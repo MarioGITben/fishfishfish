@@ -242,7 +242,7 @@ local function syncLanterns(isNight: boolean)
 			local baseCol = if typeof(dayCol) == "Color3" then dayCol else inst.Color
 			if isNight then
 				inst.Material = Enum.Material.Neon
-				inst.Color = baseCol:Lerp(Color3.fromRGB(255, 244, 186), 0.22)
+				inst.Color = baseCol:Lerp(Color3.fromRGB(255, 244, 186), 0.05)
 			else
 				inst.Material = Enum.Material.Neon
 				inst.Color = baseCol

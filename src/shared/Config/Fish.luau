@@ -363,7 +363,7 @@ local List: { FishInfo } = {
 		bodyColor = Color3.fromRGB(26, 98, 224),
 		accentColor = Color3.fromRGB(112, 238, 255),
 		shape = "Shark",
-		heldScaleMult = 1.65,
+		heldScaleMult = 1.15,
 		description = "Colossal 50m mythic star-whale of the abyss; catching it unlocks The Oceanic Atlas (Stall Lv.10)!",
 	},
 }

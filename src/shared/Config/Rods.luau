@@ -306,7 +306,7 @@ end
 return {
 	List = List,
 	ById = ById,
-	MaxLuckCap = 3.8, -- Raised cleanly so upgraded end-game rods feel genuinely stronger (outside Mythic stays 0.0001%)
+	MaxLuckCap = 3.8, -- Raised cleanly so upgraded end-game rods feel genuinely stronger (outside Mythic stays 0.05%)
 	MaxUpgradeLevel = MAX_UPGRADE_LEVEL,
 	UpgradeTiers = UpgradeTiers,
 	getRodStats = getRodStats,

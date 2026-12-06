@@ -169,70 +169,70 @@ local LEVEL_THEMES: { [number]: TierTheme } = {
 		chalkAccent = Color3.fromRGB(255, 222, 96),
 	},
 	[6] = {
-		-- Level 6: Oceanic Bazaar (Mythic Craft • Coral Stone, Aqua Crystals, Brass, Navy/Cream Sails & Purple Banners!)
-		awningA = Color3.fromRGB(36, 68, 132), -- Mythic Deep Oceanic Navy Sail
-		awningAShade = Color3.fromRGB(24, 46, 94),
-		awningB = Color3.fromRGB(238, 226, 202), -- Enchanted Warm Cream Canvas
-		awningBShade = Color3.fromRGB(198, 184, 158),
-		woodWarm = Color3.fromRGB(168, 106, 56), -- Driftwood & Rich Mahogany
-		woodMid = Color3.fromRGB(124, 74, 38),
-		woodDark = Color3.fromRGB(78, 44, 24),
-		woodSeam = Color3.fromRGB(54, 30, 16),
-		woodLight = Color3.fromRGB(214, 152, 88),
-		crateAccent = Color3.fromRGB(30, 148, 178),
-		crateAccentDark = Color3.fromRGB(18, 98, 124),
-		fishMain = Color3.fromRGB(34, 88, 186),
-		fishLight = Color3.fromRGB(92, 186, 244),
-		fishBelly = Color3.fromRGB(234, 248, 255),
-		lanternColor = Color3.fromRGB(255, 226, 118),
-		lightColor = Color3.fromRGB(108, 238, 255),
+		-- Level 6: Oceanic Bazaar (Mythic Craft • Rich Coral Stone, Aqua Crystals, Brass, Navy/Cream Sails & Purple Banners!)
+		awningA = Color3.fromRGB(32, 62, 124), -- Mythic Deep Oceanic Navy Sail
+		awningAShade = Color3.fromRGB(22, 42, 88),
+		awningB = Color3.fromRGB(214, 202, 178), -- Balanced Warm Canvas (zero Night-Tide washout!)
+		awningBShade = Color3.fromRGB(178, 164, 140),
+		woodWarm = Color3.fromRGB(148, 92, 48), -- Rich Driftwood & Mahogany
+		woodMid = Color3.fromRGB(108, 64, 34),
+		woodDark = Color3.fromRGB(68, 38, 20),
+		woodSeam = Color3.fromRGB(46, 26, 14),
+		woodLight = Color3.fromRGB(186, 130, 74),
+		crateAccent = Color3.fromRGB(26, 132, 162),
+		crateAccentDark = Color3.fromRGB(16, 86, 112),
+		fishMain = Color3.fromRGB(30, 82, 178),
+		fishLight = Color3.fromRGB(78, 172, 232),
+		fishBelly = Color3.fromRGB(216, 232, 246),
+		lanternColor = Color3.fromRGB(246, 206, 98),
+		lightColor = Color3.fromRGB(76, 214, 246),
 		chalkTitle = "MYTHIC CATCH",
 		chalkSub = "OCEANIC BAZAAR",
-		chalkAccent = Color3.fromRGB(102, 240, 255),
+		chalkAccent = Color3.fromRGB(92, 228, 250),
 	},
 	[7] = {
-		-- Level 7: Celestial Aquarium (Divine Craft • Pearl, Coral Stone, Divine Gold, Aqua Crystal & Royal Amethyst!)
-		awningA = Color3.fromRGB(108, 54, 186), -- Royal Celestial Amethyst Violet
-		awningAShade = Color3.fromRGB(72, 34, 134),
-		awningB = Color3.fromRGB(242, 238, 250), -- Shimmering Pearl Sail Canvas
-		awningBShade = Color3.fromRGB(204, 198, 224),
-		woodWarm = Color3.fromRGB(172, 118, 72), -- Polished Driftwood-Gold Planks
-		woodMid = Color3.fromRGB(128, 82, 48),
-		woodDark = Color3.fromRGB(76, 46, 30),
-		woodSeam = Color3.fromRGB(52, 32, 22),
-		woodLight = Color3.fromRGB(222, 174, 108),
-		crateAccent = Color3.fromRGB(48, 172, 224),
-		crateAccentDark = Color3.fromRGB(28, 108, 168),
-		fishMain = Color3.fromRGB(28, 110, 228),
-		fishLight = Color3.fromRGB(96, 230, 255),
-		fishBelly = Color3.fromRGB(234, 248, 255),
-		lanternColor = Color3.fromRGB(186, 138, 255),
-		lightColor = Color3.fromRGB(104, 242, 255),
+		-- Level 7: Celestial Aquarium (Divine Craft • Twilight Pearl, Coral Stone, Divine Gold, Aqua Crystal & Royal Amethyst!)
+		awningA = Color3.fromRGB(94, 44, 168), -- Royal Celestial Amethyst Violet
+		awningAShade = Color3.fromRGB(62, 28, 118),
+		awningB = Color3.fromRGB(216, 212, 232), -- Shimmering Twilight Pearl Sail Canvas
+		awningBShade = Color3.fromRGB(178, 172, 204),
+		woodWarm = Color3.fromRGB(148, 98, 58), -- Polished Driftwood-Gold Planks
+		woodMid = Color3.fromRGB(108, 68, 40),
+		woodDark = Color3.fromRGB(64, 38, 24),
+		woodSeam = Color3.fromRGB(44, 26, 18),
+		woodLight = Color3.fromRGB(192, 146, 88),
+		crateAccent = Color3.fromRGB(42, 152, 206),
+		crateAccentDark = Color3.fromRGB(24, 94, 148),
+		fishMain = Color3.fromRGB(24, 98, 214),
+		fishLight = Color3.fromRGB(82, 210, 244),
+		fishBelly = Color3.fromRGB(216, 232, 248),
+		lanternColor = Color3.fromRGB(172, 118, 248),
+		lightColor = Color3.fromRGB(78, 216, 248),
 		chalkTitle = "DIVINE CATCH",
 		chalkSub = "CELESTIAL AQUARIUM",
-		chalkAccent = Color3.fromRGB(118, 246, 255),
+		chalkAccent = Color3.fromRGB(104, 234, 252),
 	},
 	[8] = {
-		-- Level 8: Oceanic Emporium (Legendary Craft • Pearl, Coral Stone, Gold, Royal Violet, Sapphire & Aqua Crystal!)
-		awningA = Color3.fromRGB(98, 48, 178), -- Royal Emporium Violet
-		awningAShade = Color3.fromRGB(64, 30, 128),
-		awningB = Color3.fromRGB(244, 240, 252), -- Pearl Ivory Silk
-		awningBShade = Color3.fromRGB(206, 200, 226),
-		woodWarm = Color3.fromRGB(168, 108, 60), -- Polished Gilded Mahogany Planks
-		woodMid = Color3.fromRGB(122, 74, 40),
-		woodDark = Color3.fromRGB(72, 42, 26),
-		woodSeam = Color3.fromRGB(48, 28, 18),
-		woodLight = Color3.fromRGB(224, 174, 104),
-		crateAccent = Color3.fromRGB(36, 134, 224),
-		crateAccentDark = Color3.fromRGB(22, 82, 158),
-		fishMain = Color3.fromRGB(26, 98, 220),
-		fishLight = Color3.fromRGB(92, 222, 255),
-		fishBelly = Color3.fromRGB(238, 248, 255),
-		lanternColor = Color3.fromRGB(255, 224, 122),
-		lightColor = Color3.fromRGB(96, 242, 255),
+		-- Level 8: Oceanic Emporium (Legendary Craft • Twilight Pearl, Coral Stone, Gold, Royal Violet, Sapphire & Aqua!)
+		awningA = Color3.fromRGB(86, 40, 162), -- Royal Emporium Violet
+		awningAShade = Color3.fromRGB(54, 24, 112),
+		awningB = Color3.fromRGB(216, 212, 232), -- Twilight Pearl Ivory Silk
+		awningBShade = Color3.fromRGB(178, 172, 204),
+		woodWarm = Color3.fromRGB(142, 88, 48), -- Polished Gilded Mahogany Planks
+		woodMid = Color3.fromRGB(102, 60, 34),
+		woodDark = Color3.fromRGB(60, 34, 20),
+		woodSeam = Color3.fromRGB(40, 22, 14),
+		woodLight = Color3.fromRGB(190, 142, 82),
+		crateAccent = Color3.fromRGB(32, 120, 206),
+		crateAccentDark = Color3.fromRGB(20, 72, 142),
+		fishMain = Color3.fromRGB(24, 88, 204),
+		fishLight = Color3.fromRGB(78, 206, 244),
+		fishBelly = Color3.fromRGB(218, 232, 248),
+		lanternColor = Color3.fromRGB(244, 204, 102),
+		lightColor = Color3.fromRGB(76, 216, 248),
 		chalkTitle = "LEGENDARY CATCH",
 		chalkSub = "OCEANIC EMPORIUM",
-		chalkAccent = Color3.fromRGB(246, 204, 84),
+		chalkAccent = Color3.fromRGB(238, 196, 78),
 	},
 	[9] = {
 		-- Level 9: Ethereal Marine Sanctuary (High-Contrast Abyssal Slate, Burnished Gold, Deep Walnut, Ethereal Indigo & Ivory Bones!)
@@ -490,7 +490,7 @@ local function addWalkableRailing(
 	end
 end
 
--- Helper: builds a glowing bioluminescent Floating Jellyfish Lantern (NightLantern tagged!)
+-- Helper: builds a glowing bioluminescent Floating Jellyfish Lantern (NightLantern + LIVE StallFloatBob animated!)
 local function drawJellyfishLantern(
 	parent: Instance,
 	name: string,
@@ -500,7 +500,11 @@ local function drawJellyfishLantern(
 	scale: number
 )
 	local s = scale
-	-- Outer translucent dome bell
+	local jellyModel = Instance.new("Model")
+	jellyModel.Name = name
+	jellyModel.Parent = parent
+
+	-- Outer translucent dome bell (PrimaryPart pivot for smooth levitation!)
 	local bell = makeSmoothPart({
 		name = name .. "_Bell",
 		size = Vector3.new(2.2 * s, 1.45 * s, 2.2 * s),
@@ -509,9 +513,10 @@ local function drawJellyfishLantern(
 		material = Enum.Material.Glass,
 		transparency = 0.35,
 		castShadow = false,
-		parent = parent,
+		parent = jellyModel,
 	})
 	bell.Shape = Enum.PartType.Ball
+	jellyModel.PrimaryPart = bell
 	-- Inner bioluminescent Neon core (NightLantern reactive!)
 	local core = makeSmoothPart({
 		name = name .. "_Core",
@@ -520,7 +525,7 @@ local function drawJellyfishLantern(
 		color = glowColor,
 		material = Enum.Material.Neon,
 		castShadow = false,
-		parent = parent,
+		parent = jellyModel,
 	})
 	core.Shape = Enum.PartType.Ball
 	CollectionService:AddTag(core, "NightLantern")
@@ -531,9 +536,9 @@ local function drawJellyfishLantern(
 		name = name .. "_Rim",
 		size = Vector3.new(0.14 * s, 2.25 * s, 2.25 * s),
 		cf = CFrame.new(pos + Vector3.new(0, -0.22 * s, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-		color = Color3.fromRGB(246, 198, 66),
+		color = Color3.fromRGB(234, 184, 58),
 		material = Enum.Material.Metal,
-		parent = parent,
+		parent = jellyModel,
 	})
 	rim.Shape = Enum.PartType.Cylinder
 
@@ -553,11 +558,16 @@ local function drawJellyfishLantern(
 			color = if idx % 2 == 1 then glowColor else capColor,
 			material = Enum.Material.Neon,
 			castShadow = false,
-			parent = parent,
+			parent = jellyModel,
 		})
 		CollectionService:AddTag(tPart, "NightLantern")
 		tPart:SetAttribute("DayColor", tPart.Color)
 	end
+
+	jellyModel:SetAttribute("BobAmp", 0.24 * s)
+	jellyModel:SetAttribute("BobSpeed", 1.65)
+	jellyModel:SetAttribute("SpinSpeed", 0.24)
+	CollectionService:AddTag(jellyModel, "StallFloatBob")
 end
 
 -- Helper: draws a clean, greedy-merge-friendly banded oak barrel (merges to ~7 parts!)
@@ -1792,8 +1802,17 @@ local function buildSailFlagMast(parent: Model, theme: TierTheme)
 end
 
 -- Helper: adds a single Night-Tide reactive PointLight anchor at a given local position
-local function addNightLanternLight(parent: Instance, name: string, localPos: Vector3, lightColor: Color3, range: number, nightBright: number, dayBright: number?)
-	local dayB = dayBright or 0.18
+local function addNightLanternLight(
+	parent: Instance,
+	name: string,
+	localPos: Vector3,
+	lightColor: Color3,
+	range: number,
+	nightBright: number,
+	dayBright: number?,
+	shadows: boolean?
+)
+	local dayB = dayBright or 0.14
 	local host = makeSmoothPart({
 		name = name,
 		size = Vector3.new(0.4, 0.4, 0.4),
@@ -1807,6 +1826,7 @@ local function addNightLanternLight(parent: Instance, name: string, localPos: Ve
 	pl.Color = lightColor
 	pl.Range = range
 	pl.Brightness = dayB
+	pl.Shadows = shadows == true
 	pl:SetAttribute("DayBrightness", dayB)
 	pl:SetAttribute("NightBrightness", nightBright)
 	pl.Parent = host
@@ -2678,16 +2698,16 @@ local function buildAdmiralsWatchtowerStall(): Model
 		defaultCanQuery = false,
 		lightColor = theme.lightColor,
 		lightOffset = Vector3.new(-9.8, 5.2, 2.0), -- Far-left lantern
-		lightRange = 28,
-		lightDayBrightness = 0.22,
-		lightNightBrightness = 1.55,
+		lightRange = 22,
+		lightDayBrightness = 0.18,
+		lightNightBrightness = 0.90,
 		tagAsRemodel = false,
 	})
 
 	-- Three additional Night-Tide warm PointLights (#2 Watchtower, #3 Center-Front, #4 Right Eave) = 4 total!
-	addNightLanternLight(model, "WatchtowerLightHost", Vector3.new(-5.6, 8.7, -1.65), theme.lightColor, 28, 1.65, 0.22)
-	addNightLanternLight(model, "CenterLanternLightHost", Vector3.new(2.8, 3.6, 2.8), theme.lightColor, 26, 1.55, 0.22)
-	addNightLanternLight(model, "RightLanternLightHost", Vector3.new(9.6, 4.2, 2.4), theme.lightColor, 28, 1.55, 0.22)
+	addNightLanternLight(model, "WatchtowerLightHost", Vector3.new(-5.6, 8.7, -1.65), theme.lightColor, 24, 1.05, 0.18)
+	addNightLanternLight(model, "CenterLanternLightHost", Vector3.new(2.8, 3.6, 2.8), theme.lightColor, 20, 0.85, 0.18, true)
+	addNightLanternLight(model, "RightLanternLightHost", Vector3.new(9.6, 4.2, 2.4), theme.lightColor, 22, 0.85, 0.18)
 
 	-- =========================================================================
 	-- 7. MASTER DOUBLE-LAYER BLUE & WHITE STRIPED CANOPY (4 CLEAN PLANES!)
@@ -3352,16 +3372,16 @@ local function buildGrandLighthouseMarket(): Model
 		defaultCanQuery = false,
 		lightColor = theme.lightColor,
 		lightOffset = Vector3.new(-11.4, 5.4, 2.2),
-		lightRange = 30,
-		lightDayBrightness = 0.22,
-		lightNightBrightness = 1.50,
+		lightRange = 22,
+		lightDayBrightness = 0.18,
+		lightNightBrightness = 0.85,
 		tagAsRemodel = false,
 	})
 
 	-- Three additional Night-Tide warm PointLights (#2 Lighthouse Beacon, #3 Center Counter, #4 Grand Archway) = 4 total!
-	addNightLanternLight(model, "LighthouseBeaconLight", Vector3.new(7.8, 13.65, -2.3), theme.lightColor, 36, 1.75, 0.22)
-	addNightLanternLight(model, "CenterLanternLight", Vector3.new(-1.2, 4.0, 3.0), theme.lightColor, 28, 1.50, 0.22)
-	addNightLanternLight(model, "GrandArchLight", Vector3.new(8.2, 4.2, 2.8), theme.lightColor, 28, 1.50, 0.22)
+	addNightLanternLight(model, "LighthouseBeaconLight", Vector3.new(7.8, 13.65, -2.3), theme.lightColor, 28, 1.05, 0.18)
+	addNightLanternLight(model, "CenterLanternLight", Vector3.new(-1.2, 4.0, 3.0), theme.lightColor, 20, 0.82, 0.18, true)
+	addNightLanternLight(model, "GrandArchLight", Vector3.new(8.2, 4.2, 2.8), theme.lightColor, 20, 0.82, 0.18)
 
 	-- =========================================================================
 	-- 6. TRIPLE-LAYER BLUE & WHITE STRIPED LUXURY CANOPY (5 CLEAN SLOPED WINGS!)
@@ -3533,13 +3553,13 @@ local function buildOceanicBazaarLandmarks(parent: Model, theme: TierTheme)
 	lm.Name = "OceanicBazaarLandmarks"
 	lm.Parent = parent
 
-	local C_BRASS = Color3.fromRGB(236, 184, 58)
-	local C_STONE = Color3.fromRGB(186, 196, 212)
-	local C_STONE_D = Color3.fromRGB(108, 120, 140)
-	local C_AQUA = Color3.fromRGB(88, 242, 255)
-	local C_PURPLE = Color3.fromRGB(98, 48, 148)
-	local C_TEAL = Color3.fromRGB(32, 138, 168)
-	local C_LEAF = Color3.fromRGB(76, 158, 56)
+	local C_BRASS = Color3.fromRGB(224, 174, 52)
+	local C_STONE = Color3.fromRGB(158, 168, 186)
+	local C_STONE_D = Color3.fromRGB(88, 98, 118)
+	local C_AQUA = Color3.fromRGB(64, 214, 244)
+	local C_PURPLE = Color3.fromRGB(86, 40, 138)
+	local C_TEAL = Color3.fromRGB(26, 118, 148)
+	local C_LEAF = Color3.fromRGB(68, 146, 52)
 
 	local ROOF_LIFT = 3.0 -- Elevates the upper roof crown for a full walkable 2nd-floor observation deck!
 	local FLOOR1_Y = -0.60
@@ -3632,14 +3652,46 @@ local function buildOceanicBazaarLandmarks(parent: Model, theme: TierTheme)
 	makeSmoothPart({ name = "SeaChartGlowingMap", size = Vector3.new(2.7, 0.06, 1.45), cf = CFrame.new(-5.4, FLOOR1_Y + 1.75, -2.7), color = C_AQUA, material = Enum.Material.Neon, castShadow = false, parent = lm })
 	CollectionService:AddTag(chartTop, "InteriorProp")
 	makeSmoothPart({ name = "NavigatorStool", size = Vector3.new(0.95, 1.05, 0.95), cf = CFrame.new(-5.4, FLOOR1_Y + 0.52, -1.25), color = theme.woodMid, parent = lm })
-	-- Hanging 1F Interior Brass & Aqua Crystal Chandelier
+	-- Hanging 1F Interior Brass & Aqua Crystal Chandelier (LIVE gentle spin & hover!)
 	makeSmoothPart({ name = "InteriorChandelierChain", size = Vector3.new(0.14, 1.15, 0.14), cf = CFrame.new(-1.8, FLOOR2_Y - 0.85, -2.4), color = C_BRASS, material = Enum.Material.Metal, parent = lm })
-	local chRing = makeSmoothPart({ name = "InteriorChandelierRing", size = Vector3.new(0.18, 2.1, 2.1), cf = CFrame.new(-1.8, FLOOR2_Y - 1.45, -2.4) * CFrame.Angles(0, 0, math.rad(90)), color = C_BRASS, material = Enum.Material.Metal, parent = lm })
+	local chandRig = Instance.new("Model")
+	chandRig.Name = "InteriorChandelierRig"
+	chandRig.Parent = lm
+	local chRing = makeSmoothPart({ name = "InteriorChandelierRing", size = Vector3.new(0.18, 2.1, 2.1), cf = CFrame.new(-1.8, FLOOR2_Y - 1.45, -2.4) * CFrame.Angles(0, 0, math.rad(90)), color = C_BRASS, material = Enum.Material.Metal, parent = chandRig })
 	chRing.Shape = Enum.PartType.Cylinder
-	local chOrb = makeSmoothPart({ name = "InteriorChandelierOrb", size = Vector3.new(0.92, 0.92, 0.92), cf = CFrame.new(-1.8, FLOOR2_Y - 1.48, -2.4), color = C_AQUA, material = Enum.Material.Neon, castShadow = false, parent = lm })
+	chandRig.PrimaryPart = chRing
+	local chOrb = makeSmoothPart({ name = "InteriorChandelierOrb", size = Vector3.new(0.92, 0.92, 0.92), cf = CFrame.new(-1.8, FLOOR2_Y - 1.48, -2.4), color = C_AQUA, material = Enum.Material.Neon, castShadow = false, parent = chandRig })
 	chOrb.Shape = Enum.PartType.Ball
 	CollectionService:AddTag(chOrb, "NightLantern")
 	chOrb:SetAttribute("DayColor", C_AQUA)
+	chandRig:SetAttribute("BobAmp", 0.08)
+	chandRig:SetAttribute("BobSpeed", 1.4)
+	chandRig:SetAttribute("SpinSpeed", 0.45)
+	CollectionService:AddTag(chandRig, "StallFloatBob")
+
+	-- Soft rising aqua mist billowing from the Rear Aqua Crystal Fountain!
+	local rearMistHost = makeSmoothPart({
+		name = "RearFountainMistHost",
+		size = Vector3.new(1.4, 0.2, 1.4),
+		cf = CFrame.new(0, 2.55, -3.7),
+		color = C_AQUA,
+		transparency = 1,
+		castShadow = false,
+		parent = lm,
+	})
+	local fMist = Instance.new("ParticleEmitter")
+	fMist.Name = "FountainSplashMist"
+	fMist.Color = ColorSequence.new(Color3.fromRGB(132, 232, 255), Color3.fromRGB(230, 248, 255))
+	fMist.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.18), NumberSequenceKeypoint.new(0.6, 0.38), NumberSequenceKeypoint.new(1, 0) })
+	fMist.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.32), NumberSequenceKeypoint.new(1, 1) })
+	fMist.Lifetime = NumberRange.new(0.7, 1.3)
+	fMist.Rate = 8
+	fMist.Speed = NumberRange.new(2.0, 3.8)
+	fMist.Acceleration = Vector3.new(0, -5.8, 0)
+	fMist.EmissionDirection = Enum.NormalId.Top
+	fMist.SpreadAngle = Vector2.new(34, 34)
+	fMist.LightEmission = 0.48
+	fMist.Parent = rearMistHost
 
 	-- 2nd-Floor Viewpoint Furnishings: Captain's Brass Helm, Harbor Spyglass Telescope & Aqua Lantern Pedestal!
 	makeSmoothPart({ name = "HelmPedestal", size = Vector3.new(0.85, 2.1, 0.85), cf = CFrame.new(-1.6, FLOOR2_Y + 1.05, 1.9), color = theme.woodDark, parent = lm })
@@ -3668,7 +3720,7 @@ local function buildOceanicBazaarLandmarks(parent: Model, theme: TierTheme)
 	local gRail = makeSmoothPart({ name = "AquaGalleryRail", size = Vector3.new(0.26, 4.7, 4.7), cf = CFrame.new(lx, 13.15 + ROOF_LIFT, lz) * CFrame.Angles(0, 0, math.rad(90)), color = C_BRASS, material = Enum.Material.Metal, parent = lm })
 	gRail.Shape = Enum.PartType.Cylinder
 
-	-- Iconic 360° Glowing AQUA CRYSTAL BEACON ORB (NightLantern tagged!) caged in Brass Arches!
+	-- Iconic 360° Glowing AQUA CRYSTAL BEACON ORB (NightLantern + LIVE gentle levitation & spin!) caged in Brass Arches!
 	local aquaOrb = makeSmoothPart({
 		name = "AquaBeaconOrb",
 		size = Vector3.new(2.75, 2.75, 2.75),
@@ -3681,6 +3733,10 @@ local function buildOceanicBazaarLandmarks(parent: Model, theme: TierTheme)
 	aquaOrb.Shape = Enum.PartType.Ball
 	CollectionService:AddTag(aquaOrb, "NightLantern")
 	aquaOrb:SetAttribute("DayColor", C_AQUA)
+	aquaOrb:SetAttribute("BobAmp", 0.22)
+	aquaOrb:SetAttribute("BobSpeed", 1.9)
+	aquaOrb:SetAttribute("SpinSpeed", 0.65)
+	CollectionService:AddTag(aquaOrb, "StallFloatBob")
 
 	for _, ang in ipairs({ 0, 90 }) do
 		makeSmoothPart({ name = "BeaconBrassCage", size = Vector3.new(3.05, 0.24, 0.24), cf = CFrame.new(lx, 14.35 + ROOF_LIFT, lz) * CFrame.Angles(0, math.rad(ang), 0), color = C_BRASS, material = Enum.Material.Metal, parent = lm })
@@ -3808,22 +3864,38 @@ local function buildOceanicBazaarLandmarks(parent: Model, theme: TierTheme)
 	end
 
 	-- =========================================================================
-	-- 4. LUXURY HARPOON CRANE & HANGING FISH NET BASKET (Far-Left Overhang!)
+	-- 4. LUXURY HARPOON CRANE & LIVE BREEZE-SWAYING HANGING FISH NET BASKET!
 	-- =========================================================================
 	makeSmoothPart({ name = "HarpoonCraneBoom", size = Vector3.new(5.4, 0.38, 0.38), cf = CFrame.new(-9.8, 11.45, 1.25) * CFrame.Angles(0, 0, math.rad(-26)), color = theme.woodDark, parent = lm })
 	makeSmoothPart({ name = "LuxuryHarpoonBarrel", size = Vector3.new(2.8, 0.26, 0.26), cf = CFrame.new(-10.8, 12.85, 1.25) * CFrame.Angles(0, 0, math.rad(-32)), color = C_BRASS, material = Enum.Material.Metal, parent = lm })
 	makeSmoothPart({ name = "NetBasketRope", size = Vector3.new(0.14, 2.4, 0.14), cf = CFrame.new(-11.8, 11.0, 1.25), color = Color3.fromRGB(224, 196, 142), parent = lm })
-	local basket = makeSmoothPart({ name = "HangingFishNetBasket", size = Vector3.new(1.85, 1.55, 1.85), cf = CFrame.new(-11.8, 9.15, 1.25), color = Color3.fromRGB(214, 184, 128), parent = lm })
+	local basketRig = Instance.new("Model")
+	basketRig.Name = "HarpoonBasketRig"
+	basketRig.Parent = lm
+	local basket = makeSmoothPart({ name = "HangingFishNetBasket", size = Vector3.new(1.85, 1.55, 1.85), cf = CFrame.new(-11.8, 9.15, 1.25), color = Color3.fromRGB(214, 184, 128), parent = basketRig })
 	basket.Shape = Enum.PartType.Ball
-	local catchMound = makeSmoothPart({ name = "BasketSilverCatch", size = Vector3.new(1.45, 0.72, 1.45), cf = CFrame.new(-11.8, 9.55, 1.25), color = Color3.fromRGB(168, 212, 242), parent = lm })
+	basketRig.PrimaryPart = basket
+	local catchMound = makeSmoothPart({ name = "BasketSilverCatch", size = Vector3.new(1.45, 0.72, 1.45), cf = CFrame.new(-11.8, 9.55, 1.25), color = Color3.fromRGB(168, 212, 242), parent = basketRig })
 	catchMound.Shape = Enum.PartType.Ball
+	basketRig:SetAttribute("BobAmp", 0.10)
+	basketRig:SetAttribute("BobSpeed", 1.55)
+	basketRig:SetAttribute("SwayX", 0.22)
+	CollectionService:AddTag(basketRig, "StallFloatBob")
 
 	-- =========================================================================
-	-- 5. MOORED FRONT-LEFT SKIFF BOAT + REAR DUAL COASTAL PALM TREES!
+	-- 5. LIVE BOBBING MOORED FRONT-LEFT SKIFF BOAT + REAR DUAL COASTAL PALMS!
 	-- =========================================================================
 	local boatCF = CFrame.new(-11.8, -1.25, 3.85) * CFrame.Angles(0, math.rad(16), 0)
-	makeSmoothPart({ name = "SkiffHull", size = Vector3.new(4.2, 0.78, 1.65), cf = boatCF, color = theme.woodMid, parent = lm })
-	makeSmoothPart({ name = "SkiffTrim", size = Vector3.new(4.4, 0.20, 1.82), cf = boatCF * CFrame.new(0, 0.38, 0), color = C_BRASS, material = Enum.Material.Metal, parent = lm })
+	local skiffRig = Instance.new("Model")
+	skiffRig.Name = "MooredSkiffRig"
+	skiffRig.Parent = lm
+	local skiffHull = makeSmoothPart({ name = "SkiffHull", size = Vector3.new(4.2, 0.78, 1.65), cf = boatCF, color = theme.woodMid, parent = skiffRig })
+	skiffRig.PrimaryPart = skiffHull
+	makeSmoothPart({ name = "SkiffTrim", size = Vector3.new(4.4, 0.20, 1.82), cf = boatCF * CFrame.new(0, 0.38, 0), color = C_BRASS, material = Enum.Material.Metal, parent = skiffRig })
+	skiffRig:SetAttribute("BobAmp", 0.14)
+	skiffRig:SetAttribute("BobSpeed", 1.65)
+	skiffRig:SetAttribute("PitchAmp", 2.5)
+	CollectionService:AddTag(skiffRig, "StallFloatBob")
 
 	-- Rear Dual Coastal Palm Fronds flanking Back-Left & Back-Right of the Rear View!
 	for _, side in ipairs({ -1, 1 }) do
@@ -3840,33 +3912,15 @@ local function buildOceanicBazaarLandmarks(parent: Model, theme: TierTheme)
 		end
 	end
 
-	-- Center Front Teal Mythic Banner hanging inside main archway
-	local mFlag = makeSmoothPart({ name = "MythicAquaBanner", size = Vector3.new(1.35, 2.05, 0.10), cf = CFrame.new(2.15, 4.45, 2.95), color = C_TEAL, parent = lm })
-	local msg = Instance.new("SurfaceGui")
-	msg.Face = Enum.NormalId.Back
-	msg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-	msg.PixelsPerStud = 65
-	msg.LightInfluence = 0.2
-	msg.Parent = mFlag
-	local mbg = Instance.new("Frame")
-	mbg.Size = UDim2.fromScale(1, 1)
-	mbg.BackgroundColor3 = C_TEAL
-	mbg.BorderSizePixel = 0
-	mbg.Parent = msg
-	local mst = Instance.new("UIStroke")
-	mst.Thickness = 5
-	mst.Color = C_BRASS
-	mst.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	mst.Parent = mbg
-	local mlbl = Instance.new("TextLabel")
-	mlbl.Size = UDim2.new(0.8, 0, 0.72, 0)
-	mlbl.Position = UDim2.new(0.1, 0, 0.14, 0)
-	mlbl.BackgroundTransparency = 1
-	mlbl.FontFace = Palette.Fonts.Banner
-	mlbl.Text = "✦"
-	mlbl.TextColor3 = Color3.fromRGB(234, 250, 255)
-	mlbl.TextScaled = true
-	mlbl.Parent = mbg
+	-- Center Front Teal Mythic Banner hanging inside main archway (3D sculpted brass-and-aqua diamond — zero missing glyph!)
+	local mFlagCF = CFrame.new(2.15, 4.45, 2.95)
+	makeSmoothPart({ name = "MythicAquaBanner", size = Vector3.new(1.35, 2.05, 0.10), cf = mFlagCF, color = C_TEAL, parent = lm })
+	makeSmoothPart({ name = "MythicAquaBannerRod", size = Vector3.new(1.56, 0.14, 0.16), cf = mFlagCF * CFrame.new(0, 1.06, 0), color = C_BRASS, material = Enum.Material.Metal, parent = lm })
+	makeSmoothPart({ name = "MythicAquaBannerRim", size = Vector3.new(1.42, 0.12, 0.14), cf = mFlagCF * CFrame.new(0, -1.04, 0), color = C_BRASS, material = Enum.Material.Metal, parent = lm })
+	makeSmoothPart({ name = "MythicAquaBannerDiamond", size = Vector3.new(0.68, 0.68, 0.14), cf = mFlagCF * CFrame.new(0, 0.04, 0.03) * CFrame.Angles(0, 0, math.rad(45)), color = C_BRASS, material = Enum.Material.Metal, parent = lm })
+	local mGem = makeSmoothPart({ name = "MythicAquaBannerGem", size = Vector3.new(0.40, 0.40, 0.16), cf = mFlagCF * CFrame.new(0, 0.04, 0.05) * CFrame.Angles(0, 0, math.rad(45)), color = C_AQUA, material = Enum.Material.Neon, castShadow = false, parent = lm })
+	CollectionService:AddTag(mGem, "NightLantern")
+	mGem:SetAttribute("DayColor", C_AQUA)
 end
 
 -- Level 6: Oceanic Bazaar (Mythic Craft — Full 360° Front + Rear View MagicaVoxel Landmark!)
@@ -3896,11 +3950,11 @@ local function buildOceanicBazaar(): Model
 		woodDark = { color = theme.woodDark },
 		woodSeam = { color = theme.woodSeam },
 		woodLight = { color = theme.woodLight },
-		stoneLight = { color = Color3.fromRGB(204, 212, 224) },
-		stoneMid = { color = Color3.fromRGB(146, 158, 178) },
-		stoneDark = { color = Color3.fromRGB(92, 104, 124) },
-		brass = { color = Color3.fromRGB(238, 188, 60), material = Enum.Material.Metal },
-		aquaCrystal = { color = Color3.fromRGB(88, 242, 255), material = Enum.Material.Neon, nightLantern = true },
+		stoneLight = { color = Color3.fromRGB(162, 172, 190) },
+		stoneMid = { color = Color3.fromRGB(118, 130, 152) },
+		stoneDark = { color = Color3.fromRGB(74, 84, 104) },
+		brass = { color = Color3.fromRGB(224, 174, 52), material = Enum.Material.Metal },
+		aquaCrystal = { color = Color3.fromRGB(64, 214, 244), material = Enum.Material.Neon, nightLantern = true },
 		coralPink = { color = Color3.fromRGB(234, 86, 152) },
 		coralViolet = { color = Color3.fromRGB(164, 82, 232) },
 		rope = { color = Color3.fromRGB(224, 196, 144) },
@@ -4068,19 +4122,20 @@ local function buildOceanicBazaar(): Model
 		parent = model,
 		defaultCanCollide = false,
 		defaultCanQuery = false,
-		lightColor = Color3.fromRGB(255, 214, 110),
+		lightColor = Color3.fromRGB(242, 194, 96),
 		lightOffset = Vector3.new(-11.5, 5.6, 2.3),
-		lightRange = 28,
-		lightDayBrightness = 0.20,
-		lightNightBrightness = 1.35,
+		lightRange = 18,
+		lightDayBrightness = 0.14,
+		lightNightBrightness = 0.56,
 		tagAsRemodel = false,
 	})
 
 	-- Four additional Night-Tide PointLights: Aqua Beacon (#2), Front Arch (#3), Rear Aqua Fountain (#4), 1F Interior Chandelier (#5)!
-	addNightLanternLight(model, "AquaBeaconLight", Vector3.new(9.4, 17.35, -2.4), Color3.fromRGB(92, 242, 255), 38, 1.65, 0.20)
-	addNightLanternLight(model, "FrontArchLight", Vector3.new(-1.0, 4.6, 3.2), Color3.fromRGB(168, 238, 255), 26, 1.35, 0.20)
-	addNightLanternLight(model, "RearFountainLight", Vector3.new(0, 3.4, -3.7), Color3.fromRGB(92, 242, 255), 26, 1.40, 0.20)
-	addNightLanternLight(model, "InteriorChandelierLight", Vector3.new(-1.8, 4.2, -2.4), Color3.fromRGB(142, 240, 255), 24, 1.35, 0.20)
+	-- Balanced additive sum (2.85) with tight ranges & deck shadows for rich Night-Tide contrast and zero patio blowout!
+	addNightLanternLight(model, "AquaBeaconLight", Vector3.new(9.4, 17.35, -2.4), Color3.fromRGB(68, 214, 246), 28, 0.75, 0.14)
+	addNightLanternLight(model, "FrontArchLight", Vector3.new(-1.0, 5.2, 3.0), Color3.fromRGB(82, 206, 242), 16, 0.48, 0.12, true)
+	addNightLanternLight(model, "RearFountainLight", Vector3.new(0, 3.8, -3.9), Color3.fromRGB(64, 212, 246), 17, 0.54, 0.12, true)
+	addNightLanternLight(model, "InteriorChandelierLight", Vector3.new(-1.8, 4.4, -2.4), Color3.fromRGB(118, 202, 244), 16, 0.52, 0.12, true)
 
 	-- Build Landmarks (Aqua Beacon Tower, Billowing Oceanic Sail, Harpoon Crane, Sweeping Canopies, Rear Palms!)
 	buildOceanicBazaarLandmarks(model, theme)
@@ -4161,14 +4216,31 @@ local function buildCelestialWhaleSculpture(parent: Model, theme: TierTheme)
 	-- Ornate Golden Crown Crest on brow
 	g:fillBox(-15, 4, -1, -12, 4, 1, "gold", false)
 
-	MagicaVoxelKit.compile(g, pal, {
+	local whaleOriginCF = CFrame.new(-1.2, 16.6, -1.0) * CFrame.Angles(math.rad(6), math.rad(14), math.rad(-8))
+	local whaleModel = MagicaVoxelKit.compile(g, pal, {
 		name = "StallRoofCelestialWhale",
-		originCF = CFrame.new(-1.2, 16.6, -1.0) * CFrame.Angles(math.rad(6), math.rad(14), math.rad(-8)),
+		originCF = whaleOriginCF,
 		parent = parent,
 		defaultCanCollide = false,
 		defaultCanQuery = false,
 		tagAsRemodel = false,
 	})
+	if whaleModel then
+		local piv = makeSmoothPart({
+			name = "CelestialWhaleFloatPivot",
+			size = Vector3.new(0.3, 0.3, 0.3),
+			cf = whaleOriginCF,
+			color = Color3.fromRGB(255, 255, 255),
+			transparency = 1,
+			castShadow = false,
+			parent = whaleModel,
+		})
+		whaleModel.PrimaryPart = piv
+		whaleModel:SetAttribute("BobAmp", 0.42)
+		whaleModel:SetAttribute("BobSpeed", 1.35)
+		whaleModel:SetAttribute("PitchAmp", 3.5)
+		CollectionService:AddTag(whaleModel, "StallFloatBob")
+	end
 end
 
 -- Helper: builds Level 7's Translucent Glass Coral Aquarium Dome, Golden Astrolabe Rings,
@@ -4179,16 +4251,16 @@ local function buildCelestialSanctuaryLandmarks(parent: Model, theme: TierTheme)
 	lm.Name = "CelestialSanctuaryLandmarks"
 	lm.Parent = parent
 
-	local C_GOLD = Color3.fromRGB(246, 198, 66)
-	local C_PEARL = Color3.fromRGB(232, 236, 248)
-	local C_STONE = Color3.fromRGB(168, 178, 206)
-	local C_STONE_D = Color3.fromRGB(98, 108, 138)
-	local C_AQUA = Color3.fromRGB(84, 242, 255)
-	local C_WATER = Color3.fromRGB(32, 178, 232)
-	local C_VIOLET = Color3.fromRGB(116, 56, 196)
-	local C_VIOLET_L = Color3.fromRGB(174, 114, 252)
-	local C_CORAL_P = Color3.fromRGB(244, 96, 164)
-	local C_CORAL_O = Color3.fromRGB(255, 146, 84)
+	local C_GOLD = Color3.fromRGB(234, 184, 58)
+	local C_PEARL = Color3.fromRGB(190, 198, 220)
+	local C_STONE = Color3.fromRGB(146, 156, 184)
+	local C_STONE_D = Color3.fromRGB(78, 88, 116)
+	local C_AQUA = Color3.fromRGB(68, 218, 248)
+	local C_WATER = Color3.fromRGB(26, 158, 216)
+	local C_VIOLET = Color3.fromRGB(102, 48, 178)
+	local C_VIOLET_L = Color3.fromRGB(156, 98, 236)
+	local C_CORAL_P = Color3.fromRGB(232, 86, 152)
+	local C_CORAL_O = Color3.fromRGB(242, 134, 74)
 
 	local FLOOR1_Y = -0.55
 	local FLOOR2_Y = 6.15
@@ -4369,6 +4441,10 @@ local function buildCelestialSanctuaryLandmarks(parent: Model, theme: TierTheme)
 		})
 		CollectionService:AddTag(df, "NightLantern")
 		df:SetAttribute("DayColor", fs.col)
+		df:SetAttribute("BobAmp", 0.22)
+		df:SetAttribute("BobSpeed", 1.70 + i * 0.22)
+		df:SetAttribute("SwayX", 0.72)
+		CollectionService:AddTag(df, "StallFloatBob")
 	end
 
 	-- Ornate OPEN Hollow Golden Arch Frame & Aqua Diamond Jewel framing the Front Glass Aquarium Dome!
@@ -4403,12 +4479,25 @@ local function buildCelestialSanctuaryLandmarks(parent: Model, theme: TierTheme)
 	crestJewel:SetAttribute("DayColor", C_AQUA)
 
 	-- =========================================================================
-	-- 2. GOLDEN ASTROLABE ORBITAL RINGS ENCIRCLING THE CELESTIAL WHALE!
+	-- 2. LIVE COUNTER-ROTATING GOLDEN ASTROLABE ORBITAL RINGS ENCIRCLING THE CELESTIAL WHALE!
 	-- =========================================================================
 	local whaleCenter = Vector3.new(-1.2, 16.8, -1.0)
-	for idx, tilt in ipairs({ { 18, 12, -16 }, { -22, -18, 22 } }) do
-		local ringCF = CFrame.new(whaleCenter) * CFrame.Angles(math.rad(tilt[1]), math.rad(tilt[2]), math.rad(tilt[3]))
-		local rad = if idx == 1 then 6.8 else 5.6
+	for idx, spec in ipairs({ { 18, 12, -16, 6.8, 0.55 }, { -22, -18, 22, 5.6, -0.78 } }) do
+		local ringCF = CFrame.new(whaleCenter) * CFrame.Angles(math.rad(spec[1]), math.rad(spec[2]), math.rad(spec[3]))
+		local rad = spec[4]
+		local ringModel = Instance.new("Model")
+		ringModel.Name = "AstrolabeRingModel_" .. tostring(idx)
+		ringModel.Parent = lm
+		local ringPivot = makeSmoothPart({
+			name = "AstrolabeRingPivot_" .. tostring(idx),
+			size = Vector3.new(0.3, 0.3, 0.3),
+			cf = ringCF,
+			color = C_GOLD,
+			transparency = 1,
+			castShadow = false,
+			parent = ringModel,
+		})
+		ringModel.PrimaryPart = ringPivot
 		-- Build crisp 12-segment octagonal-smooth golden orbital ring (only 12 slim parts per ring!)
 		for seg = 0, 11 do
 			local a0 = (seg / 12) * math.pi * 2
@@ -4423,7 +4512,7 @@ local function buildCelestialSanctuaryLandmarks(parent: Model, theme: TierTheme)
 				cf = ringCF * CFrame.lookAt(segMid, p1),
 				color = C_GOLD,
 				material = Enum.Material.Metal,
-				parent = lm,
+				parent = ringModel,
 			})
 			if seg % 4 == 0 then
 				local starNode = makeSmoothPart({
@@ -4433,13 +4522,15 @@ local function buildCelestialSanctuaryLandmarks(parent: Model, theme: TierTheme)
 					color = C_AQUA,
 					material = Enum.Material.Neon,
 					castShadow = false,
-					parent = lm,
+					parent = ringModel,
 				})
 				starNode.Shape = Enum.PartType.Ball
 				CollectionService:AddTag(starNode, "NightLantern")
 				starNode:SetAttribute("DayColor", C_AQUA)
 			end
 		end
+		ringModel:SetAttribute("SpinSpeed", spec[5])
+		CollectionService:AddTag(ringModel, "StallOrbitalRing")
 	end
 
 	-- =========================================================================
@@ -4477,6 +4568,10 @@ local function buildCelestialSanctuaryLandmarks(parent: Model, theme: TierTheme)
 	})
 	CollectionService:AddTag(spireTip, "NightLantern")
 	spireTip:SetAttribute("DayColor", spireTip.Color)
+	spireTip:SetAttribute("BobAmp", 0.35)
+	spireTip:SetAttribute("BobSpeed", 2.0)
+	spireTip:SetAttribute("SpinSpeed", 0.85)
+	CollectionService:AddTag(spireTip, "StallFloatBob")
 
 	for _, ang in ipairs({ 0, 90 }) do
 		makeSmoothPart({ name = "SpireBeaconCage", size = Vector3.new(3.1, 0.24, 0.24), cf = CFrame.new(sx, 19.4, sz) * CFrame.Angles(0, math.rad(ang), 0), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
@@ -4563,9 +4658,9 @@ local function buildCelestialSanctuaryLandmarks(parent: Model, theme: TierTheme)
 	drawJellyfishLantern(lm, "Jellyfish_FrontArch",  Vector3.new(  9.4,  3.4,  3.2), C_VIOLET_L, C_AQUA, 0.72)
 	drawJellyfishLantern(lm, "Jellyfish_RearArch",   Vector3.new( -1.4,  3.6, -5.6), C_VIOLET_L, C_AQUA, 0.82)
 
-	-- Twin Cascading Translucent Aqua Waterfalls pouring from 2nd-floor terrace ledges!
+	-- Twin Cascading Translucent Aqua Waterfalls pouring from 2nd-floor terrace ledges (+ animated droplet & splash mist!)
 	for _, wf in ipairs({ { x = 11.4, z = 2.0 }, { x = -11.8, z = 2.4 } }) do
-		makeSmoothPart({
+		local wfCurtain = makeSmoothPart({
 			name = "CelestialWaterfall",
 			size = Vector3.new(1.55, 6.4, 0.34),
 			cf = CFrame.new(wf.x, FLOOR1_Y + 3.25, wf.z),
@@ -4575,18 +4670,44 @@ local function buildCelestialSanctuaryLandmarks(parent: Model, theme: TierTheme)
 			castShadow = false,
 			parent = lm,
 		})
+		local wfDrops = Instance.new("ParticleEmitter")
+		wfDrops.Name = "WaterfallDropMist"
+		wfDrops.Color = ColorSequence.new(Color3.fromRGB(132, 232, 255), Color3.fromRGB(232, 248, 255))
+		wfDrops.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.22), NumberSequenceKeypoint.new(0.7, 0.32), NumberSequenceKeypoint.new(1, 0) })
+		wfDrops.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 1) })
+		wfDrops.Lifetime = NumberRange.new(0.6, 1.05)
+		wfDrops.Rate = 8
+		wfDrops.Speed = NumberRange.new(3.2, 5.4)
+		wfDrops.Acceleration = Vector3.new(0, -13, 0)
+		wfDrops.EmissionDirection = Enum.NormalId.Bottom
+		wfDrops.SpreadAngle = Vector2.new(14, 14)
+		wfDrops.LightEmission = 0.48
+		wfDrops.Parent = wfCurtain
 		local pool = makeSmoothPart({
 			name = "WaterfallSplashPool",
 			size = Vector3.new(2.2, 0.18, 1.6),
 			cf = CFrame.new(wf.x, FLOOR1_Y + 0.08, wf.z + 0.35),
 			color = C_AQUA,
 			material = Enum.Material.Neon,
-			transparency = 0.25,
+			transparency = 0.32,
 			castShadow = false,
 			parent = lm,
 		})
 		CollectionService:AddTag(pool, "NightLantern")
 		pool:SetAttribute("DayColor", C_AQUA)
+		local splash = Instance.new("ParticleEmitter")
+		splash.Name = "WaterfallSplashMist"
+		splash.Color = ColorSequence.new(Color3.fromRGB(168, 240, 255), Color3.fromRGB(238, 252, 255))
+		splash.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.26), NumberSequenceKeypoint.new(0.55, 0.62), NumberSequenceKeypoint.new(1, 0) })
+		splash.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.34), NumberSequenceKeypoint.new(1, 1) })
+		splash.Lifetime = NumberRange.new(0.55, 1.05)
+		splash.Rate = 10
+		splash.Speed = NumberRange.new(1.6, 3.2)
+		splash.Acceleration = Vector3.new(0, -4.5, 0)
+		splash.EmissionDirection = Enum.NormalId.Top
+		splash.SpreadAngle = Vector2.new(44, 44)
+		splash.LightEmission = 0.42
+		splash.Parent = pool
 	end
 
 	-- Moored Front-Left Royal Sailing Skiff (violet-and-gold trimmed hull + pearl triangle sail!)
@@ -4624,11 +4745,11 @@ local function buildCelestialAquarium(): Model
 		woodDark = { color = theme.woodDark },
 		woodSeam = { color = theme.woodSeam },
 		woodLight = { color = theme.woodLight },
-		pearl = { color = Color3.fromRGB(232, 236, 248) },
-		stoneMid = { color = Color3.fromRGB(162, 174, 202) },
-		stoneDark = { color = Color3.fromRGB(98, 108, 138) },
-		gold = { color = Color3.fromRGB(246, 198, 66), material = Enum.Material.Metal },
-		aquaCrystal = { color = Color3.fromRGB(84, 242, 255), material = Enum.Material.Neon, nightLantern = true },
+		pearl = { color = Color3.fromRGB(190, 198, 220) },
+		stoneMid = { color = Color3.fromRGB(138, 150, 178) },
+		stoneDark = { color = Color3.fromRGB(78, 88, 116) },
+		gold = { color = Color3.fromRGB(234, 184, 58), material = Enum.Material.Metal },
+		aquaCrystal = { color = Color3.fromRGB(68, 218, 248), material = Enum.Material.Neon, nightLantern = true },
 		violet = { color = Color3.fromRGB(122, 62, 202) },
 		coralPink = { color = Color3.fromRGB(244, 96, 164) },
 		coralViolet = { color = Color3.fromRGB(174, 92, 244) },
@@ -4763,20 +4884,20 @@ local function buildCelestialAquarium(): Model
 		parent = model,
 		defaultCanCollide = false,
 		defaultCanQuery = false,
-		lightColor = Color3.fromRGB(168, 146, 255),
+		lightColor = Color3.fromRGB(148, 122, 242),
 		lightOffset = Vector3.new(-10.4, 12.2, 1.0),
-		lightRange = 30,
-		lightDayBrightness = 0.18,
-		lightNightBrightness = 1.35,
+		lightRange = 22,
+		lightDayBrightness = 0.12,
+		lightNightBrightness = 0.54,
 		tagAsRemodel = false,
 	})
 
 	-- Four additional Night-Tide PointLights: Aqua Crystal Spire (#2), Glass Aquarium Dome (#3),
-	-- 1F Interior Jellyfish Chandelier (#4), and Rear Coral Archway & Pearl Shrine (#5)!
-	addNightLanternLight(model, "AquaSpireLight", Vector3.new(10.2, 20.4, -2.2), Color3.fromRGB(92, 244, 255), 40, 1.65, 0.18)
-	addNightLanternLight(model, "AquariumDomeLight", Vector3.new(-1.6, 8.6, 0.35), Color3.fromRGB(82, 232, 255), 30, 1.35, 0.18)
-	addNightLanternLight(model, "SanctuaryInteriorLight", Vector3.new(-1.8, 4.4, -3.1), Color3.fromRGB(158, 176, 255), 26, 1.30, 0.18)
-	addNightLanternLight(model, "RearShrineLight", Vector3.new(-1.4, 3.6, -5.6), Color3.fromRGB(92, 244, 255), 26, 1.30, 0.18)
+	-- 1F Interior Jellyfish Chandelier (#4), and Rear Coral Archway & Pearl Shrine (#5)! (Sum = 2.75, zero blowout!)
+	addNightLanternLight(model, "AquaSpireLight", Vector3.new(10.2, 20.4, -2.2), Color3.fromRGB(68, 218, 248), 30, 0.72, 0.12)
+	addNightLanternLight(model, "AquariumDomeLight", Vector3.new(-1.6, 8.8, 0.35), Color3.fromRGB(64, 208, 246), 20, 0.55, 0.12)
+	addNightLanternLight(model, "SanctuaryInteriorLight", Vector3.new(-1.8, 4.4, -3.1), Color3.fromRGB(134, 152, 242), 16, 0.45, 0.12, true)
+	addNightLanternLight(model, "RearShrineLight", Vector3.new(-1.4, 3.8, -5.6), Color3.fromRGB(68, 218, 248), 18, 0.49, 0.12, true)
 
 	-- Build Landmarks (Glass Aquarium Dome, Astrolabe Rings, Aqua Spire, 4 Jellyfish Lanterns, Walkable 2F & Interior!)
 	buildCelestialSanctuaryLandmarks(model, theme)
@@ -4856,14 +4977,31 @@ local function buildCelestialMarlinCrown(parent: Model, theme: TierTheme)
 	g:fillBox(14, -2, 0, 17, 1, 0, "marlinDeep", false)
 	g:fillBox(16, -3, 0, 18, -2, 0, "gold", false)
 
-	MagicaVoxelKit.compile(g, pal, {
+	local marlinOriginCF = CFrame.new(-1.4, 16.25, -0.8) * CFrame.Angles(math.rad(4), math.rad(8), math.rad(-4))
+	local marlinModel = MagicaVoxelKit.compile(g, pal, {
 		name = "StallRoofCelestialMarlin",
-		originCF = CFrame.new(-1.4, 16.25, -0.8) * CFrame.Angles(math.rad(4), math.rad(8), math.rad(-4)),
+		originCF = marlinOriginCF,
 		parent = parent,
 		defaultCanCollide = false,
 		defaultCanQuery = false,
 		tagAsRemodel = false,
 	})
+	if marlinModel then
+		local piv = makeSmoothPart({
+			name = "CelestialMarlinFloatPivot",
+			size = Vector3.new(0.3, 0.3, 0.3),
+			cf = marlinOriginCF,
+			color = Color3.fromRGB(255, 255, 255),
+			transparency = 1,
+			castShadow = false,
+			parent = marlinModel,
+		})
+		marlinModel.PrimaryPart = piv
+		marlinModel:SetAttribute("BobAmp", 0.40)
+		marlinModel:SetAttribute("BobSpeed", 1.45)
+		marlinModel:SetAttribute("PitchAmp", 3.0)
+		CollectionService:AddTag(marlinModel, "StallFloatBob")
+	end
 end
 
 -- Helper: builds Level 8's Dual Panoramic Reef Aquariums (1F + 2F), Left Luxury Lounge + Parasol,
@@ -4874,18 +5012,18 @@ local function buildOceanicEmporiumLandmarks(parent: Model, theme: TierTheme)
 	lm.Name = "OceanicEmporiumLandmarks"
 	lm.Parent = parent
 
-	local C_GOLD = Color3.fromRGB(246, 198, 66)
-	local C_PEARL = Color3.fromRGB(234, 238, 250)
-	local C_STONE = Color3.fromRGB(166, 176, 206)
-	local C_STONE_D = Color3.fromRGB(92, 102, 134)
-	local C_AQUA = Color3.fromRGB(84, 242, 255)
-	local C_WATER = Color3.fromRGB(28, 172, 232)
-	local C_ROYAL_B = Color3.fromRGB(36, 104, 218)
-	local C_VIOLET = Color3.fromRGB(108, 52, 188)
-	local C_VIOLET_L = Color3.fromRGB(172, 112, 252)
-	local C_CORAL_P = Color3.fromRGB(244, 92, 162)
-	local C_CORAL_O = Color3.fromRGB(255, 146, 82)
-	local C_LEAF = Color3.fromRGB(72, 164, 62)
+	local C_GOLD = Color3.fromRGB(234, 184, 58)
+	local C_PEARL = Color3.fromRGB(188, 196, 218)
+	local C_STONE = Color3.fromRGB(142, 152, 182)
+	local C_STONE_D = Color3.fromRGB(76, 84, 114)
+	local C_AQUA = Color3.fromRGB(68, 218, 248)
+	local C_WATER = Color3.fromRGB(24, 154, 214)
+	local C_ROYAL_B = Color3.fromRGB(30, 92, 198)
+	local C_VIOLET = Color3.fromRGB(94, 44, 168)
+	local C_VIOLET_L = Color3.fromRGB(154, 96, 236)
+	local C_CORAL_P = Color3.fromRGB(230, 84, 148)
+	local C_CORAL_O = Color3.fromRGB(242, 134, 74)
+	local C_LEAF = Color3.fromRGB(64, 150, 56)
 
 	local FLOOR1_Y = -0.40
 	local FLOOR2_Y = 6.55
@@ -4981,6 +5119,10 @@ local function buildOceanicEmporiumLandmarks(parent: Model, theme: TierTheme)
 			})
 			CollectionService:AddTag(rf, "NightLantern")
 			rf:SetAttribute("DayColor", fCol)
+			rf:SetAttribute("BobAmp", 0.20)
+			rf:SetAttribute("BobSpeed", 1.65 + (i % 3) * 0.25)
+			rf:SetAttribute("SwayX", 0.65)
+			CollectionService:AddTag(rf, "StallFloatBob")
 		end
 	end
 
@@ -5181,6 +5323,10 @@ local function buildOceanicEmporiumLandmarks(parent: Model, theme: TierTheme)
 	mastOrb.Shape = Enum.PartType.Ball
 	CollectionService:AddTag(mastOrb, "NightLantern")
 	mastOrb:SetAttribute("DayColor", C_AQUA)
+	mastOrb:SetAttribute("BobAmp", 0.26)
+	mastOrb:SetAttribute("BobSpeed", 2.0)
+	mastOrb:SetAttribute("SpinSpeed", 0.75)
+	CollectionService:AddTag(mastOrb, "StallFloatBob")
 	makeSmoothPart({
 		name = "EmporiumVioletGrandSail",
 		size = Vector3.new(9.6, 5.2, 0.18),
@@ -5219,6 +5365,10 @@ local function buildOceanicEmporiumLandmarks(parent: Model, theme: TierTheme)
 	tOrb.Shape = Enum.PartType.Ball
 	CollectionService:AddTag(tOrb, "NightLantern")
 	tOrb:SetAttribute("DayColor", C_AQUA)
+	tOrb:SetAttribute("BobAmp", 0.28)
+	tOrb:SetAttribute("BobSpeed", 1.9)
+	tOrb:SetAttribute("SpinSpeed", 0.75)
+	CollectionService:AddTag(tOrb, "StallFloatBob")
 	for _, ang in ipairs({ 0, 90 }) do
 		makeSmoothPart({ name = "RooftopBeaconCage", size = Vector3.new(3.2, 0.24, 0.24), cf = CFrame.new(tx, FLOOR2_Y + 15.2, tz) * CFrame.Angles(0, math.rad(ang), 0), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
 	end
@@ -5317,11 +5467,11 @@ local function buildOceanicEmporium(): Model
 		woodDark = { color = theme.woodDark },
 		woodSeam = { color = theme.woodSeam },
 		woodLight = { color = theme.woodLight },
-		pearl = { color = Color3.fromRGB(234, 238, 250) },
-		stoneMid = { color = Color3.fromRGB(162, 174, 204) },
-		stoneDark = { color = Color3.fromRGB(92, 102, 134) },
-		gold = { color = Color3.fromRGB(246, 198, 66), material = Enum.Material.Metal },
-		aquaCrystal = { color = Color3.fromRGB(84, 242, 255), material = Enum.Material.Neon, nightLantern = true },
+		pearl = { color = Color3.fromRGB(188, 196, 218) },
+		stoneMid = { color = Color3.fromRGB(138, 150, 178) },
+		stoneDark = { color = Color3.fromRGB(76, 84, 114) },
+		gold = { color = Color3.fromRGB(234, 184, 58), material = Enum.Material.Metal },
+		aquaCrystal = { color = Color3.fromRGB(68, 218, 248), material = Enum.Material.Neon, nightLantern = true },
 		violet = { color = Color3.fromRGB(110, 54, 190) },
 		royalBlue = { color = Color3.fromRGB(36, 104, 218) },
 		coralPink = { color = Color3.fromRGB(244, 92, 162) },
@@ -5447,21 +5597,21 @@ local function buildOceanicEmporium(): Model
 		parent = model,
 		defaultCanCollide = false,
 		defaultCanQuery = false,
-		lightColor = Color3.fromRGB(172, 144, 255),
+		lightColor = Color3.fromRGB(152, 122, 242),
 		lightOffset = Vector3.new(-11.4, 11.2, 0.2),
-		lightRange = 32,
-		lightDayBrightness = 0.16,
-		lightNightBrightness = 1.25,
+		lightRange = 22,
+		lightDayBrightness = 0.12,
+		lightNightBrightness = 0.50,
 		tagAsRemodel = false,
 	})
 
 	-- Five additional Night-Tide PointLights: Rooftop Aqua Dome Beacon (#2), Upper Reef Aquarium (#3),
-	-- Lower Reef Aquarium (#4), 1F Interior Gallery (#5), and Rear Coral Shrine (#6)!
-	addNightLanternLight(model, "AquaDomeBeaconLight", Vector3.new(12.2, 21.8, -1.6), Color3.fromRGB(92, 244, 255), 42, 1.50, 0.16)
-	addNightLanternLight(model, "UpperAquariumLight", Vector3.new(-1.6, 9.6, 0.6), Color3.fromRGB(82, 232, 255), 30, 1.25, 0.16)
-	addNightLanternLight(model, "LowerAquariumLight", Vector3.new(-3.2, 2.8, 0.4), Color3.fromRGB(82, 232, 255), 28, 1.25, 0.16)
-	addNightLanternLight(model, "EmporiumInteriorLight", Vector3.new(-2.4, 4.6, -4.5), Color3.fromRGB(168, 178, 255), 28, 1.20, 0.16)
-	addNightLanternLight(model, "RearEmporiumLight", Vector3.new(-1.6, 4.2, -6.6), Color3.fromRGB(92, 244, 255), 28, 1.20, 0.16)
+	-- Lower Reef Aquarium (#4), 1F Interior Gallery (#5), and Rear Coral Shrine (#6)! (Sum = 3.05, zero blowout!)
+	addNightLanternLight(model, "AquaDomeBeaconLight", Vector3.new(12.2, 21.8, -1.6), Color3.fromRGB(68, 218, 248), 32, 0.68, 0.12)
+	addNightLanternLight(model, "UpperAquariumLight", Vector3.new(-1.6, 9.6, 0.6), Color3.fromRGB(64, 210, 246), 20, 0.52, 0.12)
+	addNightLanternLight(model, "LowerAquariumLight", Vector3.new(-3.2, 3.2, 0.4), Color3.fromRGB(64, 210, 246), 16, 0.44, 0.12, true)
+	addNightLanternLight(model, "EmporiumInteriorLight", Vector3.new(-2.4, 4.6, -4.5), Color3.fromRGB(136, 148, 240), 18, 0.42, 0.12, true)
+	addNightLanternLight(model, "RearEmporiumLight", Vector3.new(-1.6, 4.2, -6.6), Color3.fromRGB(68, 218, 248), 18, 0.49, 0.12, true)
 
 	-- Build Landmarks (Dual Reef Aquariums, Left Luxury Lounge + Parasol, Rooftop Aqua Dome, Walkable 2F & Stairs!)
 	buildOceanicEmporiumLandmarks(model, theme)
@@ -5722,6 +5872,10 @@ local function buildEtherealSanctuaryLandmarks(parent: Model, theme: TierTheme)
 			})
 			CollectionService:AddTag(rf, "NightLantern")
 			rf:SetAttribute("DayColor", fCol)
+			rf:SetAttribute("BobAmp", 0.20)
+			rf:SetAttribute("BobSpeed", 1.65 + (i % 3) * 0.25)
+			rf:SetAttribute("SwayX", 0.65)
+			CollectionService:AddTag(rf, "StallFloatBob")
 		end
 	end
 
@@ -5866,6 +6020,19 @@ local function buildEtherealSanctuaryLandmarks(parent: Model, theme: TierTheme)
 	fBasin.Shape = Enum.PartType.Cylinder
 	local fWater = makeSmoothPart({ name = "RearCoralFountainWater", size = Vector3.new(0.24, 4.2, 4.2), cf = CFrame.new(-1.8, FLOOR1_Y + 0.88, -9.6) * CFrame.Angles(0, 0, math.rad(90)), color = C_WATER, material = Enum.Material.Glass, transparency = 0.25, castShadow = false, parent = lm })
 	fWater.Shape = Enum.PartType.Cylinder
+	local fMist = Instance.new("ParticleEmitter")
+	fMist.Name = "FountainSplashMist"
+	fMist.Color = ColorSequence.new(Color3.fromRGB(168, 246, 255), Color3.fromRGB(240, 252, 255))
+	fMist.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.22), NumberSequenceKeypoint.new(0.6, 0.45), NumberSequenceKeypoint.new(1, 0) })
+	fMist.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.28), NumberSequenceKeypoint.new(1, 1) })
+	fMist.Lifetime = NumberRange.new(0.7, 1.3)
+	fMist.Rate = 10
+	fMist.Speed = NumberRange.new(2.4, 4.4)
+	fMist.Acceleration = Vector3.new(0, -6.5, 0)
+	fMist.EmissionDirection = Enum.NormalId.Right
+	fMist.SpreadAngle = Vector2.new(36, 36)
+	fMist.LightEmission = 0.55
+	fMist.Parent = fWater
 	local fCrystal = makeSmoothPart({ name = "RearCoralFountainCrystal", size = Vector3.new(1.25, 3.2, 1.25), cf = CFrame.new(-1.8, FLOOR1_Y + 2.55, -9.6) * CFrame.Angles(0, math.rad(45), 0), color = C_VIOLET_L, material = Enum.Material.Neon, castShadow = false, parent = lm })
 	CollectionService:AddTag(fCrystal, "NightLantern")
 	fCrystal:SetAttribute("DayColor", C_VIOLET_L)
@@ -5973,10 +6140,15 @@ local function buildEtherealSanctuaryLandmarks(parent: Model, theme: TierTheme)
 	addWalkableRailing(lm, "Rail3F_Right", Vector3.new(9.4, FLOOR3_Y, -10.25), Vector3.new(9.4, FLOOR3_Y, 5.85), r3H, C_PEARL, C_GOLD, Enum.Material.Metal)
 	addWalkableRailing(lm, "Rail3F_StairGuard", Vector3.new(-10.9, FLOOR3_Y, -3.3), Vector3.new(-10.9, FLOOR3_Y, 4.4), r3H, C_PEARL, C_GOLD, Enum.Material.Metal)
 
-	-- 3rd-Floor Sky-Dome Furnishings: Abyssal Pearl Sky Telescope & Glowing 3F Coral Planters!
+	-- 3rd-Floor Sky-Dome Furnishings: Interactive Abyssal Sky Telescope, Palace Trophy Pedestal & 3F Coral Planters!
 	makeSmoothPart({ name = "SkyTelescopeStand", size = Vector3.new(0.40, 2.3, 0.40), cf = CFrame.new(-8.2, FLOOR3_Y + 1.15, 4.6), color = C_STONE_D, parent = lm })
 	local skyScope = makeSmoothPart({ name = "AbyssalSkyTelescope", size = Vector3.new(2.6, 0.46, 0.46), cf = CFrame.new(-8.2, FLOOR3_Y + 2.45, 4.6) * CFrame.Angles(0, math.rad(90), math.rad(16)), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
 	skyScope.Shape = Enum.PartType.Cylinder
+	CollectionService:AddTag(skyScope, "PalaceSkyTelescope")
+	-- 3rd-Floor Prestige Trophy Pedestal (showcases plot owner's prized TrophyFishId figurine!)
+	makeSmoothPart({ name = "PalaceTrophyPlinth", size = Vector3.new(2.2, 1.65, 2.2), cf = CFrame.new(5.6, FLOOR3_Y + 0.825, 4.4), color = C_STONE_D, parent = lm })
+	makeSmoothPart({ name = "PalaceTrophyGoldRim", size = Vector3.new(2.45, 0.28, 2.45), cf = CFrame.new(5.6, FLOOR3_Y + 1.72, 4.4), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	makeSmoothPart({ name = "PalaceTrophyAnchor", size = Vector3.new(0.4, 0.4, 0.4), cf = CFrame.new(5.6, FLOOR3_Y + 3.05, 4.4), color = C_AQUA, transparency = 1, castShadow = false, parent = lm })
 	for _, cx in ipairs({ -13.6, 7.6 }) do
 		makeSmoothPart({ name = "Sky3F_CoralPot", size = Vector3.new(1.8, 1.0, 1.8), cf = CFrame.new(cx, FLOOR3_Y + 0.5, -8.8), color = C_STONE_D, parent = lm })
 		makeSmoothPart({ name = "Sky3F_CoralBloom", size = Vector3.new(1.5, 1.9, 1.5), cf = CFrame.new(cx, FLOOR3_Y + 1.9, -8.8), color = if cx < 0 then C_CORAL_P else C_VIOLET_L, parent = lm })
@@ -6302,19 +6474,19 @@ local function buildEtherealMarineSanctuary(): Model
 		defaultCanQuery = false,
 		lightColor = Color3.fromRGB(186, 132, 255),
 		lightOffset = Vector3.new(-12.6, 5.6, 6.2),
-		lightRange = 34,
-		lightDayBrightness = 0.14,
-		lightNightBrightness = 1.15,
+		lightRange = 22,
+		lightDayBrightness = 0.10,
+		lightNightBrightness = 0.44,
 		tagAsRemodel = false,
 	})
 
-	-- Six additional Night-Tide PointLights (7 total!): balanced for rich bioluminescent glow with zero blowout!
-	addNightLanternLight(model, "JellyfishDomeLight", Vector3.new(-1.8, 19.2, -2.2), Color3.fromRGB(86, 212, 248), 42, 1.35, 0.14)
-	addNightLanternLight(model, "EtherealSpireLight", Vector3.new(16.6, 25.5, -9.2), Color3.fromRGB(158, 102, 248), 42, 1.35, 0.14)
-	addNightLanternLight(model, "UpperSanctuaryLight", Vector3.new(-2.4, 9.8, -1.6), Color3.fromRGB(72, 218, 246), 30, 1.10, 0.14)
-	addNightLanternLight(model, "LowerSanctuaryLight", Vector3.new(-3.4, 3.2, 0.2), Color3.fromRGB(72, 218, 246), 28, 1.10, 0.14)
-	addNightLanternLight(model, "DeepHallLight", Vector3.new(-2.0, 5.2, -6.4), Color3.fromRGB(148, 128, 246), 28, 1.05, 0.14)
-	addNightLanternLight(model, "RearFountainLight", Vector3.new(-1.8, 4.4, -9.8), Color3.fromRGB(76, 224, 248), 28, 1.10, 0.14)
+	-- Six additional Night-Tide PointLights (7 total!): balanced for rich bioluminescent glow with zero patio blowout!
+	addNightLanternLight(model, "JellyfishDomeLight", Vector3.new(-1.8, 19.2, -2.2), Color3.fromRGB(72, 206, 246), 32, 0.66, 0.10)
+	addNightLanternLight(model, "EtherealSpireLight", Vector3.new(16.6, 25.5, -9.2), Color3.fromRGB(148, 92, 244), 32, 0.68, 0.10)
+	addNightLanternLight(model, "UpperSanctuaryLight", Vector3.new(-2.4, 9.8, -1.6), Color3.fromRGB(64, 208, 244), 20, 0.44, 0.10)
+	addNightLanternLight(model, "LowerSanctuaryLight", Vector3.new(-3.4, 3.6, 0.2), Color3.fromRGB(64, 208, 244), 16, 0.38, 0.10, true)
+	addNightLanternLight(model, "DeepHallLight", Vector3.new(-2.0, 5.2, -6.4), Color3.fromRGB(134, 114, 242), 18, 0.38, 0.10, true)
+	addNightLanternLight(model, "RearFountainLight", Vector3.new(-1.8, 4.4, -9.8), Color3.fromRGB(68, 214, 246), 18, 0.42, 0.10, true)
 
 	-- Build Landmarks (Whale-Bone Arches, Celestial Jellyfish Glass Dome, Ethereal Spire, 2-Flight Curved Stairs, Deep 2F!)
 	buildEtherealSanctuaryLandmarks(model, theme)
@@ -6501,7 +6673,7 @@ local function buildOceanicAtlasLandmarks(parent: Model, theme: TierTheme)
 			color = C_STONE_D,
 			parent = lm,
 		})
-		makeSmoothPart({
+		local wfCurtain = makeSmoothPart({
 			name = name,
 			size = Vector3.new(w, h, 0.42),
 			cf = CFrame.new(x, yBot + h * 0.5, z),
@@ -6511,6 +6683,20 @@ local function buildOceanicAtlasLandmarks(parent: Model, theme: TierTheme)
 			castShadow = false,
 			parent = lm,
 		})
+		-- Animated falling water droplets along the Infinity Waterfall curtain!
+		local wfDrops = Instance.new("ParticleEmitter")
+		wfDrops.Name = "WaterfallDropMist"
+		wfDrops.Color = ColorSequence.new(Color3.fromRGB(142, 238, 255), Color3.fromRGB(238, 252, 255))
+		wfDrops.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.24), NumberSequenceKeypoint.new(0.7, 0.34), NumberSequenceKeypoint.new(1, 0) })
+		wfDrops.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 1) })
+		wfDrops.Lifetime = NumberRange.new(0.65, 1.15)
+		wfDrops.Rate = 10
+		wfDrops.Speed = NumberRange.new(3.5, 6.0)
+		wfDrops.Acceleration = Vector3.new(0, -14, 0)
+		wfDrops.EmissionDirection = Enum.NormalId.Bottom
+		wfDrops.SpreadAngle = Vector2.new(16, 16)
+		wfDrops.LightEmission = 0.55
+		wfDrops.Parent = wfCurtain
 		-- Slim bioluminescent aqua center stream (zero whiteout glare!)
 		makeSmoothPart({
 			name = name .. "_Foam",
@@ -6532,6 +6718,20 @@ local function buildOceanicAtlasLandmarks(parent: Model, theme: TierTheme)
 			castShadow = false,
 			parent = lm,
 		})
+		-- Frothy rising splash mist billowing off the Infinity Waterfall basin!
+		local splash = Instance.new("ParticleEmitter")
+		splash.Name = "WaterfallSplashMist"
+		splash.Color = ColorSequence.new(Color3.fromRGB(178, 246, 255), Color3.fromRGB(246, 254, 255))
+		splash.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.30), NumberSequenceKeypoint.new(0.55, 0.72), NumberSequenceKeypoint.new(1, 0) })
+		splash.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.32), NumberSequenceKeypoint.new(1, 1) })
+		splash.Lifetime = NumberRange.new(0.6, 1.15)
+		splash.Rate = 12
+		splash.Speed = NumberRange.new(1.8, 3.6)
+		splash.Acceleration = Vector3.new(0, -4.5, 0)
+		splash.EmissionDirection = Enum.NormalId.Top
+		splash.SpreadAngle = Vector2.new(48, 48)
+		splash.LightEmission = 0.45
+		splash.Parent = pool
 		makeSmoothPart({
 			name = name .. "_PoolGlow",
 			size = Vector3.new(w * 0.65, 0.14, 1.1),
@@ -6947,6 +7147,15 @@ local function buildOceanicAtlasLandmarks(parent: Model, theme: TierTheme)
 	addInfinityWaterfall("InfinityWaterfall_Spire",   15.2, FLOOR3_Y + 6.0, FLOOR2_Y, -1.2, 2.0)
 	addInfinityWaterfall("InfinityWaterfall_Rear",     0.0, FLOOR3_Y, FLOOR1_Y, -11.6, 5.4)
 
+	-- 3rd-Floor Sky Garden Prestige Perks: Interactive Atlas Sky Telescope (West) & Palace Trophy Pedestal (East)!
+	makeSmoothPart({ name = "AtlasTelescopeStand", size = Vector3.new(0.42, 2.35, 0.42), cf = CFrame.new(-11.6, FLOOR3_Y + 1.175, 4.6), color = C_STONE_D, parent = lm })
+	local atlasScope = makeSmoothPart({ name = "AtlasSkyTelescope", size = Vector3.new(2.8, 0.48, 0.48), cf = CFrame.new(-11.6, FLOOR3_Y + 2.50, 4.6) * CFrame.Angles(0, math.rad(90), math.rad(16)), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	atlasScope.Shape = Enum.PartType.Cylinder
+	CollectionService:AddTag(atlasScope, "PalaceSkyTelescope")
+	makeSmoothPart({ name = "PalaceTrophyPlinth", size = Vector3.new(2.3, 1.70, 2.3), cf = CFrame.new(12.2, FLOOR3_Y + 0.85, 4.4), color = C_STONE_D, parent = lm })
+	makeSmoothPart({ name = "PalaceTrophyGoldRim", size = Vector3.new(2.55, 0.30, 2.55), cf = CFrame.new(12.2, FLOOR3_Y + 1.78, 4.4), color = C_GOLD, material = Enum.Material.Metal, parent = lm })
+	makeSmoothPart({ name = "PalaceTrophyAnchor", size = Vector3.new(0.4, 0.4, 0.4), cf = CFrame.new(12.2, FLOOR3_Y + 3.15, 4.4), color = C_AQUA, transparency = 1, castShadow = false, parent = lm })
+
 	-- Twin Front & Rear Royal Purple Atlas Banners (✦)
 	addAtlasBanner("AtlasBanner_FrontL", CFrame.new(-7.4, FLOOR3_Y - 1.0, 6.65), Vector3.new(2.15, 3.8, 0.14), Enum.NormalId.Back)
 	addAtlasBanner("AtlasBanner_FrontR", CFrame.new( 7.4, FLOOR3_Y - 1.0, 6.65), Vector3.new(2.15, 3.8, 0.14), Enum.NormalId.Back)
@@ -7134,20 +7343,20 @@ local function buildTheOceanicAtlas(): Model
 		defaultCanQuery = false,
 		lightColor = Color3.fromRGB(182, 132, 255),
 		lightOffset = Vector3.new(0, 3.6, 7.0),
-		lightRange = 30,
-		lightDayBrightness = 0.12,
-		lightNightBrightness = 1.05,
+		lightRange = 20,
+		lightDayBrightness = 0.10,
+		lightNightBrightness = 0.40,
 		tagAsRemodel = false,
 	})
 
 	-- Seven additional Night-Tide PointLights (8 total!): balanced for rich bioluminescent contrast with zero washout!
-	addNightLanternLight(model, "OrbitalApexLight", Vector3.new(1.0, 29.8, -2.4), Color3.fromRGB(158, 102, 248), 40, 1.25, 0.12)
-	addNightLanternLight(model, "AquaBeaconLight", Vector3.new(13.8, 28.2, -4.2), Color3.fromRGB(72, 222, 248), 38, 1.25, 0.12)
-	addNightLanternLight(model, "MegaDomeLight", Vector3.new(1.0, 18.2, -2.4), Color3.fromRGB(72, 212, 246), 30, 1.05, 0.12)
-	addNightLanternLight(model, "MantaAquariumLight", Vector3.new(0, 10.2, 2.2), Color3.fromRGB(72, 216, 246), 26, 0.98, 0.12)
-	addNightLanternLight(model, "SkyGardenLight", Vector3.new(-12.0, 17.5, 1.0), Color3.fromRGB(148, 122, 246), 28, 0.95, 0.12)
-	addNightLanternLight(model, "AtlasHallLight", Vector3.new(0, 5.2, -5.2), Color3.fromRGB(132, 158, 246), 26, 0.95, 0.12)
-	addNightLanternLight(model, "RearCascadeLight", Vector3.new(0, 6.2, -11.8), Color3.fromRGB(72, 224, 248), 28, 1.00, 0.12)
+	addNightLanternLight(model, "OrbitalApexLight", Vector3.new(1.0, 29.8, -2.4), Color3.fromRGB(148, 92, 244), 32, 0.66, 0.10)
+	addNightLanternLight(model, "AquaBeaconLight", Vector3.new(13.8, 28.2, -4.2), Color3.fromRGB(68, 212, 246), 30, 0.64, 0.10)
+	addNightLanternLight(model, "MegaDomeLight", Vector3.new(1.0, 18.2, -2.4), Color3.fromRGB(64, 206, 244), 22, 0.46, 0.10)
+	addNightLanternLight(model, "MantaAquariumLight", Vector3.new(0, 10.2, 2.2), Color3.fromRGB(64, 208, 244), 18, 0.38, 0.10)
+	addNightLanternLight(model, "SkyGardenLight", Vector3.new(-12.0, 17.5, 1.0), Color3.fromRGB(136, 110, 242), 20, 0.38, 0.10)
+	addNightLanternLight(model, "AtlasHallLight", Vector3.new(0, 5.2, -5.2), Color3.fromRGB(122, 146, 240), 16, 0.36, 0.10, true)
+	addNightLanternLight(model, "RearCascadeLight", Vector3.new(0, 6.2, -11.8), Color3.fromRGB(64, 214, 246), 18, 0.37, 0.10, true)
 
 	-- Build Landmarks (Walkable 3F Sky Garden, Symmetrical Stairs, Mega Manta Aquarium, Orbital Spire, 4 Waterfalls!)
 	buildOceanicAtlasLandmarks(model, theme)
@@ -7221,7 +7430,7 @@ local function scaleModelAroundFloor(model: Model, spec: TierLayoutSpec)
 				desc.Size = desc.Size * s
 				desc.CFrame = CFrame.new(newPos) * cf.Rotation
 			elseif desc:IsA("PointLight") then
-				desc.Range = math.clamp(desc.Range * math.clamp(s, 0.85, 1.35), 18, 56)
+				desc.Range = math.clamp(desc.Range * math.clamp(s, 0.85, 1.35), 14, 56)
 			end
 		end
 	end

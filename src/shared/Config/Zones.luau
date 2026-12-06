@@ -58,10 +58,10 @@ local List: { ZoneInfo } = {
 -- Strict Mythic drop-rate configuration:
 -- • ShallowDock: 0% (no Legendary or Mythic near harbor!)
 -- • DeepOcean (Open Sea): 0.05% (1 in 2,000) + ×2.0 Legendary weight (×3.0 in Hotspots!)
--- • CoralBay: 0.0001% (1 in 1,000,000)
+-- • CoralBay: 0.05% (1 in 2,000)
 -- • MythicZone: boosted 2.5% base up to 6.5% at max luck cap!
 local MythicRates = {
-	OutsideMythicZoneChance = 0.000001, -- 0.0001% (CoralBay)
+	OutsideMythicZoneChance = 0.0005,   -- 0.05% (CoralBay)
 	DeepOceanMythicChance = 0.0005,     -- 0.05% (1 in 2,000 far out in Open Sea!)
 	MythicZoneBaseChance = 0.025,       -- 2.5%
 	MythicZoneMaxChance = 0.065,        -- 6.5%

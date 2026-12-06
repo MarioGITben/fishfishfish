@@ -334,7 +334,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 
 	test("Mythic Zone boosted chances vs offshore-only DeepOcean / CoralBay / ShallowDock rules", function()
 		assert(RollService.getMythicChance("ShallowDock", 3.8) == 0, "ShallowDock must have 0% Mythic (offshore only)")
-		assert(math.abs(RollService.getMythicChance("CoralBay", 99.0) - 0.000001) < 1e-10, "CoralBay Mythic must be exact 0.0001%")
+		assert(math.abs(RollService.getMythicChance("CoralBay", 99.0) - 0.0005) < 1e-10, "CoralBay Mythic must be exact 0.05%")
 		assert(math.abs(RollService.getMythicChance("DeepOcean", 2.5) - 0.0005) < 1e-10, "DeepOcean Mythic must be exact 0.05%")
 		assert(math.abs(RollService.getMythicChance("MythicZone", 1.0) - 0.025) < 1e-6, "MythicZone base Mythic must be 2.5%")
 		assert(RollService.getMythicChance("MythicZone", 2.5) > 0.05, "MythicZone luck-boosted Mythic should exceed 5%")
@@ -444,9 +444,13 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 				end
 				if rod.id == "PrismaticIndexRod" then
 					assert(tip:FindFirstChild("PrismaticBlankAura") ~= nil, "PrismaticIndexRod missing PrismaticBlankAura Beam")
+					assert(tip:FindFirstChild("PrismaticBlankAuraB") ~= nil, "PrismaticIndexRod missing twin PrismaticBlankAuraB Beam")
+					assert(tip:FindFirstChild("AuraTip") ~= nil, "PrismaticIndexRod missing dedicated AuraTip attachment")
 					assert(tip:FindFirstChild("PrismaticAuraMotes") ~= nil, "PrismaticIndexRod missing PrismaticAuraMotes")
-					assert(tool:FindFirstChild("PrismaticTipHalo") ~= nil, "PrismaticIndexRod missing PrismaticTipHalo")
-					assert(tool:FindFirstChild("PrismaticOrbitShard_1") ~= nil and tool:FindFirstChild("PrismaticOrbitShard_3") ~= nil, "PrismaticIndexRod missing orbiting crystal shards")
+					assert(tip:FindFirstChild("RodStarFlare") ~= nil, "PrismaticIndexRod missing stylized RodStarFlare")
+					assert(tip:FindFirstChild("TipPlasmaArc_1") ~= nil, "PrismaticIndexRod missing crackling TipPlasmaArc_1")
+					assert(tool:FindFirstChild("TipEnergyCore") ~= nil and tool:FindFirstChild("TipEnergyHalo") ~= nil, "PrismaticIndexRod missing non-voxel TipEnergyCore/Halo")
+					assert(tool:FindFirstChild("PrismaticOrbitShard_1") == nil and tool:FindFirstChild("PrismaticTipHalo") == nil, "Old blocky Prismatic voxel shards/halo must be removed")
 				end
 				local parts, studs = 0, 0
 				for _, d in ipairs(tool:GetDescendants()) do
@@ -526,12 +530,14 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		local recDone = QuestService.computeReconciledStep(stuckData)
 		assert(recDone == 6, "Player who already owns Bag + AutoRod must auto-complete tutorial, got " .. tostring(recDone))
 
-		-- 4. Schema v4 -> v6 migration preserves data & initializes dailyStreak/potions/catchFilter/equippedTitle
-		local v4Legacy = { schemaVersion = 4, money = 777, bag = "CanvasSack", rods = { StarterRod = true }, customerLevel = 3 }
+		-- 4. Schema v4 -> v7 migration preserves data, initializes defaults & migrates legacy titles cleanly
+		local v4Legacy = { schemaVersion = 4, money = 777, bag = "CanvasSack", rods = { StarterRod = true }, customerLevel = 3, equippedTitle = "NoviceAngler" }
 		local migrated = DataService.reconcile(v4Legacy)
 		assert(migrated.schemaVersion == 7 and migrated.money == 777 and migrated.customerLevel == 3 and migrated.potions.LuckPotion == 0, "v4->v7 migration failed")
 		assert(type(migrated.catchFilter) == "table" and migrated.catchFilter.Common == true and migrated.catchFilter.Mythic == true, "catchFilter defaults missing")
-		assert(migrated.equippedTitle == "NoviceAngler", "equippedTitle default missing")
+		assert(migrated.equippedTitle == nil, "Removed starter title must reconcile cleanly to nil")
+		local migratedArchivist = DataService.reconcile({ schemaVersion = 6, equippedTitle = "MasterCollector" })
+		assert(migratedArchivist.equippedTitle == "HarborArchivist", "Legacy MasterCollector must migrate to HarborArchivist")
 	end)
 
 	test("Phase 7: CaptainRod+ Rarity Filter, Titles, Permanent Index & Obstacle-Free Auto-Sail", function()
@@ -545,19 +551,48 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(RodsConfig.canUseCatchFilter("GoldenBrickRod") == true, "GoldenBrickRod MUST unlock catch filter")
 		assert(RodsConfig.canUseCatchFilter("PrismaticIndexRod") == true, "PrismaticIndexRod MUST unlock catch filter")
 
-		-- 2. Titles unlock conditions (NoviceAngler, ProFisher, HarborCaptain, MythicChampion)
-		assert(#TitlesConfig.List == 9, "Expected 9 player titles")
+		-- 2. Exclusive 6 Prestige Titles & exact unlock conditions
+		assert(#TitlesConfig.List == 6, "Expected exactly 6 prestige titles, got " .. tostring(#TitlesConfig.List))
+		assert(TitlesConfig.ById.NoviceAngler == nil and TitlesConfig.ById.MasterCollector == nil and TitlesConfig.ById.ProFisher == nil, "Removed titles must not exist")
 		local td = DataService.createDefaultData()
-		assert(TitlesConfig.isUnlocked("NoviceAngler", td) == true)
-		assert(TitlesConfig.isUnlocked("ProFisher", td) == false)
-		td.level = 5
-		assert(TitlesConfig.isUnlocked("ProFisher", td) == true, "ProFisher must unlock at Lv.5")
-		assert(TitlesConfig.isUnlocked("HarborCaptain", td) == false)
-		td.boats.Rowboat = true
-		assert(TitlesConfig.isUnlocked("HarborCaptain", td) == true, "HarborCaptain must unlock when owning a boat")
+		assert(td.equippedTitle == nil, "Default equippedTitle must be nil")
+		assert(TitlesConfig.isUnlocked("HarborArchivist", td) == false)
+		assert(TitlesConfig.isUnlocked("SovereignOfTheTides", td) == false)
+		assert(TitlesConfig.isUnlocked("OceanLegend", td) == false)
 		assert(TitlesConfig.isUnlocked("MythicChampion", td) == false)
-		td.index.PoseidonsTridentFish = { caught = 1, bestWeight = 20, mutations = {} }
+		assert(TitlesConfig.isUnlocked("PrismOfTheFirstSea", td) == false)
+		assert(TitlesConfig.isUnlocked("AbyssalLaureate", td) == false)
+
+		-- Ocean Legend: Lv.12 or Golden/Prismatic rod
+		td.level = 12
+		assert(TitlesConfig.isUnlocked("OceanLegend", td) == true, "OceanLegend must unlock at Lv.12")
+
+		-- Sovereign of the Tides: any 1 Legendary fish
+		td.index.SunburstMarlin = { caught = 1, bestWeight = 24, mutations = {} }
+		assert(TitlesConfig.isUnlocked("SovereignOfTheTides", td) == true, "SovereignOfTheTides must unlock on any Legendary catch")
+
+		-- Prism of the First Sea: any 0.05% Base Mythic (HarborKingKoi or PrismaticLeviathan)
+		local prismData = DataService.createDefaultData()
+		prismData.index.PrismaticLeviathan = { caught = 1, bestWeight = 40, mutations = {} }
+		assert(TitlesConfig.isUnlocked("PrismOfTheFirstSea", prismData) == true, "PrismOfTheFirstSea must unlock on PrismaticLeviathan (0.05% base)")
+		assert(TitlesConfig.isUnlocked("AbyssalLaureate", prismData) == false, "0.05% Mythic must NOT unlock AbyssalLaureate")
+		local prismData2 = DataService.createDefaultData()
+		prismData2.index.HarborKingKoi = { caught = 1, bestWeight = 18, mutations = {} }
+		assert(TitlesConfig.isUnlocked("PrismOfTheFirstSea", prismData2) == true, "PrismOfTheFirstSea must unlock on HarborKingKoi (0.05% base)")
+
+		-- Abyssal Laureate: 1.50% Base Mythic (PoseidonsTridentFish) + Mythic Champion
+		td.index.PoseidonsTridentFish = { caught = 1, bestWeight = 50, mutations = {} }
+		assert(TitlesConfig.isUnlocked("AbyssalLaureate", td) == true, "AbyssalLaureate must unlock on PoseidonsTridentFish (1.50% base)")
 		assert(TitlesConfig.isUnlocked("MythicChampion", td) == true, "MythicChampion must unlock on Mythic catch")
+
+		-- Harbor Archivist: 15 unique Fish Index species
+		local archData = DataService.createDefaultData()
+		for i = 1, 14 do
+			archData.index[FishConfig.List[i].id] = { caught = 1, bestWeight = 2, mutations = {} }
+		end
+		assert(TitlesConfig.isUnlocked("HarborArchivist", archData) == false, "HarborArchivist must require 15 species")
+		archData.index[FishConfig.List[15].id] = { caught = 1, bestWeight = 2, mutations = {} }
+		assert(TitlesConfig.isUnlocked("HarborArchivist", archData) == true, "HarborArchivist must unlock at 15 species")
 
 		-- 3. Permanent Fish Index: selling/removing fish NEVER drops caught count
 		assert(type(InventoryService.onHighRaritySold) == "function")
@@ -1385,6 +1420,57 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			end
 			stall:Destroy()
 		end
+	end)
+
+	test("Bugfix Suite: Non-voxel Rod VFX palettes, ~1.65x Held Fish Upscale, Boat LinVel & Anchor-free WaterCheck", function()
+		local RodToolService = require(Services.RodToolService)
+		local BoatBuilder = require(Shared.Util.BoatBuilder)
+		local WaterCheck = require(Shared.Util.WaterCheck)
+
+		-- 1. All 6 rods expose stylized EnergyPalette & build clean non-voxel Lv.5 VFX
+		for _, rod in ipairs(RodsConfig.List) do
+			local ep = RodModelBuilder.getEnergyPalette(rod.id)
+			assert(ep ~= nil and ep.core ~= nil and ep.mid ~= nil and ep.outer ~= nil, rod.id .. " missing EnergyPalette")
+			local tool = RodModelBuilder.buildRodTool(rod.id, 5)
+			local tip = tool:FindFirstChild("Tip", true)
+			assert(tip ~= nil and tip:FindFirstChild("RodStarFlare") ~= nil, rod.id .. " Lv.5 missing stylized RodStarFlare")
+			assert(tool:FindFirstChild("TipEnergyCore") ~= nil and tool:FindFirstChild("TipEnergyHalo") ~= nil, rod.id .. " Lv.5 missing TipEnergyCore/Halo")
+			tool:Destroy()
+		end
+
+		-- 2. Held fish ~1.65x upscale & bounding-box-based FlexFishTag clearance
+		assert(math.abs(RodToolService.HELD_FISH_UPSCALE - 1.65) < 0.01)
+		local minnowScale = RodToolService.computeHeldFishScale("SunnyMinnow", "Common", 0.4)
+		local marlinScale = RodToolService.computeHeldFishScale("SunburstMarlin", "Legendary", 38.0)
+		local whaleScale = RodToolService.computeHeldFishScale("CelestialWhale", "Mythic", 520.0)
+		assert(minnowScale >= 1.45 and minnowScale <= 1.55, "SunnyMinnow min held scale out of range: " .. tostring(minnowScale))
+		assert(marlinScale >= 3.15 and marlinScale <= 3.35, "SunburstMarlin max held scale out of range: " .. tostring(marlinScale))
+		assert(whaleScale >= 3.90 and whaleScale <= 4.20, "CelestialWhale max held scale out of range: " .. tostring(whaleScale))
+
+		local sampleTool = RodToolService.buildFlexFishTool({
+			uid = "test_uid_1",
+			fishId = "SunburstMarlin",
+			rarity = "Legendary",
+			weight = 30.0,
+			value = 420,
+			source = "Rod",
+		})
+		assert(sampleTool:GetAttribute("FlexFishScale") ~= nil and (sampleTool:GetAttribute("FlexFishScale") :: number) > 2.5)
+		local tag = sampleTool:FindFirstChild("FlexFishTag", true)
+		assert(tag ~= nil and tag:IsA("BillboardGui") and tag.StudsOffset.Y >= 2.5, "FlexFishTag must clear upscaled fish body")
+		sampleTool:Destroy()
+
+		-- 3. All 3 boats configure deterministic LinearVelocity ForceLimitMode & Anchor-free WaterCheck copy
+		for _, boat in ipairs(BoatsConfig.List) do
+			local bm = BoatBuilder.build(boat.id, CFrame.new(0, 0.85, 0))
+			local hull = bm.PrimaryPart
+			local lv = if hull then hull:FindFirstChild("BoatLinVel") else nil
+			assert(lv ~= nil and lv:IsA("LinearVelocity") and lv.ForceLimitMode == Enum.ForceLimitMode.Magnitude, boat.id .. " BoatLinVel ForceLimitMode mismatch")
+			assert(bm:FindFirstChild("DriverSeat") ~= nil, boat.id .. " missing DriverSeat")
+			bm:Destroy()
+		end
+		local boatMsg = string.lower(WaterCheck.getReasonMessage("BoatMoving"))
+		assert(string.find(boatMsg, "anchor", 1, true) == nil, "BoatMoving message must not mention removed Anchor button: " .. boatMsg)
 	end)
 
 	return {

@@ -183,7 +183,7 @@ function CatchPopupController.show(result: any)
 
 	if type(result.fishId) == "string" and fishViewport then
 		local firstMut = if #mutList > 0 then mutList[1] else nil
-		local _, centerPos, maxDim = ChunkyUI.setViewportFish(fishViewport, result.fishId, false, firstMut)
+		local _, centerPos, maxDim = ChunkyUI.setViewportFish(fishViewport, result.fishId, false, firstMut, 1.22)
 		fishViewport.Visible = true
 		if sunburstFrame then
 			sunburstFrame.Visible = true
@@ -199,8 +199,8 @@ function CatchPopupController.show(result: any)
 		local vpCam = fishViewport.CurrentCamera
 		local startT = os.clock()
 		local shouldSpinCam = (isHighRarity or #mutList > 0) and centerPos ~= nil and maxDim ~= nil and vpCam ~= nil
-		local radius = if maxDim then maxDim * 1.65 else 2.5
-		local camY = if maxDim then maxDim * 0.36 else 0.5
+		local radius = if maxDim then maxDim * 1.35 else 2.1
+		local camY = if maxDim then maxDim * 0.30 else 0.42
 		local spinSpeed = if rarity == "Mythic" then 1.55 elseif rarity == "Legendary" then 1.35 else 1.1
 		local burstSpeed = if rarity == "Mythic" then 42 elseif isHighRarity then 28 else 18
 		spinConn = RunService.RenderStepped:Connect(function()
@@ -336,7 +336,7 @@ function CatchPopupController.Init()
 
 	popupFrame = ChunkyUI.createPanel({
 		name = "CatchPopup",
-		size = UDim2.fromOffset(364, 268),
+		size = UDim2.fromOffset(382, 294),
 		position = UDim2.new(0.5, 0, 0.34, 0),
 		anchorPoint = Vector2.new(0.5, 0.5),
 		bgColor = Palette.Colors.DarkPanelBg,
@@ -392,11 +392,11 @@ function CatchPopupController.Init()
 		stroke = true,
 	})
 
-	-- Generous 3D Fish Preview Model inside the Catch Popup + rotating Sunburst Glow for Epic+!
+	-- Generous Upscaled 3D Fish Preview Model inside the Catch Popup + rotating Sunburst Glow for Epic+!
 	local vpFrame = ChunkyUI.createPanel({
 		name = "FishThumbFrame",
-		size = UDim2.fromOffset(116, 80),
-		position = UDim2.new(0.5, 0, 0, 40),
+		size = UDim2.fromOffset(150, 102),
+		position = UDim2.new(0.5, 0, 0, 42),
 		anchorPoint = Vector2.new(0.5, 0),
 		bgColor = Palette.Colors.DarkInnerBg,
 		parent = popupFrame,
@@ -406,7 +406,7 @@ function CatchPopupController.Init()
 
 	local burst = Instance.new("Frame")
 	burst.Name = "SunburstRays"
-	burst.Size = UDim2.fromOffset(150, 150)
+	burst.Size = UDim2.fromOffset(186, 186)
 	burst.Position = UDim2.fromScale(0.5, 0.5)
 	burst.AnchorPoint = Vector2.new(0.5, 0.5)
 	burst.BackgroundTransparency = 1
@@ -416,7 +416,7 @@ function CatchPopupController.Init()
 	for rIdx = 0, 5 do
 		local ray = Instance.new("Frame")
 		ray.Name = "Ray_" .. tostring(rIdx)
-		ray.Size = UDim2.fromOffset(14, 146)
+		ray.Size = UDim2.fromOffset(16, 182)
 		ray.Position = UDim2.fromScale(0.5, 0.5)
 		ray.AnchorPoint = Vector2.new(0.5, 0.5)
 		ray.Rotation = rIdx * 30
@@ -430,7 +430,7 @@ function CatchPopupController.Init()
 
 	fishViewport = Instance.new("ViewportFrame")
 	fishViewport.Name = "CatchFishViewport"
-	fishViewport.Size = UDim2.fromScale(0.95, 0.95)
+	fishViewport.Size = UDim2.fromScale(0.98, 0.98)
 	fishViewport.Position = UDim2.fromScale(0.5, 0.5)
 	fishViewport.AnchorPoint = Vector2.new(0.5, 0.5)
 	fishViewport.BackgroundTransparency = 1
@@ -442,7 +442,7 @@ function CatchPopupController.Init()
 		name = "FishName",
 		text = "Sunny Minnow",
 		size = UDim2.new(1, -20, 0, 32),
-		position = UDim2.new(0, 10, 0, 124),
+		position = UDim2.new(0, 10, 0, 148),
 		textColor = Color3.fromRGB(255, 255, 255),
 		textSize = 25,
 		parent = popupFrame,
@@ -452,8 +452,8 @@ function CatchPopupController.Init()
 
 	rarityBadge = ChunkyUI.createPanel({
 		name = "RarityBadge",
-		size = UDim2.fromOffset(156, 26),
-		position = UDim2.new(0.5, 0, 0, 160),
+		size = UDim2.fromOffset(168, 28),
+		position = UDim2.new(0.5, 0, 0, 184),
 		anchorPoint = Vector2.new(0.5, 0),
 		bgColor = Palette.Colors.Water,
 		parent = popupFrame,
@@ -479,7 +479,7 @@ function CatchPopupController.Init()
 		name = "Mutation",
 		text = "",
 		size = UDim2.new(1, -20, 0, 22),
-		position = UDim2.new(0, 10, 0, 190),
+		position = UDim2.new(0, 10, 0, 216),
 		textColor = Palette.Colors.Highlight,
 		textSize = 15,
 		parent = popupFrame,
@@ -492,7 +492,7 @@ function CatchPopupController.Init()
 		name = "Stats",
 		text = "1.2 kg • Worth $15",
 		size = UDim2.new(1, -20, 0, 24),
-		position = UDim2.new(0, 10, 0, 216),
+		position = UDim2.new(0, 10, 0, 242),
 		textColor = Color3.fromRGB(216, 244, 228),
 		textSize = 17,
 		parent = popupFrame,

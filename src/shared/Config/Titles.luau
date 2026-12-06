@@ -1,7 +1,13 @@
 --!strict
 
--- Unlockable & Equippable Overhead Player Titles (e.g. Novice Angler -> Pro Fisher -> Mythic Champion):
--- Displayed as a crisp colored overhead pill above each player's head and selectable in Inventory -> Titles!
+-- Exclusive Prestige Overhead Player Titles (6 Prestige Titles — background-free floating gradient text + 3D VFX!):
+-- Displayed above each player's head with per-title animated letter gradients & stylized particle motifs,
+-- and previewable/equippable in Inventory -> Titles!
+
+local FishConfig = require(script.Parent.Fish)
+local ZonesConfig = require(script.Parent.Zones)
+
+export type TitleVfxStyle = "Archivist" | "Sovereign" | "Ocean" | "Mythic" | "Prism" | "Abyssal"
 
 export type TitleDef = {
 	id: string,
@@ -9,97 +15,161 @@ export type TitleDef = {
 	icon: string,
 	color: Color3,
 	accentColor: Color3,
+	gradientColors: { Color3 },
+	particlePrimary: Color3,
+	particleSecondary: Color3,
+	vfxStyle: TitleVfxStyle,
 	requirementText: string,
 	order: number,
 }
 
+local LegacyMigrations: { [string]: string } = {
+	MasterCollector = "HarborArchivist",
+}
+
 local List: { TitleDef } = {
 	{
-		id = "NoviceAngler",
-		displayName = "Novice Angler",
-		icon = "🎣",
-		color = Color3.fromRGB(118, 186, 242),
-		accentColor = Color3.fromRGB(58, 128, 212),
-		requirementText = "Starter title (Unlocked!)",
+		id = "HarborArchivist",
+		displayName = "Harbor Archivist",
+		icon = "📖",
+		color = Color3.fromRGB(246, 214, 118),
+		accentColor = Color3.fromRGB(84, 224, 178),
+		gradientColors = {
+			Color3.fromRGB(255, 232, 138),
+			Color3.fromRGB(244, 188, 76),
+			Color3.fromRGB(92, 232, 186),
+		},
+		particlePrimary = Color3.fromRGB(255, 224, 118),
+		particleSecondary = Color3.fromRGB(92, 234, 184),
+		vfxStyle = "Archivist",
+		requirementText = "Discover 15 unique Fish Index species",
 		order = 1,
 	},
 	{
-		id = "PierFisher",
-		displayName = "Pier Fisher",
-		icon = "🐟",
-		color = Color3.fromRGB(62, 214, 124),
-		accentColor = Color3.fromRGB(32, 152, 82),
-		requirementText = "Catch 15 total fish",
+		id = "SovereignOfTheTides",
+		displayName = "Sovereign of the Tides",
+		icon = "👑",
+		color = Color3.fromRGB(255, 214, 68),
+		accentColor = Color3.fromRGB(255, 138, 36),
+		gradientColors = {
+			Color3.fromRGB(255, 246, 162),
+			Color3.fromRGB(255, 198, 46),
+			Color3.fromRGB(255, 128, 32),
+		},
+		particlePrimary = Color3.fromRGB(255, 222, 78),
+		particleSecondary = Color3.fromRGB(255, 148, 44),
+		vfxStyle = "Sovereign",
+		requirementText = "Collect any Legendary fish",
 		order = 2,
-	},
-	{
-		id = "ReefHunter",
-		displayName = "Reef Hunter",
-		icon = "🌊",
-		color = Color3.fromRGB(54, 214, 242),
-		accentColor = Color3.fromRGB(28, 146, 198),
-		requirementText = "Discover 8 unique Fish Index species",
-		order = 3,
-	},
-	{
-		id = "ProFisher",
-		displayName = "Pro Fisher",
-		icon = "⭐",
-		color = Color3.fromRGB(255, 206, 54),
-		accentColor = Color3.fromRGB(224, 142, 28),
-		requirementText = "Catch 50 fish OR reach Level 5",
-		order = 4,
-	},
-	{
-		id = "HarborCaptain",
-		displayName = "Harbor Captain",
-		icon = "⛵",
-		color = Color3.fromRGB(72, 142, 255),
-		accentColor = Color3.fromRGB(36, 78, 192),
-		requirementText = "Own any Boat from the Harbor Shop",
-		order = 5,
-	},
-	{
-		id = "MarketMogul",
-		displayName = "Market Mogul",
-		icon = "🏪",
-		color = Color3.fromRGB(246, 158, 52),
-		accentColor = Color3.fromRGB(192, 96, 26),
-		requirementText = "Earn $5,000 total cash",
-		order = 6,
-	},
-	{
-		id = "MasterCollector",
-		displayName = "Master Collector",
-		icon = "📖",
-		color = Color3.fromRGB(196, 108, 255),
-		accentColor = Color3.fromRGB(122, 54, 204),
-		requirementText = "Discover 15 unique Fish Index species",
-		order = 7,
 	},
 	{
 		id = "OceanLegend",
 		displayName = "Ocean Legend",
-		icon = "👑",
-		color = Color3.fromRGB(255, 224, 92),
-		accentColor = Color3.fromRGB(232, 152, 24),
+		icon = "🌊",
+		color = Color3.fromRGB(84, 234, 255),
+		accentColor = Color3.fromRGB(36, 132, 255),
+		gradientColors = {
+			Color3.fromRGB(186, 252, 255),
+			Color3.fromRGB(64, 224, 255),
+			Color3.fromRGB(42, 132, 255),
+		},
+		particlePrimary = Color3.fromRGB(96, 240, 255),
+		particleSecondary = Color3.fromRGB(52, 148, 255),
+		vfxStyle = "Ocean",
 		requirementText = "Reach Level 12 OR own Golden Brick / Prismatic Rod",
-		order = 8,
+		order = 3,
 	},
 	{
 		id = "MythicChampion",
 		displayName = "Mythic Champion",
 		icon = "🔱",
-		color = Color3.fromRGB(92, 244, 255),
-		accentColor = Color3.fromRGB(238, 86, 212),
+		color = Color3.fromRGB(255, 114, 232),
+		accentColor = Color3.fromRGB(84, 242, 255),
+		gradientColors = {
+			Color3.fromRGB(255, 108, 226),
+			Color3.fromRGB(92, 244, 255),
+			Color3.fromRGB(255, 218, 86),
+		},
+		particlePrimary = Color3.fromRGB(255, 112, 232),
+		particleSecondary = Color3.fromRGB(86, 244, 255),
+		vfxStyle = "Mythic",
 		requirementText = "Catch any Mythic fish",
-		order = 9,
+		order = 4,
+	},
+	{
+		id = "PrismOfTheFirstSea",
+		displayName = "Prism of the First Sea",
+		icon = "💎",
+		color = Color3.fromRGB(255, 142, 236),
+		accentColor = Color3.fromRGB(96, 248, 255),
+		gradientColors = {
+			Color3.fromRGB(255, 96, 198),
+			Color3.fromRGB(255, 224, 72),
+			Color3.fromRGB(78, 246, 255),
+			Color3.fromRGB(182, 114, 255),
+		},
+		particlePrimary = Color3.fromRGB(255, 138, 242),
+		particleSecondary = Color3.fromRGB(96, 248, 255),
+		vfxStyle = "Prism",
+		requirementText = "Collect a 0.05% Base Mythic fish (Harbor King Koi or Prismatic Coral Dragon)",
+		order = 5,
+	},
+	{
+		id = "AbyssalLaureate",
+		displayName = "Abyssal Laureate",
+		icon = "🌌",
+		color = Color3.fromRGB(154, 134, 255),
+		accentColor = Color3.fromRGB(78, 242, 255),
+		gradientColors = {
+			Color3.fromRGB(132, 92, 255),
+			Color3.fromRGB(78, 214, 255),
+			Color3.fromRGB(218, 248, 255),
+		},
+		particlePrimary = Color3.fromRGB(136, 98, 255),
+		particleSecondary = Color3.fromRGB(82, 244, 255),
+		vfxStyle = "Abyssal",
+		requirementText = "Collect a 1.50% Base Mythic fish (Poseidon's Trident Fish)",
+		order = 6,
 	},
 }
 
 local ById: { [string]: TitleDef } = {}
 for _, t in ipairs(List) do
 	ById[t.id] = t
+end
+
+-- Computes a Mythic fish's canonical home-zone base catch chance (at luck = 1.0)
+local function getMythicHomeBaseChance(fish: FishConfig.FishInfo): number
+	if fish.rarity ~= "Mythic" then
+		return 0
+	end
+	local rates = ZonesConfig.MythicRates
+	if fish.zone == "DeepOcean" then
+		return rates.DeepOceanMythicChance or 0.0005
+	elseif fish.zone == "CoralBay" then
+		return rates.OutsideMythicZoneChance or 0.0005
+	elseif fish.zone == "MythicZone" then
+		local otherCount = 0
+		for _, f in ipairs(FishConfig.List) do
+			if f.rarity == "Mythic" and f.id ~= rates.MythicZoneFeaturedFishId then
+				otherCount += 1
+			end
+		end
+		if fish.id == rates.MythicZoneFeaturedFishId then
+			return rates.MythicZoneBaseChance * (if otherCount == 0 then 1.0 else rates.MythicZoneFeaturedWeight)
+		elseif otherCount > 0 then
+			return rates.MythicZoneBaseChance * (1.0 - rates.MythicZoneFeaturedWeight) / otherCount
+		end
+	end
+	return 0
+end
+
+local function isBaseRateMythic(fish: FishConfig.FishInfo, targetChance: number): boolean
+	if fish.rarity ~= "Mythic" then
+		return false
+	end
+	local baseChance = getMythicHomeBaseChance(fish)
+	return math.abs(baseChance - targetChance) < 1e-5
 end
 
 local function countIndex(data: any): number
@@ -114,16 +184,14 @@ local function countIndex(data: any): number
 	return n
 end
 
-local FishConfig = require(script.Parent.Fish)
-
-local function hasMythicDiscovery(data: any): boolean
+local function hasRarityDiscovery(data: any, rarityName: string): boolean
 	if type(data) ~= "table" or type(data.index) ~= "table" then
 		return false
 	end
 	for fishId, entry in pairs(data.index) do
 		if type(entry) == "table" and (tonumber(entry.caught) or 0) > 0 then
 			local fishDef = FishConfig.ById[fishId]
-			if fishDef and fishDef.rarity == "Mythic" then
+			if fishDef and fishDef.rarity == rarityName then
 				return true
 			end
 		end
@@ -131,48 +199,76 @@ local function hasMythicDiscovery(data: any): boolean
 	return false
 end
 
-local function hasAnyBoat(data: any): boolean
-	if type(data) ~= "table" or type(data.boats) ~= "table" then
+local function hasBaseRateMythicDiscovery(data: any, targetChance: number): boolean
+	if type(data) ~= "table" or type(data.index) ~= "table" then
 		return false
 	end
-	for _, owned in pairs(data.boats) do
-		if owned == true then
-			return true
+	for fishId, entry in pairs(data.index) do
+		if type(entry) == "table" and (tonumber(entry.caught) or 0) > 0 then
+			local fishDef = FishConfig.ById[fishId]
+			if fishDef and isBaseRateMythic(fishDef, targetChance) then
+				return true
+			end
 		end
 	end
 	return false
 end
 
+-- Helper for Fish Index inspector: returns prestige titles specifically tied to catching `fishId`
+local function getFishUnlockTitles(fishId: string): { TitleDef }
+	local out: { TitleDef } = {}
+	local fish = FishConfig.ById[fishId]
+	if not fish then
+		return out
+	end
+	if fish.rarity == "Legendary" then
+		table.insert(out, ById.SovereignOfTheTides)
+	elseif fish.rarity == "Mythic" then
+		if isBaseRateMythic(fish, 0.0005) then
+			table.insert(out, ById.PrismOfTheFirstSea)
+		elseif isBaseRateMythic(fish, 0.015) then
+			table.insert(out, ById.AbyssalLaureate)
+		end
+		table.insert(out, ById.MythicChampion)
+	end
+	return out
+end
+
+-- Builds a ColorSequence from a TitleDef's gradientColors
+local function buildColorSequence(def: TitleDef): ColorSequence
+	local cols = def.gradientColors
+	if #cols <= 1 then
+		return ColorSequence.new(cols[1] or def.color)
+	end
+	local kps: { ColorSequenceKeypoint } = {}
+	for i, c in ipairs(cols) do
+		local t = (i - 1) / (#cols - 1)
+		table.insert(kps, ColorSequenceKeypoint.new(t, c))
+	end
+	return ColorSequence.new(kps)
+end
+
 -- Pure testable evaluator (shared by TitleService & BagController!)
 local function isUnlocked(titleId: string, data: any): boolean
-	if titleId == "NoviceAngler" then
-		return true
-	end
 	if type(data) ~= "table" then
 		return false
 	end
-	local catches = tonumber(data.stats and data.stats.totalCatches) or 0
-	local earned = tonumber(data.stats and data.stats.totalEarned) or 0
 	local level = tonumber(data.level) or 1
 	local idxCount = countIndex(data)
 	local rods = if type(data.rods) == "table" then data.rods else {}
 
-	if titleId == "PierFisher" then
-		return catches >= 15
-	elseif titleId == "ReefHunter" then
-		return idxCount >= 8
-	elseif titleId == "ProFisher" then
-		return catches >= 50 or level >= 5
-	elseif titleId == "HarborCaptain" then
-		return hasAnyBoat(data)
-	elseif titleId == "MarketMogul" then
-		return earned >= 5000
-	elseif titleId == "MasterCollector" then
+	if titleId == "HarborArchivist" then
 		return idxCount >= 15
+	elseif titleId == "SovereignOfTheTides" then
+		return hasRarityDiscovery(data, "Legendary")
 	elseif titleId == "OceanLegend" then
 		return level >= 12 or rods.GoldenBrickRod == true or rods.PrismaticIndexRod == true
 	elseif titleId == "MythicChampion" then
-		return hasMythicDiscovery(data)
+		return hasRarityDiscovery(data, "Mythic")
+	elseif titleId == "PrismOfTheFirstSea" then
+		return hasBaseRateMythicDiscovery(data, 0.0005)
+	elseif titleId == "AbyssalLaureate" then
+		return hasBaseRateMythicDiscovery(data, 0.015)
 	end
 	return false
 end
@@ -181,27 +277,21 @@ local function getProgressText(titleId: string, data: any): string
 	if isUnlocked(titleId, data) then
 		return "Unlocked!"
 	end
-	local catches = tonumber(data and data.stats and data.stats.totalCatches) or 0
-	local earned = tonumber(data and data.stats and data.stats.totalEarned) or 0
 	local level = tonumber(data and data.level) or 1
 	local idxCount = countIndex(data)
 
-	if titleId == "PierFisher" then
-		return string.format("Catch 15 fish (%d/15)", catches)
-	elseif titleId == "ReefHunter" then
-		return string.format("Discover 8 Fish Index (%d/8)", idxCount)
-	elseif titleId == "ProFisher" then
-		return string.format("50 fish (%d/50) or Lv.5 (Lv.%d)", catches, level)
-	elseif titleId == "HarborCaptain" then
-		return "Buy any Boat at the Harbor Shop"
-	elseif titleId == "MarketMogul" then
-		return string.format("Earn $5,000 ($%d/$5,000)", math.floor(earned))
-	elseif titleId == "MasterCollector" then
-		return string.format("Discover 15 Fish Index (%d/15)", idxCount)
+	if titleId == "HarborArchivist" then
+		return string.format("Discover 15 Fish Index species (%d/15)", idxCount)
+	elseif titleId == "SovereignOfTheTides" then
+		return "Collect any Legendary fish (0/1)"
 	elseif titleId == "OceanLegend" then
 		return string.format("Reach Lv.12 (Lv.%d) or own Golden/Prismatic Rod", level)
 	elseif titleId == "MythicChampion" then
-		return "Catch any Mythic fish!"
+		return "Catch any Mythic fish (0/1)"
+	elseif titleId == "PrismOfTheFirstSea" then
+		return "Collect a 0.05% Base Mythic fish (0/1)"
+	elseif titleId == "AbyssalLaureate" then
+		return "Collect a 1.50% Base Mythic fish (0/1)"
 	end
 	local def = ById[titleId]
 	return if def then def.requirementText else "Locked"
@@ -210,6 +300,9 @@ end
 return {
 	List = List,
 	ById = ById,
+	LegacyMigrations = LegacyMigrations,
 	isUnlocked = isUnlocked,
 	getProgressText = getProgressText,
+	getFishUnlockTitles = getFishUnlockTitles,
+	buildColorSequence = buildColorSequence,
 }

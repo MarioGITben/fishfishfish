@@ -514,23 +514,24 @@ function BagController.refresh(state: any)
 				end
 			end
 
-			-- Center 3D MagicaVoxel Fish Viewport (shows mutations!)
+			-- Center 3D MagicaVoxel Fish Viewport (upscaled non-HUD icon, shows mutations!)
 			ChunkyUI.createFishViewport({
 				parent = card,
 				fishId = item.fishId,
 				mutationId = mutId,
-				size = UDim2.fromScale(0.84, 0.56),
-				position = UDim2.fromScale(0.5, 0.42),
+				size = UDim2.fromScale(0.95, 0.64),
+				position = UDim2.fromScale(0.5, 0.38),
 				anchorPoint = Vector2.new(0.5, 0.5),
 				silhouette = false,
 				zIndex = 29,
+				zoomMult = 1.25,
 			})
 
 			-- Crisp Flat Pixel Bottom Nameplate Scrim (Fish Name + Rarity & Value)
 			local scrim = Instance.new("Frame")
 			scrim.Name = "CardScrim"
-			scrim.Size = UDim2.new(1, -8, 0, 34)
-			scrim.Position = UDim2.new(0, 4, 1, -38)
+			scrim.Size = UDim2.new(1, -8, 0, 40)
+			scrim.Position = UDim2.new(0, 4, 1, -44)
 			scrim.BackgroundColor3 = Palette.Colors.DarkInnerBg
 			scrim.BackgroundTransparency = 0.14
 			scrim.BorderSizePixel = 0
@@ -541,7 +542,7 @@ function BagController.refresh(state: any)
 			local nameLbl = ChunkyUI.createLabel({
 				name = "FishName",
 				text = if fish then fish.displayName else tostring(item.fishId),
-				size = UDim2.new(1, -6, 0, 17),
+				size = UDim2.new(1, -6, 0, 20),
 				position = UDim2.new(0, 3, 0, 1),
 				textColor = Palette.Colors.SailCream,
 				textSize = 11,
@@ -554,8 +555,8 @@ function BagController.refresh(state: any)
 			local metaLbl = ChunkyUI.createLabel({
 				name = "FishMeta",
 				text = string.format("%s • %s", tier.displayName, Format.money(item.value or 0)),
-				size = UDim2.new(1, -6, 0, 14),
-				position = UDim2.new(0, 3, 0, 18),
+				size = UDim2.new(1, -6, 0, 17),
+				position = UDim2.new(0, 3, 0, 21),
 				textColor = tier.color,
 				textSize = 10,
 				parent = scrim,
@@ -680,7 +681,7 @@ function BagController.refresh(state: any)
 
 			local row = ChunkyUI.createPanel({
 				name = "RodRow_" .. rod.id,
-				size = UDim2.new(1, -8, 0, 76),
+				size = UDim2.new(1, -8, 0, 84),
 				position = UDim2.new(0, 0, 0, 0),
 				bgColor = Palette.Colors.DarkCardBg,
 				cornerRadius = UDim.new(0, 11),
@@ -921,34 +922,41 @@ function BagController.refresh(state: any)
 	elseif activeTab == "Titles" then
 		emptyLbl.Visible = false
 		local order = 0
-		local eqTitleId = tostring(state.equippedTitle or "NoviceAngler")
-		local eqDef = TitlesConfig.ById[eqTitleId] or TitlesConfig.ById.NoviceAngler
+		local rawTitleId = if type(state.equippedTitle) == "string" and state.equippedTitle ~= "" then state.equippedTitle else nil
+		local eqDef = if rawTitleId then TitlesConfig.ById[rawTitleId] else nil
 
 		order += 1
 		local banner = ChunkyUI.createPanel({
 			name = "EquippedTitleBanner",
-			size = UDim2.new(1, -8, 0, 40),
+			size = UDim2.new(1, -8, 0, 46),
 			position = UDim2.new(0, 0, 0, 0),
 			bgColor = Palette.Colors.DarkInnerBg,
 			cornerRadius = UDim.new(0, 10),
-			strokeColor = eqDef.color,
+			strokeColor = if eqDef then eqDef.color else Palette.Colors.PixelBorder,
 			strokeThickness = 2.2,
 			parent = listScroll,
 			zIndex = 27,
 		})
 		banner.LayoutOrder = order
 
-		ChunkyUI.createLabel({
+		local bannerLbl = ChunkyUI.createLabel({
 			name = "EqTitleLbl",
-			text = string.format("Overhead Title: %s %s", eqDef.icon, eqDef.displayName),
+			text = if eqDef
+				then string.format("Overhead Title: %s %s  ✨", eqDef.icon, eqDef.displayName)
+				else "Overhead Title: None — Unlock a prestige title below!",
 			size = UDim2.new(1, -16, 1, 0),
 			position = UDim2.new(0, 8, 0, 0),
-			textColor = eqDef.color,
-			textSize = 14,
+			textColor = if eqDef then Color3.fromRGB(255, 255, 255) else Palette.Colors.DarkMutedText,
+			textSize = 15,
 			parent = banner,
 			zIndex = 28,
 			stroke = true,
 		})
+		if eqDef then
+			local bGrad = Instance.new("UIGradient")
+			bGrad.Color = TitlesConfig.buildColorSequence(eqDef)
+			bGrad.Parent = bannerLbl
+		end
 
 		local shownTitles = 0
 		for _, def in ipairs(TitlesConfig.List) do
@@ -956,10 +964,10 @@ function BagController.refresh(state: any)
 				shownTitles += 1
 				order += 1
 				local unlocked = TitlesConfig.isUnlocked(def.id, state)
-				local isEq = (eqTitleId == def.id)
+				local isEq = (eqDef ~= nil and eqDef.id == def.id)
 				local row = ChunkyUI.createPanel({
 					name = "TitleRow_" .. def.id,
-					size = UDim2.new(1, -8, 0, 64),
+					size = UDim2.new(1, -8, 0, 74),
 					position = UDim2.new(0, 0, 0, 0),
 					bgColor = Palette.Colors.DarkCardBg,
 					cornerRadius = UDim.new(0, 11),
@@ -973,23 +981,28 @@ function BagController.refresh(state: any)
 				local tLbl = ChunkyUI.createLabel({
 					name = "Title",
 					text = string.format("%s %s", def.icon, def.displayName),
-					size = UDim2.new(1, -124, 0, 22),
+					size = UDim2.new(1, -132, 0, 26),
 					position = UDim2.new(0, 12, 0, 7),
-					textColor = if unlocked then def.color else Palette.Colors.DarkMutedText,
-					textSize = 15,
+					textColor = if unlocked then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(185, 192, 206),
+					textSize = 16,
 					xAlign = Enum.TextXAlignment.Left,
 					parent = row,
 					zIndex = 28,
 					stroke = true,
 				})
 				tLbl.TextTruncate = Enum.TextTruncate.AtEnd
+				-- Render each prestige title's actual overhead gradient right inside the Titles tab preview!
+				local rowGrad = Instance.new("UIGradient")
+				rowGrad.Color = TitlesConfig.buildColorSequence(def)
+				rowGrad.Transparency = NumberSequence.new(if unlocked then 0 else 0.35)
+				rowGrad.Parent = tLbl
 
 				local progTxt = TitlesConfig.getProgressText(def.id, state)
 				local sLbl = ChunkyUI.createLabel({
 					name = "Sub",
-					text = if unlocked then def.requirementText else progTxt,
-					size = UDim2.new(1, -124, 0, 28),
-					position = UDim2.new(0, 12, 0, 30),
+					text = if unlocked then (def.requirementText .. "  •  ✨ Floating VFX") else progTxt,
+					size = UDim2.new(1, -132, 0, 32),
+					position = UDim2.new(0, 12, 0, 35),
 					textColor = if unlocked then Color3.fromRGB(168, 236, 186) else Palette.Colors.DarkMutedText,
 					textSize = 11,
 					xAlign = Enum.TextXAlignment.Left,
@@ -998,19 +1011,21 @@ function BagController.refresh(state: any)
 				})
 				sLbl.TextWrapped = true
 
-				local btnTxt = if isEq then "EQUIPPED" elseif unlocked then "EQUIP" else "LOCKED"
+				local btnTxt = if isEq then "UNEQUIP" elseif unlocked then "EQUIP" else "LOCKED"
 				local btnCol = if isEq then Palette.Colors.HeaderGold elseif unlocked then Palette.Colors.Success else disabledCol
 				ChunkyUI.createGlossyButton({
 					name = "EquipTitleBtn",
 					text = btnTxt,
-					size = UDim2.fromOffset(96, 40),
+					size = UDim2.fromOffset(104, 42),
 					position = UDim2.new(1, -10, 0.5, 0),
 					anchorPoint = Vector2.new(1, 0.5),
 					color = btnCol,
 					textSize = 12,
 					parent = row,
 					zIndex = 28,
-					onClick = if unlocked and not isEq then function()
+					onClick = if isEq then function()
+						Net.get("EquipTitle"):FireServer("")
+					end elseif unlocked then function()
 						Net.get("EquipTitle"):FireServer(def.id)
 					end else nil,
 				})
@@ -1203,7 +1218,7 @@ function BagController.mount(menusGui: ScreenGui)
 	gridPad.Parent = fishGridScroll
 
 	local fishGridLayout = Instance.new("UIGridLayout")
-	fishGridLayout.CellSize = UDim2.fromOffset(112, 124)
+	fishGridLayout.CellSize = UDim2.fromOffset(124, 140)
 	fishGridLayout.CellPadding = UDim2.fromOffset(7, 7)
 	fishGridLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	fishGridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
@@ -1211,9 +1226,9 @@ function BagController.mount(menusGui: ScreenGui)
 
 	recalcFishGrid = ChunkyUI.bindResponsiveGrid(fishGridScroll, fishGridLayout, {
 		minCols = 3,
-		maxCols = 6,
-		targetCellWidth = 116,
-		aspectRatio = 1.09,
+		maxCols = 5,
+		targetCellWidth = 124,
+		aspectRatio = 1.14,
 		padX = 7,
 		padY = 7,
 	})

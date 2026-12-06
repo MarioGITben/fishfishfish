@@ -109,9 +109,21 @@ local function lighten(c: Color3, amt: number): Color3
 	)
 end
 
--- Arcade font is slightly wider per glyph than FredokaOne; scale cleanly so legacy textSizes never clip!
+-- Arcade font is slightly wider per glyph than FredokaOne; keep it crisp & readable without shrinking small text!
 local function fitArcadeSize(rawSize: number): number
-	return math.max(8, math.floor(rawSize * 0.80 + 0.5))
+	return math.max(11, math.floor(rawSize * 0.96 + 0.5))
+end
+
+-- Global label legibility lift so small UI copy (9-15px) reads clearly across modals, cards, and HUD pills!
+local function scaleLabelSize(rawSize: number, useFont: Font): number
+	local boosted = if rawSize <= 15
+		then rawSize + 2
+		elseif rawSize <= 20 then rawSize + 1
+		else rawSize
+	if useFont == Palette.Fonts.Heading or useFont == Palette.Fonts.Banner then
+		return math.max(11, boosted)
+	end
+	return math.max(11, boosted)
 end
 
 -- Intentionally 0px no-op for Flat Retro Pixel-RPG aesthetic (keeps all 23 controllers backward-compatible!)
@@ -464,7 +476,7 @@ function ChunkyUI.createStripedHeader(props: {
 		sBox.PlaceholderColor3 = Palette.Colors.DarkMutedText
 		sBox.Text = ""
 		sBox.TextColor3 = Palette.Colors.SailCream
-		sBox.TextSize = 12
+		sBox.TextSize = 14
 		sBox.TextXAlignment = Enum.TextXAlignment.Left
 		sBox.TextTruncate = Enum.TextTruncate.AtEnd
 		sBox.ZIndex = z + 3
@@ -502,7 +514,7 @@ function ChunkyUI.createStripedHeader(props: {
 	elseif props.rightCounterText then
 		local counterPill = Instance.new("Frame")
 		counterPill.Name = "HeaderCounterPill"
-		counterPill.Size = UDim2.fromOffset(88, 30)
+		counterPill.Size = UDim2.fromOffset(98, 32)
 		counterPill.Position = UDim2.new(1, -52, 0.5, -1)
 		counterPill.AnchorPoint = Vector2.new(1, 0.5)
 		counterPill.BackgroundColor3 = Palette.Colors.DarkInnerBg
@@ -524,14 +536,14 @@ function ChunkyUI.createStripedHeader(props: {
 			text = props.rightCounterText,
 			size = UDim2.fromScale(1, 1),
 			textColor = Palette.Colors.HarborBrass,
-			textSize = 13,
+			textSize = 14,
 			font = Palette.Fonts.Heading,
 			parent = counterPill,
 			zIndex = z + 3,
 			stroke = true,
 		})
 		counterLabel = cLbl
-		rightReserved += 96
+		rightReserved += 106
 	end
 
 	local titleLabel = ChunkyUI.createLabel({
@@ -540,7 +552,7 @@ function ChunkyUI.createStripedHeader(props: {
 		size = UDim2.new(1, -(titleLeftOffset + rightReserved), 1, -4),
 		position = UDim2.new(0, titleLeftOffset, 0, 1),
 		textColor = Palette.Colors.SailCream,
-		textSize = 17,
+		textSize = 19,
 		font = Palette.Fonts.Heading,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = header,
@@ -858,7 +870,7 @@ function ChunkyUI.createDetachedTab(props: {
 	btn.FontFace = Palette.Fonts.Heading
 	btn.Text = props.text
 	btn.TextColor3 = Palette.Colors.SailCream
-	btn.TextSize = 11
+	btn.TextSize = 13
 	btn.TextTruncate = Enum.TextTruncate.AtEnd
 	btn.LayoutOrder = props.layoutOrder or 1
 	btn.ZIndex = z
@@ -1095,7 +1107,7 @@ function ChunkyUI.bindResponsiveGrid(
 	return recalc
 end
 
--- 3D Fish ViewportFrame helper (supports full color, mutations, OR crisp dark silhouette for locked ??? Index cards!)
+-- 3D Fish ViewportFrame helper (supports full color, mutations, silhouette, and optional zoomMult for non-HUD upscaling!)
 function ChunkyUI.createFishViewport(props: {
 	parent: Instance,
 	fishId: string,
@@ -1105,6 +1117,7 @@ function ChunkyUI.createFishViewport(props: {
 	silhouette: boolean?,
 	mutationId: string?,
 	zIndex: number?,
+	zoomMult: number?,
 }): ViewportFrame
 	local vp = Instance.new("ViewportFrame")
 	vp.Name = "FishViewport"
@@ -1115,11 +1128,11 @@ function ChunkyUI.createFishViewport(props: {
 	vp.ZIndex = props.zIndex or 29
 	vp.Parent = props.parent
 
-	ChunkyUI.setViewportFish(vp, props.fishId, props.silhouette == true, props.mutationId)
+	ChunkyUI.setViewportFish(vp, props.fishId, props.silhouette == true, props.mutationId, props.zoomMult)
 	return vp
 end
 
-function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette: boolean, mutationId: string?): (Instance?, Vector3?, number?)
+function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette: boolean, mutationId: string?, zoomMult: number?): (Instance?, Vector3?, number?)
 	vp:ClearAllChildren()
 	local clone: Instance
 	if BrickFishBuilder.hasCustomModel(fishId) or mutationId then
@@ -1174,8 +1187,13 @@ function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette:
 	local cam = Instance.new("Camera")
 	cam.FieldOfView = 38
 	local tanHalf = math.tan(math.rad(cam.FieldOfView * 0.5))
-	local sphereDist = (size.Magnitude * 0.5) / tanHalf * 0.86
-	local frameDist = math.max(maxDim * 1.66, sphereDist)
+	local zMult = if type(zoomMult) == "number" and zoomMult > 0 then zoomMult else 1.0
+	local sphereDist = (size.Magnitude * 0.5) / tanHalf * (if zMult > 1.0 then 0.82 else 0.86)
+	local baseDist = math.max(maxDim * (if zMult > 1.0 then 1.50 else 1.66), sphereDist)
+	-- Aspect-aware clip guard so long fish (Whale, Dragon, Marlin, Barracuda) fill the frame boldly without clipping nose/tail!
+	local projSpan = math.max(size.X * 0.85, size.Z * 0.85, size.Y * 0.92, 1.1)
+	local minClipSafeDist = (projSpan * 0.54) / tanHalf
+	local frameDist = if zMult > 1.0 then math.max(minClipSafeDist, baseDist / zMult) else baseDist
 
 	local viewDir = if size.X > size.Y * 1.85
 		then Vector3.new(0.64, 0.56, -0.74).Unit
@@ -1215,16 +1233,17 @@ function ChunkyUI.createLabel(props: {
 	zIndex: number?,
 	stroke: boolean?,
 }): TextLabel
+	local useFont = props.font or Palette.Fonts.Body
 	local lbl = Instance.new("TextLabel")
 	lbl.Name = props.name
 	lbl.Size = props.size
 	lbl.Position = props.position or UDim2.new(0, 0, 0, 0)
 	lbl.AnchorPoint = props.anchorPoint or Vector2.new(0, 0)
 	lbl.BackgroundTransparency = 1
-	lbl.FontFace = props.font or Palette.Fonts.Body
+	lbl.FontFace = useFont
 	lbl.Text = props.text
 	lbl.TextColor3 = props.textColor or Palette.Colors.SailCream
-	lbl.TextSize = props.textSize or 15
+	lbl.TextSize = scaleLabelSize(props.textSize or 15, useFont)
 	lbl.TextXAlignment = props.xAlign or Enum.TextXAlignment.Center
 	lbl.TextWrapped = true
 	lbl.ZIndex = props.zIndex or 4

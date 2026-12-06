@@ -65,7 +65,7 @@ local function createFishCard(order: number, fish: any, btnText: string, btnColo
 
 	local row = Instance.new("Frame")
 	row.Name = "AqCard_" .. tostring(order)
-	row.Size = UDim2.new(1, -6, 0, 74)
+	row.Size = UDim2.new(1, -6, 0, 88)
 	row.BackgroundColor3 = Palette.Colors.DarkCardBg
 	row.BorderSizePixel = 0
 	row.ClipsDescendants = true
@@ -85,10 +85,10 @@ local function createFishCard(order: number, fish: any, btnText: string, btnColo
 	accent.ZIndex = 28
 	accent.Parent = row
 
-	-- Glowing 3D Fish Viewport Thumbnail
+	-- Upscaled 3D Fish Viewport Thumbnail (non-HUD!)
 	local vpFrame = Instance.new("Frame")
-	vpFrame.Size = UDim2.fromOffset(58, 58)
-	vpFrame.Position = UDim2.new(0, 14, 0.5, 0)
+	vpFrame.Size = UDim2.fromOffset(72, 72)
+	vpFrame.Position = UDim2.new(0, 12, 0.5, 0)
 	vpFrame.AnchorPoint = Vector2.new(0, 0.5)
 	vpFrame.BackgroundColor3 = Color3.fromRGB(16, 26, 42)
 	vpFrame.BorderSizePixel = 0
@@ -102,7 +102,7 @@ local function createFishCard(order: number, fish: any, btnText: string, btnColo
 	vp.BackgroundTransparency = 1
 	vp.ZIndex = 29
 	vp.Parent = vpFrame
-	ChunkyUI.setViewportFish(vp, fish.fishId, false)
+	ChunkyUI.setViewportFish(vp, fish.fishId, false, if type(fish.mutation) == "string" then fish.mutation else nil, 1.24)
 
 	local mutStr = ""
 	if type(fish.mutation) == "string" and MutationsConfig.ById[fish.mutation] then
@@ -112,8 +112,8 @@ local function createFishCard(order: number, fish: any, btnText: string, btnColo
 	local title = ChunkyUI.createLabel({
 		name = "Title",
 		text = string.format("%s%s", displayName, mutStr),
-		size = UDim2.new(1, -206, 0, 22),
-		position = UDim2.new(0, 82, 0, 9),
+		size = UDim2.new(1, -220, 0, 24),
+		position = UDim2.new(0, 94, 0, 9),
 		textColor = Color3.fromRGB(255, 255, 255),
 		textSize = 15,
 		xAlign = Enum.TextXAlignment.Left,
@@ -127,8 +127,8 @@ local function createFishCard(order: number, fish: any, btnText: string, btnColo
 	local rarityPill = ChunkyUI.createLabel({
 		name = "RarityPill",
 		text = string.upper(tier.displayName),
-		size = UDim2.fromOffset(72, 18),
-		position = UDim2.new(0, 82, 0, 34),
+		size = UDim2.fromOffset(88, 21),
+		position = UDim2.new(0, 94, 0, 36),
 		textColor = Color3.fromRGB(255, 255, 255),
 		textSize = 10,
 		parent = row,
@@ -146,8 +146,8 @@ local function createFishCard(order: number, fish: any, btnText: string, btnColo
 	local bonusBadge = ChunkyUI.createLabel({
 		name = "BonusBadge",
 		text = (if giantTier then "🐋 " else "💰 ") .. bonusTag,
-		size = UDim2.fromOffset(102, 18),
-		position = UDim2.new(0, 160, 0, 34),
+		size = UDim2.fromOffset(122, 21),
+		position = UDim2.new(0, 188, 0, 36),
 		textColor = if giantTier then giantTier.color else Color3.fromRGB(168, 255, 192),
 		textSize = 10,
 		parent = row,
@@ -162,8 +162,8 @@ local function createFishCard(order: number, fish: any, btnText: string, btnColo
 	ChunkyUI.createLabel({
 		name = "Stats",
 		text = string.format("%s⚖ %s  •  Worth %s%s", if giantTier then (string.upper(giantTier.displayName) .. " • ") else "", Format.weight(fish.weight or 1), Format.money(fish.value or 1), if fish.locked then "  •  🔒 Locked" else ""),
-		size = UDim2.new(1, -206, 0, 16),
-		position = UDim2.new(0, 82, 0, 54),
+		size = UDim2.new(1, -220, 0, 19),
+		position = UDim2.new(0, 94, 0, 62),
 		textColor = Palette.Colors.DarkMutedText,
 		textSize = 11,
 		xAlign = Enum.TextXAlignment.Left,
