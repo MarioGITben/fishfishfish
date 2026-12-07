@@ -8,11 +8,83 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 
 local BagsConfig = require(Shared.Config.Bags)
+local BoatsConfig = require(Shared.Config.Boats)
 local NetsConfig = require(Shared.Config.Nets)
 local RodModelBuilder = require(Shared.Util.RodModelBuilder)
 local BoatBuilder = require(Shared.Util.BoatBuilder)
 
 local ShopPreviewBuilder = {}
+
+-- Cached stripped display-only boat templates so opening the Boats Shop tab or 360° Showroom is instant!
+local boatTemplateCache: { [string]: Model } = {}
+local prewarmingBoats = false
+
+local function stripNonVisualsForPreview(model: Model)
+	for _, d in ipairs(model:GetDescendants()) do
+		if
+			d:IsA("WeldConstraint")
+			or d:IsA("Motor6D")
+			or d:IsA("LinearVelocity")
+			or d:IsA("AlignOrientation")
+			or d:IsA("ParticleEmitter")
+			or d:IsA("Trail")
+			or d:IsA("ProximityPrompt")
+			or d:IsA("Beam")
+			or d:IsA("Light")
+			or d:IsA("VehicleSeat")
+			or d:IsA("Seat")
+			or d:IsA("Attachment")
+		then
+			d:Destroy()
+		elseif d:IsA("BasePart") then
+			if
+				d.Transparency >= 0.98
+				or d.Name == "HullBase"
+				or d.Name == "DeckCollider"
+				or string.sub(d.Name, 1, 13) == "DeckGuardrail"
+			then
+				d:Destroy()
+			else
+				d.Anchored = true
+				d.CanCollide = false
+				d.CanTouch = false
+				d.CanQuery = false
+				d.CastShadow = false
+			end
+		end
+	end
+end
+
+local function getOrBuildBoatTemplate(boatId: string): Model
+	local cached = boatTemplateCache[boatId]
+	if cached then
+		return cached
+	end
+	local raw = BoatBuilder.build(boatId, CFrame.new(0, 0, 0))
+	stripNonVisualsForPreview(raw)
+	boatTemplateCache[boatId] = raw
+	return raw
+end
+
+function ShopPreviewBuilder.prewarmBoatsAsync()
+	if prewarmingBoats then
+		return
+	end
+	prewarmingBoats = true
+	task.spawn(function()
+		for _, boat in ipairs(BoatsConfig.List) do
+			if not boatTemplateCache[boat.id] then
+				pcall(getOrBuildBoatTemplate, boat.id)
+				task.wait(0.08)
+			end
+		end
+		prewarmingBoats = false
+	end)
+end
+
+function ShopPreviewBuilder.isBoatCached(boatId: string): boolean
+	return boatTemplateCache[boatId] ~= nil
+end
 
 local function part(
 	parent: Instance,
@@ -186,8 +258,38 @@ local function buildAutoCollectPassModel(packId: string): Model
 	return m
 end
 
+local function buildDoubleCashModel(packId: string): Model
+	local m = Instance.new("Model")
+	m.Name = "PreviewDoubleCash_" .. packId
+	local gold = Color3.fromRGB(255, 210, 52)
+	local goldRim = Color3.fromRGB(224, 158, 28)
+	local emerald = Color3.fromRGB(58, 232, 128)
+	local shine = Color3.fromRGB(255, 246, 172)
+
+	-- Stepped golden coin stacks
+	local stacks = {
+		{ x = -0.82, z = 0.25, h = 1.05 },
+		{ x = 0.0, z = -0.18, h = 1.65 },
+		{ x = 0.84, z = 0.18, h = 1.28 },
+	}
+	for idx, s in ipairs(stacks) do
+		local coins = math.max(3, math.floor(s.h / 0.24))
+		for c = 0, coins - 1 do
+			local y = -1.05 + c * 0.24
+			part(m, string.format("Coin_%d_%d", idx, c), Vector3.new(0.86, 0.18, 0.86), CFrame.new(s.x, y, s.z), if c % 2 == 0 then gold else goldRim)
+		end
+	end
+	-- Emerald & gold floating 2× boost crystal prism on top
+	part(m, "PrismCore", Vector3.new(0.84, 0.84, 0.84), CFrame.new(0, 1.08, 0) * CFrame.Angles(math.rad(45), math.rad(45), 0), emerald, Enum.Material.Neon)
+	part(m, "PrismBand", Vector3.new(1.16, 0.22, 1.16), CFrame.new(0, 1.08, 0) * CFrame.Angles(0, math.rad(25), 0), shine, Enum.Material.Neon)
+	if packId == "DoubleCash2h" then
+		part(m, "CrownRing", Vector3.new(1.92, 0.16, 1.92), CFrame.new(0, 1.64, 0), gold, Enum.Material.Neon)
+	end
+	return m
+end
+
 export type PreviewSpec = {
-	kind: "Rod" | "Bag" | "Boat" | "Net" | "OfflineCap" | "VIP" | "AutoCollect",
+	kind: "Rod" | "Bag" | "Boat" | "Net" | "OfflineCap" | "VIP" | "AutoCollect" | "DoubleCash",
 	id: string,
 }
 
@@ -196,7 +298,7 @@ function ShopPreviewBuilder.build(spec: PreviewSpec): (Model, Vector3, number)
 		local m = RodModelBuilder.buildShowcaseModel(spec.id, 3, false)
 		return m, Vector3.new(0.86, 0.34, -0.38).Unit, 1.18
 	elseif spec.kind == "Boat" then
-		local m = BoatBuilder.build(spec.id, CFrame.new(0, 0, 0))
+		local m = getOrBuildBoatTemplate(spec.id):Clone()
 		return m, Vector3.new(0.76, 0.46, -0.62).Unit, 1.22
 	elseif spec.kind == "Bag" then
 		return buildBagModel(spec.id), Vector3.new(0.68, 0.44, -0.72).Unit, 1.20
@@ -206,6 +308,8 @@ function ShopPreviewBuilder.build(spec: PreviewSpec): (Model, Vector3, number)
 		return buildOfflineClockModel(), Vector3.new(0.58, 0.34, -0.74).Unit, 1.18
 	elseif spec.kind == "AutoCollect" then
 		return buildAutoCollectPassModel(spec.id), Vector3.new(0.62, 0.38, -0.74).Unit, 1.18
+	elseif spec.kind == "DoubleCash" then
+		return buildDoubleCashModel(spec.id), Vector3.new(0.60, 0.38, -0.72).Unit, 1.20
 	else
 		return buildVipCrownModel(), Vector3.new(0.58, 0.42, -0.72).Unit, 1.18
 	end

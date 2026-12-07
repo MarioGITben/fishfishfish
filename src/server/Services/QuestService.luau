@@ -175,14 +175,40 @@ local function advance(player: Player, expectedStepId: string, delta: number)
 	DataService.syncClient(player)
 end
 
+-- Pure unit-testable Daily Repeatable Mission reset check (resets all 3 missions & 3/3 daily caps at UTC midnight!).
+function QuestService.ensureDailyMissionReset(data: any, nowSec: number?): boolean
+	if type(data) ~= "table" then
+		return false
+	end
+	local todayKey = QuestConfig.getDailyMissionDayKey(nowSec)
+	if type(data.missions) ~= "table" then
+		data.missions = { Catch10 = 0, Sell10 = 0, CatchRare = 0 }
+	end
+	if type(data.missionCompletions) ~= "table" then
+		data.missionCompletions = { Catch10 = 0, Sell10 = 0, CatchRare = 0 }
+	end
+	if tonumber(data.missionResetDay) ~= todayKey then
+		data.missionResetDay = todayKey
+		data.dailyAllMissionsBonusClaimed = false
+		for _, m in ipairs(QuestConfig.RepeatableMissions) do
+			data.missions[m.id] = 0
+			data.missionCompletions[m.id] = 0
+		end
+		return true
+	end
+	return false
+end
+
 local function bumpMission(player: Player, missionId: string, delta: number)
 	local data = DataService.get(player)
 	local mCfg = QuestConfig.RepeatableById[missionId]
 	if not data or not mCfg or delta <= 0 then
 		return
 	end
-	if type(data.missions) ~= "table" then
-		data.missions = { Catch10 = 0, Sell10 = 0, CatchRare = 0 }
+	QuestService.ensureDailyMissionReset(data)
+	local doneToday = tonumber(data.missionCompletions[missionId]) or 0
+	if doneToday >= QuestConfig.MaxDailyRepeats then
+		return
 	end
 	local cur = tonumber(data.missions[missionId]) or 0
 	if cur >= mCfg.target then
@@ -201,6 +227,19 @@ function QuestService.claimMission(player: Player, missionId: any): (boolean, st
 	if not data or not mCfg then
 		return false, "Unknown mission"
 	end
+	if QuestService.ensureDailyMissionReset(data) then
+		DataService.syncClient(player)
+	end
+	local maxDaily = QuestConfig.MaxDailyRepeats
+	local doneToday = math.clamp(math.floor(tonumber(data.missionCompletions[missionId]) or 0), 0, maxDaily)
+	if doneToday >= maxDaily then
+		Net.get("ActionError"):FireClient(player, {
+			code = "MissionDailyMaxed",
+			message = string.format("%s is finished for today (%d/%d)! Resets tomorrow.", mCfg.title, maxDaily, maxDaily),
+		})
+		return false, "Mission daily maxed"
+	end
+
 	local cur = tonumber(data.missions and data.missions[missionId]) or 0
 	if cur < mCfg.target then
 		Net.get("ActionError"):FireClient(player, {
@@ -210,10 +249,32 @@ function QuestService.claimMission(player: Player, missionId: any): (boolean, st
 		return false, "Mission incomplete"
 	end
 
-	-- Reset progress so the Harbor Mission repeats cleanly!
-	data.missions[missionId] = 0
-	if mCfg.rewardMoney > 0 then
-		DataService.addMoney(player, mCfg.rewardMoney)
+	local nextDone = doneToday + 1
+	data.missionCompletions[missionId] = nextDone
+	-- Reset progress for next round if < 3/3 today; lock at target once 3/3 Daily Complete!
+	data.missions[missionId] = if nextDone >= maxDaily then mCfg.target else 0
+
+	local totalMoney = mCfg.rewardMoney
+	local totalPearls = mCfg.rewardPearls
+	local earnedAllBonus = false
+	if nextDone >= maxDaily and not data.dailyAllMissionsBonusClaimed then
+		local allMaxed = true
+		for _, m in ipairs(QuestConfig.RepeatableMissions) do
+			if (tonumber(data.missionCompletions[m.id]) or 0) < maxDaily then
+				allMaxed = false
+				break
+			end
+		end
+		if allMaxed then
+			data.dailyAllMissionsBonusClaimed = true
+			earnedAllBonus = true
+			totalMoney += QuestConfig.DailyAllCompleteBonus.money
+			totalPearls += QuestConfig.DailyAllCompleteBonus.pearls
+		end
+	end
+
+	if totalMoney > 0 then
+		DataService.addMoney(player, totalMoney)
 	end
 	local xpTxt = ""
 	if (mCfg.rewardXp or 0) > 0 then
@@ -221,18 +282,24 @@ function QuestService.claimMission(player: Player, missionId: any): (boolean, st
 		xpTxt = " | +" .. tostring(mCfg.rewardXp) .. " XP"
 	end
 	local pearlTxt = ""
-	if mCfg.rewardPearls > 0 then
-		DataService.addPearls(player, mCfg.rewardPearls)
-		Net.get("PearlDropped"):FireClient(player, { amount = mCfg.rewardPearls, source = "Mission" })
-		pearlTxt = " + " .. tostring(mCfg.rewardPearls) .. "🦪"
+	if totalPearls > 0 then
+		DataService.addPearls(player, totalPearls)
+		Net.get("PearlDropped"):FireClient(player, { amount = totalPearls, source = "Mission" })
+		pearlTxt = " + " .. tostring(totalPearls) .. "🦪"
 	end
 	DataService.syncClient(player)
 	DataService.saveNow(player)
+
+	local subTxt = if earnedAllBonus
+		then string.format("ALL %d/%d DAILY MISSIONS COMPLETE! (+$%d + %d🦪 Bonus included!)", #QuestConfig.RepeatableMissions * maxDaily, #QuestConfig.RepeatableMissions * maxDaily, QuestConfig.DailyAllCompleteBonus.money, QuestConfig.DailyAllCompleteBonus.pearls)
+		elseif nextDone >= maxDaily then string.format("%s Daily Complete (%d/%d)! Resets tomorrow.", mCfg.title, nextDone, maxDaily)
+		else string.format("%s (%d/%d today) — Round %d/%d started!", mCfg.title, nextDone, maxDaily, nextDone + 1, maxDaily)
+
 	Net.get("RewardClaimed"):FireClient(player, {
-		title = "Mission Reward Claimed!",
-		rewardText = string.format("+$%d%s%s", mCfg.rewardMoney, xpTxt, pearlTxt),
-		icon = "⭐",
-		subtitle = mCfg.title .. " completed! Mission restarted.",
+		title = if earnedAllBonus then "🏆 Daily Mastery Complete!" else "Mission Reward Claimed!",
+		rewardText = string.format("+$%d%s%s", totalMoney, xpTxt, pearlTxt),
+		icon = if earnedAllBonus then "🏆" else "⭐",
+		subtitle = subTxt,
 	})
 	return true, "Claimed " .. missionId
 end
@@ -318,7 +385,10 @@ function QuestService.claimStoryQuest(player: Player): (boolean, string)
 end
 
 function QuestService.Init()
-	DataService.onProfileLoaded(function(player)
+	DataService.onProfileLoaded(function(player, data)
+		if QuestService.ensureDailyMissionReset(data) then
+			DataService.syncClient(player)
+		end
 		QuestService.reconcileProgress(player, true)
 	end)
 

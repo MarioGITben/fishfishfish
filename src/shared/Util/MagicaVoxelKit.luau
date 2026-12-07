@@ -415,6 +415,7 @@ function MagicaVoxelKit.compile(grid: VoxelCanvas, palette: VoxelPalette, option
 		light.Color = options.lightColor
 		light.Range = options.lightRange or 22
 		light.Brightness = options.lightDayBrightness or 0.45
+		light.Shadows = false
 		light:SetAttribute("DayBrightness", options.lightDayBrightness or 0.45)
 		light:SetAttribute("NightBrightness", options.lightNightBrightness or 2.4)
 		light.Parent = host

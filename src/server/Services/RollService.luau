@@ -17,6 +17,7 @@ local SizeTiers = require(Shared.Config.SizeTiers)
 
 export type RollOptions = {
 	commonOnly: boolean?,
+	forcedRarity: string?,
 	eventActive: boolean?,
 	guaranteedFirstCatch: boolean?,
 	isNight: boolean?,
@@ -239,7 +240,9 @@ function RollService.rollCatch(zoneId: string, luck: number, rng: Random, option
 	local resolvedZone = if isMythicZone or isDeepOcean or FishConfig.ByZoneAndRarity[zoneId] then zoneId else "ShallowDock"
 
 	local rarity: string
-	if opts.commonOnly then
+	if type(opts.forcedRarity) == "string" and RarityConfig.Tiers[opts.forcedRarity] then
+		rarity = opts.forcedRarity
+	elseif opts.commonOnly then
 		rarity = "Common"
 	elseif opts.guaranteedFirstCatch then
 		-- First catch is always a bright Common/Uncommon starter fish so the celebration hits fast

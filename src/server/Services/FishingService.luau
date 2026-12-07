@@ -36,7 +36,12 @@ type CastState = {
 	hookedRoll: any?,
 	tapsRequired: number,
 	tapPower: number,
-	progress: number,
+	progress: number, -- Normalized 0.0 .. 1.0 Tug-of-War progress (1.0 = 100% GUARANTEED catch!)
+	pullBackPerSec: number,
+	tapGainPct: number,
+	lastProgressTick: number,
+	manualStreak: number,
+	lastManualTapAt: number,
 	holdChance: number,
 	canAutoTap: boolean,
 	autoTapInterval: number,
@@ -320,8 +325,10 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				roll.value = math.max(1, math.floor(roll.value * valueMult + 0.5))
 			end
 
-			-- Unified Rarity + Min Weight + Trophy/Bounty Safety Catch Filter (unlocked for ALL rods; CaptainRod+ gets faster skip bounce!)
-			if not current.isFirstCatch and RodsConfig.canUseCatchFilter(liveData.equippedRod) then
+			-- Unified Rarity Tier + Min Weight Catch Filter:
+			-- Applies STRICTLY while Player Auto-Fishing is ON (manual casts always catch everything; Auto-Rods are NEVER filtered!)
+			local playerAutoFish = type(liveData.settings) == "table" and liveData.settings.autoFish == true
+			if playerAutoFish and not current.isFirstCatch and RodsConfig.canUseCatchFilter(liveData.equippedRod) then
 				local idxEntry = if type(liveData.index) == "table" then liveData.index[roll.fishId] else nil
 				local isNewIdx = (idxEntry == nil) or ((tonumber(idxEntry.caught) or 0) <= 0)
 				local activeBountyId = if type(liveData.bounty) == "table" then liveData.bounty.fishId else nil
@@ -353,23 +360,28 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 
 			local giantTier = if roll.sizeTier then SizeTiers.ById[roll.sizeTier] else nil
 			local challenge = RodsConfig.getCatchChallenge(roll.rarity, liveData.equippedRod, liveLvl, current.isFirstCatch, giantTier)
-			local playerAutoFish = type(liveData.settings) == "table" and liveData.settings.autoFish == true
 			local effectiveAutoInterval = if playerAutoFish
 				then RodsConfig.getAutoFishReelInterval(liveData.equippedRod, liveLvl)
 				else (challenge.autoTapInterval or RodsConfig.getAutoFishReelInterval(liveData.equippedRod, liveLvl))
 			current.phase = "Biting"
-			current.biteStartTime = os.clock()
-			current.biteWindow = challenge.windowSeconds
+			local biteNow = os.clock()
+			current.biteStartTime = biteNow
+			current.biteWindow = challenge.maxFightSeconds
 			current.hookedRoll = roll
 			current.tapsRequired = challenge.tapsRequired
 			current.tapPower = challenge.tapPower
-			current.progress = 0
-			current.holdChance = challenge.holdChance
+			current.progress = challenge.startProgress
+			current.pullBackPerSec = challenge.pullBackPerSec
+			current.tapGainPct = challenge.tapGainPct
+			current.lastProgressTick = biteNow
+			current.manualStreak = 0
+			current.lastManualTapAt = 0
+			current.holdChance = 1.0
 			current.canAutoTap = (challenge.canAutoTap == true) or playerAutoFish
 			current.autoTapInterval = effectiveAutoInterval
 			current.extraPearlChance = extraPearlChance
 
-			-- Send only rarity + struggle parameters to client (never leaks exact fish species before catch!)
+			-- Send only rarity + unified Tug-of-War parameters to client (never leaks exact fish species before catch!)
 			Net.get("Bite"):FireClient(player, {
 				token = current.token,
 				window = current.biteWindow,
@@ -381,7 +393,11 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				tapsRequired = challenge.tapsRequired,
 				tapPower = challenge.tapPower,
 				effectiveTaps = challenge.effectiveTaps,
-				holdChancePct = challenge.holdChancePct,
+				holdChancePct = 100,
+				startProgress = challenge.startProgress,
+				pullBackPerSec = challenge.pullBackPerSec,
+				tapGainPct = challenge.tapGainPct,
+				maxFightSeconds = challenge.maxFightSeconds,
 				canAutoTap = current.canAutoTap,
 				autoTapInterval = current.autoTapInterval,
 			})
@@ -393,12 +409,12 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				rodId = liveData.equippedRod,
 			})
 
-			-- Timeout if player doesn't finish reeling in time
+			-- Safety ceiling timeout if a Tug-of-War fight stalls past maxFightSeconds
 			task.delay(current.biteWindow + LATENCY_TOLERANCE, function()
 				local stillBiting = states[player]
 				if stillBiting and stillBiting.generation == gen and stillBiting.phase == "Biting" then
 					clearState(player)
-					Net.get("FishEscaped"):FireClient(player, { reason = "TooSlow", rarity = roll.rarity, isGiant = roll.sizeTier ~= nil })
+					Net.get("FishEscaped"):FireClient(player, { reason = "LostTension", rarity = roll.rarity, isGiant = roll.sizeTier ~= nil })
 				end
 			end)
 		end)
@@ -443,57 +459,72 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 		end
 	end
 
-	local elapsed = os.clock() - current.biteStartTime
+	local nowT = os.clock()
+	local elapsed = nowT - current.biteStartTime
 	if elapsed > (current.biteWindow + LATENCY_TOLERANCE) then
 		local r = if current.hookedRoll then current.hookedRoll.rarity else "Common"
 		local g = if current.hookedRoll then (current.hookedRoll.sizeTier ~= nil) else false
 		clearState(player)
-		Net.get("FishEscaped"):FireClient(player, { reason = "TooSlow", rarity = r, isGiant = g })
+		Net.get("FishEscaped"):FireClient(player, { reason = "LostTension", rarity = r, isGiant = g })
 		return
 	end
 
-	-- Accumulate multi-tap progress scaled by Rod Power!
-	current.progress += current.tapPower
-	if current.progress < (current.tapsRequired - 0.001) then
-		-- Sync exact authoritative progress back to the angler so bite bar stays 100% locked to server truth!
+	-- Apply exact server-authoritative continuous fish pullback since last tick!
+	local dtTick = math.max(0, nowT - (current.lastProgressTick or nowT))
+	current.lastProgressTick = nowT
+	local pullRate = current.pullBackPerSec or 0.12
+	current.progress = math.max(0, current.progress - dtTick * pullRate)
+	if current.progress <= 0.0005 then
+		local r = if current.hookedRoll then current.hookedRoll.rarity else "Common"
+		local g = if current.hookedRoll then (current.hookedRoll.sizeTier ~= nil) else false
+		clearState(player)
+		Net.get("FishEscaped"):FireClient(player, { reason = "LostTension", rarity = r, isGiant = g })
+		return
+	end
+
+	-- Manual steady tapping builds a +20% HOT STREAK surge bonus!
+	local streakActive = false
+	if not isAuto then
+		if current.lastManualTapAt > 0 and (nowT - current.lastManualTapAt) <= 0.45 then
+			current.manualStreak = math.min(20, (current.manualStreak or 0) + 1)
+		else
+			current.manualStreak = 1
+		end
+		current.lastManualTapAt = nowT
+		streakActive = current.manualStreak >= 4
+	end
+
+	local gain = (current.tapGainPct or 0.25) * (if streakActive then 1.20 else 1.0)
+	current.progress = math.min(1.0, current.progress + gain)
+
+	if current.progress < 0.999 then
+		-- Sync authoritative Tug-of-War progress back to client!
 		Net.get("ReelProgress"):FireClient(player, {
 			token = current.token,
 			progress = current.progress,
-			tapsRequired = current.tapsRequired,
-			tapPower = current.tapPower,
+			pullBackPerSec = pullRate,
+			tapGainPct = current.tapGainPct,
+			streakActive = streakActive,
 		})
-		local nowT = os.clock()
 		if (nowT - current.lastTapBroadcast) >= 0.14 then
 			current.lastTapBroadcast = nowT
 			broadcastFishingFx(player, {
 				phase = "ReelTap",
-				progressFrac = math.clamp(current.progress / math.max(0.1, current.tapsRequired), 0, 1),
+				progressFrac = math.clamp(current.progress, 0, 1),
 			})
 		end
 		return
 	end
 
+	-- 100% Full Progress Bar = 100% GUARANTEED CATCH (zero unfair RNG line-snap!)
 	local roll = current.hookedRoll
 	local splashPos = current.waterPoint
 	local isFirstCatch = current.isFirstCatch
-	local holdChance = current.holdChance
 	local extraPearlChance = current.extraPearlChance
 	clearState(player, true)
 
 	local data = DataService.get(player)
 	if not data or not roll then
-		return
-	end
-
-	-- Hook Hold % check: under-geared rods can snap on Rare+/Mythic; better/upgraded rods climb to 100%!
-	if holdChance < 0.999 and rng:NextNumber() > holdChance then
-		broadcastFishingFx(player, { phase = "End" })
-		Net.get("FishEscaped"):FireClient(player, {
-			reason = "LineSnapped",
-			rarity = roll.rarity,
-			isGiant = roll.sizeTier ~= nil,
-			holdChancePct = math.floor(holdChance * 100 + 0.5),
-		})
 		return
 	end
 
@@ -602,6 +633,26 @@ function FishingService.Init()
 	end)
 end
 
-function FishingService.Start() end
+function FishingService.Start()
+	-- Lightweight server Tug-of-War tension monitor: escapes hooked fish cleanly if progress drains to 0%!
+	task.spawn(function()
+		while true do
+			task.wait(0.15)
+			local nowT = os.clock()
+			for player, st in pairs(states) do
+				if st.phase == "Biting" and st.lastProgressTick then
+					local dt = math.max(0, nowT - st.lastProgressTick)
+					local proj = st.progress - dt * (st.pullBackPerSec or 0.12)
+					if proj <= 0.0005 then
+						local r = if st.hookedRoll then st.hookedRoll.rarity else "Common"
+						local g = if st.hookedRoll then (st.hookedRoll.sizeTier ~= nil) else false
+						clearState(player)
+						Net.get("FishEscaped"):FireClient(player, { reason = "LostTension", rarity = r, isGiant = g })
+					end
+				end
+			end
+		end
+	end)
+end
 
 return FishingService

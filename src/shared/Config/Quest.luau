@@ -367,11 +367,30 @@ local function checkActionGate(
 	return true, nil
 end
 
+local MAX_DAILY_REPEATS = 3
+local DAILY_ALL_COMPLETE_BONUS = {
+	money = 1500,
+	pearls = 2,
+}
+
+local function getDailyMissionDayKey(nowSec: number?): number
+	return math.floor((nowSec or os.time()) / 86400)
+end
+
+local function getSecondsUntilDailyMissionReset(nowSec: number?): number
+	local t = math.floor(nowSec or os.time())
+	return math.max(1, 86400 - (t % 86400))
+end
+
 return {
 	Steps = Steps,
 	CompletedStepIndex = #Steps + 1,
 	RepeatableMissions = RepeatableMissions,
 	RepeatableById = RepeatableById,
+	MaxDailyRepeats = MAX_DAILY_REPEATS,
+	DailyAllCompleteBonus = DAILY_ALL_COMPLETE_BONUS,
+	getDailyMissionDayKey = getDailyMissionDayKey,
+	getSecondsUntilDailyMissionReset = getSecondsUntilDailyMissionReset,
 	StoryQuests = StoryQuests,
 	StoryById = StoryById,
 	AllStoryCompleteIndex = #StoryQuests + 1,

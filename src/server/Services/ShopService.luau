@@ -276,6 +276,38 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		local mins = math.floor((newRem % 3600) / 60)
 		notifyPurchase(player, "AutoCollectPass", pack.id, string.format("Auto-Collect Cash Active (%dh %02dm / 8h MAX)", hrs, mins))
 		return true, "Purchased " .. pack.displayName
+	elseif category == "DoubleCashPass" then
+		if type(itemId) ~= "string" then
+			return false, "Invalid 2x Cash boost"
+		end
+		local pack = HarborConfig.DoubleCashPasses.ById[itemId]
+		if not pack then
+			return false, "Unknown 2x Cash boost"
+		end
+		local remSec = DataService.getDoubleCashRemaining(data)
+		local maxSec = HarborConfig.DoubleCashPasses.maxDurationSeconds
+		local minBuf = HarborConfig.DoubleCashPasses.minAddBufferSeconds
+		if remSec >= (maxSec - minBuf) then
+			sendError(player, "AlreadyMaxed", "2× Cash Boost is already maxed at the 4-hour limit!")
+			return false, "Already at 4-hour 2x Cash cap"
+		end
+		if data.money < pack.price then
+			sendError(player, "NeedCoins", string.format("Need %s (you have %s)!", Format.money(pack.price), Format.money(data.money)))
+			return false, "Not enough coins"
+		end
+		if (data.pearls or 0) < pack.pearlCost then
+			sendError(player, "NeedPearls", string.format("Need %d Pearls (you have %d)!", pack.pearlCost, data.pearls or 0))
+			return false, "Not enough pearls"
+		end
+		data.money -= pack.price
+		data.pearls -= pack.pearlCost
+		local newRem = DataService.grantDoubleCashDuration(data, pack.durationSeconds)
+		DataService.syncClient(player)
+		DataService.saveNow(player)
+		local hrs = math.floor(newRem / 3600)
+		local mins = math.floor((newRem % 3600) / 60)
+		notifyPurchase(player, "DoubleCashPass", pack.id, string.format("💰 2× Cash Active (%dh %02dm / 4h MAX)!", hrs, mins))
+		return true, "Purchased " .. pack.displayName
 	elseif category == "AutoRod" then
 		local nextSpot = data.autoRods + 1
 		local price = HarborConfig.AutoRod.spotPrices[nextSpot]

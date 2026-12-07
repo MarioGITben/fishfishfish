@@ -32,7 +32,6 @@ local fishChipsHolder: Frame? = nil
 local lockAndRestBtn: TextButton? = nil
 local guideBtn: TextButton? = nil
 local continueBtn: TextButton? = nil
-local pcHintLabel: TextLabel? = nil
 
 local pendingConfirmCb: (() -> ())? = nil
 local pendingFirstRareUid: string? = nil
@@ -63,14 +62,21 @@ function RareSaleGuard.findUnlockedRareFish(actionKind: "StockAll" | "StockOne" 
 				end
 			end
 		else
-			chosen = bag[#bag]
+			-- Mirror MarketService.stockFishFromBag: walk from top down and inspect the first UNLOCKED fish!
+			for i = #bag, 1, -1 do
+				local f = bag[i]
+				if type(f) == "table" and f.locked ~= true then
+					chosen = f
+					break
+				end
+			end
 		end
-		if type(chosen) == "table" and not chosen.locked and RarityConfig.RareOrBetter[chosen.rarity] == true then
+		if type(chosen) == "table" and chosen.locked ~= true and RarityConfig.RareOrBetter[chosen.rarity] == true then
 			table.insert(endangered, chosen)
 		end
 	else
 		for _, f in ipairs(bag) do
-			if type(f) == "table" and not f.locked and RarityConfig.RareOrBetter[f.rarity] == true then
+			if type(f) == "table" and f.locked ~= true and RarityConfig.RareOrBetter[f.rarity] == true then
 				table.insert(endangered, f)
 			end
 		end
@@ -93,6 +99,15 @@ local function triggerLockAndContinue()
 	end
 	local cb = pendingConfirmCb
 	closeModal()
+	-- Optimistically mark all Rare+ fish locked in local client state so back-to-back stock checks never see stale flags!
+	local st = State.get()
+	if type(st.bagContents) == "table" then
+		for _, f in ipairs(st.bagContents) do
+			if type(f) == "table" and RarityConfig.RareOrBetter[f.rarity] == true then
+				f.locked = true
+			end
+		end
+	end
 	Net.get("LockAllRare"):FireServer()
 	if cb then
 		task.delay(0.28, cb)
@@ -145,9 +160,6 @@ local function refreshPcKeycapVisibility()
 			end
 		end
 	end
-	if pcHintLabel then
-		pcHintLabel.Visible = isPc
-	end
 end
 
 local function ensureGui()
@@ -183,7 +195,7 @@ local function ensureGui()
 
 	local panel = ChunkyUI.createPanel({
 		name = "HighRarityConfirmModal",
-		size = UDim2.fromOffset(456, 274),
+		size = UDim2.fromOffset(456, 256),
 		position = UDim2.fromScale(0.5, 0.5),
 		anchorPoint = Vector2.new(0.5, 0.5),
 		bgColor = Palette.Colors.DarkPanelBg,
@@ -286,17 +298,6 @@ local function ensureGui()
 		onClick = triggerProceedAnyway,
 	})
 	addKeycapBadge(continueBtn :: TextButton, "F")
-
-	pcHintLabel = ChunkyUI.createLabel({
-		name = "PcShortcutHint",
-		text = "PC Keys: [L] Lock & Go  •  [I] Inventory  •  [F] Proceed  •  [C] Cancel",
-		size = UDim2.new(1, -20, 0, 18),
-		position = UDim2.new(0, 10, 1, -21),
-		textColor = Palette.Colors.DarkMutedText,
-		textSize = 10,
-		parent = panel,
-		zIndex = 38,
-	})
 
 	bg.MouseButton1Click:Connect(closeModal)
 	InputMode.onChanged(refreshPcKeycapVisibility)
@@ -464,19 +465,14 @@ function RareSaleGuard.confirmOrExecute(
 	end
 	if guideBtn and continueBtn and modal then
 		if pendingAllowLockRest then
-			modal.Size = UDim2.fromOffset(456, 274)
+			modal.Size = UDim2.fromOffset(456, 256)
 			guideBtn.Position = UDim2.new(0, 12, 0, 206)
 			continueBtn.Position = UDim2.new(1, -12, 0, 206)
 		else
-			modal.Size = UDim2.fromOffset(456, 224)
+			modal.Size = UDim2.fromOffset(456, 206)
 			guideBtn.Position = UDim2.new(0, 12, 0, 156)
 			continueBtn.Position = UDim2.new(1, -12, 0, 156)
 		end
-	end
-	if pcHintLabel then
-		pcHintLabel.Text = if pendingAllowLockRest
-			then "PC Keys: [L] Lock & Go  •  [I] Inventory  •  [F] Proceed  •  [C] Cancel"
-			else "PC Keys: [I] Inventory  •  [F] Proceed  •  [C] Cancel"
 	end
 	refreshPcKeycapVisibility()
 

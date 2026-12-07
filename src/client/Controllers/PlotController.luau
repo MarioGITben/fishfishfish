@@ -1984,13 +1984,20 @@ local function handleCustomerPurchase(payload: any)
 			else
 				flyCoinToRegister(fromPos, targetPos, totalValue, true)
 			end
-			-- Show crisp Sale XP & Lv.12 Auto-Collect pop right above the owner's Cash Register!
+			-- Show crisp Sale XP, 2× Cash Boost callout & Lv.12 Auto-Collect pop right above the owner's Cash Register!
 			local saleXp = tonumber(payload.saleXp) or 0
-			if pv.ownerUserId == Players.LocalPlayer.UserId and saleXp > 0 then
+			local is2x = payload.isDoubleCash == true
+			if pv.ownerUserId == Players.LocalPlayer.UserId and (saleXp > 0 or is2x) then
+				local multTag = if is2x then " (2×!)" else ""
 				local tag = if payload.autoCollected == true
-					then string.format("💰 +%s • +%d XP", Format.money(totalValue), saleXp)
+					then string.format("💰 +%s%s • +%d XP", Format.money(totalValue), multTag, saleXp)
+					elseif is2x then string.format("💰 +%s (2×!) • +%d XP", Format.money(totalValue), saleXp)
 					else string.format("+%d XP", saleXp)
-				EffectsController.spawnFloatingText(targetPos + Vector3.new(0, 1.8, 0), tag, Palette.Colors.HarborBrass)
+				EffectsController.spawnFloatingText(
+					targetPos + Vector3.new(0, 1.8, 0),
+					tag,
+					if is2x then Palette.Colors.HeaderGold else Palette.Colors.HarborBrass
+				)
 			end
 		end
 	end

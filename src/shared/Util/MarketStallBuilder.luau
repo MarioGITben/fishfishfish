@@ -1826,7 +1826,7 @@ local function addNightLanternLight(
 	pl.Color = lightColor
 	pl.Range = range
 	pl.Brightness = dayB
-	pl.Shadows = shadows == true
+	pl.Shadows = false -- prevents cage-bar shadow stripes under Future per-pixel lighting!
 	pl:SetAttribute("DayBrightness", dayB)
 	pl:SetAttribute("NightBrightness", nightBright)
 	pl.Parent = host

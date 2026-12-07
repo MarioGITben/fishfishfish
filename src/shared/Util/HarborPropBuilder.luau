@@ -218,6 +218,7 @@ function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY:
 		pl.Color = theme.glowColor
 		pl.Brightness = 1.6
 		pl.Range = 14
+		pl.Shadows = false
 		pl.Parent = tipPart
 		CollectionService:AddTag(pl, "PrismaticRodLight")
 	end

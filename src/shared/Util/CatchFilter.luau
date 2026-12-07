@@ -1,7 +1,7 @@
 --!strict
 
--- Shared Rarity + Minimum Weight + Trophy Safety Catch Filter evaluator & sanitizer.
--- Used identically by FishingService, BucketService, IdleService, DataService, FishingController & BagController.
+-- Shared Rarity Tier + Minimum Weight + Optional Trophy Safety Catch Filter evaluator & sanitizer.
+-- Strictly applies ONLY to Player Character Auto-Fishing (FishingService), never to manual casts or Auto-Rods!
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -42,9 +42,10 @@ function CatchFilter.createDefault(): CatchFilterConfig
 		Legendary = true,
 		Mythic = true,
 		minWeight = 0,
-		keepMutated = true,
-		keepGiants = true,
-		keepNewIndex = true,
+		-- Strict tier skip by default: opt-in overrides only bypass unchecked tiers when explicitly enabled!
+		keepMutated = false,
+		keepGiants = false,
+		keepNewIndex = false,
 	}
 end
 
@@ -74,9 +75,9 @@ function CatchFilter.normalize(raw: any): CatchFilterConfig
 		end
 	end
 	out.minWeight = CatchFilter.sanitizeMinWeight(src.minWeight)
-	out.keepMutated = if src.keepMutated == nil then true else (src.keepMutated == true)
-	out.keepGiants = if src.keepGiants == nil then true else (src.keepGiants == true)
-	out.keepNewIndex = if src.keepNewIndex == nil then true else (src.keepNewIndex == true)
+	out.keepMutated = (src.keepMutated == true)
+	out.keepGiants = (src.keepGiants == true)
+	out.keepNewIndex = (src.keepNewIndex == true)
 	return out :: CatchFilterConfig
 end
 
@@ -86,14 +87,22 @@ function CatchFilter.applyPreset(filter: CatchFilterConfig, presetId: string): b
 			filter[rId] = true
 		end
 		filter.minWeight = 0
-		filter.keepMutated = true
-		filter.keepGiants = true
-		filter.keepNewIndex = true
+		filter.keepMutated = false
+		filter.keepGiants = false
+		filter.keepNewIndex = false
 		return true
 	elseif presetId == "All" then
 		for _, rId in ipairs(RarityConfig.Order) do
 			filter[rId] = true
 		end
+		return true
+	elseif presetId == "Uncommon+" then
+		filter.Common = false
+		filter.Uncommon = true
+		filter.Rare = true
+		filter.Epic = true
+		filter.Legendary = true
+		filter.Mythic = true
 		return true
 	elseif presetId == "Rare+" then
 		filter.Common = false
@@ -119,6 +128,14 @@ function CatchFilter.applyPreset(filter: CatchFilterConfig, presetId: string): b
 		filter.Legendary = true
 		filter.Mythic = true
 		return true
+	elseif presetId == "Mythic" then
+		filter.Common = false
+		filter.Uncommon = false
+		filter.Rare = false
+		filter.Epic = false
+		filter.Legendary = false
+		filter.Mythic = true
+		return true
 	end
 	return false
 end
@@ -136,8 +153,9 @@ local function hasAnyMutation(roll: any): boolean
 	return false
 end
 
--- Evaluates whether a rolled fish should be auto-skipped by the player's Catch Filter.
--- Always protects active Bounty target, and honors keepNewIndex / keepGiants / keepMutated safety toggles!
+-- Evaluates whether a rolled fish should be auto-skipped by the player's Auto-Fishing Catch Filter.
+-- Strictly enforces checked/unchecked rarity tiers by default; only bypasses unchecked tiers for active Bounty
+-- or explicitly enabled safety toggles (keepNewIndex / keepGiants / keepMutated == true)!
 function CatchFilter.evaluateSkip(rawFilter: any, roll: any, opts: EvalOptions?): (boolean, ("Rarity" | "Weight")?)
 	if type(rawFilter) ~= "table" or type(roll) ~= "table" then
 		return false, nil
@@ -148,25 +166,26 @@ function CatchFilter.evaluateSkip(rawFilter: any, roll: any, opts: EvalOptions?)
 		return false, nil
 	end
 
-	-- 2. Safety Keep Protections (default ON)
-	local keepNewIdx = (rawFilter.keepNewIndex ~= false)
-	if keepNewIdx and opts and opts.isNewIndex == true then
+	-- 2. Opt-in Safety Keep Protections (strict tier skip by default; must be explicitly toggled ON!)
+	if rawFilter.keepNewIndex == true and opts and opts.isNewIndex == true then
 		return false, nil
 	end
 
-	local keepGiants = (rawFilter.keepGiants ~= false)
-	if keepGiants and type(roll.sizeTier) == "string" and roll.sizeTier ~= "" then
+	if rawFilter.keepGiants == true and type(roll.sizeTier) == "string" and roll.sizeTier ~= "" then
 		return false, nil
 	end
 
-	local keepMut = (rawFilter.keepMutated ~= false)
-	if keepMut and hasAnyMutation(roll) then
+	if rawFilter.keepMutated == true and hasAnyMutation(roll) then
 		return false, nil
 	end
 
-	-- 3. Rarity Tier Check
-	local rarity = tostring(roll.rarity or "Common")
-	if rawFilter[rarity] == false then
+	-- 3. Strict Canonical Rarity Tier Check (falls back to FishConfig rarity if roll.rarity is missing!)
+	local fishDef = if type(roll.fishId) == "string" then FishConfig.ById[roll.fishId] else nil
+	local rawRarity = if type(roll.rarity) == "string" and RarityConfig.Tiers[roll.rarity]
+		then roll.rarity
+		elseif fishDef and RarityConfig.Tiers[fishDef.rarity] then fishDef.rarity
+		else "Common"
+	if rawFilter[rawRarity] == false then
 		return true, "Rarity"
 	end
 
@@ -222,12 +241,16 @@ function CatchFilter.summarize(rawFilter: any): string
 
 	local skipped = CatchFilter.countSkippedRarities(f)
 	if skipped > 0 then
-		if not f.Common and not f.Uncommon and not f.Rare and not f.Epic and f.Legendary and f.Mythic then
+		if not f.Common and not f.Uncommon and not f.Rare and not f.Epic and not f.Legendary and f.Mythic then
+			table.insert(parts, "Mythic")
+		elseif not f.Common and not f.Uncommon and not f.Rare and not f.Epic and f.Legendary and f.Mythic then
 			table.insert(parts, "Leg+")
 		elseif not f.Common and not f.Uncommon and not f.Rare and f.Epic and f.Legendary and f.Mythic then
 			table.insert(parts, "Epic+")
 		elseif not f.Common and not f.Uncommon and f.Rare and f.Epic and f.Legendary and f.Mythic then
 			table.insert(parts, "Rare+")
+		elseif not f.Common and f.Uncommon and f.Rare and f.Epic and f.Legendary and f.Mythic then
+			table.insert(parts, "Unc+")
 		else
 			table.insert(parts, string.format("%d Tier%s Off", skipped, if skipped == 1 then "" else "s"))
 		end

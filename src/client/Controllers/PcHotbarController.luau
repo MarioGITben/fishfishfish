@@ -174,10 +174,11 @@ function PcHotbarController.Init()
 
 	local tileSz = UDim2.fromOffset(46, 46)
 
-	-- LEFT WING: Core Gameplay & Progression (Inv, Index, Missions, Daily, Auto)
+	-- LEFT WING: Core Gameplay & Progression (Real 3D Modeled Icons — Inv, Index, Missions, Daily, Auto)
 	bagTileBtn, bagTileLabel = ChunkyUI.createIconTile({
 		name = "PcTabBag",
-		icon = "🎒",
+		icon = "",
+		icon3D = "Bag",
 		label = "0/5",
 		keyHint = "B",
 		color = Palette.Colors.DockWood,
@@ -193,7 +194,8 @@ function PcHotbarController.Init()
 	local idxLbl
 	indexTileBtn, idxLbl, indexBadge = ChunkyUI.createIconTile({
 		name = "PcTabIndex",
-		icon = "📖",
+		icon = "",
+		icon3D = "Index",
 		label = "Index",
 		keyHint = "I",
 		color = Palette.Colors.HeaderSky,
@@ -211,7 +213,8 @@ function PcHotbarController.Init()
 	local mLbl
 	missionTileBtn, mLbl, missionBadge = ChunkyUI.createIconTile({
 		name = "PcTabMissions",
-		icon = "⭐",
+		icon = "",
+		icon3D = "Quests",
 		label = "Quests",
 		keyHint = "Q",
 		color = Palette.Colors.HeaderGold,
@@ -228,7 +231,8 @@ function PcHotbarController.Init()
 
 	local dailyBtn, _dLbl, dBadge = ChunkyUI.createIconTile({
 		name = "PcTabDaily",
-		icon = "🎁",
+		icon = "",
+		icon3D = "Daily",
 		label = "Daily",
 		keyHint = "V",
 		color = Palette.Colors.Success,
@@ -245,7 +249,8 @@ function PcHotbarController.Init()
 
 	local autoBtn = ChunkyUI.createIconTile({
 		name = "PcTabAutoRods",
-		icon = "⚡",
+		icon = "",
+		icon3D = "Auto",
 		label = "Auto",
 		keyHint = "R",
 		color = Color3.fromRGB(204, 114, 48),
@@ -258,10 +263,11 @@ function PcHotbarController.Init()
 	})
 	autoBtn.LayoutOrder = 5
 
-	-- RIGHT WING: World Navigation & System (Plot, Travel, Ranks, Guide, Settings)
+	-- RIGHT WING: World Navigation & System (Real 3D Modeled Icons — Plot, Travel, Ranks, Guide, Settings)
 	plotTileBtn, plotTileLabel = ChunkyUI.createIconTile({
 		name = "PcTabPlot",
-		icon = "🏠",
+		icon = "",
+		icon3D = "Plot",
 		label = "Plot",
 		keyHint = "H",
 		color = Palette.Colors.Success,
@@ -276,7 +282,8 @@ function PcHotbarController.Init()
 
 	local travelBtn = ChunkyUI.createIconTile({
 		name = "PcTabTravel",
-		icon = "🧭",
+		icon = "",
+		icon3D = "Travel",
 		label = "Travel",
 		keyHint = "T",
 		color = Color3.fromRGB(48, 134, 212),
@@ -291,7 +298,8 @@ function PcHotbarController.Init()
 
 	local ranksBtn = ChunkyUI.createIconTile({
 		name = "PcTabRanks",
-		icon = "🏆",
+		icon = "",
+		icon3D = "Ranks",
 		label = "Ranks",
 		keyHint = "L",
 		color = Color3.fromRGB(218, 156, 38),
@@ -306,7 +314,8 @@ function PcHotbarController.Init()
 
 	local shopPathBtn = ChunkyUI.createIconTile({
 		name = "PcTabShopPath",
-		icon = "📍",
+		icon = "",
+		icon3D = "Guide",
 		label = "Guide",
 		keyHint = "G",
 		color = Color3.fromRGB(52, 174, 108),
@@ -321,7 +330,8 @@ function PcHotbarController.Init()
 
 	local settingsBtn = ChunkyUI.createIconTile({
 		name = "PcTabSettings",
-		icon = "⚙",
+		icon = "",
+		icon3D = "Setup",
 		label = "Setup",
 		keyHint = "M",
 		color = Palette.Colors.SlateSilver,

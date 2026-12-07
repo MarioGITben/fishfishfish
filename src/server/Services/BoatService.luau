@@ -372,6 +372,7 @@ local function syncRiderUI(player: Player, rec: BoatRecord?, isSeated: boolean)
 		boatId = rec.boatId,
 		boatName = if boatInfo then boatInfo.displayName else rec.boatId,
 		location = rec.location,
+		lightsOn = rec.model:GetAttribute("LightsOn") == true,
 	})
 end
 
@@ -643,6 +644,8 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 	model:SetAttribute("BoatMode", "Idle")
 	model:SetAttribute("MaxFwdSpeed", boatInfo.speed * 0.92)
 	model:SetAttribute("MaxRevSpeed", boatInfo.speed * 0.42)
+	model:SetAttribute("LightsOn", workspace:GetAttribute("IsNightTide") == true)
+	model:SetAttribute("LightsManualOverride", false)
 	model.Parent = boatsFolder
 
 	local driverSeat = model:FindFirstChild("DriverSeat") :: VehicleSeat
@@ -1156,6 +1159,41 @@ function BoatService.Init()
 
 	-- Legacy remote kept as a safe no-op: players stop on their own by releasing steering controls!
 	Net.get("BoatAnchorToggle").OnServerEvent:Connect(function(_player) end)
+
+	-- Model-specific Toggleable Boat Lights (driver seated OR standing on own boat's deck fishing!)
+	Net.get("ToggleBoatLights").OnServerEvent:Connect(function(player)
+		if not RateLimiter.allow(player, "ToggleBoatLights", 0.18) then
+			return
+		end
+		local rec = boatByOwner[player]
+		if not rec or not rec.model.Parent then
+			return
+		end
+		local activeRec = BoatService.findBoatForPlayer(player)
+		if activeRec ~= rec then
+			return
+		end
+		local nextOn = not (rec.model:GetAttribute("LightsOn") == true)
+		rec.model:SetAttribute("LightsOn", nextOn)
+		rec.model:SetAttribute("LightsManualOverride", true)
+		if boatByRider[player] == rec then
+			syncRiderUI(player, rec, true)
+		end
+	end)
+
+	-- Option A: Auto-ON when Night Tide begins (and Auto-OFF at Dawn), resetting manual override cleanly on phase change!
+	workspace:GetAttributeChangedSignal("IsNightTide"):Connect(function()
+		local isNight = workspace:GetAttribute("IsNightTide") == true
+		for owner, rec in pairs(boatByOwner) do
+			if rec.model.Parent then
+				rec.model:SetAttribute("LightsManualOverride", false)
+				rec.model:SetAttribute("LightsOn", isNight)
+				if boatByRider[owner] == rec then
+					syncRiderUI(owner, rec, true)
+				end
+			end
+		end
+	end)
 
 	Net.get("ResetBoat").OnServerEvent:Connect(function(player)
 		if not RateLimiter.allow(player, "ResetBoat", BoatsConfig.ResetBoatCooldown) then

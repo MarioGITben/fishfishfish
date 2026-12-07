@@ -111,6 +111,7 @@ export type PlayerData = {
 	netLevels: { [string]: number },
 	bag: string,
 	bagContents: { CaughtFish },
+	hotbarSlots: { [string]: string }, -- Minecraft-style persistent fish hotbar slots "2".."5" -> fish.uid (Slot 1 is locked to Rod)
 	zones: { [string]: boolean },
 	index: { [string]: { caught: number, bestWeight: number, mutations: { [string]: boolean } } },
 	questStep: number,
@@ -118,9 +119,13 @@ export type PlayerData = {
 	storyQuestIndex: number,
 	storyQuestProgress: { [string]: number },
 	missions: { [string]: number },
+	missionCompletions: { [string]: number },
+	missionResetDay: number,
+	dailyAllMissionsBonusClaimed: boolean,
 	bounty: BountyData?,
 	offlineCapHours: number,
 	autoCollectExpiresAt: number,
+	doubleCashExpiresAt: number,
 	lastOnline: number,
 	stats: {
 		totalCatches: number,
@@ -225,6 +230,7 @@ function DataService.createDefaultData(): PlayerData
 		netLevels = {},
 		bag = "PocketBucket",
 		bagContents = {},
+		hotbarSlots = {},
 		zones = { ShallowDock = true },
 		index = {},
 		questStep = 1,
@@ -236,9 +242,17 @@ function DataService.createDefaultData(): PlayerData
 			Sell10 = 0,
 			CatchRare = 0,
 		},
+		missionCompletions = {
+			Catch10 = 0,
+			Sell10 = 0,
+			CatchRare = 0,
+		},
+		missionResetDay = QuestConfig.getDailyMissionDayKey(),
+		dailyAllMissionsBonusClaimed = false,
 		bounty = nil,
 		offlineCapHours = 2,
 		autoCollectExpiresAt = 0,
+		doubleCashExpiresAt = 0,
 		lastOnline = os.time(),
 		stats = {
 			totalCatches = 0,
@@ -283,6 +297,58 @@ function DataService.isValidHintId(hintId: any): boolean
 end
 
 -- Pure, unit-tested v6 -> v7 level conversion (mutates + returns `data`)
+function DataService.pruneHotbarSlots(data: any): { [string]: string }
+	local clean: { [string]: string } = {}
+	if type(data) ~= "table" then
+		return clean
+	end
+	local ownedByUid: { [string]: boolean } = {}
+	if type(data.bagContents) == "table" then
+		for _, f in ipairs(data.bagContents) do
+			if type(f) == "table" and type(f.uid) == "string" and f.uid ~= "" then
+				ownedByUid[f.uid] = true
+			end
+		end
+	end
+	local raw = if type(data.hotbarSlots) == "table" then data.hotbarSlots else {}
+	local seenUid: { [string]: boolean } = {}
+	for slotIdx = 2, 5 do
+		local key = tostring(slotIdx)
+		local uid = raw[key]
+		if type(uid) ~= "string" then
+			uid = raw[slotIdx]
+		end
+		if type(uid) == "string" and ownedByUid[uid] and not seenUid[uid] then
+			clean[key] = uid
+			seenUid[uid] = true
+		end
+	end
+	data.hotbarSlots = clean
+	return clean
+end
+
+-- Pure, unit-tested Minecraft-style auto-fill: places a newly caught fish into the first EMPTY hotbar slot ("2".."5").
+-- Never overwrites an already-occupied slot! Returns the filled slot index (2..5) or nil.
+function DataService.autoFillHotbarSlot(data: any, fishUid: string): number?
+	if type(data) ~= "table" or type(fishUid) ~= "string" or fishUid == "" then
+		return nil
+	end
+	local clean = DataService.pruneHotbarSlots(data)
+	for slotIdx = 2, 5 do
+		if clean[tostring(slotIdx)] == fishUid then
+			return slotIdx
+		end
+	end
+	for slotIdx = 2, 5 do
+		local key = tostring(slotIdx)
+		if clean[key] == nil then
+			clean[key] = fishUid
+			return slotIdx
+		end
+	end
+	return nil
+end
+
 function DataService.migrateLevelToV7(data: any): any
 	local oldLevel = math.max(1, math.floor(tonumber(data.level) or 1))
 	local total = math.max(0, math.floor(tonumber(data.xp) or 0))
@@ -333,11 +399,13 @@ function DataService.reconcile(saved: any): PlayerData
 					or key == "seenHints"
 					or key == "processedReceipts"
 					or key == "missions"
+					or key == "missionCompletions"
 					or key == "storyQuestProgress"
 					or key == "autoRodRods"
 					or key == "rodLevels"
 					or key == "potions"
 					or key == "catchFilter"
+					or key == "hotbarSlots"
 				then
 					merged[key] = deepCopy(value)
 				else
@@ -450,6 +518,22 @@ function DataService.reconcile(saved: any): PlayerData
 		merged.missions.Sell10 = math.max(0, math.floor(tonumber(merged.missions.Sell10) or 0))
 		merged.missions.CatchRare = math.max(0, math.floor(tonumber(merged.missions.CatchRare) or 0))
 	end
+	local maxDaily = QuestConfig.MaxDailyRepeats
+	if type(merged.missionCompletions) ~= "table" then
+		merged.missionCompletions = { Catch10 = 0, Sell10 = 0, CatchRare = 0 }
+	else
+		merged.missionCompletions.Catch10 = math.clamp(math.floor(tonumber(merged.missionCompletions.Catch10) or 0), 0, maxDaily)
+		merged.missionCompletions.Sell10 = math.clamp(math.floor(tonumber(merged.missionCompletions.Sell10) or 0), 0, maxDaily)
+		merged.missionCompletions.CatchRare = math.clamp(math.floor(tonumber(merged.missionCompletions.CatchRare) or 0), 0, maxDaily)
+	end
+	local todayKey = QuestConfig.getDailyMissionDayKey()
+	local savedDay = math.floor(tonumber(merged.missionResetDay) or 0)
+	if savedDay <= 0 then
+		merged.missionResetDay = todayKey
+	else
+		merged.missionResetDay = savedDay
+	end
+	merged.dailyAllMissionsBonusClaimed = (merged.dailyAllMissionsBonusClaimed == true)
 	merged.storyQuestIndex = math.clamp(
 		math.floor(tonumber(merged.storyQuestIndex) or 1),
 		1,
@@ -524,6 +608,23 @@ function DataService.reconcile(saved: any): PlayerData
 	merged.aquariumContents = sanitizeFishArray(merged.aquariumContents)
 	merged.marketStock = sanitizeFishArray(merged.marketStock)
 
+	-- Sanitize Minecraft-style persistent fish hotbar slots ("2".."5" -> fish.uid; Slot 1 is always Fishing Rod).
+	-- First-time migration: if saved data pre-dates hotbarSlots and player already owns fish, seed top 4 by value into slots 2..5.
+	if type(saved.hotbarSlots) ~= "table" then
+		merged.hotbarSlots = {}
+		if #merged.bagContents > 0 then
+			local sorted = table.clone(merged.bagContents)
+			table.sort(sorted, function(a, b)
+				return (tonumber(a.value) or 0) > (tonumber(b.value) or 0)
+			end)
+			for i = 1, math.min(4, #sorted) do
+				merged.hotbarSlots[tostring(i + 1)] = sorted[i].uid
+			end
+		end
+	else
+		DataService.pruneHotbarSlots(merged)
+	end
+
 	if merged.equippedBoat and (not BoatsConfig.ById[merged.equippedBoat] or not merged.boats[merged.equippedBoat]) then
 		merged.equippedBoat = nil
 	end
@@ -536,6 +637,7 @@ function DataService.reconcile(saved: any): PlayerData
 	end
 	merged.offlineCapHours = math.clamp(tonumber(merged.offlineCapHours) or 2, 2, 4)
 	merged.autoCollectExpiresAt = math.max(0, math.floor(tonumber(merged.autoCollectExpiresAt) or 0))
+	merged.doubleCashExpiresAt = math.max(0, math.floor(tonumber(merged.doubleCashExpiresAt) or 0))
 
 	-- Sanitize player comfort/assist settings (preserving saved values, defaulting missing toggles cleanly!)
 	local rawSettings = if type(merged.settings) == "table" then merged.settings else {}
@@ -1131,12 +1233,37 @@ function DataService.grantAutoCollectDuration(data: PlayerData, addSeconds: numb
 	return math.max(0, nextExp - now)
 end
 
+-- Pure, unit-testable Timed 2x Cash Boost helpers (purchasable in Harbor Shop with Coins + Pearls, hard 4-hour stackable cap!)
+function DataService.getDoubleCashRemaining(data: PlayerData, nowSec: number?): number
+	local now = nowSec or os.time()
+	local exp = math.floor(tonumber(data.doubleCashExpiresAt) or 0)
+	local rem = exp - now
+	if rem <= 0 then
+		return 0
+	end
+	return math.min(rem, HarborConfig.DoubleCashPasses.maxDurationSeconds)
+end
+
+function DataService.isDoubleCashActive(data: PlayerData, nowSec: number?): boolean
+	return DataService.getDoubleCashRemaining(data, nowSec) > 0
+end
+
+function DataService.grantDoubleCashDuration(data: PlayerData, addSeconds: number, nowSec: number?): number
+	local now = nowSec or os.time()
+	local maxDur = HarborConfig.DoubleCashPasses.maxDurationSeconds
+	local base = math.max(now, math.floor(tonumber(data.doubleCashExpiresAt) or 0))
+	local nextExp = math.min(now + maxDur, base + math.max(0, math.floor(addSeconds)))
+	data.doubleCashExpiresAt = nextExp
+	return math.max(0, nextExp - now)
+end
+
 function DataService.syncClient(player: Player)
 	local data = profiles[player]
 	if not data then
 		return
 	end
 	updateLeaderstats(player, data)
+	DataService.pruneHotbarSlots(data)
 
 	for _, cb in ipairs(onStateSyncedCallbacks) do
 		cb(player, data)
@@ -1197,6 +1324,7 @@ function DataService.syncClient(player: Player)
 		bagCapacity = bagCap,
 		bagCount = #data.bagContents,
 		bagContents = data.bagContents,
+		hotbarSlots = data.hotbarSlots,
 		zones = data.zones,
 		index = data.index,
 		questStep = data.questStep,
@@ -1204,10 +1332,15 @@ function DataService.syncClient(player: Player)
 		storyQuestIndex = data.storyQuestIndex or 1,
 		storyQuestProgress = data.storyQuestProgress or {},
 		missions = data.missions,
+		missionCompletions = data.missionCompletions,
+		missionResetDay = data.missionResetDay,
+		dailyAllMissionsBonusClaimed = data.dailyAllMissionsBonusClaimed == true,
 		bounty = data.bounty,
 		offlineCapHours = data.offlineCapHours,
 		autoCollectExpiresAt = math.floor(tonumber(data.autoCollectExpiresAt) or 0),
 		autoCollectRemainingSeconds = DataService.getAutoCollectRemaining(data),
+		doubleCashExpiresAt = math.floor(tonumber(data.doubleCashExpiresAt) or 0),
+		doubleCashRemainingSeconds = DataService.getDoubleCashRemaining(data),
 		stats = data.stats,
 	}
 

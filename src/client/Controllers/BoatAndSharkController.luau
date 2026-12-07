@@ -22,6 +22,7 @@ local BoatsConfig = require(Shared.Config.Boats)
 local ZonesConfig = require(Shared.Config.Zones)
 local Progression = require(Shared.Config.Progression)
 local Format = require(Shared.Util.Format)
+local BoatBuilder = require(Shared.Util.BoatBuilder)
 local VoxelFishEngine = require(Shared.Util.VoxelFishEngine)
 local GreatWhiteShark = require(Shared.Util.FishModels.GreatWhiteShark)
 
@@ -54,6 +55,9 @@ local leftBoostStroke: UIStroke
 local leftBoostScale: UIScale
 local wasBoostFull = true
 local drivingHudToggleBtn: TextButton
+local boatLightToggleBtn: TextButton
+local boatLightStroke: UIStroke
+local currentBoatLightsOn = false
 local drivingHudHidden = false
 local drivingHideHintShown = false
 local compassOrbitContainer: Frame
@@ -1160,6 +1164,76 @@ function BoatAndSharkController.Init()
 	toggleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	toggleStroke.Parent = drivingHudToggleBtn
 
+	-- 2D. Model-Specific Toggleable Boat Lights Button (💡 + [K] hotkey on PC — also works while standing on own deck!)
+	boatLightToggleBtn = Instance.new("TextButton")
+	boatLightToggleBtn.Name = "BoatLightToggleBtn"
+	boatLightToggleBtn.Size = UDim2.fromOffset(36, 36)
+	boatLightToggleBtn.Position = UDim2.new(0, 16, 0.5, 146)
+	boatLightToggleBtn.AnchorPoint = Vector2.new(0, 0.5)
+	boatLightToggleBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
+	boatLightToggleBtn.BackgroundTransparency = 0.16
+	boatLightToggleBtn.BorderSizePixel = 0
+	boatLightToggleBtn.Text = "💡"
+	boatLightToggleBtn.FontFace = Palette.Fonts.Body
+	boatLightToggleBtn.TextSize = 18
+	boatLightToggleBtn.TextColor3 = Color3.fromRGB(240, 246, 255)
+	boatLightToggleBtn.AutoButtonColor = false
+	boatLightToggleBtn.Visible = false
+	boatLightToggleBtn.ZIndex = 44
+	boatLightToggleBtn.Parent = overlayGui
+	local lightCorner = Instance.new("UICorner")
+	lightCorner.CornerRadius = UDim.new(1, 0)
+	lightCorner.Parent = boatLightToggleBtn
+	boatLightStroke = Instance.new("UIStroke")
+	boatLightStroke.Thickness = 2.2
+	boatLightStroke.Color = Palette.Colors.OutlineDark
+	boatLightStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	boatLightStroke.Parent = boatLightToggleBtn
+
+	local function getOwnBoatModel(): Model?
+		local folder = workspace:FindFirstChild("PlayerBoats")
+		if not folder then
+			return nil
+		end
+		local m = folder:FindFirstChild("Boat_" .. tostring(localPlayer.UserId))
+		return if m and m:IsA("Model") then m else nil
+	end
+
+	local function isStandingOnOwnBoat(): boolean
+		local ownBoat = getOwnBoatModel()
+		if not ownBoat or not ownBoat.PrimaryPart then
+			return false
+		end
+		local char = localPlayer.Character
+		if not char or char:GetAttribute("OnBoat") ~= true then
+			return false
+		end
+		local hrp = char:FindFirstChild("HumanoidRootPart")
+		if not (hrp and hrp:IsA("BasePart")) then
+			return false
+		end
+		local rel = ownBoat.PrimaryPart.CFrame:PointToObjectSpace(hrp.Position)
+		local half = ownBoat.PrimaryPart.Size * 0.5
+		return math.abs(rel.X) <= (half.X + 1.2) and math.abs(rel.Z) <= (half.Z + 1.4) and rel.Y >= 0.5 and rel.Y <= 26.0
+	end
+
+	local function refreshBoatLightButtonStyle()
+		if not boatLightToggleBtn or not boatLightStroke then
+			return
+		end
+		if currentBoatLightsOn then
+			boatLightToggleBtn.BackgroundColor3 = Color3.fromRGB(62, 50, 22)
+			boatLightToggleBtn.TextColor3 = Palette.Colors.HarborBrass
+			boatLightStroke.Color = Palette.Colors.HarborBrass
+			boatLightToggleBtn.TextTransparency = 0
+		else
+			boatLightToggleBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
+			boatLightToggleBtn.TextColor3 = Color3.fromRGB(162, 174, 194)
+			boatLightStroke.Color = Palette.Colors.OutlineDark
+			boatLightToggleBtn.TextTransparency = 0.22
+		end
+	end
+
 	local function applyDrivingHudVisibility()
 		local hideAll = isSeatedInBoat and drivingHudHidden
 		Players.LocalPlayer:SetAttribute("_DrivingHudHidden", hideAll)
@@ -1176,13 +1250,84 @@ function BoatAndSharkController.Init()
 		local boostAnchorY = if vpH < 450 then 0.66 else 0.52
 		leftBoostBtn.Position = UDim2.new(0, 12, boostAnchorY, 0)
 		leftBoostScale.Scale = bScale
+		local eyeOffsetY = if (isBoatDriver and currentBoatHasBoost and not hideAll)
+			then math.floor(96 * bScale) + 6
+			else 0
 		drivingHudToggleBtn.Visible = isSeatedInBoat
-		drivingHudToggleBtn.Position = if (isBoatDriver and currentBoatHasBoost and not hideAll)
-			then UDim2.new(0, 16, boostAnchorY, math.floor(96 * bScale) + 6)
-			else UDim2.new(0, 16, boostAnchorY, 0)
+		drivingHudToggleBtn.Position = UDim2.new(0, 16, boostAnchorY, eyeOffsetY)
 		drivingHudToggleBtn.BackgroundTransparency = if hideAll then 0.58 else 0.18
 		drivingHudToggleBtn.TextTransparency = if hideAll then 0.35 else 0.0
 		toggleStroke.Transparency = if hideAll then 0.55 else 0.15
+
+		local showLightBtn = isSeatedInBoat and isBoatDriver and (not hideAll)
+		boatLightToggleBtn.Visible = showLightBtn
+		if showLightBtn then
+			-- Sit cleanly right beside the 👁 Hide-HUD pill on compact screens, or stacked neatly when plenty of vertical room
+			if vpH < 500 then
+				boatLightToggleBtn.Position = UDim2.new(0, 58, boostAnchorY, eyeOffsetY)
+			else
+				boatLightToggleBtn.Position = UDim2.new(0, 16, boostAnchorY, eyeOffsetY + 42)
+			end
+			refreshBoatLightButtonStyle()
+		end
+	end
+
+	local function toggleBoatLights()
+		local canToggle = (isSeatedInBoat and isBoatDriver) or isStandingOnOwnBoat()
+		if not canToggle then
+			return
+		end
+		local ownBoat = getOwnBoatModel()
+		local boatId = if ownBoat and type(ownBoat:GetAttribute("BoatId")) == "string"
+			then tostring(ownBoat:GetAttribute("BoatId"))
+			else currentBoatId
+		local nextOn = not (if ownBoat then ownBoat:GetAttribute("LightsOn") == true else currentBoatLightsOn)
+		currentBoatLightsOn = nextOn
+		refreshBoatLightButtonStyle()
+		EffectsController.playSound(if nextOn then "ToggleOn" else "ToggleOff")
+		Net.get("ToggleBoatLights"):FireServer()
+		local lightLabel = BoatBuilder.getLightLabel(boatId)
+		ToastQueue.push({
+			text = string.format(
+				"💡 %s: %s%s",
+				lightLabel,
+				if nextOn then "ON" else "OFF",
+				if InputMode.isPC() then "  [K]" else ""
+			),
+			color = if nextOn then Palette.Colors.HarborBrass else Palette.Colors.DarkMutedText,
+			duration = 1.8,
+			mergeKey = "BoatLightsToggle",
+		})
+	end
+
+	boatLightToggleBtn.Activated:Connect(toggleBoatLights)
+
+	-- Keep 💡 button indicator synced whenever Night Tide auto-toggles own boat lights!
+	local function watchOwnBoatLights(m: Instance)
+		if m:IsA("Model") and m.Name == "Boat_" .. tostring(localPlayer.UserId) then
+			currentBoatLightsOn = (m:GetAttribute("LightsOn") == true)
+			refreshBoatLightButtonStyle()
+			m:GetAttributeChangedSignal("LightsOn"):Connect(function()
+				currentBoatLightsOn = (m:GetAttribute("LightsOn") == true)
+				refreshBoatLightButtonStyle()
+			end)
+		end
+	end
+	local function hookPlayerBoatsFolder(folder: Instance)
+		for _, ch in ipairs(folder:GetChildren()) do
+			watchOwnBoatLights(ch)
+		end
+		folder.ChildAdded:Connect(watchOwnBoatLights)
+	end
+	local existingBoatsFolder = workspace:FindFirstChild("PlayerBoats")
+	if existingBoatsFolder then
+		hookPlayerBoatsFolder(existingBoatsFolder)
+	else
+		workspace.ChildAdded:Connect(function(ch)
+			if ch.Name == "PlayerBoats" then
+				hookPlayerBoatsFolder(ch)
+			end
+		end)
 	end
 
 	local function toggleDrivingHud()
@@ -1220,6 +1365,8 @@ function BoatAndSharkController.Init()
 		end
 		if input.KeyCode == Enum.KeyCode.U and isSeatedInBoat and not UIState.get().hudDimmed then
 			toggleDrivingHud()
+		elseif input.KeyCode == Enum.KeyCode.K and not UIState.get().hudDimmed then
+			toggleBoatLights()
 		end
 	end)
 
@@ -1336,6 +1483,9 @@ function BoatAndSharkController.Init()
 		local bInfo = BoatsConfig.ById[currentBoatId]
 		currentBoatHasBoost = (bInfo ~= nil and bInfo.boost ~= nil)
 		currentBoatName = string.upper(tostring(payload.boatName or "YOUR BOAT"))
+		if payload.lightsOn ~= nil then
+			currentBoatLightsOn = payload.lightsOn == true
+		end
 		Players.LocalPlayer:SetAttribute("_CompassDialVisible", true)
 		applyDrivingHudVisibility()
 	end)

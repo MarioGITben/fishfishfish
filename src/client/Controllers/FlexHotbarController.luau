@@ -16,6 +16,7 @@ local RodsConfig = require(Shared.Config.Rods)
 local RarityConfig = require(Shared.Config.Rarity)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
+local RodModelBuilder = require(Shared.Util.RodModelBuilder)
 local SizeTiers = require(Shared.Config.SizeTiers)
 
 local State = require(script.Parent.Parent.State)
@@ -119,18 +120,35 @@ local function refreshSlots(state: any)
 		return
 	end
 
-	-- Slot 1: Equipped Fishing Rod + Compact Rod Upgrade Level Chip
+	-- Slot 1: Real Equipped 3D Fishing Rod Model + Tier-Tinted Pixel Rim (cached by rodId + rodLvl!)
 	local rodInfo = RodsConfig.ById[state.equippedRod] or RodsConfig.List[1]
 	local rodLevels = state.rodLevels or {}
 	local rodLvl = math.clamp(math.floor(tonumber(rodLevels[rodInfo.id]) or 1), 1, RodsConfig.MaxUpgradeLevel)
 	local s1 = slots[1]
 	s1.btn.BackgroundColor3 = Palette.Colors.DarkCardBg
-	s1.innerRimStroke.Color = Palette.Colors.PixelBorder
-	s1.innerRimStroke.Transparency = 0.25
-	s1.iconLbl.Visible = true
-	s1.iconLbl.Text = "🎣"
-	s1.iconLbl.TextColor3 = rodInfo.color
-	s1.vp.Visible = false
+	ChunkyUI.clearMutationGradient(s1.innerRimStroke)
+	if rodInfo.id == "PrismaticIndexRod" then
+		s1.innerRimStroke.Color = Color3.new(1, 1, 1)
+		s1.innerRimStroke.Thickness = 2.0
+		s1.innerRimStroke.Transparency = 0.05
+		ChunkyUI.applyMutationGradient(s1.innerRimStroke, "Rainbow", { rotation = 22, speed = 1.4 })
+	elseif rodInfo.id == "GoldenBrickRod" or rodLvl >= RodsConfig.MaxUpgradeLevel then
+		s1.innerRimStroke.Color = Palette.Colors.HeaderGold
+		s1.innerRimStroke.Thickness = 1.8
+		s1.innerRimStroke.Transparency = 0.10
+	else
+		s1.innerRimStroke.Color = rodInfo.color or Palette.Colors.PixelBorder
+		s1.innerRimStroke.Thickness = 1.5
+		s1.innerRimStroke.Transparency = 0.18
+	end
+	s1.iconLbl.Visible = false
+	s1.vp.Visible = true
+	local rodKey = "Rod::" .. rodInfo.id .. "::" .. tostring(rodLvl)
+	if s1.lastFishKey ~= rodKey then
+		s1.lastFishKey = rodKey
+		local rodModel = RodModelBuilder.buildShowcaseModel(rodInfo.id, rodLvl, false)
+		ChunkyUI.setViewportModel(s1.vp, rodModel, Vector3.new(0.86, 0.34, -0.38).Unit, 1.24)
+	end
 	local rodShort = rodInfo.displayName:match("^%S+") or "Rod"
 	if rodLvl >= RodsConfig.MaxUpgradeLevel then
 		s1.subLbl.Text = rodShort .. " ★MAX"
@@ -144,21 +162,20 @@ local function refreshSlots(state: any)
 	end
 	s1.lockLbl.Visible = false
 
-	-- Slots 2..5: Top 4 highest-value fish in Bag
-	local sorted = {}
+	-- Slots 2..5: Player-assigned persistent Minecraft-style Hotbar slots (state.hotbarSlots["2".."5"] -> fish.uid)
+	local fishByUid: { [string]: any } = {}
 	for _, f in ipairs(state.bagContents or {}) do
-		if type(f) == "table" and type(f.fishId) == "string" then
-			table.insert(sorted, f)
+		if type(f) == "table" and type(f.uid) == "string" and type(f.fishId) == "string" then
+			fishByUid[f.uid] = f
 		end
 	end
-	table.sort(sorted, function(a, b)
-		return (tonumber(a.value) or 0) > (tonumber(b.value) or 0)
-	end)
+	local assignedSlots: { [string]: any } = if type(state.hotbarSlots) == "table" then state.hotbarSlots else {}
 
 	local activeStillPresent = (activeSlotIndex == 1)
 	for i = 2, 5 do
 		local slot = slots[i]
-		local fish = sorted[i - 1]
+		local assignedUid = assignedSlots[tostring(i)]
+		local fish = if type(assignedUid) == "string" then fishByUid[assignedUid] else nil
 		if fish then
 			local tier = RarityConfig.Tiers[fish.rarity] or RarityConfig.Tiers.Common
 			local mutId: string? = if type(fish.mutations) == "table" and type(fish.mutations[1]) == "string"

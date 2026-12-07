@@ -81,11 +81,11 @@ Progression.Wait = {
 	BiteDelayFloorMin = 0.8,
 	BiteDelayFloorMax = 1.7,
 	CastCooldownSeconds = 1.5, -- lockout after a cast ends (catch / escape / snap / filter skip)
-	AutoRodIntervalScale = 1.6,
-	AutoRodMinInterval = 2.0,
-	NetIntervalScale = 1.5,
-	OfflineSecondsPerRodCatch = 240, -- was 120
-	OfflineSecondsPerNetCatch = 300, -- was 180
+	AutoRodIntervalScale = 1.15,
+	AutoRodMinInterval = 1.5,
+	NetIntervalScale = 1.10,
+	OfflineSecondsPerRodCatch = 150,
+	OfflineSecondsPerNetCatch = 180,
 }
 
 -- Level-up payoff: small coin gift + a Pearl every `pearlEvery` levels

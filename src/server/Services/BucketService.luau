@@ -15,7 +15,6 @@ local ZonesConfig = require(Shared.Config.Zones)
 local RarityConfig = require(Shared.Config.Rarity)
 local RetentionConfig = require(Shared.Config.Retention)
 local Progression = require(Shared.Config.Progression)
-local CatchFilter = require(Shared.Util.CatchFilter)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -177,20 +176,7 @@ function BucketService.Start()
 								isNight = isNight,
 								maxTierIndex = 3, -- Epic max: Legendary & Mythic are strictly Manual Rod offshore catches!
 							})
-							-- Planted Auto-Rods honor the player's Rarity + Min Weight Catch Filter (while protecting Bounty / New Index / Mutated!)
-							local spotRodId = spotInfo.rodId or data.equippedRod
-							if RodsConfig.canUseCatchFilter(spotRodId) then
-								local idxEntry = if type(data.index) == "table" then data.index[roll.fishId] else nil
-								local isNewIdx = (idxEntry == nil) or ((tonumber(idxEntry.caught) or 0) <= 0)
-								local activeBountyId = if type(data.bounty) == "table" then data.bounty.fishId else nil
-								local skip = CatchFilter.evaluateSkip(data.catchFilter, roll, {
-									isNewIndex = isNewIdx,
-									activeBountyFishId = activeBountyId,
-								})
-								if skip then
-									continue
-								end
-							end
+							-- Planted Auto-Rods are independent from the player's Auto-Fishing Catch Filter (never skipped!)
 							local added = InventoryService.addCatch(player, roll, "AutoRod", "Bucket")
 							if added and plotId then
 								Net.get("AutoRodCatch"):FireAllClients({
@@ -240,12 +226,21 @@ function BucketService.Start()
 							pNets[netInfo.id] = now
 						elseif (now - lastNet) >= effectiveNetInterval then
 							pNets[netInfo.id] = now
+							local sInfo = NetsConfig.getScoopInfo(netLvl)
+							local rareP = sInfo.rareChance or 0
+							local uncommP = sInfo.uncommonChance or 0
 							for _ = 1, haulCount do
 								if InventoryService.isBucketFull(player) then
 									break
 								end
+								local rRoll = rng:NextNumber()
+								local netRarity = if rareP > 0 and rRoll < rareP
+									then "Rare"
+									elseif uncommP > 0 and rRoll < (rareP + uncommP) then "Uncommon"
+									else "Common"
 								local roll = RollService.rollCatch(zoneId, 1.0, rng, {
-									commonOnly = true,
+									forcedRarity = netRarity,
+									isNight = isNight,
 								})
 								local added = InventoryService.addCatch(player, roll, "Net", "Bucket")
 								if added and plotId then

@@ -91,6 +91,9 @@ function InventoryService.addCatch(
 	}
 
 	table.insert(targetList, entry)
+	if targetDest == "Bag" then
+		DataService.autoFillHotbarSlot(data, entry.uid)
+	end
 	data.stats.totalCatches += 1
 
 	-- Update Fish Index
@@ -139,6 +142,7 @@ function InventoryService.addFishToBag(player: Player, fish: DataService.CaughtF
 		return false
 	end
 	table.insert(data.bagContents, fish)
+	DataService.autoFillHotbarSlot(data, fish.uid)
 	return true
 end
 

@@ -16,6 +16,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
+local HudIconBuilder = require(Shared.Util.HudIconBuilder)
 
 local ChunkyUI = {}
 
@@ -742,6 +743,7 @@ end
 function ChunkyUI.createIconTile(props: {
 	name: string,
 	icon: string,
+	icon3D: string?,
 	label: string,
 	keyHint: string?,
 	color: Color3,
@@ -781,19 +783,44 @@ function ChunkyUI.createIconTile(props: {
 	botEdge.ZIndex = z + 1
 	botEdge.Parent = btn
 
-	local iconLbl = ChunkyUI.createLabel({
-		name = "Icon",
-		text = props.icon,
-		size = UDim2.new(1, 0, 0, 26),
-		position = UDim2.new(0, 0, 0, 3),
-		textColor = Palette.Colors.SailCream,
-		textSize = 20,
-		font = Palette.Fonts.Body,
-		parent = btn,
-		zIndex = z + 2,
-		stroke = true,
-	})
-	local _ = iconLbl
+	local iconCam: Camera? = nil
+	local iconRestCF: CFrame? = nil
+	local iconHoverCF: CFrame? = nil
+
+	if type(props.icon3D) == "string" and props.icon3D ~= "" then
+		local vp = Instance.new("ViewportFrame")
+		vp.Name = "Icon3DViewport"
+		vp.Size = UDim2.new(1, -6, 1, -16)
+		vp.Position = UDim2.new(0, 3, 0, 2)
+		vp.BackgroundTransparency = 1
+		vp.BorderSizePixel = 0
+		vp.ZIndex = z + 2
+		vp.Parent = btn
+
+		local model, viewDir, zoomMult = HudIconBuilder.build(props.icon3D)
+		local center, dist, baseDir = ChunkyUI.setViewportModel(vp, model, viewDir, zoomMult)
+		local cam = vp.CurrentCamera
+		if cam and center and dist and baseDir then
+			iconCam = cam
+			iconRestCF = CFrame.lookAt(center + baseDir * dist, center)
+			local spunDir = (CFrame.Angles(0, math.rad(32), 0):VectorToWorldSpace(baseDir)).Unit
+			iconHoverCF = CFrame.lookAt(center + spunDir * (dist * 0.94), center)
+		end
+	else
+		local iconLbl = ChunkyUI.createLabel({
+			name = "Icon",
+			text = props.icon,
+			size = UDim2.new(1, 0, 0, 26),
+			position = UDim2.new(0, 0, 0, 3),
+			textColor = Palette.Colors.SailCream,
+			textSize = 20,
+			font = Palette.Fonts.Body,
+			parent = btn,
+			zIndex = z + 2,
+			stroke = true,
+		})
+		local _ = iconLbl
+	end
 
 	local titleLbl = ChunkyUI.createLabel({
 		name = "Label",
@@ -852,6 +879,11 @@ function ChunkyUI.createIconTile(props: {
 	btn.MouseEnter:Connect(function()
 		st.Color = Palette.Colors.HarborBrass
 		topEdge.BackgroundTransparency = 0.54
+		if iconCam and iconCam.Parent and iconHoverCF then
+			TweenService:Create(iconCam, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+				CFrame = iconHoverCF,
+			}):Play()
+		end
 	end)
 	btn.MouseButton1Down:Connect(function()
 		TweenService:Create(uiScale, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 0.93 }):Play()
@@ -866,6 +898,11 @@ function ChunkyUI.createIconTile(props: {
 		st.Color = Palette.Colors.OutlineDark
 		topEdge.BackgroundTransparency = 0.74
 		botEdge.Visible = true
+		if iconCam and iconCam.Parent and iconRestCF then
+			TweenService:Create(iconCam, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				CFrame = iconRestCF,
+			}):Play()
+		end
 	end)
 	btn.Activated:Connect(function()
 		playUiClick()

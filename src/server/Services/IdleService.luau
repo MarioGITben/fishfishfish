@@ -17,7 +17,6 @@ local RodsConfig = require(Shared.Config.Rods)
 local ZonesConfig = require(Shared.Config.Zones)
 local Progression = require(Shared.Config.Progression)
 local Format = require(Shared.Util.Format)
-local CatchFilter = require(Shared.Util.CatchFilter)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -236,41 +235,21 @@ function IdleService.Init()
 		local addedFishValue = 0
 		local spotCount = math.max(1, math.min(3, math.floor(tonumber(data.autoRods) or 0)))
 
-		local filterActive = RodsConfig.canUseCatchFilter(data.equippedRod) and CatchFilter.isActive(data.catchFilter)
-		local activeBountyId = if type(data.bounty) == "table" then data.bounty.fishId else nil
 		for idx = 1, summary.rodCatches do
 			if InventoryService.isBucketFull(player) then
 				break
 			end
 			local spotIdx = ((idx - 1) % spotCount) + 1
 			local rodLuck, rodMutMult = IdleService.resolvePlantedAutoRodStats(data, spotIdx)
-			-- Offline Auto-Rods cap strictly at Epic (Legendary & Mythic are Manual Rod offshore catches only!)
-			-- Re-roll up to 6 times when Catch Filter is active so filtered tiers/weights don't silently drop offline fish!
-			local chosenRoll = nil
-			for _ = 1, 6 do
-				local roll = RollService.rollCatch(zoneId, rodLuck, rng, {
-					eventActive = false,
-					maxTierIndex = 3,
-					mutationChanceMult = rodMutMult,
-				})
-				if not filterActive then
-					chosenRoll = roll
-					break
-				end
-				local idxEntry = if type(data.index) == "table" then data.index[roll.fishId] else nil
-				local isNewIdx = (idxEntry == nil) or ((tonumber(idxEntry.caught) or 0) <= 0)
-				local skip = CatchFilter.evaluateSkip(data.catchFilter, roll, {
-					isNewIndex = isNewIdx,
-					activeBountyFishId = activeBountyId,
-				})
-				if not skip then
-					chosenRoll = roll
-					break
-				end
-			end
-			if chosenRoll and InventoryService.addCatch(player, chosenRoll, "AutoRod", "Bucket") then
+			-- Offline Auto-Rods cap strictly at Epic and are NEVER filtered by the player's Auto-Fish Catch Filter!
+			local roll = RollService.rollCatch(zoneId, rodLuck, rng, {
+				eventActive = false,
+				maxTierIndex = 3,
+				mutationChanceMult = rodMutMult,
+			})
+			if InventoryService.addCatch(player, roll, "AutoRod", "Bucket") then
 				addedCount += 1
-				addedFishValue += tonumber(chosenRoll.value) or 0
+				addedFishValue += tonumber(roll.value) or 0
 			end
 		end
 

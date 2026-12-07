@@ -4107,10 +4107,13 @@ function EffectsController.Init()
 			EffectsController.onSell(payload.earned)
 			local amt = math.floor(tonumber(payload.earned) or 0)
 			if amt > 0 then
+				local is2x = payload.isDoubleCash == true
 				ToastQueue.push({
-					text = "💵 Cashed out " .. Format.money(amt) .. "!",
-					color = Palette.Colors.Success,
-					duration = 2.4,
+					text = if is2x
+						then ("💰 Cashed out " .. Format.money(amt) .. " (2× CASH!)")
+						else ("💵 Cashed out " .. Format.money(amt) .. "!"),
+					color = if is2x then Palette.Colors.HeaderGold else Palette.Colors.Success,
+					duration = if is2x then 2.8 else 2.4,
 					channel = "Center",
 					priority = "High",
 				})
@@ -4124,7 +4127,7 @@ function EffectsController.Init()
 			local sfxOverride: string? = if cat == "Market"
 				then "Stock"
 				elseif cat == "Teleport" then "TeleportWhoosh"
-				elseif cat == "Rod" or cat == "Bag" or cat == "Boat" or cat == "Net" or cat == "AutoCollectPass" or cat == "OfflineCap" then "ShopBuy"
+				elseif cat == "Rod" or cat == "Bag" or cat == "Boat" or cat == "Net" or cat == "AutoCollectPass" or cat == "DoubleCashPass" or cat == "OfflineCap" then "ShopBuy"
 				elseif cat == "Bucket" or cat == "Aquarium" then "AquariumSplash"
 				elseif cat == "Offline" then "CashRegister"
 				elseif cat == "Daily" then "DailyClaim"

@@ -427,6 +427,100 @@ function RodToolService.Init()
 			RodToolService.equipFlexFish(player, fishUid)
 		end
 	end)
+
+	-- Minecraft-style persistent 5-slot Hotbar editor (Slot 1 is permanently locked to Fishing Rod; Slots 2..5 hold chosen fish).
+	Net.get("SetHotbarSlot").OnServerEvent:Connect(function(player, action, slotA, argB)
+		if not RateLimiter.allow(player, "SetHotbarSlot", 0.08) then
+			return
+		end
+		local data = DataService.get(player)
+		if not data then
+			return
+		end
+		local slots = DataService.pruneHotbarSlots(data)
+
+		if action == "Assign" then
+			local slotIdx = math.floor(tonumber(slotA) or 0)
+			if slotIdx == 1 then
+				Net.get("ActionError"):FireClient(player, "Slot 1 is permanently locked to your Fishing Rod!")
+				return
+			end
+			if slotIdx < 2 or slotIdx > 5 or type(argB) ~= "string" or argB == "" then
+				return
+			end
+			-- Verify player owns this fish in their bag
+			local owned = false
+			for _, f in ipairs(data.bagContents) do
+				if type(f) == "table" and f.uid == argB then
+					owned = true
+					break
+				end
+			end
+			if not owned then
+				return
+			end
+			local targetKey = tostring(slotIdx)
+			local existingKey: string? = nil
+			for idx = 2, 5 do
+				local k = tostring(idx)
+				if slots[k] == argB then
+					existingKey = k
+					break
+				end
+			end
+			if existingKey == targetKey then
+				return
+			end
+			if existingKey then
+				-- Moving a fish already in another hotbar slot swaps them cleanly!
+				local displaced = slots[targetKey]
+				slots[targetKey] = argB
+				slots[existingKey] = displaced
+			else
+				slots[targetKey] = argB
+			end
+			DataService.syncClient(player)
+			DataService.saveNow(player)
+		elseif action == "Swap" then
+			local idxA = math.floor(tonumber(slotA) or 0)
+			local idxB = math.floor(tonumber(argB) or 0)
+			if idxA == 1 or idxB == 1 then
+				Net.get("ActionError"):FireClient(player, "Slot 1 is permanently locked to your Fishing Rod!")
+				return
+			end
+			if idxA < 2 or idxA > 5 or idxB < 2 or idxB > 5 or idxA == idxB then
+				return
+			end
+			local keyA = tostring(idxA)
+			local keyB = tostring(idxB)
+			slots[keyA], slots[keyB] = slots[keyB], slots[keyA]
+			DataService.syncClient(player)
+			DataService.saveNow(player)
+		elseif action == "Clear" then
+			local slotIdx = math.floor(tonumber(slotA) or 0)
+			if slotIdx == 1 then
+				Net.get("ActionError"):FireClient(player, "Slot 1 is permanently locked to your Fishing Rod!")
+				return
+			end
+			if slotIdx < 2 or slotIdx > 5 then
+				return
+			end
+			local key = tostring(slotIdx)
+			local prevUid = slots[key]
+			if prevUid == nil then
+				return
+			end
+			slots[key] = nil
+			-- If player is currently flexing the fish they just unassigned from hotbar, swap cleanly back to Rod
+			local char = player.Character
+			local held = if char then char:FindFirstChildOfClass("Tool") else nil
+			if held and held:GetAttribute("FlexFishUid") == prevUid then
+				task.defer(RodToolService.giveEquippedRod, player)
+			end
+			DataService.syncClient(player)
+			DataService.saveNow(player)
+		end
+	end)
 end
 
 function RodToolService.Start()

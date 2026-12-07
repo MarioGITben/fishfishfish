@@ -204,6 +204,7 @@ function BrickFishBuilder.build(fishId: string, mutationId: string?): Model
 		light.Color = glowColor
 		light.Brightness = if info.rarity == "Mythic" or info.rarity == "Legendary" then 2.5 else 1.4
 		light.Range = 9 * scale
+		light.Shadows = false
 		light.Parent = body
 
 		local sparkles = Instance.new("ParticleEmitter")

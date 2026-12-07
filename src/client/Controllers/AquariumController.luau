@@ -48,29 +48,169 @@ local tabFromBagStroke: UIStroke
 local storeRareBtn: TextButton
 local scroll: ScrollingFrame
 
-local function clearRows()
-	if not scroll then
-		return
+type AqCardEntry = {
+	uid: string,
+	fishKey: string,
+	row: Frame,
+	statsLbl: TextLabel,
+	actionBtn: TextButton,
+	vp: ViewportFrame,
+	onClick: () -> (),
+}
+
+local aqCardCache: { [string]: AqCardEntry } = {}
+local emptyTankCard: Frame? = nil
+local emptyBagCard: Frame? = nil
+local lastListSignature = ""
+
+local function getPrimaryMutationId(fish: any): string?
+	if type(fish.mutations) == "table" and type(fish.mutations[1]) == "string" and fish.mutations[1] ~= "" then
+		return fish.mutations[1]
+	elseif type(fish.mutation) == "string" and fish.mutation ~= "" then
+		return fish.mutation
 	end
-	for _, ch in ipairs(scroll:GetChildren()) do
-		if ch:IsA("Frame") or ch:IsA("TextLabel") then
-			ch:Destroy()
+	return nil
+end
+
+local function formatMutationNames(fish: any): string
+	local names: { string } = {}
+	if type(fish.mutations) == "table" and #fish.mutations > 0 then
+		for _, m in ipairs(fish.mutations) do
+			local info = MutationsConfig.ById[m]
+			if info then
+				table.insert(names, info.displayName)
+			end
 		end
+	elseif type(fish.mutation) == "string" and MutationsConfig.ById[fish.mutation] then
+		table.insert(names, MutationsConfig.ById[fish.mutation].displayName)
+	end
+	return table.concat(names, " + ")
+end
+
+local function makeFishVisualKey(fish: any): string
+	local mStr = if type(fish.mutations) == "table" and #fish.mutations > 0
+		then table.concat(fish.mutations, "+")
+		else tostring(fish.mutation or "")
+	return string.format(
+		"%s|%s|%s|%.2f|%d",
+		tostring(fish.fishId or ""),
+		tostring(fish.rarity or ""),
+		mStr,
+		tonumber(fish.weight) or 0,
+		tonumber(fish.value) or 0
+	)
+end
+
+local function computeListSignature(aqList: { any }, bagList: { any }, cap: number): string
+	local parts: { string } = { activeTab, tostring(cap), "AQ" }
+	for _, f in ipairs(aqList) do
+		if type(f) == "table" and type(f.uid) == "string" then
+			table.insert(parts, f.uid .. (if f.locked then ":L" else ""))
+		end
+	end
+	table.insert(parts, "BG")
+	for _, f in ipairs(bagList) do
+		if type(f) == "table" and type(f.uid) == "string" then
+			table.insert(parts, f.uid .. (if f.locked then ":L" else ""))
+		end
+	end
+	return table.concat(parts, ";")
+end
+
+local function formatFishStats(fish: any): string
+	local giantTier = SizeTiers.classify(fish.fishId, tonumber(fish.weight))
+	return string.format(
+		"%s⚖ %s  •  Worth %s%s",
+		if giantTier then (string.upper(giantTier.displayName) .. " • ") else "",
+		Format.weight(fish.weight or 1),
+		Format.money(fish.value or 1),
+		if fish.locked then "  •  🔒 Locked" else ""
+	)
+end
+
+local function ensureEmptyCards()
+	if not emptyTankCard then
+		local card = ChunkyUI.createPanel({
+			name = "EmptyTankCard",
+			size = UDim2.new(1, -8, 0, 108),
+			position = UDim2.new(0, 0, 0, 0),
+			bgColor = Color3.fromRGB(20, 32, 48),
+			parent = scroll,
+			zIndex = 27,
+		})
+		card.LayoutOrder = 9999
+		card.Visible = false
+		ChunkyUI.addStroke(card, 2.0, Palette.Colors.HeaderSky)
+		local emptyLbl = ChunkyUI.createLabel({
+			name = "Empty",
+			text = "🐠 Your Aquarium is empty!\nPlace fish from your Bag to watch them swim in 3D, protect your Fish Index, and boost your Market Stall earnings!",
+			size = UDim2.new(1, -28, 1, -16),
+			position = UDim2.new(0, 14, 0, 8),
+			textColor = Color3.fromRGB(198, 224, 246),
+			textSize = 14,
+			parent = card,
+			zIndex = 28,
+		})
+		emptyLbl.TextWrapped = true
+		emptyTankCard = card
+	end
+	if not emptyBagCard then
+		local card = ChunkyUI.createPanel({
+			name = "EmptyBagCard",
+			size = UDim2.new(1, -8, 0, 96),
+			position = UDim2.new(0, 0, 0, 0),
+			bgColor = Color3.fromRGB(24, 30, 44),
+			parent = scroll,
+			zIndex = 27,
+		})
+		card.LayoutOrder = 9999
+		card.Visible = false
+		local emptyLbl = ChunkyUI.createLabel({
+			name = "Empty",
+			text = "🎒 No fish in your Bag right now!\nCast your rod at the water and bring back Rare+ or mutated fish to display in your Aquarium.",
+			size = UDim2.new(1, -28, 1, -16),
+			position = UDim2.new(0, 14, 0, 8),
+			textColor = Palette.Colors.DarkMutedText,
+			textSize = 14,
+			parent = card,
+			zIndex = 28,
+		})
+		emptyLbl.TextWrapped = true
+		emptyBagCard = card
 	end
 end
 
-local function createFishCard(order: number, fish: any, btnText: string, btnColor: Color3, onAction: () -> ())
+-- Build each fish card ONCE per uid and reuse its 3D ViewportFrame across tab switches, deposits, withdrawals & coin ticks!
+local function getOrCreateFishCard(fish: any): AqCardEntry
+	local uid = tostring(fish.uid)
+	local visualKey = makeFishVisualKey(fish)
+	local existing = aqCardCache[uid]
+	if existing and existing.row.Parent == scroll and existing.fishKey == visualKey then
+		return existing
+	end
+	if existing then
+		if existing.row.Parent then
+			existing.row:Destroy()
+		end
+		aqCardCache[uid] = nil
+	end
+
 	local fInfo = FishConfig.ById[fish.fishId]
 	local tier = RarityConfig.Tiers[fish.rarity] or RarityConfig.Tiers.Common
 	local displayName = if fInfo then fInfo.displayName else tostring(fish.fishId)
+	local mutId = getPrimaryMutationId(fish)
+	local mutSource: any = if type(fish.mutations) == "table" and #fish.mutations > 0 then fish.mutations else mutId
+	local mutNames = formatMutationNames(fish)
+	local mutStr = if mutNames ~= "" then (" • ✨" .. mutNames) else ""
 
 	local row = Instance.new("Frame")
-	row.Name = "AqCard_" .. tostring(order)
+	row.Name = "AqCard_" .. uid
 	row.Size = UDim2.new(1, -6, 0, 88)
 	row.BackgroundColor3 = Palette.Colors.DarkCardBg
 	row.BorderSizePixel = 0
 	row.ClipsDescendants = true
-	row.LayoutOrder = order
+	row.LayoutOrder = 1
+	row.Visible = false
 	row.ZIndex = 27
 	row.Parent = scroll
 	ChunkyUI.addCorner(row, UDim.new(0, 12))
@@ -86,7 +226,7 @@ local function createFishCard(order: number, fish: any, btnText: string, btnColo
 	accent.ZIndex = 28
 	accent.Parent = row
 
-	-- Upscaled 3D Fish Viewport Thumbnail (non-HUD!) with layered rarity VFX backdrop!
+	-- Upscaled 3D Fish Viewport Thumbnail (built ONCE per uid — never reloads or flickers!)
 	local vpFrame = Instance.new("Frame")
 	vpFrame.Size = UDim2.fromOffset(72, 72)
 	vpFrame.Position = UDim2.new(0, 12, 0.5, 0)
@@ -97,7 +237,10 @@ local function createFishCard(order: number, fish: any, btnText: string, btnColo
 	vpFrame.ZIndex = 28
 	vpFrame.Parent = row
 	ChunkyUI.addCorner(vpFrame, UDim.new(0, 10))
-	ChunkyUI.addStroke(vpFrame, 2.0, tier.color)
+	local vpStroke = ChunkyUI.addStroke(vpFrame, 2.0, tier.color)
+	if mutSource then
+		ChunkyUI.applyMutationGradient(vpStroke, mutSource, { rotation = 24, speed = 1.35 })
+	end
 	if RarityConfig.RareOrBetter[fish.rarity] then
 		ChunkyUI.addCardAura(vpFrame, tier.color, {
 			sunburst = true,
@@ -112,12 +255,7 @@ local function createFishCard(order: number, fish: any, btnText: string, btnColo
 	vp.BackgroundTransparency = 1
 	vp.ZIndex = 30
 	vp.Parent = vpFrame
-	ChunkyUI.setViewportFish(vp, fish.fishId, false, if type(fish.mutation) == "string" then fish.mutation else nil, 1.24)
-
-	local mutStr = ""
-	if type(fish.mutation) == "string" and MutationsConfig.ById[fish.mutation] then
-		mutStr = " • ✨" .. MutationsConfig.ById[fish.mutation].displayName
-	end
+	ChunkyUI.setViewportFish(vp, fish.fishId, false, mutId, 1.24)
 
 	local title = ChunkyUI.createLabel({
 		name = "Title",
@@ -132,6 +270,9 @@ local function createFishCard(order: number, fish: any, btnText: string, btnColo
 		stroke = true,
 	})
 	title.TextTruncate = Enum.TextTruncate.AtEnd
+	if mutSource then
+		ChunkyUI.applyMutationGradient(title, mutSource, { rotation = 8, speed = 1.35 })
+	end
 
 	-- Rarity Pill Badge
 	local rarityPill = ChunkyUI.createLabel({
@@ -151,8 +292,12 @@ local function createFishCard(order: number, fish: any, btnText: string, btnColo
 
 	-- Market Prestige Bonus Pill (Giants earn an extra bonus multiplier!)
 	local giantTier = SizeTiers.classify(fish.fishId, tonumber(fish.weight))
-	local bonusVal = (tonumber(HarborConfig.Aquarium.bonusByRarity[fish.rarity]) or 0.005) * (if giantTier then giantTier.aquariumBonusMult else 1) * 100
-	local bonusTag = if bonusVal >= 1 then string.format("+%.1f%% Market", bonusVal):gsub("%.0%%", "%%") else "+0.5% Market"
+	local bonusVal = (tonumber(HarborConfig.Aquarium.bonusByRarity[fish.rarity]) or 0.005)
+		* (if giantTier then giantTier.aquariumBonusMult else 1)
+		* 100
+	local bonusTag = if bonusVal >= 1
+		then string.format("+%.1f%% Market", bonusVal):gsub("%.0%%", "%%")
+		else "+0.5% Market"
 	local bonusBadge = ChunkyUI.createLabel({
 		name = "BonusBadge",
 		text = (if giantTier then "🐋 " else "💰 ") .. bonusTag,
@@ -169,9 +314,9 @@ local function createFishCard(order: number, fish: any, btnText: string, btnColo
 	ChunkyUI.addCorner(bonusBadge, UDim.new(1, 0))
 
 	-- Weight & Value Sub-line
-	ChunkyUI.createLabel({
+	local statsLbl = ChunkyUI.createLabel({
 		name = "Stats",
-		text = string.format("%s⚖ %s  •  Worth %s%s", if giantTier then (string.upper(giantTier.displayName) .. " • ") else "", Format.weight(fish.weight or 1), Format.money(fish.value or 1), if fish.locked then "  •  🔒 Locked" else ""),
+		text = formatFishStats(fish),
 		size = UDim2.new(1, -220, 0, 19),
 		position = UDim2.new(0, 94, 0, 62),
 		textColor = Palette.Colors.DarkMutedText,
@@ -181,18 +326,35 @@ local function createFishCard(order: number, fish: any, btnText: string, btnColo
 		zIndex = 28,
 	})
 
-	ChunkyUI.createGlossyButton({
+	local entry: AqCardEntry
+	local actionBtn = ChunkyUI.createGlossyButton({
 		name = "ActionBtn",
-		text = btnText,
+		text = "TAKE OUT",
 		size = UDim2.fromOffset(112, 44),
 		position = UDim2.new(1, -12, 0.5, 0),
 		anchorPoint = Vector2.new(1, 0.5),
-		color = btnColor,
+		color = Palette.Colors.HeaderSky,
 		textSize = 13,
 		parent = row,
 		zIndex = 28,
-		onClick = onAction,
+		onClick = function()
+			if entry and entry.onClick then
+				entry.onClick()
+			end
+		end,
 	})
+
+	entry = {
+		uid = uid,
+		fishKey = visualKey,
+		row = row,
+		statsLbl = statsLbl,
+		actionBtn = actionBtn,
+		vp = vp,
+		onClick = function() end,
+	}
+	aqCardCache[uid] = entry
+	return entry
 end
 
 local function refresh()
@@ -210,7 +372,7 @@ local function refresh()
 	local maxBonusPct = math.floor((curInfo.maxBonus or 0.10) * 100 + 0.5)
 	local money = tonumber(st.money) or 0
 
-	-- Hero Banner Updates
+	-- Hero Banner Updates (always cheap — never touches 3D ViewportFrames!)
 	tankTitleLbl.Text = "🐠 " .. curInfo.label
 	tankTierPill.Text = "LV." .. tostring(lvl)
 	tankTierPill.BackgroundColor3 = if lvl >= 4 then Palette.Colors.HeaderGold else Palette.Colors.HeaderSky
@@ -254,63 +416,68 @@ local function refresh()
 
 	storeRareBtn.Visible = not inTankActive
 
-	clearRows()
+	-- Skip card layout work entirely on unrelated State changes (e.g., background coin ticks!)
+	local sig = computeListSignature(aqList, bagList, cap)
+	if sig == lastListSignature then
+		return
+	end
+	lastListSignature = sig
+
+	ensureEmptyCards()
+
+	-- Track every UID that still exists in EITHER Tank or Bag so we keep its 3D ViewportFrame warm!
+	local aliveUids: { [string]: boolean } = {}
+	for _, f in ipairs(aqList) do
+		if type(f) == "table" and type(f.uid) == "string" then
+			aliveUids[f.uid] = true
+		end
+	end
+	for _, f in ipairs(bagList) do
+		if type(f) == "table" and type(f.uid) == "string" then
+			aliveUids[f.uid] = true
+		end
+	end
+
+	-- Prune only sold/removed fish; hide cached cards first so we reveal only the active tab's list cleanly
+	for uid, entry in pairs(aqCardCache) do
+		if not aliveUids[uid] then
+			if entry.row.Parent then
+				entry.row:Destroy()
+			end
+			aqCardCache[uid] = nil
+		else
+			entry.row.Visible = false
+		end
+	end
 
 	if inTankActive then
-		if #aqList == 0 then
-			local emptyCard = ChunkyUI.createPanel({
-				name = "EmptyTankCard",
-				size = UDim2.new(1, -8, 0, 108),
-				position = UDim2.new(0, 0, 0, 0),
-				bgColor = Color3.fromRGB(20, 32, 48),
-				parent = scroll,
-				zIndex = 27,
-			})
-			ChunkyUI.addStroke(emptyCard, 2.0, Palette.Colors.HeaderSky)
-			local emptyLbl = ChunkyUI.createLabel({
-				name = "Empty",
-				text = "🐠 Your Aquarium is empty!\nPlace fish from your Bag to watch them swim in 3D, protect your Fish Index, and boost your Market Stall earnings!",
-				size = UDim2.new(1, -28, 1, -16),
-				position = UDim2.new(0, 14, 0, 8),
-				textColor = Color3.fromRGB(198, 224, 246),
-				textSize = 14,
-				parent = emptyCard,
-				zIndex = 28,
-			})
-			emptyLbl.TextWrapped = true
-			return
+		if emptyBagCard then
+			emptyBagCard.Visible = false
+		end
+		if emptyTankCard then
+			emptyTankCard.Visible = (#aqList == 0)
 		end
 		for i, fish in ipairs(aqList) do
 			if type(fish) == "table" and type(fish.uid) == "string" then
 				local uid = fish.uid
-				createFishCard(i, fish, "TAKE OUT", Palette.Colors.HeaderSky, function()
+				local entry = getOrCreateFishCard(fish)
+				entry.row.LayoutOrder = i
+				entry.row.Visible = true
+				entry.statsLbl.Text = formatFishStats(fish)
+				entry.actionBtn.Text = "TAKE OUT"
+				entry.actionBtn.BackgroundColor3 = Palette.Colors.HeaderSky
+				entry.onClick = function()
 					EffectsController.playSound("AquariumSplash", { pitch = 1.08 })
 					Net.get("AquariumWithdraw"):FireServer(uid)
-				end)
+				end
 			end
 		end
 	else
-		if #bagList == 0 then
-			local emptyCard = ChunkyUI.createPanel({
-				name = "EmptyBagCard",
-				size = UDim2.new(1, -8, 0, 96),
-				position = UDim2.new(0, 0, 0, 0),
-				bgColor = Color3.fromRGB(24, 30, 44),
-				parent = scroll,
-				zIndex = 27,
-			})
-			local emptyLbl = ChunkyUI.createLabel({
-				name = "Empty",
-				text = "🎒 No fish in your Bag right now!\nCast your rod at the water and bring back Rare+ or mutated fish to display in your Aquarium.",
-				size = UDim2.new(1, -28, 1, -16),
-				position = UDim2.new(0, 14, 0, 8),
-				textColor = Palette.Colors.DarkMutedText,
-				textSize = 14,
-				parent = emptyCard,
-				zIndex = 28,
-			})
-			emptyLbl.TextWrapped = true
-			return
+		if emptyTankCard then
+			emptyTankCard.Visible = false
+		end
+		if emptyBagCard then
+			emptyBagCard.Visible = (#bagList == 0)
 		end
 		-- Sort rarest & highest value first so prized fish sit right at the top!
 		local sorted = {}
@@ -330,20 +497,20 @@ local function refresh()
 		local tankFull = #aqList >= cap
 		for i, fish in ipairs(sorted) do
 			local uid = fish.uid
-			createFishCard(
-				i,
-				fish,
-				if tankFull then "FULL" else "PUT IN TANK",
-				if tankFull then Color3.fromRGB(74, 82, 98) else Palette.Colors.Success,
-				function()
-					if tankFull then
-						EffectsController.playSound("UiError")
-					else
-						EffectsController.playSound("AquariumSplash")
-					end
-					Net.get("AquariumDeposit"):FireServer(uid)
+			local entry = getOrCreateFishCard(fish)
+			entry.row.LayoutOrder = i
+			entry.row.Visible = true
+			entry.statsLbl.Text = formatFishStats(fish)
+			entry.actionBtn.Text = if tankFull then "FULL" else "PUT IN TANK"
+			entry.actionBtn.BackgroundColor3 = if tankFull then Color3.fromRGB(74, 82, 98) else Palette.Colors.Success
+			entry.onClick = function()
+				if tankFull then
+					EffectsController.playSound("UiError")
+				else
+					EffectsController.playSound("AquariumSplash")
 				end
-			)
+				Net.get("AquariumDeposit"):FireServer(uid)
+			end
 		end
 	end
 end

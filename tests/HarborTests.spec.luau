@@ -67,16 +67,15 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(FishConfig.ById.PoseidonsTridentFish ~= nil and FishConfig.ById.PoseidonsTridentFish.rarity == "Mythic")
 		assert(#RodsConfig.List == 6, "Expected 6 rods (5 shop + PrismaticIndexRod)")
 		assert((RodsConfig.ById.PrismaticIndexRod :: any).indexRewardOnly == true, "PrismaticIndexRod must be indexRewardOnly")
-		assert(#NetsConfig.List == 2 and NetsConfig.MaxScoopLevel == 5, "Expected 2 nets with Lv.1-5 scooping")
-		assert(#NetsConfig.List == 1 and NetsConfig.ById.HarborTrawlNet.capHours == 4 and NetsConfig.ById.SmallPierNet == nil, "Expected single unified HarborTrawlNet with fixed 4h cap")
+		assert(#NetsConfig.List == 1 and NetsConfig.MaxScoopLevel == 5 and NetsConfig.ById.HarborTrawlNet.capHours == 4 and NetsConfig.ById.SmallPierNet == nil, "Expected single unified HarborTrawlNet with Lv.1-5 scooping and fixed 4h cap")
 		assert(#BoatsConfig.List == 5, "Expected 5 boats")
 		assert(#BaitConfig.List == 3, "Expected 3 bait packs")
 		assert(#RetentionConfig.IndexMilestones == 7, "Expected 7 index milestones")
-		assert(BoatsConfig.ById.Rowboat.price == 14000 and BoatsConfig.ById.Rowboat.pearlCost == 3 and BoatsConfig.ById.Rowboat.boost == nil)
-		assert(BoatsConfig.ById.Motorboat.price == 150000 and BoatsConfig.ById.Motorboat.pearlCost == 8 and BoatsConfig.ById.Motorboat.boost ~= nil)
-		assert(BoatsConfig.ById.Trawler.price == 750000 and BoatsConfig.ById.Trawler.pearlCost == 15 and BoatsConfig.ById.Trawler.indexRequired == 15)
-		assert(BoatsConfig.ById.SolarYacht.price == 2200000 and BoatsConfig.ById.SolarYacht.pearlCost == 28 and BoatsConfig.ById.SolarYacht.indexRequired == 20)
-		assert(BoatsConfig.ById.RoyalSchooner.price == 4800000 and BoatsConfig.ById.RoyalSchooner.pearlCost == 42 and BoatsConfig.ById.RoyalSchooner.indexRequired == 24)
+		assert(BoatsConfig.ById.Rowboat.price == 10000 and BoatsConfig.ById.Rowboat.pearlCost == 2 and BoatsConfig.ById.Rowboat.boost == nil)
+		assert(BoatsConfig.ById.Motorboat.price == 65000 and BoatsConfig.ById.Motorboat.pearlCost == 6 and BoatsConfig.ById.Motorboat.boost ~= nil)
+		assert(BoatsConfig.ById.Trawler.price == 320000 and BoatsConfig.ById.Trawler.pearlCost == 12 and BoatsConfig.ById.Trawler.indexRequired == 15)
+		assert(BoatsConfig.ById.SolarYacht.price == 1100000 and BoatsConfig.ById.SolarYacht.pearlCost == 22 and BoatsConfig.ById.SolarYacht.indexRequired == 20)
+		assert(BoatsConfig.ById.RoyalSchooner.price == 2800000 and BoatsConfig.ById.RoyalSchooner.pearlCost == 34 and BoatsConfig.ById.RoyalSchooner.indexRequired == 24)
 		assert(BadgesConfig.ById.FishFood ~= nil and BadgesConfig.ById.FirstVoyage ~= nil)
 		assert(#QuestConfig.Steps == 5 and #QuestConfig.StoryQuests == 11 and HarborConfig.MaxPlots == 8 and CustomersConfig.PoolSize == 16)
 	end)
@@ -459,7 +458,8 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(cCommon.tapsRequired == 2 and cCommon.holdChancePct == 100, "Common must be 2 taps & 100% hold")
 		assert(cRareStarter.tapsRequired == 4 and cMythicStarter.tapsRequired == 14, "Higher rarities must require more taps")
 		assert(cMythicMax.effectiveTaps < cMythicStarter.effectiveTaps, "Upgraded Prismatic Rod must need fewer taps than Starter")
-		assert(cMythicMax.holdChancePct == 100 and cMythicMax.holdChancePct > cMythicStarter.holdChancePct, "Better rod must raise Hook Hold % to 100%")
+		assert(cMythicMax.holdChancePct == 100 and cMythicStarter.holdChancePct == 100, "Unified Tug-of-War full bar guarantees 100% catch")
+		assert(cMythicMax.pullBackPerSec < cMythicStarter.pullBackPerSec, "Better rod must calm fish Tug-of-War pullback")
 		assert(cMythicMax.windowSeconds > cMythicStarter.windowSeconds, "Better rod must grant a wider catch window")
 		assert(cMythicStarter.canAutoTap == false and cMythicStarter.autoTapInterval == nil, "Starter Rod must NOT unlock Auto-Tap")
 		assert(cMythicMax.canAutoTap == true and cMythicMax.autoTapInterval ~= nil and cMythicMax.autoTapInterval < 0.40, "Upgraded Prismatic Rod must unlock fast Auto-Tap")
@@ -1230,10 +1230,8 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		local gMythPrisMax = RodsConfig.getCatchChallenge("Mythic", "PrismaticIndexRod", 5, false, SizeTiers.Tiers.Mythic)
 
 		assert(gEpic.tapsRequired < gLeg.tapsRequired and gLeg.tapsRequired < gMythLv1.tapsRequired, "Giants must escalate in taps")
-		assert(gMythLv1.holdChancePct == 35, "Starter Lv.1 Unbelievable Giant Hold should be 35%, got " .. tostring(gMythLv1.holdChancePct))
-		assert(gMythGoldMax.holdChancePct == 93, "GoldenBrick Lv.5 Unbelievable Giant Hold should be 93%, got " .. tostring(gMythGoldMax.holdChancePct))
-		assert(gMythPrisLv1.holdChancePct == 70, "Prismatic Lv.1 Unbelievable Giant Hold should be 70%, got " .. tostring(gMythPrisLv1.holdChancePct))
-		assert(gMythPrisMax.holdChancePct == 100, "Prismatic Lv.5 MAX MUST hit 100% Hold even on Unbelievable Giants, got " .. tostring(gMythPrisMax.holdChancePct))
+		assert(gMythLv1.holdChancePct == 100 and gMythPrisMax.holdChancePct == 100, "Unified Tug-of-War full bar must guarantee 100% catch even on Unbelievable Giants")
+		assert(gMythPrisMax.pullBackPerSec < gMythLv1.pullBackPerSec, "Better rod must calm Unbelievable Giant pullback")
 		assert(gMythPrisMax.effectiveTaps < gMythPrisLv1.effectiveTaps, "Prismatic Lv.5 must need fewer taps than Lv.1 on Unbelievable Giants")
 	end)
 
@@ -1730,19 +1728,23 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		end
 	end)
 
-	run("Bucket-Only Auto-Stock Protection & Unified Rarity + Min Weight + Trophy Safety CatchFilter", function()
+	test("Bucket-Only Auto-Stock Protection & Unified Rarity + Min Weight + Opt-In Trophy Safety CatchFilter", function()
 		local CatchFilter = require(Shared.Util.CatchFilter)
 
-		-- 1. Normalize preserves legacy rarity tables, adds minWeight & safety defaults, clamps invalid weight
+		-- 1. Normalize preserves legacy rarity tables, defaults strict tier skip (safety overrides opt-in false!), clamps invalid weight
 		local norm = CatchFilter.normalize({ Common = false, Uncommon = false, minWeight = -50 })
 		assert(norm.Common == false and norm.Uncommon == false and norm.Rare == true)
-		assert(norm.minWeight == 0 and norm.keepMutated == true and norm.keepGiants == true and norm.keepNewIndex == true)
+		assert(norm.minWeight == 0 and norm.keepMutated == false and norm.keepGiants == false and norm.keepNewIndex == false)
 
 		local clamped = CatchFilter.normalize({ minWeight = 9999 })
 		assert(clamped.minWeight == CatchFilter.MAX_MIN_WEIGHT, "minWeight must clamp to MAX_MIN_WEIGHT")
 
-		-- 2. Presets apply cleanly
+		-- 2. Presets apply cleanly (including Uncommon+ and Mythic!)
 		local pf = CatchFilter.createDefault()
+		CatchFilter.applyPreset(pf, "Uncommon+")
+		assert(pf.Common == false and pf.Uncommon == true and CatchFilter.summarize(pf) == "Unc+")
+		CatchFilter.applyPreset(pf, "Mythic")
+		assert(pf.Legendary == false and pf.Mythic == true and CatchFilter.summarize(pf) == "Mythic")
 		CatchFilter.applyPreset(pf, "Rare+")
 		assert(pf.Common == false and pf.Uncommon == false and pf.Rare == true and pf.Mythic == true)
 		assert(CatchFilter.summarize(pf) == "Rare+", "Expected Rare+ summary, got " .. CatchFilter.summarize(pf))
@@ -1750,9 +1752,12 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		pf.minWeight = 15
 		assert(CatchFilter.summarize(pf) == "Rare+ • >=15kg", "Expected Rare+ • >=15kg summary, got " .. CatchFilter.summarize(pf))
 
-		-- 3. evaluateSkip: skips unchecked rarity & low weight, protects Mutated / Giants / New Index / Active Bounty
+		-- 3. evaluateSkip: strictly skips unchecked rarity tiers by default (even mutated/new unless opted in!)
 		local skipR, rsnR = CatchFilter.evaluateSkip(pf, { fishId = "SunnyMinnow", rarity = "Common", weight = 25 })
 		assert(skipR == true and rsnR == "Rarity", "Unchecked Common must skip with reason Rarity")
+
+		local skipMutDefault = CatchFilter.evaluateSkip(pf, { fishId = "SunnyMinnow", rarity = "Common", weight = 25, mutation = "Golden" })
+		assert(skipMutDefault == true, "Unchecked Common must strictly skip even when mutated if keepMutated=false")
 
 		local skipW, rsnW = CatchFilter.evaluateSkip(pf, { fishId = "CobaltBass", rarity = "Rare", weight = 6.2 })
 		assert(skipW == true and rsnW == "Weight", "Rare below 15kg must skip with reason Weight")
@@ -1760,6 +1765,10 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		local keepHeavy = CatchFilter.evaluateSkip(pf, { fishId = "CobaltBass", rarity = "Rare", weight = 18.4 })
 		assert(keepHeavy == false, "Rare >= 15kg must NOT skip")
 
+		-- When safety overrides are explicitly opted IN, they protect Mutated / Giants / New Index!
+		pf.keepMutated = true
+		pf.keepGiants = true
+		pf.keepNewIndex = true
 		local keepMut = CatchFilter.evaluateSkip(pf, { fishId = "SunnyMinnow", rarity = "Common", weight = 1.0, mutation = "Golden" })
 		assert(keepMut == false, "Mutated fish must be protected when keepMutated=true")
 
@@ -1774,7 +1783,259 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 
 		-- 4. Reset restores all defaults cleanly
 		CatchFilter.applyPreset(pf, "Reset")
-		assert(CatchFilter.isActive(pf) == false and pf.minWeight == 0 and pf.Common == true)
+		assert(CatchFilter.isActive(pf) == false and pf.minWeight == 0 and pf.Common == true and pf.keepMutated == false)
+	end)
+
+	test("Lv.5 RoyalSchooner Hull Alignment & Persistent Minecraft-Style Hotbar Slots", function()
+		local BoatBuilder = require(Shared.Util.BoatBuilder)
+
+		-- 1. Lv.5 RoyalSchooner: smooth inward-curving hull flanks, gold waterline pinstripe, angled portholes & zero outward-splayed rails
+		local sch = BoatBuilder.build("RoyalSchooner", CFrame.new(0, 0.85, 0))
+		local vr = sch:FindFirstChild("BoatVisualRoot")
+		assert(vr ~= nil, "RoyalSchooner missing BoatVisualRoot")
+		local hullCount = 0
+		local goldTrimCount = 0
+		local portholeCount = 0
+		for _, d in ipairs(sch:GetDescendants()) do
+			if d:IsA("BasePart") then
+				if string.sub(d.Name, 1, 12) == "SchoonerHull" or string.sub(d.Name, 1, 17) == "SchoonerNavyFlank" then
+					hullCount += 1
+					-- Hull planks must taper smoothly along the longitudinal Z axis (never splayed perpendicular to the boat!)
+					local fwdDot = math.abs(d.CFrame.LookVector:Dot(Vector3.new(0, 0, 1)))
+					assert(fwdDot >= 0.72, "RoyalSchooner flank plank splayed outward! fwdDot=" .. tostring(fwdDot))
+				elseif string.sub(d.Name, 1, 15) == "SchoonerTopRail" then
+					local fwdDot = math.abs(d.CFrame.LookVector:Dot(Vector3.new(0, 0, 1)))
+					assert(fwdDot >= 0.72, "RoyalSchooner top handrail splayed outward! fwdDot=" .. tostring(fwdDot))
+				elseif string.sub(d.Name, 1, 16) == "SchoonerGoldTrim" then
+					goldTrimCount += 1
+				elseif string.sub(d.Name, 1, 20) == "SchoonerPortholeRing" then
+					portholeCount += 1
+				end
+			end
+		end
+		assert(hullCount >= 28, "RoyalSchooner should have full curved navy + white hull planks, got " .. tostring(hullCount))
+		assert(goldTrimCount >= 14, "RoyalSchooner should have brass waterline pinstripe segments, got " .. tostring(goldTrimCount))
+		assert(portholeCount == 12, "RoyalSchooner should have 12 flush brass portholes, got " .. tostring(portholeCount))
+		sch:Destroy()
+
+		-- 2. Persistent Minecraft-style hotbarSlots ("2".."5"): auto-fill empty slots only, never overwrite occupied slots, prune sold/stale uids, reject Slot 1
+		local d = DataService.createDefaultData()
+		d.bagContents = {
+			{ uid = "u1", fishId = "SunnyMinnow", rarity = "Common", weight = 1.0, value = 10, source = "Rod" },
+			{ uid = "u2", fishId = "CobaltBass", rarity = "Rare", weight = 5.0, value = 120, source = "Rod" },
+			{ uid = "u3", fishId = "CoralSnapper", rarity = "Uncommon", weight = 3.0, value = 45, source = "Rod" },
+			{ uid = "u4", fishId = "SunburstMarlin", rarity = "Epic", weight = 18.0, value = 650, source = "Rod" },
+			{ uid = "u5", fishId = "AbyssalLeviathan", rarity = "Mythic", weight = 90.0, value = 9000, source = "Rod" },
+		}
+		assert(DataService.autoFillHotbarSlot(d, "u1") == 2)
+		assert(DataService.autoFillHotbarSlot(d, "u1") == 2, "Duplicate auto-fill must return existing slot without duplicating")
+		assert(DataService.autoFillHotbarSlot(d, "u2") == 3)
+		assert(DataService.autoFillHotbarSlot(d, "u3") == 4)
+		assert(DataService.autoFillHotbarSlot(d, "u4") == 5)
+		assert(DataService.autoFillHotbarSlot(d, "u5") == nil, "Full hotbar must NOT overwrite occupied slots 2..5")
+		assert(d.hotbarSlots["2"] == "u1" and d.hotbarSlots["5"] == "u4")
+
+		-- Clearing a middle slot lets next catch auto-fill ONLY that empty slot
+		d.hotbarSlots["3"] = nil
+		assert(DataService.autoFillHotbarSlot(d, "u5") == 3, "Next catch must fill first empty slot (3)")
+		assert(d.hotbarSlots["2"] == "u1" and d.hotbarSlots["3"] == "u5" and d.hotbarSlots["4"] == "u3" and d.hotbarSlots["5"] == "u4")
+
+		-- Reconcile prunes stale/sold uids & ignores Slot "1"
+		local rec = DataService.reconcile({
+			schemaVersion = 7,
+			bagContents = {
+				{ uid = "keepA", fishId = "SunnyMinnow", rarity = "Common", weight = 1.2, value = 12, source = "Rod" },
+				{ uid = "keepB", fishId = "CobaltBass", rarity = "Rare", weight = 5.5, value = 140, source = "Rod" },
+			},
+			hotbarSlots = {
+				["1"] = "keepA", -- invalid: Slot 1 is permanently Rod!
+				["2"] = "stale_sold_uid",
+				["3"] = "keepA",
+				["4"] = "keepA", -- duplicate must be deduped!
+				["5"] = "keepB",
+			},
+		})
+		assert(rec.hotbarSlots["1"] == nil, "Slot 1 must never store a fish uid")
+		assert(rec.hotbarSlots["2"] == nil, "Stale sold fish uid must be pruned")
+		assert(rec.hotbarSlots["3"] == "keepA", "Valid Slot 3 fish uid must persist")
+		assert(rec.hotbarSlots["4"] == nil, "Duplicate fish uid must be pruned")
+		assert(rec.hotbarSlots["5"] == "keepB", "Valid Slot 5 fish uid must persist")
+
+		-- Legacy save migration (no hotbarSlots field) seeds top fish automatically, while explicit empty {} stays empty!
+		local migrated = DataService.reconcile({
+			schemaVersion = 7,
+			bagContents = {
+				{ uid = "low", fishId = "SunnyMinnow", rarity = "Common", weight = 1.0, value = 10, source = "Rod" },
+				{ uid = "high", fishId = "CobaltBass", rarity = "Rare", weight = 5.0, value = 300, source = "Rod" },
+			},
+		})
+		assert(migrated.hotbarSlots["2"] == "high" and migrated.hotbarSlots["3"] == "low", "First-time migration should seed top fish into slots 2..5")
+
+		local explicitEmpty = DataService.reconcile({
+			schemaVersion = 7,
+			bagContents = {
+				{ uid = "low", fishId = "SunnyMinnow", rarity = "Common", weight = 1.0, value = 10, source = "Rod" },
+			},
+			hotbarSlots = {},
+		})
+		assert(explicitEmpty.hotbarSlots["2"] == nil, "Explicitly cleared hotbarSlots {} must remain empty")
+	end)
+
+	test("Model-Specific Toggleable Boat Lights Across All 5 Boat Tiers", function()
+		local BoatBuilder = require(Shared.Util.BoatBuilder)
+		local expected = {
+			Rowboat = { minPoint = 1, minSpot = 0, maxSpot = 0, minGlow = 1, minBeam = 0 },
+			Motorboat = { minPoint = 1, minSpot = 1, maxSpot = 2, minGlow = 4, minBeam = 2 },
+			Trawler = { minPoint = 1, minSpot = 1, maxSpot = 2, minGlow = 4, minBeam = 2 },
+			SolarYacht = { minPoint = 5, minSpot = 2, maxSpot = 2, minGlow = 7, minBeam = 4 },
+			RoyalSchooner = { minPoint = 6, minSpot = 1, maxSpot = 1, minGlow = 6, minBeam = 2 },
+		}
+		for boatId, req in pairs(expected) do
+			assert(BoatBuilder.getLightLabel(boatId) ~= "Boat Lights", "Missing bespoke light label for " .. boatId)
+			local bm = BoatBuilder.build(boatId, CFrame.new(0, 0.85, 0))
+			assert(bm:GetAttribute("LightsOn") == false, boatId .. " should initialize LightsOn attribute")
+			local ptCnt, spCnt, glowCnt, beamCnt = 0, 0, 0, 0
+			for _, d in ipairs(bm:GetDescendants()) do
+				if d:IsA("PointLight") and d:GetAttribute("BoatToggleLight") == true then
+					ptCnt += 1
+				elseif d:IsA("SpotLight") and d:GetAttribute("BoatToggleLight") == true then
+					spCnt += 1
+				elseif d:IsA("BasePart") and d:GetAttribute("BoatToggleGlow") == true then
+					glowCnt += 1
+				elseif (d:IsA("Beam") or d:IsA("BasePart")) and d:GetAttribute("BoatLightBeam") == true then
+					beamCnt += 1
+				end
+			end
+			assert(ptCnt >= req.minPoint, boatId .. " PointLight count too low: " .. tostring(ptCnt))
+			assert(spCnt >= req.minSpot and spCnt <= req.maxSpot, boatId .. " SpotLight count mismatch: " .. tostring(spCnt))
+			assert(glowCnt >= req.minGlow, boatId .. " BoatToggleGlow count too low: " .. tostring(glowCnt))
+			assert(beamCnt >= req.minBeam, boatId .. " BoatLightBeam count too low: " .. tostring(beamCnt))
+			bm:Destroy()
+		end
+	end)
+
+	test("Economy Cashflow, Buffed Auto-Rods, Trawl Net Uncommon/Rare & 2x Cash Boost Cap", function()
+		local HarborConfig = require(Shared.Config.Harbor)
+		local BoatsConfig = require(Shared.Config.Boats)
+		local NetsConfig = require(Shared.Config.Nets)
+		local DailyRewards = require(Shared.Config.DailyRewards)
+		local DataService = require(ServerScriptService.Server.Services.DataService)
+
+		-- Smoothed Boat pricing & faster Auto-Rod / Net cadences
+		assert(BoatsConfig.ById.Rowboat.price == 10000 and BoatsConfig.ById.RoyalSchooner.price == 2800000, "Boat pricing curve must match buffed values")
+		assert(HarborConfig.AutoRod.intervalSeconds <= 6.2 and HarborConfig.AutoRod.byRodId.PrismaticIndexRod.interval <= 2.2, "Auto-Rod speeds must be buffed")
+		assert(NetsConfig.ById.HarborTrawlNet.price == 950 and NetsConfig.ById.HarborTrawlNet.intervalSeconds <= 8.6, "Harbor Trawl Net must be cheaper & faster")
+		local sc3 = NetsConfig.getScoopInfo(3)
+		local sc5 = NetsConfig.getScoopInfo(5)
+		assert((sc3.uncommonChance or 0) > 0 and (sc5.rareChance or 0) > 0, "Scoop Lv.3+ must roll Uncommon and Lv.5 must roll Rare")
+		assert(DailyRewards.Days[1].cash >= 250, "Day 1 Daily Reward cash must be buffed")
+
+		-- 2x Cash Boost stacking + 4-hour hard cap
+		local cfg = HarborConfig.DoubleCashPasses
+		assert(cfg.multiplier == 2.0 and cfg.maxDurationSeconds == 4 * 3600, "2x Cash config must define 2.0x multiplier and 4h cap")
+		local rec = DataService.reconcile({ schemaVersion = 7, doubleCashExpiresAt = 0 })
+		assert(DataService.isDoubleCashActive(rec, 1000) == false, "Inactive 2x Cash must return false")
+		local rem1 = DataService.grantDoubleCashDuration(rec, 1800, 1000)
+		assert(rem1 == 1800 and DataService.isDoubleCashActive(rec, 1000) == true, "30m 2x Cash pack must activate cleanly")
+		local rem2 = DataService.grantDoubleCashDuration(rec, 5 * 3600, 1000)
+		assert(rem2 == cfg.maxDurationSeconds, "2x Cash duration must clamp strictly at 4h MAX")
+	end)
+
+	test("Unified Tug-of-War Reeling Guaranteed Catch & Tapered Boat Decks + Stripped Preview Cache", function()
+		local RodsConfig = require(Shared.Config.Rods)
+		local BoatBuilder = require(Shared.Util.BoatBuilder)
+		local ShopPreviewBuilder = require(Shared.Util.ShopPreviewBuilder)
+
+		-- Tug-of-War challenge parameters + 100% guaranteed catch when bar reaches 100%
+		local chWood = RodsConfig.getCatchChallenge("Rare", "WoodRod", 1, false)
+		local chMyth = RodsConfig.getCatchChallenge("Rare", "PrismaticIndexRod", 5, false)
+		assert(chWood.holdChance == 1.0 and chWood.holdChancePct == 100, "Full progress bar must guarantee 100% catch (no RNG line snap)")
+		assert(chWood.pullBackPerSec > 0 and chWood.startProgress > 0 and chWood.tapGainPct > 0, "Tug-of-War must define pullback, startProgress, and tapGainPct")
+		assert(chMyth.pullBackPerSec < chWood.pullBackPerSec and chMyth.tapGainPct > chWood.tapGainPct, "Higher tier/level rods must calm pullback & boost tap surge")
+
+		-- Stripped Boat Shop preview cache + DoubleCash preview
+		local yachtPrev = ShopPreviewBuilder.build({ kind = "Boat", id = "SolarYacht" })
+		assert(ShopPreviewBuilder.isBoatCached("SolarYacht") == true, "Boat preview must populate stripped template cache")
+		assert(yachtPrev:FindFirstChildWhichIsA("WeldConstraint", true) == nil, "Stripped boat preview must have zero WeldConstraints")
+		assert(yachtPrev:FindFirstChildWhichIsA("ParticleEmitter", true) == nil, "Stripped boat preview must have zero ParticleEmitters")
+		assert(yachtPrev:FindFirstChildWhichIsA("Light", true) == nil, "Stripped boat preview must have zero Lights")
+		yachtPrev:Destroy()
+
+		local dcPrev = ShopPreviewBuilder.build({ kind = "DoubleCash", id = "DoubleCash2h" })
+		assert(#dcPrev:GetChildren() >= 8, "DoubleCash preview model must build coin stacks + prism")
+		dcPrev:Destroy()
+
+		-- Watertight tapered deck WedgeParts across all 5 boats
+		for _, boatId in ipairs({ "Rowboat", "Motorboat", "Trawler", "SolarYacht", "RoyalSchooner" }) do
+			local bm = BoatBuilder.build(boatId, CFrame.new(0, 0.85, 0))
+			local wedgeCount = 0
+			for _, d in ipairs(bm:GetDescendants()) do
+				if d:IsA("WedgePart") then
+					wedgeCount += 1
+					assert(d.Material == Enum.Material.SmoothPlastic, boatId .. " deck wedge must be SmoothPlastic")
+					assert(d.TopSurface ~= Enum.SurfaceType.Studs, boatId .. " deck wedge must have 0 Studs")
+				end
+			end
+			assert(wedgeCount >= 8, boatId .. " must build tapered deck WedgeParts (found " .. tostring(wedgeCount) .. ")")
+			bm:Destroy()
+		end
+	end)
+
+	test("Daily 3x Repeatable Missions, Smooth Moving Lights & 3D Bottom HUD Icons", function()
+		local QuestConfig = require(Shared.Config.Quest)
+		local QuestService = require(ServerScriptService.Server.Services.QuestService)
+		local BoatBuilder = require(Shared.Util.BoatBuilder)
+		local RodModelBuilder = require(Shared.Util.RodModelBuilder)
+		local HudIconBuilder = require(Shared.Util.HudIconBuilder)
+
+		-- 1. Daily 3x Repeatable Mission cap & automatic day rollover reset
+		assert(QuestConfig.MaxDailyRepeats == 3, "Daily repeatable cap must be 3")
+		assert(QuestConfig.DailyAllCompleteBonus.money == 1500 and QuestConfig.DailyAllCompleteBonus.pearls == 2, "Daily 9/9 bonus must be $1500 + 2 Pearls")
+		local rec = DataService.reconcile({
+			schemaVersion = 7,
+			missions = { Catch10 = 10, Sell10 = 10, CatchRare = 1 },
+			missionCompletions = { Catch10 = 3, Sell10 = 3, CatchRare = 3 },
+			missionResetDay = 100,
+			dailyAllMissionsBonusClaimed = true,
+		})
+		assert(QuestService.ensureDailyMissionReset(rec, 100 * 86400 + 100) == false, "Same UTC day must not reset daily missions")
+		assert(rec.missionCompletions.Sell10 == 3 and rec.dailyAllMissionsBonusClaimed == true)
+		assert(QuestService.ensureDailyMissionReset(rec, 101 * 86400 + 10) == true, "Next UTC day must reset daily missions")
+		assert(rec.missionCompletions.Sell10 == 0 and rec.missions.Sell10 == 0 and rec.dailyAllMissionsBonusClaimed == false)
+
+		-- 2. Smooth moving boat & rod lights (Shadows=false & FlickerAmp=0)
+		for _, boatId in ipairs({ "Rowboat", "Motorboat", "Trawler", "SolarYacht", "RoyalSchooner" }) do
+			local bm = BoatBuilder.build(boatId, CFrame.new(0, 0.85, 0))
+			for _, d in ipairs(bm:GetDescendants()) do
+				if d:IsA("Light") and d:GetAttribute("BoatToggleLight") == true then
+					assert(d.Shadows == false, boatId .. " moving light must have Shadows=false")
+					assert((tonumber(d:GetAttribute("FlickerAmp")) or 0) == 0, boatId .. " moving light must have FlickerAmp=0")
+				end
+			end
+			bm:Destroy()
+		end
+		local rodTool = RodModelBuilder.buildRodTool("PrismaticIndexRod", 5)
+		local tipLight = rodTool:FindFirstChild("RodTipGlow", true)
+		assert(tipLight ~= nil and tipLight:IsA("PointLight") and tipLight.Shadows == false, "RodTipGlow must have Shadows=false")
+		rodTool:Destroy()
+
+		-- 3. All 10 Bottom HUD 3D Modeled Icons build cleanly (0 Studs, SmoothPlastic, Anchored, non-collidable)
+		local ids = HudIconBuilder.getAllIds()
+		assert(#ids == 10, "Expected 10 3D HUD icons")
+		for _, id in ipairs(ids) do
+			local m, dir, zoom = HudIconBuilder.build(id)
+			assert(m:IsA("Model") and dir.Magnitude > 0.9 and zoom > 0.5, "Invalid 3D icon for " .. id)
+			local pCount = 0
+			for _, d in ipairs(m:GetDescendants()) do
+				if d:IsA("BasePart") then
+					pCount += 1
+					assert(d.Anchored == true and d.CanCollide == false and d.CastShadow == false, "Icon part must be static visual: " .. id)
+					assert(d.TopSurface ~= Enum.SurfaceType.Studs, "Icon part must have 0 Studs: " .. id)
+				end
+			end
+			assert(pCount >= 5, "3D icon too sparse: " .. id)
+			m:Destroy()
+		end
 	end)
 
 	return {

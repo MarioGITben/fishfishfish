@@ -751,6 +751,7 @@ local function assembleRod(
 		pl.Color = ep.mid
 		pl.Brightness = if isPrismatic then 2.1 elseif rodLevel >= 5 then 1.55 elseif isGold then 1.35 elseif rodInfo.order >= 4 then 1.05 else 0.78
 		pl.Range = (if isPrismatic then 18 else (theme.tipLightRange or 8)) + (rodLevel - 1) * 1.2
+		pl.Shadows = false
 		pl.Parent = tipPart
 		if isPrismatic then
 			CollectionService:AddTag(pl, "PrismaticRodLight")

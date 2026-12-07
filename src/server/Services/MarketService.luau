@@ -245,6 +245,9 @@ function MarketService.executeCustomerPurchase(
 			if isVip then
 				mult *= MonetizationConfig.VipTipMultiplier
 			end
+			if DataService.isDoubleCashActive(data, nowTs) then
+				mult *= (HarborConfig.DoubleCashPasses.multiplier or 2.0)
+			end
 			local val = math.max(1, math.floor((fish.value or 1) * mult + 0.5))
 			MarketService.recordSpeciesSale(data, fish.fishId, nowTs)
 			totalValue += val
@@ -500,6 +503,7 @@ local function spawnCustomerForPlot(plotId: number, owner: Player, _data: DataSe
 			leadMutation = if lead then lead.mutation else nil,
 			isVip = isVip,
 			isInDemand = isInDemand,
+			isDoubleCash = DataService.isDoubleCashActive(latestData),
 			totalValue = totalValue,
 			saleXp = saleXp,
 			autoCollected = autoCollected,

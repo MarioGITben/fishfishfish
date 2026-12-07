@@ -66,6 +66,8 @@ type ShoreFoamEntry = {
 
 type SeagullEntry = {
 	model: Model,
+	parts: { BasePart },
+	beak: BasePart,
 	wingL: BasePart,
 	wingR: BasePart,
 	center: Vector3,
@@ -74,6 +76,44 @@ type SeagullEntry = {
 	speed: number,
 	angle: number,
 	phase: number,
+}
+
+type NocturnalSeabirdEntry = {
+	model: Model,
+	species: "Shearwater" | "StormPetrel",
+	parts: { BasePart },
+	beak: BasePart,
+	belly: BasePart,
+	rump: BasePart,
+	eyeL: BasePart,
+	eyeR: BasePart,
+	tailL: BasePart,
+	tailR: BasePart,
+	innerL: BasePart,
+	innerR: BasePart,
+	outerL: BasePart,
+	outerR: BasePart,
+	glintEmitter: ParticleEmitter?,
+	scale: number,
+	center: Vector3,
+	radiusX: number,
+	radiusZ: number,
+	speed: number,
+	angle: number,
+	phase: number,
+}
+
+type BoatLightRig = {
+	model: Model,
+	lights: { { inst: Light, litB: number, flicker: number, mode: string } },
+	glows: { { part: BasePart, litCol: Color3, unlitCol: Color3 } },
+	beams: { { inst: Instance, isBeam: boolean, litTrans: number } },
+	targetOn: boolean,
+	blend: number,
+	phase: number,
+	fastSnap: boolean,
+	connAttr: RBXScriptConnection?,
+	connDesc: RBXScriptConnection?,
 }
 
 type OrbitalRingEntry = {
@@ -104,6 +144,11 @@ local shoreFoams: { [Instance]: ShoreFoamEntry } = {}
 local orbitalRings: { [Instance]: OrbitalRingEntry } = {}
 local stallFloaters: { [Instance]: StallFloatEntry } = {}
 local seagulls: { SeagullEntry } = {}
+local nocturnalSeabirds: { NocturnalSeabirdEntry } = {}
+local boatLightRigs: { [Model]: BoatLightRig } = {}
+local nightFlockAlpha = 0
+local lastAppliedDayVis = -1
+local lastAppliedNightVis = -1
 local harborWaveSound: Sound? = nil
 local deepSwellSound: Sound? = nil
 
@@ -183,6 +228,7 @@ local function spawnCoastalSeagulls()
 		return p
 	end
 
+	table.clear(seagulls)
 	for i, rt in ipairs(routes) do
 		local m = Instance.new("Model")
 		m.Name = "CoastalSeagull_" .. tostring(i)
@@ -195,6 +241,8 @@ local function spawnCoastalSeagulls()
 		m.Parent = folder
 		table.insert(seagulls, {
 			model = m,
+			parts = { body, beak, wingL, wingR },
+			beak = beak,
 			wingL = wingL,
 			wingR = wingR,
 			center = rt.center,
@@ -204,6 +252,272 @@ local function spawnCoastalSeagulls()
 			angle = rt.angle,
 			phase = i * 1.4,
 		})
+	end
+end
+
+-- Spawns the Night Tide Nocturnal Seabird flock (4 Sooty Shearwaters + 2 nimble wave-skimming Storm-Petrels)
+-- replacing daytime white seagulls whenever IsNightTide == true!
+local function spawnNocturnalSeabirds()
+	local existing = workspace:FindFirstChild("ClientNocturnalSeabirds")
+	if existing then
+		existing:Destroy()
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "ClientNocturnalSeabirds"
+	folder.Parent = workspace
+
+	local routes: { { species: "Shearwater" | "StormPetrel", center: Vector3, rx: number, rz: number, speed: number, angle: number, scale: number } } = {
+		-- 4 Soaring Sooty Shearwaters (high & mid harbor/sea sky arcs)
+		{ species = "Shearwater",  center = Vector3.new(-155, 44, -25), rx = 150, rz = 78, speed =  0.27, angle = 0.4, scale = 1.12 },
+		{ species = "Shearwater",  center = Vector3.new(-35,  50,   5), rx = 172, rz = 90, speed = -0.24, angle = 2.1, scale = 1.08 },
+		{ species = "Shearwater",  center = Vector3.new(-250, 42, -35), rx = 132, rz = 70, speed =  0.29, angle = 3.8, scale = 1.04 },
+		{ species = "Shearwater",  center = Vector3.new(55,   38, -20), rx = 115, rz = 72, speed = -0.26, angle = 5.2, scale = 1.06 },
+		-- 2 Nimble Storm-Petrels (low graceful wave-skimming arcs closer to the moonlit harbor water!)
+		{ species = "StormPetrel", center = Vector3.new(-145, 22, -78), rx = 118, rz = 46, speed =  0.38, angle = 1.2, scale = 0.84 },
+		{ species = "StormPetrel", center = Vector3.new(-45,  24,  76), rx = 128, rz = 48, speed = -0.36, angle = 4.3, scale = 0.84 },
+	}
+
+	local function makePart(name: string, size: Vector3, color: Color3, parent: Instance, mat: Enum.Material?): BasePart
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Color = color
+		p.Material = mat or Enum.Material.SmoothPlastic
+		p.Transparency = 1 -- starts hidden until Night Tide!
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Parent = parent
+		return p
+	end
+
+	table.clear(nocturnalSeabirds)
+	for i, rt in ipairs(routes) do
+		local sc = rt.scale
+		local isPetrel = (rt.species == "StormPetrel")
+		local backCol = if isPetrel then Color3.fromRGB(24, 30, 46) else Color3.fromRGB(32, 42, 66)
+		local wingOuterCol = if isPetrel then Color3.fromRGB(18, 22, 36) else Color3.fromRGB(24, 32, 52)
+		local bellyCol = if isPetrel then Color3.fromRGB(188, 206, 228) else Color3.fromRGB(206, 222, 242)
+		local rumpCol = if isPetrel then Color3.fromRGB(236, 244, 255) else Color3.fromRGB(162, 184, 212)
+		local billCol = Color3.fromRGB(64, 72, 92)
+		local eyeCol = Color3.fromRGB(214, 236, 255)
+
+		local m = Instance.new("Model")
+		m.Name = "NocturnalSeabird_" .. rt.species .. "_" .. tostring(i)
+		m:SetAttribute("Species", rt.species)
+
+		local body = makePart("Body", Vector3.new(0.76, 0.48, 2.35) * sc, backCol, m)
+		local belly = makePart("Belly", Vector3.new(0.64, 0.22, 1.85) * sc, bellyCol, m)
+		local rump = makePart("RumpPatch", Vector3.new(0.66, 0.24, 0.56) * sc, rumpCol, m)
+		local beak = makePart("Beak", Vector3.new(0.24, 0.20, 0.72) * sc, billCol, m)
+		local eyeL = makePart("EyeL", Vector3.new(0.10, 0.12, 0.14) * sc, eyeCol, m, Enum.Material.Neon)
+		local eyeR = makePart("EyeR", Vector3.new(0.10, 0.12, 0.14) * sc, eyeCol, m, Enum.Material.Neon)
+		local tailL = makePart("TailL", Vector3.new(0.28, 0.10, 0.96) * sc, wingOuterCol, m)
+		local tailR = makePart("TailR", Vector3.new(0.28, 0.10, 0.96) * sc, wingOuterCol, m)
+		local innerL = makePart("InnerWingL", Vector3.new(1.85, 0.14, 0.78) * sc, backCol, m)
+		local innerR = makePart("InnerWingR", Vector3.new(1.85, 0.14, 0.78) * sc, backCol, m)
+		local outerL = makePart("OuterWingL", Vector3.new(1.65, 0.11, 0.52) * sc, wingOuterCol, m)
+		local outerR = makePart("OuterWingR", Vector3.new(1.65, 0.11, 0.52) * sc, wingOuterCol, m)
+
+		-- Subtle moonlit stardust glint flecks trailing gently behind nocturnal seabirds at Night Tide!
+		local glint = Instance.new("ParticleEmitter")
+		glint.Name = "MoonlitGlint"
+		glint.Color = ColorSequence.new(Color3.fromRGB(196, 232, 255), Color3.fromRGB(122, 184, 246))
+		glint.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.18 * sc), NumberSequenceKeypoint.new(1, 0) })
+		glint.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 1) })
+		glint.Lifetime = NumberRange.new(0.55, 0.95)
+		glint.Speed = NumberRange.new(0.2, 0.7)
+		glint.LightEmission = 0.85
+		glint.Rate = 4
+		glint.Enabled = false
+		glint.Parent = rump
+
+		m.PrimaryPart = body
+		m.Parent = folder
+
+		table.insert(nocturnalSeabirds, {
+			model = m,
+			species = rt.species,
+			parts = { body, belly, rump, beak, eyeL, eyeR, tailL, tailR, innerL, innerR, outerL, outerR },
+			beak = beak,
+			belly = belly,
+			rump = rump,
+			eyeL = eyeL,
+			eyeR = eyeR,
+			tailL = tailL,
+			tailR = tailR,
+			innerL = innerL,
+			innerR = innerR,
+			outerL = outerL,
+			outerR = outerR,
+			glintEmitter = glint,
+			scale = sc,
+			center = rt.center,
+			radiusX = rt.rx,
+			radiusZ = rt.rz,
+			speed = rt.speed,
+			angle = rt.angle,
+			phase = i * 1.7 + 0.5,
+		})
+	end
+end
+
+-- Replicated Per-Model Boat Light Rig Observer (drives PointLights, SpotLights, Neon/Glass lenses & volumetric beams!)
+local function collectBoatLightParts(rig: BoatLightRig)
+	table.clear(rig.lights)
+	table.clear(rig.glows)
+	table.clear(rig.beams)
+	local hasSnap = false
+	for _, d in ipairs(rig.model:GetDescendants()) do
+		if d:IsA("Light") and d:GetAttribute("BoatToggleLight") == true then
+			local mode = tostring(d:GetAttribute("IgnitionMode") or "Warm")
+			if mode == "Snap" then
+				hasSnap = true
+			end
+			table.insert(rig.lights, {
+				inst = d,
+				litB = tonumber(d:GetAttribute("LitBrightness")) or 1.2,
+				flicker = tonumber(d:GetAttribute("FlickerAmp")) or 0,
+				mode = mode,
+			})
+		elseif d:IsA("Beam") and d:GetAttribute("BoatLightBeam") == true then
+			table.insert(rig.beams, {
+				inst = d,
+				isBeam = true,
+				litTrans = tonumber(d:GetAttribute("LitTransparency")) or 0.72,
+			})
+		elseif d:IsA("BasePart") then
+			if d:GetAttribute("BoatToggleGlow") == true then
+				local lc = d:GetAttribute("LitColor")
+				local uc = d:GetAttribute("UnlitColor")
+				table.insert(rig.glows, {
+					part = d,
+					litCol = if typeof(lc) == "Color3" then lc else d.Color,
+					unlitCol = if typeof(uc) == "Color3" then uc else Color3.fromRGB(54, 62, 74),
+				})
+			elseif d:GetAttribute("BoatLightBeam") == true then
+				table.insert(rig.beams, {
+					inst = d,
+					isBeam = false,
+					litTrans = tonumber(d:GetAttribute("LitTransparency")) or 0.87,
+				})
+			end
+		end
+	end
+	rig.fastSnap = hasSnap
+end
+
+local function applyBoatLightVisuals(rig: BoatLightRig, t: number)
+	local b = rig.blend
+	local litNow = (b > 0.02)
+	for _, g in ipairs(rig.glows) do
+		if g.part.Parent then
+			if rig.targetOn and b > 0.15 then
+				if g.part.Material ~= Enum.Material.Neon then
+					g.part.Material = Enum.Material.Neon
+				end
+				g.part.Color = g.unlitCol:Lerp(g.litCol, b)
+			else
+				if g.part.Material ~= Enum.Material.Glass then
+					g.part.Material = Enum.Material.Glass
+				end
+				g.part.Color = g.unlitCol
+			end
+		end
+	end
+	for _, l in ipairs(rig.lights) do
+		if l.inst.Parent then
+			l.inst.Enabled = litNow
+			if litNow then
+				l.inst.Brightness = math.max(0, l.litB * b)
+			else
+				l.inst.Brightness = 0
+			end
+		end
+	end
+	for _, bm in ipairs(rig.beams) do
+		if bm.inst.Parent then
+			if bm.isBeam then
+				local beamObj = bm.inst :: Beam
+				beamObj.Enabled = litNow
+				if litNow then
+					local t0 = 1 - (1 - bm.litTrans) * b
+					local tMid = math.min(0.97, t0 + (1 - t0) * 0.52)
+					beamObj.Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, t0),
+						NumberSequenceKeypoint.new(0.45, tMid),
+						NumberSequenceKeypoint.new(1, 1),
+					})
+				end
+			else
+				(bm.inst :: BasePart).Transparency = if litNow then (1 - (1 - bm.litTrans) * b) else 1
+			end
+		end
+	end
+end
+
+local function registerBoatLightModel(inst: Instance)
+	if not inst:IsA("Model") or boatLightRigs[inst] then
+		return
+	end
+	if inst:GetAttribute("LightsOn") == nil then
+		return
+	end
+	local isOn = inst:GetAttribute("LightsOn") == true
+	local rig: BoatLightRig = {
+		model = inst,
+		lights = {},
+		glows = {},
+		beams = {},
+		targetOn = isOn,
+		blend = if isOn then 1 else 0,
+		phase = math.random() * math.pi * 2,
+		fastSnap = false,
+		connAttr = nil,
+		connDesc = nil,
+	}
+	collectBoatLightParts(rig)
+	applyBoatLightVisuals(rig, os.clock())
+
+	rig.connAttr = inst:GetAttributeChangedSignal("LightsOn"):Connect(function()
+		rig.targetOn = (inst:GetAttribute("LightsOn") == true)
+		if rig.fastSnap then
+			rig.blend = if rig.targetOn then 1 else 0
+		end
+		applyBoatLightVisuals(rig, os.clock())
+	end)
+	-- Catch streamed-in descendants on StreamingEnabled places!
+	local rescanQueued = false
+	rig.connDesc = inst.DescendantAdded:Connect(function(d)
+		if d:GetAttribute("BoatToggleLight") == true or d:GetAttribute("BoatToggleGlow") == true or d:GetAttribute("BoatLightBeam") == true then
+			if not rescanQueued then
+				rescanQueued = true
+				task.defer(function()
+					rescanQueued = false
+					if inst.Parent and boatLightRigs[inst] == rig then
+						collectBoatLightParts(rig)
+						applyBoatLightVisuals(rig, os.clock())
+					end
+				end)
+			end
+		end
+	end)
+	boatLightRigs[inst] = rig
+end
+
+local function unregisterBoatLightModel(inst: Instance)
+	if not inst:IsA("Model") then
+		return
+	end
+	local rig = boatLightRigs[inst]
+	if rig then
+		if rig.connAttr then rig.connAttr:Disconnect() end
+		if rig.connDesc then rig.connDesc:Disconnect() end
+		boatLightRigs[inst] = nil
 	end
 end
 
@@ -445,7 +759,30 @@ function DioramaMotionController.Init()
 	workspace:GetAttributeChangedSignal("SunsetBlend"):Connect(refreshAtmosphereVisuals)
 
 	spawnCoastalSeagulls()
+	spawnNocturnalSeabirds()
+	nightFlockAlpha = if workspace:GetAttribute("IsNightTide") == true then 1 else 0
 	setupCoastalSoundscape()
+
+	-- Observe all player boats (and any standalone boat preview with LightsOn) for live replicated light rendering!
+	local function hookBoatsFolder(folder: Instance)
+		for _, ch in ipairs(folder:GetChildren()) do
+			registerBoatLightModel(ch)
+		end
+		folder.ChildAdded:Connect(registerBoatLightModel)
+		folder.ChildRemoved:Connect(unregisterBoatLightModel)
+	end
+	local pBoats = workspace:FindFirstChild("PlayerBoats")
+	if pBoats then
+		hookBoatsFolder(pBoats)
+	end
+	workspace.ChildAdded:Connect(function(ch)
+		if ch.Name == "PlayerBoats" then
+			hookBoatsFolder(ch)
+		elseif ch:IsA("Model") and ch:GetAttribute("LightsOn") ~= nil then
+			registerBoatLightModel(ch)
+		end
+	end)
+	workspace.ChildRemoved:Connect(unregisterBoatLightModel)
 
 	-- Smooth 60-144 FPS dual counter-scrolling ocean ripples + coastal wave ambience crossfade
 	RunService.RenderStepped:Connect(function(dt)
@@ -598,30 +935,151 @@ function DioramaMotionController.Init()
 			end
 		end
 
-		-- Gliding coastal seagulls circling above the Harbor skyline
-		for _, g in ipairs(seagulls) do
-			local body = g.model.PrimaryPart
-			if g.model.Parent and body then
-				g.angle += g.speed * dt
-				local x = g.center.X + math.cos(g.angle) * g.radiusX
-				local z = g.center.Z + math.sin(g.angle) * g.radiusZ
-				local y = g.center.Y + math.sin(t * 0.85 + g.phase) * 2.4
-				local step = if g.speed > 0 then 0.08 else -0.08
-				local nx = g.center.X + math.cos(g.angle + step) * g.radiusX
-				local nz = g.center.Z + math.sin(g.angle + step) * g.radiusZ
-				local bank = (if g.speed > 0 then -1 else 1) * math.rad(14)
-				local bodyCF = CFrame.lookAt(Vector3.new(x, y, z), Vector3.new(nx, y, nz)) * CFrame.Angles(0, 0, bank)
-				body.CFrame = bodyCF
-				local beak = g.model:FindFirstChild("Beak")
-				if beak and beak:IsA("BasePart") then
-					beak.CFrame = bodyCF * CFrame.new(0, -0.04, -1.35)
+		-- Per-model Boat Lights smooth ignition fade (rock-steady once settled — zero moving flicker!)
+		for m, rig in pairs(boatLightRigs) do
+			if m.Parent then
+				local target = if rig.targetOn then 1 else 0
+				local changed = false
+				if math.abs(rig.blend - target) > 0.002 then
+					local rate = if rig.fastSnap then 18.0 else 4.2
+					if rig.blend < target then
+						rig.blend = math.min(target, rig.blend + dt * rate)
+					else
+						rig.blend = math.max(target, rig.blend - dt * rate)
+					end
+					changed = true
+				elseif rig.blend ~= target then
+					rig.blend = target
+					changed = true
 				end
-				-- Smooth alternating glide & slow wing-flap cycle
-				local flapCycle = math.max(0, math.sin(t * 0.65 + g.phase))
-				local flap = math.sin(t * 7.2 + g.phase) * math.rad(24) * flapCycle + math.rad(8) * (1 - flapCycle)
-				g.wingL.CFrame = bodyCF * CFrame.new(-1.35, math.sin(flap) * 0.55, 0.05) * CFrame.Angles(0, 0, -flap)
-				g.wingR.CFrame = bodyCF * CFrame.new(1.35, math.sin(flap) * 0.55, 0.05) * CFrame.Angles(0, 0, flap)
+				if changed then
+					applyBoatLightVisuals(rig, t)
+				end
+			else
+				unregisterBoatLightModel(m)
 			end
+		end
+
+		-- Smooth Day ↔ Night Tide Flying Wildlife Crossfade (Daytime Coastal Seagulls ↔ Night Tide Nocturnal Seabirds!)
+		local targetNightAlpha = if workspace:GetAttribute("IsNightTide") == true then 1 else 0
+		if nightFlockAlpha ~= targetNightAlpha then
+			local stepAlpha = dt * 0.55 -- ~1.8s graceful flock transition
+			if nightFlockAlpha < targetNightAlpha then
+				nightFlockAlpha = math.min(1, nightFlockAlpha + stepAlpha)
+			else
+				nightFlockAlpha = math.max(0, nightFlockAlpha - stepAlpha)
+			end
+		end
+
+		local dayVis = 1 - nightFlockAlpha
+		local nightVis = nightFlockAlpha
+
+		-- 1. Daytime Coastal Seagulls (climb away & fade out during Night Tide!)
+		if dayVis > 0.005 or lastAppliedDayVis ~= 0 then
+			local dayTrans = 1 - dayVis
+			local climbOff = (1 - dayVis) * 26
+			for _, g in ipairs(seagulls) do
+				local body = g.model.PrimaryPart
+				if g.model.Parent and body then
+					if math.abs(dayVis - lastAppliedDayVis) > 0.002 then
+						for _, pt in ipairs(g.parts) do
+							pt.Transparency = dayTrans
+						end
+					end
+					if dayVis > 0.005 then
+						g.angle += g.speed * dt
+						local x = g.center.X + math.cos(g.angle) * g.radiusX
+						local z = g.center.Z + math.sin(g.angle) * g.radiusZ
+						local y = g.center.Y + climbOff + math.sin(t * 0.85 + g.phase) * 2.4
+						local step = if g.speed > 0 then 0.08 else -0.08
+						local nx = g.center.X + math.cos(g.angle + step) * g.radiusX
+						local nz = g.center.Z + math.sin(g.angle + step) * g.radiusZ
+						local bank = (if g.speed > 0 then -1 else 1) * math.rad(14)
+						local bodyCF = CFrame.lookAt(Vector3.new(x, y, z), Vector3.new(nx, y, nz)) * CFrame.Angles(0, 0, bank)
+						body.CFrame = bodyCF
+						g.beak.CFrame = bodyCF * CFrame.new(0, -0.04, -1.35)
+						local flapCycle = math.max(0, math.sin(t * 0.65 + g.phase))
+						local flap = math.sin(t * 7.2 + g.phase) * math.rad(24) * flapCycle + math.rad(8) * (1 - flapCycle)
+						g.wingL.CFrame = bodyCF * CFrame.new(-1.35, math.sin(flap) * 0.55, 0.05) * CFrame.Angles(0, 0, -flap)
+						g.wingR.CFrame = bodyCF * CFrame.new(1.35, math.sin(flap) * 0.55, 0.05) * CFrame.Angles(0, 0, flap)
+					end
+				end
+			end
+			lastAppliedDayVis = if dayVis <= 0.005 then 0 else dayVis
+		end
+
+		-- 2. Night Tide Nocturnal Seabirds (4 Sooty Shearwaters + 2 low wave-skimming Storm-Petrels!)
+		if nightVis > 0.005 or lastAppliedNightVis ~= 0 then
+			local nightTrans = 1 - nightVis
+			local swoopOff = (1 - nightVis) * 24
+			local glintOn = (nightVis > 0.45)
+			for _, nb in ipairs(nocturnalSeabirds) do
+				local body = nb.model.PrimaryPart
+				if nb.model.Parent and body then
+					if math.abs(nightVis - lastAppliedNightVis) > 0.002 then
+						for _, pt in ipairs(nb.parts) do
+							pt.Transparency = nightTrans
+						end
+						if nb.glintEmitter then
+							nb.glintEmitter.Enabled = glintOn
+						end
+					end
+					if nightVis > 0.005 then
+						local sc = nb.scale
+						local isPetrel = (nb.species == "StormPetrel")
+						nb.angle += nb.speed * dt
+						local x = nb.center.X + math.cos(nb.angle) * nb.radiusX
+						local z = nb.center.Z + math.sin(nb.angle) * nb.radiusZ
+						local bobAmp = if isPetrel then 1.65 else 3.2
+						local bobFreq = if isPetrel then 1.45 else 0.78
+						local y = nb.center.Y + swoopOff + math.sin(t * bobFreq + nb.phase) * bobAmp
+						local step = if nb.speed > 0 then 0.08 else -0.08
+						local nx = nb.center.X + math.cos(nb.angle + step) * nb.radiusX
+						local nz = nb.center.Z + math.sin(nb.angle + step) * nb.radiusZ
+						local ny = nb.center.Y + swoopOff + math.sin(t * bobFreq + nb.phase + 0.12) * bobAmp
+						local bankAmp = if isPetrel then 22 else 18
+						local bank = (if nb.speed > 0 then -1 else 1) * math.rad(bankAmp + math.sin(t * 0.9 + nb.phase) * 6)
+						local bodyCF = CFrame.lookAt(Vector3.new(x, y, z), Vector3.new(nx, ny, nz)) * CFrame.Angles(0, 0, bank)
+
+						body.CFrame = bodyCF
+						nb.belly.CFrame = bodyCF * CFrame.new(0, -0.22 * sc, 0.04 * sc)
+						nb.rump.CFrame = bodyCF * CFrame.new(0, 0.14 * sc, 0.96 * sc)
+						nb.beak.CFrame = bodyCF * CFrame.new(0, -0.04 * sc, -1.42 * sc)
+						nb.eyeL.CFrame = bodyCF * CFrame.new(-0.34 * sc, 0.08 * sc, -0.82 * sc)
+						nb.eyeR.CFrame = bodyCF * CFrame.new(0.34 * sc, 0.08 * sc, -0.82 * sc)
+						nb.tailL.CFrame = bodyCF * CFrame.new(-0.24 * sc, 0.04 * sc, 1.48 * sc) * CFrame.Angles(0, math.rad(16), 0)
+						nb.tailR.CFrame = bodyCF * CFrame.new(0.24 * sc, 0.04 * sc, 1.48 * sc) * CFrame.Angles(0, math.rad(-16), 0)
+
+						-- Articulated 2-segment swept pelagic wingbeats (Storm-Petrels flutter nimbler; Shearwaters soar & glide!)
+						local flapSpeed = if isPetrel then 10.2 else 6.4
+						local glideWave = if isPetrel then (0.45 + 0.55 * math.max(0, math.sin(t * 1.15 + nb.phase))) else math.max(0, math.sin(t * 0.55 + nb.phase))
+						local innerFlap = math.sin(t * flapSpeed + nb.phase) * math.rad(26) * glideWave + math.rad(6) * (1 - glideWave)
+						local outerFlap = math.sin(t * flapSpeed + nb.phase - 0.55) * math.rad(34) * glideWave - math.rad(4) * (1 - glideWave)
+
+						local iSpan = 0.92 * sc
+						local oSpan = 0.80 * sc
+						local sweepInner = math.rad(10)
+						local sweepOuter = math.rad(22)
+
+						local innerLCF = bodyCF
+							* CFrame.new(-0.36 * sc, 0.06 * sc, -0.05 * sc)
+							* CFrame.Angles(0, sweepInner, -innerFlap)
+							* CFrame.new(-iSpan, 0, 0)
+						local innerRCF = bodyCF
+							* CFrame.new(0.36 * sc, 0.06 * sc, -0.05 * sc)
+							* CFrame.Angles(0, -sweepInner, innerFlap)
+							* CFrame.new(iSpan, 0, 0)
+						nb.innerL.CFrame = innerLCF
+						nb.innerR.CFrame = innerRCF
+
+						local elbowL = innerLCF * CFrame.new(-iSpan, 0, 0)
+						local elbowR = innerRCF * CFrame.new(iSpan, 0, 0)
+						nb.outerL.CFrame = elbowL * CFrame.Angles(0, sweepOuter, -(outerFlap - innerFlap)) * CFrame.new(-oSpan, 0, 0.08 * sc)
+						nb.outerR.CFrame = elbowR * CFrame.Angles(0, -sweepOuter, (outerFlap - innerFlap)) * CFrame.new(oSpan, 0, 0.08 * sc)
+					end
+				end
+			end
+			lastAppliedNightVis = if nightVis <= 0.005 then 0 else nightVis
 		end
 	end)
 end

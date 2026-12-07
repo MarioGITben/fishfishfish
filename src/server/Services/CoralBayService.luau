@@ -15,6 +15,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local BoatsConfig = require(Shared.Config.Boats)
+local HarborConfig = require(Shared.Config.Harbor)
 local ZonesConfig = require(Shared.Config.Zones)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
@@ -326,7 +327,11 @@ function CoralBayService.handleIslandQuickSell(player: Player)
 		return
 	end
 
+	local isDouble = DataService.isDoubleCashActive(data)
 	local payout = CoralBayService.computeIslandQuickSellValue(soldFish)
+	if isDouble then
+		payout = math.max(1, math.floor(payout * (HarborConfig.DoubleCashPasses.multiplier or 2.0) + 0.5))
+	end
 	data.bagContents = keptFish
 	local saleXp = 0
 	for _, f in ipairs(soldFish) do
@@ -343,6 +348,7 @@ function CoralBayService.handleIslandQuickSell(player: Player)
 		earned = payout,
 		saleXp = saleXp,
 		mode = "Island",
+		isDoubleCash = isDouble,
 	})
 end
 
