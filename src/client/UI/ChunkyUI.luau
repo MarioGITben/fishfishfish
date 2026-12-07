@@ -6,10 +6,12 @@
 -- • Arcade pixel headers/badges/numbers + clean GothamBold readable body text
 -- • Shared live Animated Rotating Sunburst engine behind Fish Index, Inventory & Catch Popup models!
 
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
@@ -702,7 +704,7 @@ function ChunkyUI.createStripedHeader(props: {
 	})
 	titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
 
-	ChunkyUI.createGlossyButton({
+	local closeBtn = ChunkyUI.createGlossyButton({
 		name = "CloseBtn",
 		text = "X",
 		size = UDim2.fromOffset(36, 34),
@@ -714,6 +716,24 @@ function ChunkyUI.createStripedHeader(props: {
 		zIndex = z + 3,
 		onClick = props.onClose,
 	})
+	-- Invisible expanded touch hitbox so closing scaled modals on mobile phones is effortless with one thumb!
+	if props.onClose then
+		local hitPad = Instance.new("TextButton")
+		hitPad.Name = "CloseTouchPad"
+		hitPad.Size = UDim2.fromOffset(52, 48)
+		hitPad.Position = UDim2.fromScale(0.5, 0.5)
+		hitPad.AnchorPoint = Vector2.new(0.5, 0.5)
+		hitPad.BackgroundTransparency = 1
+		hitPad.Text = ""
+		hitPad.ZIndex = z + 4
+		hitPad.Parent = closeBtn
+		hitPad.Activated:Connect(function()
+			playUiClick()
+			if props.onClose then
+				props.onClose()
+			end
+		end)
+	end
 
 	return header, titleLabel, counterLabel, searchBox
 end
@@ -1699,12 +1719,89 @@ function ChunkyUI.setTabDot(btn: TextButton, visible: boolean, dotColor: Color3?
 	dot.Visible = visible
 end
 
--- Crisp flat pixel scrollbar across every ScrollingFrame
+-- Crisp flat pixel scrollbar across every ScrollingFrame (touch-friendly thickness + clean bottom breathing room!)
 function ChunkyUI.styleScrollFrame(scroll: ScrollingFrame)
-	scroll.ScrollBarThickness = 6
+	local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	scroll.ScrollBarThickness = if isTouch then 8 else 6
 	scroll.ScrollBarImageColor3 = Palette.Colors.PixelCorner
 	scroll.ScrollBarImageTransparency = 0.15
 	scroll.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
+	if not scroll:FindFirstChildOfClass("UIPadding") then
+		local pad = Instance.new("UIPadding")
+		pad.PaddingBottom = UDim.new(0, 10)
+		pad.Parent = scroll
+	end
+end
+
+-- Universal Safe-Area Viewport Fit Scaler:
+-- Computes proportional scale & safe vertical center beneath Roblox's top-left CoreUI inset so every modal/popup
+-- stays 100% crisp, uncrushed, and unclipped from 667x375 compact phones up to 4K desktops!
+function ChunkyUI.computeSafeFitScale(
+	designW: number,
+	designH: number,
+	opts: { minScale: number?, maxScale: number?, sidePad: number?, bottomPad: number?, extraTopPad: number? }?
+): (number, number, number, number, number)
+	local cam = workspace.CurrentCamera
+	local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
+	local vpW = math.max(320, vp.X)
+	local vpH = math.max(240, vp.Y)
+
+	local insetY = 48
+	local okInset, topLeftInset = pcall(function()
+		return GuiService:GetGuiInset()
+	end)
+	if okInset and typeof(topLeftInset) == "Vector2" then
+		insetY = math.clamp(math.floor(topLeftInset.Y), 36, 68)
+	end
+
+	local sidePad = if opts and opts.sidePad then opts.sidePad else 12
+	local bottomPad = if opts and opts.bottomPad then opts.bottomPad else 10
+	local extraTop = if opts and opts.extraTopPad then opts.extraTopPad else 4
+	local topSafeY = insetY + extraTop
+
+	local availW = math.max(240, vpW - sidePad * 2)
+	local availH = math.max(180, vpH - topSafeY - bottomPad)
+
+	local minS = if opts and opts.minScale then opts.minScale else 0.44
+	local maxS = if opts and opts.maxScale then opts.maxScale else 1.0
+	local scale = math.clamp(math.min(availW / math.max(1, designW), availH / math.max(1, designH)), minS, maxS)
+	local safeCenterY = math.floor(topSafeY + availH * 0.5 + 0.5)
+	return scale, safeCenterY, topSafeY, availW, availH
+end
+
+-- Binds a standalone modal/popup Frame + UIScale to live ViewportSize & TopbarInset changes!
+function ChunkyUI.bindViewportFit(
+	target: GuiObject,
+	scaleObj: UIScale,
+	designW: number,
+	designH: number,
+	opts: { minScale: number?, maxScale: number?, centerInSafeArea: boolean?, bottomPad: number?, sidePad: number? }?
+): () -> number
+	local lastScale = 1.0
+	local function update()
+		local sc, safeCenterY = ChunkyUI.computeSafeFitScale(designW, designH, opts)
+		lastScale = sc
+		scaleObj.Scale = sc
+		if opts == nil or opts.centerInSafeArea ~= false then
+			target.Position = UDim2.new(0.5, 0, 0, safeCenterY)
+			target.AnchorPoint = Vector2.new(0.5, 0.5)
+		end
+	end
+	local function hookCam()
+		local cam = workspace.CurrentCamera
+		if cam then
+			cam:GetPropertyChangedSignal("ViewportSize"):Connect(update)
+		end
+		update()
+	end
+	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hookCam)
+	pcall(function()
+		GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(update)
+	end)
+	hookCam()
+	return function()
+		return lastScale
+	end
 end
 
 -- Mutation animated gradient palettes (sweeping UIGradient driven by the single shared RenderStepped loop!)

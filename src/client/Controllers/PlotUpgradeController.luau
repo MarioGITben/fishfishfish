@@ -438,6 +438,22 @@ function PlotUpgradeController.Init()
 	cardScale.Scale = 1
 	cardScale.Parent = cardFrame
 
+	local function updateCardFit()
+		local cam = workspace.CurrentCamera
+		local vpW = if cam then cam.ViewportSize.X else 1280
+		local vpH = if cam then cam.ViewportSize.Y else 720
+		cardScale.Scale = math.clamp(math.min(vpW / 760, vpH / 440), 0.72, 1.0)
+	end
+	local function hookUpgradeCam()
+		local cam = workspace.CurrentCamera
+		if cam then
+			cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateCardFit)
+		end
+		updateCardFit()
+	end
+	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hookUpgradeCam)
+	hookUpgradeCam()
+
 	titleLabel = ChunkyUI.createLabel({
 		name = "Title",
 		text = "SPRING AUTO ROD #1",

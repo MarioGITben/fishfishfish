@@ -292,6 +292,24 @@ local function evaluateContext(): ActionSpec?
 	return nil
 end
 
+local actionBaseScale = 1.0
+
+local function updateActionResponsiveLayout()
+	if not actionBtn or not actionScale then
+		return
+	end
+	local cam = workspace.CurrentCamera
+	local vpW = if cam then cam.ViewportSize.X else 844
+	local vpH = if cam then cam.ViewportSize.Y else 390
+	actionBaseScale = math.clamp(math.min(vpW / 800, vpH / 440), 0.78, 1.0)
+	-- Ergonomic lower-right thumb zone right next to Roblox's Jump button (100% clear of Quests & FlexHotbar!)
+	local rightInset = math.clamp(math.floor(vpW * 0.13), 94, 118)
+	actionBtn.Position = UDim2.new(1, -rightInset, 1, -38)
+	if actionBtn.Visible then
+		actionScale.Scale = actionBaseScale
+	end
+end
+
 local function applySpec(spec: ActionSpec?)
 	local prevKey = if currentSpec then currentSpec.key else nil
 	local nextKey = if spec then spec.key else nil
@@ -323,9 +341,9 @@ local function applySpec(spec: ActionSpec?)
 	end
 	if not actionBtn.Visible or prevKey ~= nextKey then
 		actionBtn.Visible = true
-		actionScale.Scale = 0.82
+		actionScale.Scale = actionBaseScale * 0.84
 		TweenService:Create(actionScale, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-			Scale = 1.0,
+			Scale = actionBaseScale,
 		}):Play()
 	end
 end
@@ -340,15 +358,15 @@ function ContextActionController.Init()
 	actionGui.DisplayOrder = 13
 	actionGui.Parent = playerGui
 
-	-- Sleek thumb-friendly lower-right ACTION button positioned cleanly ABOVE Roblox's Jump button!
+	-- Ergonomic lower-right thumb ACTION button beside Roblox's Jump button (zero overlap with Quests!)
 	actionBtn = ChunkyUI.createGlossyButton({
 		name = "ContextActionBtn",
 		text = "🎣\nCAST",
-		size = UDim2.fromOffset(78, 72),
-		position = UDim2.new(1, -18, 1, -126),
+		size = UDim2.fromOffset(72, 66),
+		position = UDim2.new(1, -108, 1, -38),
 		anchorPoint = Vector2.new(1, 1),
 		color = Palette.Colors.Water,
-		textSize = 15,
+		textSize = 14,
 		parent = actionGui,
 		zIndex = 11,
 		onClick = function()
@@ -362,6 +380,16 @@ function ContextActionController.Init()
 	actionScale = Instance.new("UIScale")
 	actionScale.Scale = 1
 	actionScale.Parent = actionBtn
+
+	local function hookActionCam()
+		local cam = workspace.CurrentCamera
+		if cam then
+			cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateActionResponsiveLayout)
+		end
+		updateActionResponsiveLayout()
+	end
+	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hookActionCam)
+	hookActionCam()
 
 	-- Smooth cooldown fill overlay inside the mobile Cast button during re-baiting
 	local cdClip = Instance.new("Frame")

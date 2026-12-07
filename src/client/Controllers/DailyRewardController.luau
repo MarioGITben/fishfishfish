@@ -286,50 +286,61 @@ function DailyRewardController.mount(menusGui: ScreenGui)
 		layout = "Center",
 		widthScale = 0.66,
 		heightScale = 0.80,
-		maxWidth = 640,
-		maxHeight = 470,
+		maxWidth = 656,
+		maxHeight = 478,
 	})
+
+	local dailyScroll = Instance.new("ScrollingFrame")
+	dailyScroll.Name = "DailyScroll"
+	dailyScroll.Size = UDim2.fromScale(1, 1)
+	dailyScroll.BackgroundTransparency = 1
+	dailyScroll.BorderSizePixel = 0
+	dailyScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	dailyScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	dailyScroll.ZIndex = 26
+	dailyScroll.Parent = panelHandle.body
+	ChunkyUI.styleScrollFrame(dailyScroll)
 
 	statusBannerLbl = ChunkyUI.createLabel({
 		name = "DailyStatus",
 		text = "🎁 Claim daily Cash up to $1,000 + Luck Potions!",
-		size = UDim2.new(1, -8, 0, 24),
+		size = UDim2.new(1, -12, 0, 24),
 		position = UDim2.new(0, 4, 0, 2),
 		textColor = Color3.fromRGB(162, 248, 178),
 		textSize = 13,
-		parent = panelHandle.body,
+		parent = dailyScroll,
 		zIndex = 27,
 		stroke = true,
 	})
 
 	gridHolder = Instance.new("Frame")
 	gridHolder.Name = "DailyGrid"
-	gridHolder.Size = UDim2.new(1, 0, 0, 256)
+	gridHolder.Size = UDim2.new(1, -8, 0, 256)
 	gridHolder.Position = UDim2.new(0, 0, 0, 30)
 	gridHolder.BackgroundTransparency = 1
 	gridHolder.ZIndex = 26
-	gridHolder.Parent = panelHandle.body
+	gridHolder.Parent = dailyScroll
 
 	ChunkyUI.createLabel({
 		name = "PotionHeader",
 		text = "🧪 MY LUCK POTIONS (Drink anytime for timed Fishing Luck!)",
-		size = UDim2.new(1, -8, 0, 20),
-		position = UDim2.new(0, 4, 0, 292),
+		size = UDim2.new(1, -12, 0, 20),
+		position = UDim2.new(0, 4, 0, 294),
 		textColor = Palette.Colors.HeaderSky,
 		textSize = 12,
 		xAlign = Enum.TextXAlignment.Left,
-		parent = panelHandle.body,
+		parent = dailyScroll,
 		zIndex = 27,
 		stroke = true,
 	})
 
 	potionsHolder = Instance.new("Frame")
 	potionsHolder.Name = "PotionsShelf"
-	potionsHolder.Size = UDim2.new(1, 0, 0, 56)
-	potionsHolder.Position = UDim2.new(0, 0, 0, 316)
+	potionsHolder.Size = UDim2.new(1, -8, 0, 62)
+	potionsHolder.Position = UDim2.new(0, 0, 0, 318)
 	potionsHolder.BackgroundTransparency = 1
 	potionsHolder.ZIndex = 26
-	potionsHolder.Parent = panelHandle.body
+	potionsHolder.Parent = dailyScroll
 
 	UIState.onChanged(function(snap)
 		if snap.activeMenu == "Daily" then

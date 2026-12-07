@@ -56,12 +56,14 @@ local function updateResponsiveScale()
 	if not barScale then
 		return
 	end
+	local cam = workspace.CurrentCamera
+	local vpW = if cam then cam.ViewportSize.X else 1280
+	local vpH = if cam then cam.ViewportSize.Y else 720
 	if InputMode.isPC() then
-		local cam = workspace.CurrentCamera
-		local vpW = if cam then cam.ViewportSize.X else 1280
 		barScale.Scale = math.clamp(vpW / 880, 0.72, 1.0)
 	else
-		barScale.Scale = 1.0
+		-- Scale cleanly on compact mobile phones so FlexHotbar stays clear of thumbstick, CAST & Jump!
+		barScale.Scale = math.clamp(math.min(vpW / 820, vpH / 430), 0.70, 0.96)
 	end
 end
 

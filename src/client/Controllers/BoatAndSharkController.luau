@@ -797,6 +797,10 @@ function BoatAndSharkController.Init()
 		zIndex = 36,
 	})
 	sharkPopup.Visible = false
+	local sharkPopupScale = Instance.new("UIScale")
+	sharkPopupScale.Scale = 1
+	sharkPopupScale.Parent = sharkPopup
+	ChunkyUI.bindViewportFit(sharkPopup, sharkPopupScale, 370, 224)
 
 	sharkPopupTitle = ChunkyUI.createLabel({
 		name = "Title",
@@ -1020,20 +1024,46 @@ function BoatAndSharkController.Init()
 	compassHarborLbl = makeOuterZoneLabel("HarborZoneDir", Color3.fromRGB(255, 220, 88), 96)
 	compassDeepLbl = makeOuterZoneLabel("DeepOceanZoneDir", Color3.fromRGB(92, 232, 255), 118)
 
+	local compassOrbitScale = Instance.new("UIScale")
+	compassOrbitScale.Scale = 1
+	compassOrbitScale.Parent = compassOrbitContainer
+
 	local function updateCompassPosition()
+		local cam = workspace.CurrentCamera
+		local vpW = if cam then cam.ViewportSize.X else 1280
+		local vpH = if cam then cam.ViewportSize.Y else 720
+		local topScale = math.clamp(math.min(vpW / 860, vpH / 440), 0.64, 1.0)
+		local cScale = math.clamp(math.min(vpW / 920, vpH / 520), 0.58, 1.0)
+		compassOrbitScale.Scale = cScale
+
 		local sideY = 56
 		local okInset, topLeftInset = pcall(function()
 			return GuiService:GetGuiInset()
 		end)
 		if okInset and typeof(topLeftInset) == "Vector2" then
-			sideY = math.clamp(math.floor(topLeftInset.Y) + 4, 48, 70)
+			sideY = math.clamp(math.floor(topLeftInset.Y) + 4, 46, 68)
 		end
-		compassOrbitContainer.Position = UDim2.new(0, 4, 0, sideY + 44)
+		compassOrbitContainer.Position = UDim2.new(0, 4, 0, sideY + math.floor(42 * topScale) + 2)
+		if leftBoostScale then
+			leftBoostScale.Scale = math.clamp(vpH / 520, 0.68, 1.0)
+		end
+		if leftBoostBtn then
+			local boostAnchorY = if vpH < 450 then 0.66 else 0.52
+			leftBoostBtn.Position = UDim2.new(0, 12, boostAnchorY, 0)
+		end
 	end
-	updateCompassPosition()
+	local function hookCompassCam()
+		local cam = workspace.CurrentCamera
+		if cam then
+			cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateCompassPosition)
+		end
+		updateCompassPosition()
+	end
+	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hookCompassCam)
 	pcall(function()
 		GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(updateCompassPosition)
 	end)
+	hookCompassCam()
 
 	-- 2B. Minimal Left-Side Vertical Icon-Only Boost Bar (Clean Dark Border — Zero Yellow! PC Shift, Click/Hold & Mobile Touch!)
 	leftBoostBtn = Instance.new("TextButton")
@@ -1140,10 +1170,16 @@ function BoatAndSharkController.Init()
 			BoatMotionController.setMobileBoostHeld(false)
 			leftBoostScale.Scale = 1.0
 		end
+		local cam = workspace.CurrentCamera
+		local vpH = if cam then cam.ViewportSize.Y else 720
+		local bScale = math.clamp(vpH / 520, 0.68, 1.0)
+		local boostAnchorY = if vpH < 450 then 0.66 else 0.52
+		leftBoostBtn.Position = UDim2.new(0, 12, boostAnchorY, 0)
+		leftBoostScale.Scale = bScale
 		drivingHudToggleBtn.Visible = isSeatedInBoat
 		drivingHudToggleBtn.Position = if (isBoatDriver and currentBoatHasBoost and not hideAll)
-			then UDim2.new(0, 18, 0.5, 102)
-			else UDim2.new(0, 18, 0.5, 0)
+			then UDim2.new(0, 16, boostAnchorY, math.floor(96 * bScale) + 6)
+			else UDim2.new(0, 16, boostAnchorY, 0)
 		drivingHudToggleBtn.BackgroundTransparency = if hideAll then 0.58 else 0.18
 		drivingHudToggleBtn.TextTransparency = if hideAll then 0.35 else 0.0
 		toggleStroke.Transparency = if hideAll then 0.55 else 0.15

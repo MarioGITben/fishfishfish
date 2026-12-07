@@ -2234,16 +2234,33 @@ local function buildSettingsSidePanel()
 		layout = "Right",
 		widthScale = 0.34,
 		maxWidth = 368,
+		maxHeight = 464,
 	})
+
+	local settingsScroll = Instance.new("ScrollingFrame")
+	settingsScroll.Name = "SettingsScroll"
+	settingsScroll.Size = UDim2.fromScale(1, 1)
+	settingsScroll.BackgroundTransparency = 1
+	settingsScroll.BorderSizePixel = 0
+	settingsScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	settingsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	settingsScroll.ZIndex = 26
+	settingsScroll.Parent = settingsPanel.body
+	ChunkyUI.styleScrollFrame(settingsScroll)
+
+	local settingsLayout = Instance.new("UIListLayout")
+	settingsLayout.FillDirection = Enum.FillDirection.Vertical
+	settingsLayout.Padding = UDim.new(0, 8)
+	settingsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	settingsLayout.Parent = settingsScroll
 
 	sfxToggleBtn = ChunkyUI.createGlossyButton({
 		name = "SfxToggle",
 		text = "SOUND EFFECTS: ON",
-		size = UDim2.new(1, 0, 0, 48),
-		position = UDim2.new(0, 0, 0, 4),
+		size = UDim2.new(1, -8, 0, 46),
 		color = Palette.Colors.Success,
-		textSize = 15,
-		parent = settingsPanel.body,
+		textSize = 14,
+		parent = settingsScroll,
 		zIndex = 27,
 		onClick = function()
 			local s = State.get().settings or { sfx = true }
@@ -2254,15 +2271,15 @@ local function buildSettingsSidePanel()
 			end
 		end,
 	})
+	sfxToggleBtn.LayoutOrder = 1
 
 	musicToggleBtn = ChunkyUI.createGlossyButton({
 		name = "MusicToggle",
 		text = "MUSIC: ON",
-		size = UDim2.new(1, 0, 0, 48),
-		position = UDim2.new(0, 0, 0, 62),
+		size = UDim2.new(1, -8, 0, 46),
 		color = Palette.Colors.Success,
-		textSize = 15,
-		parent = settingsPanel.body,
+		textSize = 14,
+		parent = settingsScroll,
 		zIndex = 27,
 		onClick = function()
 			local s = State.get().settings or { music = true }
@@ -2271,15 +2288,15 @@ local function buildSettingsSidePanel()
 			Net.get("UpdateSettings"):FireServer({ music = nextVal })
 		end,
 	})
+	musicToggleBtn.LayoutOrder = 2
 
 	shakeToggleBtn = ChunkyUI.createGlossyButton({
 		name = "ShakeToggle",
 		text = "SCREEN SHAKE: ON",
-		size = UDim2.new(1, 0, 0, 48),
-		position = UDim2.new(0, 0, 0, 120),
+		size = UDim2.new(1, -8, 0, 46),
 		color = Palette.Colors.Success,
-		textSize = 15,
-		parent = settingsPanel.body,
+		textSize = 14,
+		parent = settingsScroll,
 		zIndex = 27,
 		onClick = function()
 			local s = State.get().settings or { shake = true }
@@ -2288,15 +2305,15 @@ local function buildSettingsSidePanel()
 			Net.get("UpdateSettings"):FireServer({ shake = nextVal })
 		end,
 	})
+	shakeToggleBtn.LayoutOrder = 3
 
 	autoFishSettingBtn = ChunkyUI.createGlossyButton({
 		name = "AutoFishSettingToggle",
 		text = "🤖 AUTO-FISH (ALL TIERS): OFF",
-		size = UDim2.new(1, 0, 0, 42),
-		position = UDim2.new(0, 0, 0, 174),
+		size = UDim2.new(1, -8, 0, 44),
 		color = Palette.Colors.PanelDark,
 		textSize = 13,
-		parent = settingsPanel.body,
+		parent = settingsScroll,
 		zIndex = 27,
 		onClick = function()
 			local s = State.get().settings or { autoFish = false }
@@ -2305,15 +2322,15 @@ local function buildSettingsSidePanel()
 			Net.get("UpdateSettings"):FireServer({ autoFish = nextVal })
 		end,
 	})
+	autoFishSettingBtn.LayoutOrder = 4
 
 	autoTapSettingBtn = ChunkyUI.createGlossyButton({
 		name = "AutoTapSettingToggle",
 		text = "AUTO-TAP (CAPTAIN+): ON",
-		size = UDim2.new(1, 0, 0, 42),
-		position = UDim2.new(0, 0, 0, 222),
+		size = UDim2.new(1, -8, 0, 44),
 		color = Palette.Colors.HeaderSky,
 		textSize = 13,
-		parent = settingsPanel.body,
+		parent = settingsScroll,
 		zIndex = 27,
 		onClick = function()
 			local s = State.get().settings or { autoTap = true }
@@ -2322,15 +2339,15 @@ local function buildSettingsSidePanel()
 			Net.get("UpdateSettings"):FireServer({ autoTap = nextVal })
 		end,
 	})
+	autoTapSettingBtn.LayoutOrder = 5
 
 	autoStockSettingBtn = ChunkyUI.createGlossyButton({
 		name = "AutoStockSettingToggle",
 		text = "🔒 AUTO-IDLE (PASS)",
-		size = UDim2.new(1, 0, 0, 42),
-		position = UDim2.new(0, 0, 0, 270),
+		size = UDim2.new(1, -8, 0, 44),
 		color = Palette.Colors.PanelDark,
 		textSize = 13,
-		parent = settingsPanel.body,
+		parent = settingsScroll,
 		zIndex = 27,
 		onClick = function()
 			local st = State.get()
@@ -2351,15 +2368,15 @@ local function buildSettingsSidePanel()
 			Net.get("UpdateSettings"):FireServer({ autoStock = nextVal })
 		end,
 	})
+	autoStockSettingBtn.LayoutOrder = 6
 
-	ChunkyUI.createGlossyButton({
+	local resetBtn = ChunkyUI.createGlossyButton({
 		name = "ResetTutorialsBtn",
 		text = "REPLAY TUTORIAL HINTS",
-		size = UDim2.new(1, 0, 0, 42),
-		position = UDim2.new(0, 0, 0, 322),
+		size = UDim2.new(1, -8, 0, 44),
 		color = Palette.Colors.HeaderSky,
 		textSize = 13,
-		parent = settingsPanel.body,
+		parent = settingsScroll,
 		zIndex = 27,
 		onClick = function()
 			Net.get("ResetHints"):FireServer()
@@ -2370,6 +2387,7 @@ local function buildSettingsSidePanel()
 			})
 		end,
 	})
+	resetBtn.LayoutOrder = 7
 end
 
 local function claimOfflineModal()
@@ -2412,6 +2430,10 @@ local function buildOfflineOverlay()
 		parent = offlineBackdrop,
 		zIndex = 36,
 	})
+	local offlineModalScale = Instance.new("UIScale")
+	offlineModalScale.Scale = 1
+	offlineModalScale.Parent = offlineModal
+	ChunkyUI.bindViewportFit(offlineModal, offlineModalScale, 436, 294)
 
 	ChunkyUI.createStripedHeader({
 		parent = offlineModal,
@@ -3468,21 +3490,36 @@ function HudController.Init()
 		stroke = true,
 	})
 
-	-- MOBILE LEFT-EDGE POP-OUT MENU TAB (compact 52x44 pill -> pops out sleek 2x3 Chunky Icon-Tile drawer! Hidden on PC!)
+	-- MOBILE LEFT-EDGE POP-OUT MENU TAB (crisp 3-bar custom pixel hamburger icon — never renders missing Unicode glyph!)
 	menuBtn = ChunkyUI.createGlossyButton({
 		name = "MenuBtn",
-		text = "☰",
-		size = UDim2.fromOffset(52, 44),
+		text = "",
+		size = UDim2.fromOffset(48, 44),
 		position = UDim2.new(0, 8, 0.44, 0),
 		anchorPoint = Vector2.new(0, 0.5),
 		color = Palette.Colors.DarkPanelBg,
-		textSize = 22,
+		textSize = 18,
 		parent = hudRoot,
 		zIndex = 14,
 		onClick = function()
 			UIState.toggleMenuDock()
 		end,
 	})
+	for idx, barY in ipairs({ -7, 0, 7 }) do
+		local bar = Instance.new("Frame")
+		bar.Name = "HamburgerBar_" .. tostring(idx)
+		bar.Size = UDim2.fromOffset(22, 3)
+		bar.Position = UDim2.new(0.5, 0, 0.5, barY)
+		bar.AnchorPoint = Vector2.new(0.5, 0.5)
+		bar.BackgroundColor3 = Palette.Colors.SailCream
+		bar.BorderSizePixel = 0
+		bar.ZIndex = 16
+		bar.Parent = menuBtn
+		ChunkyUI.addStroke(bar, 1.0, Palette.Colors.OutlineDark)
+	end
+	local menuBtnScale = Instance.new("UIScale")
+	menuBtnScale.Scale = 1
+	menuBtnScale.Parent = menuBtn
 	UiArrowTutorial.registerTarget("MobileMenuBtn", menuBtn, "Right", "MENU!")
 
 	menuBadge = ChunkyUI.createLabel({
@@ -3494,7 +3531,7 @@ function HudController.Init()
 		textColor = Color3.fromRGB(255, 255, 255),
 		textSize = 12,
 		parent = menuBtn,
-		zIndex = 15,
+		zIndex = 17,
 		stroke = true,
 	})
 	menuBadge.BackgroundTransparency = 0
@@ -3503,17 +3540,33 @@ function HudController.Init()
 	ChunkyUI.addCorner(menuBadge, UDim.new(1, 0))
 	ChunkyUI.addStroke(menuBadge, 2, Palette.Colors.OutlineDark)
 
+	-- Transparent tap-anywhere dismiss overlay behind mobile MenuDock so tapping outside closes the drawer cleanly!
+	local menuDockDismiss = Instance.new("TextButton")
+	menuDockDismiss.Name = "MenuDockDismiss"
+	menuDockDismiss.Size = UDim2.fromScale(1, 1)
+	menuDockDismiss.BackgroundTransparency = 1
+	menuDockDismiss.Text = ""
+	menuDockDismiss.Visible = false
+	menuDockDismiss.ZIndex = 13
+	menuDockDismiss.Parent = hudRoot
+	menuDockDismiss.Activated:Connect(function()
+		UIState.toggleMenuDock(false)
+	end)
+
 	-- Mobile 5x2 Chunky Icon-Tile Pop-Out Drawer (dark charcoal panel + vibrant icon tiles!)
 	menuDock = ChunkyUI.createPanel({
 		name = "MenuDock",
 		size = UDim2.fromOffset(348, 146),
-		position = UDim2.new(0, 66, 0.44, 0),
+		position = UDim2.new(0, 62, 0.44, 0),
 		anchorPoint = Vector2.new(0, 0.5),
 		bgColor = Palette.Colors.DarkPanelBg,
 		parent = hudRoot,
 		zIndex = 14,
 	})
 	menuDock.Visible = false
+	local menuDockScale = Instance.new("UIScale")
+	menuDockScale.Scale = 1
+	menuDockScale.Parent = menuDock
 
 	local dockGridHolder = Instance.new("Frame")
 	dockGridHolder.Name = "DockGridHolder"
@@ -3912,10 +3965,11 @@ function HudController.Init()
 	local function updateTopHudMetrics()
 		local cam = workspace.CurrentCamera
 		local vpW = if cam then cam.ViewportSize.X else 1280
-		local topScale = math.clamp(vpW / 860, 0.80, 1.0)
+		local vpH = if cam then cam.ViewportSize.Y else 720
+		local topScale = math.clamp(math.min(vpW / 860, vpH / 440), 0.64, 1.0)
 		topLeftScale.Scale = topScale
 		topRightScale.Scale = topScale
-		nextGoalScale.Scale = topScale
+		nextGoalScale.Scale = math.clamp(math.min(vpW / 860, vpH / 460), 0.72, 1.0)
 
 		local sideY = 56
 		local okInset, topLeftInset = pcall(function()
@@ -3923,15 +3977,21 @@ function HudController.Init()
 		end)
 		if okInset and typeof(topLeftInset) == "Vector2" then
 			-- Sit cleanly right beneath Roblox's topbar CoreUI icons (zero overlap on mobile & PC!)
-			sideY = math.clamp(math.floor(topLeftInset.Y) + 4, 48, 70)
+			sideY = math.clamp(math.floor(topLeftInset.Y) + 4, 46, 68)
 		end
-		topLeftBar.Position = UDim2.new(0, 12, 0, sideY)
-		topRightBar.Position = UDim2.new(1, -12, 0, sideY)
+		topLeftBar.Position = UDim2.new(0, 10, 0, sideY)
+		topRightBar.Position = UDim2.new(1, -10, 0, sideY)
 		nextGoalBtn.Position = UDim2.new(0.5, 0, 0, 6)
 		nextGoalBtn.AnchorPoint = Vector2.new(0.5, 0)
 		if sideQuestFrame and sideQuestScale then
-			sideQuestScale.Scale = math.clamp(vpW / 900, 0.78, 1.0)
-			sideQuestFrame.Position = UDim2.new(1, -10, 0, sideY + 46)
+			sideQuestScale.Scale = math.clamp(math.min(vpW / 920, vpH / 520), 0.60, 1.0)
+			sideQuestFrame.Position = UDim2.new(1, -10, 0, sideY + math.floor(42 * topScale) + 6)
+		end
+		if menuBtnScale then
+			menuBtnScale.Scale = math.clamp(vpH / 460, 0.80, 1.0)
+		end
+		if menuDockScale then
+			menuDockScale.Scale = math.clamp(math.min((vpW - 84) / 360, (vpH - 96) / 160), 0.68, 1.0)
 		end
 	end
 
@@ -3959,10 +4019,17 @@ function HudController.Init()
 		end
 		local isPC = InputMode.isPC()
 		local drivingHidden = Players.LocalPlayer:GetAttribute("_DrivingHudHidden") == true
+		-- Auto-dismiss mobile drawer when fishing or driving a boat so it never lingers over gameplay!
+		if (snap.isFishing or snap.isInBoat) and snap.menuDockOpen then
+			UIState.toggleMenuDock(false)
+		end
+		local showDock = (not isPC) and snap.menuDockOpen and (not snap.hudDimmed) and (not drivingHidden) and (not snap.isFishing) and (not snap.isInBoat)
 		hudRoot.Visible = (not snap.hudDimmed) and (not drivingHidden)
 		menuBtn.Visible = (not isPC) and (not snap.hudDimmed) and (not drivingHidden)
-		menuDock.Visible = (not isPC) and snap.menuDockOpen and (not snap.hudDimmed) and (not drivingHidden)
-		bagBarBtn.Visible = (not isPC) and (not snap.hudDimmed) and (not drivingHidden)
+		menuDock.Visible = showDock
+		menuDockDismiss.Visible = showDock
+		-- FlexHotbar occupies bottom-center on mobile; keep redundant bagBarBtn hidden to avoid bottom-center clutter!
+		bagBarBtn.Visible = false
 		updateTopHudMetrics()
 		refreshUiTutorialArrow()
 	end

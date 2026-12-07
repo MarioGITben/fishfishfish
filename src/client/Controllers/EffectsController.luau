@@ -4068,6 +4068,23 @@ function EffectsController.Init()
 		zIndex = 20,
 	})
 	announceBanner.Visible = false
+	local annScale = Instance.new("UIScale")
+	annScale.Scale = 1
+	annScale.Parent = announceBanner
+	local function updateAnnScale()
+		local cam = workspace.CurrentCamera
+		local vpW = if cam then cam.ViewportSize.X else 1280
+		annScale.Scale = math.clamp(vpW / 760, 0.70, 1.0)
+	end
+	local function hookAnnCam()
+		local cam = workspace.CurrentCamera
+		if cam then
+			cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateAnnScale)
+		end
+		updateAnnScale()
+	end
+	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hookAnnCam)
+	hookAnnCam()
 
 	announceLabel = ChunkyUI.createLabel({
 		name = "Msg",

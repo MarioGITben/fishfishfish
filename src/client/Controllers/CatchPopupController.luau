@@ -282,10 +282,12 @@ function CatchPopupController.show(result: any)
 		statsLabel.Text = string.format("%s  •  Worth %s", weightStr, Format.money(finalVal))
 	end
 
+	local fitScale, safeCenterY = ChunkyUI.computeSafeFitScale(382, 294, { minScale = 0.62, maxScale = 1.0 })
+	popupFrame.Position = UDim2.new(0.5, 0, 0, math.min(safeCenterY, math.floor(safeCenterY * 0.92 + 12)))
 	popupFrame.Visible = true
-	popupScale.Scale = 0.2
+	popupScale.Scale = fitScale * 0.25
 	TweenService:Create(popupScale, TweenInfo.new(0.30, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Scale = 1.0,
+		Scale = fitScale,
 	}):Play()
 	if rarityBadgeScale and isHighRarity then
 		rarityBadgeScale.Scale = 0.4

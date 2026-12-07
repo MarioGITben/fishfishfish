@@ -6,6 +6,7 @@
 --   and viewport-safe detached right-side rarity rail!
 -- • Crisp pop-in (Center) or slide-in (Right) animations, single-menu UIState integration, tap-outside close
 
+local GuiService = game:GetService("GuiService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -49,10 +50,8 @@ function SidePanel.create(props: {
 	rightRailWidth: number?,
 }): SidePanelHandle
 	local layoutMode = props.layout or "Center"
-	local widthScale = props.widthScale or (if layoutMode == "Center" then 0.66 else 0.36)
-	local heightScale = props.heightScale or (if layoutMode == "Center" then 0.82 else 0.90)
-	local maxWidth = props.maxWidth or (if layoutMode == "Center" then 680 else 410)
-	local maxHeight = props.maxHeight or (if layoutMode == "Center" then 520 else 680)
+	local designW = props.maxWidth or (if layoutMode == "Center" then 680 else 380)
+	local designH = props.maxHeight or (if layoutMode == "Center" then 520 else 520)
 	local rightRailW = props.rightRailWidth or 0
 
 	local backdrop = Instance.new("TextButton")
@@ -68,7 +67,6 @@ function SidePanel.create(props: {
 	backdrop.ZIndex = 24
 	backdrop.Parent = props.parent
 
-	local panelPos = if layoutMode == "Center" then UDim2.fromScale(0.5, 0.5) else UDim2.new(1, -12, 0.5, 0)
 	local panelAnchor = if layoutMode == "Center" then Vector2.new(0.5, 0.5) else Vector2.new(1, 0.5)
 
 	local animTarget: Frame
@@ -78,18 +76,13 @@ function SidePanel.create(props: {
 	if rightRailW > 0 and layoutMode == "Center" then
 		local stage = Instance.new("Frame")
 		stage.Name = props.menuId .. "_CompositeStage"
-		stage.Size = UDim2.fromScale(widthScale, heightScale)
-		stage.Position = panelPos
+		stage.Size = UDim2.fromOffset(designW, designH)
+		stage.Position = UDim2.fromScale(0.5, 0.5)
 		stage.AnchorPoint = panelAnchor
 		stage.BackgroundTransparency = 1
 		stage.BorderSizePixel = 0
 		stage.ZIndex = 25
 		stage.Parent = backdrop
-
-		local constraint = Instance.new("UISizeConstraint")
-		constraint.MinSize = Vector2.new(340, 270)
-		constraint.MaxSize = Vector2.new(maxWidth, maxHeight)
-		constraint.Parent = stage
 
 		panel = ChunkyUI.createPanel({
 			name = props.menuId .. "_SidePanel",
@@ -116,8 +109,8 @@ function SidePanel.create(props: {
 	else
 		panel = ChunkyUI.createPanel({
 			name = props.menuId .. "_SidePanel",
-			size = UDim2.fromScale(widthScale, heightScale),
-			position = panelPos,
+			size = UDim2.fromOffset(designW, designH),
+			position = if layoutMode == "Center" then UDim2.fromScale(0.5, 0.5) else UDim2.new(1, -12, 0.5, 0),
 			anchorPoint = panelAnchor,
 			bgColor = Palette.Colors.DarkPanelBg,
 			bgTransparency = 0,
@@ -126,17 +119,52 @@ function SidePanel.create(props: {
 			zIndex = 25,
 		})
 
-		local constraint = Instance.new("UISizeConstraint")
-		constraint.MinSize = Vector2.new(296, 260)
-		constraint.MaxSize = Vector2.new(maxWidth, maxHeight)
-		constraint.Parent = panel
-
 		animTarget = panel
 	end
 
 	local panelScale = Instance.new("UIScale")
 	panelScale.Scale = 1
 	panelScale.Parent = animTarget
+
+	local currentBaseScale = 1.0
+	local currentSafeCenterY = 360
+	local isShown = false
+
+	local function refreshResponsiveLayout()
+		local sc, safeCenterY = ChunkyUI.computeSafeFitScale(designW, designH, {
+			minScale = 0.44,
+			maxScale = 1.0,
+			sidePad = 12,
+			bottomPad = 10,
+			extraTopPad = 4,
+		})
+		currentBaseScale = sc
+		currentSafeCenterY = safeCenterY
+		if isShown then
+			panelScale.Scale = currentBaseScale
+			if layoutMode == "Center" then
+				animTarget.Position = UDim2.new(0.5, 0, 0, currentSafeCenterY)
+			else
+				animTarget.Position = UDim2.new(1, -12, 0, currentSafeCenterY)
+			end
+		elseif layoutMode == "Center" then
+			panelScale.Scale = currentBaseScale
+			animTarget.Position = UDim2.new(0.5, 0, 0, currentSafeCenterY)
+		end
+	end
+
+	local function hookCamera()
+		local cam = workspace.CurrentCamera
+		if cam then
+			cam:GetPropertyChangedSignal("ViewportSize"):Connect(refreshResponsiveLayout)
+		end
+		refreshResponsiveLayout()
+	end
+	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hookCamera)
+	pcall(function()
+		GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(refreshResponsiveLayout)
+	end)
+	hookCamera()
 
 	local header, titleLabel, counterLabel, searchBox = ChunkyUI.createStripedHeader({
 		parent = panel,
@@ -158,14 +186,13 @@ function SidePanel.create(props: {
 	body.Size = UDim2.new(1, -18, 1, -64)
 	body.Position = UDim2.new(0, 9, 0, 57)
 	body.BackgroundTransparency = 1
+	body.ClipsDescendants = true
 	body.ZIndex = 26
 	body.Parent = panel
 
 	backdrop.MouseButton1Click:Connect(function()
 		UIState.closeMenu()
 	end)
-
-	local isShown = false
 	local function playMenuSwoosh(opening: boolean)
 		if SoundService:GetAttribute("_HarborSfxMuted") == true then
 			return
@@ -195,25 +222,26 @@ function SidePanel.create(props: {
 		end
 		isShown = visible
 		playMenuSwoosh(visible)
+		refreshResponsiveLayout()
 		if visible then
 			backdrop.Visible = true
 			if layoutMode == "Center" then
-				animTarget.Position = UDim2.fromScale(0.5, 0.5)
-				panelScale.Scale = 0.90
+				animTarget.Position = UDim2.new(0.5, 0, 0, currentSafeCenterY)
+				panelScale.Scale = currentBaseScale * 0.90
 				TweenService:Create(panelScale, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-					Scale = 1.0,
+					Scale = currentBaseScale,
 				}):Play()
 			else
-				panelScale.Scale = 1.0
-				animTarget.Position = UDim2.new(1, 440, 0.5, 0)
+				panelScale.Scale = currentBaseScale
+				animTarget.Position = UDim2.new(1, math.ceil(designW * currentBaseScale) + 32, 0, currentSafeCenterY)
 				TweenService:Create(animTarget, TweenInfo.new(0.18, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-					Position = UDim2.new(1, -12, 0.5, 0),
+					Position = UDim2.new(1, -12, 0, currentSafeCenterY),
 				}):Play()
 			end
 		else
 			if layoutMode == "Center" then
 				local tw = TweenService:Create(panelScale, TweenInfo.new(0.11, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-					Scale = 0.90,
+					Scale = currentBaseScale * 0.90,
 				})
 				tw:Play()
 				tw.Completed:Connect(function()
@@ -223,7 +251,7 @@ function SidePanel.create(props: {
 				end)
 			else
 				local tw = TweenService:Create(animTarget, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-					Position = UDim2.new(1, 440, 0.5, 0),
+					Position = UDim2.new(1, math.ceil(designW * currentBaseScale) + 32, 0, currentSafeCenterY),
 				})
 				tw:Play()
 				tw.Completed:Connect(function()

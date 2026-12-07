@@ -46,6 +46,15 @@ local sideScale: UIScale
 local sideLabel: TextLabel
 local sideToken = 0
 
+local toastBaseScale = 1.0
+
+local function refreshToastScale()
+	local cam = workspace.CurrentCamera
+	local vpW = if cam then cam.ViewportSize.X else 1280
+	local vpH = if cam then cam.ViewportSize.Y else 720
+	toastBaseScale = math.clamp(math.min(vpW / 840, vpH / 440), 0.72, 1.0)
+end
+
 local function showOnChannel(
 	card: Frame?,
 	stroke: UIStroke?,
@@ -79,10 +88,11 @@ local function showOnChannel(
 		elseif accent == Palette.Colors.Success then Color3.fromRGB(186, 255, 198)
 		else Color3.fromRGB(255, 255, 255)
 
+	refreshToastScale()
 	card.Visible = true
-	scale.Scale = 0.84
+	scale.Scale = toastBaseScale * 0.84
 	TweenService:Create(scale, TweenInfo.new(0.13, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Scale = 1.0,
+		Scale = toastBaseScale,
 	}):Play()
 
 	local dur = item.duration or (if isCenter then 2.3 else 1.8)
@@ -92,7 +102,7 @@ local function showOnChannel(
 			return
 		end
 		local out = TweenService:Create(scale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-			Scale = 0.82,
+			Scale = toastBaseScale * 0.82,
 		})
 		out:Play()
 		out.Completed:Connect(function()

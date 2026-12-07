@@ -459,13 +459,24 @@ local function applyReelTap(isAuto: boolean)
 
 	-- Distinguish soft cyan Auto-Tap tick vs punchy gold/white manual tap + stronger rod yank!
 	if biteBarScale then
-		biteBarScale.Scale = if isAuto then 1.025 else 1.08
+		local bs = getBiteBaseScale()
+		biteBarScale.Scale = bs * (if isAuto then 1.025 else 1.08)
 		TweenService:Create(biteBarScale, TweenInfo.new(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-			Scale = 1.0,
+			Scale = bs,
 		}):Play()
 	end
 	EffectsController.onReelTap(frac, biteSplashPos, biteRarity, isAuto)
 	Net.get("Reel"):FireServer(tok, isAuto)
+end
+
+local biteBaseScale = 1.0
+
+local function getBiteBaseScale(): number
+	local cam = workspace.CurrentCamera
+	local vpW = if cam then cam.ViewportSize.X else 1280
+	local vpH = if cam then cam.ViewportSize.Y else 720
+	biteBaseScale = math.clamp(math.min(vpW / 780, vpH / 440), 0.72, 1.0)
+	return biteBaseScale
 end
 
 local function showBiteBar(payload: any)
@@ -509,10 +520,15 @@ local function showBiteBar(payload: any)
 
 	biteFill.Size = UDim2.fromScale(1, 1)
 	biteFill.BackgroundColor3 = Palette.Colors.Success
+	local bs = getBiteBaseScale()
+	if biteBarScale then
+		biteBarScale.Scale = bs
+	end
+	local targetBottomOffset = if bs < 0.90 then -44 else -78
 	biteBarBtn.Position = UDim2.new(0.5, 0, 1, 70)
 	biteBarBtn.Visible = not UIState.get().hudDimmed
 	TweenService:Create(biteBarBtn, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Position = UDim2.new(0.5, 0, 1, -78),
+		Position = UDim2.new(0.5, 0, 1, targetBottomOffset),
 	}):Play()
 
 	biteConn = RunService.RenderStepped:Connect(function(dt)

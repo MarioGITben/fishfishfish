@@ -818,7 +818,7 @@ function IndexController.mount(menusGui: ScreenGui)
 			text = z.icon .. " " .. z.shortTitle,
 			size = UDim2.new(1 / #ZONE_TABS, -5, 0, 30),
 			color = z.bgColor,
-			textSize = 11,
+			textSize = 10,
 			cornerRadius = UDim.new(0, 8),
 			parent = zoneStrip,
 			zIndex = 28,
@@ -832,7 +832,7 @@ function IndexController.mount(menusGui: ScreenGui)
 			end,
 		})
 		btn.LayoutOrder = i
-		btn.TextTruncate = Enum.TextTruncate.AtEnd
+		btn.TextTruncate = Enum.TextTruncate.None
 		zoneButtons[z.id] = btn
 	end
 
