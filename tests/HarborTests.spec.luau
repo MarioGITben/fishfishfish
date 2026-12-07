@@ -222,7 +222,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(RodsConfig.ById.CoralStriker.price == 1800)
 		assert(RodsConfig.ById.CaptainRod.price == 18000)
 		assert(RodsConfig.ById.GoldenBrickRod.price == 120000)
-		assert(FishConfig.ById.CelestialWhale.baseValue == 22100)
+		assert(FishConfig.ById.CelestialWhale.baseValue == 95000)
 	end)
 
 	test("Boat cooler bonus, Island Quick-Sell 70%, Treasure cooldown, Bucket/Market/Offline intact", function()
@@ -450,17 +450,19 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		local info5 = DataService.getAutoRodSpotInfo(d, 1)
 		assert(info5.interval < info1.interval, "Lv.5 Auto-Rod must catch faster than Lv.1")
 
-		-- Verify tiered multi-tap catching challenge & Rod Power / Hook Hold % scaling!
+		-- Verify challenging tiered reeling, Thrash Surges & real Rod Power / Hook Hold % scaling!
+		local cFirst = RodsConfig.getCatchChallenge("Common", "StarterRod", 1, true)
 		local cCommon = RodsConfig.getCatchChallenge("Common", "StarterRod", 1, false)
 		local cRareStarter = RodsConfig.getCatchChallenge("Rare", "StarterRod", 1, false)
 		local cMythicStarter = RodsConfig.getCatchChallenge("Mythic", "StarterRod", 1, false)
 		local cMythicMax = RodsConfig.getCatchChallenge("Mythic", "PrismaticIndexRod", 5, false)
-		assert(cCommon.tapsRequired == 2 and cCommon.holdChancePct == 100, "Common must be 2 taps & 100% hold")
-		assert(cRareStarter.tapsRequired == 4 and cMythicStarter.tapsRequired == 14, "Higher rarities must require more taps")
+		assert(cFirst.tapsRequired == 1 and cFirst.holdChancePct == 100, "First catch must remain guaranteed 1-tap onboarding")
+		assert(cCommon.tapsRequired == 4 and cCommon.holdChancePct < 100, "Common must be 4 taps with real hold chance")
+		assert(cRareStarter.tapsRequired == 9 and cMythicStarter.tapsRequired == 28, "Higher rarities must require significantly more taps")
 		assert(cMythicMax.effectiveTaps < cMythicStarter.effectiveTaps, "Upgraded Prismatic Rod must need fewer taps than Starter")
-		assert(cMythicMax.holdChancePct == 100 and cMythicStarter.holdChancePct == 100, "Unified Tug-of-War full bar guarantees 100% catch")
+		assert(cMythicStarter.holdChancePct < 40 and cMythicMax.holdChancePct > cMythicStarter.holdChancePct and cMythicMax.holdChancePct < 100, "Mythic hold chance must be challenging & rise strongly with rod tier/level")
 		assert(cMythicMax.pullBackPerSec < cMythicStarter.pullBackPerSec, "Better rod must calm fish Tug-of-War pullback")
-		assert(cMythicMax.windowSeconds > cMythicStarter.windowSeconds, "Better rod must grant a wider catch window")
+		assert(cMythicStarter.thrashMult >= 2.0 and cRareStarter.thrashMult > 1.3, "Rare+ fish must have Thrash Surges")
 		assert(cMythicStarter.canAutoTap == false and cMythicStarter.autoTapInterval == nil, "Starter Rod must NOT unlock Auto-Tap")
 		assert(cMythicMax.canAutoTap == true and cMythicMax.autoTapInterval ~= nil and cMythicMax.autoTapInterval < 0.40, "Upgraded Prismatic Rod must unlock fast Auto-Tap")
 	end)
@@ -1201,13 +1203,12 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		built4.model:Destroy()
 	end)
 
-	test("Reeling: Rod Upgrade Level (Lv.1 -> Lv.5) meaningfully cuts taps, widens window, and raises Hold %; Prismatic Lv.5 hits 100% even on Unbelievable Giants", function()
-		-- Existing baseline invariants preserved
+	test("Reeling: Harder Tug-of-War, Thrash Surges, Real Hold Chance & Manual Hot Streak Skill Scaling", function()
 		local cCommon = RodsConfig.getCatchChallenge("Common", "StarterRod", 1, false)
 		local cRareStarter = RodsConfig.getCatchChallenge("Rare", "StarterRod", 1, false)
 		local cMythicStarter = RodsConfig.getCatchChallenge("Mythic", "StarterRod", 1, false)
-		assert(cCommon.tapsRequired == 2 and cCommon.holdChancePct == 100)
-		assert(cRareStarter.tapsRequired == 4 and cMythicStarter.tapsRequired == 14)
+		assert(cCommon.tapsRequired == 4 and cCommon.holdChancePct == 92)
+		assert(cRareStarter.tapsRequired == 9 and cMythicStarter.tapsRequired == 28)
 
 		-- Upgrading Lv.1 -> Lv.5 strictly improves every rod on Epic, Legendary, and Mythic
 		for _, rod in ipairs(RodsConfig.List) do
@@ -1216,21 +1217,33 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 				local lv5 = RodsConfig.getCatchChallenge(rar, rod.id, 5, false)
 				assert(lv5.tapPower > lv1.tapPower + 0.5, rod.id .. " Lv.5 tapPower must rise strongly")
 				assert(lv5.effectiveTaps < lv1.effectiveTaps, rod.id .. " " .. rar .. " Lv.5 must require strictly fewer taps than Lv.1")
-				assert(math.abs((lv5.windowSeconds - lv1.windowSeconds) - 1.0) < 0.02, rod.id .. " Lv.5 must grant +1.0s window")
-				assert(lv5.holdChancePct >= lv1.holdChancePct, rod.id .. " Lv.5 must not lower Hold %")
+				assert(lv5.pullBackPerSec < lv1.pullBackPerSec, rod.id .. " Lv.5 must calm pullback")
+				assert(lv5.holdChancePct > lv1.holdChancePct, rod.id .. " Lv.5 must strictly raise Hold % on " .. rar)
 			end
 		end
 
-		-- Escalating Giant boss-fight difficulty + Prismatic Lv.5 MAX 100% Hold guarantee!
+		-- Deterministic Thrash Surge + 0.45s Telegraph evaluator
+		local mIdle, thrashIdle, teleIdle = RodsConfig.getThrashState(0.5, 3.0, 1.0, 1.65)
+		assert(mIdle == 1.0 and not thrashIdle and not teleIdle, "No thrash in opening grace period")
+		local mTele, thrashTele, teleTele = RodsConfig.getThrashState(1.75, 3.0, 1.0, 1.65)
+		assert(mTele == 1.0 and not thrashTele and teleTele == true, "0.45s telegraph before surge must trigger")
+		local mSurge, thrashSurge, teleSurge = RodsConfig.getThrashState(2.35, 3.0, 1.0, 1.65)
+		assert(math.abs(mSurge - 1.65) < 1e-4 and thrashSurge == true and not teleSurge, "Thrash surge multiplier must trigger")
+
+		-- Manual Hot Streak Hold Chance skill bonus
+		assert(RodsConfig.getStreakHoldBonus(0) == 0 and RodsConfig.getStreakHoldBonus(3) == 0)
+		assert(math.abs(RodsConfig.getStreakHoldBonus(4) - 0.08) < 1e-4)
+		assert(math.abs(RodsConfig.getStreakHoldBonus(6) - 0.12) < 1e-4)
+
+		-- Escalating Giant boss-fight difficulty & lower hold odds than normal fish
 		local gEpic = RodsConfig.getCatchChallenge("Epic", "StarterRod", 1, false, SizeTiers.Tiers.Epic)
 		local gLeg = RodsConfig.getCatchChallenge("Legendary", "StarterRod", 1, false, SizeTiers.Tiers.Legendary)
 		local gMythLv1 = RodsConfig.getCatchChallenge("Mythic", "StarterRod", 1, false, SizeTiers.Tiers.Mythic)
-		local gMythGoldMax = RodsConfig.getCatchChallenge("Mythic", "GoldenBrickRod", 5, false, SizeTiers.Tiers.Mythic)
 		local gMythPrisLv1 = RodsConfig.getCatchChallenge("Mythic", "PrismaticIndexRod", 1, false, SizeTiers.Tiers.Mythic)
 		local gMythPrisMax = RodsConfig.getCatchChallenge("Mythic", "PrismaticIndexRod", 5, false, SizeTiers.Tiers.Mythic)
 
 		assert(gEpic.tapsRequired < gLeg.tapsRequired and gLeg.tapsRequired < gMythLv1.tapsRequired, "Giants must escalate in taps")
-		assert(gMythLv1.holdChancePct == 100 and gMythPrisMax.holdChancePct == 100, "Unified Tug-of-War full bar must guarantee 100% catch even on Unbelievable Giants")
+		assert(gMythPrisMax.holdChancePct > gMythLv1.holdChancePct, "Maxed Prismatic must strongly beat Starter on Giant Mythic Hold %")
 		assert(gMythPrisMax.pullBackPerSec < gMythLv1.pullBackPerSec, "Better rod must calm Unbelievable Giant pullback")
 		assert(gMythPrisMax.effectiveTaps < gMythPrisLv1.effectiveTaps, "Prismatic Lv.5 must need fewer taps than Lv.1 on Unbelievable Giants")
 	end)
@@ -1888,7 +1901,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			Motorboat = { minPoint = 1, minSpot = 1, maxSpot = 2, minGlow = 4, minBeam = 2 },
 			Trawler = { minPoint = 1, minSpot = 1, maxSpot = 2, minGlow = 4, minBeam = 2 },
 			SolarYacht = { minPoint = 5, minSpot = 2, maxSpot = 2, minGlow = 7, minBeam = 4 },
-			RoyalSchooner = { minPoint = 6, minSpot = 1, maxSpot = 1, minGlow = 6, minBeam = 2 },
+			RoyalSchooner = { minPoint = 4, minSpot = 1, maxSpot = 1, minGlow = 6, minBeam = 2 },
 		}
 		for boatId, req in pairs(expected) do
 			assert(BoatBuilder.getLightLabel(boatId) ~= "Boat Lights", "Missing bespoke light label for " .. boatId)
@@ -2062,6 +2075,188 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		UIState.openMenu("Bag")
 		assert(UIState.get().hudHidden == false and UIState.get().activeMenu == "Bag", "Opening a menu must restore hudHidden to false")
 		UIState._resetForTest()
+	end)
+
+	test("Remodeled Twin-Mast Schooner Driving Pit, Blueprint Parts & 5 Dynamic Rig Motor6Ds", function()
+		local BoatBuilder = require(Shared.Util.BoatBuilder)
+		local sch = BoatBuilder.build("RoyalSchooner", CFrame.new(0, 0.85, 0))
+		local vr = sch:FindFirstChild("BoatVisualRoot")
+		assert(vr ~= nil and vr:IsA("BasePart"), "RoyalSchooner must have BoatVisualRoot")
+
+		-- Verify all 8 articulated Schooner rig Motor6D pivots (2 Gaff Sails, Jibs, Helm Wheel, Stern Rudder, 2 Mast Flags, Stern Flag)
+		for _, jointName in ipairs({
+			"SailBoomPivot_1",
+			"SailBoomPivot_2",
+			"JibRigPivot",
+			"HelmWheelPivot",
+			"RudderPivot",
+			"MastFlagPivot_1",
+			"MastFlagPivot_2",
+			"SternFlagPivot",
+		}) do
+			local j = vr:FindFirstChild(jointName)
+			assert(j ~= nil and j:IsA("Motor6D"), "RoyalSchooner missing dynamic rig Motor6D: " .. jointName)
+		end
+
+		-- Verify recessed Quarterdeck Driving Pit + centered DriverSeat + all 7 passenger seats (= 8 total)
+		assert(sch:FindFirstChild("DrivingPitFloor", true) ~= nil, "Missing recessed DrivingPitFloor")
+		assert(sch:FindFirstChild("HelmGearBox", true) ~= nil, "Missing HelmGearBox")
+		assert(sch:FindFirstChild("HelmWheel_Hub", true) ~= nil, "Missing 8-spoke HelmWheel_Hub")
+		assert(sch:FindFirstChild("SternRudder_Post", true) ~= nil, "Missing SternRudder_Post")
+		assert(sch:FindFirstChild("DeckGrateBase_1", true) ~= nil, "Missing midship Deck Grates")
+		assert(sch:FindFirstChild("CannonBarrel_1_L", true) ~= nil, "Missing broadside Deck Cannons")
+		assert(sch:FindFirstChild("Foremast_Ratline_L1", true) ~= nil, "Missing Foremast Ratline Ladders")
+
+		local driverSeat = sch:FindFirstChild("DriverSeat")
+		assert(driverSeat ~= nil and driverSeat:IsA("VehicleSeat"), "Missing DriverSeat")
+		assert(math.abs(driverSeat.Position.X) < 0.05, "Captain DriverSeat must be centered behind the Quarterdeck Helm")
+		local pSeats = 0
+		for _, ch in ipairs(sch:GetChildren()) do
+			if ch:IsA("Seat") then
+				pSeats += 1
+			end
+		end
+		assert(pSeats == 7, "RoyalSchooner must preserve 7 passenger seats + 1 DriverSeat (=8 total), got " .. tostring(pSeats))
+
+		-- Verify lighting suite (all Shadows=false & FlickerAmp=0)
+		local ptCount, spCount = 0, 0
+		for _, d in ipairs(sch:GetDescendants()) do
+			if d:IsA("Light") and d:GetAttribute("BoatToggleLight") == true then
+				assert(d.Shadows == false, "Schooner moving light must have Shadows=false")
+				assert((tonumber(d:GetAttribute("FlickerAmp")) or 0) == 0, "Schooner moving light must have FlickerAmp=0")
+				if d:IsA("PointLight") then ptCount += 1 elseif d:IsA("SpotLight") then spCount += 1 end
+			end
+		end
+		assert(ptCount >= 4 and spCount == 1, string.format("Expected >=4 PointLights & 1 SpotLight, got %d / %d", ptCount, spCount))
+		sch:Destroy()
+	end)
+
+	test("Stabilized Boat Lights, Upscaled Lowest-Chance Fish Prices & Strict CatchFilter", function()
+		local BoatBuilder = require(Shared.Util.BoatBuilder)
+		local FishConfig = require(Shared.Config.Fish)
+		local CatchFilter = require(Shared.Util.CatchFilter)
+
+		-- 1. All 5 boat tiers host every BoatToggleLight on a StabilizedLightAnchor welded to HullBase (Range <= 60, Warm, Y >= waterline + 1.6)
+		local originCF = CFrame.new(0, 0.85, 0)
+		for _, boatId in ipairs({ "Rowboat", "Motorboat", "Trawler", "SolarYacht", "RoyalSchooner" }) do
+			local bm = BoatBuilder.build(boatId, originCF)
+			local hull = bm.PrimaryPart
+			local stabFolder = bm:FindFirstChild("StabilizedLights")
+			assert(hull ~= nil and stabFolder ~= nil, boatId .. " missing HullBase or StabilizedLights folder")
+			local lightCount = 0
+			for _, d in ipairs(bm:GetDescendants()) do
+				if d:IsA("Light") and d:GetAttribute("BoatToggleLight") == true then
+					lightCount += 1
+					local anchor = d.Parent
+					assert(anchor ~= nil and anchor:IsA("BasePart") and anchor.Parent == stabFolder, boatId .. " light must sit on StabilizedLightAnchor")
+					local w = anchor:FindFirstChildOfClass("WeldConstraint")
+					assert(w ~= nil and w.Part0 == hull, boatId .. " StabilizedLightAnchor must be welded directly to HullBase")
+					assert(anchor.Position.Y >= originCF.Position.Y + 1.55, boatId .. " light anchor dipped near water plane: Y=" .. tostring(anchor.Position.Y))
+					assert(d.Shadows == false, boatId .. " light must have Shadows=false")
+					assert(d:GetAttribute("IgnitionMode") == "Warm", boatId .. " light must use smooth Warm ignition")
+					assert((tonumber(d:GetAttribute("FlickerAmp")) or 0) == 0, boatId .. " light must have FlickerAmp=0")
+					if d:IsA("PointLight") or d:IsA("SpotLight") then
+						assert(d.Range <= 60, boatId .. " light Range exceeds 60: " .. tostring(d.Range))
+					end
+				end
+			end
+			assert(lightCount >= 1, boatId .. " must have at least 1 stabilized BoatToggleLight")
+			bm:Destroy()
+		end
+
+		-- 2. Strongly upscaled Rare / Epic / Legendary / Mythic fish prices
+		assert(FishConfig.ById.AzureSnapper.baseValue == 220, "AzureSnapper should be 220")
+		assert(FishConfig.ById.RainbowParrotfish.baseValue == 880, "RainbowParrotfish should be 880")
+		assert(FishConfig.ById.VioletTuna.baseValue == 950, "VioletTuna should be 950")
+		assert(FishConfig.ById.StarlightSeahorse.baseValue == 3100, "StarlightSeahorse should be 3100")
+		assert(FishConfig.ById.SunburstMarlin.baseValue == 4200, "SunburstMarlin should be 4200")
+		assert(FishConfig.ById.GoldenReefShark.baseValue == 10500, "GoldenReefShark should be 10500")
+		assert(FishConfig.ById.HarborKingKoi.baseValue == 18500, "HarborKingKoi should be 18500")
+		assert(FishConfig.ById.PrismaticLeviathan.baseValue == 45000, "PrismaticLeviathan should be 45000")
+		assert(FishConfig.ById.PoseidonsTridentFish.baseValue == 65000, "PoseidonsTridentFish should be 65000")
+		assert(FishConfig.ById.CelestialWhale.baseValue == 95000, "CelestialWhale should be 95000")
+
+		-- 3. Strict tier skipping: BrickPerch (Common) MUST be skipped under Rare+ / Uncommon+ / Epic+ even if mutated or new index (unless opt-in toggles are ON!)
+		local brickRoll = { fishId = "BrickPerch", rarity = "Common", weight = 1.6, value = 22, mutation = "Golden" }
+		for _, preset in ipairs({ "Uncommon+", "Rare+", "Epic+", "Leg+", "Mythic" }) do
+			local f = CatchFilter.createDefault()
+			CatchFilter.applyPreset(f, preset)
+			local skip, reason = CatchFilter.evaluateSkip(f, brickRoll, { isNewIndex = true })
+			assert(skip == true and reason == "Rarity", "BrickPerch MUST skip under " .. preset)
+		end
+		-- Partial unnormalized table also skips BrickPerch cleanly
+		local skipPartial = CatchFilter.evaluateSkip({ Common = false, Rare = true }, { fishId = "BrickPerch", weight = 1.2 }, { isNewIndex = true })
+		assert(skipPartial == true, "Partial filter table must still skip BrickPerch via canonical FishConfig rarity")
+	end)
+
+	test("Schema v8 Storage Chest (Lv.0..4), Ghost Courier Unlock Gate & Stall-Scaled Big Sales", function()
+		local ChestService = require(ServerScriptService.Server.Services.ChestService)
+
+		-- 1. Schema v7 -> v8 reconcile defaults chestLevel = 0 (unowned) & empty chestContents
+		local d = DataService.reconcile({ schemaVersion = 7, money = 5000 })
+		assert(d.schemaVersion == 8, "Expected schema v8, got " .. tostring(d.schemaVersion))
+		assert(d.chestLevel == 0 and DataService.getChestCapacity(d) == 0, "Unowned chest must have 0 capacity")
+		assert(type(d.chestContents) == "table" and #d.chestContents == 0)
+
+		-- 2. Ghost Courier strictly requires BOTH owned Chest (Lv.1+) AND Boat Tier 3+ (Trawler / SolarYacht / RoyalSchooner)
+		local ok0 = ChestService.hasUnlockedCourier(d)
+		assert(ok0 == false, "Unowned chest & no boat must block Ghost Courier")
+		d.chestLevel = 1
+		d.equippedBoat = "Rowboat"
+		assert(ChestService.hasUnlockedCourier(d) == false, "Rowboat (Lv.1) must block Ghost Courier")
+		d.equippedBoat = "Motorboat"
+		assert(ChestService.hasUnlockedCourier(d) == false, "Motorboat (Lv.2) must block Ghost Courier")
+		d.equippedBoat = "Trawler"
+		assert(ChestService.hasUnlockedCourier(d) == true, "Chest Lv.1 + Trawler (Lv.3) must unlock Ghost Courier")
+		d.equippedBoat = "RoyalSchooner"
+		assert(ChestService.hasUnlockedCourier(d) == true, "Chest Lv.1 + RoyalSchooner (Lv.5) must unlock Ghost Courier")
+		d.chestLevel = 0
+		assert(ChestService.hasUnlockedCourier(d) == false, "Boat Lv.5 without owned Chest must block Ghost Courier")
+
+		-- 3. Chest deposit / withdraw / direct Market Stall restock & locked fish protection
+		d.chestLevel = 1
+		assert(DataService.getChestCapacity(d) == 40)
+		d.bagContents = {
+			{ uid = "f1", fishId = "SunnyMinnow", rarity = "Common", weight = 1.0, value = 20, source = "Rod", locked = false },
+			{ uid = "f2", fishId = "HarborKingKoi", rarity = "Mythic", weight = 20.0, value = 18500, source = "Rod", locked = true },
+			{ uid = "f3", fishId = "BrickPerch", rarity = "Common", weight = 1.4, value = 25, source = "Rod", locked = false },
+		}
+		local depMoved = ChestService.depositFromBag(d, "AllUnlocked")
+		assert(depMoved == 2 and #d.chestContents == 2 and #d.bagContents == 1 and d.bagContents[1].uid == "f2", "AllUnlocked deposit must move unlocked fish & keep locked trophy in Bag")
+		assert(InventoryService.countOwnedSpecies(d, "SunnyMinnow") == 1, "Fish in Chest must still count in owned species")
+
+		local stocked = ChestService.stockMarketFromChest(d)
+		assert(stocked == 2 and #d.marketStock == 2 and #d.chestContents == 0, "StockMarketFromChest must move unlocked fish straight to Market Stall")
+
+		-- 4. All 5 Storage Chest models (Lv.0..4) + Ghost Courier Skiff build cleanly with 0 Studs & clear of Lv.10 stall!
+		local cOff = HarborConfig.Chest.offset
+		assert(cOff.X <= -24 and cOff.Z <= -15, "Storage Chest offset must sit well clear of Lv.10 stall (-20.3, -11.85)")
+		for lvl = 0, 4 do
+			local built = HarborPropBuilder.buildStorageChest(CFrame.new(), lvl)
+			assert(built.model ~= nil and built.promptPart ~= nil, "Chest Lv." .. tostring(lvl) .. " failed to build")
+			for _, p in ipairs(built.model:GetDescendants()) do
+				if p:IsA("BasePart") then
+					assert(p.TopSurface ~= Enum.SurfaceType.Studs, "Chest Lv." .. tostring(lvl) .. " must have 0 Studs")
+				end
+			end
+			built.model:Destroy()
+		end
+		local ghostSkiff = HarborPropBuilder.buildGhostCourierBoat(CFrame.new(0, 0.85, 0))
+		assert(ghostSkiff.model ~= nil and #ghostSkiff.parts >= 12 and ghostSkiff.lidPivot ~= nil, "Ghost Courier Skiff must build with articulated mini-chest lid")
+		for _, entry in ipairs(ghostSkiff.parts) do
+			assert(entry.part.Transparency == 1.0, "Ghost Courier Skiff must spawn invisible for fade-in animation")
+			assert(entry.part.TopSurface ~= Enum.SurfaceType.Studs, "Ghost Courier Skiff must have 0 Studs")
+		end
+		ghostSkiff.model:Destroy()
+
+		-- 5. Stall-Scaled Big Sales: Lv.10 Big Sales sweep massive stacks (42..75 fish) while Lv.1 stays small!
+		local rngSale = Random.new(4242)
+		local lv1Buy, lv1Big = MarketService.computeCustomerBuyCount(1, 6, false, rngSale, true)
+		assert(lv1Big == true and lv1Buy >= 3 and lv1Buy <= 4, "Lv.1 Big Sale should buy 3..4 fish, got " .. tostring(lv1Buy))
+		local lv10Buy, lv10Big = MarketService.computeCustomerBuyCount(10, 75, false, rngSale, true)
+		assert(lv10Big == true and lv10Buy >= 42 and lv10Buy <= 75, "Lv.10 Big Sale should sweep 42..75 fish, got " .. tostring(lv10Buy))
+		local lv1VipBuy = MarketService.computeCustomerBuyCount(1, 6, true, rngSale)
+		assert(lv1VipBuy == 1, "Lv.1 VIP Buyer must pick 1 top fish")
 	end)
 
 	return {

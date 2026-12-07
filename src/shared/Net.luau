@@ -39,6 +39,11 @@ local REMOTE_NAMES = {
 	"AquariumDeposit",
 	"AquariumWithdraw",
 	"UpgradeAquarium",
+	"ChestDeposit",
+	"ChestWithdraw",
+	"ChestStockMarket",
+	"UpgradeChest",
+	"DeliverToChest",
 	"MarkHintSeen",
 	"ResetHints",
 	"SetSprint",
@@ -85,6 +90,7 @@ local REMOTE_NAMES = {
 	"LevelUp",
 	"LeaderboardSync",
 	"ReelProgress",
+	"ChestDelivered",
 }
 
 local Net = {}

@@ -309,17 +309,15 @@ local function getBerthCFrame(plotId: number, boatId: string?): CFrame
 			baseCF = CFrame.new(berth.Position.X, WATER_Y, berth.Position.Z) * (berth.CFrame - berth.CFrame.Position)
 		end
 	end
-	-- Keep grand-upscaled hulls cleanly clear of the pier plank behind BoatBerth!
+	-- Push hulls generously into open water clear of the pier, then align bow facing East (+X) for instant smooth departure!
 	local fwdClear = if boatId == "RoyalSchooner"
-		then 27.0
-		elseif boatId == "SolarYacht" then 21.0
-		elseif boatId == "Trawler" then 16.5
-		elseif boatId == "Motorboat" then 12.5
-		else 1.5
-	if fwdClear > 0 then
-		baseCF = baseCF * CFrame.new(0, 0, -fwdClear)
-	end
-	return baseCF
+		then 28.0
+		elseif boatId == "SolarYacht" then 25.0
+		elseif boatId == "Trawler" then 21.0
+		elseif boatId == "Motorboat" then 18.0
+		else 14.0
+	local spawnPos = (baseCF * CFrame.new(0, 0, -fwdClear)).Position
+	return CFrame.new(spawnPos.X, WATER_Y, spawnPos.Z) * CFrame.Angles(0, -math.rad(90), 0)
 end
 
 local function getIslandParkingCFrame(plotId: number): CFrame
@@ -797,17 +795,19 @@ function BoatService.boardBoat(player: Player, targetRec: BoatRecord?)
 		return
 	end
 
-	-- Resolve target boat: explicit prompt boat -> player's own nearby boat -> nearest friend's boat within 26 studs!
+	-- Resolve target boat: explicit prompt boat -> player's own nearby boat (generous berth reach for East-facing open-water berths) -> nearest friend's boat within 34 studs!
+	local OWN_BOARD_DIST = 44
+	local FRIEND_BOARD_DIST = 34
 	local rec = targetRec
 	if not rec then
 		local ownRec = boatByOwner[player]
 		if ownRec and ownRec.model.Parent and ownRec.model.PrimaryPart then
-			if (hrp.Position - ownRec.model.PrimaryPart.Position).Magnitude <= 26 then
+			if (hrp.Position - ownRec.model.PrimaryPart.Position).Magnitude <= OWN_BOARD_DIST then
 				rec = ownRec
 			end
 		end
 		if not rec then
-			local bestDist = 26
+			local bestDist = FRIEND_BOARD_DIST
 			for _, candidate in pairs(boatByOwner) do
 				local hull = candidate.model.PrimaryPart
 				if candidate.model.Parent and hull then
@@ -826,7 +826,8 @@ function BoatService.boardBoat(player: Player, targetRec: BoatRecord?)
 	end
 
 	local primary = rec.model.PrimaryPart
-	if not primary or (hrp.Position - primary.Position).Magnitude > 26 then
+	local maxBoardDist = if player == rec.owner then OWN_BOARD_DIST else FRIEND_BOARD_DIST
+	if not primary or (hrp.Position - primary.Position).Magnitude > maxBoardDist then
 		Net.get("ActionError"):FireClient(player, { code = "TooFarBoat", message = "Walk closer to a Boat to board!" })
 		return
 	end

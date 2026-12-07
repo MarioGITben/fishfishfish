@@ -160,6 +160,7 @@ function CatchFilter.evaluateSkip(rawFilter: any, roll: any, opts: EvalOptions?)
 	if type(rawFilter) ~= "table" or type(roll) ~= "table" then
 		return false, nil
 	end
+	local f = CatchFilter.normalize(rawFilter)
 
 	-- 1. Never auto-skip the player's active Rare Fish Bounty target!
 	if opts and type(opts.activeBountyFishId) == "string" and opts.activeBountyFishId ~= "" and roll.fishId == opts.activeBountyFishId then
@@ -167,15 +168,15 @@ function CatchFilter.evaluateSkip(rawFilter: any, roll: any, opts: EvalOptions?)
 	end
 
 	-- 2. Opt-in Safety Keep Protections (strict tier skip by default; must be explicitly toggled ON!)
-	if rawFilter.keepNewIndex == true and opts and opts.isNewIndex == true then
+	if f.keepNewIndex == true and opts and opts.isNewIndex == true then
 		return false, nil
 	end
 
-	if rawFilter.keepGiants == true and type(roll.sizeTier) == "string" and roll.sizeTier ~= "" then
+	if f.keepGiants == true and type(roll.sizeTier) == "string" and roll.sizeTier ~= "" then
 		return false, nil
 	end
 
-	if rawFilter.keepMutated == true and hasAnyMutation(roll) then
+	if f.keepMutated == true and hasAnyMutation(roll) then
 		return false, nil
 	end
 
@@ -185,12 +186,12 @@ function CatchFilter.evaluateSkip(rawFilter: any, roll: any, opts: EvalOptions?)
 		then roll.rarity
 		elseif fishDef and RarityConfig.Tiers[fishDef.rarity] then fishDef.rarity
 		else "Common"
-	if rawFilter[rawRarity] == false then
+	if f[rawRarity] == false then
 		return true, "Rarity"
 	end
 
 	-- 4. Minimum Weight (kg) Check
-	local minW = CatchFilter.sanitizeMinWeight(rawFilter.minWeight)
+	local minW = f.minWeight
 	if minW > 0 then
 		local w = tonumber(roll.weight) or 0
 		if w < minW then

@@ -19,10 +19,12 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
 local BoatsConfig = require(Shared.Config.Boats)
+local HarborConfig = require(Shared.Config.Harbor)
 local ZonesConfig = require(Shared.Config.Zones)
 local Progression = require(Shared.Config.Progression)
 local Format = require(Shared.Util.Format)
 local BoatBuilder = require(Shared.Util.BoatBuilder)
+local HarborPropBuilder = require(Shared.Util.HarborPropBuilder)
 local VoxelFishEngine = require(Shared.Util.VoxelFishEngine)
 local GreatWhiteShark = require(Shared.Util.FishModels.GreatWhiteShark)
 
@@ -57,6 +59,9 @@ local wasBoostFull = true
 local boatLightToggleBtn: TextButton
 local boatLightStroke: UIStroke
 local currentBoatLightsOn = false
+local deliverCourierBtn: TextButton
+local deliverCourierStroke: UIStroke
+local deliverCourierCooldownEndsAt = 0
 local compassOrbitContainer: Frame
 local compassDial: Frame
 local compassNeedlePivot: Frame
@@ -91,10 +96,10 @@ local ambientSharks: { {
 } } = {}
 
 -- Dynamic Open-Water Stalker Great White Shark:
--- Emerges behind boats sailing far from Harbor (>= 420m), TAILGATES their wake while moving,
--- transitions smoothly into menacing CIRCLING when the boat stops (waiting for a mistake!),
--- dives away when returning near Harbor (< 360m) or islands, and lunges straight out of orbit on SharkWarning!
-type StalkerStateName = "Hidden" | "Emerging" | "Tailgating" | "Circling" | "Diving"
+-- Emerges behind boats sailing far from Harbor (>= 420m), TAILGATES their wake while moving forward,
+-- executes a fluid predatory FLANKING bank-turn sidestep whenever the player reverses/pulls back the boat (never flips backwards or clips the stern!),
+-- transitions smoothly into menacing CIRCLING when the boat stops, dives away near Harbor/islands, and lunges out of orbit on SharkWarning!
+type StalkerStateName = "Hidden" | "Emerging" | "Tailgating" | "Flanking" | "Circling" | "Diving"
 local stalker = {
 	state = "Hidden" :: StalkerStateName,
 	model = nil :: Model?,
@@ -103,11 +108,46 @@ local stalker = {
 	heading = Vector3.new(0, 0, -1),
 	orbitAngle = 0,
 	circleElapsed = 0,
+	flankSide = 1,
+	flankTimer = 0,
+	bankRoll = 0,
+	lastFlankSplash = 0,
 	emergeY = -8.0,
 	cooldownUntil = 0,
 	lastTailgateToast = 0,
 	lastCircleToast = 0,
 }
+
+-- Angular-rate-limited horizontal heading turn: guarantees the Great White Shark ALWAYS carves realistic marine curves
+-- and NEVER snaps 180 degrees backwards when a boat pulls back / reverses!
+local function steerHeadingSmooth(curDir: Vector3, targetDir: Vector3, maxTurnRadPerSec: number, dt: number): (Vector3, number)
+	local c = Vector3.new(curDir.X, 0, curDir.Z)
+	local t = Vector3.new(targetDir.X, 0, targetDir.Z)
+	if c.Magnitude < 0.001 then
+		c = Vector3.new(0, 0, -1)
+	else
+		c = c.Unit
+	end
+	if t.Magnitude < 0.001 then
+		return c, 0
+	end
+	t = t.Unit
+	local dot = math.clamp(c:Dot(t), -1, 1)
+	local crossY = c.X * t.Z - c.Z * t.X -- positive = clockwise around +Y
+	local angle = math.atan2(crossY, dot)
+	local maxStep = maxTurnRadPerSec * dt
+	local step = math.clamp(angle, -maxStep, maxStep)
+	local cosS = math.cos(step)
+	local sinS = math.sin(step)
+	local nextDir = Vector3.new(c.X * cosS - c.Z * sinS, 0, c.X * sinS + c.Z * cosS)
+	if nextDir.Magnitude < 0.001 then
+		nextDir = c
+	else
+		nextDir = nextDir.Unit
+	end
+	local turnRate = if dt > 0.0001 then (step / dt) else 0
+	return nextDir, turnRate
+end
 
 local STALKER_ENGAGE_DIST = 420
 local STALKER_DISENGAGE_DIST = 360
@@ -310,20 +350,48 @@ local function spawnAmbientSharks()
 				if bFwd.Magnitude < 0.01 then bFwd = Vector3.new(0, 0, -1) else bFwd = bFwd.Unit end
 				local bRight = Vector3.new(boatHull.CFrame.RightVector.X, 0, boatHull.CFrame.RightVector.Z)
 				if bRight.Magnitude < 0.01 then bRight = Vector3.new(1, 0, 0) else bRight = bRight.Unit end
+				local signedBoatSpeed = bVel.X * bFwd.X + bVel.Z * bFwd.Z
+				local isReversing = signedBoatSpeed < -1.1
+				local boatHalfW = math.max(3.5, boatHull.Size.X * 0.5)
+				local boatHalfL = math.max(6.0, boatHull.Size.Z * 0.5)
+
+				-- Prevent shark from ever clipping inside the hull footprint when reversing or tight-circling
+				local function clampOutsideHull(candPos: Vector3): Vector3
+					local rel = Vector3.new(candPos.X - bPos.X, 0, candPos.Z - bPos.Z)
+					local locX = rel:Dot(bRight)
+					local locZ = rel:Dot(bFwd)
+					local minX = boatHalfW + 6.8
+					local minZ = boatHalfL + 7.2
+					local normSq = (locX / minX) ^ 2 + (locZ / minZ) ^ 2
+					if normSq < 1.0 then
+						local pushScale = 1.0 / math.max(0.15, math.sqrt(normSq))
+						locX *= pushScale
+						locZ *= pushScale
+						return Vector3.new(bPos.X + bRight.X * locX + bFwd.X * locZ, candPos.Y, bPos.Z + bRight.Z * locX + bFwd.Z * locZ)
+					end
+					return candPos
+				end
 
 				if stalker.state == "Emerging" then
 					stalker.emergeY = math.min(-0.45, stalker.emergeY + safeDt * 5.8)
-					local trailDist = boatHull.Size.Z * 0.5 + 15.0
+					local trailDist = boatHalfL + 15.0
 					local targetXZ = Vector3.new(bPos.X, stalker.emergeY, bPos.Z) - bFwd * trailDist
 					stalker.pos = stalker.pos:Lerp(targetXZ, math.min(1, safeDt * 3.8))
-					stalker.heading = stalker.heading:Lerp(bFwd, math.min(1, safeDt * 4.5)).Unit
+					local nextH, turnRate = steerHeadingSmooth(stalker.heading, bFwd, 3.2, safeDt)
+					stalker.heading = nextH
+					stalker.bankRoll += (math.clamp(-turnRate * 0.24, -math.rad(20), math.rad(20)) - stalker.bankRoll) * math.min(1, safeDt * 6.0)
 					local risePitch = math.rad(14 * math.clamp((-0.45 - stalker.emergeY) / 7.0, 0, 1))
-					stalker.model:PivotTo(CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(risePitch, 0, 0))
+					stalker.model:PivotTo(CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(risePitch, 0, stalker.bankRoll))
 					if stalker.tailWag then
 						VoxelFishEngine.applyTailWag(stalker.tailWag, math.sin(tNow * 7.8) * math.rad(22))
 					end
 					if stalker.emergeY >= -0.46 then
-						if boatSpeed <= 2.5 then
+						if isReversing then
+							local relSide = Vector3.new(stalker.pos.X - bPos.X, 0, stalker.pos.Z - bPos.Z):Dot(bRight)
+							stalker.flankSide = if relSide >= 0 then 1 else -1
+							stalker.flankTimer = 0
+							stalker.state = "Flanking"
+						elseif boatSpeed <= 2.5 then
 							stalker.state = "Circling"
 							stalker.orbitAngle = math.atan2(stalker.pos.Z - bPos.Z, stalker.pos.X - bPos.X)
 							stalker.circleElapsed = 0
@@ -333,7 +401,19 @@ local function spawnAmbientSharks()
 						workspace:SetAttribute("_ClientStalkerSharkState", stalker.state)
 					end
 				elseif stalker.state == "Tailgating" then
-					if boatSpeed <= 2.2 then
+					if isReversing then
+						-- Boat is pulling back / reversing toward the shark: peel out in a dramatic predatory Flanking bank-turn!
+						local relSide = Vector3.new(stalker.pos.X - bPos.X, 0, stalker.pos.Z - bPos.Z):Dot(bRight)
+						stalker.flankSide = if relSide >= 0 then 1 else -1
+						stalker.flankTimer = 0
+						stalker.state = "Flanking"
+						workspace:SetAttribute("_ClientStalkerSharkState", "Flanking")
+						if (tNow - stalker.lastFlankSplash) > 1.4 then
+							stalker.lastFlankSplash = tNow
+							EffectsController.spawnSplash(stalker.pos + Vector3.new(0, 0.75, 0), 1.9)
+							EffectsController.playSoundAt("Splash", stalker.pos, { pitch = 0.78, volume = 0.42 })
+						end
+					elseif boatSpeed <= 2.2 then
 						stalker.state = "Circling"
 						stalker.orbitAngle = math.atan2(stalker.pos.Z - bPos.Z, stalker.pos.X - bPos.X)
 						stalker.circleElapsed = 0
@@ -349,30 +429,86 @@ local function spawnAmbientSharks()
 							})
 						end
 					else
-						local trailDist = boatHull.Size.Z * 0.5 + 13.5 + math.clamp(boatSpeed * 0.08, 0, 5.5)
+						local trailDist = boatHalfL + 13.5 + math.clamp(boatSpeed * 0.08, 0, 5.5)
 						local weave = math.sin(tNow * 1.65) * 2.8
 						local bobY = -0.45 + math.sin(tNow * 2.8) * 0.16
-						local targetPos = Vector3.new(bPos.X, bobY, bPos.Z) - bFwd * trailDist + bRight * weave
+						local targetPos = clampOutsideHull(Vector3.new(bPos.X, bobY, bPos.Z) - bFwd * trailDist + bRight * weave)
 						local prevPos = stalker.pos
 						stalker.pos = stalker.pos:Lerp(targetPos, math.min(1, safeDt * 4.4))
 						local moveDir = Vector3.new(stalker.pos.X - prevPos.X, 0, stalker.pos.Z - prevPos.Z)
-						local aimDir = if moveDir.Magnitude > 0.04 then moveDir.Unit else bFwd
-						stalker.heading = stalker.heading:Lerp(aimDir, math.min(1, safeDt * 6.5)).Unit
-						local swayYaw = math.sin(tNow * 5.2) * math.rad(4.5)
-						stalker.model:PivotTo(CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(0, swayYaw, 0))
+						local aimDir = if moveDir.Magnitude > 0.04 and moveDir:Dot(bFwd) > -0.2 then moveDir.Unit else bFwd
+						local nextH, turnRate = steerHeadingSmooth(stalker.heading, aimDir, 3.6, safeDt)
+						stalker.heading = nextH
+						stalker.bankRoll += (math.clamp(-turnRate * 0.22, -math.rad(20), math.rad(20)) - stalker.bankRoll) * math.min(1, safeDt * 7.0)
+						local swayYaw = math.sin(tNow * 5.2) * math.rad(4.2)
+						stalker.model:PivotTo(CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(0, swayYaw, stalker.bankRoll))
 						if stalker.tailWag then
-							VoxelFishEngine.applyTailWag(stalker.tailWag, math.sin(tNow * 8.6) * math.rad(24))
+							local tailFreq = 7.4 + math.clamp(boatSpeed * 0.06, 0, 3.6)
+							VoxelFishEngine.applyTailWag(stalker.tailWag, math.sin(tNow * tailFreq) * math.rad(24))
+						end
+					end
+				elseif stalker.state == "Flanking" then
+					-- Smooth sweeping predatory flank arc when the player pulls back / reverses the boat:
+					-- Shark banks sharply outward past the stern, glides along the beam, and NEVER flips backwards or clips!
+					stalker.flankTimer += safeDt
+					if signedBoatSpeed > 2.2 then
+						stalker.state = "Tailgating"
+						workspace:SetAttribute("_ClientStalkerSharkState", "Tailgating")
+					elseif not isReversing and boatSpeed <= 2.0 and stalker.flankTimer >= 0.55 then
+						stalker.state = "Circling"
+						stalker.orbitAngle = math.atan2(stalker.pos.Z - bPos.Z, stalker.pos.X - bPos.X)
+						stalker.circleElapsed = 0
+						workspace:SetAttribute("_ClientStalkerSharkState", "Circling")
+					else
+						local sweepAlpha = math.clamp(stalker.flankTimer / 1.4, 0, 1)
+						local latOffset = boatHalfW + 11.2 + math.sin(tNow * 2.4) * 1.4
+						local alongOffset = -boatHalfL * 0.65 + sweepAlpha * (boatHalfL * 1.15)
+						local bobY = -0.32 + math.sin(tNow * 3.6) * 0.22 -- Dorsal fin cuts slightly higher in aggressive sidestep!
+						local targetPos = clampOutsideHull(
+							Vector3.new(bPos.X, bobY, bPos.Z)
+								+ bRight * (stalker.flankSide * latOffset)
+								+ bFwd * alongOffset
+						)
+						local toTarget = Vector3.new(targetPos.X - stalker.pos.X, 0, targetPos.Z - stalker.pos.Z)
+						local desiredDir = if toTarget.Magnitude > 1.2 then toTarget.Unit else bFwd
+						local nextH, turnRate = steerHeadingSmooth(stalker.heading, desiredDir, 3.4, safeDt)
+						stalker.heading = nextH
+
+						-- Swim smoothly forward along actual heading + gentle pull toward flank rail (zero backward sliding!)
+						local swimSpd = math.max(22, math.abs(signedBoatSpeed) * 1.35 + 14)
+						local stepPos = stalker.pos + stalker.heading * (swimSpd * safeDt)
+						stepPos = stepPos:Lerp(targetPos, math.min(1, safeDt * 2.8))
+						stalker.pos = clampOutsideHull(Vector3.new(stepPos.X, bobY, stepPos.Z))
+
+						-- Dramatic marine banking roll into the sidestep + slight aggressive pitch dip!
+						local targetBank = math.clamp(-turnRate * 0.28 + stalker.flankSide * math.rad(-14) * (1 - sweepAlpha * 0.5), -math.rad(26), math.rad(26))
+						stalker.bankRoll += (targetBank - stalker.bankRoll) * math.min(1, safeDt * 7.5)
+						local divePitch = math.rad(-5.5 * math.sin(sweepAlpha * math.pi))
+						local swayYaw = math.sin(tNow * 7.2) * math.rad(5.0)
+						stalker.model:PivotTo(CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(divePitch, swayYaw, stalker.bankRoll))
+						if stalker.tailWag then
+							VoxelFishEngine.applyTailWag(stalker.tailWag, math.sin(tNow * 11.4) * math.rad(29))
 						end
 					end
 				elseif stalker.state == "Circling" then
-					if boatSpeed > 3.2 then
+					if isReversing then
+						local relSide = Vector3.new(stalker.pos.X - bPos.X, 0, stalker.pos.Z - bPos.Z):Dot(bRight)
+						stalker.flankSide = if relSide >= 0 then 1 else -1
+						stalker.flankTimer = 0
+						stalker.state = "Flanking"
+						workspace:SetAttribute("_ClientStalkerSharkState", "Flanking")
+						if (tNow - stalker.lastFlankSplash) > 1.4 then
+							stalker.lastFlankSplash = tNow
+							EffectsController.spawnSplash(stalker.pos + Vector3.new(0, 0.75, 0), 1.8)
+						end
+					elseif signedBoatSpeed > 3.2 then
 						stalker.state = "Tailgating"
 						stalker.circleElapsed = 0
 						workspace:SetAttribute("_ClientStalkerSharkState", "Tailgating")
 					else
 						stalker.circleElapsed += safeDt
-						-- Gradually tighten circle from 18.5 -> 13.5 studs as it prowls around the stopped boat!
-						local baseRad = math.max(boatHull.Size.X, boatHull.Size.Z) * 0.5 + 9.0
+						-- Gradually tighten circle as it prowls around the stopped boat!
+						local baseRad = math.max(boatHalfW, boatHalfL) + 9.0
 						local tightAlpha = math.clamp(stalker.circleElapsed / 10.0, 0, 1)
 						local radius = baseRad - tightAlpha * 4.2
 						local angSpeed = 0.56 + tightAlpha * 0.18
@@ -380,13 +516,15 @@ local function spawnAmbientSharks()
 						local bobY = -0.42 + math.sin(tNow * 2.4) * 0.18
 						local targetX = bPos.X + math.cos(stalker.orbitAngle) * radius
 						local targetZ = bPos.Z + math.sin(stalker.orbitAngle) * radius
-						local targetPos = Vector3.new(targetX, bobY, targetZ)
+						local targetPos = clampOutsideHull(Vector3.new(targetX, bobY, targetZ))
 						stalker.pos = stalker.pos:Lerp(targetPos, math.min(1, safeDt * 5.2))
-						-- Tangent direction along clockwise orbit
 						local tangDir = Vector3.new(-math.sin(stalker.orbitAngle), 0, math.cos(stalker.orbitAngle)).Unit
-						stalker.heading = stalker.heading:Lerp(tangDir, math.min(1, safeDt * 7.0)).Unit
+						local nextH, turnRate = steerHeadingSmooth(stalker.heading, tangDir, 3.8, safeDt)
+						stalker.heading = nextH
+						local targetBank = math.clamp(math.rad(-10) - turnRate * 0.16, -math.rad(20), math.rad(8))
+						stalker.bankRoll += (targetBank - stalker.bankRoll) * math.min(1, safeDt * 6.5)
 						local swayYaw = math.sin(tNow * 4.6) * math.rad(4.0)
-						stalker.model:PivotTo(CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(0, swayYaw, math.rad(-9)))
+						stalker.model:PivotTo(CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(0, swayYaw, stalker.bankRoll))
 						if stalker.tailWag then
 							VoxelFishEngine.applyTailWag(stalker.tailWag, math.sin(tNow * 6.8) * math.rad(20))
 						end
@@ -1162,6 +1300,249 @@ function BoatAndSharkController.Init()
 	boatLightStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	boatLightStroke.Parent = boatLightToggleBtn
 
+	-- 2E. Offshore Ghost Courier Button (Strictly shown ONLY when Chest Lv.1+ AND Boat Tier 3+ AND exploring offshore!)
+	deliverCourierBtn = ChunkyUI.createGlossyButton({
+		name = "DeliverCourierBtn",
+		text = "👻 COURIER (0)",
+		size = UDim2.fromOffset(136, 38),
+		position = UDim2.new(0, 16, 1, -112),
+		anchorPoint = Vector2.new(0, 1),
+		color = Color3.fromRGB(36, 154, 194),
+		textSize = 12,
+		parent = overlayGui,
+		zIndex = 44,
+		onClick = function()
+			if os.clock() < deliverCourierCooldownEndsAt then
+				return
+			end
+			EffectsController.playSound("Click")
+			Net.get("DeliverToChest"):FireServer()
+		end,
+	})
+	deliverCourierBtn.Visible = false
+	deliverCourierStroke = ChunkyUI.addStroke(deliverCourierBtn, 2.2, Color3.fromRGB(112, 242, 255))
+
+	-- Live-Tracking Ghost Courier Skiff Animation:
+	-- Fades in from sea mist -> glides smoothly alongside the player's boat -> opens mini-chest to load fish -> drifts toward Harbor & fades out!
+	local function animateGhostCourierBoat(payload: any)
+		local originPos = payload.originPos
+		if typeof(originPos) ~= "Vector3" then
+			return
+		end
+		local cam = workspace.CurrentCamera
+		if cam and (cam.CFrame.Position - originPos).Magnitude > 260 then
+			return
+		end
+
+		local ownerUid = tonumber(payload.ownerUserId) or 0
+		local boatHalfW = math.max(3.5, tonumber(payload.boatHalfWidth) or 6.0)
+		local fallbackCF = if typeof(payload.boatCFrame) == "CFrame" then payload.boatCFrame :: CFrame else CFrame.new(originPos.X, 0.85, originPos.Z)
+
+		-- Resolve live boat hull for smooth moving-boat tracking during Approach & Cargo Load!
+		local function getLiveTargetFrame(): (Vector3, Vector3, Vector3)
+			local boatsFolder = workspace:FindFirstChild("PlayerBoats")
+			local liveBoat = if boatsFolder and ownerUid > 0 then boatsFolder:FindFirstChild("Boat_" .. tostring(ownerUid)) else nil
+			if liveBoat and liveBoat:IsA("Model") and liveBoat.PrimaryPart then
+				local cf = liveBoat.PrimaryPart.CFrame
+				local p = Vector3.new(cf.Position.X, 0.85, cf.Position.Z)
+				local fwd = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+				local rgt = Vector3.new(cf.RightVector.X, 0, cf.RightVector.Z)
+				fwd = if fwd.Magnitude > 0.01 then fwd.Unit else Vector3.new(0, 0, -1)
+				rgt = if rgt.Magnitude > 0.01 then rgt.Unit else Vector3.new(1, 0, 0)
+				return p, fwd, rgt
+			end
+			local p = Vector3.new(fallbackCF.Position.X, 0.85, fallbackCF.Position.Z)
+			local fwd = Vector3.new(fallbackCF.LookVector.X, 0, fallbackCF.LookVector.Z)
+			local rgt = Vector3.new(fallbackCF.RightVector.X, 0, fallbackCF.RightVector.Z)
+			fwd = if fwd.Magnitude > 0.01 then fwd.Unit else Vector3.new(0, 0, -1)
+			rgt = if rgt.Magnitude > 0.01 then rgt.Unit else Vector3.new(1, 0, 0)
+			return p, fwd, rgt
+		end
+
+		local tPos0, tFwd0, tRgt0 = getLiveTargetFrame()
+		local sideSign = 1 -- Starboard approach
+		local startWorld = tPos0 + tRgt0 * (sideSign * (boatHalfW + 34)) - tFwd0 * 24
+		local built = HarborPropBuilder.buildGhostCourierBoat(CFrame.lookAt(startWorld, tPos0 + tRgt0 * (sideSign * (boatHalfW + 6.5))))
+		built.model.Parent = fxFolder
+
+		local function setGhostOpacity(opacity: number)
+			local op = math.clamp(opacity, 0, 1)
+			for _, item in ipairs(built.parts) do
+				if item.part.Parent then
+					item.part.Transparency = math.clamp(item.baseTrans + (1 - item.baseTrans) * (1 - op), 0, 1)
+				end
+			end
+			if built.lanternLight.Parent then
+				built.lanternLight.Brightness = op * 2.2
+			end
+			if built.mistEmitter.Parent then
+				built.mistEmitter.Rate = math.floor(op * 26)
+			end
+		end
+
+		local function spawnTransferOrb(fromP: Vector3, toP: Vector3, delaySec: number)
+			task.delay(delaySec, function()
+				local orb = Instance.new("Part")
+				orb.Name = "GhostCargoOrb"
+				orb.Shape = Enum.PartType.Ball
+				orb.Size = Vector3.new(0.85, 0.85, 0.85)
+				orb.Color = Color3.fromRGB(112, 246, 255)
+				orb.Material = Enum.Material.Neon
+				orb.Anchored = true
+				orb.CanCollide = false
+				orb.CanQuery = false
+				orb.CastShadow = false
+				orb.CFrame = CFrame.new(fromP)
+				orb.Parent = fxFolder
+				local st = os.clock()
+				local dur = 0.42
+				local c: RBXScriptConnection? = nil
+				c = RunService.RenderStepped:Connect(function()
+					local a = math.clamp((os.clock() - st) / dur, 0, 1)
+					if a >= 1 or not orb.Parent then
+						if c then c:Disconnect() end
+						if orb.Parent then orb:Destroy() end
+						return
+					end
+					local p = fromP:Lerp(toP, a) + Vector3.new(0, math.sin(a * math.pi) * 3.8, 0)
+					orb.CFrame = CFrame.new(p)
+					orb.Transparency = a * 0.45
+				end)
+			end)
+		end
+
+		EffectsController.playSoundAt("RareHarmonic", tPos0, { pitch = 1.22, volume = 0.34 })
+
+		local approachDur = 1.60
+		local loadDur = 0.90
+		local departDur = 1.90
+		local totalDur = approachDur + loadDur + departDur
+		local startAt = os.clock()
+		local didLoadOrbs = false
+		local departStartPos: Vector3? = nil
+		local departStartFwd: Vector3? = nil
+		local curPos = startWorld
+		local curFwd = (tPos0 - startWorld)
+		curFwd = if curFwd.Magnitude > 0.01 then Vector3.new(curFwd.X, 0, curFwd.Z).Unit else tFwd0
+
+		local conn: RBXScriptConnection? = nil
+		conn = RunService.RenderStepped:Connect(function(dt)
+			local elapsed = os.clock() - startAt
+			if elapsed >= totalDur or not built.model.Parent then
+				if conn then
+					conn:Disconnect()
+					conn = nil
+				end
+				if built.model.Parent then
+					built.model:Destroy()
+				end
+				return
+			end
+
+			local safeDt = math.min(dt, 0.05)
+			local waveBob = math.sin(elapsed * 2.8) * 0.24
+			local waveRoll = math.sin(elapsed * 2.1) * math.rad(4.2)
+			local lidOpenRad = 0
+
+			if elapsed < approachDur then
+				-- PHASE 1: Ghostly Fade-In + Live-Tracking Curved Approach alongside Boat!
+				local a = elapsed / approachDur
+				local ease = 1 - ((1 - a) ^ 3)
+				local tPos, tFwd, tRgt = getLiveTargetFrame()
+				local dockPos = tPos + tRgt * (sideSign * (boatHalfW + 6.5))
+				local spawnAnchor = tPos + tRgt * (sideSign * (boatHalfW + 34)) - tFwd * 24
+				local ctrlPt = tPos + tRgt * (sideSign * (boatHalfW + 22)) - tFwd * 6
+				local inv = 1 - ease
+				curPos = spawnAnchor * (inv * inv) + ctrlPt * (2 * inv * ease) + dockPos * (ease * ease)
+				-- Quadratic Bezier tangent blended smoothly to match boat heading at docking!
+				local tang = ((ctrlPt - spawnAnchor) * (2 * inv) + (dockPos - ctrlPt) * (2 * ease))
+				local wantFwd = if tang.Magnitude > 0.05 then Vector3.new(tang.X, 0, tang.Z).Unit else tFwd
+				wantFwd = wantFwd:Lerp(tFwd, ease * ease).Unit
+				local nextH, turnRate = steerHeadingSmooth(curFwd, wantFwd, 4.0, safeDt)
+				curFwd = nextH
+				local bank = math.clamp(-turnRate * 0.16, -math.rad(14), math.rad(14))
+				local cf = CFrame.lookAt(Vector3.new(curPos.X, 0.85 + waveBob, curPos.Z), Vector3.new(curPos.X, 0.85 + waveBob, curPos.Z) + curFwd)
+					* CFrame.Angles(0, 0, waveRoll + bank)
+				built.model:PivotTo(cf)
+				setGhostOpacity(math.clamp(a / 0.65, 0, 1))
+			elseif elapsed < (approachDur + loadDur) then
+				-- PHASE 2: Parallel Hold beside Boat + Mini-Chest Lid Pop + Glowing Cargo Orbs!
+				local b = (elapsed - approachDur) / loadDur
+				local tPos, tFwd, tRgt = getLiveTargetFrame()
+				local dockPos = tPos + tRgt * (sideSign * (boatHalfW + 6.5))
+				curPos = curPos:Lerp(dockPos, math.min(1, safeDt * 10))
+				local nextH = steerHeadingSmooth(curFwd, tFwd, 4.5, safeDt)
+				curFwd = nextH
+				local cf = CFrame.lookAt(Vector3.new(curPos.X, 0.85 + waveBob, curPos.Z), Vector3.new(curPos.X, 0.85 + waveBob, curPos.Z) + curFwd)
+					* CFrame.Angles(0, 0, waveRoll)
+				built.model:PivotTo(cf)
+				lidOpenRad = math.sin(b * math.pi) * math.rad(-54)
+				setGhostOpacity(1.0)
+
+				if not didLoadOrbs then
+					didLoadOrbs = true
+					local chestWorld = (cf * CFrame.new(0, 1.8, 0.15)).Position
+					local srcPos = tPos + Vector3.new(0, 3.2, 0)
+					spawnTransferOrb(srcPos, chestWorld, 0.05)
+					spawnTransferOrb(srcPos + tRgt * 1.2, chestWorld, 0.18)
+					spawnTransferOrb(srcPos - tRgt * 1.0, chestWorld, 0.30)
+					EffectsController.spawnSplash(dockPos + Vector3.new(0, 0.2, 0), 1.4)
+					EffectsController.playSoundAt("PearlDrop", dockPos, { pitch = 1.15, volume = 0.36 })
+				end
+			else
+				-- PHASE 3: Drift Away Toward Harbor (-134, 0.85, 0) & Ghostly Fade-Out!
+				local c = math.clamp((elapsed - approachDur - loadDur) / departDur, 0, 1)
+				if not departStartPos then
+					departStartPos = curPos
+					departStartFwd = curFwd
+					EffectsController.playSoundAt("Splash", curPos, { pitch = 0.85, volume = 0.30 })
+				end
+				local originD = departStartPos :: Vector3
+				local toHarbor = Vector3.new(-134 - originD.X, 0, 0 - originD.Z)
+				local harborDir = if toHarbor.Magnitude > 5 then toHarbor.Unit else (departStartFwd or Vector3.new(0, 0, -1))
+				local nextH, turnRate = steerHeadingSmooth(curFwd, harborDir, 2.8, safeDt)
+				curFwd = nextH
+				local driftSpeed = 14 + c * 22
+				curPos = curPos + curFwd * (driftSpeed * safeDt)
+				local bank = math.clamp(-turnRate * 0.18, -math.rad(15), math.rad(15))
+				local cf = CFrame.lookAt(Vector3.new(curPos.X, 0.85 + waveBob, curPos.Z), Vector3.new(curPos.X, 0.85 + waveBob, curPos.Z) + curFwd)
+					* CFrame.Angles(math.rad(2.5 * c), 0, waveRoll + bank)
+				built.model:PivotTo(cf)
+				-- Smoothly fade away from 100% spectral -> 0% invisible over the last 75% of departure!
+				local fadeOut = 1 - math.clamp((c - 0.15) / 0.85, 0, 1)
+				setGhostOpacity(fadeOut)
+			end
+
+			-- Apply mini-chest lid hinge rotation relative to SkiffHullCore
+			if built.model.PrimaryPart and built.lidPivot.Parent then
+				local hingeWorldCF = built.model.PrimaryPart.CFrame * CFrame.new(0, -0.20, -0.20) * built.lidBaseLocalCF
+				built.lidPivot:PivotTo(hingeWorldCF * CFrame.Angles(lidOpenRad, 0, 0))
+			end
+		end)
+	end
+
+	Net.get("ChestDelivered").OnClientEvent:Connect(function(payload)
+		if type(payload) ~= "table" then
+			return
+		end
+		animateGhostCourierBoat(payload)
+		if tonumber(payload.ownerUserId) == localPlayer.UserId then
+			local cd = tonumber(payload.cooldownSeconds) or HarborConfig.Chest.deliveryCooldownSeconds or 12
+			deliverCourierCooldownEndsAt = os.clock() + cd
+			local moved = tonumber(payload.moved) or 0
+			local cCount = tonumber(payload.chestCount) or 0
+			local cCap = tonumber(payload.chestCapacity) or 40
+			ToastQueue.push({
+				text = string.format("👻 Ghost Courier delivered %d fish to your Harbor Chest (%d/%d)!", moved, cCount, cCap),
+				color = Color3.fromRGB(112, 242, 255),
+				duration = 3.0,
+				channel = "Center",
+				priority = "High",
+				mergeKey = "GhostCourierDelivered",
+			})
+		end
+	end)
+
 	local function getOwnBoatModel(): Model?
 		local folder = workspace:FindFirstChild("PlayerBoats")
 		if not folder then
@@ -1703,8 +2084,63 @@ function BoatAndSharkController.Init()
 		end
 	end)
 
-	-- Smooth 60 FPS Upscaled Top-Left Compass (Harbor & Deep Ocean outer meters text) + Left-Side Clean Boost Bar updater
+	-- Smooth 60 FPS Upscaled Top-Left Compass + Left-Side Clean Boost Bar + Offshore Ghost Courier Button updater
 	RunService.RenderStepped:Connect(function()
+		-- Update Offshore Ghost Courier HUD button visibility & live unlocked bag count / cooldown!
+		if deliverCourierBtn then
+			local st = State.get()
+			local uiSnap = UIState.get()
+			local chestLvl = math.floor(tonumber(st and st.chestLevel) or 0)
+			local eqBoat = st and st.equippedBoat
+			local bInfo = if type(eqBoat) == "string" then BoatsConfig.ById[eqBoat] else nil
+			local courierUnlocked = chestLvl >= 1 and bInfo ~= nil and (bInfo.order or 0) >= (HarborConfig.Chest.minCourierBoatOrder or 3)
+			local lpChar = localPlayer.Character
+			local lpHrp = if lpChar then lpChar:FindFirstChild("HumanoidRootPart") else nil
+			local isOffshore = false
+			if lpChar and lpHrp and lpHrp:IsA("BasePart") then
+				local p = lpHrp.Position
+				local inBasin = p.X >= -442 and p.X <= 175 and p.Z >= -93 and p.Z <= 93
+				isOffshore = isSeatedInBoat or (lpChar:GetAttribute("OnBoat") == true) or (st and st.onCoralBay == true) or (not inBasin)
+			end
+			local showCourier = courierUnlocked and isOffshore and (not uiSnap.hudHidden) and (not uiSnap.hudDimmed)
+			deliverCourierBtn.Visible = showCourier
+			if showCourier then
+				local cdRem = deliverCourierCooldownEndsAt - os.clock()
+				local unlockedCount = 0
+				for _, bf in ipairs((st and st.bagContents) or {}) do
+					if type(bf) == "table" and bf.locked ~= true then
+						unlockedCount += 1
+					end
+				end
+				local bagCap = math.max(1, tonumber(st and st.bagCapacity) or 5)
+				local chestCount = tonumber(st and st.chestCount) or 0
+				local chestCap = math.max(1, tonumber(st and st.chestCapacity) or 40)
+				if cdRem > 0.1 then
+					deliverCourierBtn.Text = string.format("👻 SAILING (%ds)", math.ceil(cdRem))
+					deliverCourierBtn.BackgroundColor3 = Color3.fromRGB(48, 62, 78)
+					deliverCourierStroke.Color = Palette.Colors.OutlineDark
+				elseif chestCount >= chestCap then
+					deliverCourierBtn.Text = "📦 CHEST FULL"
+					deliverCourierBtn.BackgroundColor3 = Palette.Colors.DangerAlert
+					deliverCourierStroke.Color = Palette.Colors.OutlineDark
+				elseif unlockedCount > 0 then
+					deliverCourierBtn.Text = string.format("👻 COURIER (%d)", unlockedCount)
+					local bagNearlyFull = (tonumber(st and st.bagCount) or 0) / bagCap >= 0.80
+					deliverCourierBtn.BackgroundColor3 = if bagNearlyFull then Color3.fromRGB(52, 198, 224) else Color3.fromRGB(36, 154, 194)
+					if bagNearlyFull then
+						local pulse = 0.5 + 0.5 * math.sin(os.clock() * 8)
+						deliverCourierStroke.Color = Color3.fromRGB(112, 242, 255):Lerp(Palette.Colors.HeaderGold, pulse)
+					else
+						deliverCourierStroke.Color = Color3.fromRGB(112, 242, 255)
+					end
+				else
+					deliverCourierBtn.Text = "👻 COURIER (0)"
+					deliverCourierBtn.BackgroundColor3 = Color3.fromRGB(44, 56, 72)
+					deliverCourierStroke.Color = Palette.Colors.OutlineDark
+				end
+			end
+		end
+
 		if not isSeatedInBoat then
 			return
 		end

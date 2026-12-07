@@ -25,6 +25,15 @@ local function getAquariumTankCFrame(counterCF: CFrame, level: number): CFrame
 		* CFrame.Angles(0, math.rad(-90), 0)
 end
 
+-- Single source of truth for the plot Storage Chest pad/model (rear-west patio, >4 studs clear of Lv.10 stall & PlotSpawn; auto-mirrors Plot5..8!).
+local CHEST_OFFSET_LOCAL = Vector3.new(-27.0, -1.65, -18.0)
+local CHEST_YAW_DEG = 35
+local function getStorageChestCFrame(counterCF: CFrame): CFrame
+	return counterCF
+		* CFrame.new(CHEST_OFFSET_LOCAL.X, CHEST_OFFSET_LOCAL.Y, CHEST_OFFSET_LOCAL.Z)
+		* CFrame.Angles(0, math.rad(CHEST_YAW_DEG), 0)
+end
+
 -- Fit-to-tank swimmer scaling: ensures even a 2.6x Mythic giant never clips through glass on any tank tier,
 -- while showing at full giant scale inside a Lv.4 Royal Oceanarium and leaving normal fish untouched (>= 1.0).
 local function computeAquariumFitScale(baseSize: Vector3, wantScale: number, interior: Vector3): number
@@ -245,6 +254,51 @@ return {
 		},
 	},
 
+	-- Purchasable 4-Tier 3D MagicaVoxel Harbor Storage Chest on every plot!
+	-- Starts unowned (Lv.0 Pad). Owning a Chest (Lv.1+) + Boat Tier 3+ (Trawler / SolarYacht / RoyalSchooner) unlocks the Offshore Ghost Courier Boat!
+	Chest = {
+		deliveryCooldownSeconds = 12,
+		minCourierBoatOrder = 3, -- Strictly requires Boat Tier 3+ (Trawler / SolarYacht / RoyalSchooner) + owned Chest!
+		interactRange = 24,
+		offset = CHEST_OFFSET_LOCAL,
+		yawDeg = CHEST_YAW_DEG,
+		getChestCFrame = getStorageChestCFrame,
+		levels = {
+			{
+				level = 1,
+				capacity = 40,
+				price = 2500,
+				pearlCost = 0,
+				label = "Wooden Harbor Chest",
+				desc = "Stores 40 extra fish on your plot • Unlocks Offshore Ghost Courier (with Boat Lv.3+)",
+			},
+			{
+				level = 2,
+				capacity = 100,
+				price = 12000,
+				pearlCost = 0,
+				label = "Ironbound Sea Locker",
+				desc = "Stores 100 extra fish • Heavy steel-banded timber locker",
+			},
+			{
+				level = 3,
+				capacity = 220,
+				price = 45000,
+				pearlCost = 2,
+				label = "Captain's Golden Vault",
+				desc = "Stores 220 extra fish • Gilded mahogany vault with harbor lantern",
+			},
+			{
+				level = 4,
+				capacity = 450,
+				price = 160000,
+				pearlCost = 8,
+				label = "Abyssal Relic Vault",
+				desc = "Stores 450 extra fish • Monumental Atlantean chest vault",
+			},
+		},
+	},
+
 	Market = {
 		stockCapacity = 5, -- default Level 1 fallback (dynamic per customerLevel below!)
 		maxDisplayModels = 12, -- max 3D brick fish models shown on counter simultaneously
@@ -252,92 +306,152 @@ return {
 		exitSeconds = 3.2, -- NPC walk time from counter -> exit
 		firstCustomerDelay = 1.5, -- fast first sale for the guided quest
 		maxActiveCustomersPerPlot = 3,
-		multiBuyThreshold = 8, -- with 8+ stocked, customer may buy 2-3 fish at once
-		-- 10 distinct Market Stall upgrade tiers: every tier visibly grows in physical scale + bigger stack size + faster customers!
+		multiBuyThreshold = 8, -- legacy threshold preserved; stall-scaled bulk & Big Sales below drive dynamic hauls!
+		-- 10 distinct Market Stall upgrade tiers: every tier visibly grows in physical scale + bigger stack size + faster customers + bigger Bulk/Big Sales!
 		customerLevels = {
 			{
 				level = 1,
 				interval = 4.2,
 				stockCapacity = 6,
+				maxSlots = 3,
+				normalBuyRange = { 1, 2 },
+				bigSaleChance = 0.16,
+				bigSaleMin = 3,
+				bigSaleMaxFraction = 0.65,
+				vipMaxBuy = 1,
 				price = 0,
 				label = "Harbor Fish Stall",
-				designDesc = "Compact blue-striped harbor canopy & crushed-ice stall • Stack 6 fish • 4.2s!",
+				designDesc = "Compact blue-striped harbor canopy & crushed-ice stall • Stack 6 fish • Big Orders up to 4!",
 			},
 			{
 				level = 2,
 				interval = 3.5,
 				stockCapacity = 10,
+				maxSlots = 3,
+				normalBuyRange = { 1, 3 },
+				bigSaleChance = 0.20,
+				bigSaleMin = 4,
+				bigSaleMaxFraction = 0.70,
+				vipMaxBuy = 1,
 				price = 1000,
 				label = "Captain's Wharf Stall",
-				designDesc = "Ship's wheel roof, multi-wing canopy, hanging lanterns & anchor • Stack 10 fish • 3.5s!",
+				designDesc = "Ship's wheel roof, multi-wing canopy, hanging lanterns & anchor • Stack 10 fish • Big Orders up to 7!",
 			},
 			{
 				level = 3,
 				interval = 2.9,
 				stockCapacity = 15,
+				maxSlots = 3,
+				normalBuyRange = { 2, 4 },
+				bigSaleChance = 0.23,
+				bigSaleMin = 6,
+				bigSaleMaxFraction = 0.75,
+				vipMaxBuy = 1,
 				price = 3800,
 				label = "Commodore's Pier Market",
-				designDesc = "Double-layer canopy, ship wheel crest, sail flag, 5 lanterns & expanded pier • Stack 15 fish • 2.9s!",
+				designDesc = "Double-layer canopy, ship wheel crest, sail flag, 5 lanterns & expanded pier • Stack 15 fish • Big Orders up to 11!",
 			},
 			{
 				level = 4,
 				interval = 2.5,
 				stockCapacity = 20,
+				maxSlots = 3,
+				normalBuyRange = { 2, 5 },
+				bigSaleChance = 0.26,
+				bigSaleMin = 8,
+				bigSaleMaxFraction = 0.80,
+				vipMaxBuy = 2,
 				price = 11500,
 				label = "Admiral's Watchtower Market",
-				designDesc = "Watchtower cabin, crow's nest sail flag, twin seagulls, 6 lanterns & grand pier • Stack 20 fish • 2.5s!",
+				designDesc = "Watchtower cabin, crow's nest sail flag, twin seagulls, 6 lanterns & grand pier • Stack 20 fish • Big Orders up to 16!",
 			},
 			{
 				level = 5,
 				interval = 2.1,
 				stockCapacity = 26,
+				maxSlots = 4,
+				normalBuyRange = { 3, 6 },
+				bigSaleChance = 0.29,
+				bigSaleMin = 11,
+				bigSaleMaxFraction = 0.85,
+				vipMaxBuy = 3,
 				price = 28000,
 				label = "Grand Lighthouse Market",
-				designDesc = "Lighthouse beacon tower, grand entrance arch, flagship sail, triple canopy & rowboat • Stack 26 fish • 2.1s!",
+				designDesc = "Lighthouse beacon tower, grand entrance arch, flagship sail, triple canopy & rowboat • Stack 26 fish • Big Orders up to 22!",
 			},
 			{
 				level = 6,
 				interval = 1.85,
 				stockCapacity = 32,
+				maxSlots = 4,
+				normalBuyRange = { 3, 8 },
+				bigSaleChance = 0.32,
+				bigSaleMin = 14,
+				bigSaleMaxFraction = 0.90,
+				vipMaxBuy = 4,
 				price = 60000,
 				label = "Oceanic Bazaar",
-				designDesc = "Walkable 2-story Mythic Bazaar, interior Sea-Chart hall, Aqua Beacon, Golden Marlin Arch & Rear Fountain • Stack 32 fish • 1.85s!",
+				designDesc = "Walkable 2-story Mythic Bazaar, interior Sea-Chart hall, Aqua Beacon, Golden Marlin Arch & Rear Fountain • Stack 32 fish • Big Orders up to 29!",
 			},
 			{
 				level = 7,
 				interval = 1.60,
 				stockCapacity = 40,
+				maxSlots = 4,
+				normalBuyRange = { 4, 9 },
+				bigSaleChance = 0.35,
+				bigSaleMin = 18,
+				bigSaleMaxFraction = 0.92,
+				vipMaxBuy = 5,
 				price = 135000,
 				label = "Celestial Aquarium",
-				designDesc = "Walkable 2-story Divine Sanctuary, Celestial Whale, Glass Aquarium Dome, 4 Jellyfish Lanterns & Aqua Spire • Stack 40 fish • 1.6s!",
+				designDesc = "Walkable 2-story Divine Sanctuary, Celestial Whale, Glass Aquarium Dome, 4 Jellyfish Lanterns & Aqua Spire • Stack 40 fish • Big Orders up to 37!",
 			},
 			{
 				level = 8,
 				interval = 1.38,
 				stockCapacity = 50,
+				maxSlots = 5,
+				normalBuyRange = { 5, 11 },
+				bigSaleChance = 0.38,
+				bigSaleMin = 24,
+				bigSaleMaxFraction = 0.95,
+				vipMaxBuy = 6,
 				price = 260000,
 				pearlCost = 10,
 				label = "Oceanic Emporium",
-				designDesc = "Monumental 2-story palace, Dual Reef Aquariums, Luxury Lounge, Celestial Marlin & Aqua Dome • Stack 50 fish • 1.38s!",
+				designDesc = "Monumental 2-story palace, Dual Reef Aquariums, Luxury Lounge, Celestial Marlin & Aqua Dome • Stack 50 fish • Big Orders up to 48!",
 			},
 			{
 				level = 9,
 				interval = 1.15,
 				stockCapacity = 62,
+				maxSlots = 5,
+				normalBuyRange = { 6, 14 },
+				bigSaleChance = 0.40,
+				bigSaleMin = 32,
+				bigSaleMaxFraction = 1.00,
+				vipMaxBuy = 7,
 				price = 480000,
 				pearlCost = 16,
 				label = "Ethereal Marine Sanctuary",
-				designDesc = "Walkable 3-story sanctuary, Whale-Bone Arches, Celestial Jellyfish Dome, Ethereal Spire & Deep Rear Coral Fountain • Stack 62 fish • 1.15s!",
+				designDesc = "Walkable 3-story sanctuary, Whale-Bone Arches, Celestial Jellyfish Dome, Ethereal Spire & Deep Rear Coral Fountain • Stack 62 fish • Full-Stall Big Sweeps!",
 			},
 			{
 				level = 10,
 				interval = 0.95,
 				stockCapacity = 75,
+				maxSlots = 5,
+				normalBuyRange = { 8, 16 },
+				bigSaleChance = 0.45,
+				bigSaleMin = 42,
+				bigSaleMaxFraction = 1.00,
+				vipMaxBuy = 8,
 				price = 900000,
 				pearlCost = 26,
 				requiredFishId = "CelestialWhale",
 				label = "The Oceanic Atlas",
-				designDesc = "Walkable 3-story Mythic Citadel, Colossal Atlas Whale, Infinity Mega Dome, Orbital Spire & Infinity Waterfalls • Requires Mythic Celestial Whale • Stack 75 fish • 0.95s!",
+				designDesc = "Walkable 3-story Mythic Citadel, Colossal Atlas Whale, Infinity Mega Dome, Orbital Spire & Infinity Waterfalls • Requires Mythic Celestial Whale • Stack 75 fish • Full-Stall Big Sweeps!",
 			},
 		},
 	},
@@ -385,7 +499,7 @@ return {
 		}
 	end)(),
 
-	-- Timed 2x Cash Boost Packs (purchasable in Harbor Shop with Coins + Pearls, stackable up to a hard 4-hour max cap!)
+	-- Timed 2x Cash Boost Packs (sold EXCLUSIVELY at your plot's Harbor Quartermaster Merchant with Coins + Pearls, stackable up to 4h cap!)
 	DoubleCashPasses = (function()
 		local packs = {
 			{
@@ -395,7 +509,7 @@ return {
 				durationSeconds = 1800,
 				price = 4000,
 				pearlCost = 2,
-				description = "Doubles (2×) all fish sale payouts at your Market Stall & Coral Bay for 30 minutes! (Stacks up to 4h cap.)",
+				description = "Sold exclusively by your Harbor Quartermaster! Doubles (2×) all fish sale payouts for 30 minutes (stacks up to 4h).",
 			},
 			{
 				id = "DoubleCash1h",
@@ -404,7 +518,7 @@ return {
 				durationSeconds = 3600,
 				price = 7500,
 				pearlCost = 4,
-				description = "Doubles (2×) all fish sale payouts at your Market Stall & Coral Bay for 1 hour! (Stacks up to 4h cap.)",
+				description = "Sold exclusively by your Harbor Quartermaster! Doubles (2×) all fish sale payouts for 1 hour (stacks up to 4h).",
 			},
 			{
 				id = "DoubleCash2h",
@@ -413,7 +527,7 @@ return {
 				durationSeconds = 7200,
 				price = 14000,
 				pearlCost = 7,
-				description = "Best value! Doubles (2×) all fish sale payouts for 2 hours! (Hard 4-hour max stackable cap.)",
+				description = "Best value at your Harbor Quartermaster! Doubles (2×) all fish sale payouts for 2 hours (hard 4h stackable cap).",
 			},
 		}
 		local byId: { [string]: any } = {}

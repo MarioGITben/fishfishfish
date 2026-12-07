@@ -185,12 +185,12 @@ local function getUpgradeCost(rodId: string, currentLevel: number?): { coins: nu
 end
 
 local BASE_TAPS_BY_RARITY: { [string]: number } = {
-	Common = 2,
-	Uncommon = 3,
-	Rare = 4,
-	Epic = 7,
-	Legendary = 10,
-	Mythic = 14,
+	Common = 4,
+	Uncommon = 6,
+	Rare = 9,
+	Epic = 14,
+	Legendary = 20,
+	Mythic = 28,
 }
 
 local BASE_WINDOW_BY_RARITY: { [string]: number } = {
@@ -203,12 +203,12 @@ local BASE_WINDOW_BY_RARITY: { [string]: number } = {
 }
 
 local BASE_HOLD_BY_RARITY: { [string]: number } = {
-	Common = 1.00,
-	Uncommon = 1.00,
-	Rare = 0.88,
-	Epic = 0.78,
-	Legendary = 0.68,
-	Mythic = 0.55,
+	Common = 0.92,
+	Uncommon = 0.82,
+	Rare = 0.66,
+	Epic = 0.50,
+	Legendary = 0.36,
+	Mythic = 0.24,
 }
 
 -- Auto-Tap assist in manual mode is unlocked on high-tier rods (order >= 4: Harbor Captain Rod, Golden Brick Rod, Prismatic Index Rod).
@@ -244,27 +244,68 @@ local function canUseAutoTap(rodId: string?): boolean
 end
 
 local BASE_PULLBACK_BY_RARITY: { [string]: number } = {
-	Common = 0.08,
-	Uncommon = 0.13,
-	Rare = 0.19,
-	Epic = 0.27,
-	Legendary = 0.35,
-	Mythic = 0.43,
+	Common = 0.14,
+	Uncommon = 0.22,
+	Rare = 0.31,
+	Epic = 0.43,
+	Legendary = 0.56,
+	Mythic = 0.70,
 }
+
+local THRASH_BY_RARITY: { [string]: { mult: number, duration: number, period: number } } = {
+	Common = { mult = 1.0, duration = 0, period = 0 },
+	Uncommon = { mult = 1.0, duration = 0, period = 0 },
+	Rare = { mult = 1.45, duration = 0.85, period = 3.4 },
+	Epic = { mult = 1.65, duration = 1.00, period = 3.0 },
+	Legendary = { mult = 1.85, duration = 1.15, period = 2.7 },
+	Mythic = { mult = 2.10, duration = 1.30, period = 2.4 },
+}
+
+local THRASH_TELEGRAPH_SECONDS = 0.45
 
 local MAX_FIGHT_SECONDS_BY_RARITY: { [string]: number } = {
-	Common = 14.0,
-	Uncommon = 15.0,
-	Rare = 16.5,
+	Common = 13.0,
+	Uncommon = 14.5,
+	Rare = 16.0,
 	Epic = 18.0,
-	Legendary = 20.0,
-	Mythic = 24.0,
+	Legendary = 21.0,
+	Mythic = 25.0,
 }
 
--- Unified Tug-of-War Reeling Resolver (merged timing + tapping -> 100% GUARANTEED catch at full bar!):
--- • Fish continuously pulls progress backward (`pullBackPerSec`) while every Tap / Auto-Tap surges progress forward (`tapGainPct`).
--- • Higher Rod Tier (1..6) & Rod Upgrade Level (1..5) boost forward tap surge AND calm fish pullback resistance!
--- • Filling the bar to 100% GUARANTEES the catch (holdChance = 1.0 — zero unfair RNG line snaps!).
+-- Pure deterministic Thrash Surge evaluator shared by Server (FishingService) and Client (FishingController):
+-- Rare+ fish telegraph for 0.45s then thrash violently, spiking pullback resistance!
+local function getThrashState(elapsedSec: number, period: number?, duration: number?, mult: number?): (number, boolean, boolean)
+	local p = tonumber(period) or 0
+	local d = tonumber(duration) or 0
+	local m = tonumber(mult) or 1.0
+	if p <= 0 or d <= 0 or m <= 1.001 or elapsedSec < 0.75 then
+		return 1.0, false, false
+	end
+	local cyclePos = elapsedSec % p
+	local surgeStart = math.max(0.6, p - d)
+	if cyclePos >= surgeStart then
+		return m, true, false
+	elseif cyclePos >= (surgeStart - THRASH_TELEGRAPH_SECONDS) then
+		return 1.0, false, true
+	end
+	return 1.0, false, false
+end
+
+-- Pure helper: Manual Hot Streak skill bonus to Hold Chance (+8% at 4-5 streak, +12% at 6+ streak!)
+local function getStreakHoldBonus(manualStreak: number?): number
+	local s = math.floor(tonumber(manualStreak) or 0)
+	if s >= 6 then
+		return 0.12
+	elseif s >= 4 then
+		return 0.08
+	end
+	return 0
+end
+
+-- Challenging Skill- & Chance-Driven Tug-of-War Reeling Resolver:
+-- • Fish continuously pulls progress backward (`pullBackPerSec`), with periodic Rare+ Thrash Surges!
+-- • Filling the bar triggers a real Catch Hold Chance roll (`holdChance`, scaled by Rarity, Rod Tier, Rod Level & Manual Hot Streak).
+-- • First-ever catch remains friendly (1 tap, 100% hold) so onboarding stays instant.
 local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number?, isFirstCatch: boolean?, giantTier: { extraTapsMult: number, extraWindowSeconds: number, holdPenalty: number? }?): {
 	tapsRequired: number,
 	tapPower: number,
@@ -272,10 +313,14 @@ local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number
 	windowSeconds: number,
 	holdChance: number,
 	holdChancePct: number,
+	streakHoldBonus: number,
 	startProgress: number,
 	pullBackPerSec: number,
 	tapGainPct: number,
 	maxFightSeconds: number,
+	thrashPeriod: number,
+	thrashDuration: number,
+	thrashMult: number,
 	canAutoTap: boolean,
 	autoTapInterval: number?,
 }
@@ -287,10 +332,14 @@ local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number
 			windowSeconds = 10.0,
 			holdChance = 1.0,
 			holdChancePct = 100,
+			streakHoldBonus = 0,
 			startProgress = 0.55,
 			pullBackPerSec = 0.04,
 			tapGainPct = 0.55,
 			maxFightSeconds = 12.0,
+			thrashPeriod = 0,
+			thrashDuration = 0,
+			thrashMult = 1.0,
 			canAutoTap = false,
 			autoTapInterval = nil,
 		}
@@ -298,33 +347,48 @@ local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number
 
 	local rod = ById[rodId] or List[1]
 	local lvl = math.clamp(math.floor(tonumber(rodLevel) or 1), 1, MAX_UPGRADE_LEVEL)
-	local baseTaps = BASE_TAPS_BY_RARITY[rarity] or 2
-	local basePull = BASE_PULLBACK_BY_RARITY[rarity] or 0.08
+	local baseTaps = BASE_TAPS_BY_RARITY[rarity] or 4
+	local basePull = BASE_PULLBACK_BY_RARITY[rarity] or 0.14
 	local maxFight = MAX_FIGHT_SECONDS_BY_RARITY[rarity] or 16.0
+	local baseHold = BASE_HOLD_BY_RARITY[rarity] or 0.92
+	local thrash = THRASH_BY_RARITY[rarity] or THRASH_BY_RARITY.Common
+	local thrashPeriod = thrash.period
+	local thrashDuration = thrash.duration
+	local thrashMult = thrash.mult
+	local giantPenalty = 0
 
-	-- Giant boss-fight: heavier tug-of-war resistance & longer fight cap (overcome by steady tapping + upgraded Rod Power!)
+	-- Giant boss-fight: heavier tug-of-war resistance, fiercer thrash surges, and tighter hold odds!
 	if giantTier then
 		baseTaps = math.ceil(baseTaps * giantTier.extraTapsMult)
-		local gPullMult = 1.0 + math.min(0.40, (giantTier.extraTapsMult - 1.0) * 0.45)
+		local gPullMult = 1.0 + math.min(0.42, (giantTier.extraTapsMult - 1.0) * 0.45)
 		basePull *= gPullMult
-		maxFight += math.max(3.0, giantTier.extraWindowSeconds)
+		maxFight += math.max(3.5, giantTier.extraWindowSeconds)
+		giantPenalty = math.max(0, tonumber(giantTier.holdPenalty) or 0.08)
+		if thrashMult > 1.0 then
+			thrashMult = math.floor((thrashMult + 0.18) * 100 + 0.5) / 100
+		end
 	end
 
-	-- Stronger Rod Tier (1..6) & Upgrade Level (1..5) boost forward tapPower AND reduce fish pullback resistance!
-	local tapPower = math.floor((1.0 + (rod.order - 1) * 0.16 + (lvl - 1) * 0.18) * 100 + 0.5) / 100
+	-- Stronger Rod Tier (1..6) & Upgrade Level (1..5) boost forward tapPower, calm pullback, AND significantly raise Hold Chance!
+	local tapPower = math.floor((1.0 + (rod.order - 1) * 0.15 + (lvl - 1) * 0.16) * 100 + 0.5) / 100
 	local effectiveTaps = math.max(1, math.ceil(baseTaps / tapPower))
-	local rodCalmFactor = math.clamp(1.0 - (rod.order - 1) * 0.065 - (lvl - 1) * 0.055, 0.48, 1.0)
-	local pullBackPerSec = math.max(0.04, math.floor((basePull * rodCalmFactor) * 1000 + 0.5) / 1000)
-	local startProgress = 0.28
-	-- Normalized forward progress gain per tap (so filling from 0.28 -> 1.00 scales cleanly with rarity & rod power!)
-	local tapGainPct = math.clamp(math.floor(((0.76 * tapPower) / math.max(1, baseTaps)) * 1000 + 0.5) / 1000, 0.055, 0.52)
+	local rodCalmFactor = math.clamp(1.0 - (rod.order - 1) * 0.055 - (lvl - 1) * 0.045, 0.56, 1.0)
+	local pullBackPerSec = math.max(0.06, math.floor((basePull * rodCalmFactor) * 1000 + 0.5) / 1000)
+	local startProgress = 0.22
+	-- Normalized forward progress gain per tap (filling from 0.22 -> 1.00 requires active fast tapping!)
+	local tapGainPct = math.clamp(math.floor(((0.80 * tapPower) / math.max(1, baseTaps)) * 1000 + 0.5) / 1000, 0.042, 0.34)
+
+	-- Real Catch Hold Chance (line-snap risk if under-geared; upgraded rods + manual Hot Streak reward skilled players!)
+	local rodHoldBonus = (rod.order - 1) * 0.07 + (lvl - 1) * 0.045
+	local holdChance = math.clamp(math.floor((baseHold + rodHoldBonus - giantPenalty) * 1000 + 0.5) / 1000, 0.15, 0.96)
+	local holdChancePct = math.floor(holdChance * 100 + 0.5)
 
 	-- High-Tier Auto-Tap cadence (CaptainRod, GoldenBrickRod, PrismaticIndexRod only):
 	local baseAuto = BASE_AUTO_TAP_BY_ORDER[rod.order]
 	local hasAutoTap = baseAuto ~= nil
 	local autoTapInterval: number? = nil
 	if baseAuto then
-		autoTapInterval = math.max(0.26, math.floor((baseAuto * (1 - (lvl - 1) * 0.06)) * 100 + 0.5) / 100)
+		autoTapInterval = math.max(0.28, math.floor((baseAuto * (1 - (lvl - 1) * 0.055)) * 100 + 0.5) / 100)
 	end
 
 	return {
@@ -332,12 +396,16 @@ local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number
 		tapPower = tapPower,
 		effectiveTaps = effectiveTaps,
 		windowSeconds = maxFight,
-		holdChance = 1.0, -- 100% GUARANTEED catch once you fill the Tug-of-War bar!
-		holdChancePct = 100,
+		holdChance = holdChance,
+		holdChancePct = holdChancePct,
+		streakHoldBonus = 0.12,
 		startProgress = startProgress,
 		pullBackPerSec = pullBackPerSec,
 		tapGainPct = tapGainPct,
 		maxFightSeconds = maxFight,
+		thrashPeriod = thrashPeriod,
+		thrashDuration = thrashDuration,
+		thrashMult = thrashMult,
 		canAutoTap = hasAutoTap,
 		autoTapInterval = autoTapInterval,
 	}
@@ -369,6 +437,8 @@ return {
 	getRodStats = getRodStats,
 	getUpgradeCost = getUpgradeCost,
 	getCatchChallenge = getCatchChallenge,
+	getThrashState = getThrashState,
+	getStreakHoldBonus = getStreakHoldBonus,
 	getAutoFishReelInterval = getAutoFishReelInterval,
 	canUseAutoTap = canUseAutoTap,
 	canUseCatchFilter = canUseCatchFilter,

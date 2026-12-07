@@ -48,6 +48,7 @@ local rodPrompt: ProximityPrompt? = nil
 local boatPrompt: ProximityPrompt? = nil
 local bucketRing: any = nil
 local marketRing: any = nil
+local marketRingRadius = 0
 
 local cardFrame: Frame
 local cardScale: UIScale
@@ -81,6 +82,7 @@ local function clearRings()
 	if marketRing then
 		marketRing.model:Destroy()
 		marketRing = nil
+		marketRingRadius = 0
 	end
 end
 
@@ -227,21 +229,31 @@ local function refreshRings()
 		bucketRing = nil
 	end
 
-	-- 3. Market Customer upgrade ring (while customerLevel < 3)
+	-- 3. Market Customer upgrade ring (while customerLevel < max; keep sleek & strictly flat on the boardwalk!)
 	local cLvl = tonumber(state.customerLevel) or 1
 	local nextCust = HarborConfig.Market.customerLevels[cLvl + 1]
 	if nextCust then
 		local npcSpot = plot:FindFirstChild("NpcCounter", true)
 		if npcSpot and npcSpot:IsA("BasePart") then
-			if not marketRing then
+			local desiredRadius = if cLvl >= 7 then 3.6 else 5.2
+			local targetPos = if cLvl >= 7
+				then (npcSpot.CFrame * CFrame.new(0, 0, 2.2)).Position
+				else npcSpot.Position
+			targetPos = Vector3.new(targetPos.X, npcSpot.Position.Y, targetPos.Z)
+			if not marketRing or math.abs(marketRingRadius - desiredRadius) > 0.05 then
+				if marketRing then
+					marketRing.model:Destroy()
+				end
 				marketRing = HarborPropBuilder.buildRadiusRing(
-					CFrame.new(npcSpot.Position),
-					5.5,
+					CFrame.new(targetPos),
+					desiredRadius,
 					false
 				)
 				marketRing.model.Parent = ringsFolder
-			elseif (marketRing.model:GetPivot().Position - npcSpot.Position).Magnitude > 0.2 then
-				marketRing.model:PivotTo(CFrame.new(npcSpot.Position))
+				marketRingRadius = desiredRadius
+			elseif (marketRing.model:GetPivot().Position - (targetPos + Vector3.new(0, 0.16, 0))).Magnitude > 0.2 then
+				-- Preserve 90-deg Z rotation so the Cylinder disc ALWAYS stays flat on the ground (never stands upright!)
+				marketRing.model:PivotTo(CFrame.new(targetPos + Vector3.new(0, 0.16, 0)) * CFrame.Angles(0, 0, math.rad(90)))
 			end
 			local pLvl = math.max(1, math.floor(tonumber(state.level) or 1))
 			local pearls = tonumber(state.pearls) or 0
@@ -259,6 +271,7 @@ local function refreshRings()
 	elseif marketRing then
 		marketRing.model:Destroy()
 		marketRing = nil
+		marketRingRadius = 0
 	end
 end
 
@@ -283,12 +296,15 @@ local function updateCard(offer: ActiveOffer?)
 
 	titleLabel.Text = offer.title
 	if offer.lockMsg then
-		subLabel.Text = "🔒 " .. offer.lockMsg .. " • " .. costTxt
+		local compactLock = if offer.lockBadge
+			then offer.lockMsg
+			else string.format("Lv.%d Required", offer.requiredLevel or 1)
+		subLabel.Text = "🔒 " .. compactLock .. " • " .. costTxt
 		buyBtn.Text = offer.lockBadge or string.format("🔒 LV.%d", offer.requiredLevel or 1)
 		buyBtn.BackgroundColor3 = Palette.Colors.PanelDark
 	else
 		subLabel.Text = offer.subtitle
-		buyBtn.Text = string.format("%s %s", offer.buttonVerb, costTxt)
+		buyBtn.Text = string.format("%s\n%s", offer.buttonVerb, costTxt)
 		buyBtn.BackgroundColor3 = if canAfford then Palette.Colors.Success else Palette.Colors.PanelDark
 	end
 
@@ -429,8 +445,8 @@ function PlotUpgradeController.Init()
 
 	cardFrame = ChunkyUI.createPanel({
 		name = "RadiusUpgradeCard",
-		size = UDim2.fromOffset(316, 60),
-		position = UDim2.new(0.5, 0, 1, -70),
+		size = UDim2.fromOffset(372, 68),
+		position = UDim2.new(0.5, 0, 1, -112),
 		anchorPoint = Vector2.new(0.5, 1),
 		bgColor = Palette.Colors.DarkPanelBg or Palette.Colors.PanelDark,
 		parent = gui,
@@ -449,10 +465,10 @@ function PlotUpgradeController.Init()
 		local vpH = if cam then cam.ViewportSize.Y else 720
 		local isCompact = vpH <= 500
 		targetCardScale = if isCompact
-			then math.clamp(math.min(vpW / 960, vpH / 520), 0.64, 0.78)
-			else math.clamp(math.min(vpW / 900, vpH / 540), 0.78, 0.96)
+			then math.clamp(math.min(vpW / 1040, vpH / 520), 0.62, 0.76)
+			else math.clamp(math.min(vpW / 960, vpH / 560), 0.78, 0.96)
 		cardScale.Scale = targetCardScale
-		cardFrame.Position = UDim2.new(0.5, 0, 1, if isCompact then -72 else -86)
+		cardFrame.Position = UDim2.new(0.5, 0, 1, if isCompact then -88 else -114)
 	end
 	local function hookUpgradeCam()
 		local cam = workspace.CurrentCamera
@@ -467,7 +483,7 @@ function PlotUpgradeController.Init()
 	titleLabel = ChunkyUI.createLabel({
 		name = "Title",
 		text = "SPRING AUTO ROD #1",
-		size = UDim2.new(1, -130, 0, 22),
+		size = UDim2.new(1, -156, 0, 22),
 		position = UDim2.new(0, 10, 0, 7),
 		textColor = Color3.fromRGB(255, 255, 255),
 		textSize = 14,
@@ -477,12 +493,17 @@ function PlotUpgradeController.Init()
 		stroke = true,
 	})
 	titleLabel.TextWrapped = false
-	titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	titleLabel.TextScaled = true
+	titleLabel.TextTruncate = Enum.TextTruncate.None
+	local titleSizeCap = Instance.new("UITextSizeConstraint")
+	titleSizeCap.MinTextSize = 8
+	titleSizeCap.MaxTextSize = 14
+	titleSizeCap.Parent = titleLabel
 
 	subLabel = ChunkyUI.createLabel({
 		name = "Subtitle",
 		text = "Fishes automatically into your Bucket!",
-		size = UDim2.new(1, -130, 0, 24),
+		size = UDim2.new(1, -156, 0, 32),
 		position = UDim2.new(0, 10, 0, 30),
 		textColor = Color3.fromRGB(186, 194, 210),
 		textSize = 11,
@@ -495,13 +516,13 @@ function PlotUpgradeController.Init()
 
 	buyBtn = ChunkyUI.createGlossyButton({
 		name = "BuyBtn",
-		text = "PLANT $75",
-		size = UDim2.fromOffset(108, 40),
+		text = "PLANT\n$75",
+		size = UDim2.fromOffset(136, 46),
 		position = UDim2.new(1, -10, 0.5, 0),
 		anchorPoint = Vector2.new(1, 0.5),
 		color = Palette.Colors.Success,
 		font = Palette.Fonts.Body,
-		textSize = 13,
+		textSize = 12,
 		parent = cardFrame,
 		zIndex = 14,
 		onClick = function()
@@ -510,6 +531,19 @@ function PlotUpgradeController.Init()
 			end
 		end,
 	})
+	buyBtn.TextWrapped = true
+	buyBtn.TextScaled = true
+	buyBtn.TextTruncate = Enum.TextTruncate.None
+	local buyBtnPad = Instance.new("UIPadding")
+	buyBtnPad.PaddingLeft = UDim.new(0, 6)
+	buyBtnPad.PaddingRight = UDim.new(0, 6)
+	buyBtnPad.PaddingTop = UDim.new(0, 3)
+	buyBtnPad.PaddingBottom = UDim.new(0, 3)
+	buyBtnPad.Parent = buyBtn
+	local buyBtnCap = Instance.new("UITextSizeConstraint")
+	buyBtnCap.MinTextSize = 9
+	buyBtnCap.MaxTextSize = 13
+	buyBtnCap.Parent = buyBtn
 
 	UIState.onChanged(function()
 		updateCard(evaluateProximity())

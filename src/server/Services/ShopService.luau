@@ -64,6 +64,22 @@ local function isNearHarborShop(player: Player): boolean
 	return (hrp.Position - ref.Position).Magnitude <= HarborConfig.Interaction.harborShopRange
 end
 
+local function isNearOwnQuartermaster(player: Player): boolean
+	local plotModel = PlotService.getPlot(player)
+	local char = player.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	if plotModel and hrp then
+		local mc = plotModel:FindFirstChild("MarketCounter", true)
+		if mc and mc:IsA("BasePart") then
+			local merchantPos = (mc.CFrame * CFrame.new(-36.5, 0, 4.8)).Position
+			if (hrp.Position - merchantPos).Magnitude <= 24 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 local function sendError(player: Player, code: string, message: string)
 	Net.get("ActionError"):FireClient(player, {
 		code = code,
@@ -230,20 +246,7 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			return false, "Unknown Auto-Collect pass"
 		end
 		-- Sold exclusively at the player's own plot Harbor Quartermaster NPC!
-		local nearQuartermaster = false
-		local plotModel = PlotService.getPlot(player)
-		local char = player.Character
-		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-		if plotModel and hrp then
-			local mc = plotModel:FindFirstChild("MarketCounter", true)
-			if mc and mc:IsA("BasePart") then
-				local merchantPos = (mc.CFrame * CFrame.new(-36.5, 0, 4.8)).Position
-				if (hrp.Position - merchantPos).Magnitude <= 24 then
-					nearQuartermaster = true
-				end
-			end
-		end
-		if not nearQuartermaster then
+		if not isNearOwnQuartermaster(player) then
 			sendError(player, "GoToQuartermaster", "Walk to your plot's Harbor Quartermaster to buy Auto-Collect Passes!")
 			return false, "Must be at Harbor Quartermaster"
 		end
@@ -283,6 +286,11 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		local pack = HarborConfig.DoubleCashPasses.ById[itemId]
 		if not pack then
 			return false, "Unknown 2x Cash boost"
+		end
+		-- Sold exclusively at the player's own plot Harbor Quartermaster Merchant!
+		if not isNearOwnQuartermaster(player) then
+			sendError(player, "GoToQuartermaster", "Walk to your plot's Harbor Quartermaster to buy 2× Cash Boosts!")
+			return false, "Must be at Harbor Quartermaster"
 		end
 		local remSec = DataService.getDoubleCashRemaining(data)
 		local maxSec = HarborConfig.DoubleCashPasses.maxDurationSeconds

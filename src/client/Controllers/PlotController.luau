@@ -101,6 +101,17 @@ type PlotVisuals = {
 		billboardBg: Frame,
 		billboardLabel: TextLabel,
 	}?,
+	storageChest: {
+		model: Model,
+		level: number,
+		lidPivot: Model?,
+		lidBaseCF: CFrame?,
+		promptPart: BasePart,
+		prompt: ProximityPrompt,
+		billboard: BillboardGui,
+		billboardLabel: TextLabel,
+		fillGlow: BasePart?,
+	}?,
 	marketUpgradeProps: Model?,
 	marketUpgradeLevel: number,
 	cashPile: {
@@ -217,6 +228,10 @@ local function clearPlotDynamicProps(pv: PlotVisuals)
 	if pv.bucket then
 		pv.bucket.model:Destroy()
 		pv.bucket = nil
+	end
+	if pv.storageChest then
+		pv.storageChest.model:Destroy()
+		pv.storageChest = nil
 	end
 	if pv.pierNet then
 		if pv.pierNet.model.Parent then
@@ -617,6 +632,109 @@ local function syncBucket(pv: PlotVisuals, count: number, capacity: number, buck
 	else
 		b.billboardBg.BackgroundColor3 = Palette.Colors.Water
 		b.billboardLabel.Text = string.format("BUCKET\n%d / %d", count, cap)
+	end
+end
+
+local function syncStorageChest(pv: PlotVisuals, chestLevel: number, count: number, capacity: number, isOwner: boolean)
+	local safeLvl = math.clamp(math.floor(chestLevel or 0), 0, #HarborConfig.Chest.levels)
+	local counter = getPart(pv.plotModel, "MarketCounter")
+	if not counter then
+		return
+	end
+
+	if pv.storageChest and (pv.storageChest.level ~= safeLvl or not pv.storageChest.model.Parent) then
+		pv.storageChest.model:Destroy()
+		pv.storageChest = nil
+	end
+
+	if not pv.storageChest then
+		local chestCF = HarborConfig.Chest.getChestCFrame(counter.CFrame)
+		local built = HarborPropBuilder.buildStorageChest(chestCF, safeLvl)
+		built.model.Parent = pv.folder
+
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = "ChestPrompt"
+		prompt.ObjectText = if safeLvl <= 0 then "Storage Chest Pad" else "Storage Chest"
+		prompt.ActionText = if safeLvl <= 0 then "Buy Chest" else "Open Chest"
+		prompt.MaxActivationDistance = 15
+		prompt.HoldDuration = 0
+		prompt.RequiresLineOfSight = false
+		prompt.Style = Enum.ProximityPromptStyle.Custom
+		prompt.Enabled = isOwner
+		prompt.Parent = built.promptPart
+
+		pv.storageChest = {
+			model = built.model,
+			level = safeLvl,
+			lidPivot = built.lidPivot,
+			lidBaseCF = built.lidBaseCF,
+			promptPart = built.promptPart,
+			prompt = prompt,
+			billboard = built.billboard,
+			billboardLabel = built.billboardLabel,
+			fillGlow = built.fillGlow,
+		}
+	end
+
+	local sc = pv.storageChest
+	if not sc then
+		return
+	end
+	sc.prompt.Enabled = isOwner
+	sc.billboard.Enabled = isOwner
+	if safeLvl <= 0 then
+		local lv1 = HarborConfig.Chest.levels[1]
+		sc.billboardLabel.Text = string.format("📦 BUY CHEST (%s)", Format.money(if lv1 then lv1.price else 2500))
+	else
+		local cap = math.max(1, capacity)
+		sc.billboardLabel.Text = if count >= cap
+			then string.format("📦 FULL! %d/%d", count, cap)
+			else string.format("📦 CHEST %d/%d", count, cap)
+		if sc.fillGlow and sc.fillGlow.Parent then
+			sc.fillGlow.Transparency = if count > 0 then 0.35 else 0.88
+		end
+	end
+end
+
+local function animatePlotChestArrival(plotId: number, movedCount: number)
+	local pv = plotsById[plotId]
+	if not pv or not pv.storageChest or not isPlotWithinRenderDistance(pv.plotModel) then
+		return
+	end
+	local sc = pv.storageChest
+	if sc.fillGlow and sc.fillGlow.Parent then
+		sc.fillGlow.Transparency = 0.05
+	end
+	local anchorPos = sc.promptPart.Position
+	EffectsController.spawnFloatingText(
+		anchorPos + Vector3.new(0, 2.6, 0),
+		string.format("👻 +%d Fish Delivered!", movedCount),
+		Color3.fromRGB(112, 242, 255)
+	)
+	if sc.lidPivot and sc.lidBaseCF and sc.lidPivot.Parent then
+		local pivot = sc.lidPivot
+		local baseCF = sc.lidBaseCF
+		task.spawn(function()
+			local dur = 0.65
+			local startAt = os.clock()
+			while true do
+				local a = math.clamp((os.clock() - startAt) / dur, 0, 1)
+				if not pivot.Parent then
+					break
+				end
+				-- Smooth bounce-open then close lid!
+				local openRad = math.sin(a * math.pi) * math.rad(-44)
+				pivot:PivotTo(baseCF * CFrame.Angles(openRad, 0, 0))
+				if a >= 1 then
+					pivot:PivotTo(baseCF)
+					break
+				end
+				RunService.RenderStepped:Wait()
+			end
+			if sc.fillGlow and sc.fillGlow.Parent then
+				sc.fillGlow.Transparency = 0.35
+			end
+		end)
 	end
 end
 
@@ -1118,11 +1236,15 @@ local function refreshPlotVisuals(pv: PlotVisuals)
 	local aqCap = tonumber(pv.plotModel:GetAttribute("AquariumCapacity")) or HarborConfig.Aquarium.levels[1].capacity
 	local aqBonusPct = tonumber(pv.plotModel:GetAttribute("AquariumBonusPct")) or 0
 	local aqFishJson = tostring(pv.plotModel:GetAttribute("AquariumFishJson") or "[]")
+	local chestLevel = tonumber(pv.plotModel:GetAttribute("ChestLevel")) or 0
+	local chestCount = tonumber(pv.plotModel:GetAttribute("ChestCount")) or 0
+	local chestCap = tonumber(pv.plotModel:GetAttribute("ChestCapacity")) or 0
 
 	syncRods(pv, autoRods, spotRodIds, spotRodLevels, isOwner)
 	syncBagMerchant(pv, isOwner)
 	syncAquarium(pv, aqLevel, aqCount, aqCap, aqBonusPct, aqFishJson, isOwner)
 	syncBucket(pv, bucketCount, bucketCap, bucketLevel)
+	syncStorageChest(pv, chestLevel, chestCount, chestCap, isOwner)
 
 	-- Single Unified Shoreline-Mounted 3D Pier Net (anchored in MarketCounter-local coords facing -Z over PlotWater;
 	-- visually evolves across Scoop Lv.1-2 -> Lv.3-4 -> Lv.5 MAX, replicated multiplayer via PierNetSpec!)
@@ -1805,6 +1927,7 @@ local function handleCustomerSpawn(payload: any)
 	local customerId = tostring(payload.customerId or "")
 	local rigIndex = tonumber(payload.rigIndex) or 1
 	local isVip = payload.isVip == true
+	local isBigBuyer = payload.isBigBuyer == true
 	local slotIndex = tonumber(payload.slotIndex) or 1
 	local maxSlots = math.max(3, tonumber(payload.maxSlots) or 3)
 	local walkSeconds = tonumber(payload.walkSeconds) or HarborConfig.Market.walkSeconds
@@ -1837,7 +1960,7 @@ local function handleCustomerSpawn(payload: any)
 	end
 
 	-- Exact non-overlapping counter slot positioning across the counter using plot-local axes (auto-mirrors Plot5..Plot8!)
-	local slotSpacing = if maxSlots >= 4 then 3.5 else 4.2
+	local slotSpacing = if maxSlots >= 6 then 2.8 elseif maxSlots == 5 then 3.1 elseif maxSlots == 4 then 3.5 else 4.2
 	local slotOffset = (slotIndex - (maxSlots + 1) * 0.5) * slotSpacing
 	local hipY = hum.HipHeight + hrp.Size.Y * 0.5
 
@@ -1912,6 +2035,8 @@ local function handleCustomerSpawn(payload: any)
 			vipSp.LightEmission = 0.9
 			vipSp.Parent = hrp
 		end
+	elseif isBigBuyer then
+		showNpcReactionBubble(npc, "🛒 BIG BUYER!", Palette.Colors.HeaderGold)
 	end
 
 	-- Always face straight into the stall counter on ALL 8 plots (never diagonally sideways or backwards!)
@@ -1968,7 +2093,10 @@ local function handleCustomerPurchase(payload: any)
 		end
 	end
 
-	-- Coin flying into the Cash Register (VIP Buyers launch a 3-coin golden arc fountain + celebration ring!)
+	-- Coin flying into the Cash Register (VIP Buyers & Big Sales launch a multi-coin golden arc fountain!)
+	local isBigSale = payload.isBigSale == true
+	local boughtCount = tonumber(payload.purchasedCount) or #uids
+	local emptiedStall = payload.emptiedStall == true
 	if pv and totalValue > 0 and isPlotWithinRenderDistance(pv.plotModel) then
 		local reg = getPart(pv.plotModel, "CashRegister")
 		local fromPos = if npc and npc.hrp then (npc.hrp.Position + Vector3.new(0, 1.5, 0))
@@ -1976,27 +2104,36 @@ local function handleCustomerPurchase(payload: any)
 			else nil
 		if reg and fromPos then
 			local targetPos = reg.Position + Vector3.new(0, 1.6, 0)
-			if payload.isVip == true then
+			if payload.isVip == true or isBigSale or boughtCount >= 4 then
 				spawnVipCelebrationRing(fromPos)
 				flyCoinToRegister(fromPos, targetPos, totalValue, true)
-				task.delay(0.10, function() flyCoinToRegister(fromPos + Vector3.new(0.6, 0.4, 0), targetPos, 0, false) end)
-				task.delay(0.20, function() flyCoinToRegister(fromPos + Vector3.new(-0.6, 0.6, 0), targetPos, 0, false) end)
+				task.delay(0.08, function() flyCoinToRegister(fromPos + Vector3.new(0.7, 0.4, 0), targetPos, 0, false) end)
+				task.delay(0.16, function() flyCoinToRegister(fromPos + Vector3.new(-0.7, 0.6, 0), targetPos, 0, false) end)
+				if isBigSale and boughtCount >= 8 then
+					task.delay(0.24, function() flyCoinToRegister(fromPos + Vector3.new(0.0, 0.9, 0.4), targetPos, 0, false) end)
+				end
 			else
 				flyCoinToRegister(fromPos, targetPos, totalValue, true)
 			end
-			-- Show crisp Sale XP, 2× Cash Boost callout & Lv.12 Auto-Collect pop right above the owner's Cash Register!
+			-- Show crisp Big Sale, Sale XP, 2× Cash Boost callout & Auto-Collect pop right above the owner's Cash Register!
 			local saleXp = tonumber(payload.saleXp) or 0
 			local is2x = payload.isDoubleCash == true
-			if pv.ownerUserId == Players.LocalPlayer.UserId and (saleXp > 0 or is2x) then
+			if pv.ownerUserId == Players.LocalPlayer.UserId and (isBigSale or saleXp > 0 or is2x) then
 				local multTag = if is2x then " (2×!)" else ""
-				local tag = if payload.autoCollected == true
-					then string.format("💰 +%s%s • +%d XP", Format.money(totalValue), multTag, saleXp)
-					elseif is2x then string.format("💰 +%s (2×!) • +%d XP", Format.money(totalValue), saleXp)
-					else string.format("+%d XP", saleXp)
+				local tag: string
+				if isBigSale then
+					tag = string.format("🛒 BIG SALE ×%d • +%s%s!", boughtCount, Format.money(totalValue), multTag)
+				elseif payload.autoCollected == true then
+					tag = string.format("💰 +%s%s • +%d XP", Format.money(totalValue), multTag, saleXp)
+				elseif is2x then
+					tag = string.format("💰 +%s (2×!) • +%d XP", Format.money(totalValue), saleXp)
+				else
+					tag = string.format("+%d XP", saleXp)
+				end
 				EffectsController.spawnFloatingText(
 					targetPos + Vector3.new(0, 1.8, 0),
 					tag,
-					if is2x then Palette.Colors.HeaderGold else Palette.Colors.HarborBrass
+					if isBigSale or is2x then Palette.Colors.HeaderGold else Palette.Colors.HarborBrass
 				)
 			end
 		end
@@ -2014,7 +2151,12 @@ local function handleCustomerPurchase(payload: any)
 			local isRare = type(payload.leadRarity) == "string" and RarityConfig.RareOrBetter[payload.leadRarity] == true
 
 			if isVip then
-				showNpcReactionBubble(npc, "⭐ VIP TIP +25%!", Palette.Colors.Highlight)
+				local vipTxt = if boughtCount > 1 then string.format("⭐ VIP ×%d +25%%!", boughtCount) else "⭐ VIP TIP +25%!"
+				showNpcReactionBubble(npc, vipTxt, Palette.Colors.Highlight)
+			elseif isBigSale and emptiedStall and boughtCount >= 3 then
+				showNpcReactionBubble(npc, string.format("🔥 BOUGHT OUT! ×%d!", boughtCount), Palette.Colors.HeaderGold)
+			elseif isBigSale then
+				showNpcReactionBubble(npc, string.format("🛒 BIG ORDER! ×%d!", boughtCount), Palette.Colors.HeaderGold)
 			elseif isInDemand then
 				showNpcReactionBubble(npc, "🔥 IN DEMAND!", Palette.Colors.DangerAlert)
 			elseif hasMut then
@@ -2138,6 +2280,7 @@ local function bindPlot(plotModel: Model)
 		bagMerchantBaseCF = nil,
 		aquarium = nil,
 		bucket = nil,
+		storageChest = nil,
 		marketUpgradeProps = nil,
 		marketUpgradeLevel = 0,
 		cashPile = nil,
@@ -2512,6 +2655,16 @@ function PlotController.Init()
 	end)
 
 	-- Refresh owner-only markers AND belt-and-suspenders full own-plot visual refresh on StateSync (guarantees Stall/Dock/Aquarium tiers on relog!)
+	Net.get("ChestDelivered").OnClientEvent:Connect(function(payload)
+		if type(payload) == "table" then
+			local pid = tonumber(payload.plotId) or 0
+			local moved = tonumber(payload.moved) or 0
+			if pid > 0 and moved > 0 then
+				animatePlotChestArrival(pid, moved)
+			end
+		end
+	end)
+
 	State.onChanged(function()
 		local ownId = State.getPlotId()
 		if ownId > 0 and plotsById[ownId] then

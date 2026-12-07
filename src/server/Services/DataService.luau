@@ -57,6 +57,7 @@ export type PlayerSettings = {
 	autoTap: boolean?,
 	autoFish: boolean?,
 	autoStock: boolean?,
+	autoStockChest: boolean?,
 }
 
 export type ActiveLuckBoost = {
@@ -103,6 +104,8 @@ export type PlayerData = {
 	bucketContents: { CaughtFish },
 	aquariumLevel: number,
 	aquariumContents: { CaughtFish },
+	chestLevel: number, -- 0 = unowned pad, 1..4 = purchasable/upgradable Harbor Storage Chest!
+	chestContents: { CaughtFish },
 	marketStock: { CaughtFish },
 	registerCash: number,
 	customerLevel: number,
@@ -134,7 +137,7 @@ export type PlayerData = {
 }
 
 local STORE_NAME = "RunAFishingHarbor_v1"
-local CURRENT_SCHEMA_VERSION = 7
+local CURRENT_SCHEMA_VERSION = 8
 local SESSION_LOCK_TIMEOUT = 180
 local AUTOSAVE_INTERVAL = 60
 local MIN_SAVE_INTERVAL = 6.2 -- Respects Roblox's 6s per-key DataStore write cooldown
@@ -210,6 +213,7 @@ function DataService.createDefaultData(): PlayerData
 			autoTap = true,
 			autoFish = false,
 			autoStock = true,
+			autoStockChest = false,
 		},
 		autoRods = 0,
 		autoRodTier = 1,
@@ -222,6 +226,8 @@ function DataService.createDefaultData(): PlayerData
 		bucketContents = {},
 		aquariumLevel = 1,
 		aquariumContents = {},
+		chestLevel = 0,
+		chestContents = {},
 		marketStock = {},
 		registerCash = 0,
 		customerLevel = 1,
@@ -601,11 +607,13 @@ function DataService.reconcile(saved: any): PlayerData
 	merged.autoRodRods = cleanSpotRods
 	merged.bucketLevel = math.clamp(math.floor(tonumber(merged.bucketLevel) or 1), 1, #HarborConfig.Bucket.levels)
 	merged.aquariumLevel = math.clamp(math.floor(tonumber(merged.aquariumLevel) or 1), 1, #HarborConfig.Aquarium.levels)
+	merged.chestLevel = math.clamp(math.floor(tonumber(merged.chestLevel) or 0), 0, #HarborConfig.Chest.levels)
 	merged.customerLevel = math.clamp(math.floor(tonumber(merged.customerLevel) or 1), 1, #HarborConfig.Market.customerLevels)
 	merged.registerCash = math.max(0, math.floor(tonumber(merged.registerCash) or 0))
 	merged.bagContents = sanitizeFishArray(merged.bagContents)
 	merged.bucketContents = sanitizeFishArray(merged.bucketContents)
 	merged.aquariumContents = sanitizeFishArray(merged.aquariumContents)
+	merged.chestContents = sanitizeFishArray(merged.chestContents)
 	merged.marketStock = sanitizeFishArray(merged.marketStock)
 
 	-- Sanitize Minecraft-style persistent fish hotbar slots ("2".."5" -> fish.uid; Slot 1 is always Fishing Rod).
@@ -648,6 +656,7 @@ function DataService.reconcile(saved: any): PlayerData
 		autoTap = rawSettings.autoTap ~= false,
 		autoFish = rawSettings.autoFish == true,
 		autoStock = rawSettings.autoStock ~= false,
+		autoStockChest = rawSettings.autoStockChest == true,
 	}
 
 	-- Migration v6 -> v7: slower XP curve + level gates. Convert lifetime XP from the OLD curve to the
@@ -1206,6 +1215,16 @@ function DataService.onStateSynced(cb: (Player, PlayerData) -> ())
 	table.insert(onStateSyncedCallbacks, cb)
 end
 
+-- Pure helper: Storage Chest capacity (0 when unowned Lv.0, 40..450 for Lv.1..4)
+function DataService.getChestCapacity(data: PlayerData): number
+	local lvl = math.floor(tonumber(data.chestLevel) or 0)
+	if lvl <= 0 then
+		return 0
+	end
+	local tier = HarborConfig.Chest.levels[math.clamp(lvl, 1, #HarborConfig.Chest.levels)]
+	return if tier then tier.capacity else 40
+end
+
 -- Pure, unit-testable Timed Auto-Collect Cash helpers (Lv.12 unlock + Cash & Pearls purchase, hard 8-hour cap!)
 function DataService.getAutoCollectRemaining(data: PlayerData, nowSec: number?): number
 	local now = nowSec or os.time()
@@ -1314,6 +1333,10 @@ function DataService.syncClient(player: Player)
 		aquariumCount = #(data.aquariumContents or {}),
 		aquariumCapacity = DataService.getAquariumCapacity(data),
 		aquariumBonusPct = math.floor(DataService.getAquariumMarketBonus(data) * 100 + 0.5),
+		chestLevel = data.chestLevel or 0,
+		chestContents = data.chestContents or {},
+		chestCount = #(data.chestContents or {}),
+		chestCapacity = DataService.getChestCapacity(data),
 		stockCount = #data.marketStock,
 		stockCapacity = DataService.getMarketStockCapacity(data),
 		registerCash = data.registerCash,
@@ -1491,6 +1514,9 @@ function DataService.Init()
 		end
 		if type(patch.autoStock) == "boolean" and DataService.isAutoCollectActive(data) then
 			data.settings.autoStock = patch.autoStock
+		end
+		if type(patch.autoStockChest) == "boolean" then
+			data.settings.autoStockChest = patch.autoStockChest
 		end
 		DataService.syncClient(player)
 	end)

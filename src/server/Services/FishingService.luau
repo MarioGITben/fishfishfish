@@ -43,6 +43,9 @@ type CastState = {
 	manualStreak: number,
 	lastManualTapAt: number,
 	holdChance: number,
+	thrashPeriod: number,
+	thrashDuration: number,
+	thrashMult: number,
 	canAutoTap: boolean,
 	autoTapInterval: number,
 	extraPearlChance: number,
@@ -253,7 +256,15 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 		tapsRequired = 1,
 		tapPower = 1,
 		progress = 0,
+		pullBackPerSec = 0.14,
+		tapGainPct = 0.25,
+		lastProgressTick = 0,
+		manualStreak = 0,
+		lastManualTapAt = 0,
 		holdChance = 1.0,
+		thrashPeriod = 0,
+		thrashDuration = 0,
+		thrashMult = 1.0,
 		canAutoTap = false,
 		autoTapInterval = 0.52,
 		extraPearlChance = 0,
@@ -328,21 +339,22 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 			-- Unified Rarity Tier + Min Weight Catch Filter:
 			-- Applies STRICTLY while Player Auto-Fishing is ON (manual casts always catch everything; Auto-Rods are NEVER filtered!)
 			local playerAutoFish = type(liveData.settings) == "table" and liveData.settings.autoFish == true
-			if playerAutoFish and not current.isFirstCatch and RodsConfig.canUseCatchFilter(liveData.equippedRod) then
+			local normFilter = CatchFilter.normalize(liveData.catchFilter)
+			local filterActive = CatchFilter.isActive(normFilter)
+			if playerAutoFish and filterActive and RodsConfig.canUseCatchFilter(liveData.equippedRod) then
 				local idxEntry = if type(liveData.index) == "table" then liveData.index[roll.fishId] else nil
 				local isNewIdx = (idxEntry == nil) or ((tonumber(idxEntry.caught) or 0) <= 0)
 				local activeBountyId = if type(liveData.bounty) == "table" then liveData.bounty.fishId else nil
-				local shouldSkip, skipReason = CatchFilter.evaluateSkip(liveData.catchFilter, roll, {
+				local shouldSkip, skipReason = CatchFilter.evaluateSkip(normFilter, roll, {
 					isNewIndex = isNewIdx,
 					activeBountyFishId = activeBountyId,
 				})
 				if shouldSkip then
 					lastCastEnd[player] = os.clock()
-					local minW = if type(liveData.catchFilter) == "table" then CatchFilter.sanitizeMinWeight(liveData.catchFilter.minWeight) else 0
 					Net.get("FilterSkipped"):FireClient(player, {
 						rarity = roll.rarity,
 						weight = roll.weight,
-						minWeight = minW,
+						minWeight = normFilter.minWeight,
 						reason = skipReason or "Rarity",
 						splashPos = current.waterPoint,
 					})
@@ -376,12 +388,15 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 			current.lastProgressTick = biteNow
 			current.manualStreak = 0
 			current.lastManualTapAt = 0
-			current.holdChance = 1.0
+			current.holdChance = challenge.holdChance
+			current.thrashPeriod = challenge.thrashPeriod
+			current.thrashDuration = challenge.thrashDuration
+			current.thrashMult = challenge.thrashMult
 			current.canAutoTap = (challenge.canAutoTap == true) or playerAutoFish
 			current.autoTapInterval = effectiveAutoInterval
 			current.extraPearlChance = extraPearlChance
 
-			-- Send only rarity + unified Tug-of-War parameters to client (never leaks exact fish species before catch!)
+			-- Send only rarity + Tug-of-War, Thrash & Hold Chance parameters to client (never leaks exact fish species!)
 			Net.get("Bite"):FireClient(player, {
 				token = current.token,
 				window = current.biteWindow,
@@ -393,11 +408,15 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				tapsRequired = challenge.tapsRequired,
 				tapPower = challenge.tapPower,
 				effectiveTaps = challenge.effectiveTaps,
-				holdChancePct = 100,
+				holdChancePct = challenge.holdChancePct,
+				streakHoldBonus = challenge.streakHoldBonus,
 				startProgress = challenge.startProgress,
 				pullBackPerSec = challenge.pullBackPerSec,
 				tapGainPct = challenge.tapGainPct,
 				maxFightSeconds = challenge.maxFightSeconds,
+				thrashPeriod = challenge.thrashPeriod,
+				thrashDuration = challenge.thrashDuration,
+				thrashMult = challenge.thrashMult,
 				canAutoTap = current.canAutoTap,
 				autoTapInterval = current.autoTapInterval,
 			})
@@ -469,11 +488,13 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 		return
 	end
 
-	-- Apply exact server-authoritative continuous fish pullback since last tick!
+	-- Apply exact server-authoritative continuous fish pullback (including Rare+ Thrash Surges!) since last tick!
 	local dtTick = math.max(0, nowT - (current.lastProgressTick or nowT))
 	current.lastProgressTick = nowT
-	local pullRate = current.pullBackPerSec or 0.12
-	current.progress = math.max(0, current.progress - dtTick * pullRate)
+	local basePullRate = current.pullBackPerSec or 0.14
+	local thrashMultNow = RodsConfig.getThrashState(elapsed, current.thrashPeriod, current.thrashDuration, current.thrashMult)
+	local effectivePullRate = basePullRate * thrashMultNow
+	current.progress = math.max(0, current.progress - dtTick * effectivePullRate)
 	if current.progress <= 0.0005 then
 		local r = if current.hookedRoll then current.hookedRoll.rarity else "Common"
 		local g = if current.hookedRoll then (current.hookedRoll.sizeTier ~= nil) else false
@@ -482,7 +503,7 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 		return
 	end
 
-	-- Manual steady tapping builds a +20% HOT STREAK surge bonus!
+	-- Manual steady tapping builds a +20% HOT STREAK surge bonus AND up to +12% Catch Hold Chance!
 	local streakActive = false
 	if not isAuto then
 		if current.lastManualTapAt > 0 and (nowT - current.lastManualTapAt) <= 0.45 then
@@ -494,7 +515,8 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 		streakActive = current.manualStreak >= 4
 	end
 
-	local gain = (current.tapGainPct or 0.25) * (if streakActive then 1.20 else 1.0)
+	-- Auto-reel ticks do not gain manual streak surge (keeps active manual tapping meaningfully stronger!)
+	local gain = (current.tapGainPct or 0.20) * (if streakActive then 1.20 elseif isAuto then 0.88 else 1.0)
 	current.progress = math.min(1.0, current.progress + gain)
 
 	if current.progress < 0.999 then
@@ -502,9 +524,10 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 		Net.get("ReelProgress"):FireClient(player, {
 			token = current.token,
 			progress = current.progress,
-			pullBackPerSec = pullRate,
+			pullBackPerSec = basePullRate,
 			tapGainPct = current.tapGainPct,
 			streakActive = streakActive,
+			manualStreak = current.manualStreak,
 		})
 		if (nowT - current.lastTapBroadcast) >= 0.14 then
 			current.lastTapBroadcast = nowT
@@ -516,16 +539,56 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 		return
 	end
 
-	-- 100% Full Progress Bar = 100% GUARANTEED CATCH (zero unfair RNG line-snap!)
+	-- Server-authoritative Catch Hold Chance Roll (line-snap risk on tough fish; boosted by Rod Tier/Level + Manual Hot Streak!)
 	local roll = current.hookedRoll
 	local splashPos = current.waterPoint
 	local isFirstCatch = current.isFirstCatch
 	local extraPearlChance = current.extraPearlChance
+	local streakBonus = if not isAuto then RodsConfig.getStreakHoldBonus(current.manualStreak) else 0
+	local effectiveHold = if isFirstCatch then 1.0 else math.clamp((current.holdChance or 0.92) + streakBonus, 0.15, 0.98)
 	clearState(player, true)
+
+	if not isFirstCatch and effectiveHold < 0.999 and rng:NextNumber() > effectiveHold then
+		broadcastFishingFx(player, { phase = "End" })
+		Net.get("FishEscaped"):FireClient(player, {
+			reason = "LineSnapped",
+			rarity = if roll then roll.rarity else "Rare",
+			isGiant = if roll then (roll.sizeTier ~= nil) else false,
+			holdChancePct = math.floor(effectiveHold * 100 + 0.5),
+		})
+		return
+	end
 
 	local data = DataService.get(player)
 	if not data or not roll then
 		return
+	end
+
+	-- Post-hook safety gate: if Auto-Fishing is ON and the player tightened their filter while a fish was mid-bite,
+	-- enforce the skip right here so filtered tiers (e.g. Common Brick Perch) can NEVER slip into the Bag!
+	local autoFishNow = type(data.settings) == "table" and data.settings.autoFish == true
+	if (autoFishNow or isAuto) and RodsConfig.canUseCatchFilter(data.equippedRod) then
+		local normFilter = CatchFilter.normalize(data.catchFilter)
+		if CatchFilter.isActive(normFilter) then
+			local idxEntry = if type(data.index) == "table" then data.index[roll.fishId] else nil
+			local isNewIdx = (idxEntry == nil) or ((tonumber(idxEntry.caught) or 0) <= 0)
+			local activeBountyId = if type(data.bounty) == "table" then data.bounty.fishId else nil
+			local shouldSkip, skipReason = CatchFilter.evaluateSkip(normFilter, roll, {
+				isNewIndex = isNewIdx,
+				activeBountyFishId = activeBountyId,
+			})
+			if shouldSkip then
+				broadcastFishingFx(player, { phase = "End" })
+				Net.get("FilterSkipped"):FireClient(player, {
+					rarity = roll.rarity,
+					weight = roll.weight,
+					minWeight = normFilter.minWeight,
+					reason = skipReason or "Rarity",
+					splashPos = splashPos,
+				})
+				return
+			end
+		end
 	end
 
 	local added, _, isNewIndex, leveledUp = InventoryService.addCatch(player, roll, "Rod")
@@ -642,7 +705,9 @@ function FishingService.Start()
 			for player, st in pairs(states) do
 				if st.phase == "Biting" and st.lastProgressTick then
 					local dt = math.max(0, nowT - st.lastProgressTick)
-					local proj = st.progress - dt * (st.pullBackPerSec or 0.12)
+					local elapsedNow = math.max(0, nowT - (st.biteStartTime or nowT))
+					local tMult = RodsConfig.getThrashState(elapsedNow, st.thrashPeriod, st.thrashDuration, st.thrashMult)
+					local proj = st.progress - dt * (st.pullBackPerSec or 0.14) * tMult
 					if proj <= 0.0005 then
 						local r = if st.hookedRoll then st.hookedRoll.rarity else "Common"
 						local g = if st.hookedRoll then (st.hookedRoll.sizeTier ~= nil) else false

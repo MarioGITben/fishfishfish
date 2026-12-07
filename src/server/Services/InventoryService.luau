@@ -192,7 +192,7 @@ end
 -- Once a species is captured, it stays permanently recorded in data.index even if all copies are sold, stocked, or fused!
 function InventoryService.countOwnedSpecies(data: DataService.PlayerData, fishId: string): number
 	local n = 0
-	for _, list in ipairs({ data.bagContents, data.bucketContents, data.marketStock, data.aquariumContents }) do
+	for _, list in ipairs({ data.bagContents, data.bucketContents, data.marketStock, data.aquariumContents, data.chestContents }) do
 		if type(list) == "table" then
 			for _, item in ipairs(list) do
 				if type(item) == "table" and item.fishId == fishId then

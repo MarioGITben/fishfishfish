@@ -102,6 +102,9 @@ local function resetPlotAttributes(plotModel: Model)
 	plotModel:SetAttribute("AquariumCapacity", HarborConfig.Aquarium.levels[1].capacity)
 	plotModel:SetAttribute("AquariumBonusPct", 0)
 	plotModel:SetAttribute("AquariumFishJson", "[]")
+	plotModel:SetAttribute("ChestLevel", 0)
+	plotModel:SetAttribute("ChestCount", 0)
+	plotModel:SetAttribute("ChestCapacity", 0)
 	plotModel:SetAttribute("OwnerLevel", 1)
 	plotModel:SetAttribute("TopOwnedRodsJson", "[]")
 	plotModel:SetAttribute("TrophyFishId", "")
@@ -354,6 +357,11 @@ function PlotService.updatePlotAttributes(player: Player, data: DataService.Play
 	end
 	local aqOk, aqEncoded = pcall(HttpService.JSONEncode, HttpService, swimList)
 	plot:SetAttribute("AquariumFishJson", if aqOk then aqEncoded else "[]")
+
+	-- Replicate purchasable 4-tier Storage Chest state across all clients!
+	plot:SetAttribute("ChestLevel", data.chestLevel or 0)
+	plot:SetAttribute("ChestCount", #(data.chestContents or {}))
+	plot:SetAttribute("ChestCapacity", DataService.getChestCapacity(data))
 
 	-- Replicate owner level, top 3 owned rods (for Plot Rod Rack), and rarest discovered species (for Shoreline Trophy Figurine!)
 	plot:SetAttribute("OwnerLevel", math.max(1, math.floor(tonumber(data.level) or 1)))

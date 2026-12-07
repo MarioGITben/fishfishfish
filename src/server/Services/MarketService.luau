@@ -21,6 +21,7 @@ local DataService = require(script.Parent.DataService)
 local InventoryService = require(script.Parent.InventoryService)
 local PlotService = require(script.Parent.PlotService)
 local CustomerRigService = require(script.Parent.CustomerRigService)
+local ChestService = require(script.Parent.ChestService)
 
 type StockCallback = (Player, number) -> ()
 
@@ -98,9 +99,9 @@ function MarketService.onCustomerSale(cb: (Player, number) -> ())
 	table.insert(onCustomerSaleCallbacks, cb)
 end
 
--- Pure helper (unit-testable): Lv.8+ Auto-Stocking fills open stall slots STRICTLY from unlocked Harbor Bucket fish (Auto-Rods & Nets)!
--- NEVER touches data.bagContents (manual rod catches stay safely in the player's Inventory until stocked/sold manually!)
--- and strictly NEVER touches `locked == true` trophies so Rare+ collections stay 100% protected.
+-- Pure helper (unit-testable): Lv.8+ Auto-Stocking fills open stall slots from unlocked Harbor Bucket fish (Auto-Rods & Nets),
+-- and optionally sweeps unlocked Storage Chest fish when `data.settings.autoStockChest == true`!
+-- NEVER touches data.bagContents and strictly NEVER touches `locked == true` trophies so Rare+ collections stay 100% protected.
 function MarketService.autoStockUnlockedFish(data: DataService.PlayerData): number
 	local stockCap = DataService.getMarketStockCapacity(data)
 	local freeSlots = math.max(0, stockCap - #data.marketStock)
@@ -125,6 +126,12 @@ function MarketService.autoStockUnlockedFish(data: DataService.PlayerData): numb
 				end
 			end
 		end
+	end
+
+	-- Optional Auto-Stock from Storage Chest (toggled inside Chest UI while Auto-Idle Pass is active!)
+	if moved < freeSlots and (data.chestLevel or 0) >= 1 and type(data.settings) == "table" and data.settings.autoStockChest == true then
+		local chestMoved = ChestService.stockMarketFromChest(data)
+		moved += chestMoved
 	end
 	return moved
 end
@@ -187,25 +194,72 @@ function MarketService.stockFishFromBag(
 	return moved, nil
 end
 
--- Pure helper (unit-testable): NPC buys 1 fish (or 2-3 when stock >= multiBuyThreshold),
--- applying Market Pressure (-5%..max -25%) and rotating In-Demand (+50%) bonus.
--- VIP Buyers pick the single highest-value stocked fish and leave a +25% bonus tip!
+-- Pure helper (unit-testable): Stall-Scaled Bulk & Big Sale quantity resolver!
+-- Scales normal bundle sizes AND random Big Sale sweeps with Market Stall Level (Lv.1..10)
+-- so high-tier stalls fed by the Storage Chest empty briskly with exciting mega-orders!
+function MarketService.computeCustomerBuyCount(
+	customerLevel: number?,
+	stockCount: number,
+	isVip: boolean?,
+	customRng: Random?,
+	forcedBigSale: boolean?
+): (number, boolean)
+	local r = customRng or rng
+	if stockCount <= 0 then
+		return 0, false
+	end
+	local lvl = math.clamp(math.floor(tonumber(customerLevel) or 1), 1, #HarborConfig.Market.customerLevels)
+	local tier = HarborConfig.Market.customerLevels[lvl] or HarborConfig.Market.customerLevels[1]
+
+	if isVip then
+		local maxVip = math.max(1, tonumber((tier :: any).vipMaxBuy) or 1)
+		local buyN = if maxVip <= 1 then 1 else r:NextInteger(1, math.min(stockCount, maxVip))
+		return buyN, buyN >= 4
+	end
+
+	local bigChance = tonumber((tier :: any).bigSaleChance) or 0.16
+	local triggerBig = if forcedBigSale ~= nil
+		then (forcedBigSale and stockCount >= 2)
+		else (stockCount >= 2 and r:NextNumber() < bigChance)
+
+	if triggerBig then
+		local bigMin = math.min(stockCount, math.max(2, tonumber((tier :: any).bigSaleMin) or 3))
+		local maxFrac = tonumber((tier :: any).bigSaleMaxFraction) or 0.65
+		local capSweep = math.max(bigMin, math.ceil((tier.stockCapacity or 6) * maxFrac))
+		local bigMax = math.min(stockCount, capSweep)
+		local count = r:NextInteger(bigMin, math.max(bigMin, bigMax))
+		return count, true
+	end
+
+	local range = (tier :: any).normalBuyRange or { 1, 2 }
+	local minBuy = math.min(stockCount, math.max(1, tonumber(range[1]) or 1))
+	local maxBuy = math.min(stockCount, math.max(minBuy, tonumber(range[2]) or minBuy))
+	return r:NextInteger(minBuy, maxBuy), false
+end
+
+-- Pure helper (unit-testable): NPC buys a stall-scaled bundle or Big Sale haul,
+-- applying Market Pressure (-5%..max -25%), In-Demand (+50%), Aquarium Bonus, VIP (+25%), and 2x Cash Boost.
+-- VIP Buyers pick the highest-value stocked fish first!
 function MarketService.executeCustomerPurchase(
 	data: DataService.PlayerData,
 	customRng: Random?,
 	overrideDemandId: string?,
 	overrideNow: number?,
-	isVip: boolean?
-): ({ DataService.CaughtFish }, number, boolean)
+	isVip: boolean?,
+	forcedBigSale: boolean?
+): ({ DataService.CaughtFish }, number, boolean, boolean)
 	local r = customRng or rng
 	if #data.marketStock == 0 then
-		return {}, 0, false
+		return {}, 0, false, false
 	end
 
-	local buyCount = 1
-	if not isVip and #data.marketStock >= HarborConfig.Market.multiBuyThreshold then
-		buyCount = r:NextInteger(2, math.min(3, #data.marketStock))
-	end
+	local buyCount, isBigSale = MarketService.computeCustomerBuyCount(
+		data.customerLevel,
+		#data.marketStock,
+		isVip,
+		r,
+		forcedBigSale
+	)
 
 	local purchased: { DataService.CaughtFish } = {}
 	local totalValue = 0
@@ -219,7 +273,7 @@ function MarketService.executeCustomerPurchase(
 		end
 		local pickIdx = 1
 		if isVip then
-			-- VIP Buyer always picks the single highest-value fish on your stall!
+			-- VIP Buyer always picks the highest-value fish on your stall first!
 			local bestVal = -1
 			for i, candidate in ipairs(data.marketStock) do
 				if type(candidate) == "table" and (candidate.value or 0) > bestVal then
@@ -227,6 +281,9 @@ function MarketService.executeCustomerPurchase(
 					pickIdx = i
 				end
 			end
+		elseif isBigSale then
+			-- Big Buyers sweep across the entire stall inventory (not just the first 12 display models!)
+			pickIdx = r:NextInteger(1, #data.marketStock)
 		else
 			local visibleMax = math.min(#data.marketStock, HarborConfig.Market.maxDisplayModels)
 			pickIdx = r:NextInteger(1, visibleMax)
@@ -259,7 +316,7 @@ function MarketService.executeCustomerPurchase(
 		data.registerCash += totalValue
 	end
 
-	return purchased, totalValue, boughtInDemand
+	return purchased, totalValue, boughtInDemand, isBigSale
 end
 
 -- Pure helper (unit-testable): collects all registerCash and zeroes the register.
@@ -289,7 +346,8 @@ function MarketService.handleStock(player: Player, mode: "All" | "Held", targetU
 		return
 	end
 
-	if #data.bagContents == 0 then
+	local hasChestStock = (mode == "All") and (data.chestLevel or 0) >= 1 and type(data.chestContents) == "table" and #data.chestContents > 0
+	if #data.bagContents == 0 and not hasChestStock then
 		Net.get("FishEscaped"):FireClient(player, { reason = "BagEmpty" })
 		return
 	end
@@ -303,7 +361,12 @@ function MarketService.handleStock(player: Player, mode: "All" | "Held", targetU
 		return
 	end
 
-	local moved, blockReason = MarketService.stockFishFromBag(data, mode, targetUid)
+	local movedFromBag, blockReason = MarketService.stockFishFromBag(data, mode, targetUid)
+	local movedFromChest = 0
+	if mode == "All" and #data.marketStock < stockCap and (data.chestLevel or 0) >= 1 then
+		movedFromChest = ChestService.stockMarketFromChest(data)
+	end
+	local moved = movedFromBag + movedFromChest
 	if moved <= 0 then
 		if blockReason == "Locked" then
 			Net.get("ActionError"):FireClient(player, {
@@ -313,8 +376,10 @@ function MarketService.handleStock(player: Player, mode: "All" | "Held", targetU
 		elseif blockReason == "AllLocked" then
 			Net.get("ActionError"):FireClient(player, {
 				code = "FishLocked",
-				message = "All fish in your bag are 🔒 Locked! Unlock them in Inventory to stock.",
+				message = "All fish in your bag/chest are 🔒 Locked! Unlock them to stock.",
 			})
+		else
+			Net.get("FishEscaped"):FireClient(player, { reason = "BagEmpty" })
 		end
 		return
 	end
@@ -334,10 +399,14 @@ function MarketService.handleStock(player: Player, mode: "All" | "Held", targetU
 		task.spawn(cb, player, moved)
 	end
 
+	local stockDesc = if movedFromChest > 0 and movedFromBag > 0
+		then string.format("Stocked %d fish (%d Bag + %d Chest)! Customers incoming!", moved, movedFromBag, movedFromChest)
+		elseif movedFromChest > 0 then string.format("Stocked %d fish straight from Storage Chest! Customers incoming!", movedFromChest)
+		else string.format("Stocked %d fish! Customers incoming!", moved)
 	Net.get("UpgradeFeedback"):FireClient(player, {
 		category = "Market",
 		itemId = "Stock",
-		displayName = string.format("Stocked %d fish! Customers incoming!", moved),
+		displayName = stockDesc,
 	})
 end
 
@@ -378,10 +447,12 @@ function MarketService.handleCollectCash(player: Player)
 	})
 end
 
-local function getMaxCounterSlots(owner: Player): number
-	return if DataService.hasExtraCounterSlot(owner)
-		then MonetizationConfig.PassCounterSlots
-		else MonetizationConfig.BaseCounterSlots
+local function getMaxCounterSlots(owner: Player, data: DataService.PlayerData?): number
+	local lvl = if data then math.clamp(math.floor(tonumber(data.customerLevel) or 1), 1, #HarborConfig.Market.customerLevels) else 1
+	local tier = HarborConfig.Market.customerLevels[lvl]
+	local base = if tier and tonumber((tier :: any).maxSlots) then (tonumber((tier :: any).maxSlots) :: number) else MonetizationConfig.BaseCounterSlots
+	local passBonus = if DataService.hasExtraCounterSlot(owner) then 1 else 0
+	return math.min(6, base + passBonus)
 end
 
 local function claimFreeCounterSlot(plotId: number, maxSlots: number, customerId: string): number
@@ -406,12 +477,18 @@ local function releaseCounterSlot(plotId: number, slotIndex: number, customerId:
 	end
 end
 
-local function spawnCustomerForPlot(plotId: number, owner: Player, _data: DataService.PlayerData, forcedVip: boolean?)
+local function spawnCustomerForPlot(plotId: number, owner: Player, data: DataService.PlayerData, forcedVip: boolean?)
 	local customerId = HttpService:GenerateGUID(false)
 	local isVip = if forcedVip ~= nil then forcedVip else (rng:NextNumber() < MonetizationConfig.NaturalVipChance)
 	local rigIndex = if isVip then 99 else CustomerRigService.pickRandomRigIndex(rng)
-	local maxSlots = getMaxCounterSlots(owner)
+	local maxSlots = getMaxCounterSlots(owner, data)
 	local slotIndex = claimFreeCounterSlot(plotId, maxSlots, customerId)
+
+	-- Pre-roll whether this regular NPC is a Big Buyer so clients show a golden Big Buyer cue on approach!
+	local cLvl = math.clamp(math.floor(tonumber(data.customerLevel) or 1), 1, #HarborConfig.Market.customerLevels)
+	local tierInfo = HarborConfig.Market.customerLevels[cLvl]
+	local bigChance = if tierInfo and tonumber((tierInfo :: any).bigSaleChance) then (tonumber((tierInfo :: any).bigSaleChance) :: number) else 0.16
+	local isBigBuyer = (not isVip) and (#data.marketStock >= 2) and (rng:NextNumber() < bigChance)
 
 	-- Natural varied walk speed so bots never march in robotic lockstep!
 	local speedJitter = rng:NextNumber(0.88, 1.14)
@@ -425,6 +502,7 @@ local function spawnCustomerForPlot(plotId: number, owner: Player, _data: DataSe
 		customerId = customerId,
 		rigIndex = rigIndex,
 		isVip = isVip,
+		isBigBuyer = isBigBuyer,
 		slotIndex = slotIndex,
 		maxSlots = maxSlots,
 		walkSeconds = walkSeconds,
@@ -445,6 +523,9 @@ local function spawnCustomerForPlot(plotId: number, owner: Player, _data: DataSe
 				purchasedUids = {},
 				totalValue = 0,
 				isVip = isVip,
+				isBigSale = false,
+				purchasedCount = 0,
+				emptiedStall = false,
 				exitSeconds = exitSeconds,
 			})
 			task.delay(exitSeconds, function()
@@ -454,7 +535,14 @@ local function spawnCustomerForPlot(plotId: number, owner: Player, _data: DataSe
 			return
 		end
 
-		local purchased, totalValue, isInDemand = MarketService.executeCustomerPurchase(latestData, rng, nil, nil, isVip)
+		local purchased, totalValue, isInDemand, isBigSale = MarketService.executeCustomerPurchase(
+			latestData,
+			rng,
+			nil,
+			nil,
+			isVip,
+			if isVip then nil else isBigBuyer
+		)
 		local uids = {}
 		local saleXp = 0
 		for _, f in ipairs(purchased) do
@@ -498,6 +586,9 @@ local function spawnCustomerForPlot(plotId: number, owner: Player, _data: DataSe
 			plotId = plotId,
 			customerId = customerId,
 			purchasedUids = uids,
+			purchasedCount = #purchased,
+			isBigSale = isBigSale,
+			emptiedStall = (#latestData.marketStock == 0),
 			leadFishId = if lead then lead.fishId else nil,
 			leadRarity = if lead then lead.rarity else nil,
 			leadMutation = if lead then lead.mutation else nil,
@@ -551,6 +642,16 @@ function MarketService.Init()
 			return
 		end
 		MarketService.handleCollectCash(player)
+	end)
+
+	ChestService.onChestStock(function(player, moved)
+		local plotId = PlotService.getPlotId(player)
+		if plotId then
+			nextSpawnTimeByPlot[plotId] = math.min(nextSpawnTimeByPlot[plotId] or math.huge, os.clock() + HarborConfig.Market.firstCustomerDelay)
+		end
+		for _, cb in ipairs(onStockCallbacks) do
+			task.spawn(cb, player, moved)
+		end
 	end)
 
 	Players.PlayerRemoving:Connect(function(player)
@@ -652,7 +753,7 @@ function MarketService.Start()
 				end
 
 				local activeCount = activeCustomersByPlot[plotId] or 0
-				local maxSlots = getMaxCounterSlots(owner)
+				local maxSlots = getMaxCounterSlots(owner, data)
 				if activeCount >= maxSlots then
 					continue
 				end

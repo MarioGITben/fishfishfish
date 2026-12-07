@@ -70,6 +70,7 @@ Progression.Gates = {
 		[10] = 40,
 	},
 	AquariumLevel = { [2] = 8, [3] = 17, [4] = 27 },
+	ChestLevel = { [1] = 4, [2] = 10, [3] = 18, [4] = 28 }, -- Lv.1 buyable at Lv.4, Lv.2..4 upgrades
 	RodUpgradeLevel = { [2] = 5, [3] = 12, [4] = 20, [5] = 30 }, -- by TARGET upgrade level
 	Zone = { MythicZone = 25 },
 	Automation = { AutoStock = 8, AutoCollectCash = 12 },
@@ -133,6 +134,8 @@ function Progression.getRequiredLevel(category: string, key: any): number
 		v = g.CustomerLevel[tonumber(key) or 0]
 	elseif category == "Aquarium" then
 		v = g.AquariumLevel[tonumber(key) or 0]
+	elseif category == "ChestUpgrade" then
+		v = g.ChestLevel[tonumber(key) or 0]
 	elseif category == "RodUpgrade" then
 		v = g.RodUpgradeLevel[tonumber(key) or 0]
 	elseif category == "Zone" then
@@ -205,6 +208,13 @@ function Progression.getUnlocksAtLevel(level: number): { string }
 	for lvl, lv in pairs(g.AquariumLevel) do
 		if lv == level then
 			table.insert(out, string.format("Aquarium Lv.%d", lvl))
+		end
+	end
+	if g.ChestLevel then
+		for lvl, lv in pairs(g.ChestLevel) do
+			if lv == level then
+				table.insert(out, if lvl == 1 then "Harbor Storage Chest" else string.format("Storage Chest Lv.%d", lvl))
+			end
 		end
 	end
 	for lvl, lv in pairs(g.RodUpgradeLevel) do

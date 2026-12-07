@@ -73,6 +73,14 @@ local biteManualStreak = 0
 local biteStreakActive = false
 local biteTapCount = 0
 local biteHoldPct = 100
+local biteRodLevelShown = 1
+local biteStartedAt = 0
+local biteThrashPeriod = 0
+local biteThrashDuration = 0
+local biteThrashMult = 1.0
+local biteIsThrashing = false
+local biteIsTelegraph = false
+local lastThrashCueAt = 0
 local biteCanAutoTap = false
 local biteAutoTapInterval = 0.52
 local biteBaseScale = 1.0
@@ -272,9 +280,9 @@ updateAutoTapChip = function()
 		end
 	end
 
-	-- 1B. Clickable Auto-Skip Catch Filter Info & Guide Pill (shown cleanly whenever Auto-Fishing is ON & not mid-bite!)
+	-- 1B. Clickable Standalone Auto-Catch Filter Pill (shown cleanly beside Auto-Fish whenever holding a Rod & not mid-bite!)
 	if autoFishFilterBtn then
-		local showFilterInfo = (not snap.hudDimmed) and (not snap.hudHidden) and autoFishEnabled and (phase ~= "Biting")
+		local showFilterInfo = (not snap.hudDimmed) and (not snap.hudHidden) and (hasRodInHand or isFishingNow or autoFishEnabled) and (phase ~= "Biting")
 		autoFishFilterBtn.Visible = showFilterInfo
 		if showFilterInfo then
 			local st = State.get()
@@ -282,24 +290,28 @@ updateAutoTapChip = function()
 			local summary = CatchFilter.summarize(st.catchFilter)
 			if isFilterActive then
 				if not isPC then
-					autoFishFilterBtn.Text = string.format("🎯 %s • Edit", summary)
+					if autoFishSkippedCount > 0 then
+						autoFishFilterBtn.Text = string.format("🎯 %s • %d", summary, autoFishSkippedCount)
+					else
+						autoFishFilterBtn.Text = string.format("🎯 %s", summary)
+					end
 				elseif autoFishSkippedCount > 0 then
-					autoFishFilterBtn.Text = string.format("🎯 Filter: %s (%d skipped) • Edit", summary, autoFishSkippedCount)
+					autoFishFilterBtn.Text = string.format("🎯 Filter: %s • %d skipped", summary, autoFishSkippedCount)
 				else
-					autoFishFilterBtn.Text = string.format("🎯 Filter: %s • Click to Edit", summary)
+					autoFishFilterBtn.Text = string.format("🎯 Filter: %s", summary)
 				end
 				autoFishFilterBtn.BackgroundColor3 = Palette.Colors.HarborBrassDark
 			else
-				autoFishFilterBtn.Text = if isPC then "🎯 Auto-Skip Filter: OFF • Click for Guide" else "🎯 Filter: OFF"
-				autoFishFilterBtn.BackgroundColor3 = Palette.Colors.HeaderSky
+				autoFishFilterBtn.Text = if isPC then "🎯 Auto-Catch Filter" else "🎯 Filter"
+				autoFishFilterBtn.BackgroundColor3 = Palette.Colors.PanelDark
 			end
 			if not isPC then
-				autoFishFilterBtn.Size = UDim2.fromOffset(124, 24)
+				autoFishFilterBtn.Size = UDim2.fromOffset(118, 24)
 				autoFishFilterBtn.TextSize = 10
 				autoFishFilterBtn.AnchorPoint = Vector2.new(0, 0)
-				autoFishFilterBtn.Position = UDim2.new(0, 120, 0, mobileTopY)
+				autoFishFilterBtn.Position = UDim2.new(0, 118, 0, mobileTopY)
 			else
-				autoFishFilterBtn.Size = UDim2.fromOffset(296, 26)
+				autoFishFilterBtn.Size = UDim2.fromOffset(236, 26)
 				autoFishFilterBtn.TextSize = 11
 				local baseY = if cooldownPill and cooldownPill.Visible then -170 else -140
 				autoFishFilterBtn.AnchorPoint = Vector2.new(0.5, 1)
@@ -345,6 +357,7 @@ local function setAutoFishEnabled(enabled: boolean, silent: boolean?)
 	if enabled then
 		autoFishSessionCatches = 0
 		autoFishSkippedCount = 0
+		Players.LocalPlayer:SetAttribute("_AutoFishSkippedCount", 0)
 		consecutiveSkipCount = 0
 		autoFishStatus = "READY"
 		if not silent then
@@ -434,6 +447,34 @@ local function syncHeldRodFromCharacter(char: Model?)
 	updateAutoTapChip()
 end
 
+local function refreshBiteHeaderText()
+	if not biteHeaderLabel then
+		return
+	end
+	local tier = RarityConfig.Tiers[biteRarity] or RarityConfig.Tiers.Common
+	local rarIcon = if biteIsGiant then "🐋" elseif biteRarity == "Mythic" then "👑" elseif biteRarity == "Legendary" then "🌟" elseif biteRarity == "Epic" then "⚡" elseif biteRarity == "Rare" then "💎" else "🐟"
+	local titleTag = if biteIsGiant then ("GIANT " .. string.upper(biteRarity) .. "!") else (string.upper(biteRarity) .. " BITE!")
+	local lvlTag = if biteRodLevelShown >= RodsConfig.MaxUpgradeLevel then "★MAX" else string.format("Lv.%d", biteRodLevelShown)
+	local bonusPct = math.floor(RodsConfig.getStreakHoldBonus(biteManualStreak) * 100 + 0.5)
+	local shownHold = math.min(98, biteHoldPct + bonusPct)
+	if biteHoldPct >= 100 then
+		shownHold = 100
+	end
+	local holdHex = if shownHold >= 80 then "#52E67C" elseif shownHold >= 55 then "#FFD24C" else "#FF5E5E"
+	local bonusStr = if bonusPct > 0 then string.format(" (+%d%%🔥)", bonusPct) else ""
+	biteHeaderLabel.RichText = true
+	biteHeaderLabel.Text = string.format(
+		'%s %s • %s • <font color="%s">🎯 %d%% HOLD%s</font>',
+		rarIcon,
+		titleTag,
+		lvlTag,
+		holdHex,
+		shownHold,
+		bonusStr
+	)
+	biteHeaderLabel.TextColor3 = if biteIsGiant then Color3.fromRGB(255, 224, 96) else tier.color
+end
+
 refreshBiteBarProgress = function()
 	if not biteProgressFill or not bitePromptLabel then
 		return
@@ -441,12 +482,16 @@ refreshBiteBarProgress = function()
 	local frac = math.clamp(biteProgress, 0, 1)
 	biteProgressFill.Size = UDim2.fromScale(math.max(0.015, frac), 1)
 	if biteFishRider then
-		local shudder = if bitePullBackPerSec >= 0.22 then math.sin(os.clock() * 28) * 2.5 else 0
+		local shudder = if biteIsThrashing then math.sin(os.clock() * 44) * 5.0
+			elseif bitePullBackPerSec >= 0.22 then math.sin(os.clock() * 28) * 2.5
+			else 0
 		biteFishRider.Position = UDim2.new(math.clamp(frac, 0.04, 0.96), 0, 0.5, shudder)
 	end
 
-	-- Dynamic tension color: emerald/gold when winning (>60%), warm amber mid-fight, urgent crimson danger (<25%)!
-	if frac >= 0.65 then
+	-- Dynamic tension color: fierce crimson on Thrash Surge, emerald/gold when winning (>65%), amber mid-fight, urgent red (<25%)!
+	if biteIsThrashing then
+		biteProgressFill.BackgroundColor3 = Palette.Colors.DangerAlert
+	elseif frac >= 0.65 then
 		biteProgressFill.BackgroundColor3 = if biteStreakActive or biteIsGiant then Palette.Colors.HarborBrass else Palette.Colors.Success
 	elseif frac >= 0.28 then
 		biteProgressFill.BackgroundColor3 = Palette.Colors.Highlight
@@ -454,19 +499,26 @@ refreshBiteBarProgress = function()
 		biteProgressFill.BackgroundColor3 = Palette.Colors.DangerAlert
 	end
 
+	refreshBiteHeaderText()
+
 	if frac >= 0.995 then
-		bitePromptLabel.Text = "⚡  LANDING FISH! (100%)  ⚡"
+		bitePromptLabel.Text = "⚡  TESTING LINE HOLD... (100%)  ⚡"
 		return
 	end
 
 	local pct = math.floor(frac * 100 + 0.5)
 	local autoRunning = autoFishEnabled or (biteCanAutoTap and autoTapEnabled)
-	if biteStreakActive then
-		bitePromptLabel.Text = string.format("⚡ HOT STREAK +20%%! (%d%%)", pct)
+	if biteIsThrashing then
+		bitePromptLabel.Text = string.format("🔥 FISH THRASHING! TAP FAST! (%d%%)", pct)
+	elseif biteIsTelegraph then
+		bitePromptLabel.Text = string.format("⚠ BRACE! SURGE INCOMING! (%d%%)", pct)
+	elseif biteStreakActive then
+		local bPct = math.floor(RodsConfig.getStreakHoldBonus(biteManualStreak) * 100 + 0.5)
+		bitePromptLabel.Text = string.format("⚡ HOT STREAK +%d%% HOLD! (%d%%)", bPct, pct)
 	elseif frac < 0.25 then
 		bitePromptLabel.Text = string.format("⚠ PULLING AWAY! TAP FAST! (%d%%)", pct)
 	elseif autoRunning then
-		bitePromptLabel.Text = string.format("🤖 AUTO + TAP TO PULL! (%d%%)", pct)
+		bitePromptLabel.Text = string.format("🤖 AUTO + TAP FOR STREAK! (%d%%)", pct)
 	else
 		bitePromptLabel.Text = string.format("🎣 TAP TO REEL IN! (%d%%)", pct)
 	end
@@ -525,7 +577,7 @@ local function applyReelTap(isAuto: boolean)
 
 	local tok = activeBiteToken
 	biteTapCount += 1
-	local gain = biteTapGainPct * (if (not isAuto and biteStreakActive) then 1.20 else 1.0)
+	local gain = biteTapGainPct * (if (not isAuto and biteStreakActive) then 1.20 elseif isAuto then 0.88 else 1.0)
 	biteProgress = math.min(1.0, biteProgress + gain)
 	local frac = math.clamp(biteProgress, 0, 1)
 	refreshBiteBarProgress()
@@ -554,32 +606,34 @@ local function showBiteBar(payload: any)
 	biteTapsRequired = math.max(1, tonumber(payload.tapsRequired) or 1)
 	biteTapPower = math.max(0.5, tonumber(payload.tapPower) or 1)
 	biteEffectiveTaps = math.max(1, tonumber(payload.effectiveTaps) or math.ceil(biteTapsRequired / biteTapPower))
-	biteHoldPct = 100
+	biteHoldPct = math.clamp(math.floor(tonumber(payload.holdChancePct) or 100), 15, 100)
 	local rodLvl = math.clamp(math.floor(tonumber(payload.rodLevel) or heldRodLevel), 1, RodsConfig.MaxUpgradeLevel)
+	biteRodLevelShown = rodLvl
+	biteStartedAt = os.clock()
+	biteThrashPeriod = tonumber(payload.thrashPeriod) or 0
+	biteThrashDuration = tonumber(payload.thrashDuration) or 0
+	biteThrashMult = tonumber(payload.thrashMult) or 1.0
+	biteIsThrashing = false
+	biteIsTelegraph = false
+	lastThrashCueAt = 0
 	biteCanAutoTap = (payload.canAutoTap == true)
 	biteAutoTapInterval = math.max(0.26, tonumber(payload.autoTapInterval) or 0.52)
-	biteProgress = math.clamp(tonumber(payload.startProgress) or 0.28, 0.15, 0.85)
-	bitePullBackPerSec = math.max(0.03, tonumber(payload.pullBackPerSec) or 0.12)
-	biteTapGainPct = math.max(0.05, tonumber(payload.tapGainPct) or 0.25)
+	biteProgress = math.clamp(tonumber(payload.startProgress) or 0.22, 0.12, 0.85)
+	bitePullBackPerSec = math.max(0.03, tonumber(payload.pullBackPerSec) or 0.14)
+	biteTapGainPct = math.max(0.04, tonumber(payload.tapGainPct) or 0.20)
 	biteManualStreak = 0
 	biteStreakActive = false
 	biteTapCount = 0
 	autoTapAccum = 0
 	biteSplashPos = payload.splashPos
 
-	local tier = RarityConfig.Tiers[biteRarity] or RarityConfig.Tiers.Common
 	if biteBarStroke then
 		biteBarStroke.Color = if biteIsGiant then Color3.fromRGB(255, 214, 72) else Palette.Colors.OutlineDark
 	end
-	local rarIcon = if biteIsGiant then "🐋" elseif biteRarity == "Mythic" then "👑" elseif biteRarity == "Legendary" then "🌟" elseif biteRarity == "Epic" then "⚡" elseif biteRarity == "Rare" then "💎" else "🐟"
 	if biteFishRider then
 		biteFishRider.Text = if biteIsGiant then "🐋" else "🐟"
 	end
-	local titleTag = if biteIsGiant then ("GIANT " .. string.upper(biteRarity) .. "!") else (string.upper(biteRarity) .. " BITE!")
-	local lvlTag = if rodLvl >= RodsConfig.MaxUpgradeLevel then "★MAX" else string.format("Lv.%d", rodLvl)
-	biteHeaderLabel.RichText = true
-	biteHeaderLabel.Text = string.format('%s %s • %s • <font color="#52E67C">100%% = CATCH!</font>', rarIcon, titleTag, lvlTag)
-	biteHeaderLabel.TextColor3 = if biteIsGiant then Color3.fromRGB(255, 224, 96) else tier.color
+	refreshBiteHeaderText()
 	updateAutoTapChip()
 	refreshBiteBarProgress()
 
@@ -600,10 +654,21 @@ local function showBiteBar(payload: any)
 		end
 		local safeDt = math.min(dt, 0.08)
 		local nowT = os.clock()
+		local elapsed = math.max(0, nowT - biteStartedAt)
+		local tMult, isThrashNow, isTeleNow = RodsConfig.getThrashState(elapsed, biteThrashPeriod, biteThrashDuration, biteThrashMult)
+		if isThrashNow and not biteIsThrashing and (nowT - lastThrashCueAt) > 1.0 then
+			lastThrashCueAt = nowT
+			EffectsController.triggerShake(0.28, 0.24)
+			if biteSplashPos then
+				EffectsController.spawnSplash(biteSplashPos, 1.45)
+			end
+		end
+		biteIsThrashing = isThrashNow
+		biteIsTelegraph = isTeleNow
 
-		-- Unified Tug-of-War: Fish continuously pulls progress backward!
+		-- Challenging Tug-of-War: Fish continuously pulls progress backward (spiking hard during Rare+ Thrash Surges!)
 		if biteProgress < 0.995 then
-			biteProgress = math.max(0, biteProgress - safeDt * bitePullBackPerSec)
+			biteProgress = math.max(0, biteProgress - safeDt * bitePullBackPerSec * tMult)
 		end
 		if biteStreakActive and (nowT - lastManualTapAt) > 0.50 then
 			biteStreakActive = false
@@ -611,9 +676,15 @@ local function showBiteBar(payload: any)
 		end
 		refreshBiteBarProgress()
 
-		-- Urgent danger pulse when the fish has pulled the bar below 25%!
+		-- Urgent border telegraph / danger pulse on Thrash Surge or low progress (<25%)!
 		if biteBarStroke then
-			if biteProgress < 0.25 then
+			if biteIsThrashing then
+				local p = 0.5 + 0.5 * math.sin(nowT * 28)
+				biteBarStroke.Color = Palette.Colors.DangerAlert:Lerp(Color3.fromRGB(255, 118, 42), p)
+			elseif biteIsTelegraph then
+				local p = 0.5 + 0.5 * math.sin(nowT * 18)
+				biteBarStroke.Color = Palette.Colors.Highlight:Lerp(Palette.Colors.DangerAlert, p)
+			elseif biteProgress < 0.25 then
 				local p = 0.5 + 0.5 * math.sin(nowT * 20)
 				biteBarStroke.Color = Palette.Colors.DangerAlert:Lerp(Color3.fromRGB(255, 214, 72), p)
 			elseif biteStreakActive then
@@ -874,20 +945,20 @@ function FishingController.Init()
 	autoFishToggleBtn.Visible = false
 	autoFishScale = autoFishToggleBtn:FindFirstChildOfClass("UIScale")
 
-	-- Clickable Auto-Skip Catch Filter Info & Guide Pill (appears whenever Player Auto-Fishing is ON!)
+	-- Clickable Standalone Auto-Catch Filter Pill (opens dedicated CatchFilter modal!)
 	autoFishFilterBtn = ChunkyUI.createGlossyButton({
 		name = "AutoFishFilterInfoChip",
-		text = "🎯 Auto-Skip Filter: OFF • Click for Guide",
-		size = UDim2.fromOffset(296, 26),
+		text = "🎯 Auto-Catch Filter",
+		size = UDim2.fromOffset(236, 26),
 		position = UDim2.new(0.5, 0, 1, -140),
 		anchorPoint = Vector2.new(0.5, 1),
-		color = Palette.Colors.HeaderSky,
+		color = Palette.Colors.PanelDark,
 		textSize = 11,
 		parent = biteBarGui,
 		zIndex = 16,
 		onClick = function()
 			EffectsController.playSound("TabSwitch")
-			BagController.openToCatchFilter(true)
+			UIState.openMenu("CatchFilter")
 		end,
 	})
 	autoFishFilterBtn.Visible = false
@@ -1090,10 +1161,13 @@ function FishingController.Init()
 				bitePullBackPerSec = math.max(0.03, tonumber(payload.pullBackPerSec) :: number)
 			end
 			if tonumber(payload.tapGainPct) then
-				biteTapGainPct = math.max(0.05, tonumber(payload.tapGainPct) :: number)
+				biteTapGainPct = math.max(0.04, tonumber(payload.tapGainPct) :: number)
 			end
 			if payload.streakActive ~= nil then
 				biteStreakActive = (payload.streakActive == true)
+			end
+			if tonumber(payload.manualStreak) then
+				biteManualStreak = math.max(0, math.floor(tonumber(payload.manualStreak) :: number))
 			end
 			refreshBiteBarProgress()
 		end
@@ -1171,6 +1245,7 @@ function FishingController.Init()
 			EffectsController.spawnSplash(payload.splashPos, 0.7)
 		end
 		autoFishSkippedCount += 1
+		Players.LocalPlayer:SetAttribute("_AutoFishSkippedCount", autoFishSkippedCount)
 		consecutiveSkipCount += 1
 		updateAutoTapChip()
 

@@ -1949,4 +1949,498 @@ function HarborPropBuilder.buildPlazaCoastalPropCluster(anchorCF: CFrame): Model
 	return model
 end
 
+-- 15. Purchasable 4-Tier MagicaVoxel Harbor Storage Chest (Lv.0 Unowned Pad -> Lv.1..4 Vaults!)
+-- Zero Studs, matte SmoothPlastic + Metal + Neon accents, articulated rear-hinged LidPivot for delivery pop VFX!
+function HarborPropBuilder.buildStorageChest(anchorCF: CFrame, level: number?): {
+	model: Model,
+	lidPivot: Model?,
+	lidBaseCF: CFrame?,
+	promptPart: BasePart,
+	billboard: BillboardGui,
+	billboardLabel: TextLabel,
+	fillGlow: BasePart?,
+}
+	local lvl = math.clamp(math.floor(tonumber(level) or 0), 0, #HarborConfig.Chest.levels)
+	local model = Instance.new("Model")
+	model.Name = "PlotStorageChest_Lv" .. tostring(lvl)
+
+	local C_OAK_LIGHT = Color3.fromRGB(178, 122, 68)
+	local C_OAK_MID = Color3.fromRGB(142, 90, 44)
+	local C_OAK_DARK = Color3.fromRGB(96, 58, 28)
+	local C_MAHOGANY = Color3.fromRGB(116, 44, 38)
+	local C_SLATE_BLUE = Color3.fromRGB(36, 56, 78)
+	local C_ABYSS_TEAL = Color3.fromRGB(18, 48, 66)
+	local C_IRON = Color3.fromRGB(64, 72, 86)
+	local C_STEEL = Color3.fromRGB(142, 156, 174)
+	local C_BRASS = Color3.fromRGB(238, 194, 64)
+	local C_GOLD = Color3.fromRGB(255, 212, 68)
+	local C_CYAN_NEON = Color3.fromRGB(72, 238, 255)
+	local C_EMERALD = Color3.fromRGB(62, 232, 138)
+	local C_ROPE = Color3.fromRGB(204, 178, 124)
+
+	-- Slatted timber foundation pallet (always grounded flush at anchorCF Y)
+	local padW = if lvl >= 4 then 6.2 elseif lvl == 3 then 5.8 elseif lvl == 2 then 5.4 else 5.0
+	local padD = if lvl >= 4 then 4.4 elseif lvl == 3 then 4.2 elseif lvl == 2 then 4.0 else 3.8
+	local basePad = makePart({
+		name = "ChestPalletBase",
+		size = Vector3.new(padW, 0.24, padD),
+		cf = anchorCF * CFrame.new(0, 0.12, 0),
+		color = if lvl >= 4 then C_ABYSS_TEAL else C_OAK_DARK,
+		canCollide = true,
+		parent = model,
+	})
+	model.PrimaryPart = basePad
+
+	for i = -2, 2 do
+		local slatZ = i * (padD * 0.18)
+		makePart({
+			name = "PalletSlat_" .. tostring(i + 3),
+			size = Vector3.new(padW - 0.24, 0.10, 0.44),
+			cf = anchorCF * CFrame.new(0, 0.27, slatZ),
+			color = if lvl >= 4 then C_SLATE_BLUE else C_OAK_MID,
+			parent = model,
+		})
+	end
+
+	local lidPivot: Model? = nil
+	local lidBaseCF: CFrame? = nil
+	local fillGlow: BasePart? = nil
+	local signOffsetY = 3.2
+
+	if lvl == 0 then
+		-- Lv.0 Unowned Blueprint Storage Pad: four corner mooring pegs + subtle glowing cyan wireframe outline!
+		local halfW = (padW - 0.8) * 0.5
+		local halfD = (padD - 0.8) * 0.5
+		for _, sx in ipairs({ -1, 1 }) do
+			for _, sz in ipairs({ -1, 1 }) do
+				makePart({
+					name = "CornerPeg",
+					size = Vector3.new(0.36, 0.85, 0.36),
+					cf = anchorCF * CFrame.new(sx * halfW, 0.62, sz * halfD),
+					color = C_OAK_LIGHT,
+					parent = model,
+				})
+				makePart({
+					name = "PegCap",
+					size = Vector3.new(0.44, 0.18, 0.44),
+					cf = anchorCF * CFrame.new(sx * halfW, 1.08, sz * halfD),
+					color = C_BRASS,
+					mat = Enum.Material.Metal,
+					parent = model,
+				})
+			end
+		end
+		-- Translucent cyan blueprint ghost silhouette hinting where the Storage Chest will appear
+		makePart({
+			name = "BlueprintGhost",
+			size = Vector3.new(3.6, 1.85, 2.4),
+			cf = anchorCF * CFrame.new(0, 1.24, 0),
+			color = C_CYAN_NEON,
+			mat = Enum.Material.Neon,
+			transparency = 0.78,
+			parent = model,
+		})
+		signOffsetY = 3.0
+	else
+		-- Tier-scaled chest dimensions & palettes
+		local bodyW = if lvl == 4 then 4.9 elseif lvl == 3 then 4.5 elseif lvl == 2 then 4.2 else 3.8
+		local bodyH = if lvl == 4 then 2.25 elseif lvl == 3 then 2.05 elseif lvl == 2 then 1.85 else 1.65
+		local bodyD = if lvl == 4 then 3.05 elseif lvl == 3 then 2.85 elseif lvl == 2 then 2.65 else 2.45
+
+		local bodyCol = if lvl == 4 then C_ABYSS_TEAL elseif lvl == 3 then C_MAHOGANY elseif lvl == 2 then C_SLATE_BLUE else C_OAK_LIGHT
+		local trimCol = if lvl >= 3 then C_GOLD elseif lvl == 2 then C_STEEL else C_IRON
+		local trimMat = Enum.Material.Metal
+		local floorY = 0.32
+
+		-- Solid chest body collider + carved plank bands
+		makePart({
+			name = "ChestBody",
+			size = Vector3.new(bodyW, bodyH, bodyD),
+			cf = anchorCF * CFrame.new(0, floorY + bodyH * 0.5, 0),
+			color = bodyCol,
+			canCollide = true,
+			parent = model,
+		})
+
+		-- Subtle horizontal seam molding + vertical metal reinforcement bands
+		makePart({
+			name = "ChestBaseRim",
+			size = Vector3.new(bodyW + 0.16, 0.22, bodyD + 0.16),
+			cf = anchorCF * CFrame.new(0, floorY + 0.12, 0),
+			color = trimCol,
+			mat = trimMat,
+			parent = model,
+		})
+		makePart({
+			name = "ChestTopRim",
+			size = Vector3.new(bodyW + 0.14, 0.18, bodyD + 0.14),
+			cf = anchorCF * CFrame.new(0, floorY + bodyH - 0.08, 0),
+			color = trimCol,
+			mat = trimMat,
+			parent = model,
+		})
+
+		local bandXs = if lvl >= 3 then { -bodyW * 0.42, -bodyW * 0.18, bodyW * 0.18, bodyW * 0.42 } else { -bodyW * 0.36, bodyW * 0.36 }
+		for idx, bx in ipairs(bandXs) do
+			makePart({
+				name = "ChestStrap_" .. tostring(idx),
+				size = Vector3.new(0.28, bodyH + 0.06, bodyD + 0.16),
+				cf = anchorCF * CFrame.new(bx, floorY + bodyH * 0.5, 0),
+				color = trimCol,
+				mat = trimMat,
+				parent = model,
+			})
+		end
+
+		-- Front lock plate + clasp + optional gem core
+		makePart({
+			name = "LockPlate",
+			size = Vector3.new(0.76, 0.88, 0.20),
+			cf = anchorCF * CFrame.new(0, floorY + bodyH * 0.68, bodyD * 0.5 + 0.08),
+			color = if lvl >= 2 then C_GOLD else C_BRASS,
+			mat = Enum.Material.Metal,
+			parent = model,
+		})
+		makePart({
+			name = "LockGem",
+			size = Vector3.new(0.32, 0.36, 0.24),
+			cf = anchorCF * CFrame.new(0, floorY + bodyH * 0.68, bodyD * 0.5 + 0.14),
+			color = if lvl == 4 then C_CYAN_NEON elseif lvl == 3 then C_EMERALD else C_OAK_DARK,
+			mat = if lvl >= 3 then Enum.Material.Neon else Enum.Material.SmoothPlastic,
+			parent = model,
+		})
+
+		-- Side carry handles (Lv.2+)
+		if lvl >= 2 then
+			for _, side in ipairs({ -1, 1 }) do
+				makePart({
+					name = "SideHandle",
+					size = Vector3.new(0.22, 0.26, 0.92),
+					cf = anchorCF * CFrame.new(side * (bodyW * 0.5 + 0.12), floorY + bodyH * 0.58, 0),
+					color = trimCol,
+					mat = trimMat,
+					parent = model,
+				})
+			end
+		end
+
+		-- Internal glow seam (lights up subtly when chest holds fish or receives a Ghost Courier delivery!)
+		fillGlow = makePart({
+			name = "ChestFillGlow",
+			size = Vector3.new(bodyW - 0.34, 0.14, bodyD - 0.34),
+			cf = anchorCF * CFrame.new(0, floorY + bodyH + 0.02, 0),
+			color = if lvl == 4 then C_CYAN_NEON else Color3.fromRGB(255, 224, 118),
+			mat = Enum.Material.Neon,
+			transparency = 0.85,
+			parent = model,
+		})
+
+		-- Articulated Rear-Hinged MagicaVoxel Lid (pivots around rear top edge so delivery pop swings naturally!)
+		local lidM = Instance.new("Model")
+		lidM.Name = "LidPivot"
+		lidM.Parent = model
+		local hingeCF = anchorCF * CFrame.new(0, floorY + bodyH + 0.04, -bodyD * 0.5)
+		local hingePart = makePart({
+			name = "HingeBar",
+			size = Vector3.new(bodyW - 0.3, 0.22, 0.24),
+			cf = hingeCF,
+			color = trimCol,
+			mat = trimMat,
+			parent = lidM,
+		})
+		lidM.PrimaryPart = hingePart
+
+		local lidH = if lvl >= 3 then 0.62 else 0.46
+		makePart({
+			name = "LidBase",
+			size = Vector3.new(bodyW + 0.12, lidH, bodyD + 0.12),
+			cf = hingeCF * CFrame.new(0, lidH * 0.5, bodyD * 0.5),
+			color = bodyCol,
+			parent = lidM,
+		})
+		-- Arched stepped crown layers on top of the lid
+		makePart({
+			name = "LidCrown1",
+			size = Vector3.new(bodyW - 0.16, 0.34, bodyD * 0.72),
+			cf = hingeCF * CFrame.new(0, lidH + 0.16, bodyD * 0.5),
+			color = if lvl == 1 then C_OAK_MID else bodyCol,
+			parent = lidM,
+		})
+		if lvl >= 3 then
+			makePart({
+				name = "LidCrown2",
+				size = Vector3.new(bodyW - 0.64, 0.26, bodyD * 0.42),
+				cf = hingeCF * CFrame.new(0, lidH + 0.44, bodyD * 0.5),
+				color = trimCol,
+				mat = trimMat,
+				parent = lidM,
+			})
+		end
+		for idx, bx in ipairs(bandXs) do
+			makePart({
+				name = "LidStrap_" .. tostring(idx),
+				size = Vector3.new(0.28, lidH + 0.38, bodyD + 0.18),
+				cf = hingeCF * CFrame.new(bx, lidH * 0.5 + 0.14, bodyD * 0.5),
+				color = trimCol,
+				mat = trimMat,
+				parent = lidM,
+			})
+		end
+		if lvl == 4 then
+			-- Floating Atlantean cyan crystal emblem on Lv.4 lid crest
+			makePart({
+				name = "RelicCrest",
+				size = Vector3.new(0.75, 0.75, 0.75),
+				cf = hingeCF * CFrame.new(0, lidH + 0.96, bodyD * 0.5) * CFrame.Angles(math.rad(45), math.rad(45), 0),
+				color = C_CYAN_NEON,
+				mat = Enum.Material.Neon,
+				parent = lidM,
+			})
+		end
+
+		lidPivot = lidM
+		lidBaseCF = hingeCF
+
+		-- Tier-specific coastal accents around the pallet
+		if lvl == 2 then
+			for ring = 1, 3 do
+				makePart({
+					name = "LockerRope_" .. tostring(ring),
+					size = Vector3.new(0.18, 1.2 - ring * 0.16, 1.2 - ring * 0.16),
+					cf = anchorCF * CFrame.new(bodyW * 0.5 + 0.42, floorY + 0.08 + (ring - 1) * 0.16, bodyD * 0.25) * CFrame.Angles(0, 0, math.rad(90)),
+					color = C_ROPE,
+					shape = Enum.PartType.Cylinder,
+					parent = model,
+				})
+			end
+		elseif lvl == 3 then
+			-- Short brass harbor lantern post on right flank
+			local lx = bodyW * 0.5 + 0.55
+			makePart({
+				name = "VaultLanternPost",
+				size = Vector3.new(0.26, 3.6, 0.26),
+				cf = anchorCF * CFrame.new(lx, floorY + 1.8, -bodyD * 0.35),
+				color = C_OAK_DARK,
+				parent = model,
+			})
+			local lg = makePart({
+				name = "VaultLanternGlow",
+				size = Vector3.new(0.46, 0.54, 0.46),
+				cf = anchorCF * CFrame.new(lx, floorY + 3.85, -bodyD * 0.35),
+				color = Color3.fromRGB(255, 224, 118),
+				mat = Enum.Material.Neon,
+				parent = model,
+			})
+			CollectionService:AddTag(lg, "NightLantern")
+		elseif lvl == 4 then
+			-- Twin Atlantean glowing cyan pylons framing the Abyssal Relic Vault!
+			for _, side in ipairs({ -1, 1 }) do
+				local px = side * (bodyW * 0.5 + 0.52)
+				makePart({
+					name = "RelicPylon",
+					size = Vector3.new(0.44, 3.4, 0.44),
+					cf = anchorCF * CFrame.new(px, floorY + 1.7, -bodyD * 0.32),
+					color = C_ABYSS_TEAL,
+					parent = model,
+				})
+				makePart({
+					name = "RelicPylonCap",
+					size = Vector3.new(0.56, 0.20, 0.56),
+					cf = anchorCF * CFrame.new(px, floorY + 3.48, -bodyD * 0.32),
+					color = C_GOLD,
+					mat = Enum.Material.Metal,
+					parent = model,
+				})
+				local orb = makePart({
+					name = "RelicPylonOrb",
+					size = Vector3.new(0.48, 0.48, 0.48),
+					cf = anchorCF * CFrame.new(px, floorY + 3.92, -bodyD * 0.32),
+					color = C_CYAN_NEON,
+					mat = Enum.Material.Neon,
+					parent = model,
+				})
+				CollectionService:AddTag(orb, "NightLantern")
+			end
+		end
+
+		signOffsetY = floorY + bodyH + lidH + (if lvl >= 4 then 1.9 else 1.4)
+	end
+
+	-- Invisible interaction anchor centered above the chest pad
+	local promptPart = makePart({
+		name = "ChestPromptAnchor",
+		size = Vector3.new(2.2, 2.2, 2.2),
+		cf = anchorCF * CFrame.new(0, 1.7, 0),
+		color = Color3.fromRGB(255, 255, 255),
+		transparency = 1,
+		parent = model,
+	})
+
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "ChestBillboard"
+	bb.Size = UDim2.fromOffset(172, 42)
+	bb.StudsOffset = Vector3.new(0, signOffsetY, 0)
+	bb.MaxDistance = 38
+	bb.AlwaysOnTop = false
+	bb.LightInfluence = 0
+	bb.Parent = basePad
+
+	local bg = Instance.new("Frame")
+	bg.Name = "Bg"
+	bg.Size = UDim2.fromScale(1, 1)
+	bg.BackgroundColor3 = Palette.Colors.DarkPanelBg
+	bg.BackgroundTransparency = 0.14
+	bg.BorderSizePixel = 0
+	bg.Parent = bb
+
+	local st = Instance.new("UIStroke")
+	st.Thickness = 2
+	st.Color = if lvl == 4 then C_CYAN_NEON elseif lvl >= 1 then Palette.Colors.HarborBrass else Palette.Colors.HeaderSky
+	st.LineJoinMode = Enum.LineJoinMode.Miter
+	st.Parent = bg
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Name = "Label"
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundTransparency = 1
+	lbl.FontFace = Palette.Fonts.Heading
+	lbl.TextSize = 13
+	lbl.TextColor3 = Color3.fromRGB(246, 248, 255)
+	lbl.Text = if lvl == 0 then "📦 BUY CHEST ($2.5K)" else "📦 CHEST 0/40"
+	lbl.Parent = bg
+
+	return {
+		model = model,
+		lidPivot = lidPivot,
+		lidBaseCF = lidBaseCF,
+		promptPart = promptPart,
+		billboard = bb,
+		billboardLabel = lbl,
+		fillGlow = fillGlow,
+	}
+end
+
+-- 16. Compact MagicaVoxel Spectral Ghost Courier Skiff (~9.6 long x 4.6 wide, nose faces -Z)
+-- Used for the offshore Deliver-to-Chest animation: fades in -> glides alongside boat -> pops mini-chest lid -> drifts toward Harbor & fades out!
+function HarborPropBuilder.buildGhostCourierBoat(spawnCF: CFrame): {
+	model: Model,
+	lidPivot: Model,
+	lidBaseLocalCF: CFrame,
+	lanternLight: PointLight,
+	mistEmitter: ParticleEmitter,
+	parts: { { part: BasePart, baseTrans: number } },
+}
+	local model = Instance.new("Model")
+	model.Name = "GhostCourierSkiff"
+
+	local C_GHOST_HULL = Color3.fromRGB(64, 118, 148)
+	local C_GHOST_DECK = Color3.fromRGB(98, 156, 184)
+	local C_GHOST_TRIM = Color3.fromRGB(112, 242, 255)
+	local C_GHOST_CHEST = Color3.fromRGB(132, 198, 224)
+	local C_GHOST_GOLD = Color3.fromRGB(224, 246, 255)
+	local C_GHOST_MAST = Color3.fromRGB(54, 92, 120)
+
+	local partsList: { { part: BasePart, baseTrans: number } } = {}
+	local function addSkiffPart(parentInst: Instance, name: string, size: Vector3, localCF: CFrame, col: Color3, mat: Enum.Material?, baseTrans: number?): Part
+		local bt = baseTrans or 0.28
+		local p = makePart({
+			name = name,
+			size = size,
+			cf = spawnCF * localCF,
+			color = col,
+			mat = mat or Enum.Material.SmoothPlastic,
+			transparency = 1.0, -- Starts fully invisible so Ghost Fade-In animation starts smoothly from 0% opacity!
+			canCollide = false,
+			parent = parentInst,
+		})
+		p.CastShadow = false
+		p:SetAttribute("BaseTransparency", bt)
+		table.insert(partsList, { part = p, baseTrans = bt })
+		return p
+	end
+
+	-- Primary hull anchor at waterline
+	local rootHull = addSkiffPart(model, "SkiffHullCore", Vector3.new(3.8, 0.85, 6.4), CFrame.new(0, 0.20, 0.2), C_GHOST_HULL, Enum.Material.SmoothPlastic, 0.28)
+	model.PrimaryPart = rootHull
+
+	-- Stepped MagicaVoxel tapered bow (-Z) & stern (+Z)
+	addSkiffPart(model, "BowStep1", Vector3.new(2.8, 0.90, 1.5), CFrame.new(0, 0.30, -3.5), C_GHOST_HULL, Enum.Material.SmoothPlastic, 0.28)
+	addSkiffPart(model, "BowTip", Vector3.new(1.5, 0.95, 1.2), CFrame.new(0, 0.42, -4.6), C_GHOST_HULL, Enum.Material.SmoothPlastic, 0.28)
+	addSkiffPart(model, "SternTransom", Vector3.new(3.4, 0.95, 1.0), CFrame.new(0, 0.30, 3.7), C_GHOST_HULL, Enum.Material.SmoothPlastic, 0.28)
+
+	-- Glowing spectral waterline trim strips
+	addSkiffPart(model, "TrimL", Vector3.new(0.18, 0.24, 6.8), CFrame.new(-1.95, 0.58, 0.1), C_GHOST_TRIM, Enum.Material.Neon, 0.16)
+	addSkiffPart(model, "TrimR", Vector3.new(0.18, 0.24, 6.8), CFrame.new( 1.95, 0.58, 0.1), C_GHOST_TRIM, Enum.Material.Neon, 0.16)
+	addSkiffPart(model, "BowTrim", Vector3.new(1.7, 0.24, 0.26), CFrame.new(0, 0.82, -5.15), C_GHOST_TRIM, Enum.Material.Neon, 0.14)
+
+	-- Deck floor & low gunwale rails
+	addSkiffPart(model, "DeckFloor", Vector3.new(3.3, 0.22, 6.0), CFrame.new(0, 0.68, 0.1), C_GHOST_DECK, Enum.Material.SmoothPlastic, 0.32)
+	addSkiffPart(model, "GunwaleL", Vector3.new(0.32, 0.52, 6.4), CFrame.new(-1.76, 0.94, 0.1), C_GHOST_MAST, Enum.Material.SmoothPlastic, 0.28)
+	addSkiffPart(model, "GunwaleR", Vector3.new(0.32, 0.52, 6.4), CFrame.new( 1.76, 0.94, 0.1), C_GHOST_MAST, Enum.Material.SmoothPlastic, 0.28)
+
+	-- Miniature Cargo Chest seated mid-deck with articulated lid!
+	addSkiffPart(model, "MiniChestBody", Vector3.new(2.2, 1.05, 1.55), CFrame.new(0, 1.32, 0.15), C_GHOST_CHEST, Enum.Material.SmoothPlastic, 0.24)
+	addSkiffPart(model, "MiniChestStrapL", Vector3.new(0.20, 1.10, 1.64), CFrame.new(-0.72, 1.32, 0.15), C_GHOST_GOLD, Enum.Material.Neon, 0.18)
+	addSkiffPart(model, "MiniChestStrapR", Vector3.new(0.20, 1.10, 1.64), CFrame.new( 0.72, 1.32, 0.15), C_GHOST_GOLD, Enum.Material.Neon, 0.18)
+
+	local lidM = Instance.new("Model")
+	lidM.Name = "MiniChestLid"
+	lidM.Parent = model
+	local lidBaseLocalCF = CFrame.new(0, 1.86, -0.62)
+	local lidHinge = addSkiffPart(lidM, "MiniLidHinge", Vector3.new(2.1, 0.14, 0.14), lidBaseLocalCF, C_GHOST_TRIM, Enum.Material.Neon, 0.20)
+	lidM.PrimaryPart = lidHinge
+	addSkiffPart(lidM, "MiniLidTop", Vector3.new(2.28, 0.38, 1.62), lidBaseLocalCF * CFrame.new(0, 0.18, 0.77), C_GHOST_CHEST, Enum.Material.SmoothPlastic, 0.24)
+	addSkiffPart(lidM, "MiniLidCrest", Vector3.new(1.86, 0.20, 1.06), lidBaseLocalCF * CFrame.new(0, 0.44, 0.77), C_GHOST_TRIM, Enum.Material.Neon, 0.18)
+
+	-- Bow spectral lantern post & glowing ghost lantern
+	addSkiffPart(model, "BowPost", Vector3.new(0.24, 1.85, 0.24), CFrame.new(0, 1.68, -3.55), C_GHOST_MAST, Enum.Material.SmoothPlastic, 0.28)
+	addSkiffPart(model, "BowCrossArm", Vector3.new(0.22, 0.20, 0.85), CFrame.new(0, 2.52, -3.92), C_GHOST_MAST, Enum.Material.SmoothPlastic, 0.28)
+	local lanternOrb = addSkiffPart(model, "GhostLanternOrb", Vector3.new(0.56, 0.64, 0.56), CFrame.new(0, 2.15, -4.25), C_GHOST_TRIM, Enum.Material.Neon, 0.10)
+
+	local lanternLight = Instance.new("PointLight")
+	lanternLight.Name = "GhostLanternLight"
+	lanternLight.Color = C_GHOST_TRIM
+	lanternLight.Brightness = 0 -- Driven dynamically with ghost opacity!
+	lanternLight.Range = 20
+	lanternLight.Parent = lanternOrb
+
+	-- Stern pennant mast + fluttering spectral courier flag + compact outboard tiller
+	addSkiffPart(model, "SternMast", Vector3.new(0.24, 3.2, 0.24), CFrame.new(-1.1, 2.35, 3.1), C_GHOST_MAST, Enum.Material.SmoothPlastic, 0.28)
+	addSkiffPart(model, "CourierFlag1", Vector3.new(0.12, 0.72, 1.35), CFrame.new(-1.1, 3.55, 3.82), C_GHOST_TRIM, Enum.Material.Neon, 0.20)
+	addSkiffPart(model, "CourierFlag2", Vector3.new(0.10, 0.46, 0.75), CFrame.new(-1.1, 3.55, 4.78), C_GHOST_GOLD, Enum.Material.Neon, 0.24)
+	addSkiffPart(model, "SternMotor", Vector3.new(0.68, 1.15, 0.62), CFrame.new(0, 0.62, 4.35), C_GHOST_MAST, Enum.Material.SmoothPlastic, 0.28)
+
+	-- Ethereal sea-mist particle aura around the waterline
+	local mist = Instance.new("ParticleEmitter")
+	mist.Name = "CourierMist"
+	mist.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(168, 248, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(58, 178, 224)),
+	})
+	mist.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.9),
+		NumberSequenceKeypoint.new(0.5, 2.1),
+		NumberSequenceKeypoint.new(1, 3.2),
+	})
+	mist.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.42),
+		NumberSequenceKeypoint.new(1, 1.0),
+	})
+	mist.Lifetime = NumberRange.new(0.9, 1.6)
+	mist.Speed = NumberRange.new(1.2, 3.4)
+	mist.SpreadAngle = Vector2.new(40, 40)
+	mist.LightEmission = 0.75
+	mist.Rate = 24
+	mist.Parent = rootHull
+
+	return {
+		model = model,
+		lidPivot = lidM,
+		lidBaseLocalCF = lidBaseLocalCF,
+		lanternLight = lanternLight,
+		mistEmitter = mist,
+		parts = partsList,
+	}
+end
+
 return HarborPropBuilder

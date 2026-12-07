@@ -44,6 +44,7 @@ local PROMPT_META: { [string]: { object: string, action: string } } = {
 	OpenShopPrompt = { object = "Harbor Shop", action = "Open Shop" },
 	BagMerchantPrompt = { object = "Harbor Quartermaster", action = "Open Supply" },
 	AquariumPrompt = { object = "Fish Aquarium", action = "Open Tank" },
+	ChestPrompt = { object = "Storage Chest", action = "Open Chest" },
 	CollectBucketPrompt = { object = "Harbor Bucket", action = "Collect Fish" },
 	StockMarketPrompt = { object = "Market Stall", action = "Stock Fish" },
 	CollectCashPrompt = { object = "Cash Register", action = "Collect Cash" },
@@ -68,13 +69,20 @@ local function resolveDynamicLabels(prompt: ProximityPrompt): (string, string)
 		act = if cash > 0 then ("Collect " .. Format.money(cash)) else "Collect Cash"
 	elseif prompt.Name == "StockMarketPrompt" then
 		local bagCount = tonumber(st.bagCount) or 0
+		local chestCount = tonumber(st.chestCount) or 0
 		local stockCount = tonumber(st.stockCount) or 0
 		local stockCap = math.max(1, tonumber(st.stockCapacity) or 5)
 		obj = string.format("Market Stall (%d/%d)", stockCount, stockCap)
 		if stockCount >= stockCap then
 			act = "FULL — Upgrade Stall!"
+		elseif bagCount > 0 and chestCount > 0 then
+			act = string.format("Stock %d Fish (+Chest)", bagCount)
+		elseif bagCount > 0 then
+			act = string.format("Stock %d Fish", bagCount)
+		elseif chestCount > 0 then
+			act = string.format("Stock from Chest (%d)", chestCount)
 		else
-			act = if bagCount > 0 then string.format("Stock %d Fish", bagCount) else "Stock Fish"
+			act = "Stock Fish"
 		end
 	elseif prompt.Name == "CollectBucketPrompt" then
 		local bucketCount = tonumber(st.bucketCount) or 0
@@ -94,6 +102,17 @@ local function resolveDynamicLabels(prompt: ProximityPrompt): (string, string)
 		local aqCap = math.max(1, tonumber(st.aquariumCapacity) or 4)
 		obj = string.format("Aquarium (%d/%d)", aqCount, aqCap)
 		act = "Open Tank"
+	elseif prompt.Name == "ChestPrompt" then
+		local cLvl = tonumber(st.chestLevel) or 0
+		if cLvl <= 0 then
+			obj = "Storage Chest Pad"
+			act = "Buy Storage Chest"
+		else
+			local cCount = tonumber(st.chestCount) or 0
+			local cCap = math.max(1, tonumber(st.chestCapacity) or 40)
+			obj = string.format("Storage Chest (%d/%d)", cCount, cCap)
+			act = "Open Chest"
+		end
 	elseif prompt.Name == "ReturnBoatPrompt" then
 		obj = "Landing Dock"
 		act = "Return Home"
@@ -106,6 +125,7 @@ local WIDE_RANGE_PROMPTS = {
 	OpenShopPrompt = 18,
 	BagMerchantPrompt = 15,
 	AquariumPrompt = 16,
+	ChestPrompt = 15,
 	BoardBoatPrompt = 18,
 	IslandSellPrompt = 15,
 	TreasureChestPrompt = 15,

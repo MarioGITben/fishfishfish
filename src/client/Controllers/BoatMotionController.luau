@@ -74,6 +74,13 @@ type BoatAnimEntry = {
 	craneNet: Motor6D?,
 	craneNetBase: CFrame?,
 	sailBooms: { { motor: Motor6D, base: CFrame, idx: number } }?,
+	jibRig: Motor6D?,
+	jibRigBase: CFrame?,
+	helmWheel: Motor6D?,
+	helmWheelBase: CFrame?,
+	rudder: Motor6D?,
+	rudderBase: CFrame?,
+	mastFlags: { { motor: Motor6D, base: CFrame, idx: number } }?,
 	propeller: Motor6D?,
 	propBase: CFrame?,
 	wakeTrail: Trail?,
@@ -98,6 +105,8 @@ type BoatAnimEntry = {
 	oarPhase: number,
 	propAngle: number,
 	radarAngle: number,
+	helmWheelAngle: number,
+	rudderAngle: number,
 }
 
 local trackedBoats: { [Model]: BoatAnimEntry } = {}
@@ -210,7 +219,7 @@ local function refreshBoatRefs(entry: BoatAnimEntry)
 		local sc = if stAtt then stAtt:FindFirstChild("SternChurn") else nil
 		entry.sternChurn = if sc and sc:IsA("ParticleEmitter") then sc else nil
 	end
-	if not entry.oarL or not entry.oarR or not entry.propeller or not entry.sternFlag or not entry.radar or not entry.craneNet or not entry.sailBooms then
+	if not entry.oarL or not entry.oarR or not entry.propeller or not entry.sternFlag or not entry.radar or not entry.craneNet or not entry.sailBooms or not entry.jibRig or not entry.helmWheel or not entry.rudder or not entry.mastFlags then
 		local vr = model:FindFirstChild("BoatVisualRoot")
 		if vr then
 			if not entry.sailBooms then
@@ -223,6 +232,39 @@ local function refreshBoatRefs(entry: BoatAnimEntry)
 				end
 				if #foundBooms > 0 then
 					entry.sailBooms = foundBooms
+				end
+			end
+			if not entry.jibRig then
+				local jr = vr:FindFirstChild("JibRigPivot")
+				if jr and jr:IsA("Motor6D") then
+					entry.jibRig = jr
+					entry.jibRigBase = jr.C0
+				end
+			end
+			if not entry.helmWheel then
+				local hw = vr:FindFirstChild("HelmWheelPivot")
+				if hw and hw:IsA("Motor6D") then
+					entry.helmWheel = hw
+					entry.helmWheelBase = hw.C0
+				end
+			end
+			if not entry.rudder then
+				local ru = vr:FindFirstChild("RudderPivot")
+				if ru and ru:IsA("Motor6D") then
+					entry.rudder = ru
+					entry.rudderBase = ru.C0
+				end
+			end
+			if not entry.mastFlags then
+				local foundFlags: { { motor: Motor6D, base: CFrame, idx: number } } = {}
+				for idx = 1, 3 do
+					local mf = vr:FindFirstChild("MastFlagPivot_" .. tostring(idx))
+					if mf and mf:IsA("Motor6D") then
+						table.insert(foundFlags, { motor = mf, base = mf.C0, idx = idx })
+					end
+				end
+				if #foundFlags > 0 then
+					entry.mastFlags = foundFlags
 				end
 			end
 			if not entry.oarL then
@@ -435,6 +477,8 @@ local function trackBoat(model: Instance)
 		oarPhase = 0,
 		propAngle = 0,
 		radarAngle = 0,
+		helmWheelAngle = 0,
+		rudderAngle = 0,
 	}
 end
 
@@ -575,7 +619,9 @@ function BoatMotionController.Init()
 			local signDir = if entry.helmSpeed >= 0 then 1 else -1
 			local desiredVel = fwdDir * entry.helmSpeed
 
-			-- Obstacle-escape wall-sliding: always allows moves that stay clear OR reduce obstacle overlap (never traps at piers!)
+			-- Obstacle-escape wall-sliding + smooth Reverse (S) unstuck recovery:
+			-- Always allows moves that stay clear OR reduce obstacle overlap, and when touching a pier/island,
+			-- reversing (S) or pushing out smoothly glides toward open water so boats can never get pinned!
 			if math.abs(entry.helmSpeed) > 0.2 then
 				local curBlocked = countBlockedWaterPoints(model, entry.hull, CFrame.new(curPos) * CFrame.Angles(0, entry.helmYaw, 0))
 				local fullProbe = curPos + fwdDir * (signDir * probeDist)
@@ -586,11 +632,47 @@ function BoatMotionController.Init()
 					local blkX = countBlockedWaterPoints(model, entry.hull, CFrame.new(slideX) * CFrame.Angles(0, nextYaw, 0))
 					local blkZ = countBlockedWaterPoints(model, entry.hull, CFrame.new(slideZ) * CFrame.Angles(0, nextYaw, 0))
 					if math.abs(fwdDir.X) > 0.05 and (blkX == 0 or (curBlocked > 0 and blkX < curBlocked)) then
-						desiredVel = Vector3.new(desiredVel.X * 0.85, 0, 0)
-						entry.helmSpeed *= 0.88
+						desiredVel = Vector3.new(desiredVel.X * 0.88, 0, 0)
+						entry.helmSpeed *= 0.90
 					elseif math.abs(fwdDir.Z) > 0.05 and (blkZ == 0 or (curBlocked > 0 and blkZ < curBlocked)) then
-						desiredVel = Vector3.new(0, 0, desiredVel.Z * 0.85)
-						entry.helmSpeed *= 0.88
+						desiredVel = Vector3.new(0, 0, desiredVel.Z * 0.88)
+						entry.helmSpeed *= 0.90
+					elseif curBlocked > 0 or throttle < -0.05 then
+						-- Find the clearest radial escape vector (favoring alignment with player's intended direction)
+						local escapeDist = math.max(probeDist * 1.8, 4.5)
+						local intentDir = fwdDir * signDir
+						local bestEscapeDir: Vector3? = nil
+						local bestScore = -999
+						local candidates = {
+							intentDir,
+							Vector3.new(1, 0, 0),
+							Vector3.new(-1, 0, 0),
+							Vector3.new(0, 0, 1),
+							Vector3.new(0, 0, -1),
+							Vector3.new(0.707, 0, 0.707),
+							Vector3.new(0.707, 0, -0.707),
+							Vector3.new(-0.707, 0, 0.707),
+							Vector3.new(-0.707, 0, -0.707),
+						}
+						for _, dir in ipairs(candidates) do
+							local candPos = curPos + dir * escapeDist
+							local blk = countBlockedWaterPoints(model, entry.hull, CFrame.new(candPos) * CFrame.Angles(0, nextYaw, 0))
+							if blk < curBlocked or blk == 0 then
+								local align = dir:Dot(intentDir)
+								local score = (if blk == 0 then 10 else (curBlocked - blk) * 3) + align * 1.5
+								if score > bestScore then
+									bestScore = score
+									bestEscapeDir = dir
+								end
+							end
+						end
+						if bestEscapeDir then
+							local glideSpd = math.max(math.abs(entry.helmSpeed) * 0.85, 9.0)
+							desiredVel = bestEscapeDir * glideSpd
+						else
+							desiredVel = Vector3.zero
+							entry.helmSpeed *= 0.35
+						end
 					else
 						desiredVel = Vector3.zero
 						entry.helmSpeed *= 0.35
@@ -807,12 +889,23 @@ function BoatMotionController.Init()
 				entry.oarR.C0 = entry.oarRBase:Lerp(activeR, entry.oarDeploy)
 			end
 
-			-- Articulated Stern Pennant Flag breeze flutter (gently waves at dock, briskly streams while sailing!)
+			-- Articulated Stern Pennant / Royal Ensign Flag (multi-harmonic breeze flutter -> brisk gale snap!)
 			if entry.sternFlag and entry.sternFlagBase then
-				local flutterFreq = 3.2 + speedFrac * 6.5
-				local flutterAmp = math.rad(8 + speedFrac * 14)
-				local flutter = math.sin(tNow * flutterFreq + entry.phase) * flutterAmp
+				local flutterFreq = 3.2 + speedFrac * 6.5 + (if entry.isBoosting then 2.8 else 0)
+				local flutterAmp = math.rad(8 + speedFrac * 15 + (if entry.isBoosting then 5 else 0))
+				local flutter = (math.sin(tNow * flutterFreq + entry.phase) + 0.35 * math.sin(tNow * flutterFreq * 1.92 + entry.phase * 1.4)) * flutterAmp
 				entry.sternFlag.C0 = entry.sternFlagBase * CFrame.Angles(0, flutter, 0)
+			end
+
+			-- Articulated Twin Deep Red Masthead Pennant Burgees (independent phase-shifted wind flutter!)
+			if entry.mastFlags then
+				local mFreq = 3.6 + speedFrac * 7.2 + (if entry.isBoosting then 3.2 else 0)
+				local mAmp = math.rad(9 + speedFrac * 16 + (if entry.isBoosting then 5 else 0))
+				for _, mf in ipairs(entry.mastFlags) do
+					local pOff = entry.phase + mf.idx * 1.35
+					local mFlut = (math.sin(tNow * mFreq + pOff) + 0.35 * math.sin(tNow * mFreq * 1.85 + pOff * 0.7)) * mAmp
+					mf.motor.C0 = mf.base * CFrame.Angles(0, mFlut, 0)
+				end
 			end
 
 			-- Articulated Spinning Rooftop Radar Scanner Bar (continuous live sweep!)
@@ -828,14 +921,41 @@ function BoatMotionController.Init()
 				entry.craneNet.C0 = entry.craneNetBase * CFrame.Angles(swayX, 0, swayZ)
 			end
 
-			-- Articulated Grand Schooner Sail Booms (gentle ocean-breeze tacking at dock + gale-filled lean when boosting!)
+			-- Articulated Twin-Mast Historical Schooner Gaff Sails + Topsails (ocean breeze sway, dynamic turn tacking & gale boost billow!)
 			if entry.sailBooms then
-				local boostLean = if entry.isBoosting then math.rad(7.5) else 0
+				local boostLean = if entry.isBoosting then math.rad(8.5) else 0
+				local turnSignal = if math.abs(entry.helmTurnRate) > 0.04 then entry.helmTurnRate else angVelY
 				for _, sb in ipairs(entry.sailBooms) do
-					local windBase = math.rad(4.5 + speedFrac * 12.0) + boostLean
-					local breezeSway = math.sin(tNow * (1.25 + speedFrac * 1.4) + entry.phase + sb.idx * 0.45) * math.rad(4.2 + speedFrac * 3.5)
-					local turnTack = math.clamp(-angVelY * 0.22, -math.rad(14), math.rad(14))
-					sb.motor.C0 = sb.base * CFrame.Angles(0, windBase + breezeSway + turnTack, 0)
+					local windBase = math.rad(5.0 + speedFrac * 13.0) + boostLean
+					local breezeSway = math.sin(tNow * (1.30 + speedFrac * 1.65) + entry.phase + sb.idx * 0.65) * math.rad(4.6 + speedFrac * 3.8)
+						+ math.cos(tNow * (2.45 + speedFrac * 1.1) + entry.phase + sb.idx) * math.rad(1.4)
+					local turnTack = math.clamp(-turnSignal * 0.28, -math.rad(18), math.rad(18))
+					local galeBillowRoll = (if entry.isBoosting then math.rad(2.8) else math.rad(0.9 * speedFrac)) * math.sin(tNow * 2.2 + sb.idx)
+					sb.motor.C0 = sb.base * CFrame.Angles(0, windBase + breezeSway + turnTack, galeBillowRoll)
+				end
+			end
+
+			-- Articulated Twin Bow Jib Staysails (gentle anchor wind-luffing -> taut windward lean while sailing & boosting!)
+			if entry.jibRig and entry.jibRigBase then
+				local turnSignal = if math.abs(entry.helmTurnRate) > 0.04 then entry.helmTurnRate else angVelY
+				local jibLuff = math.sin(tNow * (2.4 + speedFrac * 2.8) + entry.phase) * math.rad(3.8 * (1 - speedFrac * 0.45) + (if entry.isBoosting then 2.0 else 0))
+				local jibLean = math.rad(3.2 + speedFrac * 7.5 + (if entry.isBoosting then 4.5 else 0)) + math.clamp(-turnSignal * 0.16, -math.rad(10), math.rad(10))
+				entry.jibRig.C0 = entry.jibRigBase * CFrame.Angles(0, jibLean + jibLuff, math.rad(1.5) * speedFrac)
+			end
+
+			-- Articulated 8-Spoke Helm Steering Wheel & Stern Rudder (mechanically coupled to left/right steering!)
+			if entry.helmWheel or entry.rudder then
+				local steerSignal = if math.abs(entry.helmTurnRate) > 0.03 then entry.helmTurnRate else angVelY
+				local waveTorque = math.sin(tNow * 1.9 + entry.phase) * math.rad(4.5) * speedFrac
+				local targetWheel = math.clamp(steerSignal * 1.55, -math.rad(165), math.rad(165)) + waveTorque
+				local targetRudder = math.clamp(-steerSignal * 0.34, -math.rad(32), math.rad(32))
+				entry.helmWheelAngle += (targetWheel - entry.helmWheelAngle) * math.min(1, safeDt * 8.5)
+				entry.rudderAngle += (targetRudder - entry.rudderAngle) * math.min(1, safeDt * 9.0)
+				if entry.helmWheel and entry.helmWheelBase then
+					entry.helmWheel.C0 = entry.helmWheelBase * CFrame.Angles(0, 0, entry.helmWheelAngle)
+				end
+				if entry.rudder and entry.rudderBase then
+					entry.rudder.C0 = entry.rudderBase * CFrame.Angles(0, entry.rudderAngle, 0)
 				end
 			end
 

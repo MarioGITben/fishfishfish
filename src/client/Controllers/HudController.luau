@@ -53,6 +53,7 @@ local DailyRewardController = require(script.Parent.DailyRewardController)
 local AutoRodController = require(script.Parent.AutoRodController)
 local LeaderboardController = require(script.Parent.LeaderboardController)
 local TeleportController = require(script.Parent.TeleportController)
+local CatchFilterController = require(script.Parent.CatchFilterController)
 
 local HudController = {}
 
@@ -73,7 +74,8 @@ local autoIdleChipBtn: TextButton
 local offlineCapChipBtn: TextButton
 local autoCollectLowWarned = false
 local autoCollectWasActive = false
-local doubleCashPill: TextButton
+local doubleCashPill: Frame
+local doubleCashLabel: TextLabel
 local doubleCashLowWarned = false
 local doubleCashWasActive = false
 local pearlsPill: Frame
@@ -2893,7 +2895,7 @@ local function updateDemandDisplays()
 end
 
 local function refreshDoubleCashPill(state: any)
-	if not doubleCashPill then
+	if not doubleCashPill or not doubleCashLabel then
 		return
 	end
 	local expAt = tonumber(state and state.doubleCashExpiresAt) or 0
@@ -2901,9 +2903,9 @@ local function refreshDoubleCashPill(state: any)
 	if remSec > 0 then
 		doubleCashPill.Visible = true
 		if remSec >= 3600 then
-			doubleCashPill.Text = string.format("💰 2× %dh%02dm", math.floor(remSec / 3600), math.floor((remSec % 3600) / 60))
+			doubleCashLabel.Text = string.format("💰 2× %dh%02dm", math.floor(remSec / 3600), math.floor((remSec % 3600) / 60))
 		else
-			doubleCashPill.Text = string.format("💰 2× %d:%02d", math.floor(remSec / 60), remSec % 60)
+			doubleCashLabel.Text = string.format("💰 2× %d:%02d", math.floor(remSec / 60), remSec % 60)
 		end
 	else
 		doubleCashPill.Visible = false
@@ -3387,16 +3389,16 @@ function HudController.openShop(initialTab: string?, bagsOnly: boolean?)
 			shopPanel.setHeaderColor(Palette.Colors.HarborBrass)
 		end
 	else
-		if type(initialTab) == "string" and shopTabButtons[initialTab] and initialTab ~= "AutoCollect" then
+		if type(initialTab) == "string" and shopTabButtons[initialTab] and initialTab ~= "AutoCollect" and initialTab ~= "DoubleCash" then
 			activeShopTab = initialTab
-		elseif activeShopTab == "AutoCollect" then
+		elseif activeShopTab == "AutoCollect" or activeShopTab == "DoubleCash" then
 			activeShopTab = "Rods"
 		end
 		if shopTabCol then
 			shopTabCol.Visible = true
 		end
 		for tId, btn in pairs(shopTabButtons) do
-			btn.Visible = (tId ~= "AutoCollect")
+			btn.Visible = (tId ~= "AutoCollect" and tId ~= "DoubleCash")
 		end
 		if shopScroll then
 			shopScroll.Position = UDim2.new(0, 104, 0, 0)
@@ -3431,6 +3433,10 @@ local function wirePrompt(prompt: ProximityPrompt)
 	elseif prompt.Name == "AquariumPrompt" then
 		prompt.Triggered:Connect(function()
 			UIState.openMenu("Aquarium")
+		end)
+	elseif prompt.Name == "ChestPrompt" then
+		prompt.Triggered:Connect(function()
+			UIState.openMenu("Chest")
 		end)
 	elseif prompt.Name == "UpgradeAutoRodPrompt" then
 		prompt.Triggered:Connect(function()
@@ -3720,20 +3726,30 @@ function HudController.Init()
 		stroke = true,
 	})
 
-	doubleCashPill = ChunkyUI.createGlossyButton({
+	-- Passive non-clickable 2× Cash countdown chip (strictly display-only while active; buy exclusively at plot Harbor Quartermaster!)
+	doubleCashPill = ChunkyUI.createPanel({
 		name = "DoubleCashPill",
-		text = "💰 2× 30:00",
-		size = UDim2.fromOffset(118, 38),
-		color = Palette.Colors.HeaderGold,
-		textSize = 12,
+		size = UDim2.fromOffset(116, 38),
+		position = UDim2.new(0, 0, 0, 0),
+		bgColor = Palette.Colors.DarkPanelBg,
+		rimColor = Palette.Colors.HeaderGold,
 		parent = topLeftBar,
-		zIndex = 11,
-		onClick = function()
-			HudController.openShop("DoubleCash", false)
-		end,
+		zIndex = 10,
 	})
 	doubleCashPill.LayoutOrder = 3
 	doubleCashPill.Visible = false
+
+	doubleCashLabel = ChunkyUI.createLabel({
+		name = "DoubleCashText",
+		text = "💰 2× 30:00",
+		size = UDim2.fromScale(1, 1),
+		textColor = Palette.Colors.HeaderGold,
+		textSize = 12,
+		font = Palette.Fonts.Banner,
+		parent = doubleCashPill,
+		zIndex = 12,
+		stroke = true,
+	})
 
 	tideChipBtn = ChunkyUI.createGlossyButton({
 		name = "TideChip",
@@ -4392,7 +4408,6 @@ function HudController.Init()
 			return
 		end
 		local nowHidden = UIState.toggleHudHidden()
-		EffectsController.playSound(if nowHidden then "ToggleOff" else "ToggleOn")
 		if nowHidden and not globalHideHintShown then
 			globalHideHintShown = true
 			ToastQueue.push({
@@ -4443,6 +4458,7 @@ function HudController.Init()
 	AutoRodController.mount(menusGui)
 	LeaderboardController.mount(menusGui)
 	TeleportController.mount(menusGui)
+	CatchFilterController.mount(menusGui)
 	QuestController.mount(hudGui)
 
 	local function updateTopHudMetrics()
@@ -4797,7 +4813,7 @@ function HudController.Init()
 				if dcRem <= 300 and not doubleCashLowWarned then
 					doubleCashLowWarned = true
 					ToastQueue.push({
-						text = "💰 2× Cash Boost expires in under 5m! Open Shop → 2× Cash to extend.",
+						text = "💰 2× Cash Boost expires in under 5m! Visit your Harbor Quartermaster to extend.",
 						color = Palette.Colors.HeaderGold,
 						duration = 3.2,
 						channel = "Center",
@@ -4810,7 +4826,7 @@ function HudController.Init()
 				doubleCashWasActive = false
 				doubleCashLowWarned = false
 				ToastQueue.push({
-					text = "💰 2× Cash Boost expired — visit the Harbor Shop anytime to reactivate!",
+					text = "💰 2× Cash Boost expired — visit your Harbor Quartermaster anytime to reactivate!",
 					color = Palette.Colors.HeaderSky,
 					duration = 3.2,
 					channel = "Center",
