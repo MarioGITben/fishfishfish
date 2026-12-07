@@ -190,6 +190,17 @@ local function setArrowTarget(targetName: string?, color: Color3?)
 			clearArrow()
 			return
 		end
+		if localPlayer:GetAttribute("_HudHidden") == true then
+			if targetArrowModel.Parent ~= nil then
+				targetArrowModel.Parent = nil
+			end
+			if playerFollowArrow and playerFollowArrow.Parent ~= nil then
+				playerFollowArrow.Parent = nil
+			end
+			return
+		elseif targetArrowModel.Parent == nil and arrowFolder then
+			targetArrowModel.Parent = arrowFolder
+		end
 		local t = os.clock()
 		local bounceY = math.sin(t * 4.5) * 1.35
 		local basePos = targetPartRef.Position + Vector3.new(0, hoverHeight + bounceY, 0)

@@ -173,10 +173,12 @@ type SideQuestRow = {
 local sideQuestFrame: Frame
 local sideQuestScale: UIScale
 local sideQuestToggleBtn: TextButton
+local sideQuestClaimBadge: TextLabel
 local sideQuestDivider: Frame
 local sideQuestList: Frame
 local sideQuestRows: { SideQuestRow } = {}
 local sideQuestCollapsed = false
+local sideQuestUserToggled = false
 
 -- Right-Side Settings Drawer
 local settingsPanel: SidePanel.SidePanelHandle
@@ -462,8 +464,9 @@ local function refreshPassTimerChip(state: any)
 	local s = if type(state.settings) == "table" then state.settings else nil
 	local idleOn = (not s) or (s.autoStock ~= false)
 
+	local isPC = InputMode.isPC()
 	if offlineCapChipBtn then
-		offlineCapChipBtn.Visible = true
+		offlineCapChipBtn.Visible = isPC
 		offlineCapChipBtn.Text = string.format("⏱ Off %dh", offCap)
 		offlineCapChipBtn.BackgroundColor3 = if offCap >= 4 then Color3.fromRGB(48, 86, 118) else Color3.fromRGB(44, 54, 74)
 	end
@@ -471,7 +474,7 @@ local function refreshPassTimerChip(state: any)
 	if not autoIdleChipBtn then
 		return
 	end
-	autoIdleChipBtn.Visible = true
+	autoIdleChipBtn.Visible = isPC
 	if not unlocked then
 		autoIdleChipBtn.Text = string.format("🔒 Auto-Idle (Lv.%d)", Progression.getRequiredLevel("Automation", "AutoCollectCash"))
 		autoIdleChipBtn.BackgroundColor3 = Color3.fromRGB(50, 56, 70)
@@ -2509,8 +2512,8 @@ local function buildSettingsSidePanel()
 		parent = menusGui,
 		layout = "Right",
 		widthScale = 0.34,
-		maxWidth = 368,
-		maxHeight = 464,
+		maxWidth = 336,
+		maxHeight = 402,
 	})
 
 	local settingsScroll = Instance.new("ScrollingFrame")
@@ -2526,16 +2529,17 @@ local function buildSettingsSidePanel()
 
 	local settingsLayout = Instance.new("UIListLayout")
 	settingsLayout.FillDirection = Enum.FillDirection.Vertical
-	settingsLayout.Padding = UDim.new(0, 8)
+	settingsLayout.Padding = UDim.new(0, 6)
 	settingsLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	settingsLayout.Parent = settingsScroll
 
 	sfxToggleBtn = ChunkyUI.createGlossyButton({
 		name = "SfxToggle",
-		text = "SOUND EFFECTS: ON",
-		size = UDim2.new(1, -8, 0, 46),
+		text = "Sound Effects: ON",
+		size = UDim2.new(1, -6, 0, 38),
 		color = Palette.Colors.Success,
-		textSize = 14,
+		font = Palette.Fonts.Body,
+		textSize = 15,
 		parent = settingsScroll,
 		zIndex = 27,
 		onClick = function()
@@ -2551,10 +2555,11 @@ local function buildSettingsSidePanel()
 
 	musicToggleBtn = ChunkyUI.createGlossyButton({
 		name = "MusicToggle",
-		text = "MUSIC: ON",
-		size = UDim2.new(1, -8, 0, 46),
+		text = "Music: ON",
+		size = UDim2.new(1, -6, 0, 38),
 		color = Palette.Colors.Success,
-		textSize = 14,
+		font = Palette.Fonts.Body,
+		textSize = 15,
 		parent = settingsScroll,
 		zIndex = 27,
 		onClick = function()
@@ -2568,10 +2573,11 @@ local function buildSettingsSidePanel()
 
 	shakeToggleBtn = ChunkyUI.createGlossyButton({
 		name = "ShakeToggle",
-		text = "SCREEN SHAKE: ON",
-		size = UDim2.new(1, -8, 0, 46),
+		text = "Screen Shake: ON",
+		size = UDim2.new(1, -6, 0, 38),
 		color = Palette.Colors.Success,
-		textSize = 14,
+		font = Palette.Fonts.Body,
+		textSize = 15,
 		parent = settingsScroll,
 		zIndex = 27,
 		onClick = function()
@@ -2585,10 +2591,11 @@ local function buildSettingsSidePanel()
 
 	autoFishSettingBtn = ChunkyUI.createGlossyButton({
 		name = "AutoFishSettingToggle",
-		text = "🤖 AUTO-FISH (ALL TIERS): OFF",
-		size = UDim2.new(1, -8, 0, 44),
+		text = "🤖 Auto-Fish: OFF",
+		size = UDim2.new(1, -6, 0, 38),
 		color = Palette.Colors.PanelDark,
-		textSize = 13,
+		font = Palette.Fonts.Body,
+		textSize = 15,
 		parent = settingsScroll,
 		zIndex = 27,
 		onClick = function()
@@ -2602,10 +2609,11 @@ local function buildSettingsSidePanel()
 
 	autoTapSettingBtn = ChunkyUI.createGlossyButton({
 		name = "AutoTapSettingToggle",
-		text = "AUTO-TAP (CAPTAIN+): ON",
-		size = UDim2.new(1, -8, 0, 44),
+		text = "Auto-Tap (Captain+): ON",
+		size = UDim2.new(1, -6, 0, 38),
 		color = Palette.Colors.HeaderSky,
-		textSize = 13,
+		font = Palette.Fonts.Body,
+		textSize = 15,
 		parent = settingsScroll,
 		zIndex = 27,
 		onClick = function()
@@ -2619,10 +2627,11 @@ local function buildSettingsSidePanel()
 
 	autoStockSettingBtn = ChunkyUI.createGlossyButton({
 		name = "AutoStockSettingToggle",
-		text = "🔒 AUTO-IDLE (PASS)",
-		size = UDim2.new(1, -8, 0, 44),
+		text = "🔒 Auto-Idle (Pass)",
+		size = UDim2.new(1, -6, 0, 38),
 		color = Palette.Colors.PanelDark,
-		textSize = 13,
+		font = Palette.Fonts.Body,
+		textSize = 15,
 		parent = settingsScroll,
 		zIndex = 27,
 		onClick = function()
@@ -2648,10 +2657,11 @@ local function buildSettingsSidePanel()
 
 	local resetBtn = ChunkyUI.createGlossyButton({
 		name = "ResetTutorialsBtn",
-		text = "REPLAY TUTORIAL HINTS",
-		size = UDim2.new(1, -8, 0, 44),
+		text = "Replay Tutorial Hints",
+		size = UDim2.new(1, -6, 0, 38),
 		color = Palette.Colors.HeaderSky,
-		textSize = 13,
+		font = Palette.Fonts.Body,
+		textSize = 15,
 		parent = settingsScroll,
 		zIndex = 27,
 		onClick = function()
@@ -2709,7 +2719,10 @@ local function buildOfflineOverlay()
 	local offlineModalScale = Instance.new("UIScale")
 	offlineModalScale.Scale = 1
 	offlineModalScale.Parent = offlineModal
-	ChunkyUI.bindViewportFit(offlineModal, offlineModalScale, 436, 294)
+	ChunkyUI.bindViewportFit(offlineModal, offlineModalScale, 436, 294, {
+		minScale = 0.54,
+		maxScale = 0.88,
+	})
 
 	ChunkyUI.createStripedHeader({
 		parent = offlineModal,
@@ -2968,7 +2981,8 @@ local function updateHud(state: any)
 	local stepIdx = tonumber(state.questStep) or 1
 	local curStep = QuestConfig.Steps[stepIdx]
 	if nextGoalBtn and nextGoalFill and nextGoalText then
-		if not synced then
+		if not synced or not InputMode.isPC() then
+			-- On Mobile, our compact 1-line top-right Main Quest pill already shows your live tutorial step — keep top-center open!
 			nextGoalBtn.Visible = false
 		elseif curStep then
 			wasInTutorialSteps = true
@@ -3047,22 +3061,47 @@ local function updateHud(state: any)
 		return table.concat(parts, ' <font color="#B8C8DC">|</font> ')
 	end
 
+	local function getCompactMainQuestLabel(state: any): string
+		local stepIdx = tonumber(state.questStep) or 1
+		local stepDef = QuestConfig.Steps[stepIdx]
+		if stepDef then
+			local p = math.min(stepDef.target, tonumber(state.questProgress) or 0)
+			return string.format("⭐ %s (%d/%d) ▼", stepDef.title, p, stepDef.target)
+		end
+		local sqIdx = math.max(1, math.floor(tonumber(state.storyQuestIndex) or 1))
+		local sq = QuestConfig.StoryQuests[sqIdx]
+		if sq then
+			local sp, st = QuestConfig.getStoryProgress(sq, state)
+			return string.format("⭐ %s (%d/%d) ▼", sq.shortTitle or sq.title, sp, st)
+		end
+		return "⭐ Daily Quests ▼"
+	end
+
 	local function updateSideQuestTracker(state: any)
 		if not sideQuestFrame or #sideQuestRows < 4 then
 			return
 		end
 		local claimReadyCount = HudController.getClaimableMissionCount(state)
+		if sideQuestClaimBadge then
+			sideQuestClaimBadge.Visible = sideQuestCollapsed and (claimReadyCount > 0)
+			sideQuestClaimBadge.Text = tostring(claimReadyCount) .. "!"
+		end
 		sideQuestList.Visible = not sideQuestCollapsed
 		sideQuestDivider.Visible = not sideQuestCollapsed
 		if sideQuestCollapsed then
-			sideQuestToggleBtn.Text = if claimReadyCount > 0 then string.format("[+] Quests (%d)", claimReadyCount) else "[+] Quests"
-			sideQuestToggleBtn.TextColor3 = if claimReadyCount > 0 then Palette.Colors.Success else Color3.fromRGB(255, 255, 255)
-			sideQuestFrame.Size = UDim2.fromOffset(if claimReadyCount > 0 then 154 else 124, 30)
+			-- Sleek 1-line compact Main Quest pill (default on Mobile!) with tap-to-expand Daily Quests
+			sideQuestToggleBtn.Text = getCompactMainQuestLabel(state)
+			sideQuestToggleBtn.TextSize = 14
+			sideQuestToggleBtn.TextColor3 = if claimReadyCount > 0 then Color3.fromRGB(168, 255, 192) else Color3.fromRGB(255, 240, 178)
+			sideQuestFrame.Size = UDim2.fromOffset(224, 30)
+			sideQuestFrame.BackgroundTransparency = 0.24
 			return
 		end
-		sideQuestToggleBtn.Text = "Quests"
+		sideQuestToggleBtn.Text = if InputMode.isPC() then "Quests" else "Quests ▲"
+		sideQuestToggleBtn.TextSize = if InputMode.isPC() then 22 else 18
 		sideQuestToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 		sideQuestFrame.Size = UDim2.fromOffset(266, 294)
+		sideQuestFrame.BackgroundTransparency = 0.42
 
 		type EntrySpec = {
 			id: string,
@@ -3617,6 +3656,20 @@ function HudController.Init()
 	levelUpBannerScale.Scale = 1
 	levelUpBannerScale.Parent = levelUpBanner
 
+	-- Tap-to-dismiss hit overlay on Level-Up Banner so players on phones can clear it instantly if desired!
+	local levelUpDismissHit = Instance.new("TextButton")
+	levelUpDismissHit.Name = "TapDismissLevelUpBtn"
+	levelUpDismissHit.Size = UDim2.fromScale(1, 1)
+	levelUpDismissHit.BackgroundTransparency = 1
+	levelUpDismissHit.Text = ""
+	levelUpDismissHit.AutoButtonColor = false
+	levelUpDismissHit.ZIndex = 38
+	levelUpDismissHit.Parent = levelUpBanner
+	levelUpDismissHit.Activated:Connect(function()
+		levelUpToken += 1
+		levelUpBanner.Visible = false
+	end)
+
 	levelUpTitleLbl = ChunkyUI.createLabel({
 		name = "LevelUpTitle",
 		text = "⭐ LEVEL UP!  LV.2 ⭐",
@@ -4100,10 +4153,30 @@ function HudController.Init()
 	sideQuestToggleBtn.Parent = sideQuestFrame
 	ChunkyUI.addTextStroke(sideQuestToggleBtn, 2.2, Color3.fromRGB(8, 12, 22))
 	sideQuestToggleBtn.Activated:Connect(function()
+		sideQuestUserToggled = true
 		sideQuestCollapsed = not sideQuestCollapsed
 		EffectsController.playSound("TabSwitch")
 		updateHud(State.get())
 	end)
+
+	-- Crisp green claimable pulse badge on the collapsed 1-line mobile Quest pill
+	sideQuestClaimBadge = ChunkyUI.createLabel({
+		name = "QuestClaimBadge",
+		text = "1!",
+		size = UDim2.fromOffset(22, 18),
+		position = UDim2.new(0, -6, 0, -5),
+		anchorPoint = Vector2.new(0, 0),
+		textColor = Color3.fromRGB(255, 255, 255),
+		textSize = 11,
+		font = Palette.Fonts.Heading,
+		parent = sideQuestFrame,
+		zIndex = 16,
+		stroke = true,
+	})
+	sideQuestClaimBadge.BackgroundTransparency = 0
+	sideQuestClaimBadge.BackgroundColor3 = Palette.Colors.Success
+	sideQuestClaimBadge.Visible = false
+	ChunkyUI.addStroke(sideQuestClaimBadge, 1.8, Palette.Colors.OutlineDark)
 
 	sideQuestDivider = Instance.new("Frame")
 	sideQuestDivider.Name = "QuestsDivider"
@@ -4264,6 +4337,94 @@ function HudController.Init()
 		end)
 	end
 
+	-- LAYER 45: Dedicated Always-Reachable Global Hide-HUD Toggle (`👁` + `[U]` hotkey on PC)
+	local hudToggleGui = Instance.new("ScreenGui")
+	hudToggleGui.Name = "HarborHudToggleGui"
+	hudToggleGui.ResetOnSpawn = false
+	hudToggleGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	hudToggleGui.DisplayOrder = 45
+	hudToggleGui.Parent = playerGui
+
+	local globalHudToggleBtn = Instance.new("TextButton")
+	globalHudToggleBtn.Name = "GlobalHudToggleBtn"
+	globalHudToggleBtn.Size = UDim2.fromOffset(30, 28)
+	globalHudToggleBtn.Position = UDim2.new(1, -10, 0, 56)
+	globalHudToggleBtn.AnchorPoint = Vector2.new(1, 0)
+	globalHudToggleBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
+	globalHudToggleBtn.BackgroundTransparency = 0.16
+	globalHudToggleBtn.BorderSizePixel = 0
+	globalHudToggleBtn.Text = "👁"
+	globalHudToggleBtn.FontFace = Palette.Fonts.Body
+	globalHudToggleBtn.TextSize = 15
+	globalHudToggleBtn.TextColor3 = Color3.fromRGB(238, 246, 255)
+	globalHudToggleBtn.AutoButtonColor = false
+	globalHudToggleBtn.ZIndex = 46
+	globalHudToggleBtn.Parent = hudToggleGui
+	local globalHudToggleStroke = Instance.new("UIStroke")
+	globalHudToggleStroke.Thickness = 2.0
+	globalHudToggleStroke.Color = Palette.Colors.OutlineDark
+	globalHudToggleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	globalHudToggleStroke.LineJoinMode = Enum.LineJoinMode.Miter
+	globalHudToggleStroke.Parent = globalHudToggleBtn
+
+	local globalHideHintShown = false
+	local function refreshGlobalHudToggleStyle()
+		local snap = UIState.get()
+		local hidden = snap.hudHidden
+		globalHudToggleBtn.Visible = not snap.hudDimmed
+		if hidden then
+			globalHudToggleBtn.BackgroundColor3 = Color3.fromRGB(16, 24, 38)
+			globalHudToggleBtn.BackgroundTransparency = 0.62
+			globalHudToggleBtn.TextTransparency = 0.32
+			globalHudToggleStroke.Color = Color3.fromRGB(96, 198, 255)
+			globalHudToggleStroke.Transparency = 0.36
+		else
+			globalHudToggleBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
+			globalHudToggleBtn.BackgroundTransparency = 0.14
+			globalHudToggleBtn.TextTransparency = 0.0
+			globalHudToggleStroke.Color = Palette.Colors.OutlineDark
+			globalHudToggleStroke.Transparency = 0.0
+		end
+	end
+
+	local function triggerGlobalHideHudToggle()
+		if UIState.get().hudDimmed then
+			return
+		end
+		local nowHidden = UIState.toggleHudHidden()
+		EffectsController.playSound(if nowHidden then "ToggleOff" else "ToggleOn")
+		if nowHidden and not globalHideHintShown then
+			globalHideHintShown = true
+			ToastQueue.push({
+				text = if InputMode.isPC()
+					then "👁 HUD Hidden — Press [U] or click 👁 to restore"
+					else "👁 HUD Hidden — Tap 👁 in top-right to restore",
+				color = Palette.Colors.HeaderSky,
+				duration = 2.4,
+				priority = "High",
+				mergeKey = "GlobalHudToggle",
+			})
+		end
+	end
+
+	globalHudToggleBtn.Activated:Connect(triggerGlobalHideHudToggle)
+	globalHudToggleBtn.MouseEnter:Connect(function()
+		globalHudToggleBtn.BackgroundTransparency = 0.06
+		globalHudToggleBtn.TextTransparency = 0
+		globalHudToggleStroke.Color = Palette.Colors.HeaderSky
+		globalHudToggleStroke.Transparency = 0
+	end)
+	globalHudToggleBtn.MouseLeave:Connect(refreshGlobalHudToggleStyle)
+
+	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if gameProcessed or UserInputService:GetFocusedTextBox() ~= nil then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.U and not UIState.get().hudDimmed then
+			triggerGlobalHideHudToggle()
+		end
+	end)
+
 	-- LAYER 25: Shared Dark-Slate Menus ScreenGui
 	menusGui = Instance.new("ScreenGui")
 	menusGui.Name = "HarborMenusGui"
@@ -4288,7 +4449,10 @@ function HudController.Init()
 		local cam = workspace.CurrentCamera
 		local vpW = if cam then cam.ViewportSize.X else 1280
 		local vpH = if cam then cam.ViewportSize.Y else 720
-		local topScale = math.clamp(math.min(vpW / 860, vpH / 440), 0.64, 1.0)
+		local isPC = InputMode.isPC()
+		local topScale = if isPC
+			then math.clamp(math.min(vpW / 860, vpH / 440), 0.64, 1.0)
+			else math.clamp(math.min(vpW / 1080, vpH / 520), 0.56, 0.78)
 		topLeftScale.Scale = topScale
 		topRightScale.Scale = topScale
 		nextGoalScale.Scale = math.clamp(math.min(vpW / 860, vpH / 460), 0.72, 1.0)
@@ -4302,18 +4466,43 @@ function HudController.Init()
 			sideY = math.clamp(math.floor(topLeftInset.Y) + 4, 46, 68)
 		end
 		topLeftBar.Position = UDim2.new(0, 10, 0, sideY)
-		topRightBar.Position = UDim2.new(1, -10, 0, sideY)
+		local eyeW = if isPC then 34 else 28
+		local eyeH = math.max(24, math.floor(38 * topScale + 0.5))
+		globalHudToggleBtn.Size = UDim2.fromOffset(eyeW, eyeH)
+		globalHudToggleBtn.TextSize = if isPC then 16 else 14
+		globalHudToggleBtn.Position = UDim2.new(1, -10, 0, sideY)
+		-- Shift topRightBar cleanly left of the `👁` pill so Tide clock & `👁` sit flush side-by-side with zero overlap!
+		topRightBar.Position = UDim2.new(1, -(10 + eyeW + 6), 0, sideY)
 		nextGoalBtn.Position = UDim2.new(0.5, 0, 0, 6)
 		nextGoalBtn.AnchorPoint = Vector2.new(0.5, 0)
+
+		-- Ultra-slim 16px bottom XP bar on Mobile (26px on PC) so phones gain maximum playable ocean space!
+		if levelPill then
+			local xpH = if isPC then 26 else 16
+			levelPill.Size = UDim2.new(1, -16, 0, xpH)
+			levelPill.Position = UDim2.new(0.5, 0, 1, if isPC then -4 else -2)
+			if levelBadgeLabel then
+				levelBadgeLabel.TextSize = if isPC then 11 else 9
+			end
+			if levelLabel then
+				levelLabel.TextSize = if isPC then 11 else 9
+			end
+		end
+
 		if sideQuestFrame and sideQuestScale then
-			sideQuestScale.Scale = math.clamp(math.min(vpW / 920, vpH / 520), 0.60, 1.0)
-			sideQuestFrame.Position = UDim2.new(1, -10, 0, sideY + math.floor(42 * topScale) + 6)
+			sideQuestScale.Scale = if isPC
+				then math.clamp(math.min(vpW / 920, vpH / 520), 0.60, 1.0)
+				else math.clamp(math.min(vpW / 1040, vpH / 560), 0.58, 0.74)
+			sideQuestFrame.Position = UDim2.new(1, -10, 0, sideY + math.floor(42 * topScale) + 4)
 		end
-		if menuBtnScale then
-			menuBtnScale.Scale = math.clamp(vpH / 460, 0.80, 1.0)
+		if menuBtn and menuBtnScale then
+			menuBtn.Size = if isPC then UDim2.fromOffset(48, 44) else UDim2.fromOffset(40, 38)
+			menuBtn.Position = UDim2.new(0, 10, 0.48, 0)
+			menuBtnScale.Scale = math.clamp(vpH / 460, 0.76, 0.96)
 		end
-		if menuDockScale then
-			menuDockScale.Scale = math.clamp(math.min((vpW - 84) / 360, (vpH - 96) / 160), 0.68, 1.0)
+		if menuDock and menuDockScale then
+			menuDock.Position = UDim2.new(0, 56, 0.46, 0)
+			menuDockScale.Scale = math.clamp(math.min((vpW - 110) / 380, (vpH - 120) / 168), 0.56, 0.78)
 		end
 	end
 
@@ -4340,18 +4529,38 @@ function HudController.Init()
 			end
 		end
 		local isPC = InputMode.isPC()
-		local drivingHidden = Players.LocalPlayer:GetAttribute("_DrivingHudHidden") == true
-		-- Auto-dismiss mobile drawer when fishing or driving a boat so it never lingers over gameplay!
-		if (snap.isFishing or snap.isInBoat) and snap.menuDockOpen then
+		-- Default mobile Quests tracker to sleek 1-line collapsed pill (always expanded by default on PC)
+		if not sideQuestUserToggled then
+			local wantCollapsed = not isPC
+			if sideQuestCollapsed ~= wantCollapsed then
+				sideQuestCollapsed = wantCollapsed
+				updateHud(State.get())
+			end
+		end
+		-- Declutter Top-Right on Mobile: hide Off 2h & Auto-Idle pills so ONLY Tide clock + active Potion stay!
+		if offlineCapChipBtn then
+			offlineCapChipBtn.Visible = isPC
+		end
+		if autoIdleChipBtn then
+			autoIdleChipBtn.Visible = isPC
+		end
+		local hudHiddenNow = snap.hudHidden or (Players.LocalPlayer:GetAttribute("_DrivingHudHidden") == true)
+		-- Auto-dismiss mobile drawer when fishing, driving a boat, or hiding HUD so it never lingers over gameplay!
+		if (snap.isFishing or snap.isInBoat or hudHiddenNow) and snap.menuDockOpen then
 			UIState.toggleMenuDock(false)
 		end
-		local showDock = (not isPC) and snap.menuDockOpen and (not snap.hudDimmed) and (not drivingHidden) and (not snap.isFishing) and (not snap.isInBoat)
-		hudRoot.Visible = (not snap.hudDimmed) and (not drivingHidden)
-		menuBtn.Visible = (not isPC) and (not snap.hudDimmed) and (not drivingHidden)
+		local mobileReelingFocus = (not isPC) and snap.isFishing
+		local showDock = (not isPC) and snap.menuDockOpen and (not snap.hudDimmed) and (not hudHiddenNow) and (not snap.isFishing) and (not snap.isInBoat)
+		hudRoot.Visible = (not snap.hudDimmed) and (not hudHiddenNow)
+		menuBtn.Visible = (not isPC) and (not snap.hudDimmed) and (not hudHiddenNow) and (not mobileReelingFocus)
+		if sideQuestFrame then
+			sideQuestFrame.Visible = (not mobileReelingFocus) and (not hudHiddenNow)
+		end
 		menuDock.Visible = showDock
 		menuDockDismiss.Visible = showDock
 		-- FlexHotbar occupies bottom-center on mobile; keep redundant bagBarBtn hidden to avoid bottom-center clutter!
 		bagBarBtn.Visible = false
+		refreshGlobalHudToggleStyle()
 		updateTopHudMetrics()
 		refreshUiTutorialArrow()
 	end
@@ -4394,30 +4603,38 @@ function HudController.Init()
 
 		-- (Static EXP bar — no flash wave or scale pulse on bottom EXP bar!)
 
-		-- Pop animated celebratory Level-Up Banner!
+		-- Pop animated celebratory Level-Up Banner (compact responsive scaling on phones!)
 		if levelUpBanner and levelUpBannerScale and levelUpTitleLbl and levelUpSubLbl then
 			levelUpToken += 1
 			local myTok = levelUpToken
+			local cam = workspace.CurrentCamera
+			local vpW = if cam then cam.ViewportSize.X else 1280
+			local vpH = if cam then cam.ViewportSize.Y else 720
+			local isCompact = vpH <= 500
+			local lvlFitScale = if isCompact
+				then math.clamp(vpW / 1060, 0.56, 0.74)
+				else math.clamp(vpW / 1180, 0.78, 0.96)
+			local restY = if isCompact then 0.12 else 0.16
 			levelUpTitleLbl.Text = string.format("⭐ LEVEL UP!   LV.%d → LV.%d ⭐", math.max(1, lvl - 1), lvl)
 			levelUpSubLbl.Text = if #lines > 0 then table.concat(lines, "\n") else "Keep fishing & selling to unlock new Harbor upgrades!"
 			levelUpBanner.Visible = true
-			levelUpBanner.Position = UDim2.new(0.5, 0, 0.12, 0)
-			levelUpBannerScale.Scale = 0.68
+			levelUpBanner.Position = UDim2.new(0.5, 0, restY - 0.04, 0)
+			levelUpBannerScale.Scale = lvlFitScale * 0.68
 			TweenService:Create(levelUpBannerScale, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-				Scale = 1.0,
+				Scale = lvlFitScale,
 			}):Play()
 			TweenService:Create(levelUpBanner, TweenInfo.new(0.30, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-				Position = UDim2.new(0.5, 0, 0.16, 0),
+				Position = UDim2.new(0.5, 0, restY, 0),
 			}):Play()
 			task.delay(3.4, function()
 				if levelUpToken ~= myTok or not levelUpBanner then
 					return
 				end
 				local tw = TweenService:Create(levelUpBannerScale, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-					Scale = 0.80,
+					Scale = lvlFitScale * 0.80,
 				})
 				TweenService:Create(levelUpBanner, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-					Position = UDim2.new(0.5, 0, 0.10, 0),
+					Position = UDim2.new(0.5, 0, restY - 0.06, 0),
 				}):Play()
 				tw:Play()
 				tw.Completed:Connect(function()

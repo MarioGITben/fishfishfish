@@ -51,6 +51,7 @@ local marketRing: any = nil
 
 local cardFrame: Frame
 local cardScale: UIScale
+local targetCardScale = 1.0
 local titleLabel: TextLabel
 local subLabel: TextLabel
 local buyBtn: TextButton
@@ -270,6 +271,7 @@ local function updateCard(offer: ActiveOffer?)
 		if cardFrame.Visible then
 			cardFrame.Visible = false
 		end
+		localPlayer:SetAttribute("_RadiusUpgradeVisible", false)
 		return
 	end
 
@@ -290,17 +292,19 @@ local function updateCard(offer: ActiveOffer?)
 		buyBtn.BackgroundColor3 = if canAfford then Palette.Colors.Success else Palette.Colors.PanelDark
 	end
 
+	localPlayer:SetAttribute("_RadiusUpgradeVisible", true)
 	if not cardFrame.Visible or prevKey ~= nextKey then
 		cardFrame.Visible = true
-		cardScale.Scale = 0.78
-		TweenService:Create(cardScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-			Scale = 1.0,
+		cardScale.Scale = targetCardScale * 0.80
+		TweenService:Create(cardScale, TweenInfo.new(0.20, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Scale = targetCardScale,
 		}):Play()
 	end
 end
 
 local function evaluateProximity(): ActiveOffer?
-	if UIState.get().hudDimmed then
+	local snap = UIState.get()
+	if snap.hudDimmed or snap.hudHidden then
 		return nil
 	end
 	local plot = State.getOwnPlotModel()
@@ -425,14 +429,15 @@ function PlotUpgradeController.Init()
 
 	cardFrame = ChunkyUI.createPanel({
 		name = "RadiusUpgradeCard",
-		size = UDim2.fromOffset(356, 78),
-		position = UDim2.new(0.5, 0, 1, -74),
+		size = UDim2.fromOffset(316, 60),
+		position = UDim2.new(0.5, 0, 1, -70),
 		anchorPoint = Vector2.new(0.5, 1),
 		bgColor = Palette.Colors.DarkPanelBg or Palette.Colors.PanelDark,
 		parent = gui,
 		zIndex = 12,
 	})
 	cardFrame.Visible = false
+	localPlayer:SetAttribute("_RadiusUpgradeVisible", false)
 
 	cardScale = Instance.new("UIScale")
 	cardScale.Scale = 1
@@ -442,7 +447,12 @@ function PlotUpgradeController.Init()
 		local cam = workspace.CurrentCamera
 		local vpW = if cam then cam.ViewportSize.X else 1280
 		local vpH = if cam then cam.ViewportSize.Y else 720
-		cardScale.Scale = math.clamp(math.min(vpW / 760, vpH / 440), 0.72, 1.0)
+		local isCompact = vpH <= 500
+		targetCardScale = if isCompact
+			then math.clamp(math.min(vpW / 960, vpH / 520), 0.64, 0.78)
+			else math.clamp(math.min(vpW / 900, vpH / 540), 0.78, 0.96)
+		cardScale.Scale = targetCardScale
+		cardFrame.Position = UDim2.new(0.5, 0, 1, if isCompact then -72 else -86)
 	end
 	local function hookUpgradeCam()
 		local cam = workspace.CurrentCamera
@@ -457,36 +467,41 @@ function PlotUpgradeController.Init()
 	titleLabel = ChunkyUI.createLabel({
 		name = "Title",
 		text = "SPRING AUTO ROD #1",
-		size = UDim2.new(1, -162, 0, 30),
-		position = UDim2.new(0, 14, 0, 10),
+		size = UDim2.new(1, -130, 0, 22),
+		position = UDim2.new(0, 10, 0, 7),
 		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 18,
+		textSize = 14,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = cardFrame,
 		zIndex = 13,
 		stroke = true,
 	})
+	titleLabel.TextWrapped = false
+	titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
 
 	subLabel = ChunkyUI.createLabel({
 		name = "Subtitle",
 		text = "Fishes automatically into your Bucket!",
-		size = UDim2.new(1, -162, 0, 32),
-		position = UDim2.new(0, 14, 0, 40),
+		size = UDim2.new(1, -130, 0, 24),
+		position = UDim2.new(0, 10, 0, 30),
 		textColor = Color3.fromRGB(186, 194, 210),
-		textSize = 13,
+		textSize = 11,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = cardFrame,
 		zIndex = 13,
 	})
+	subLabel.TextWrapped = true
+	subLabel.TextTruncate = Enum.TextTruncate.AtEnd
 
 	buyBtn = ChunkyUI.createGlossyButton({
 		name = "BuyBtn",
 		text = "PLANT $75",
-		size = UDim2.fromOffset(138, 52),
-		position = UDim2.new(1, -12, 0.5, 0),
+		size = UDim2.fromOffset(108, 40),
+		position = UDim2.new(1, -10, 0.5, 0),
 		anchorPoint = Vector2.new(1, 0.5),
 		color = Palette.Colors.Success,
-		textSize = 17,
+		font = Palette.Fonts.Body,
+		textSize = 13,
 		parent = cardFrame,
 		zIndex = 14,
 		onClick = function()
@@ -495,6 +510,10 @@ function PlotUpgradeController.Init()
 			end
 		end,
 	})
+
+	UIState.onChanged(function()
+		updateCard(evaluateProximity())
+	end)
 
 	State.onChanged(function()
 		refreshRings()

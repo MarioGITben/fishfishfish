@@ -4,6 +4,8 @@
 -- Guarantees strictly ONE menu open at a time, dims/fades HUD while a menu is open,
 -- and tracks fishing / boat / cutscene states across all ScreenGui layers.
 
+local Players = game:GetService("Players")
+
 export type MenuId = "Bag" | "Index" | "Quests" | "Shop" | "Aquarium" | "Settings" | "Daily" | "AutoRods" | "Leaderboard" | "Teleport"
 
 export type Snapshot = {
@@ -13,6 +15,7 @@ export type Snapshot = {
 	isInBoat: boolean,
 	isCutscene: boolean,
 	hudDimmed: boolean,
+	hudHidden: boolean,
 }
 
 local UIState = {}
@@ -24,12 +27,22 @@ local state: Snapshot = {
 	isInBoat = false,
 	isCutscene = false,
 	hudDimmed = false,
+	hudHidden = false,
 }
 
 local listeners: { (Snapshot) -> () } = {}
 
+local function syncHudHiddenAttrs()
+	local lp = Players.LocalPlayer
+	if lp then
+		lp:SetAttribute("_HudHidden", state.hudHidden)
+		lp:SetAttribute("_DrivingHudHidden", state.hudHidden)
+	end
+end
+
 local function notify()
 	state.hudDimmed = (state.activeMenu ~= nil) or state.isCutscene
+	syncHudHiddenAttrs()
 	local snap: Snapshot = {
 		activeMenu = state.activeMenu,
 		menuDockOpen = state.menuDockOpen,
@@ -37,6 +50,7 @@ local function notify()
 		isInBoat = state.isInBoat,
 		isCutscene = state.isCutscene,
 		hudDimmed = state.hudDimmed,
+		hudHidden = state.hudHidden,
 	}
 	for _, cb in ipairs(listeners) do
 		task.spawn(cb, snap)
@@ -51,6 +65,7 @@ function UIState.get(): Snapshot
 		isInBoat = state.isInBoat,
 		isCutscene = state.isCutscene,
 		hudDimmed = state.hudDimmed,
+		hudHidden = state.hudHidden,
 	}
 end
 
@@ -59,6 +74,7 @@ function UIState.openMenu(menuId: MenuId)
 		state.activeMenu = nil
 	else
 		state.activeMenu = menuId
+		state.hudHidden = false
 	end
 	state.menuDockOpen = false
 	notify()
@@ -76,9 +92,26 @@ function UIState.toggleMenuDock(force: boolean?)
 	local nextOpen = if force ~= nil then force else not state.menuDockOpen
 	if nextOpen then
 		state.activeMenu = nil
+		state.hudHidden = false
 	end
 	state.menuDockOpen = nextOpen
 	notify()
+end
+
+function UIState.setHudHidden(hidden: boolean)
+	if state.hudHidden ~= hidden then
+		state.hudHidden = hidden
+		if hidden then
+			state.activeMenu = nil
+			state.menuDockOpen = false
+		end
+		notify()
+	end
+end
+
+function UIState.toggleHudHidden(): boolean
+	UIState.setHudHidden(not state.hudHidden)
+	return state.hudHidden
 end
 
 function UIState.setFishing(active: boolean)
@@ -125,6 +158,8 @@ function UIState._resetForTest()
 	state.isInBoat = false
 	state.isCutscene = false
 	state.hudDimmed = false
+	state.hudHidden = false
+	syncHudHiddenAttrs()
 end
 
 return UIState

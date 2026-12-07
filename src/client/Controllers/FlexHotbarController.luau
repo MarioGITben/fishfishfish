@@ -63,8 +63,8 @@ local function updateResponsiveScale()
 	if InputMode.isPC() then
 		barScale.Scale = math.clamp(vpW / 880, 0.72, 1.0)
 	else
-		-- Scale cleanly on compact mobile phones so FlexHotbar stays clear of thumbstick, CAST & Jump!
-		barScale.Scale = math.clamp(math.min(vpW / 820, vpH / 430), 0.70, 0.96)
+		-- Sleek compact mobile scale tucked tightly right above the 16px mobile XP bar!
+		barScale.Scale = math.clamp(math.min(vpW / 1020, vpH / 520), 0.58, 0.78)
 	end
 end
 
@@ -258,6 +258,7 @@ local function refreshLayout()
 	updateResponsiveScale()
 	if driving ~= lastHiddenByDrive then
 		lastHiddenByDrive = driving
+		local targetY = if InputMode.isPC() then -34 else -20
 		if driving then
 			TweenService:Create(barFrame, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
 				Position = UDim2.new(0.5, 0, 1, 96),
@@ -272,14 +273,14 @@ local function refreshLayout()
 			if shouldShow then
 				barFrame.Position = UDim2.new(0.5, 0, 1, 96)
 				TweenService:Create(barFrame, TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-					Position = UDim2.new(0.5, 0, 1, -34),
+					Position = UDim2.new(0.5, 0, 1, targetY),
 				}):Play()
 			end
 		end
 	else
 		barFrame.Visible = shouldShow
 		if shouldShow then
-			barFrame.Position = UDim2.new(0.5, 0, 1, -34)
+			barFrame.Position = UDim2.new(0.5, 0, 1, if InputMode.isPC() then -34 else -20)
 		end
 	end
 end

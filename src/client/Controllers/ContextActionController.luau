@@ -155,11 +155,16 @@ local function evaluateContext(): ActionSpec?
 		}
 	end
 
-	-- 4. Own Harbor Plot Stations (Cashout -> Stock -> Collect -> Board Boat)
+	-- 4. Own Harbor Plot Stations (strictly tight client proximity radii so shoreline fishing NEVER gets hijacked by STOCK!)
 	local ownPlot = State.getOwnPlotModel()
 	if ownPlot then
+		local cLvl = math.clamp(math.floor(tonumber(st.customerLevel) or 1), 1, #HarborConfig.Market.customerLevels)
+		local tightMarketRadius = HarborConfig.Interaction.marketClientRadius + math.max(0, cLvl - 1) * 0.65
+		local tightBucketRadius = HarborConfig.Interaction.bucketClientRadius or 8.5
+		local tightCashRadius = 11.0
+
 		local regPos = getPartPos(ownPlot:FindFirstChild("CashRegister", true))
-		if regPos and regCash > 0 and (pos - regPos).Magnitude <= HarborConfig.Interaction.cashRange then
+		if regPos and regCash > 0 and (pos - regPos).Magnitude <= tightCashRadius then
 			return {
 				key = "Cashout",
 				label = "💵\n" .. Format.money(regCash),
@@ -171,7 +176,8 @@ local function evaluateContext(): ActionSpec?
 		end
 
 		local marketPos = getPartPos(ownPlot:FindFirstChild("MarketCounter", true))
-		if marketPos and bagCount > 0 and (pos - marketPos).Magnitude <= HarborConfig.Interaction.marketRange then
+		local marketDist = if marketPos then (pos - marketPos).Magnitude else 999
+		if marketPos and bagCount > 0 and marketDist <= tightMarketRadius then
 			return {
 				key = "Stock",
 				label = "🐟\nSTOCK",
@@ -185,7 +191,7 @@ local function evaluateContext(): ActionSpec?
 		end
 
 		local bucketPos = getPartPos(ownPlot:FindFirstChild("BucketPad", true))
-		if bucketPos and bucketCount > 0 and (pos - bucketPos).Magnitude <= HarborConfig.Interaction.bucketRange then
+		if bucketPos and bucketCount > 0 and (pos - bucketPos).Magnitude <= tightBucketRadius then
 			return {
 				key = "Collect",
 				label = "🪣\nCOLLECT",
@@ -198,7 +204,7 @@ local function evaluateContext(): ActionSpec?
 
 		if st.equippedBoat then
 			local berthPos = getPartPos(ownPlot:FindFirstChild("BoatBerth", true))
-			if berthPos and (pos - berthPos).Magnitude <= 16 then
+			if berthPos and (pos - berthPos).Magnitude <= 14 then
 				return {
 					key = "BoardBoat",
 					label = "⛵\nBOARD",
@@ -301,10 +307,10 @@ local function updateActionResponsiveLayout()
 	local cam = workspace.CurrentCamera
 	local vpW = if cam then cam.ViewportSize.X else 844
 	local vpH = if cam then cam.ViewportSize.Y else 390
-	actionBaseScale = math.clamp(math.min(vpW / 800, vpH / 440), 0.78, 1.0)
-	-- Ergonomic lower-right thumb zone right next to Roblox's Jump button (100% clear of Quests & FlexHotbar!)
-	local rightInset = math.clamp(math.floor(vpW * 0.13), 94, 118)
-	actionBtn.Position = UDim2.new(1, -rightInset, 1, -38)
+	actionBaseScale = math.clamp(math.min(vpW / 920, vpH / 480), 0.72, 0.94)
+	-- Compact ergonomic lower-right thumb zone right next to Roblox's Jump button (clear of slim XP bar & FlexHotbar!)
+	local rightInset = math.clamp(math.floor(vpW * 0.125), 86, 114)
+	actionBtn.Position = UDim2.new(1, -rightInset, 1, -24)
 	if actionBtn.Visible then
 		actionScale.Scale = actionBaseScale
 	end
@@ -323,8 +329,8 @@ local function applySpec(spec: ActionSpec?)
 		end
 	end
 
-	-- On PC/Laptop, hide the big round mobile touch button (PcHotbarController displays crisp keyboard hints!)
-	if InputMode.isPC() or not spec then
+	-- On PC/Laptop or while global Hide HUD is active, hide the mobile touch action button!
+	if InputMode.isPC() or UIState.get().hudHidden or not spec then
 		actionBtn.Visible = false
 		return
 	end

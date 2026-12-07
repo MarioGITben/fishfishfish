@@ -131,12 +131,15 @@ function SidePanel.create(props: {
 	local isShown = false
 
 	local function refreshResponsiveLayout()
+		local cam = workspace.CurrentCamera
+		local vpH = if cam then cam.ViewportSize.Y else 720
+		local compact = (vpH <= 480)
 		local sc, safeCenterY = ChunkyUI.computeSafeFitScale(designW, designH, {
 			minScale = 0.44,
 			maxScale = 1.0,
-			sidePad = 12,
-			bottomPad = 10,
-			extraTopPad = 4,
+			sidePad = if compact then 8 else 12,
+			bottomPad = if compact then 6 else 10,
+			extraTopPad = if compact then 2 else 4,
 		})
 		currentBaseScale = sc
 		currentSafeCenterY = safeCenterY

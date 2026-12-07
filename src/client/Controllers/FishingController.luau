@@ -81,7 +81,11 @@ local function getBiteBaseScale(): number
 	local cam = workspace.CurrentCamera
 	local vpW = if cam then cam.ViewportSize.X else 1280
 	local vpH = if cam then cam.ViewportSize.Y else 720
-	biteBaseScale = math.clamp(math.min(vpW / 780, vpH / 440), 0.72, 1.0)
+	if InputMode.isPC() then
+		biteBaseScale = math.clamp(math.min(vpW / 780, vpH / 440), 0.72, 1.0)
+	else
+		biteBaseScale = math.clamp(math.min(vpW / 860, vpH / 480), 0.64, 0.90)
+	end
 	return biteBaseScale
 end
 local heldRodId: string? = nil
@@ -193,77 +197,119 @@ updateAutoTapChip = function()
 	local isFishingNow = (phase ~= "Idle")
 
 	-- 1. Primary Lv.1+ Player Auto-Fishing Pill (works on ALL rods with FULL uncapped Legendary/Mythic loot table!)
+	local isPC = InputMode.isPC()
+	local mobileTopY = 82
+	if not isPC then
+		local okI, topInset = pcall(function()
+			return game:GetService("GuiService"):GetGuiInset()
+		end)
+		local insetY = if okI and typeof(topInset) == "Vector2" then math.clamp(math.floor(topInset.Y) + 4, 46, 66) else 52
+		local cam = workspace.CurrentCamera
+		local vpW = if cam then cam.ViewportSize.X else 844
+		local vpH = if cam then cam.ViewportSize.Y else 390
+		local topSc = math.clamp(math.min(vpW / 1080, vpH / 520), 0.58, 0.78)
+		mobileTopY = insetY + math.floor(42 * topSc) + 4
+	end
+
 	if autoFishToggleBtn then
-		local showAutoFish = (not snap.hudDimmed) and (hasRodInHand or isFishingNow or autoFishEnabled)
+		local showAutoFish = (not snap.hudDimmed) and (not snap.hudHidden) and (hasRodInHand or isFishingNow or autoFishEnabled)
+		if not isPC and phase == "Biting" then
+			showAutoFish = false -- Mobile Focus Mode while reeling!
+		end
 		autoFishToggleBtn.Visible = showAutoFish
 		if showAutoFish then
-			local keyHint = if InputMode.isPC() then " [Z]" else ""
+			local keyHint = if isPC then " [Z]" else ""
 			if autoFishEnabled then
 				if heldRodId == nil or autoFishStatus == "NO_ROD" then
-					autoFishToggleBtn.Text = "🤖 AUTO: PAUSED (EQUIP [1])"
+					autoFishToggleBtn.Text = if isPC then "🤖 AUTO: PAUSED (EQUIP [1])" else "🤖 Auto: Equip [1]"
 					autoFishToggleBtn.BackgroundColor3 = Palette.Colors.PanelDark
 				elseif autoFishStatus == "BAG_FULL" then
-					autoFishToggleBtn.Text = "🤖 AUTO: BAG FULL"
+					autoFishToggleBtn.Text = if isPC then "🤖 AUTO: BAG FULL" else "🤖 Bag Full"
 					autoFishToggleBtn.BackgroundColor3 = Palette.Colors.HeaderGold
 				elseif autoFishStatus == "FACE_WATER" then
-					autoFishToggleBtn.Text = "🤖 AUTO: FACE WATER"
+					autoFishToggleBtn.Text = if isPC then "🤖 AUTO: FACE WATER" else "🤖 Face Water"
 					autoFishToggleBtn.BackgroundColor3 = Palette.Colors.HeaderSky
 				elseif autoFishStatus == "SAILING" then
-					autoFishToggleBtn.Text = "🤖 AUTO: SAILING"
+					autoFishToggleBtn.Text = if isPC then "🤖 AUTO: SAILING" else "🤖 Sailing"
 					autoFishToggleBtn.BackgroundColor3 = Palette.Colors.HeaderSky
 				elseif phase == "Biting" then
 					autoFishToggleBtn.Text = "🤖 AUTO: REELING!"
 					autoFishToggleBtn.BackgroundColor3 = Palette.Colors.Success
 				elseif autoFishSessionCatches > 0 then
-					autoFishToggleBtn.Text = string.format("🤖 AUTO: ON (%d)%s", autoFishSessionCatches, keyHint)
+					autoFishToggleBtn.Text = if isPC
+						then string.format("🤖 AUTO: ON (%d)%s", autoFishSessionCatches, keyHint)
+						else string.format("🤖 Auto: ON (%d)", autoFishSessionCatches)
 					autoFishToggleBtn.BackgroundColor3 = Palette.Colors.Success
 				else
-					autoFishToggleBtn.Text = "🤖 AUTO-FISH: ON" .. keyHint
+					autoFishToggleBtn.Text = if isPC then ("🤖 AUTO-FISH: ON" .. keyHint) else "🤖 Auto: ON"
 					autoFishToggleBtn.BackgroundColor3 = Palette.Colors.Success
 				end
 			else
-				autoFishToggleBtn.Text = "🤖 AUTO-FISH: OFF" .. keyHint
+				autoFishToggleBtn.Text = if isPC then ("🤖 AUTO-FISH: OFF" .. keyHint) else "🤖 Auto: OFF"
 				autoFishToggleBtn.BackgroundColor3 = Palette.Colors.PanelDark
 			end
 
-			if phase == "Biting" then
-				autoFishToggleBtn.AnchorPoint = Vector2.new(0.5, 1)
-				autoFishToggleBtn.Position = UDim2.new(0.5, 0, 1, -174)
-			elseif cooldownPill and cooldownPill.Visible then
-				-- Lift cleanly above the brief Re-Baiting bar so neither pill ever touches!
-				autoFishToggleBtn.AnchorPoint = Vector2.new(0.5, 1)
-				autoFishToggleBtn.Position = UDim2.new(0.5, 0, 1, -134)
+			if not isPC then
+				-- Compact top-left pill right under $ Money on Mobile so the player character & center view stay 100% clear!
+				autoFishToggleBtn.Size = UDim2.fromOffset(104, 24)
+				autoFishToggleBtn.TextSize = 10
+				autoFishToggleBtn.AnchorPoint = Vector2.new(0, 0)
+				autoFishToggleBtn.Position = UDim2.new(0, 10, 0, mobileTopY)
 			else
-				-- Centered cleanly above FlexHotbar & bottom EXP bar (zero overlap with PC wings or mobile jump/bag!)
-				autoFishToggleBtn.AnchorPoint = Vector2.new(0.5, 1)
-				autoFishToggleBtn.Position = UDim2.new(0.5, 0, 1, -104)
+				autoFishToggleBtn.Size = UDim2.fromOffset(176, 32)
+				autoFishToggleBtn.TextSize = 11
+				if phase == "Biting" then
+					autoFishToggleBtn.AnchorPoint = Vector2.new(0.5, 1)
+					autoFishToggleBtn.Position = UDim2.new(0.5, 0, 1, -174)
+				elseif cooldownPill and cooldownPill.Visible then
+					autoFishToggleBtn.AnchorPoint = Vector2.new(0.5, 1)
+					autoFishToggleBtn.Position = UDim2.new(0.5, 0, 1, -134)
+				else
+					autoFishToggleBtn.AnchorPoint = Vector2.new(0.5, 1)
+					autoFishToggleBtn.Position = UDim2.new(0.5, 0, 1, -104)
+				end
 			end
 		end
 	end
 
-	-- 1B. Clickable Auto-Skip Catch Filter Info / Guide Pill (shown cleanly whenever Auto-Fishing is ON & not mid-bite!)
+	-- 1B. Clickable Auto-Skip Catch Filter Info & Guide Pill (shown cleanly whenever Auto-Fishing is ON & not mid-bite!)
 	if autoFishFilterBtn then
-		local showFilterInfo = (not snap.hudDimmed) and autoFishEnabled and (phase ~= "Biting")
+		local showFilterInfo = (not snap.hudDimmed) and (not snap.hudHidden) and autoFishEnabled and (phase ~= "Biting")
 		autoFishFilterBtn.Visible = showFilterInfo
 		if showFilterInfo then
 			local st = State.get()
 			local isFilterActive = CatchFilter.isActive(st.catchFilter)
 			local summary = CatchFilter.summarize(st.catchFilter)
 			if isFilterActive then
-				if autoFishSkippedCount > 0 then
+				if not isPC then
+					autoFishFilterBtn.Text = string.format("🎯 %s • Edit", summary)
+				elseif autoFishSkippedCount > 0 then
 					autoFishFilterBtn.Text = string.format("🎯 Filter: %s (%d skipped) • Edit", summary, autoFishSkippedCount)
 				else
 					autoFishFilterBtn.Text = string.format("🎯 Filter: %s • Click to Edit", summary)
 				end
 				autoFishFilterBtn.BackgroundColor3 = Palette.Colors.HarborBrassDark
 			else
-				autoFishFilterBtn.Text = "🎯 Auto-Skip Filter: OFF • Click for Guide"
+				autoFishFilterBtn.Text = if isPC then "🎯 Auto-Skip Filter: OFF • Click for Guide" else "🎯 Filter: OFF"
 				autoFishFilterBtn.BackgroundColor3 = Palette.Colors.HeaderSky
 			end
-			local baseY = if cooldownPill and cooldownPill.Visible then -170 else -140
-			autoFishFilterBtn.AnchorPoint = Vector2.new(0.5, 1)
-			autoFishFilterBtn.Position = UDim2.new(0.5, 0, 1, baseY)
+			if not isPC then
+				autoFishFilterBtn.Size = UDim2.fromOffset(124, 24)
+				autoFishFilterBtn.TextSize = 10
+				autoFishFilterBtn.AnchorPoint = Vector2.new(0, 0)
+				autoFishFilterBtn.Position = UDim2.new(0, 120, 0, mobileTopY)
+			else
+				autoFishFilterBtn.Size = UDim2.fromOffset(296, 26)
+				autoFishFilterBtn.TextSize = 11
+				local baseY = if cooldownPill and cooldownPill.Visible then -170 else -140
+				autoFishFilterBtn.AnchorPoint = Vector2.new(0.5, 1)
+				autoFishFilterBtn.Position = UDim2.new(0.5, 0, 1, baseY)
+			end
 		end
+	end
+
+	if cooldownPill and snap.hudHidden then
+		cooldownPill.Visible = false
 	end
 
 	-- 2. Secondary Captain+ Manual Auto-Tap Pill (shown only during manual biting when Auto-Fish is OFF)
@@ -271,7 +317,7 @@ updateAutoTapChip = function()
 		return
 	end
 	local isBitingWithManualAutoTap = (not autoFishEnabled) and (phase == "Biting" and biteCanAutoTap)
-	local showToggle = (not snap.hudDimmed) and isBitingWithManualAutoTap
+	local showToggle = (not snap.hudDimmed) and (not snap.hudHidden) and isBitingWithManualAutoTap
 	autoTapToggleBtn.Visible = showToggle
 	if not showToggle then
 		return
@@ -660,13 +706,12 @@ local function hideCastRing()
 	end
 end
 
-local function raycastMouseToWorld(): Vector3?
+local function raycastScreenPointToWorld(screenPos: Vector2): Vector3?
 	local cam = workspace.CurrentCamera
 	if not cam then
 		return nil
 	end
-	local mouseLoc = UserInputService:GetMouseLocation()
-	local unitRay = cam:ViewportPointToRay(mouseLoc.X, mouseLoc.Y)
+	local unitRay = cam:ViewportPointToRay(screenPos.X, screenPos.Y)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	local ignore: { Instance } = {}
@@ -687,7 +732,56 @@ local function raycastMouseToWorld(): Vector3?
 	if hit then
 		return hit.Position
 	end
+	if math.abs(unitRay.Direction.Y) > 0.02 then
+		local t = (0.5 - unitRay.Origin.Y) / unitRay.Direction.Y
+		if t > 0 and t < 200 then
+			return unitRay.Origin + unitRay.Direction * t
+		end
+	end
 	return nil
+end
+
+local function raycastMouseToWorld(): Vector3?
+	return raycastScreenPointToWorld(UserInputService:GetMouseLocation())
+end
+
+-- Crisp expanding water/gold touch-tap ripple when casting or reeling by tapping anywhere on screen!
+local function spawnTouchTapRipple(screenPos: Vector2, color: Color3)
+	if not biteBarGui then
+		return
+	end
+	local ring = Instance.new("Frame")
+	ring.Name = "TapRipple"
+	ring.Size = UDim2.fromOffset(18, 18)
+	ring.Position = UDim2.fromOffset(screenPos.X, screenPos.Y)
+	ring.AnchorPoint = Vector2.new(0.5, 0.5)
+	ring.BackgroundColor3 = color
+	ring.BackgroundTransparency = 0.72
+	ring.BorderSizePixel = 0
+	ring.ZIndex = 20
+	ring.Parent = biteBarGui
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = ring
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 2.6
+	stroke.Color = color
+	stroke.Transparency = 0.1
+	stroke.Parent = ring
+
+	local twInfo = TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	TweenService:Create(ring, twInfo, {
+		Size = UDim2.fromOffset(66, 66),
+		BackgroundTransparency = 1,
+	}):Play()
+	TweenService:Create(stroke, twInfo, {
+		Transparency = 1,
+	}):Play()
+	task.delay(0.30, function()
+		if ring.Parent then
+			ring:Destroy()
+		end
+	end)
 end
 
 function FishingController.triggerAction(aimedWorldPos: Vector3?)
@@ -1243,6 +1337,37 @@ function FishingController.Init()
 				FishingController.triggerAction()
 			elseif tool and tool:GetAttribute("RodId") ~= nil then
 				local aimed = raycastMouseToWorld()
+				FishingController.triggerAction(aimed)
+			end
+		end
+	end)
+
+	-- Touch-Tap-Anywhere-On-Screen Cast & Reel (strictly ignores UI buttons, camera drags, pinch zooms & thumbstick!)
+	UserInputService.TouchTapInWorld:Connect(function(tapPos: Vector2, processedByUI: boolean)
+		if processedByUI or UIState.get().hudDimmed then
+			return
+		end
+		local pg = Players.LocalPlayer:FindFirstChild("PlayerGui")
+		local rareGui = if pg then pg:FindFirstChild("HarborRareConfirmGui") else nil
+		local rareBg = if rareGui then rareGui:FindFirstChild("RareGuardBackdrop") else nil
+		if rareBg and rareBg:IsA("GuiObject") and rareBg.Visible then
+			return
+		end
+		local char = Players.LocalPlayer.Character
+		if not char then
+			return
+		end
+		if char:GetAttribute("DrivingBoat") == true then
+			return
+		end
+		if phase == "Biting" then
+			spawnTouchTapRipple(tapPos, Palette.Colors.HeaderGold)
+			FishingController.triggerAction()
+		elseif phase == "Idle" then
+			local tool = char:FindFirstChildOfClass("Tool")
+			if tool and tool:GetAttribute("RodId") ~= nil then
+				local aimed = raycastScreenPointToWorld(tapPos)
+				spawnTouchTapRipple(tapPos, Palette.Colors.HeaderSky)
 				FishingController.triggerAction(aimed)
 			end
 		end

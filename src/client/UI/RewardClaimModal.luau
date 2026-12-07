@@ -44,10 +44,19 @@ local function hide()
 end
 
 local function popIn()
+	local cam = workspace.CurrentCamera
+	local vpH = if cam then cam.ViewportSize.Y else 720
+	local isCompact = vpH <= 500
+	local fitScale, safeCenterY = ChunkyUI.computeSafeFitScale(396, 248, {
+		minScale = 0.54,
+		maxScale = if isCompact then 0.76 else 0.94,
+	})
+	card.Position = UDim2.new(0.5, 0, 0, safeCenterY)
+	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	backdrop.Visible = true
-	cardScale.Scale = 0.82
+	cardScale.Scale = fitScale * 0.82
 	TweenService:Create(cardScale, TweenInfo.new(0.20, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Scale = 1.0,
+		Scale = fitScale,
 	}):Play()
 end
 

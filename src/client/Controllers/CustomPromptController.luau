@@ -25,6 +25,7 @@ local CustomPromptController = {}
 
 local promptScreenGui: ScreenGui
 local activeCard: TextButton? = nil
+local activeCardScale: UIScale? = nil
 local activePrompt: ProximityPrompt? = nil
 local activeAdornee: Instance? = nil
 local activeObjectLabel: TextLabel? = nil
@@ -152,6 +153,7 @@ local function clearActivePrompt()
 		activeCard:Destroy()
 		activeCard = nil
 	end
+	activeCardScale = nil
 	activePrompt = nil
 	activeAdornee = nil
 	activeObjectLabel = nil
@@ -178,6 +180,16 @@ end
 
 local MAX_CAMERA_DISTANCE = 32
 
+local function computePromptTargetScale(): number
+	local cam = workspace.CurrentCamera
+	local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
+	local isCompact = (not InputMode.isPC()) or (vp.Y <= 500)
+	if isCompact then
+		return math.clamp(math.min(vp.X / 880, vp.Y / 460), 0.72, 0.86)
+	end
+	return math.clamp(math.min(vp.X / 1120, vp.Y / 620), 0.84, 1.0)
+end
+
 local function positionPromptCard(card: TextButton, adornee: Instance?)
 	local cam = workspace.CurrentCamera
 	if not cam then
@@ -187,6 +199,16 @@ local function positionPromptCard(card: TextButton, adornee: Instance?)
 	if vp.X <= 0 or vp.Y <= 0 then
 		return
 	end
+	local lp = Players.LocalPlayer
+	local upgradeCardVisible = lp ~= nil and lp:GetAttribute("_RadiusUpgradeVisible") == true
+	local isCompact = (not InputMode.isPC()) or (vp.Y <= 500)
+	local targetScale = computePromptTargetScale()
+	local halfW = math.ceil(98 * targetScale) + 10
+	local topClamp = if isCompact then 74 else 92
+	local bottomClamp = if upgradeCardVisible
+		then (if isCompact then 148 else 172)
+		else (if isCompact then 104 else 124)
+
 	local worldPos = getAdorneeWorldAnchor(adornee)
 	if worldPos then
 		-- Revert/hide interaction card when camera zooms too far away (> 32 studs), reappearing smoothly on zoom-in!
@@ -197,15 +219,15 @@ local function positionPromptCard(card: TextButton, adornee: Instance?)
 		card.Visible = true
 		local screenPt, _ = cam:WorldToViewportPoint(worldPos)
 		if screenPt.Z > 0.5 then
-			local cx = math.clamp(screenPt.X, 126, math.max(126, vp.X - 126))
-			local cy = math.clamp(screenPt.Y, 92, math.max(92, vp.Y - 124))
+			local cx = math.clamp(screenPt.X, halfW, math.max(halfW, vp.X - halfW))
+			local cy = math.clamp(screenPt.Y, topClamp, math.max(topClamp, vp.Y - bottomClamp))
 			card.Position = UDim2.fromOffset(math.round(cx), math.round(cy))
 			return
 		end
 	end
 	card.Visible = true
-	-- Fallback if player turned camera away while standing in range: clean bottom-center above hotbar
-	card.Position = UDim2.new(0.5, 0, 1, -132)
+	-- Fallback if player turned camera away while standing in range: clean bottom-center clear of upgrade card & hotbar
+	card.Position = UDim2.new(0.5, 0, 1, -bottomClamp)
 end
 
 local function pulseKeycap(pressed: boolean)
@@ -229,7 +251,8 @@ end
 local function showCustomPrompt(prompt: ProximityPrompt, inputType: Enum.ProximityPromptInputType)
 	clearActivePrompt()
 
-	if UIState.get().hudDimmed then
+	local snap = UIState.get()
+	if snap.hudDimmed or snap.hudHidden then
 		return
 	end
 
@@ -248,10 +271,10 @@ local function showCustomPrompt(prompt: ProximityPrompt, inputType: Enum.Proximi
 		elseif isTouch then "TAP"
 		else (prompt.KeyboardKeyCode.Name ~= "" and prompt.KeyboardKeyCode.Name or "E")
 
-	-- Clean Dark Voxel 0px double-bordered interaction box projected cleanly into ScreenGui
+	-- Compact Dark Voxel 0px double-bordered interaction box projected cleanly into ScreenGui
 	local card = Instance.new("TextButton")
 	card.Name = "ModernPromptCard"
-	card.Size = UDim2.fromOffset(234, 66)
+	card.Size = UDim2.fromOffset(196, 50)
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.BackgroundColor3 = Palette.Colors.DarkPanelBg
 	card.BackgroundTransparency = 0
@@ -263,7 +286,7 @@ local function showCustomPrompt(prompt: ProximityPrompt, inputType: Enum.Proximi
 	positionPromptCard(card, adornee)
 
 	local cardStroke = Instance.new("UIStroke")
-	cardStroke.Thickness = 2.8
+	cardStroke.Thickness = 2.4
 	cardStroke.Color = Palette.Colors.OutlineDark
 	cardStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	cardStroke.LineJoinMode = Enum.LineJoinMode.Miter
@@ -277,17 +300,17 @@ local function showCustomPrompt(prompt: ProximityPrompt, inputType: Enum.Proximi
 	innerCard.ZIndex = 16
 	innerCard.Parent = card
 	local innerStroke = Instance.new("UIStroke")
-	innerStroke.Thickness = 1.6
+	innerStroke.Thickness = 1.4
 	innerStroke.Color = Palette.Colors.PixelBorder
 	innerStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	innerStroke.LineJoinMode = Enum.LineJoinMode.Miter
 	innerStroke.Parent = innerCard
 
-	-- Crisp 0px square voxel keycap well on left
+	-- Crisp compact square voxel keycap well on left
 	local circle = Instance.new("Frame")
 	circle.Name = "KeyCircle"
-	circle.Size = UDim2.fromOffset(44, 44)
-	circle.Position = UDim2.new(0, 11, 0.5, 0)
+	circle.Size = UDim2.fromOffset(34, 34)
+	circle.Position = UDim2.new(0, 8, 0.5, 0)
 	circle.AnchorPoint = Vector2.new(0, 0.5)
 	circle.BackgroundColor3 = Palette.Colors.DarkInnerBg
 	circle.BorderSizePixel = 0
@@ -295,16 +318,16 @@ local function showCustomPrompt(prompt: ProximityPrompt, inputType: Enum.Proximi
 	circle.Parent = card
 
 	local circleStroke = Instance.new("UIStroke")
-	circleStroke.Thickness = 2.0
+	circleStroke.Thickness = 1.8
 	circleStroke.Color = Palette.Colors.OutlineDark
 	circleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	circleStroke.LineJoinMode = Enum.LineJoinMode.Miter
 	circleStroke.Parent = circle
 
-	-- Crisp 0px gold-framed square keycap inside the well
+	-- Crisp gold-framed square keycap inside the well
 	local keyBox = Instance.new("Frame")
 	keyBox.Name = "KeyCap"
-	keyBox.Size = UDim2.fromOffset(if isTouch then 36 else 30, 30)
+	keyBox.Size = UDim2.fromOffset(if isTouch then 28 else 24, 24)
 	keyBox.Position = UDim2.fromScale(0.5, 0.5)
 	keyBox.AnchorPoint = Vector2.new(0.5, 0.5)
 	keyBox.BackgroundColor3 = Palette.Colors.DarkCardBg
@@ -313,7 +336,7 @@ local function showCustomPrompt(prompt: ProximityPrompt, inputType: Enum.Proximi
 	keyBox.Parent = circle
 
 	local keyStroke = Instance.new("UIStroke")
-	keyStroke.Thickness = 2.2
+	keyStroke.Thickness = 1.8
 	keyStroke.Color = Palette.Colors.HarborBrass
 	keyStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	keyStroke.LineJoinMode = Enum.LineJoinMode.Miter
@@ -332,20 +355,20 @@ local function showCustomPrompt(prompt: ProximityPrompt, inputType: Enum.Proximi
 	keyLbl.FontFace = Palette.Fonts.Heading
 	keyLbl.Text = keyStr
 	keyLbl.TextColor3 = Palette.Colors.HarborBrass
-	keyLbl.TextSize = if isTouch then 9 else 14
+	keyLbl.TextSize = if isTouch then 8 else 12
 	keyLbl.ZIndex = 19
 	keyLbl.Parent = keyBox
 
 	-- Clean muted top Object label (e.g. "Market Stall")
 	local objLbl = Instance.new("TextLabel")
 	objLbl.Name = "ObjectLabel"
-	objLbl.Size = UDim2.new(1, -74, 0, 18)
-	objLbl.Position = UDim2.new(0, 66, 0, 11)
+	objLbl.Size = UDim2.new(1, -54, 0, 16)
+	objLbl.Position = UDim2.new(0, 48, 0, 6)
 	objLbl.BackgroundTransparency = 1
 	objLbl.FontFace = Palette.Fonts.Body
 	objLbl.Text = objText
 	objLbl.TextColor3 = Palette.Colors.DarkMutedText
-	objLbl.TextSize = 12
+	objLbl.TextSize = 11
 	objLbl.TextXAlignment = Enum.TextXAlignment.Left
 	objLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	objLbl.ZIndex = 17
@@ -355,13 +378,13 @@ local function showCustomPrompt(prompt: ProximityPrompt, inputType: Enum.Proximi
 	-- Bold crisp off-white bottom Action label (e.g. "Stock 5 Fish")
 	local actLbl = Instance.new("TextLabel")
 	actLbl.Name = "ActionLabel"
-	actLbl.Size = UDim2.new(1, -74, 0, 26)
-	actLbl.Position = UDim2.new(0, 66, 0, 29)
+	actLbl.Size = UDim2.new(1, -54, 0, 22)
+	actLbl.Position = UDim2.new(0, 48, 0, 22)
 	actLbl.BackgroundTransparency = 1
 	actLbl.FontFace = Palette.Fonts.Body
 	actLbl.Text = actText
 	actLbl.TextColor3 = Palette.Colors.SailCream
-	actLbl.TextSize = 17
+	actLbl.TextSize = 14
 	actLbl.TextXAlignment = Enum.TextXAlignment.Left
 	actLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	actLbl.ZIndex = 17
@@ -390,11 +413,13 @@ local function showCustomPrompt(prompt: ProximityPrompt, inputType: Enum.Proximi
 		end)
 	end)
 
+	local targetScale = computePromptTargetScale()
 	local scale = Instance.new("UIScale")
-	scale.Scale = 0.78
+	scale.Scale = targetScale * 0.78
 	scale.Parent = card
+	activeCardScale = scale
 	TweenService:Create(scale, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Scale = 1.0,
+		Scale = targetScale,
 	}):Play()
 
 	activeCard = card
@@ -447,7 +472,8 @@ function CustomPromptController.Init()
 	end
 
 	local function restoreNearestPrompt()
-		if UIState.get().hudDimmed then
+		local snap = UIState.get()
+		if snap.hudDimmed or snap.hudHidden then
 			return
 		end
 		local char = Players.LocalPlayer.Character
@@ -514,7 +540,8 @@ function CustomPromptController.Init()
 	end
 
 	local function shouldSuppressPrompts(): boolean
-		return UIState.get().hudDimmed or isDrivingBoat()
+		local snap = UIState.get()
+		return snap.hudDimmed or snap.hudHidden or isDrivingBoat()
 	end
 
 	local function syncPromptSuppression()
@@ -573,6 +600,17 @@ function CustomPromptController.Init()
 		watchCharacterForDriving(Players.LocalPlayer.Character)
 	end
 	Players.LocalPlayer.CharacterAdded:Connect(watchCharacterForDriving)
+
+	local function refreshActiveCardScale()
+		if activeCardScale then
+			activeCardScale.Scale = computePromptTargetScale()
+		end
+	end
+	InputMode.onChanged(refreshActiveCardScale)
+	local cam0 = workspace.CurrentCamera
+	if cam0 then
+		cam0:GetPropertyChangedSignal("ViewportSize"):Connect(refreshActiveCardScale)
+	end
 
 	-- Keep live amounts ("Collect $45", "Stock 5 Fish") up to date while standing near a prompt!
 	State.onChanged(function()

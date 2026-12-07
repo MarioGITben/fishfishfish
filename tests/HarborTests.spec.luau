@@ -2038,6 +2038,32 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		end
 	end)
 
+	test("Client Market & Bucket Proximity Radii Stay Clear of Shoreline Casting", function()
+		local HarborConfig = require(Shared.Config.Harbor)
+		local inter = HarborConfig.Interaction
+		assert(inter.marketClientRadius <= 12.5, "marketClientRadius must stay tight (<=12.5) so shoreline CAST is never hijacked by STOCK")
+		assert(inter.bucketClientRadius <= 10.0, "bucketClientRadius must stay tight (<=10.0) so shoreline CAST is never hijacked by COLLECT")
+		assert(inter.marketRange >= 30, "Server marketRange anti-cheat tolerance must remain >=30 for upgraded Lv.10 stalls")
+		-- Even at Max Counter Lv.10 (11.5 + 0.65 * 9 = 17.35), stays well inside the ~26-stud shoreline distance!
+		local maxLv10ClientRadius = inter.marketClientRadius + 0.65 * 9
+		assert(maxLv10ClientRadius < 20, "Even Lv.10 client market radius must stay < 20 studs clear of shoreline, got " .. tostring(maxLv10ClientRadius))
+	end)
+
+	test("Global UIState Hide HUD toggle auto-closes menus & restores cleanly", function()
+		local StarterPlayer = game:GetService("StarterPlayer")
+		local UIState = require(StarterPlayer.StarterPlayerScripts.Client.UI.UIState)
+		UIState._resetForTest()
+		assert(UIState.get().hudHidden == false, "Default hudHidden must be false")
+		UIState.openMenu("Shop")
+		assert(UIState.get().activeMenu == "Shop")
+		local nowHidden = UIState.toggleHudHidden()
+		assert(nowHidden == true and UIState.get().hudHidden == true, "toggleHudHidden must enable hudHidden")
+		assert(UIState.get().activeMenu == nil and UIState.get().menuDockOpen == false, "Hiding HUD must close open menus/dock")
+		UIState.openMenu("Bag")
+		assert(UIState.get().hudHidden == false and UIState.get().activeMenu == "Bag", "Opening a menu must restore hudHidden to false")
+		UIState._resetForTest()
+	end)
+
 	return {
 		passed = passed,
 		failed = failed,

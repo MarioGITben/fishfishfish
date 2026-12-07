@@ -54,12 +54,9 @@ local leftBoostIconScale: UIScale
 local leftBoostStroke: UIStroke
 local leftBoostScale: UIScale
 local wasBoostFull = true
-local drivingHudToggleBtn: TextButton
 local boatLightToggleBtn: TextButton
 local boatLightStroke: UIStroke
 local currentBoatLightsOn = false
-local drivingHudHidden = false
-local drivingHideHintShown = false
 local compassOrbitContainer: Frame
 local compassDial: Frame
 local compassNeedlePivot: Frame
@@ -1138,33 +1135,8 @@ function BoatAndSharkController.Init()
 	leftBoostIconScale.Scale = 1
 	leftBoostIconScale.Parent = leftBoostIcon
 
-	-- 2C. Minimal Toggleable "Hide All HUD" Button While Driving (👁 + [U] hotkey on PC!)
-	drivingHudToggleBtn = Instance.new("TextButton")
-	drivingHudToggleBtn.Name = "DrivingHudToggleBtn"
-	drivingHudToggleBtn.Size = UDim2.fromOffset(36, 36)
-	drivingHudToggleBtn.Position = UDim2.new(0, 18, 0.5, 102)
-	drivingHudToggleBtn.AnchorPoint = Vector2.new(0, 0.5)
-	drivingHudToggleBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
-	drivingHudToggleBtn.BackgroundTransparency = 0.18
-	drivingHudToggleBtn.BorderSizePixel = 0
-	drivingHudToggleBtn.Text = "👁"
-	drivingHudToggleBtn.FontFace = Palette.Fonts.Body
-	drivingHudToggleBtn.TextSize = 18
-	drivingHudToggleBtn.TextColor3 = Color3.fromRGB(240, 246, 255)
-	drivingHudToggleBtn.AutoButtonColor = false
-	drivingHudToggleBtn.Visible = false
-	drivingHudToggleBtn.ZIndex = 44
-	drivingHudToggleBtn.Parent = overlayGui
-	local toggleCorner = Instance.new("UICorner")
-	toggleCorner.CornerRadius = UDim.new(1, 0)
-	toggleCorner.Parent = drivingHudToggleBtn
-	local toggleStroke = Instance.new("UIStroke")
-	toggleStroke.Thickness = 2.0
-	toggleStroke.Color = Palette.Colors.OutlineDark
-	toggleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	toggleStroke.Parent = drivingHudToggleBtn
-
 	-- 2D. Model-Specific Toggleable Boat Lights Button (💡 + [K] hotkey on PC — also works while standing on own deck!)
+	-- (Global 👁 Hide HUD toggle + [U] hotkey is now unified across on-foot & driving in HudController + UIState!)
 	boatLightToggleBtn = Instance.new("TextButton")
 	boatLightToggleBtn.Name = "BoatLightToggleBtn"
 	boatLightToggleBtn.Size = UDim2.fromOffset(36, 36)
@@ -1235,8 +1207,7 @@ function BoatAndSharkController.Init()
 	end
 
 	local function applyDrivingHudVisibility()
-		local hideAll = isSeatedInBoat and drivingHudHidden
-		Players.LocalPlayer:SetAttribute("_DrivingHudHidden", hideAll)
+		local hideAll = UIState.get().hudHidden
 		compassOrbitContainer.Visible = isSeatedInBoat and (not hideAll)
 		local showBoost = isSeatedInBoat and isBoatDriver and currentBoatHasBoost and (not hideAll)
 		leftBoostBtn.Visible = showBoost
@@ -1250,24 +1221,15 @@ function BoatAndSharkController.Init()
 		local boostAnchorY = if vpH < 450 then 0.66 else 0.52
 		leftBoostBtn.Position = UDim2.new(0, 12, boostAnchorY, 0)
 		leftBoostScale.Scale = bScale
-		local eyeOffsetY = if (isBoatDriver and currentBoatHasBoost and not hideAll)
-			then math.floor(96 * bScale) + 6
+		local lightOffsetY = if (isBoatDriver and currentBoatHasBoost and not hideAll)
+			then math.floor(96 * bScale) + 8
 			else 0
-		drivingHudToggleBtn.Visible = isSeatedInBoat
-		drivingHudToggleBtn.Position = UDim2.new(0, 16, boostAnchorY, eyeOffsetY)
-		drivingHudToggleBtn.BackgroundTransparency = if hideAll then 0.58 else 0.18
-		drivingHudToggleBtn.TextTransparency = if hideAll then 0.35 else 0.0
-		toggleStroke.Transparency = if hideAll then 0.55 else 0.15
 
 		local showLightBtn = isSeatedInBoat and isBoatDriver and (not hideAll)
 		boatLightToggleBtn.Visible = showLightBtn
 		if showLightBtn then
-			-- Sit cleanly right beside the 👁 Hide-HUD pill on compact screens, or stacked neatly when plenty of vertical room
-			if vpH < 500 then
-				boatLightToggleBtn.Position = UDim2.new(0, 58, boostAnchorY, eyeOffsetY)
-			else
-				boatLightToggleBtn.Position = UDim2.new(0, 16, boostAnchorY, eyeOffsetY + 42)
-			end
+			-- Clean dedicated left-edge spot directly under boost bar (or centered left when no boost) — zero crowding!
+			boatLightToggleBtn.Position = UDim2.new(0, 16, boostAnchorY, lightOffsetY)
 			refreshBoatLightButtonStyle()
 		end
 	end
@@ -1330,42 +1292,13 @@ function BoatAndSharkController.Init()
 		end)
 	end
 
-	local function toggleDrivingHud()
-		if not isSeatedInBoat then
-			return
-		end
-		drivingHudHidden = not drivingHudHidden
-		EffectsController.playSound(if drivingHudHidden then "ToggleOff" else "ToggleOn")
-		applyDrivingHudVisibility()
-		if drivingHudHidden and not drivingHideHintShown then
-			drivingHideHintShown = true
-			ToastQueue.push({
-				text = if InputMode.isPC() then "👁 HUD Hidden — Press [U] or click 👁 to show HUD" else "👁 HUD Hidden — Tap 👁 to show HUD",
-				color = Palette.Colors.HeaderSky,
-				duration = 2.2,
-				mergeKey = "DrivingHudToggle",
-			})
-		end
-	end
-
-	drivingHudToggleBtn.Activated:Connect(toggleDrivingHud)
-	drivingHudToggleBtn.MouseEnter:Connect(function()
-		drivingHudToggleBtn.BackgroundTransparency = 0.08
-		drivingHudToggleBtn.TextTransparency = 0
-	end)
-	drivingHudToggleBtn.MouseLeave:Connect(function()
-		local hideAll = isSeatedInBoat and drivingHudHidden
-		drivingHudToggleBtn.BackgroundTransparency = if hideAll then 0.58 else 0.18
-		drivingHudToggleBtn.TextTransparency = if hideAll then 0.35 else 0.0
-	end)
+	UIState.onChanged(applyDrivingHudVisibility)
 
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if gameProcessed or UserInputService:GetFocusedTextBox() ~= nil then
 			return
 		end
-		if input.KeyCode == Enum.KeyCode.U and isSeatedInBoat and not UIState.get().hudDimmed then
-			toggleDrivingHud()
-		elseif input.KeyCode == Enum.KeyCode.K and not UIState.get().hudDimmed then
+		if input.KeyCode == Enum.KeyCode.K and not UIState.get().hudDimmed then
 			toggleBoatLights()
 		end
 	end)
@@ -1471,7 +1404,6 @@ function BoatAndSharkController.Init()
 			isSeatedInBoat = false
 			isBoatDriver = false
 			currentBoatHasBoost = false
-			drivingHudHidden = false
 			Players.LocalPlayer:SetAttribute("_CompassDialVisible", false)
 			applyDrivingHudVisibility()
 			return

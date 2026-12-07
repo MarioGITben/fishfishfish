@@ -282,8 +282,14 @@ function CatchPopupController.show(result: any)
 		statsLabel.Text = string.format("%s  •  Worth %s", weightStr, Format.money(finalVal))
 	end
 
-	local fitScale, safeCenterY = ChunkyUI.computeSafeFitScale(382, 294, { minScale = 0.62, maxScale = 1.0 })
-	popupFrame.Position = UDim2.new(0.5, 0, 0, math.min(safeCenterY, math.floor(safeCenterY * 0.92 + 12)))
+	local cam = workspace.CurrentCamera
+	local vpH = if cam then cam.ViewportSize.Y else 720
+	local isCompact = vpH <= 500
+	local fitScale, safeCenterY = ChunkyUI.computeSafeFitScale(382, 294, {
+		minScale = 0.52,
+		maxScale = if isCompact then 0.74 else 0.94,
+	})
+	popupFrame.Position = UDim2.new(0.5, 0, 0, math.min(safeCenterY, math.floor(safeCenterY * 0.92 + 10)))
 	popupFrame.Visible = true
 	popupScale.Scale = fitScale * 0.25
 	TweenService:Create(popupScale, TweenInfo.new(0.30, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
@@ -349,6 +355,21 @@ function CatchPopupController.Init()
 	popupScale = Instance.new("UIScale")
 	popupScale.Scale = 1
 	popupScale.Parent = popupFrame
+
+	-- Tap-to-dismiss overlay on Catch Popup so mobile & PC players can dismiss immediately when rapid-fishing!
+	local dismissCatchHit = Instance.new("TextButton")
+	dismissCatchHit.Name = "TapDismissCatchBtn"
+	dismissCatchHit.Size = UDim2.fromScale(1, 1)
+	dismissCatchHit.BackgroundTransparency = 1
+	dismissCatchHit.Text = ""
+	dismissCatchHit.AutoButtonColor = false
+	dismissCatchHit.ZIndex = 20
+	dismissCatchHit.Parent = popupFrame
+	dismissCatchHit.Activated:Connect(function()
+		activeToken += 1
+		stopViewportSpin()
+		popupFrame.Visible = false
+	end)
 
 	-- Sleek Tier 4 Prismatic Rod prestige pill (shown on Rare+ catches landed with PrismaticIndexRod!)
 	local pPill = Instance.new("Frame")

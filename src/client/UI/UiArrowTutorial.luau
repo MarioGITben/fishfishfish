@@ -140,6 +140,11 @@ local function updateRenderLoop()
 		if not arrowContainer or not arrowGlyph or not hintPill then
 			return
 		end
+		local lp = Players.LocalPlayer
+		if lp and lp:GetAttribute("_HudHidden") == true then
+			arrowContainer.Visible = false
+			return
+		end
 		local entry = if activeKey then targets[activeKey] else nil
 		if not entry or not isEffectivelyVisible(entry.gui) then
 			arrowContainer.Visible = false

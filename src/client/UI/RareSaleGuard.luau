@@ -463,6 +463,7 @@ function RareSaleGuard.confirmOrExecute(
 	if lockAndRestBtn then
 		lockAndRestBtn.Visible = pendingAllowLockRest
 	end
+	local modalH = if pendingAllowLockRest then 256 else 206
 	if guideBtn and continueBtn and modal then
 		if pendingAllowLockRest then
 			modal.Size = UDim2.fromOffset(456, 256)
@@ -476,10 +477,22 @@ function RareSaleGuard.confirmOrExecute(
 	end
 	refreshPcKeycapVisibility()
 
+	local cam = workspace.CurrentCamera
+	local vpH = if cam then cam.ViewportSize.Y else 720
+	local isCompact = vpH <= 500
+	local fitScale, safeCenterY = ChunkyUI.computeSafeFitScale(456, modalH, {
+		minScale = 0.54,
+		maxScale = if isCompact then 0.76 else 0.94,
+	})
+	if modal then
+		modal.Position = UDim2.new(0.5, 0, 0, safeCenterY)
+		modal.AnchorPoint = Vector2.new(0.5, 0.5)
+	end
+
 	backdrop.Visible = true
-	modalScale.Scale = 0.86
+	modalScale.Scale = fitScale * 0.86
 	TweenService:Create(modalScale, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Scale = 1.0,
+		Scale = fitScale,
 	}):Play()
 
 	-- Also clear any competing arrow while modal is open

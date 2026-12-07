@@ -52,7 +52,26 @@ local function refreshToastScale()
 	local cam = workspace.CurrentCamera
 	local vpW = if cam then cam.ViewportSize.X else 1280
 	local vpH = if cam then cam.ViewportSize.Y else 720
-	toastBaseScale = math.clamp(math.min(vpW / 840, vpH / 440), 0.72, 1.0)
+	local compact = (vpH <= 500)
+	if compact then
+		toastBaseScale = math.clamp(math.min(vpW / 1020, vpH / 520), 0.62, 0.80)
+		if centerCard then
+			centerCard.Position = UDim2.new(0.5, 0, 0, 38)
+			centerCard.AnchorPoint = Vector2.new(0.5, 0)
+		end
+		if sideCard then
+			sideCard.Position = UDim2.new(0, 10, 0, 110)
+		end
+	else
+		toastBaseScale = math.clamp(math.min(vpW / 840, vpH / 440), 0.72, 1.0)
+		if centerCard then
+			centerCard.Position = UDim2.new(0.5, 0, 0.19, 0)
+			centerCard.AnchorPoint = Vector2.new(0.5, 0.5)
+		end
+		if sideCard then
+			sideCard.Position = UDim2.new(0, 12, 0, 106)
+		end
+	end
 end
 
 local function showOnChannel(
@@ -126,6 +145,10 @@ function ToastQueue.enqueueToBuffer(
 end
 
 function ToastQueue.push(item: ToastItem)
+	local lp = Players.LocalPlayer
+	if lp and lp:GetAttribute("_HudHidden") == true and item.priority ~= "High" then
+		return
+	end
 	local chan: ToastChannel = item.channel or (if item.priority == "High" then "Center" else "Center")
 	if chan == "Side" then
 		showOnChannel(sideCard, sideStroke, sideScale, sideLabel, false, item)
