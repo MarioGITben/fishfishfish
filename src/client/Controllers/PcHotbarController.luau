@@ -62,7 +62,8 @@ local function refreshVisibility()
 		return
 	end
 	local snap = UIState.get()
-	local show = InputMode.isPC() and not snap.hudDimmed and not snap.isFishing
+	local drivingHidden = Players.LocalPlayer:GetAttribute("_DrivingHudHidden") == true
+	local show = InputMode.isPC() and (not snap.hudDimmed) and (not snap.isFishing) and (not drivingHidden)
 	bottomDock.Visible = show
 end
 
@@ -388,6 +389,7 @@ function PcHotbarController.Init()
 
 	InputMode.onChanged(refreshVisibility)
 	UIState.onChanged(refreshVisibility)
+	Players.LocalPlayer:GetAttributeChangedSignal("_DrivingHudHidden"):Connect(refreshVisibility)
 	State.onChanged(refreshState)
 
 	refreshVisibility()

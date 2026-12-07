@@ -324,7 +324,7 @@ local function spawnFlyingXpOrbs(xpGain: number)
 	end
 end
 
-local function renderLevelDisplay(isClimbing: boolean, isWrapFlash: boolean)
+local function renderLevelDisplay(_isClimbing: boolean, _isWrapFlash: boolean)
 	if not levelLabel or not levelXpFill then
 		return
 	end
@@ -333,22 +333,16 @@ local function renderLevelDisplay(isClimbing: boolean, isWrapFlash: boolean)
 		levelBadgeLabel.Text = if lvl >= Progression.MaxLevel then string.format("★ LV.%d MAX", lvl) else string.format("⭐ LV.%d", lvl)
 	end
 	if lvl >= Progression.MaxLevel then
-		levelLabel.Text = "MAX LEVEL REACHED!"
+		levelLabel.Text = "100%"
 		levelXpFill.Size = UDim2.fromScale(1, 1)
-		levelXpFill.BackgroundColor3 = if isWrapFlash then Color3.fromRGB(255, 255, 224) else Palette.Colors.HeaderGold
+		levelXpFill.BackgroundColor3 = Palette.Colors.HeaderGold
 	else
 		local need = math.max(1, Progression.xpForNextLevel(lvl))
 		local shownXp = math.clamp(math.floor(displayedXp + 0.5), 0, need)
 		local pct = math.clamp(math.floor((shownXp / need) * 100 + 0.5), 0, 100)
-		levelLabel.Text = string.format("EXP  %d / %d  (%d%%)", shownXp, need, pct)
-		levelXpFill.Size = UDim2.fromScale(math.clamp(displayedXp / need, 0, 1), 1)
-		if isWrapFlash then
-			levelXpFill.BackgroundColor3 = Color3.fromRGB(255, 255, 224)
-		elseif isClimbing then
-			levelXpFill.BackgroundColor3 = Color3.fromRGB(255, 242, 128)
-		else
-			levelXpFill.BackgroundColor3 = Palette.Colors.Highlight
-		end
+		levelLabel.Text = string.format("%d%%", pct)
+		levelXpFill.Size = UDim2.fromScale(math.clamp(shownXp / need, 0, 1), 1)
+		levelXpFill.BackgroundColor3 = Palette.Colors.Highlight
 	end
 end
 
@@ -1026,12 +1020,43 @@ local function rebuildShopItems()
 		end
 	elseif activeShopTab == "Bags" then
 		stopShopHoverSpin()
+		-- Clear Merchant banner explaining what Bags do
+		order += 1
+		local bagBanner = ChunkyUI.createPanel({
+			name = "BagsInfoBanner",
+			size = UDim2.new(1, -6, 0, 38),
+			position = UDim2.new(0, 0, 0, 0),
+			bgColor = Palette.Colors.DarkInnerBg,
+			rimColor = Palette.Colors.DockWood,
+			strokeThickness = 2.0,
+			parent = shopScroll,
+			zIndex = 27,
+		})
+		bagBanner.LayoutOrder = order
+		local bagBannerLbl = ChunkyUI.createLabel({
+			name = "BagsInfoText",
+			text = "🎒 Add capacity to your inventory — carry more fish before stocking or selling!",
+			size = UDim2.new(1, -16, 1, -6),
+			position = UDim2.new(0, 8, 0, 3),
+			textColor = Palette.Colors.SailCream,
+			textSize = 12,
+			font = Palette.Fonts.Heading,
+			parent = bagBanner,
+			zIndex = 28,
+			stroke = true,
+		})
+		bagBannerLbl.TextWrapped = true
+
 		local currentBag = BagsConfig.ById[state.bag]
 		local currentOrder = if currentBag then currentBag.order else 1
+		local currentCap = if currentBag then currentBag.capacity else 5
 		for _, bag in ipairs(BagsConfig.List) do
 			order += 1
 			local owned = bag.order <= currentOrder
-			local sub = string.format("Capacity: %d fish • %s", bag.capacity, bag.description)
+			local gain = math.max(0, bag.capacity - currentCap)
+			local sub = if (not owned and gain > 0)
+				then string.format("Add capacity to your inventory (+%d slots • Holds %d fish)", gain, bag.capacity)
+				else string.format("Add capacity to your inventory (Holds %d fish)", bag.capacity)
 			local pSpec: ShopPreviewBuilder.PreviewSpec = { kind = "Bag", id = bag.id }
 			local pAcc = bag.color or Palette.Colors.DockWood
 			if owned then
@@ -2586,45 +2611,19 @@ local function updateHud(state: any)
 		end
 	end
 
-	-- Live Player Level + Smooth Animated XP Progress Pill (never animates from pre-sync dummy defaults on join!)
+	-- Static %-only Player Level + EXP Progress Bar (zero climb animation, zero flash wave, zero orbs!)
 	local pLvl = math.clamp(math.floor(tonumber(state.level) or 1), 1, Progression.MaxLevel)
 	local pXp = math.max(0, math.floor(tonumber(state.xp) or 0))
-	if not synced or not xpInitialized then
-		if synced then
-			xpInitialized = true
-		end
-		displayedLevel = pLvl
-		displayedXp = pXp
-		targetLevel = pLvl
-		targetXp = pXp
-		xpWrapFlashUntil = 0
-		xpWasClimbing = false
-		renderLevelDisplay(false, false)
-	else
-		local xpGain = Progression.computeXpDelta(targetLevel, targetXp, pLvl, pXp)
-		targetLevel = pLvl
-		targetXp = pXp
-		if xpGain > 0 then
-			showPillDeltaPop(
-				levelPill,
-				levelPillScale,
-				xpPopState,
-				xpGain,
-				function(amt)
-					return string.format("+%d XP", amt)
-				end,
-				Color3.fromRGB(255, 232, 92),
-				if xpGain >= 40 then 1.14 else 1.09
-			)
-			spawnFlyingXpOrbs(xpGain)
-			EffectsController.onXpGain(xpGain)
-		elseif pLvl < displayedLevel or (pLvl == displayedLevel and pXp < displayedXp) then
-			-- Handle non-gain syncs (e.g. profile reset) cleanly
-			displayedLevel = pLvl
-			displayedXp = pXp
-			renderLevelDisplay(false, false)
-		end
+	if synced and not xpInitialized then
+		xpInitialized = true
 	end
+	displayedLevel = pLvl
+	displayedXp = pXp
+	targetLevel = pLvl
+	targetXp = pXp
+	xpWrapFlashUntil = 0
+	xpWasClimbing = false
+	renderLevelDisplay(false, false)
 
 	local pearls = tonumber(state.pearls) or 0
 	local showPearls = pearls > 0 or (tonumber(state.autoRods) or 0) >= 1 or (state.boats and state.boats.Rowboat == true)
@@ -2732,16 +2731,21 @@ local function updateHud(state: any)
 	end
 
 	local function updateSideQuestTracker(state: any)
-		if not sideQuestFrame or #sideQuestRows < 2 then
+		if not sideQuestFrame or #sideQuestRows < 4 then
 			return
 		end
+		local claimReadyCount = HudController.getClaimableMissionCount(state)
 		sideQuestList.Visible = not sideQuestCollapsed
 		sideQuestDivider.Visible = not sideQuestCollapsed
-		sideQuestToggleBtn.Text = if sideQuestCollapsed then "[+] Quests" else "Quests"
-		sideQuestFrame.Size = if sideQuestCollapsed then UDim2.fromOffset(124, 30) else UDim2.fromOffset(266, 166)
 		if sideQuestCollapsed then
+			sideQuestToggleBtn.Text = if claimReadyCount > 0 then string.format("[+] Quests (%d)", claimReadyCount) else "[+] Quests"
+			sideQuestToggleBtn.TextColor3 = if claimReadyCount > 0 then Palette.Colors.Success else Color3.fromRGB(255, 255, 255)
+			sideQuestFrame.Size = UDim2.fromOffset(if claimReadyCount > 0 then 154 else 124, 30)
 			return
 		end
+		sideQuestToggleBtn.Text = "Quests"
+		sideQuestToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		sideQuestFrame.Size = UDim2.fromOffset(266, 294)
 
 		type EntrySpec = {
 			id: string,
@@ -2763,7 +2767,7 @@ local function updateHud(state: any)
 		local curStep = QuestConfig.Steps[curStepIdx]
 		local mMap = if type(state.missions) == "table" then state.missions else {}
 
-		-- 1. SLOT 1: Active Tutorial Step -> Progressive Level-Reactive Harbor Chapter -> "Next Quest: ???"
+		-- 1. MAIN QUEST (Row 1): Active Tutorial Step -> Progressive Harbor Chapter -> "Next Quest: ???"
 		if curStep then
 			local pVal = math.min(curStep.target, tonumber(state.questProgress) or 0)
 			table.insert(entries, {
@@ -2815,7 +2819,6 @@ local function updateHud(state: any)
 					})
 				end
 			else
-				-- All 11 progressive chapters finished! Show signature mystery "Next Quest: ???" in Slot 1!
 				table.insert(entries, {
 					id = "sq_mystery_done",
 					objRich = '<font color="#FFE066"><b>Next Quest: ???</b></font>',
@@ -2833,64 +2836,34 @@ local function updateHud(state: any)
 			end
 		end
 
-		-- 2. SLOT 2: Highest-priority Repeatable Mission (CLAIM!-ready first, then highest progress) OR Rare Bounty!
-		local sortedMissions = {}
-		for _, m in ipairs(QuestConfig.RepeatableMissions) do
-			local prog = math.min(m.target, tonumber(mMap[m.id]) or 0)
-			table.insert(sortedMissions, {
-				cfg = m,
-				prog = prog,
-				frac = prog / math.max(1, m.target),
-				ready = prog >= m.target,
-			})
-		end
-		table.sort(sortedMissions, function(a, b)
-			if a.ready ~= b.ready then
-				return a.ready
+		-- 2. DAILY QUESTS (Rows 2, 3 & 4): Display ALL 3 Daily / Repeatable Quests simultaneously!
+		for idx = 1, 3 do
+			local m = QuestConfig.RepeatableMissions[idx]
+			if m then
+				local prog = math.min(m.target, tonumber(mMap[m.id]) or 0)
+				local frac = prog / math.max(1, m.target)
+				local ready = prog >= m.target
+				local objRich: string
+				if m.id == "CatchRare" then
+					objRich = string.format('<font color="#42C8FF"><b>Rare+</b></font> Fish (%d/%d)', prog, m.target)
+				elseif m.id == "Sell10" then
+					objRich = string.format('<font color="#56E878"><b>Sell</b></font> %d/%d Fish', prog, m.target)
+				else
+					objRich = string.format('<font color="#FFE066"><b>Catch</b></font> %d/%d Fish', prog, m.target)
+				end
+				table.insert(entries, {
+					id = "miss_" .. m.id,
+					objRich = objRich,
+					frac = math.clamp(frac, 0, 1),
+					ready = ready,
+					money = m.rewardMoney,
+					xp = m.rewardXp or 0,
+					pearls = m.rewardPearls,
+					actionKind = if ready then "ClaimMission" else "OpenQuests",
+					missionId = m.id,
+					progressKey = m.id .. ":" .. tostring(prog),
+				})
 			end
-			return a.frac > b.frac
-		end)
-
-		local topM = sortedMissions[1]
-		if topM and (topM.ready or topM.prog > 0 or type(state.bounty) ~= "table" or not FishConfig.ById[state.bounty.fishId]) then
-			local m = topM.cfg
-			local objRich: string
-			if m.id == "CatchRare" then
-				objRich = string.format('<font color="#42C8FF"><b>Rare+</b></font> Fish (%d/%d)', topM.prog, m.target)
-			elseif m.id == "Sell10" then
-				objRich = string.format('<font color="#56E878"><b>Sell</b></font> %d/%d Fish', topM.prog, m.target)
-			else
-				objRich = string.format('<font color="#FFE066"><b>Catch</b></font> %d/%d Fish', topM.prog, m.target)
-			end
-			table.insert(entries, {
-				id = "miss_" .. m.id,
-				objRich = objRich,
-				frac = math.clamp(topM.frac, 0, 1),
-				ready = topM.ready,
-				money = m.rewardMoney,
-				xp = m.rewardXp or 0,
-				pearls = m.rewardPearls,
-				actionKind = if topM.ready then "ClaimMission" else "OpenQuests",
-				missionId = m.id,
-				progressKey = m.id .. ":" .. tostring(topM.prog),
-			})
-		elseif type(state.bounty) == "table" and FishConfig.ById[state.bounty.fishId] then
-			local bf = FishConfig.ById[state.bounty.fishId]
-			local bTier = RarityConfig.Tiers[bf.rarity] or RarityConfig.Tiers.Rare
-			local bReward = tonumber(state.bounty.reward) or 150
-			local bXp = math.max(50, math.floor(bReward * 0.35))
-			table.insert(entries, {
-				id = "bounty_" .. bf.id,
-				objRich = string.format('<font color="%s"><b>%s</b></font> Bounty', colorToHex(bTier.color), bf.displayName),
-				frac = 0.08,
-				ready = false,
-				money = bReward,
-				xp = bXp,
-				pearls = 1,
-				actionKind = "OpenQuests",
-				missionId = nil,
-				progressKey = "bounty:" .. bf.id,
-			})
 		end
 
 		for i, row in ipairs(sideQuestRows) do
@@ -3130,10 +3103,10 @@ function HudController.Init()
 	hudRoot.BackgroundTransparency = 1
 	hudRoot.Parent = hudGui
 
-	-- TOP-LEFT STATUS BAR (Day/Night Tide + Auto-Idle + Offline Cap + Active Potion — left-aligned below CoreUI!)
+	-- TOP-LEFT CURRENCY BAR (Cash + Pearls — directly above the Upscaled Circular Compass!)
 	local topLeftBar = Instance.new("Frame")
-	topLeftBar.Name = "TopLeftStatusBar"
-	topLeftBar.Size = UDim2.fromOffset(480, 40)
+	topLeftBar.Name = "TopLeftCurrencyBar"
+	topLeftBar.Size = UDim2.fromOffset(236, 40)
 	topLeftBar.Position = UDim2.new(0, 12, 0, 56)
 	topLeftBar.AnchorPoint = Vector2.new(0, 0)
 	topLeftBar.BackgroundTransparency = 1
@@ -3151,10 +3124,10 @@ function HudController.Init()
 	topLeftLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	topLeftLayout.Parent = topLeftBar
 
-	-- TOP-RIGHT CURRENCY BAR (Cash + Pearls — right-aligned directly above the Circular Boat Compass!)
+	-- TOP-RIGHT STATUS BAR (Day/Night Tide + Auto-Idle + Offline Cap + Potion — right above Main & Daily Quests!)
 	local topRightBar = Instance.new("Frame")
-	topRightBar.Name = "TopRightCurrencyBar"
-	topRightBar.Size = UDim2.fromOffset(236, 40)
+	topRightBar.Name = "TopRightStatusBar"
+	topRightBar.Size = UDim2.fromOffset(480, 40)
 	topRightBar.Position = UDim2.new(1, -12, 0, 56)
 	topRightBar.AnchorPoint = Vector2.new(1, 0)
 	topRightBar.BackgroundTransparency = 1
@@ -3178,10 +3151,10 @@ function HudController.Init()
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkPanelBg,
 		rimColor = Palette.Colors.Success,
-		parent = topRightBar,
+		parent = topLeftBar,
 		zIndex = 10,
 	})
-	moneyPill.LayoutOrder = 2
+	moneyPill.LayoutOrder = 1
 	moneyPillScale = Instance.new("UIScale")
 	moneyPillScale.Scale = 1
 	moneyPillScale.Parent = moneyPill
@@ -3270,7 +3243,7 @@ function HudController.Init()
 
 	levelLabel = ChunkyUI.createLabel({
 		name = "LevelText",
-		text = "EXP  0 / 80  (0%)",
+		text = "0%",
 		size = UDim2.new(1, -240, 1, 0),
 		position = UDim2.fromScale(0.5, 0.5),
 		anchorPoint = Vector2.new(0.5, 0.5),
@@ -3348,10 +3321,10 @@ function HudController.Init()
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkPanelBg,
 		rimColor = Palette.Colors.HeaderPurple,
-		parent = topRightBar,
+		parent = topLeftBar,
 		zIndex = 10,
 	})
-	pearlsPill.LayoutOrder = 1
+	pearlsPill.LayoutOrder = 2
 	pearlsPill.Visible = false
 
 	pearlsLabel = ChunkyUI.createLabel({
@@ -3372,7 +3345,7 @@ function HudController.Init()
 		size = UDim2.fromOffset(98, 38),
 		color = Palette.Colors.HeaderSky,
 		textSize = 12,
-		parent = topLeftBar,
+		parent = topRightBar,
 		zIndex = 10,
 		onClick = function()
 			local isNight = workspace:GetAttribute("IsNightTide") == true
@@ -3384,9 +3357,9 @@ function HudController.Init()
 			})
 		end,
 	})
-	tideChipBtn.LayoutOrder = 1
+	tideChipBtn.LayoutOrder = 3
 
-	-- Merged Top-Left ⚡ Auto-Idle Button (Pass Timer + Toggleable ON/PAUSED ONLY while Auto-Collect Pass is active!)
+	-- Merged Top-Right ⚡ Auto-Idle Button (Pass Timer + Toggleable ON/PAUSED ONLY while Auto-Collect Pass is active!)
 	autoIdleChipBtn = ChunkyUI.createGlossyButton({
 		name = "AutoIdleBtn",
 		text = "🔒 Auto-Idle (Lv.12)",
@@ -3394,7 +3367,7 @@ function HudController.Init()
 		color = Color3.fromRGB(50, 56, 70),
 		textSize = 11,
 		font = Palette.Fonts.Body,
-		parent = topLeftBar,
+		parent = topRightBar,
 		zIndex = 10,
 		onClick = function()
 			local st = State.get()
@@ -3448,7 +3421,7 @@ function HudController.Init()
 		color = Color3.fromRGB(44, 54, 74),
 		textSize = 11,
 		font = Palette.Fonts.Body,
-		parent = topLeftBar,
+		parent = topRightBar,
 		zIndex = 10,
 		onClick = function()
 			local st = State.get()
@@ -3467,19 +3440,19 @@ function HudController.Init()
 			})
 		end,
 	})
-	offlineCapChipBtn.LayoutOrder = 3
+	offlineCapChipBtn.LayoutOrder = 1
 
-	-- Live Active Luck Potion Countdown Pill (auto-shown next to OfflineCapChip while a Luck Potion is active!)
+	-- Live Active Luck Potion Countdown Pill (auto-shown left of OfflineCapChip while a Luck Potion is active!)
 	potionPill = ChunkyUI.createPanel({
 		name = "PotionPill",
 		size = UDim2.fromOffset(138, 38),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkPanelBg,
 		rimColor = Palette.Colors.Success,
-		parent = topLeftBar,
+		parent = topRightBar,
 		zIndex = 10,
 	})
-	potionPill.LayoutOrder = 4
+	potionPill.LayoutOrder = 0
 	potionPill.Visible = false
 
 	potionLabel = ChunkyUI.createLabel({
@@ -3785,20 +3758,40 @@ function HudController.Init()
 	local sqLayout = Instance.new("UIListLayout")
 	sqLayout.FillDirection = Enum.FillDirection.Vertical
 	sqLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
-	sqLayout.Padding = UDim.new(0, 8)
+	sqLayout.Padding = UDim.new(0, 4)
 	sqLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	sqLayout.Parent = sideQuestList
 
+	local function makeSectionHdr(name: string, text: string, col: Color3, layOrder: number)
+		local hdr = Instance.new("TextLabel")
+		hdr.Name = name
+		hdr.Size = UDim2.new(1, -4, 0, 16)
+		hdr.BackgroundTransparency = 1
+		hdr.Text = text
+		hdr.TextColor3 = col
+		hdr.TextSize = 11
+		hdr.FontFace = Palette.Fonts.Heading
+		hdr.TextXAlignment = Enum.TextXAlignment.Right
+		hdr.LayoutOrder = layOrder
+		hdr.ZIndex = 13
+		hdr.Parent = sideQuestList
+		ChunkyUI.addTextStroke(hdr, 1.6, Color3.fromRGB(8, 12, 22))
+	end
+	makeSectionHdr("MainQuestHeader", "MAIN QUEST", Palette.Colors.HarborBrass, 1)
+	makeSectionHdr("DailyQuestHeader", "DAILY QUEST", Palette.Colors.HeaderSky, 3)
+
+	-- Row 1 = Main Quest (LayoutOrder 2); Rows 2..4 = All 3 Daily Quests (LayoutOrders 4, 5, 6)!
+	local rowOrders = { 2, 4, 5, 6 }
 	sideQuestRows = {}
-	for i = 1, 2 do
+	for i = 1, 4 do
 		local rowBtn = Instance.new("TextButton")
 		rowBtn.Name = "SideQuestRow_" .. tostring(i)
-		rowBtn.Size = UDim2.new(1, 0, 0, 56)
+		rowBtn.Size = UDim2.new(1, 0, 0, 46)
 		rowBtn.BackgroundTransparency = 1
 		rowBtn.BorderSizePixel = 0
 		rowBtn.Text = ""
 		rowBtn.AutoButtonColor = false
-		rowBtn.LayoutOrder = i
+		rowBtn.LayoutOrder = rowOrders[i]
 		rowBtn.ZIndex = 12
 		rowBtn.Parent = sideQuestList
 
@@ -3808,13 +3801,13 @@ function HudController.Init()
 
 		local objLbl = Instance.new("TextLabel")
 		objLbl.Name = "Objective"
-		objLbl.Size = UDim2.new(1, -4, 0, 22)
+		objLbl.Size = UDim2.new(1, -4, 0, 19)
 		objLbl.Position = UDim2.new(0, 0, 0, 0)
 		objLbl.BackgroundTransparency = 1
 		objLbl.RichText = true
 		objLbl.Text = ""
 		objLbl.TextColor3 = Color3.fromRGB(246, 250, 255)
-		objLbl.TextSize = 14
+		objLbl.TextSize = 13
 		objLbl.FontFace = Palette.Fonts.Body
 		objLbl.TextXAlignment = Enum.TextXAlignment.Right
 		objLbl.ZIndex = 13
@@ -3824,7 +3817,7 @@ function HudController.Init()
 		local barTrack = Instance.new("Frame")
 		barTrack.Name = "BarTrack"
 		barTrack.Size = UDim2.new(0.86, 0, 0, 5)
-		barTrack.Position = UDim2.new(1, -4, 0, 26)
+		barTrack.Position = UDim2.new(1, -4, 0, 21)
 		barTrack.AnchorPoint = Vector2.new(1, 0)
 		barTrack.BackgroundColor3 = Color3.fromRGB(16, 24, 38)
 		barTrack.BackgroundTransparency = 0.22
@@ -3843,13 +3836,13 @@ function HudController.Init()
 
 		local rewLbl = Instance.new("TextLabel")
 		rewLbl.Name = "Reward"
-		rewLbl.Size = UDim2.new(1, -4, 0, 19)
-		rewLbl.Position = UDim2.new(0, 0, 0, 34)
+		rewLbl.Size = UDim2.new(1, -4, 0, 17)
+		rewLbl.Position = UDim2.new(0, 0, 0, 27)
 		rewLbl.BackgroundTransparency = 1
 		rewLbl.RichText = true
 		rewLbl.Text = ""
 		rewLbl.TextColor3 = Color3.fromRGB(255, 228, 102)
-		rewLbl.TextSize = 13
+		rewLbl.TextSize = 12
 		rewLbl.FontFace = Palette.Fonts.Body
 		rewLbl.TextXAlignment = Enum.TextXAlignment.Right
 		rewLbl.ZIndex = 13
@@ -3938,9 +3931,7 @@ function HudController.Init()
 		nextGoalBtn.AnchorPoint = Vector2.new(0.5, 0)
 		if sideQuestFrame and sideQuestScale then
 			sideQuestScale.Scale = math.clamp(vpW / 900, 0.78, 1.0)
-			local compassOpen = Players.LocalPlayer:GetAttribute("_CompassDialVisible") == true
-			local questY = sideY + (if compassOpen then 132 else 46)
-			sideQuestFrame.Position = UDim2.new(1, -10, 0, questY)
+			sideQuestFrame.Position = UDim2.new(1, -10, 0, sideY + 46)
 		end
 	end
 
@@ -3967,10 +3958,11 @@ function HudController.Init()
 			end
 		end
 		local isPC = InputMode.isPC()
-		hudRoot.Visible = not snap.hudDimmed
-		menuBtn.Visible = (not isPC) and not snap.hudDimmed
-		menuDock.Visible = (not isPC) and snap.menuDockOpen and not snap.hudDimmed
-		bagBarBtn.Visible = (not isPC) and not snap.hudDimmed
+		local drivingHidden = Players.LocalPlayer:GetAttribute("_DrivingHudHidden") == true
+		hudRoot.Visible = (not snap.hudDimmed) and (not drivingHidden)
+		menuBtn.Visible = (not isPC) and (not snap.hudDimmed) and (not drivingHidden)
+		menuDock.Visible = (not isPC) and snap.menuDockOpen and (not snap.hudDimmed) and (not drivingHidden)
+		bagBarBtn.Visible = (not isPC) and (not snap.hudDimmed) and (not drivingHidden)
 		updateTopHudMetrics()
 		refreshUiTutorialArrow()
 	end
@@ -3980,7 +3972,7 @@ function HudController.Init()
 	pcall(function()
 		GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(updateTopHudMetrics)
 	end)
-	Players.LocalPlayer:GetAttributeChangedSignal("_CompassDialVisible"):Connect(updateTopHudMetrics)
+	Players.LocalPlayer:GetAttributeChangedSignal("_DrivingHudHidden"):Connect(applyInputLayout)
 	local cam0 = workspace.CurrentCamera
 	if cam0 then
 		cam0:GetPropertyChangedSignal("ViewportSize"):Connect(updateTopHudMetrics)
@@ -4011,14 +4003,7 @@ function HudController.Init()
 			table.insert(lines, "🔓 Unlocked: " .. table.concat(payload.unlocks, ", "))
 		end
 
-		-- Flash golden wave across the full-width bottom EXP bar
-		if xpFlashBar then
-			xpFlashBar.BackgroundTransparency = 0.08
-			TweenService:Create(xpFlashBar, TweenInfo.new(0.75, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				BackgroundTransparency = 1,
-			}):Play()
-		end
-		pulseTopPill(levelPillScale, 1.04)
+		-- (Static EXP bar — no flash wave or scale pulse on bottom EXP bar!)
 
 		-- Pop animated celebratory Level-Up Banner!
 		if levelUpBanner and levelUpBannerScale and levelUpTitleLbl and levelUpSubLbl then
@@ -4099,70 +4084,8 @@ function HudController.Init()
 		offlineBackdrop.Visible = true
 	end)
 
-	-- 10Hz throttled money counter + smooth frame-accurate XP count-up & multi-level wraparound!
+	-- 10Hz throttled money counter (static EXP bar — zero per-frame XP animation!)
 	RunService.Heartbeat:Connect(function(dt)
-		-- 1. Smooth XP count-up & multi-level 100% wraparound (zero idle work when caught up!)
-		if xpInitialized then
-			local now = os.clock()
-			local inFlash = (now < xpWrapFlashUntil)
-			local needsAnim = (displayedLevel ~= targetLevel) or (math.abs(displayedXp - targetXp) > 0.25) or inFlash
-			if needsAnim then
-				xpWasClimbing = true
-				local safeDt = math.min(dt, 0.08)
-				if inFlash then
-					renderLevelDisplay(true, true)
-				elseif displayedLevel < targetLevel then
-					local need = math.max(1, Progression.xpForNextLevel(displayedLevel))
-					if displayedXp >= need - 0.5 then
-						-- Finished 100% wrap flash -> advance to next level!
-						displayedLevel += 1
-						displayedXp = 0
-						pulseTopPill(levelPillScale, 1.24)
-						renderLevelDisplay(true, false)
-					else
-						local levelGap = math.max(1, targetLevel - displayedLevel)
-						local fillRate = if levelGap >= 2 then math.min(4.2, 2.2 + levelGap * 0.45) else 1.85
-						local step = math.max(need * fillRate, (need - displayedXp) * (8.5 + levelGap * 1.5)) * safeDt
-						displayedXp = math.min(need, displayedXp + step)
-						if displayedXp >= need - 0.5 then
-							displayedXp = need
-							xpWrapFlashUntil = now + (if levelGap >= 2 then 0.10 else 0.16)
-							pulseTopPill(levelPillScale, 1.24)
-							renderLevelDisplay(true, true)
-						else
-							renderLevelDisplay(true, false)
-						end
-					end
-				elseif displayedLevel == targetLevel then
-					local diff = targetXp - displayedXp
-					if math.abs(diff) <= 0.5 then
-						displayedXp = targetXp
-						xpWasClimbing = false
-						renderLevelDisplay(false, false)
-					else
-						local need = math.max(1, Progression.xpForNextLevel(displayedLevel))
-						local minStep = math.max(12, need * 0.22) * safeDt
-						local step = math.max(minStep, math.abs(diff) * 7.5 * safeDt)
-						if diff > 0 then
-							displayedXp = math.min(targetXp, displayedXp + step)
-						else
-							displayedXp = math.max(targetXp, displayedXp - step)
-						end
-						renderLevelDisplay(true, false)
-					end
-				else
-					displayedLevel = targetLevel
-					displayedXp = targetXp
-					xpWasClimbing = false
-					renderLevelDisplay(false, false)
-				end
-			elseif xpWasClimbing then
-				xpWasClimbing = false
-				renderLevelDisplay(false, false)
-			end
-		end
-
-		-- 2. 10Hz throttled money count-up
 		moneyAccum += dt
 		if moneyAccum < 0.1 then
 			return

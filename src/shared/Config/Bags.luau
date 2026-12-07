@@ -16,7 +16,7 @@ local List: { BagInfo } = {
 		price = 0,
 		capacity = 5,
 		order = 1,
-		description = "Holds 5 fish.",
+		description = "Adds capacity to your inventory (holds 5 fish).",
 	},
 	{
 		id = "CanvasSack",
@@ -24,7 +24,7 @@ local List: { BagInfo } = {
 		price = 200,
 		capacity = 12,
 		order = 2,
-		description = "Holds 12 fish. Great first upgrade!",
+		description = "Adds capacity to your inventory (holds 12 fish). Great first upgrade!",
 	},
 	{
 		id = "WoodenCrate",
@@ -32,7 +32,7 @@ local List: { BagInfo } = {
 		price = 2200,
 		capacity = 25,
 		order = 3,
-		description = "Holds 25 fish.",
+		description = "Adds capacity to your inventory (holds 25 fish).",
 	},
 	{
 		id = "CoolerBox",
@@ -40,7 +40,7 @@ local List: { BagInfo } = {
 		price = 12000,
 		capacity = 50,
 		order = 4,
-		description = "Holds 50 fish.",
+		description = "Adds capacity to your inventory (holds 50 fish).",
 	},
 	{
 		id = "CargoContainer",
@@ -48,7 +48,7 @@ local List: { BagInfo } = {
 		price = 90000,
 		capacity = 100,
 		order = 5,
-		description = "Holds 100 fish.",
+		description = "Adds capacity to your inventory (holds 100 fish).",
 	},
 }
 

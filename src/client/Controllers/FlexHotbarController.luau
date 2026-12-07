@@ -234,7 +234,8 @@ local function refreshLayout()
 	end
 	local snap = UIState.get()
 	local driving = isDrivingBoat()
-	local shouldShow = not snap.hudDimmed and not snap.isFishing and not driving
+	local drivingHidden = Players.LocalPlayer:GetAttribute("_DrivingHudHidden") == true
+	local shouldShow = (not snap.hudDimmed) and (not snap.isFishing) and (not driving) and (not drivingHidden)
 	updateResponsiveScale()
 	if driving ~= lastHiddenByDrive then
 		lastHiddenByDrive = driving
@@ -459,6 +460,7 @@ function FlexHotbarController.Init()
 
 	State.onChanged(refreshSlots)
 	UIState.onChanged(refreshLayout)
+	Players.LocalPlayer:GetAttributeChangedSignal("_DrivingHudHidden"):Connect(refreshLayout)
 	InputMode.onChanged(refreshLayout)
 	refreshLayout()
 end

@@ -13,6 +13,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
@@ -52,10 +53,16 @@ local leftBoostIconScale: UIScale
 local leftBoostStroke: UIStroke
 local leftBoostScale: UIScale
 local wasBoostFull = true
+local drivingHudToggleBtn: TextButton
+local drivingHudHidden = false
+local drivingHideHintShown = false
+local compassOrbitContainer: Frame
 local compassDial: Frame
 local compassNeedlePivot: Frame
 local compassHomePip: Frame
-local compassBayPip: Frame
+local compassDeepPip: Frame
+local compassHarborLbl: TextLabel
+local compassDeepLbl: TextLabel
 local currentBoatLocation = "Home"
 local currentBoatName = "YOUR BOAT"
 local currentBoatId = "Rowboat"
@@ -847,22 +854,31 @@ function BoatAndSharkController.Init()
 		end,
 	})
 
-	-- 2. Circular Nautical Compass Dial (Top-Right, directly below the Top-Right Currency Bar!)
+	-- 2. Upscaled Circular Nautical Compass Dial (Top-Left, directly below Currency!) + Outer Meters-Only Zone Labels (Harbor & Deep Ocean)
+	compassOrbitContainer = Instance.new("Frame")
+	compassOrbitContainer.Name = "CompassOrbitContainer"
+	compassOrbitContainer.Size = UDim2.fromOffset(244, 184)
+	compassOrbitContainer.Position = UDim2.new(0, 4, 0, 100)
+	compassOrbitContainer.AnchorPoint = Vector2.new(0, 0)
+	compassOrbitContainer.BackgroundTransparency = 1
+	compassOrbitContainer.Visible = false
+	compassOrbitContainer.ZIndex = 30
+	compassOrbitContainer.Parent = overlayGui
+
 	compassDial = Instance.new("Frame")
 	compassDial.Name = "NauticalCompassDial"
-	compassDial.Size = UDim2.fromOffset(76, 76)
-	compassDial.Position = UDim2.new(1, -16, 0, 104)
-	compassDial.AnchorPoint = Vector2.new(1, 0)
+	compassDial.Size = UDim2.fromOffset(104, 104)
+	compassDial.Position = UDim2.fromScale(0.5, 0.5)
+	compassDial.AnchorPoint = Vector2.new(0.5, 0.5)
 	compassDial.BackgroundColor3 = Color3.fromRGB(16, 26, 44)
 	compassDial.BorderSizePixel = 0
-	compassDial.Visible = false
 	compassDial.ZIndex = 30
-	compassDial.Parent = overlayGui
+	compassDial.Parent = compassOrbitContainer
 	local dialCorner = Instance.new("UICorner")
 	dialCorner.CornerRadius = UDim.new(1, 0)
 	dialCorner.Parent = compassDial
 	local dialStroke = Instance.new("UIStroke")
-	dialStroke.Thickness = 3.2
+	dialStroke.Thickness = 3.4
 	dialStroke.Color = Palette.Colors.HarborBrass
 	dialStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	dialStroke.Parent = compassDial
@@ -870,7 +886,7 @@ function BoatAndSharkController.Init()
 	-- Inner engraved compass bezel ring
 	local innerRing = Instance.new("Frame")
 	innerRing.Name = "InnerRing"
-	innerRing.Size = UDim2.new(1, -10, 1, -10)
+	innerRing.Size = UDim2.new(1, -12, 1, -12)
 	innerRing.Position = UDim2.fromScale(0.5, 0.5)
 	innerRing.AnchorPoint = Vector2.new(0.5, 0.5)
 	innerRing.BackgroundColor3 = Color3.fromRGB(22, 34, 58)
@@ -882,28 +898,28 @@ function BoatAndSharkController.Init()
 	irCorner.CornerRadius = UDim.new(1, 0)
 	irCorner.Parent = innerRing
 	local irStroke = Instance.new("UIStroke")
-	irStroke.Thickness = 1.4
+	irStroke.Thickness = 1.6
 	irStroke.Color = Color3.fromRGB(110, 152, 204)
 	irStroke.Transparency = 0.35
 	irStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	irStroke.Parent = innerRing
 
-	-- Crisp Cardinal Letters (N/E/S/W) around the circular dial
+	-- Crisp Cardinal Letters (N/E/S/W) around the upscaled circular dial
 	local cardinals = {
-		{ text = "N", pos = UDim2.new(0.5, 0, 0, 4), anc = Vector2.new(0.5, 0), col = Color3.fromRGB(255, 92, 92) },
-		{ text = "S", pos = UDim2.new(0.5, 0, 1, -4), anc = Vector2.new(0.5, 1), col = Color3.fromRGB(200, 218, 240) },
-		{ text = "E", pos = UDim2.new(1, -5, 0.5, 0), anc = Vector2.new(1, 0.5), col = Color3.fromRGB(200, 218, 240) },
-		{ text = "W", pos = UDim2.new(0, 5, 0.5, 0), anc = Vector2.new(0, 0.5), col = Color3.fromRGB(200, 218, 240) },
+		{ text = "N", pos = UDim2.new(0.5, 0, 0, 6), anc = Vector2.new(0.5, 0), col = Color3.fromRGB(255, 92, 92) },
+		{ text = "S", pos = UDim2.new(0.5, 0, 1, -6), anc = Vector2.new(0.5, 1), col = Color3.fromRGB(200, 218, 240) },
+		{ text = "E", pos = UDim2.new(1, -7, 0.5, 0), anc = Vector2.new(1, 0.5), col = Color3.fromRGB(200, 218, 240) },
+		{ text = "W", pos = UDim2.new(0, 7, 0.5, 0), anc = Vector2.new(0, 0.5), col = Color3.fromRGB(200, 218, 240) },
 	}
 	for _, c in ipairs(cardinals) do
 		local cl = ChunkyUI.createLabel({
 			name = "Card_" .. c.text,
 			text = c.text,
-			size = UDim2.fromOffset(14, 14),
+			size = UDim2.fromOffset(18, 18),
 			position = c.pos,
 			anchorPoint = c.anc,
 			textColor = c.col,
-			textSize = 9,
+			textSize = 12,
 			font = Palette.Fonts.Heading,
 			parent = compassDial,
 			zIndex = 33,
@@ -915,7 +931,7 @@ function BoatAndSharkController.Init()
 	-- Rotating Compass Needle (Crimson North Tip + Cream South Tail)
 	compassNeedlePivot = Instance.new("Frame")
 	compassNeedlePivot.Name = "NeedlePivot"
-	compassNeedlePivot.Size = UDim2.fromOffset(6, 44)
+	compassNeedlePivot.Size = UDim2.fromOffset(8, 62)
 	compassNeedlePivot.Position = UDim2.fromScale(0.5, 0.5)
 	compassNeedlePivot.AnchorPoint = Vector2.new(0.5, 0.5)
 	compassNeedlePivot.BackgroundTransparency = 1
@@ -924,7 +940,7 @@ function BoatAndSharkController.Init()
 
 	local needleNorth = Instance.new("Frame")
 	needleNorth.Name = "NeedleNorth"
-	needleNorth.Size = UDim2.new(0, 5, 0.5, -2)
+	needleNorth.Size = UDim2.new(0, 6, 0.5, -2)
 	needleNorth.Position = UDim2.new(0.5, 0, 0, 2)
 	needleNorth.AnchorPoint = Vector2.new(0.5, 0)
 	needleNorth.BackgroundColor3 = Color3.fromRGB(246, 72, 72)
@@ -937,7 +953,7 @@ function BoatAndSharkController.Init()
 
 	local needleSouth = Instance.new("Frame")
 	needleSouth.Name = "NeedleSouth"
-	needleSouth.Size = UDim2.new(0, 4, 0.5, -4)
+	needleSouth.Size = UDim2.new(0, 5, 0.5, -4)
 	needleSouth.Position = UDim2.new(0.5, 0, 1, -4)
 	needleSouth.AnchorPoint = Vector2.new(0.5, 1)
 	needleSouth.BackgroundColor3 = Color3.fromRGB(224, 232, 246)
@@ -950,7 +966,7 @@ function BoatAndSharkController.Init()
 
 	local centerPin = Instance.new("Frame")
 	centerPin.Name = "CenterPin"
-	centerPin.Size = UDim2.fromOffset(9, 9)
+	centerPin.Size = UDim2.fromOffset(11, 11)
 	centerPin.Position = UDim2.fromScale(0.5, 0.5)
 	centerPin.AnchorPoint = Vector2.new(0.5, 0.5)
 	centerPin.BackgroundColor3 = Palette.Colors.HarborBrass
@@ -961,11 +977,11 @@ function BoatAndSharkController.Init()
 	cpCorner.CornerRadius = UDim.new(1, 0)
 	cpCorner.Parent = centerPin
 
-	-- Zero-text Landmark Pips orbiting the compass rim (Gold = Home Harbor, Turquoise = Coral Bay!)
+	-- Rim pips (Gold = Harbor, Ocean Cyan = Deep Ocean) + Outer Meters-Only Direction Labels orbiting outside the compass!
 	local function makeRimPip(name: string, col: Color3): Frame
 		local pip = Instance.new("Frame")
 		pip.Name = name
-		pip.Size = UDim2.fromOffset(8, 8)
+		pip.Size = UDim2.fromOffset(9, 9)
 		pip.Position = UDim2.fromScale(0.5, 0.05)
 		pip.AnchorPoint = Vector2.new(0.5, 0.5)
 		pip.BackgroundColor3 = col
@@ -983,7 +999,26 @@ function BoatAndSharkController.Init()
 		return pip
 	end
 	compassHomePip = makeRimPip("HomeHarborPip", Color3.fromRGB(255, 214, 56))
-	compassBayPip = makeRimPip("CoralBayPip", Color3.fromRGB(58, 238, 224))
+	compassDeepPip = makeRimPip("DeepOceanPip", Color3.fromRGB(82, 224, 255))
+
+	local function makeOuterZoneLabel(name: string, col: Color3, width: number): TextLabel
+		local lbl = Instance.new("TextLabel")
+		lbl.Name = name
+		lbl.Size = UDim2.fromOffset(width, 20)
+		lbl.Position = UDim2.fromOffset(122, 16)
+		lbl.AnchorPoint = Vector2.new(0.5, 0.5)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = ""
+		lbl.FontFace = Palette.Fonts.Heading
+		lbl.TextSize = 11
+		lbl.TextColor3 = col
+		lbl.ZIndex = 38
+		lbl.Parent = compassOrbitContainer
+		ChunkyUI.addTextStroke(lbl, 1.8, Color3.fromRGB(8, 12, 22))
+		return lbl
+	end
+	compassHarborLbl = makeOuterZoneLabel("HarborZoneDir", Color3.fromRGB(255, 220, 88), 96)
+	compassDeepLbl = makeOuterZoneLabel("DeepOceanZoneDir", Color3.fromRGB(92, 232, 255), 118)
 
 	local function updateCompassPosition()
 		local sideY = 56
@@ -993,14 +1028,14 @@ function BoatAndSharkController.Init()
 		if okInset and typeof(topLeftInset) == "Vector2" then
 			sideY = math.clamp(math.floor(topLeftInset.Y) + 4, 48, 70)
 		end
-		compassDial.Position = UDim2.new(1, -16, 0, sideY + 46)
+		compassOrbitContainer.Position = UDim2.new(0, 4, 0, sideY + 44)
 	end
 	updateCompassPosition()
 	pcall(function()
 		GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(updateCompassPosition)
 	end)
 
-	-- 2B. Minimal Left-Side Vertical Icon-Only Boost Bar (Zero Text! Works via PC Shift, Click/Hold & Mobile Touch!)
+	-- 2B. Minimal Left-Side Vertical Icon-Only Boost Bar (Clean Dark Border — Zero Yellow! PC Shift, Click/Hold & Mobile Touch!)
 	leftBoostBtn = Instance.new("TextButton")
 	leftBoostBtn.Name = "LeftBoatBoostBtn"
 	leftBoostBtn.Size = UDim2.fromOffset(44, 154)
@@ -1018,8 +1053,8 @@ function BoatAndSharkController.Init()
 	lbCorner.CornerRadius = UDim.new(0, 22)
 	lbCorner.Parent = leftBoostBtn
 	leftBoostStroke = Instance.new("UIStroke")
-	leftBoostStroke.Thickness = 3.0
-	leftBoostStroke.Color = Palette.Colors.HeaderSky
+	leftBoostStroke.Thickness = 2.2
+	leftBoostStroke.Color = Palette.Colors.OutlineDark
 	leftBoostStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	leftBoostStroke.Parent = leftBoostBtn
 
@@ -1069,6 +1104,89 @@ function BoatAndSharkController.Init()
 	leftBoostIconScale.Scale = 1
 	leftBoostIconScale.Parent = leftBoostIcon
 
+	-- 2C. Minimal Toggleable "Hide All HUD" Button While Driving (👁 + [U] hotkey on PC!)
+	drivingHudToggleBtn = Instance.new("TextButton")
+	drivingHudToggleBtn.Name = "DrivingHudToggleBtn"
+	drivingHudToggleBtn.Size = UDim2.fromOffset(36, 36)
+	drivingHudToggleBtn.Position = UDim2.new(0, 18, 0.5, 102)
+	drivingHudToggleBtn.AnchorPoint = Vector2.new(0, 0.5)
+	drivingHudToggleBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
+	drivingHudToggleBtn.BackgroundTransparency = 0.18
+	drivingHudToggleBtn.BorderSizePixel = 0
+	drivingHudToggleBtn.Text = "👁"
+	drivingHudToggleBtn.FontFace = Palette.Fonts.Body
+	drivingHudToggleBtn.TextSize = 18
+	drivingHudToggleBtn.TextColor3 = Color3.fromRGB(240, 246, 255)
+	drivingHudToggleBtn.AutoButtonColor = false
+	drivingHudToggleBtn.Visible = false
+	drivingHudToggleBtn.ZIndex = 44
+	drivingHudToggleBtn.Parent = overlayGui
+	local toggleCorner = Instance.new("UICorner")
+	toggleCorner.CornerRadius = UDim.new(1, 0)
+	toggleCorner.Parent = drivingHudToggleBtn
+	local toggleStroke = Instance.new("UIStroke")
+	toggleStroke.Thickness = 2.0
+	toggleStroke.Color = Palette.Colors.OutlineDark
+	toggleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	toggleStroke.Parent = drivingHudToggleBtn
+
+	local function applyDrivingHudVisibility()
+		local hideAll = isSeatedInBoat and drivingHudHidden
+		Players.LocalPlayer:SetAttribute("_DrivingHudHidden", hideAll)
+		compassOrbitContainer.Visible = isSeatedInBoat and (not hideAll)
+		local showBoost = isSeatedInBoat and isBoatDriver and currentBoatHasBoost and (not hideAll)
+		leftBoostBtn.Visible = showBoost
+		if not showBoost then
+			BoatMotionController.setMobileBoostHeld(false)
+			leftBoostScale.Scale = 1.0
+		end
+		drivingHudToggleBtn.Visible = isSeatedInBoat
+		drivingHudToggleBtn.Position = if (isBoatDriver and currentBoatHasBoost and not hideAll)
+			then UDim2.new(0, 18, 0.5, 102)
+			else UDim2.new(0, 18, 0.5, 0)
+		drivingHudToggleBtn.BackgroundTransparency = if hideAll then 0.58 else 0.18
+		drivingHudToggleBtn.TextTransparency = if hideAll then 0.35 else 0.0
+		toggleStroke.Transparency = if hideAll then 0.55 else 0.15
+	end
+
+	local function toggleDrivingHud()
+		if not isSeatedInBoat then
+			return
+		end
+		drivingHudHidden = not drivingHudHidden
+		EffectsController.playSound(if drivingHudHidden then "ToggleOff" else "ToggleOn")
+		applyDrivingHudVisibility()
+		if drivingHudHidden and not drivingHideHintShown then
+			drivingHideHintShown = true
+			ToastQueue.push({
+				text = if InputMode.isPC() then "👁 HUD Hidden — Press [U] or click 👁 to show HUD" else "👁 HUD Hidden — Tap 👁 to show HUD",
+				color = Palette.Colors.HeaderSky,
+				duration = 2.2,
+				mergeKey = "DrivingHudToggle",
+			})
+		end
+	end
+
+	drivingHudToggleBtn.Activated:Connect(toggleDrivingHud)
+	drivingHudToggleBtn.MouseEnter:Connect(function()
+		drivingHudToggleBtn.BackgroundTransparency = 0.08
+		drivingHudToggleBtn.TextTransparency = 0
+	end)
+	drivingHudToggleBtn.MouseLeave:Connect(function()
+		local hideAll = isSeatedInBoat and drivingHudHidden
+		drivingHudToggleBtn.BackgroundTransparency = if hideAll then 0.58 else 0.18
+		drivingHudToggleBtn.TextTransparency = if hideAll then 0.35 else 0.0
+	end)
+
+	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if gameProcessed or UserInputService:GetFocusedTextBox() ~= nil then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.U and isSeatedInBoat and not UIState.get().hudDimmed then
+			toggleDrivingHud()
+		end
+	end)
+
 	local function releaseLeftBoost()
 		BoatMotionController.setMobileBoostHeld(false)
 		leftBoostScale.Scale = 1.0
@@ -1084,14 +1202,7 @@ function BoatAndSharkController.Init()
 	leftBoostBtn.MouseLeave:Connect(releaseLeftBoost)
 
 	local function refreshLeftBoostVisibility()
-		if not leftBoostBtn then
-			return
-		end
-		local shouldShow = isSeatedInBoat and isBoatDriver and currentBoatHasBoost
-		leftBoostBtn.Visible = shouldShow
-		if not shouldShow then
-			releaseLeftBoost()
-		end
+		applyDrivingHudVisibility()
 	end
 	InputMode.onChanged(refreshLeftBoostVisibility)
 
@@ -1177,9 +1288,9 @@ function BoatAndSharkController.Init()
 			isSeatedInBoat = false
 			isBoatDriver = false
 			currentBoatHasBoost = false
-			compassDial.Visible = false
+			drivingHudHidden = false
 			Players.LocalPlayer:SetAttribute("_CompassDialVisible", false)
-			refreshLeftBoostVisibility()
+			applyDrivingHudVisibility()
 			return
 		end
 		isSeatedInBoat = true
@@ -1189,9 +1300,8 @@ function BoatAndSharkController.Init()
 		local bInfo = BoatsConfig.ById[currentBoatId]
 		currentBoatHasBoost = (bInfo ~= nil and bInfo.boost ~= nil)
 		currentBoatName = string.upper(tostring(payload.boatName or "YOUR BOAT"))
-		compassDial.Visible = true
 		Players.LocalPlayer:SetAttribute("_CompassDialVisible", true)
-		refreshLeftBoostVisibility()
+		applyDrivingHudVisibility()
 	end)
 
 	Net.get("AchievementUnlocked").OnClientEvent:Connect(function(payload)
@@ -1475,14 +1585,14 @@ function BoatAndSharkController.Init()
 		end
 	end)
 
-	-- Smooth 60 FPS Circular Nautical Compass + Left-Side Vertical Icon-Only Boost Bar updater
+	-- Smooth 60 FPS Upscaled Top-Left Compass (Harbor & Deep Ocean outer meters text) + Left-Side Clean Boost Bar updater
 	RunService.RenderStepped:Connect(function()
 		if not isSeatedInBoat then
 			return
 		end
 		local char = localPlayer.Character
 		local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
-		if compassDial.Visible and hrp and hrp:IsA("BasePart") then
+		if compassOrbitContainer.Visible and hrp and hrp:IsA("BasePart") then
 			local p = hrp.Position
 			local look = hrp.CFrame.LookVector
 			local boatsFolder = workspace:FindFirstChild("PlayerBoats")
@@ -1493,36 +1603,62 @@ function BoatAndSharkController.Init()
 			local headingRad = math.atan2(look.X, -look.Z)
 			compassNeedlePivot.Rotation = math.deg(headingRad)
 
-			-- Zero-text glowing landmark pips around the circular rim (Gold = Home Harbor, Turquoise = Coral Bay!)
+			-- Exact bearing & meters for Harbor and Deep Ocean ONLY!
 			local homeDelta = Vector3.new(-134, 0, 0) - p
-			local homeAng = math.atan2(homeDelta.X, -homeDelta.Z)
-			compassHomePip.Position = UDim2.fromScale(0.5 + math.sin(homeAng) * 0.44, 0.5 - math.cos(homeAng) * 0.44)
+			local homeDist = math.floor(Vector3.new(homeDelta.X, 0, homeDelta.Z).Magnitude + 0.5)
+			local homeAng = if homeDist >= 5 then math.atan2(homeDelta.X, -homeDelta.Z) else math.pi
 
-			local island = workspace:FindFirstChild("CoralBayIsland")
-			local dock = if island then island:FindFirstChild("IslandBoatParking", true) else nil
-			local bayPos = if dock and dock:IsA("BasePart") then dock.Position else Vector3.new(-150, 0, 616)
-			local bayDelta = bayPos - p
-			local bayAng = math.atan2(bayDelta.X, -bayDelta.Z)
-			compassBayPip.Position = UDim2.fromScale(0.5 + math.sin(bayAng) * 0.44, 0.5 - math.cos(bayAng) * 0.44)
+			local deepRem = math.floor(ZonesConfig.distanceToDeepOcean(p) + 0.5)
+			local outward = Vector3.new(p.X - (-134), 0, p.Z)
+			local deepDir = if outward.Magnitude >= 120 then outward.Unit else Vector3.new(0, 0, -1)
+			local deepAng = math.atan2(deepDir.X, -deepDir.Z)
+
+			-- Rim dots exact on bezel edge
+			compassHomePip.Position = UDim2.fromScale(0.5 + math.sin(homeAng) * 0.46, 0.5 - math.cos(homeAng) * 0.46)
+			compassDeepPip.Position = UDim2.fromScale(0.5 + math.sin(deepAng) * 0.46, 0.5 - math.cos(deepAng) * 0.46)
+
+			-- Anti-overlap angular spread (>= 32 deg) for outer meters-only labels
+			local lblHomeAng = homeAng
+			local lblDeepAng = deepAng
+			local angDiff = math.atan2(math.sin(lblDeepAng - lblHomeAng), math.cos(lblDeepAng - lblHomeAng))
+			local minSep = math.rad(32)
+			if math.abs(angDiff) < minSep then
+				local push = (minSep - math.abs(angDiff)) * 0.5
+				local sgn = if angDiff >= 0 then 1 else -1
+				lblDeepAng += sgn * push
+				lblHomeAng -= sgn * push
+			end
+
+			local cx, cy = 122, 92
+			local rx, ry = 76, 68
+			local hx = math.clamp(cx + math.sin(lblHomeAng) * rx, 50, 194)
+			local hy = math.clamp(cy - math.cos(lblHomeAng) * ry, 14, 170)
+			compassHarborLbl.Position = UDim2.fromOffset(hx, hy)
+			compassHarborLbl.Text = string.format("Harbor %dm", homeDist)
+			compassHarborLbl.TextTransparency = if homeDist < 90 then 0.42 else 0
+
+			local dx = math.clamp(cx + math.sin(lblDeepAng) * rx, 60, 184)
+			local dy = math.clamp(cy - math.cos(lblDeepAng) * ry, 14, 170)
+			compassDeepLbl.Position = UDim2.fromOffset(dx, dy)
+			compassDeepLbl.Text = if deepRem <= 0 then "Deep Ocean 0m" else string.format("Deep Ocean %dm", deepRem)
+			compassDeepLbl.TextTransparency = if deepRem <= 0 then 0.35 else 0
 		end
 
 		if leftBoostBtn.Visible and isBoatDriver then
 			local _, bFuel, bActive = BoatMotionController.getLocalBoostStatus()
 			local fuelClamped = math.clamp(bFuel, 0, 1)
 			leftBoostFill.Size = UDim2.fromScale(1, fuelClamped)
+			leftBoostStroke.Color = Palette.Colors.OutlineDark
 			if bActive then
 				leftBoostFill.BackgroundColor3 = Color3.fromRGB(255, 206, 56)
-				leftBoostStroke.Color = Color3.fromRGB(255, 232, 112)
 				leftBoostIcon.TextColor3 = Color3.fromRGB(255, 250, 210)
 				leftBoostIconScale.Scale = 1.12 + 0.08 * math.sin(os.clock() * 14)
 			elseif fuelClamped < 0.25 then
 				leftBoostFill.BackgroundColor3 = Palette.Colors.DangerAlert
-				leftBoostStroke.Color = Color3.fromRGB(220, 88, 88)
 				leftBoostIcon.TextColor3 = Color3.fromRGB(210, 180, 180)
 				leftBoostIconScale.Scale = 0.94
 			else
 				leftBoostFill.BackgroundColor3 = Palette.Colors.HeaderSky
-				leftBoostStroke.Color = if fuelClamped >= 0.99 then Palette.Colors.HarborBrass else Palette.Colors.HeaderSky
 				leftBoostIcon.TextColor3 = Color3.fromRGB(255, 255, 255)
 				if fuelClamped >= 0.99 then
 					if not wasBoostFull then
