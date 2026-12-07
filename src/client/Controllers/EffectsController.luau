@@ -2974,18 +2974,26 @@ local function showRareAnnouncement(data: any)
 	local sizeText = if giantTier then (string.upper(giantTier.displayName) .. " ") else ""
 	local leadWord = if giantTier then giantTier.displayName else tostring(data.rarity)
 	local article = if leadWord:match("^[AEIOUaeiou]") then "an" else "a"
+	local valText = if tonumber(data.value) and (tonumber(data.value) :: number) > 0 then (" • " .. Format.money(tonumber(data.value) :: number)) else ""
 	local msg = string.format(
-		"★ %s caught %s %s%s %s%s (%s)! ★",
+		"★ %s caught %s %s%s %s%s (%s%s)! ★",
 		tostring(data.playerName),
 		article,
 		sizeText,
 		string.upper(tostring(data.rarity)),
 		mutText,
 		tostring(data.fishName),
-		Format.weight(tonumber(data.weight) or 0)
+		Format.weight(tonumber(data.weight) or 0),
+		valText
 	)
 
-	announceBanner.BackgroundColor3 = if giantTier then giantTier.color else tier.color
+	ChunkyUI.clearMutationGradient(announceBanner)
+	if type(data.mutation) == "string" and data.mutation ~= "" then
+		announceBanner.BackgroundColor3 = Color3.new(1, 1, 1)
+		ChunkyUI.applyMutationGradient(announceBanner, data.mutation, { rotation = 14, speed = 1.45 })
+	else
+		announceBanner.BackgroundColor3 = if giantTier then giantTier.color else tier.color
+	end
 	announceLabel.Text = msg
 	announceBanner.Visible = true
 	announceBanner.Position = UDim2.new(0.5, 0, 0, -60)

@@ -128,7 +128,12 @@ local function evaluateContext(): ActionSpec?
 
 	local char = localPlayer.Character
 	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-	if not hrp then
+	if not char or not hrp then
+		return nil
+	end
+	-- Hide ALL world interactive action buttons while driving any boat model!
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if char:GetAttribute("DrivingBoat") == true or (hum ~= nil and hum.SeatPart ~= nil and hum.SeatPart:IsA("VehicleSeat")) then
 		return nil
 	end
 	local pos = hrp.Position
@@ -150,20 +155,7 @@ local function evaluateContext(): ActionSpec?
 		}
 	end
 
-	-- 4. Physical Fish Fusion Station
-	local fusionPos = getPartPos(workspace:FindFirstChild("FusionStation", true))
-	if fusionPos and (pos - fusionPos).Magnitude <= RetentionConfig.Fusion.stationRange then
-		return {
-			key = "Fusion",
-			label = "⚡\nFUSE",
-			color = Color3.fromRGB(152, 66, 232),
-			execute = function()
-				UIState.openMenu("Fusion")
-			end,
-		}
-	end
-
-	-- 5. Own Harbor Plot Stations (Cashout -> Stock -> Collect -> Board Boat)
+	-- 4. Own Harbor Plot Stations (Cashout -> Stock -> Collect -> Board Boat)
 	local ownPlot = State.getOwnPlotModel()
 	if ownPlot then
 		local regPos = getPartPos(ownPlot:FindFirstChild("CashRegister", true))
@@ -421,7 +413,7 @@ function ContextActionController.Init()
 	-- Controller A / PC E quick-trigger when context button is active
 	ContextActionService:BindAction("HarborContextPrimary", function(_, inputState)
 		if inputState == Enum.UserInputState.Begin and currentSpec and not UIState.get().hudDimmed then
-			-- Avoid stealing E from ProximityPrompt when a world prompt is already handling Shop/Fusion/Chest
+			-- Avoid stealing E from ProximityPrompt when a world prompt is already handling Shop/Chest
 			if currentSpec.key == "Cast" or currentSpec.key == "Reel" or currentSpec.key == "SailBay" or currentSpec.key == "SailHome" or currentSpec.key == "BoardBoat" then
 				currentSpec.execute()
 			end

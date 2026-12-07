@@ -31,9 +31,9 @@ local List: { StationInfo } = {
 		id = "HarborPlaza",
 		displayName = "Harbor Plaza",
 		icon = "⚓",
-		subtitle = "Harbor Shop, Fish Fusion, Demand Board & Leaderboards",
+		subtitle = "Harbor Shop, Demand Board & Leaderboards",
 		color = Color3.fromRGB(246, 178, 38),
-		landmarkName = nil, -- Central courtyard hub pad directly between Shop, Fusion & Leaderboards!
+		landmarkName = nil, -- Central courtyard hub pad directly between Shop & Leaderboards!
 		frontOffset = Vector3.new(0, 3.2, 0),
 		fallbackPos = Vector3.new(28, 7.0, 0),
 		lookAtPos = Vector3.new(50, 7.0, 0),
@@ -54,7 +54,6 @@ local List: { StationInfo } = {
 -- Backward-compatible aliases for nearby plaza landmarks now unified into HarborPlaza
 local Aliases: { [string]: string } = {
 	HarborShop = "HarborPlaza",
-	FusionStation = "HarborPlaza",
 	LeaderboardPlaza = "HarborPlaza",
 }
 

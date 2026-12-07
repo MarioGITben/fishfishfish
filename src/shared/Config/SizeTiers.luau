@@ -3,7 +3,7 @@
 -- Giant Fish size tiers (Epic / Legendary / Mythic only).
 -- A "giant" is a catch whose weight is far ABOVE the species' normal weightRange max.
 -- Giants are identified purely by weight (weight > species max), so no save-data schema change is needed:
--- normal rolls and Fusion are always capped at weightRange[2].
+-- normal rolls are always capped at weightRange[2].
 
 local FishConfig = require(script.Parent.Fish)
 
@@ -81,7 +81,7 @@ local SizeTiers = {
 	ById = ById, -- keyed by tier id
 	Order = Order,
 	LuckSlope = 0.15, -- chance * (1 + (luck - 1) * LuckSlope); ~x1.42 at the 3.8 luck cap
-	ValueExponent = 0.85, -- value size multiplier above max = 1.2 * (weight / max) ^ ValueExponent
+	ValueExponent = 1.05, -- value size multiplier above max = 1.65 * (weight / max) ^ ValueExponent
 	WeightTolerance = 0.05, -- weight must exceed species max by more than this to count as a giant
 }
 

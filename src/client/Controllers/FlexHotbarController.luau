@@ -7,6 +7,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -73,7 +74,22 @@ local function highlightActiveSlot()
 	end
 end
 
+local function isDrivingBoat(): boolean
+	local char = Players.LocalPlayer.Character
+	if not char then
+		return false
+	end
+	if char:GetAttribute("DrivingBoat") == true then
+		return true
+	end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	return hum ~= nil and hum.SeatPart ~= nil and hum.SeatPart:IsA("VehicleSeat")
+end
+
 local function selectSlot(index: number)
+	if isDrivingBoat() then
+		return
+	end
 	local slot = slots[index]
 	if not slot then
 		return
@@ -147,12 +163,23 @@ local function refreshSlots(state: any)
 				then fish.mutations[1]
 				elseif type(fish.mutation) == "string" and fish.mutation ~= "" then fish.mutation
 				else nil
+			local mutSource: any = if type(fish.mutations) == "table" and #fish.mutations > 0 then fish.mutations else mutId
 			local fishKey = fish.fishId .. "::" .. tostring(mutId or "")
 
 			slot.fishUid = fish.uid
 			slot.btn.BackgroundColor3 = Palette.Colors.DarkCardBg
-			slot.innerRimStroke.Color = tier.color
-			slot.innerRimStroke.Transparency = 0.22
+			ChunkyUI.clearMutationGradient(slot.innerRimStroke)
+			ChunkyUI.clearMutationGradient(slot.subLbl)
+			if mutId then
+				slot.innerRimStroke.Color = Color3.new(1, 1, 1)
+				slot.innerRimStroke.Thickness = 2.0
+				slot.innerRimStroke.Transparency = 0.05
+				ChunkyUI.applyMutationGradient(slot.innerRimStroke, mutSource, { rotation = 22, speed = 1.4 })
+			else
+				slot.innerRimStroke.Color = tier.color
+				slot.innerRimStroke.Thickness = 1.4
+				slot.innerRimStroke.Transparency = 0.22
+			end
 			slot.iconLbl.Visible = false
 			slot.vp.Visible = true
 			if slot.lastFishKey ~= fishKey then
@@ -160,7 +187,12 @@ local function refreshSlots(state: any)
 				ChunkyUI.setViewportFish(slot.vp, fish.fishId, false, mutId)
 			end
 			slot.subLbl.Text = (if SizeTiers.classify(fish.fishId, tonumber(fish.weight)) then "🐋 " else "") .. Format.weight(fish.weight or 1)
-			slot.subLbl.TextColor3 = tier.color
+			if mutId then
+				slot.subLbl.TextColor3 = Color3.new(1, 1, 1)
+				ChunkyUI.applyMutationGradient(slot.subLbl, mutSource, { rotation = 10, speed = 1.45 })
+			else
+				slot.subLbl.TextColor3 = tier.color
+			end
 			slot.lockLbl.Visible = (fish.locked == true)
 			if i == activeSlotIndex then
 				activeStillPresent = true
@@ -169,7 +201,10 @@ local function refreshSlots(state: any)
 			slot.fishUid = nil
 			slot.lastFishKey = nil
 			slot.btn.BackgroundColor3 = Palette.Colors.DarkInnerBg
+			ChunkyUI.clearMutationGradient(slot.innerRimStroke)
+			ChunkyUI.clearMutationGradient(slot.subLbl)
 			slot.innerRimStroke.Color = Palette.Colors.PixelBorder
+			slot.innerRimStroke.Thickness = 1.4
 			slot.innerRimStroke.Transparency = 0.55
 			slot.vp.Visible = false
 			slot.iconLbl.Visible = true
@@ -191,14 +226,42 @@ local function refreshSlots(state: any)
 	highlightActiveSlot()
 end
 
+local lastHiddenByDrive = false
+
 local function refreshLayout()
 	if not barFrame then
 		return
 	end
 	local snap = UIState.get()
-	barFrame.Visible = not snap.hudDimmed and not snap.isFishing
-	barFrame.Position = UDim2.new(0.5, 0, 1, -34)
+	local driving = isDrivingBoat()
+	local shouldShow = not snap.hudDimmed and not snap.isFishing and not driving
 	updateResponsiveScale()
+	if driving ~= lastHiddenByDrive then
+		lastHiddenByDrive = driving
+		if driving then
+			TweenService:Create(barFrame, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+				Position = UDim2.new(0.5, 0, 1, 96),
+			}):Play()
+			task.delay(0.23, function()
+				if isDrivingBoat() and barFrame then
+					barFrame.Visible = false
+				end
+			end)
+		else
+			barFrame.Visible = shouldShow
+			if shouldShow then
+				barFrame.Position = UDim2.new(0.5, 0, 1, 96)
+				TweenService:Create(barFrame, TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+					Position = UDim2.new(0.5, 0, 1, -34),
+				}):Play()
+			end
+		end
+	else
+		barFrame.Visible = shouldShow
+		if shouldShow then
+			barFrame.Position = UDim2.new(0.5, 0, 1, -34)
+		end
+	end
 end
 
 function FlexHotbarController.Init()
@@ -373,7 +436,7 @@ function FlexHotbarController.Init()
 		end
 	end)
 
-	-- Sync active highlight when player casts (server auto-swaps back to Rod!)
+	-- Sync active highlight when player casts & auto-hide hotbar cleanly while driving a boat!
 	local lp = Players.LocalPlayer
 	local function watchChar(char: Model)
 		char.ChildAdded:Connect(function(ch)
@@ -382,6 +445,12 @@ function FlexHotbarController.Init()
 				highlightActiveSlot()
 			end
 		end)
+		char:GetAttributeChangedSignal("DrivingBoat"):Connect(refreshLayout)
+		local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+		if hum and hum:IsA("Humanoid") then
+			hum:GetPropertyChangedSignal("SeatPart"):Connect(refreshLayout)
+		end
+		refreshLayout()
 	end
 	if lp.Character then
 		watchChar(lp.Character)

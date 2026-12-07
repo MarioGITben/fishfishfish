@@ -220,8 +220,16 @@ function RodToolService.buildFlexFishTool(fish: DataService.CaughtFish): Tool
 		bb.Parent = primary
 
 		local mutPrefix = ""
-		if type(fish.mutation) == "string" and MutationsConfig.ById[fish.mutation] then
-			mutPrefix = MutationsConfig.ById[fish.mutation].displayName .. " "
+		local mut1: string? = if type(fish.mutations) == "table" and type(fish.mutations[1]) == "string"
+			then fish.mutations[1]
+			elseif type(fish.mutation) == "string" and fish.mutation ~= "" then fish.mutation
+			else nil
+		local mut2: string? = if type(fish.mutations) == "table" and type(fish.mutations[2]) == "string" then fish.mutations[2] else nil
+		if mut1 and MutationsConfig.ById[mut1] then
+			mutPrefix = MutationsConfig.ById[mut1].displayName .. " "
+			if mut2 and MutationsConfig.ById[mut2] then
+				mutPrefix ..= "+ " .. MutationsConfig.ById[mut2].displayName .. " "
+			end
 		end
 
 		local lbl = Instance.new("TextLabel")
@@ -230,27 +238,56 @@ function RodToolService.buildFlexFishTool(fish: DataService.CaughtFish): Tool
 		lbl.BackgroundTransparency = 0.2
 		lbl.FontFace = Palette.Fonts.Heading
 		lbl.Text = string.format("★ %s%s%s\n%s • %s", if giantTier then (string.upper(giantTier.displayName) .. " ") else "", mutPrefix, tool.Name, Format.weight(fish.weight or 1), Format.money(fish.value or 1))
-		lbl.TextColor3 = if giantTier then giantTier.color else tier.color
+		lbl.TextColor3 = if mut1 then Color3.new(1, 1, 1) elseif giantTier then giantTier.color else tier.color
 		lbl.TextSize = 12
 		lbl.Parent = bb
 		local c = Instance.new("UICorner")
 		c.CornerRadius = UDim.new(0, 8)
 		c.Parent = lbl
 		local st = Instance.new("UIStroke")
-		st.Thickness = 2
-		st.Color = tier.color
+		st.Thickness = if mut1 then 2.4 else 2
+		st.Color = if mut1 then Color3.new(1, 1, 1) else tier.color
 		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		st.Parent = lbl
 		local ts = Instance.new("UIStroke")
 		ts.Thickness = 1.6
 		ts.Color = Color3.fromRGB(10, 12, 18)
 		ts.Parent = lbl
+		if mut1 then
+			lbl:SetAttribute("MutationId", mut1)
+			st:SetAttribute("MutationId", mut1)
+			if mut2 then
+				lbl:SetAttribute("MutationId2", mut2)
+				st:SetAttribute("MutationId2", mut2)
+			end
+			CollectionService:AddTag(lbl, "MutatedUiGradient")
+			CollectionService:AddTag(st, "MutatedUiGradient")
+			if mut1 == "Rainbow" or mut1 == "Glitched" or mut2 == "Rainbow" or mut2 == "Glitched" then
+				fishModel:SetAttribute("MutationId", if mut1 == "Rainbow" or mut2 == "Rainbow" then "Rainbow" else "Glitched")
+				CollectionService:AddTag(fishModel, "MutatedFish3D")
+			end
+		end
 	end
 	fishModel.Parent = tool
 	return tool
 end
 
+local function isDrivingBoat(player: Player): boolean
+	local char = player.Character
+	if not char then
+		return false
+	end
+	if char:GetAttribute("DrivingBoat") == true then
+		return true
+	end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	return hum ~= nil and hum.SeatPart ~= nil and hum.SeatPart:IsA("VehicleSeat")
+end
+
 function RodToolService.giveEquippedRod(player: Player, playUpgradeBurst: boolean?)
+	if isDrivingBoat(player) then
+		return
+	end
 	local data = DataService.get(player)
 	if not data then
 		return
@@ -297,6 +334,9 @@ function RodToolService.giveEquippedRod(player: Player, playUpgradeBurst: boolea
 end
 
 function RodToolService.equipFlexFish(player: Player, fishUid: string): boolean
+	if isDrivingBoat(player) then
+		return false
+	end
 	local data = DataService.get(player)
 	if not data then
 		return false
@@ -371,6 +411,10 @@ function RodToolService.Init()
 
 	Net.get("EquipFlexItem").OnServerEvent:Connect(function(player, slotKind, fishUid)
 		if not RateLimiter.allow(player, "EquipFlexItem", 0.15) then
+			return
+		end
+		if isDrivingBoat(player) then
+			RodToolService.unequipHandTools(player)
 			return
 		end
 		if slotKind == "Empty" then

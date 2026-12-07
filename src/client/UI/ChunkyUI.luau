@@ -43,7 +43,18 @@ type AuraVfxEntry = {
 	baseCoreT: number,
 }
 
+type MutGradEntry = {
+	grad: UIGradient,
+	target: Instance,
+	mutId: string,
+	mutId2: string?,
+	speed: number,
+	phase: number,
+	mode: "Sweep" | "Rainbow" | "Glitched",
+}
+
 local activeAuraVfx: { AuraVfxEntry } = {}
+local activeMutGradients: { MutGradEntry } = {}
 local auraVfxConn: RBXScriptConnection? = nil
 local auraVfxElapsed = 0
 
@@ -73,8 +84,7 @@ local function ensureAuraVfxLoop()
 		return
 	end
 	auraVfxConn = RunService.RenderStepped:Connect(function(dt)
-		local count = #activeAuraVfx
-		if count == 0 then
+		if #activeAuraVfx == 0 and #activeMutGradients == 0 then
 			if auraVfxConn then
 				auraVfxConn:Disconnect()
 				auraVfxConn = nil
@@ -83,6 +93,36 @@ local function ensureAuraVfxLoop()
 		end
 		auraVfxElapsed += dt
 		local tNow = auraVfxElapsed
+		local gi = 1
+		while gi <= #activeMutGradients do
+			local ge = activeMutGradients[gi]
+			if not ge.grad.Parent or not ge.target.Parent then
+				activeMutGradients[gi] = activeMutGradients[#activeMutGradients]
+				activeMutGradients[#activeMutGradients] = nil
+			else
+				if isGuiChainVisible(ge.target) then
+					if ge.mode == "Rainbow" then
+						local h0 = (tNow * ge.speed * 0.24 + ge.phase) % 1
+						ge.grad.Color = ColorSequence.new({
+							ColorSequenceKeypoint.new(0.00, Color3.fromHSV(h0, 0.78, 1.0)),
+							ColorSequenceKeypoint.new(0.25, Color3.fromHSV((h0 + 0.20) % 1, 0.80, 1.0)),
+							ColorSequenceKeypoint.new(0.50, Color3.fromHSV((h0 + 0.42) % 1, 0.78, 1.0)),
+							ColorSequenceKeypoint.new(0.75, Color3.fromHSV((h0 + 0.66) % 1, 0.82, 1.0)),
+							ColorSequenceKeypoint.new(1.00, Color3.fromHSV((h0 + 0.90) % 1, 0.78, 1.0)),
+						})
+					elseif ge.mode == "Glitched" then
+						local step = math.floor((tNow * 6.5 + ge.phase * 4) % 4)
+						local off = math.sin(tNow * 5.2 + ge.phase) * 0.55
+						ge.grad.Offset = Vector2.new(off, 0)
+						ge.grad.Rotation = if step == 2 then 32 else 14
+					else
+						local sweep = ((tNow * ge.speed * 0.55 + ge.phase) % 2.0) - 1.0
+						ge.grad.Offset = Vector2.new(sweep, 0)
+					end
+				end
+				gi += 1
+			end
+		end
 		local i = 1
 		while i <= #activeAuraVfx do
 			local entry = activeAuraVfx[i]
@@ -1665,6 +1705,119 @@ function ChunkyUI.styleScrollFrame(scroll: ScrollingFrame)
 	scroll.ScrollBarImageColor3 = Palette.Colors.PixelCorner
 	scroll.ScrollBarImageTransparency = 0.15
 	scroll.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
+end
+
+-- Mutation animated gradient palettes (sweeping UIGradient driven by the single shared RenderStepped loop!)
+local MUTATION_GRAD_PALETTES: { [string]: { Color3 } } = {
+	Shiny = {
+		Color3.fromRGB(168, 224, 255),
+		Color3.fromRGB(255, 255, 255),
+		Color3.fromRGB(78, 224, 255),
+	},
+	Golden = {
+		Color3.fromRGB(218, 134, 18),
+		Color3.fromRGB(255, 214, 48),
+		Color3.fromRGB(255, 252, 204),
+	},
+	Giant = {
+		Color3.fromRGB(224, 72, 22),
+		Color3.fromRGB(255, 146, 38),
+		Color3.fromRGB(255, 228, 96),
+	},
+	Glitched = {
+		Color3.fromRGB(0, 255, 228),
+		Color3.fromRGB(255, 48, 216),
+		Color3.fromRGB(238, 255, 255),
+	},
+	Rainbow = {
+		Color3.fromRGB(255, 92, 142),
+		Color3.fromRGB(255, 224, 72),
+		Color3.fromRGB(78, 236, 255),
+	},
+}
+
+function ChunkyUI.clearMutationGradient(target: Instance?)
+	if not target then
+		return
+	end
+	local old = target:FindFirstChild("MutatedAnimGradient")
+	if old then
+		old:Destroy()
+	end
+end
+
+function ChunkyUI.applyMutationGradient(
+	target: Instance?,
+	mutationOrList: (string | { string })?,
+	opts: { rotation: number?, speed: number? }?
+): UIGradient?
+	if not target then
+		return nil
+	end
+	ChunkyUI.clearMutationGradient(target)
+
+	local mut1: string? = nil
+	local mut2: string? = nil
+	if type(mutationOrList) == "string" and mutationOrList ~= "" then
+		mut1 = mutationOrList
+	elseif type(mutationOrList) == "table" and #mutationOrList > 0 then
+		mut1 = if type(mutationOrList[1]) == "string" then mutationOrList[1] else nil
+		mut2 = if type(mutationOrList[2]) == "string" then mutationOrList[2] else nil
+	end
+	if not mut1 or not MUTATION_GRAD_PALETTES[mut1] then
+		return nil
+	end
+
+	local grad = Instance.new("UIGradient")
+	grad.Name = "MutatedAnimGradient"
+	grad.Rotation = if opts and opts.rotation then opts.rotation else 18
+
+	local mode: "Sweep" | "Rainbow" | "Glitched" = if mut1 == "Rainbow" or mut2 == "Rainbow"
+		then "Rainbow"
+		elseif mut1 == "Glitched" or mut2 == "Glitched" then "Glitched"
+		else "Sweep"
+
+	local p1 = MUTATION_GRAD_PALETTES[mut1]
+	local p2 = if mut2 then MUTATION_GRAD_PALETTES[mut2] else nil
+	if mode == "Rainbow" then
+		grad.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 94, 138)),
+			ColorSequenceKeypoint.new(0.25, Color3.fromRGB(255, 218, 66)),
+			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(76, 244, 174)),
+			ColorSequenceKeypoint.new(0.75, Color3.fromRGB(82, 186, 255)),
+			ColorSequenceKeypoint.new(1.00, Color3.fromRGB(224, 108, 255)),
+		})
+	elseif p2 then
+		-- Dual-mutation blended shimmer!
+		grad.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.00, p1[1]),
+			ColorSequenceKeypoint.new(0.25, p1[3]),
+			ColorSequenceKeypoint.new(0.50, p2[2]),
+			ColorSequenceKeypoint.new(0.75, p2[3]),
+			ColorSequenceKeypoint.new(1.00, p1[1]),
+		})
+	else
+		grad.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.00, p1[1]),
+			ColorSequenceKeypoint.new(0.32, p1[2]),
+			ColorSequenceKeypoint.new(0.52, p1[3]),
+			ColorSequenceKeypoint.new(0.72, p1[2]),
+			ColorSequenceKeypoint.new(1.00, p1[1]),
+		})
+	end
+
+	grad.Parent = target
+	table.insert(activeMutGradients, {
+		grad = grad,
+		target = target,
+		mutId = mut1,
+		mutId2 = mut2,
+		speed = if opts and opts.speed then opts.speed else 1.25,
+		phase = (math.random() * 1.9),
+		mode = mode,
+	})
+	ensureAuraVfxLoop()
+	return grad
 end
 
 return ChunkyUI

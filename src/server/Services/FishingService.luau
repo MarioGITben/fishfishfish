@@ -177,6 +177,10 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 	-- Every open harbor/ocean water surface ("ShallowDock", "DeepOcean") is fishable;
 	-- Co-op Friendly: any player riding/standing on ANY boat (their own OR a friend's boat, even if their own boat is parked at Harbor!)
 	-- or standing physically on Coral Bay / Mythic Zone island land can fish out of the harbor seamlessly!
+	if character:GetAttribute("DrivingBoat") == true then
+		Net.get("FishEscaped"):FireClient(player, { reason = "DrivingBoat" })
+		return
+	end
 	if character:GetAttribute("BoatMoving") == true then
 		Net.get("FishEscaped"):FireClient(player, { reason = "BoatMoving" })
 		sendCastError(player, "BoatMoving", "Wait for the boat to stop moving before casting!")
@@ -550,15 +554,18 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 		rodId = data.equippedRod,
 	})
 
-	-- Server-wide announcement for Legendary & Mythic catches (doc Part 2 §8) and for every Giant (even Epic Colossal!)
+	-- Server-wide announcement for Legendary/Mythic, Giants, AND rare wild sea-only Mutations (Rainbow, Glitched, or Mutated Epic+)!
 	local tier = RarityConfig.Tiers[roll.rarity]
-	if (tier and tier.announceServer) or roll.sizeTier then
+	local isRareWildMutation = (roll.mutation == "Rainbow" or roll.mutation == "Glitched")
+		or (roll.mutation ~= nil and (roll.rarity == "Epic" or roll.rarity == "Legendary" or roll.rarity == "Mythic"))
+	if (tier and tier.announceServer) or roll.sizeTier or isRareWildMutation then
 		Net.get("RareAnnouncement"):FireAllClients({
 			playerName = player.DisplayName,
 			fishName = roll.displayName,
 			rarity = roll.rarity,
 			mutation = roll.mutation,
 			weight = roll.weight,
+			value = roll.value,
 			sizeTier = roll.sizeTier,
 		})
 	end

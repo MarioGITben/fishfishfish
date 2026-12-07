@@ -480,14 +480,25 @@ function DataService.reconcile(saved: any): PlayerData
 	end
 	merged.rodLevels = cleanRodLevels
 	local rawNetLevels = if type(merged.netLevels) == "table" then merged.netLevels else {}
+	local cleanNets: { [string]: boolean } = {}
 	local cleanNetLevels: { [string]: number } = {}
 	if type(merged.nets) == "table" then
+		-- Legacy migration: players who owned removed SmallPierNet seamlessly receive HarborTrawlNet at their highest Scoop Lv!
+		if merged.nets.SmallPierNet == true then
+			cleanNets.HarborTrawlNet = true
+			local legacyLvl = NetsConfig.clampScoopLevel(rawNetLevels.SmallPierNet)
+			local existingLvl = NetsConfig.clampScoopLevel(rawNetLevels.HarborTrawlNet)
+			cleanNetLevels.HarborTrawlNet = math.max(legacyLvl, existingLvl)
+		end
 		for netId, owned in pairs(merged.nets) do
 			if owned and NetsConfig.ById[netId] ~= nil then
-				cleanNetLevels[netId] = NetsConfig.clampScoopLevel(rawNetLevels[netId])
+				cleanNets[netId] = true
+				local curLvl = NetsConfig.clampScoopLevel(rawNetLevels[netId])
+				cleanNetLevels[netId] = math.max(cleanNetLevels[netId] or 1, curLvl)
 			end
 		end
 	end
+	merged.nets = cleanNets
 	merged.netLevels = cleanNetLevels
 	merged.autoRods = math.clamp(math.floor(tonumber(merged.autoRods) or 0), 0, HarborConfig.AutoRod.maxSpots)
 	merged.autoRodTier = math.clamp(math.floor(tonumber(merged.autoRodTier) or 1), 1, #HarborConfig.AutoRod.tiers)
@@ -985,7 +996,7 @@ function DataService.computeNextGoal(data: PlayerData): string
 	if nextLvl and unlocks and #unlocks > 0 then
 		return string.format("Next Unlock: Lv.%d → %s", nextLvl, unlocks[1])
 	end
-	return "Harbor Legend! Fuse duplicates at the Fusion Station!"
+	return "Harbor Legend! Hunt rare mutated Mythics out in the open sea!"
 end
 
 function DataService.addPearls(player: Player, amount: number): number

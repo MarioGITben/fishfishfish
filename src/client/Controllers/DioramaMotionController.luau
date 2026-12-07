@@ -15,7 +15,17 @@ local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
+local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
+
 local DioramaMotionController = {}
+
+type Mutated3DEntry = {
+	model: Model,
+	parts: { BasePart },
+	mutId: string,
+	phase: number,
+}
+local mutatedFish3D: { [Instance]: Mutated3DEntry } = {}
 
 type BobEntry = {
 	model: Model,
@@ -352,6 +362,46 @@ function DioramaMotionController.Init()
 	for _, inst in ipairs(CollectionService:GetTagged("StallOrbitalRing")) do registerOrbitalRing(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("StallFloatBob")) do registerStallFloater(inst) end
 
+	-- Live Animated Mutation Gradients on overhead 3D BillboardGui tags ("MutatedUiGradient") & 3D held fish shimmer ("MutatedFish3D")!
+	local function registerMutatedUi(inst: Instance)
+		local m1 = inst:GetAttribute("MutationId")
+		local m2 = inst:GetAttribute("MutationId2")
+		if type(m1) == "string" and m1 ~= "" then
+			local list = if type(m2) == "string" and m2 ~= "" then { m1, m2 } else m1
+			ChunkyUI.applyMutationGradient(inst, list, { rotation = 14, speed = 1.4 })
+		end
+	end
+	local function registerMutated3D(inst: Instance)
+		if not inst:IsA("Model") then
+			return
+		end
+		local mutId = tostring(inst:GetAttribute("MutationId") or "")
+		if mutId ~= "Rainbow" and mutId ~= "Glitched" then
+			return
+		end
+		local bodyParts: { BasePart } = {}
+		for _, d in ipairs(inst:GetDescendants()) do
+			if d:IsA("BasePart") and d.Transparency < 0.9 and not string.find(d.Name, "Eye") and not string.find(d.Name, "Pupil") then
+				table.insert(bodyParts, d)
+			end
+		end
+		if #bodyParts > 0 then
+			mutatedFish3D[inst] = {
+				model = inst,
+				parts = bodyParts,
+				mutId = mutId,
+				phase = math.random() * math.pi * 2,
+			}
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("MutatedUiGradient")) do registerMutatedUi(inst) end
+	CollectionService:GetInstanceAddedSignal("MutatedUiGradient"):Connect(registerMutatedUi)
+	for _, inst in ipairs(CollectionService:GetTagged("MutatedFish3D")) do registerMutated3D(inst) end
+	CollectionService:GetInstanceAddedSignal("MutatedFish3D"):Connect(function(inst)
+		task.defer(registerMutated3D, inst)
+	end)
+	CollectionService:GetInstanceRemovedSignal("MutatedFish3D"):Connect(function(inst) mutatedFish3D[inst] = nil end)
+
 	CollectionService:GetInstanceAddedSignal("WaveBobber"):Connect(registerBobber)
 	CollectionService:GetInstanceRemovedSignal("WaveBobber"):Connect(function(inst) bobbers[inst] = nil end)
 
@@ -515,6 +565,36 @@ function DioramaMotionController.Init()
 				end
 			else
 				stallFloaters[inst] = nil
+			end
+		end
+
+		-- Live 3D Rainbow / Glitched color-shimmer on held mutated trophy fish!
+		for inst, entry in pairs(mutatedFish3D) do
+			if entry.model.Parent then
+				if entry.mutId == "Rainbow" then
+					local baseHue = (t * 0.28 + entry.phase) % 1
+					for idx, part in ipairs(entry.parts) do
+						if part.Parent then
+							part.Color = Color3.fromHSV((baseHue + idx * 0.045) % 1, 0.72, 1.0)
+						end
+					end
+				elseif entry.mutId == "Glitched" then
+					local pulse = math.floor((t * 7.0 + entry.phase) % 5)
+					for idx, part in ipairs(entry.parts) do
+						if part.Parent then
+							local pick = (pulse + idx) % 3
+							if pick == 0 then
+								part.Color = Color3.fromRGB(0, 255, 224)
+							elseif pick == 1 then
+								part.Color = Color3.fromRGB(255, 56, 214)
+							else
+								part.Color = Color3.fromRGB(235, 255, 255)
+							end
+						end
+					end
+				end
+			else
+				mutatedFish3D[inst] = nil
 			end
 		end
 

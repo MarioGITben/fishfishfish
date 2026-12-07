@@ -24,7 +24,7 @@ export type RollOptions = {
 	rareBoost: number?, -- Optional bad-luck protection multiplier applied to Rare/Epic weights
 	legendaryBoost: number?, -- Optional extra multiplier applied to Legendary weight (e.g. Deep-Sea Hotspots!)
 	maxTierIndex: number?, -- Optional rarity tierIndex cap (3 = Epic max for AutoRod / offline idle so Legendary+ are Manual Rod only!)
-	allowGiants: boolean?, -- Epic+ Giant size roll (Rod catches only; AutoRod/Net/Bucket/Fusion leave this off)
+	allowGiants: boolean?, -- Epic+ Giant size roll (Rod catches only; AutoRod/Net/Bucket leave this off)
 	forceGiant: boolean?, -- Test hook: guarantees a giant on Epic+ catches
 }
 
@@ -42,20 +42,27 @@ export type RollResult = {
 
 local RollService = {}
 
--- Additive mutation stacking (max 2 mutations) so stacked catches stay exciting without ×480 economy explosion.
+local MAX_STACKED_MUTATIONS = 2
+
+-- Sea-only mutation multiplier (with generous synergy bonus if legacy/special fish carry 2 mutations!)
 function RollService.computeMutationMultiplier(mutations: { string }?): number
 	if not mutations or #mutations == 0 then
 		return 1
 	end
-	local bonus = 0
-	local count = math.min(#mutations, RetentionConfig.Fusion.maxStackedMutations)
+	local product = 1
+	local validCount = 0
+	local count = math.min(#mutations, MAX_STACKED_MUTATIONS)
 	for i = 1, count do
 		local m = MutationsConfig.ById[mutations[i]]
 		if m then
-			bonus += (m.multiplier - 1)
+			product *= m.multiplier
+			validCount += 1
 		end
 	end
-	return 1 + bonus
+	if validCount <= 0 then
+		return 1
+	end
+	return math.min(250, product)
 end
 
 function RollService.computeValue(
@@ -68,11 +75,11 @@ function RollService.computeValue(
 	local maxW = weightRange[2]
 	local span = math.max(0.0001, maxW - minW)
 	local t = math.clamp((weight - minW) / span, 0, 1)
-	local sizeMultiplier = 0.8 + 0.4 * t -- ±20% based on fish size
+	local sizeMultiplier = 0.85 + 0.80 * t -- 0.85x to 1.65x so heavier catches feel genuinely expensive!
 	local sizeRatio = weight / math.max(0.0001, maxW)
 	if sizeRatio > 1 then
-		-- Giants: value scales strongly with kg (continuous at the max: 1.2 * 1 ^ x = 1.2)
-		sizeMultiplier = 1.2 * sizeRatio ^ SizeTiers.ValueExponent
+		-- Giants: superlinear trophy payout (continuous at the max: 1.65 * 1 ^ x = 1.65)
+		sizeMultiplier = 1.65 * sizeRatio ^ SizeTiers.ValueExponent
 	end
 
 	local mutationMultiplier = 1

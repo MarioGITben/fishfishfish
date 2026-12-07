@@ -6,9 +6,9 @@
 
 | Task Type | Attach Sub-Document | What's Inside |
 |---|---|---|
-| Systems, remotes, DataStore, services, UI menus/prompts | [ARCHITECTURE_AND_DATA.md](context/ARCHITECTURE_AND_DATA.md) | `PlayerData` v7 schema (level-curve migration + legacy floor), replicated attributes, `Net.luau` remotes, all `25` server services (`24` booted + `RollService`), `23` client controllers, `8` UI helpers, `11` shared utils, `DisplayOrder` stack. |
-| 3D models, MagicaVoxel fish remodels, plot placement, map | [WORLD_AND_ASSETS.md](context/WORLD_AND_ASSETS.md) | World landmarks, `Plot1..8` geometry, exact `MarketCounter`-local CFrame offsets, MagicaVoxel pipeline rules, **Fish Remodel Tracker** (**`27 / 27` = 100% Complete!**). |
-| Prices, drop rates, fish catalog, rods, boats, progression | [CONTENT_AND_ECONOMY.md](context/CONTENT_AND_ECONOMY.md) | All `27` fish, `6` rarities (+ bad-luck ramp), `5` mutations, `Progression.luau` level gates & wait knobs, `6` rods + Lv.1–5 upgrades, `5` bags, `3` boats, `2` nets, Aquarium/Market/Fusion/Quests/Daily/Titles/Monetization. |
+| Systems, remotes, DataStore, services, UI menus/prompts | [ARCHITECTURE_AND_DATA.md](context/ARCHITECTURE_AND_DATA.md) | `PlayerData` v7 schema (level-curve migration + legacy floor), replicated attributes, `Net.luau` remotes, all `24` server services (`23` booted + `RollService`), `22` client controllers, `8` UI helpers, `11` shared utils, `DisplayOrder` stack. |
+| 3D models, MagicaVoxel fish remodels, plot placement, map | [WORLD_AND_ASSETS.md](context/WORLD_AND_ASSETS.md) | World landmarks, `Plot1..8` geometry, exact `MarketCounter`-local CFrame offsets, MagicaVoxel pipeline rules, `5/5` grand-upscaled boats, `10/10` stalls, **Fish Remodel Tracker** (**`28 / 28` = 100% Complete!**). |
+| Prices, drop rates, fish catalog, rods, boats, progression | [CONTENT_AND_ECONOMY.md](context/CONTENT_AND_ECONOMY.md) | All `28` fish (buffed tier/weight pricing), `6` rarities (+ bad-luck ramp), `5` sea-only mutations (`×3..×35` + animated UI/3D gradients), `Progression.luau` level gates & wait knobs, `6` rods + Lv.1–5 upgrades, `5` bags, `5` boats (+ left vertical icon-only Boost & top-right circular Compass), unified `HarborTrawlNet`, `10` stalls, Aquarium/Market/Quests (11-chapter story → `???`)/Daily/Titles/Monetization. |
 | Pre-launch deploy, private IDs, security & future patches | [DEPLOY_PLAN.md](DEPLOY_PLAN.md) | Creator Dashboard IDs checklist (`Monetization.luau`, `Badges.luau`), Studio API settings, security hardening status, QA checklist, Patch 1.1 Trading System roadmap. |
 | UX principles & mobile/PC visual rules | [design.md](design.md) | Existing harbor UX/UI design principles (3 UI layers, world-first clutter rules, thumb zones, safe areas). |
 
@@ -24,13 +24,13 @@
   - `src/client` → `StarterPlayer.StarterPlayerScripts.Client` (`init.client.luau`, `State.luau`, `Controllers/`, `UI/`)
   - `tests/HarborTests.spec.luau` → `ServerStorage.Tests` (via `test.project.json`)
 - **Workspace Settings**: `StreamingEnabled = true`, `Lighting.Technology = ShadowMap`.
-- **Module Counts**: `25` server services (`24` booted + `RollService`), `23` client controllers, `8` UI helpers, `20` shared configs (incl. `Progression.luau`, `Stations.luau`), **`27` MagicaVoxel fish blueprints (`28` creatures incl. Ocean Great White Shark — 100% complete!)**, `12` shared utils (incl. `MarketStallBuilder.luau`), plus `tools/pacing_sim.py` economy simulator.
+- **Module Counts**: `24` server services (`23` booted + `RollService`; `FusionService` retired — mutated fish are strictly sea-only!), `22` client controllers, `8` UI helpers, `20` shared configs (incl. `Progression.luau`, `Stations.luau`), **`28` MagicaVoxel fish blueprints (`29` creatures incl. Ocean/Stalker Great White Shark — 100% complete!)**, `12` shared utils (incl. `MarketStallBuilder.luau`), plus `tools/pacing_sim.py` economy simulator & `tests/HarborTests.spec.luau`.
 
 ---
 
 ## 3. Core Architectural Invariants (Never Break These)
 
-1. **100% Server-Authoritative Economy & Ownership**: Server validates proximity, rate limits (`RateLimiter.allow`), tutorial gates (`QuestConfig.checkActionGate`), **player level gates** (`Progression.luau`), cast cooldown (`FishingService`), currency, inventory capacity, and atomic mutations (with per-player locks in `FusionService`). Clients only render, animate, and display state from `StateSync` & plot attributes.
+1. **100% Server-Authoritative Economy & Ownership**: Server validates proximity, rate limits (`RateLimiter.allow`), tutorial gates (`QuestConfig.checkActionGate`), **player level gates** (`Progression.luau`), cast cooldown (`FishingService`), currency, inventory capacity, and sea-only mutation/giant rolls. Clients only render, animate, and display state from `StateSync` & plot attributes.
 2. **DataStore Session Locking & Throttled Saves**: `DataService.luau` (`STORE_NAME = "RunAFishingHarbor_v1"`, `CURRENT_SCHEMA_VERSION = 7`) uses `UpdateAsync` session locks, pure `reconcile(saved)` (including v6→v7 XP-curve conversion with legacy owned-item level floor), `syncClient(player)`, `6.2s` coalesced `saveNow(player)`, and synchronous `saveNowBlocking(player)` for `ProcessReceipt`. Always sanitize arrays and whitelist `seenHints` (`SharkBump`, `SharkChomp`) in `reconcile`.
 3. **Permanent Fish Index Policy**: Once caught via `InventoryService.addCatch`, species stay permanently discovered in `data.index` even if sold or fused (`InventoryService.onHighRaritySold` is intentionally a no-op).
 4. **UI Layering & Clutter Discipline (`design.md`)**:

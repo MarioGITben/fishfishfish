@@ -479,7 +479,6 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		end
 		local nextLvl = curLvl + 1
 		data.netLevels[netInfo.id] = nextLvl
-		local sInfo = NetsConfig.getScoopInfo(nextLvl)
 		local haul = NetsConfig.getEffectiveCatchesPerHaul(netInfo.id, nextLvl)
 		local iv = NetsConfig.getEffectiveInterval(netInfo.id, nextLvl)
 		DataService.syncClient(player)
@@ -488,7 +487,7 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			player,
 			"NetUpgrade",
 			netInfo.id,
-			string.format("%s Scoop Lv.%d (%s — %d fish / %.1fs)!", netInfo.displayName, nextLvl, sInfo.label, haul, iv)
+			string.format("%s Scoop Lv.%d (%d fish / %.1fs)!", netInfo.displayName, nextLvl, haul, iv)
 		)
 		return true, string.format("Upgraded %s scoop to Lv.%d", netInfo.id, nextLvl)
 	elseif category == "OfflineCap" then

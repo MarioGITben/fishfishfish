@@ -102,6 +102,13 @@ type BoatAnimEntry = {
 
 local trackedBoats: { [Model]: BoatAnimEntry } = {}
 
+-- Standing Deck Rider Stabilizer state (keeps standing players 100% steady & following boat wave bob + sailing motion!)
+local riderBoat: Model? = nil
+local riderDeckPart: BasePart? = nil
+local riderLastDeckCF: CFrame? = nil
+local riderLocalPos: Vector3? = nil
+local riderRayParams: RaycastParams? = nil
+
 local function extractYaw(cf: CFrame): number
 	local lv = cf.LookVector
 	return math.atan2(-lv.X, -lv.Z)
@@ -614,6 +621,113 @@ function BoatMotionController.Init()
 		end
 	end)
 
+	-- Standing Deck Rider Stabilizer helper:
+	-- Keeps standing (unseated) avatars 100% steady on any boat deck — BOTH while idle bobbing on ocean waves
+	-- AND while cruising/turning at speed — with zero auto-sliding, zero 1-frame bob lag, and full walking/jumping freedom!
+	local function clearRiderState()
+		riderBoat = nil
+		riderDeckPart = nil
+		riderLastDeckCF = nil
+		riderLocalPos = nil
+	end
+
+	local function stepStandingDeckRider(applyVel: boolean)
+		local char = localPlayer.Character
+		if not char then
+			clearRiderState()
+			return
+		end
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if not hum or not hrp or hum.Health <= 0 then
+			clearRiderState()
+			return
+		end
+
+		-- Seated, jumping, climbing, or swimming -> release deck carry immediately!
+		local state = hum:GetState()
+		if hum.SeatPart ~= nil
+			or state == Enum.HumanoidStateType.Jumping
+			or state == Enum.HumanoidStateType.Swimming
+			or state == Enum.HumanoidStateType.Climbing
+			or hrp.AssemblyLinearVelocity.Y > 4.5
+		then
+			clearRiderState()
+			return
+		end
+
+		local boatsFolder = workspace:FindFirstChild("PlayerBoats")
+		if not boatsFolder then
+			clearRiderState()
+			return
+		end
+		if not riderRayParams then
+			local rp = RaycastParams.new()
+			rp.FilterType = Enum.RaycastFilterType.Include
+			rp.IgnoreWater = true
+			riderRayParams = rp
+		end
+		(riderRayParams :: RaycastParams).FilterDescendantsInstances = { boatsFolder }
+		local rayLen = hum.HipHeight + hrp.Size.Y * 0.5 + 2.4
+		local hit = workspace:Raycast(hrp.Position, Vector3.new(0, -rayLen, 0), riderRayParams :: RaycastParams)
+		if not hit or not hit.Instance:IsA("BasePart") then
+			clearRiderState()
+			return
+		end
+
+		local hitModel: Model? = nil
+		local cur: Instance? = hit.Instance
+		while cur and cur ~= boatsFolder do
+			if cur:IsA("Model") and trackedBoats[cur] then
+				hitModel = cur
+				break
+			end
+			cur = cur.Parent
+		end
+		if not hitModel then
+			clearRiderState()
+			return
+		end
+
+		local entry = trackedBoats[hitModel]
+		local deckRef: BasePart = hit.Instance
+		local curDeckCF = deckRef.CFrame
+
+		if riderBoat ~= hitModel or riderDeckPart ~= deckRef or not riderLastDeckCF then
+			riderBoat = hitModel
+			riderDeckPart = deckRef
+			riderLastDeckCF = curDeckCF
+			riderLocalPos = curDeckCF:PointToObjectSpace(hrp.Position)
+			return
+		end
+
+		local prevDeckCF = riderLastDeckCF :: CFrame
+		local prevYaw = extractYaw(prevDeckCF)
+		local curYaw = extractYaw(curDeckCF)
+		local deltaYaw = wrapAngle(curYaw - prevYaw)
+		local charYaw = extractYaw(hrp.CFrame)
+		local isWalking = hum.MoveDirection.Magnitude > 0.04
+
+		local hullVel = entry.hull.AssemblyLinearVelocity
+		if not isWalking and riderLocalPos then
+			-- IDLE ON DECK: lock strictly to exact local spot on the animated deck (zero 1-frame lag, follows wave heave + boat motion!)
+			local lockedWorldPos = curDeckCF:PointToWorldSpace(riderLocalPos)
+			hrp.CFrame = CFrame.new(lockedWorldPos) * CFrame.Angles(0, charYaw + deltaYaw, 0)
+			if applyVel then
+				hrp.AssemblyLinearVelocity = Vector3.new(hullVel.X, 0, hullVel.Z)
+				hrp.AssemblyAngularVelocity = Vector3.zero
+			end
+		else
+			-- WALKING ON DECK: carry player cleanly by rigid boat frame delta while allowing full WASD/thumbstick walking!
+			local deckDelta = curDeckCF * prevDeckCF:Inverse()
+			local carriedPos = deckDelta * hrp.Position
+			hrp.CFrame = CFrame.new(carriedPos) * CFrame.Angles(0, charYaw + deltaYaw, 0)
+			riderLocalPos = curDeckCF:PointToObjectSpace(hrp.Position)
+		end
+
+		riderLastDeckCF = curDeckCF
+	end
+
 	-- 2. 60-144 FPS Visual Motion Loop (Wave Heave, Banking Roll, Bow Pitch, Oars, Propeller, Bow Spray, Boat Audio & Cruise FOV!)
 	RunService.RenderStepped:Connect(function(dt)
 		local safeDt = math.min(dt, 0.05)
@@ -776,6 +890,14 @@ function BoatMotionController.Init()
 				end
 			end
 		end
+
+		-- Sync standing avatar flush to newly-animated HullMotionJoint deck on the exact render frame (zero 1-frame bob lag!)
+		stepStandingDeckRider(false)
+	end)
+
+	-- 3. Physics-Frame Velocity Match for Standing Boat Riders
+	RunService.Heartbeat:Connect(function()
+		stepStandingDeckRider(true)
 	end)
 end
 

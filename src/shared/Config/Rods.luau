@@ -48,7 +48,7 @@ local List: { RodInfo } = {
 	{
 		id = "CoralStriker",
 		displayName = "Coral Striker Rod",
-		price = 1400,
+		price = 1800,
 		luck = 1.55,
 		biteMin = 1.5,
 		biteMax = 3.0,
@@ -61,7 +61,7 @@ local List: { RodInfo } = {
 	{
 		id = "CaptainRod",
 		displayName = "Harbor Captain Rod",
-		price = 7500,
+		price = 18000,
 		luck = 1.95,
 		biteMin = 1.2,
 		biteMax = 2.5,
@@ -74,7 +74,7 @@ local List: { RodInfo } = {
 	{
 		id = "GoldenBrickRod",
 		displayName = "Golden Brick Rod",
-		price = 45000,
+		price = 120000,
 		luck = 2.5,
 		biteMin = 1.0,
 		biteMax = 2.1,

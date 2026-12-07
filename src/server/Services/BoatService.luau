@@ -18,6 +18,7 @@ local DataService = require(script.Parent.DataService)
 local PlotService = require(script.Parent.PlotService)
 local ShopService = require(script.Parent.ShopService)
 local CoralBayService = require(script.Parent.CoralBayService)
+local RodToolService = require(script.Parent.RodToolService)
 
 export type LandBox = {
 	name: string,
@@ -679,7 +680,8 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 	boatByOwner[owner] = rec
 	setBoatSpeedVisuals(rec, 0)
 
-	-- Track server-only OnBoat attribute on every seat (driver + friend passengers)
+	-- Track server-only OnBoat & DrivingBoat attributes on every seat (hide held items while driving + clean deck dismount!)
+	local preDriveHeldByPlayer: { [Player]: { kind: "Rod" | "Fish" | "Empty", fishUid: string? } } = {}
 	for _, seat in ipairs(allSeats) do
 		local currentOccupantPlayer: Player? = nil
 		seat:GetPropertyChangedSignal("Occupant"):Connect(function()
@@ -694,8 +696,24 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 					currentOccupantPlayer = p
 					boatByRider[p] = rec
 					occ.Parent:SetAttribute("OnBoat", true)
-					if seat == driverSeat and p == owner and rec.location ~= "Sailing" then
-						setBoatPhysicsMode(rec, "Manual")
+					if seat == driverSeat then
+						-- Snapshot currently held hand item (Rod or Flex Fish) and hide it cleanly while driving!
+						local heldTool = occ.Parent:FindFirstChildOfClass("Tool")
+						if heldTool then
+							local fUid = heldTool:GetAttribute("FlexFishUid")
+							if type(fUid) == "string" and fUid ~= "" then
+								preDriveHeldByPlayer[p] = { kind = "Fish", fishUid = fUid }
+							else
+								preDriveHeldByPlayer[p] = { kind = "Rod", fishUid = nil }
+							end
+						else
+							preDriveHeldByPlayer[p] = { kind = "Empty", fishUid = nil }
+						end
+						occ.Parent:SetAttribute("DrivingBoat", true)
+						RodToolService.unequipHandTools(p)
+						if p == owner and rec.location ~= "Sailing" then
+							setBoatPhysicsMode(rec, "Manual")
+						end
 					end
 					syncRiderUI(p, rec, true)
 				end
@@ -706,8 +724,46 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 					if boatByRider[prev] == rec then
 						boatByRider[prev] = nil
 					end
-					if prev.Character then
-						prev.Character:SetAttribute("OnBoat", false)
+					local prevChar = prev.Character
+					if prevChar then
+						prevChar:SetAttribute("OnBoat", false)
+						if seat == driverSeat then
+							prevChar:SetAttribute("DrivingBoat", false)
+							-- Safe deck dismount: keep avatar cleanly on top of WalkableMainDeckCollider (never clipped in bench or dropped into Shark Water!)
+							local hrp = prevChar:FindFirstChild("HumanoidRootPart")
+							local deck = rec.model:FindFirstChild("WalkableMainDeckCollider")
+							if hrp and hrp:IsA("BasePart") and deck and deck:IsA("BasePart") then
+								task.defer(function()
+									if not prevChar.Parent or not hrp.Parent or not deck.Parent then
+										return
+									end
+									local hum = prevChar:FindFirstChildOfClass("Humanoid")
+									if hum and hum.SeatPart == nil then
+										local rel = deck.CFrame:PointToObjectSpace(hrp.Position)
+										local halfX = math.max(0.5, deck.Size.X * 0.5 - 1.1)
+										local halfZ = math.max(0.5, deck.Size.Z * 0.5 - 1.4)
+										local clampedX = math.clamp(rel.X, -halfX, halfX)
+										local clampedZ = math.clamp(rel.Z, -halfZ, halfZ)
+										local safeY = deck.Size.Y * 0.5 + 3.1
+										local safePos = (deck.CFrame * CFrame.new(clampedX, safeY, clampedZ)).Position
+										hrp.CFrame = CFrame.new(safePos, safePos + deck.CFrame.LookVector)
+									end
+								end)
+							end
+							-- Restore the player's previously held Rod or Flex Fish when exiting the helm!
+							local snap = preDriveHeldByPlayer[prev]
+							preDriveHeldByPlayer[prev] = nil
+							task.defer(function()
+								if not prev.Parent or not prev.Character or prev.Character:GetAttribute("DrivingBoat") == true then
+									return
+								end
+								if snap and snap.kind == "Fish" and type(snap.fishUid) == "string" then
+									RodToolService.equipFlexFish(prev, snap.fishUid)
+								elseif not snap or snap.kind == "Rod" then
+									RodToolService.giveEquippedRod(prev)
+								end
+							end)
+						end
 					end
 					syncRiderUI(prev, nil, false)
 				end

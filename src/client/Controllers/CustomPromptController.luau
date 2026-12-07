@@ -43,7 +43,6 @@ local PROMPT_META: { [string]: { object: string, action: string } } = {
 	OpenShopPrompt = { object = "Harbor Shop", action = "Open Shop" },
 	BagMerchantPrompt = { object = "Harbor Quartermaster", action = "Open Supply" },
 	AquariumPrompt = { object = "Fish Aquarium", action = "Open Tank" },
-	FusionPrompt = { object = "Fish Fusion", action = "Fuse Fish" },
 	CollectBucketPrompt = { object = "Harbor Bucket", action = "Collect Fish" },
 	StockMarketPrompt = { object = "Market Stall", action = "Stock Fish" },
 	CollectCashPrompt = { object = "Cash Register", action = "Collect Cash" },
@@ -83,9 +82,6 @@ local function resolveDynamicLabels(prompt: ProximityPrompt): (string, string)
 	elseif prompt.Name == "OpenShopPrompt" then
 		obj = "Harbor Shop"
 		act = "Open Shop"
-	elseif prompt.Name == "FusionPrompt" then
-		obj = "Fish Fusion"
-		act = "Fuse Fish"
 	elseif prompt.Name == "IslandSellPrompt" then
 		obj = "Island Buyer"
 		act = "Sell All (70%)"
@@ -107,7 +103,6 @@ end
 
 local WIDE_RANGE_PROMPTS = {
 	OpenShopPrompt = 18,
-	FusionPrompt = 16,
 	BagMerchantPrompt = 15,
 	AquariumPrompt = 16,
 	BoardBoatPrompt = 18,
@@ -506,11 +501,47 @@ function CustomPromptController.Init()
 		end
 	end
 
+	local function isDrivingBoat(): boolean
+		local char = Players.LocalPlayer.Character
+		if not char then
+			return false
+		end
+		if char:GetAttribute("DrivingBoat") == true then
+			return true
+		end
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		return hum ~= nil and hum.SeatPart ~= nil and hum.SeatPart:IsA("VehicleSeat")
+	end
+
+	local function shouldSuppressPrompts(): boolean
+		return UIState.get().hudDimmed or isDrivingBoat()
+	end
+
+	local function syncPromptSuppression()
+		if shouldSuppressPrompts() then
+			clearActivePrompt()
+			-- Suppress ALL world interactive prompts while a menu is open OR while driving ANY boat model!
+			ProximityPromptService.Enabled = false
+		else
+			ProximityPromptService.Enabled = true
+			task.defer(function()
+				if not shouldSuppressPrompts() then
+					restoreNearestPrompt()
+				end
+			end)
+			task.delay(0.12, function()
+				if not shouldSuppressPrompts() then
+					restoreNearestPrompt()
+				end
+			end)
+		end
+	end
+
 	ProximityPromptService.PromptShown:Connect(function(prompt, inputType)
 		convertPrompt(prompt)
 		lastKnownInputType = inputType
 		inRangePrompts[prompt] = inputType
-		if not UIState.get().hudDimmed then
+		if not shouldSuppressPrompts() then
 			showCustomPrompt(prompt, inputType)
 		end
 	end)
@@ -519,25 +550,29 @@ function CustomPromptController.Init()
 		inRangePrompts[prompt] = nil
 		if activePrompt == prompt then
 			clearActivePrompt()
-			if not UIState.get().hudDimmed then
+			if not shouldSuppressPrompts() then
 				restoreNearestPrompt()
 			end
 		end
 	end)
 
-	UIState.onChanged(function(snap)
-		if snap.hudDimmed then
-			clearActivePrompt()
-			-- Prevent [E] from double-triggering behind open Aquarium / Shop / Fusion modals,
-			-- and force Roblox to cleanly re-evaluate nearby prompts when re-enabled!
-			ProximityPromptService.Enabled = false
-		else
-			ProximityPromptService.Enabled = true
-			-- Immediately restore the prompt if player is still standing right in front of Aquarium / Shop / Fusion / etc.!
-			task.defer(restoreNearestPrompt)
-			task.delay(0.12, restoreNearestPrompt)
-		end
+	UIState.onChanged(function()
+		syncPromptSuppression()
 	end)
+
+	-- Watch local character DrivingBoat attribute & SeatPart so interactive prompts hide IMMEDIATELY on all 5 boat models!
+	local function watchCharacterForDriving(char: Model)
+		char:GetAttributeChangedSignal("DrivingBoat"):Connect(syncPromptSuppression)
+		local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+		if hum and hum:IsA("Humanoid") then
+			hum:GetPropertyChangedSignal("SeatPart"):Connect(syncPromptSuppression)
+		end
+		syncPromptSuppression()
+	end
+	if Players.LocalPlayer.Character then
+		watchCharacterForDriving(Players.LocalPlayer.Character)
+	end
+	Players.LocalPlayer.CharacterAdded:Connect(watchCharacterForDriving)
 
 	-- Keep live amounts ("Collect $45", "Stock 5 Fish") up to date while standing near a prompt!
 	State.onChanged(function()

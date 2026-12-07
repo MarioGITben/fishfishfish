@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local HarborConfig = require(Shared.Config.Harbor)
 local RodsConfig = require(Shared.Config.Rods)
+local NetsConfig = require(Shared.Config.Nets)
 local FishConfig = require(Shared.Config.Fish)
 local RarityConfig = require(Shared.Config.Rarity)
 local StationsConfig = require(Shared.Config.Stations)
@@ -89,6 +90,8 @@ local function resetPlotAttributes(plotModel: Model)
 	plotModel:SetAttribute("BucketLevel", 1)
 	plotModel:SetAttribute("BucketCount", 0)
 	plotModel:SetAttribute("BucketCapacity", HarborConfig.Bucket.levels[1].capacity)
+	plotModel:SetAttribute("PierNetSpec", "")
+	plotModel:SetAttribute("NetCappedIds", "")
 	plotModel:SetAttribute("CustomerLevel", 1)
 	plotModel:SetAttribute("StockCount", 0)
 	plotModel:SetAttribute("StockCapacity", HarborConfig.Market.customerLevels[1].stockCapacity)
@@ -296,6 +299,14 @@ function PlotService.updatePlotAttributes(player: Player, data: DataService.Play
 	plot:SetAttribute("BucketLevel", data.bucketLevel)
 	plot:SetAttribute("BucketCount", #data.bucketContents)
 	plot:SetAttribute("BucketCapacity", DataService.getBucketCapacity(data))
+	local hasTrawlNet = data.nets and data.nets.HarborTrawlNet == true
+	if hasTrawlNet then
+		local nl = if type(data.netLevels) == "table" then data.netLevels else {}
+		local tLvl = NetsConfig.clampScoopLevel(nl.HarborTrawlNet)
+		plot:SetAttribute("PierNetSpec", tostring(tLvl))
+	else
+		plot:SetAttribute("PierNetSpec", "")
+	end
 	plot:SetAttribute("CustomerLevel", data.customerLevel)
 	PlotService.syncCashRegisterPosition(plot, data.customerLevel or 1)
 	plot:SetAttribute("StockCount", #data.marketStock)

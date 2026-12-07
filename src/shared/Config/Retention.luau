@@ -1,7 +1,7 @@
 --!strict
 
 -- Central Wave 1 Retention & Money Sinks configuration:
--- Pearls drop rates, Index Milestones, Night Tide cycle, Market Pressure/Demand, and Fish Fusion tuning.
+-- Pearls drop rates, Index Milestones, Night Tide cycle, and Market Pressure/Demand tuning.
 
 return {
 	Pearls = {
@@ -95,21 +95,5 @@ return {
 		dayDurationSeconds = 420, -- 7 minutes bright day + warm sunset
 		nightDurationSeconds = 180, -- 3 minutes glowing starry Night Tide
 		nightNetSpeedMultiplier = 1.5, -- nets haul 50% faster during Night Tide
-	},
-
-	Fusion = {
-		requiredCount = 3, -- 3 identical fish
-		mutationChance = 0.18, -- 18% chance using normal weighted non-event mutation table
-		maxStackedMutations = 2, -- additive stacking cap (prevents economy explosion)
-		weightFloorRatio = 0.70, -- result weight is never below 70% of the 3 inputs' average weight
-		feeByRarity = {
-			Common = 30,
-			Uncommon = 75,
-			Rare = 180,
-			Epic = 450,
-			Legendary = 1200,
-			Mythic = 3000,
-		},
-		stationRange = 20,
 	},
 }

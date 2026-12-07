@@ -1821,4 +1821,131 @@ function HarborPropBuilder.buildTeleportPad(anchorCF: CFrame, accentColor: Color
 	}
 end
 
+-- 15. Decorative Coastal Harbor Supply Crate & Barrel Cluster (replaces retired Fusion Station spot cleanly, zero prompts!)
+function HarborPropBuilder.buildPlazaCoastalPropCluster(anchorCF: CFrame): Model
+	local model = Instance.new("Model")
+	model.Name = "PlazaCoastalSupplyCluster"
+
+	local C_WOOD = Color3.fromRGB(168, 114, 62)
+	local C_WOOD_DARK = Color3.fromRGB(118, 72, 36)
+	local C_IRON = Color3.fromRGB(52, 60, 74)
+	local C_ROPE = Color3.fromRGB(234, 218, 184)
+	local C_BRASS = Color3.fromRGB(236, 188, 62)
+	local C_LANTERN = Color3.fromRGB(255, 224, 120)
+
+	-- Low wooden harbor crate
+	local crate = makePart({
+		name = "SupplyCrate_Base",
+		size = Vector3.new(3.2, 2.4, 3.2),
+		cf = anchorCF * CFrame.new(-1.6, 1.2, 0.4) * CFrame.Angles(0, math.rad(14), 0),
+		color = C_WOOD,
+		parent = model,
+	})
+	model.PrimaryPart = crate
+	makePart({
+		name = "SupplyCrate_TrimTop",
+		size = Vector3.new(3.38, 0.24, 3.38),
+		cf = crate.CFrame * CFrame.new(0, 1.12, 0),
+		color = C_WOOD_DARK,
+		parent = model,
+	})
+	makePart({
+		name = "SupplyCrate_TrimBot",
+		size = Vector3.new(3.38, 0.24, 3.38),
+		cf = crate.CFrame * CFrame.new(0, -1.08, 0),
+		color = C_WOOD_DARK,
+		parent = model,
+	})
+
+	-- Stacked smaller bait box
+	local smallCrate = makePart({
+		name = "SupplyCrate_Top",
+		size = Vector3.new(2.0, 1.5, 2.0),
+		cf = crate.CFrame * CFrame.new(0.2, 1.98, -0.15) * CFrame.Angles(0, math.rad(-22), 0),
+		color = Color3.fromRGB(192, 138, 82),
+		parent = model,
+	})
+	makePart({
+		name = "SupplyCrate_TopLid",
+		size = Vector3.new(2.14, 0.18, 2.14),
+		cf = smallCrate.CFrame * CFrame.new(0, 0.72, 0),
+		color = C_WOOD_DARK,
+		parent = model,
+	})
+
+	-- Two iron-banded coastal harbor barrels
+	local barrelSpecs = {
+		{ pos = Vector3.new(1.5, 1.35, -0.4), h = 2.7, d = 2.15 },
+		{ pos = Vector3.new(0.5, 1.15, 1.7), h = 2.3, d = 1.9 },
+	}
+	for idx, bs in ipairs(barrelSpecs) do
+		local barrel = makePart({
+			name = "HarborBarrel_" .. tostring(idx),
+			size = Vector3.new(bs.h, bs.d, bs.d),
+			cf = anchorCF * CFrame.new(bs.pos) * CFrame.Angles(0, 0, math.rad(90)),
+			color = C_WOOD_DARK,
+			shape = Enum.PartType.Cylinder,
+			parent = model,
+		})
+		for _, bandY in ipairs({ -bs.h * 0.28, bs.h * 0.28 }) do
+			makePart({
+				name = "BarrelBand_" .. tostring(idx),
+				size = Vector3.new(0.16, bs.d + 0.08, bs.d + 0.08),
+				cf = barrel.CFrame * CFrame.new(bandY, 0, 0),
+				color = C_IRON,
+				mat = Enum.Material.Metal,
+				shape = Enum.PartType.Cylinder,
+				parent = model,
+			})
+		end
+	end
+
+	-- Coiled harbor mooring rope next to the barrels
+	for ring = 1, 3 do
+		makePart({
+			name = "RopeCoil_" .. tostring(ring),
+			size = Vector3.new(0.22, 1.85 - ring * 0.22, 1.85 - ring * 0.22),
+			cf = anchorCF * CFrame.new(1.9, 0.11 + (ring - 1) * 0.20, 1.55) * CFrame.Angles(0, 0, math.rad(90)),
+			color = C_ROPE,
+			shape = Enum.PartType.Cylinder,
+			parent = model,
+		})
+	end
+
+	-- Warm Harbor Lantern Post framing the coastal corner
+	makePart({
+		name = "CoastalPost",
+		size = Vector3.new(0.52, 6.2, 0.52),
+		cf = anchorCF * CFrame.new(-3.4, 3.1, -1.6),
+		color = C_WOOD_DARK,
+		parent = model,
+	})
+	makePart({
+		name = "CoastalPostArm",
+		size = Vector3.new(1.6, 0.26, 0.26),
+		cf = anchorCF * CFrame.new(-2.7, 5.85, -1.6),
+		color = C_IRON,
+		mat = Enum.Material.Metal,
+		parent = model,
+	})
+	makePart({
+		name = "CoastalLanternCap",
+		size = Vector3.new(0.74, 0.18, 0.74),
+		cf = anchorCF * CFrame.new(-2.0, 5.55, -1.6),
+		color = C_BRASS,
+		mat = Enum.Material.Metal,
+		parent = model,
+	})
+	makePart({
+		name = "CoastalLanternGlow",
+		size = Vector3.new(0.54, 0.72, 0.54),
+		cf = anchorCF * CFrame.new(-2.0, 5.10, -1.6),
+		color = C_LANTERN,
+		mat = Enum.Material.Neon,
+		parent = model,
+	})
+
+	return model
+end
+
 return HarborPropBuilder

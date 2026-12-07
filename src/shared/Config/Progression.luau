@@ -55,7 +55,7 @@ Progression.Gates = {
 	Rod = { StarterRod = 1, TealSpinner = 3, CoralStriker = 8, CaptainRod = 15, GoldenBrickRod = 25 },
 	Bag = { PocketBucket = 1, CanvasSack = 2, WoodenCrate = 6, CoolerBox = 14, CargoContainer = 24 },
 	Boat = { Rowboat = 10, Motorboat = 20, Trawler = 32, SolarYacht = 34, RoyalSchooner = 38 },
-	Net = { SmallPierNet = 4, HarborTrawlNet = 12 },
+	Net = { HarborTrawlNet = 4 },
 	AutoRodSpot = { 3, 12, 22 }, -- by spot number
 	BucketLevel = { [2] = 7, [3] = 16 }, -- by TARGET level
 	CustomerLevel = {

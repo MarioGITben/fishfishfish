@@ -113,30 +113,44 @@ local function computeBagSignature(state: any): string
 			table.insert(parts, "KI=" .. (if cf.keepNewIndex then "1" else "0"))
 		end
 	elseif activeTab == "Rods" then
-		table.insert(parts, "M:" .. tostring(math.floor((tonumber(state.money) or 0) / 100)))
-		if type(state.rods) == "table" then
-			for k, v in pairs(state.rods) do
-				if v then
-					local lvl = if type(state.rodLevels) == "table" then (tonumber(state.rodLevels[k]) or 1) else 1
-					table.insert(parts, k .. "@" .. tostring(lvl))
-				end
+		local money = tonumber(state.money) or 0
+		local pearls = tonumber(state.pearls) or 0
+		local rodsMap = if type(state.rods) == "table" then state.rods else {}
+		local rodLvls = if type(state.rodLevels) == "table" then state.rodLevels else {}
+		for _, r in ipairs(RodsConfig.List) do
+			if rodsMap[r.id] then
+				local lvl = math.clamp(math.floor(tonumber(rodLvls[r.id]) or 1), 1, RodsConfig.MaxUpgradeLevel)
+				local upgCost = RodsConfig.getUpgradeCost(r.id, lvl)
+				local aff = if upgCost and money >= (upgCost.coins or 0) and pearls >= (upgCost.pearls or 0) then "1" else "0"
+				table.insert(parts, r.id .. "@" .. tostring(lvl) .. ":" .. aff)
 			end
 		end
 	elseif activeTab == "Boats" then
-		if type(state.boats) == "table" then
-			for k, v in pairs(state.boats) do
-				if v then table.insert(parts, k) end
+		local boatsMap = if type(state.boats) == "table" then state.boats else {}
+		for _, b in ipairs(BoatsConfig.List) do
+			if boatsMap[b.id] then
+				table.insert(parts, b.id)
 			end
 		end
 	elseif activeTab == "Gear" then
-		table.insert(parts, "B:" .. tostring(state.bucketLevel or 1) .. ":" .. tostring(state.customerLevel or 1) .. ":" .. tostring(state.aquariumLevel or 1))
-		if type(state.potions) == "table" then
-			for k, v in pairs(state.potions) do
-				table.insert(parts, k .. ":" .. tostring(v))
+		table.insert(parts, "B:" .. tostring(state.bucketLevel or 1) .. ":" .. tostring(state.customerLevel or 1) .. ":" .. tostring(state.aquariumLevel or 1) .. ":" .. tostring(state.offlineCapHours or 2))
+		local netsMap = if type(state.nets) == "table" then state.nets else {}
+		local netLvls = if type(state.netLevels) == "table" then state.netLevels else {}
+		for _, n in ipairs(NetsConfig.List) do
+			if netsMap[n.id] then
+				table.insert(parts, n.id .. "@" .. tostring(NetsConfig.clampScoopLevel(netLvls[n.id])))
 			end
 		end
+		local pots = if type(state.potions) == "table" then state.potions else {}
+		for _, pDef in ipairs(DailyRewardsConfig.Potions) do
+			table.insert(parts, pDef.id .. ":" .. tostring(tonumber(pots[pDef.id]) or 0))
+		end
 	elseif activeTab == "Titles" then
-		table.insert(parts, "C:" .. tostring(state.stats and state.stats.totalCatches or 0))
+		local unlockedBits = {}
+		for _, def in ipairs(TitlesConfig.List) do
+			table.insert(unlockedBits, if TitlesConfig.isUnlocked(def, state) then "1" else "0")
+		end
+		table.insert(parts, "T:" .. table.concat(unlockedBits))
 	end
 	return table.concat(parts, "|")
 end
@@ -565,6 +579,7 @@ function BagController.refresh(state: any)
 	if not panelHandle or not fishGridScroll or not listScroll then
 		return
 	end
+	lastBagSignature = computeBagSignature(state)
 
 	-- Clean Dark Voxel category tab styling
 	local tabAccentById: { [string]: Color3 } = {
@@ -613,6 +628,8 @@ function BagController.refresh(state: any)
 		listScroll.Size = UDim2.new(1, 0, 1, -44)
 	end
 
+	local prevFishScroll = fishGridScroll.CanvasPosition
+	local prevListScroll = listScroll.CanvasPosition
 	clearContainerChildren(fishGridScroll)
 	clearContainerChildren(listScroll)
 	local disabledCol = Color3.fromRGB(48, 54, 68)
@@ -816,6 +833,14 @@ function BagController.refresh(state: any)
 			-- Mutation / Giant mini badge right under rank chip if present
 			local giantInfo = SizeTiers.classify(item.fishId, tonumber(item.weight))
 			local mutId = getPrimaryMutationId(item)
+			local mutSource: any = if type(item.mutations) == "table" and #item.mutations > 0 then item.mutations else mutId
+			if mutId then
+				if not isSel then
+					cardStroke.Color = Color3.new(1, 1, 1)
+					cardStroke.Thickness = 2.6
+				end
+				ChunkyUI.applyMutationGradient(cardStroke, mutSource, { rotation = 25, speed = 1.35 })
+			end
 			if giantInfo or mutId then
 				local badgeText = (if mutId then "★" else "") .. (if giantInfo then "🐋" else "")
 				local tagLbl = ChunkyUI.createLabel({
@@ -823,15 +848,18 @@ function BagController.refresh(state: any)
 					text = badgeText,
 					size = UDim2.fromOffset(28, 16),
 					position = UDim2.new(0, 5, 0, 24),
-					textColor = if giantInfo then giantInfo.color else Palette.Colors.HarborBrass,
+					textColor = if mutId then Color3.new(1, 1, 1) elseif giantInfo then giantInfo.color else Palette.Colors.HarborBrass,
 					textSize = 11,
 					parent = card,
 					zIndex = 30,
 					stroke = true,
 				})
-				tagLbl.BackgroundTransparency = 0.3
+				tagLbl.BackgroundTransparency = 0.22
 				tagLbl.BackgroundColor3 = Palette.Colors.DarkInnerBg
 				ChunkyUI.addCorner(tagLbl, UDim.new(0, 5))
+				if mutId then
+					ChunkyUI.applyMutationGradient(tagLbl, mutSource, { rotation = 12, speed = 1.45 })
+				end
 			end
 
 			-- Top-right clickable 🔒 Lock toggle button (wired to RareSaleGuard Coach Mark arrow!)
@@ -895,13 +923,16 @@ function BagController.refresh(state: any)
 				text = if fish then fish.displayName else tostring(item.fishId),
 				size = UDim2.new(1, -6, 0, 20),
 				position = UDim2.new(0, 3, 0, 1),
-				textColor = Palette.Colors.SailCream,
+				textColor = if mutId then Color3.new(1, 1, 1) else Palette.Colors.SailCream,
 				textSize = 11,
 				parent = scrim,
 				zIndex = 31,
 				stroke = true,
 			})
 			nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			if mutId then
+				ChunkyUI.applyMutationGradient(nameLbl, mutSource, { rotation = 8, speed = 1.35 })
+			end
 
 			local metaLbl = ChunkyUI.createLabel({
 				name = "FishMeta",
@@ -1229,20 +1260,21 @@ function BagController.refresh(state: any)
 			)
 		end
 
-		local ownedNets = {}
-		for _, n in ipairs(NetsConfig.List) do
-			if state.nets and state.nets[n.id] then
-				table.insert(ownedNets, n.displayName)
-			end
-		end
-		if matchesSearch("nets offline " .. table.concat(ownedNets, " ")) then
+		local netLvls = if type(state.netLevels) == "table" then state.netLevels else {}
+		local trawlCfg = NetsConfig.ById.HarborTrawlNet or NetsConfig.List[1]
+		local hasNet = trawlCfg ~= nil and state.nets ~= nil and state.nets[trawlCfg.id] == true
+		local netScoopLvl = if hasNet and trawlCfg then NetsConfig.clampScoopLevel(netLvls[trawlCfg.id]) else 0
+		local netDesc = if hasNet and trawlCfg
+			then string.format("%s (Scoop Lv.%d • Fixed %dh Cap)", trawlCfg.displayName, netScoopLvl, trawlCfg.capHours or 4)
+			else "No Fishing Net owned yet — visit Harbor Shop!"
+		if matchesSearch("net nets trawl offline " .. netDesc) then
 			order += 1
 			makeActionRow(
 				order,
-				string.format("🕸 Nets & Offline (%dh Cap)", tonumber(state.offlineCapHours) or 2),
-				if #ownedNets > 0 then table.concat(ownedNets, ", ") else "No Fishing Nets owned yet — visit Harbor Shop!",
-				tostring(#ownedNets) .. " NETS",
-				disabledCol,
+				string.format("🕸 Harbor Trawl Net & Offline (%dh Cap)", tonumber(state.offlineCapHours) or 2),
+				netDesc,
+				if hasNet then ("SCOOP LV." .. tostring(netScoopLvl)) else "NONE",
+				if hasNet then Palette.Colors.HeaderSky else disabledCol,
 				nil,
 				nil
 			)
@@ -1387,6 +1419,8 @@ function BagController.refresh(state: any)
 			emptyLbl.Text = "No matching titles found."
 		end
 	end
+	fishGridScroll.CanvasPosition = prevFishScroll
+	listScroll.CanvasPosition = prevListScroll
 end
 
 function BagController.mount(menusGui: ScreenGui)

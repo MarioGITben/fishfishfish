@@ -34,7 +34,6 @@ local orderedServices = {
 	require(ServicesFolder.WorldCycleService),
 	require(ServicesFolder.IndexRewardService),
 	require(ServicesFolder.DailyRewardService),
-	require(ServicesFolder.FusionService),
 	require(ServicesFolder.SprintService),
 	require(ServicesFolder.TitleService),
 	require(ServicesFolder.MonetizationService),
@@ -50,6 +49,15 @@ end
 for _, service in ipairs(orderedServices) do
 	if service.Start then
 		service.Start()
+	end
+end
+
+-- Ensure legacy FusionStation world model is retired (mutated fish are strictly sea-caught!)
+local hw = workspace:FindFirstChild("HarborWorld")
+if hw then
+	local legacyFusion = hw:FindFirstChild("FusionStation")
+	if legacyFusion then
+		legacyFusion:Destroy()
 	end
 end
 

@@ -96,6 +96,10 @@ function BucketService.collectBucket(player: Player): (boolean, number, number)
 			pStart[netId] = nowT
 		end
 	end
+	local plotModel = PlotService.getPlot(player)
+	if plotModel then
+		plotModel:SetAttribute("NetCappedIds", "")
+	end
 
 	DataService.syncClient(player)
 
@@ -213,6 +217,7 @@ function BucketService.Start()
 					netSessionStart[player] = pStart
 				end
 
+				local cappedIds: { string } = {}
 				for _, netInfo in ipairs(NetsConfig.List) do
 					if data.nets[netInfo.id] and not InventoryService.isBucketFull(player) then
 						local startAt = pStart[netInfo.id]
@@ -223,6 +228,7 @@ function BucketService.Start()
 						-- Fixed per-net cap time limit (2h SmallPierNet / 4h HarborTrawlNet); refreshed on Bucket collect!
 						local capSec = (netInfo.capHours or 2) * 3600
 						if (now - startAt) >= capSec then
+							table.insert(cappedIds, netInfo.id)
 							continue
 						end
 						local netLvl = NetsConfig.clampScoopLevel(data.netLevels and data.netLevels[netInfo.id])
@@ -253,6 +259,13 @@ function BucketService.Start()
 								end
 							end
 						end
+					end
+				end
+				local plotModel = PlotService.getPlot(player)
+				if plotModel then
+					local capStr = table.concat(cappedIds, ",")
+					if tostring(plotModel:GetAttribute("NetCappedIds") or "") ~= capStr then
+						plotModel:SetAttribute("NetCappedIds", capStr)
 					end
 				end
 			end

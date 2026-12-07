@@ -25,43 +25,28 @@ export type NetInfo = {
 local MaxScoopLevel = 5
 
 local ScoopLevels: { ScoopLevelInfo } = {
-	{ level = 1, label = "Standard Mesh",   speedMult = 1.00, bonusFish = 0 },
-	{ level = 2, label = "Reinforced Mesh", speedMult = 1.18, bonusFish = 0 },
-	{ level = 3, label = "Wide Mouth Scoop", speedMult = 1.35, bonusFish = 1 },
-	{ level = 4, label = "Deep Current Rig", speedMult = 1.55, bonusFish = 1 },
-	{ level = 5, label = "Tidal Sweeper",   speedMult = 1.80, bonusFish = 2 },
+	{ level = 1, label = "Lv.1", speedMult = 1.00, bonusFish = 0 },
+	{ level = 2, label = "Lv.2", speedMult = 1.18, bonusFish = 0 },
+	{ level = 3, label = "Lv.3", speedMult = 1.35, bonusFish = 1 },
+	{ level = 4, label = "Lv.4", speedMult = 1.55, bonusFish = 1 },
+	{ level = 5, label = "Lv.5", speedMult = 1.80, bonusFish = 2 },
 }
 
--- 2 distinct nets (doc checklist & §5: "keep the 'nets give common fish only' rule")
--- Each net has a FIXED time cap (2h / 4h), while its Scooping Speed & Fish/Haul can be upgraded Lv.1 -> Lv.5!
+-- Single unified shoreline Pier Net (Common fish only, fixed 4h cap, upgradeable Scooping Speed & Fish/Haul Lv.1 -> Lv.5!)
 local List: { NetInfo } = {
-	{
-		id = "SmallPierNet",
-		displayName = "Small Pier Net",
-		price = 700,
-		intervalSeconds = 12,
-		catchesPerHaul = 1,
-		capHours = 2,
-		scoopUpgradePrices = { [2] = 600, [3] = 1400, [4] = 3000, [5] = 6500 },
-		commonOnly = true,
-		color = Color3.fromRGB(236, 148, 62),
-		accentColor = Color3.fromRGB(255, 224, 96),
-		order = 1,
-		description = "Fixed 2h cap • Scoops 1 Common fish every 12s (upgradeable Scoop Lv.1–5!).",
-	},
 	{
 		id = "HarborTrawlNet",
 		displayName = "Harbor Trawl Net",
-		price = 3800,
-		intervalSeconds = 10,
-		catchesPerHaul = 2,
+		price = 1200,
+		intervalSeconds = 11,
+		catchesPerHaul = 1,
 		capHours = 4,
-		scoopUpgradePrices = { [2] = 1800, [3] = 4200, [4] = 9000, [5] = 18000 },
+		scoopUpgradePrices = { [2] = 900, [3] = 2400, [4] = 5500, [5] = 12000 },
 		commonOnly = true,
 		color = Color3.fromRGB(48, 196, 214),
 		accentColor = Color3.fromRGB(255, 212, 48),
-		order = 2,
-		description = "Fixed 4h cap • Hauls 2 Common fish every 10s (upgradeable Scoop Lv.1–5!).",
+		order = 1,
+		description = "Fixed 4h cap • Scoops Common fish every 11s into your Bucket (upgradeable Scoop Lv.1–5!).",
 	},
 }
 

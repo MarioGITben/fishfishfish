@@ -1161,8 +1161,6 @@ function FishingController.Init()
 			msg = "Need " .. tostring(payload.required or 1) .. " Pearls! Catch Rare+ fish or complete Bounties."
 		elseif reason == "NeedIndex" then
 			msg = "Discover " .. tostring(payload.required or 10) .. " unique fish in your Index first!"
-		elseif reason == "GoToFusion" then
-			msg = "Walk up to the Fish Fusion Station on the Shop Plaza!"
 		elseif reason == "NeedCoins" then
 			msg = "Not enough Coins for that!"
 			col = Palette.Colors.DangerAlert

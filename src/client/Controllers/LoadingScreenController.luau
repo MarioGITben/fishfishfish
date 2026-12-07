@@ -32,12 +32,17 @@ local TIPS = {
 	"💡 Toggle Player Auto-Fish [Z] on any rod to catch all tiers — including Legendary & Mythic!",
 	"💡 Stay on the Atlantean decks in Poseidon's Zone — falling into the water summons a deadly whirlpool!",
 	"💡 Visit your plot's Harbor Quartermaster for bigger Bags and Timed Auto-Collect Cash Passes!",
-	"💡 Combine 3 identical fish at the Harbor Plaza Fusion Station for rare mutations!",
+	"💡 Hunt wild Shiny, Golden, Giant, Rainbow & Glitched mutations straight from the sea!",
 	"💡 Sail into the Deep Ocean past 1,350m to discover drifting 3× Legendary Hotspots!",
 }
 
+local LOADING_BG_IMAGE = "rbxassetid://130602360642180"
+
 local screenGui: ScreenGui? = nil
 local backdrop: Frame? = nil
+local bgImage: ImageLabel? = nil
+local bgImageScale: UIScale? = nil
+local bgScrim: Frame? = nil
 local card: Frame? = nil
 local cardScale: UIScale? = nil
 local emblemLabel: TextLabel? = nil
@@ -108,6 +113,16 @@ function LoadingScreenController.dismiss()
 	TweenService:Create(bg, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 		BackgroundTransparency = 1,
 	}):Play()
+	if bgImage then
+		TweenService:Create(bgImage, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			ImageTransparency = 1,
+		}):Play()
+	end
+	if bgScrim then
+		TweenService:Create(bgScrim, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			BackgroundTransparency = 1,
+		}):Play()
+	end
 	if panel then
 		for _, desc in ipairs(panel:GetDescendants()) do
 			if desc:IsA("TextLabel") or desc:IsA("TextButton") then
@@ -157,32 +172,70 @@ function LoadingScreenController.show()
 	bg.Parent = gui
 	backdrop = bg
 
+	-- Full-bleed Harbor Key Art Background Image (warm coastal sunset stall artwork + gentle Ken Burns zoom!)
+	local art = Instance.new("ImageLabel")
+	art.Name = "LoadingBgImage"
+	art.Size = UDim2.fromScale(1, 1)
+	art.Position = UDim2.fromScale(0.5, 0.5)
+	art.AnchorPoint = Vector2.new(0.5, 0.5)
+	art.BackgroundTransparency = 1
+	art.Image = LOADING_BG_IMAGE
+	art.ScaleType = Enum.ScaleType.Crop
+	art.ZIndex = 100
+	art.Parent = bg
+	bgImage = art
+
+	local artScale = Instance.new("UIScale")
+	artScale.Scale = 1.0
+	artScale.Parent = art
+	bgImageScale = artScale
+
+	task.spawn(function()
+		pcall(function()
+			ContentProvider:PreloadAsync({ art })
+		end)
+	end)
+
+	-- Soft bottom-weighted cinematic vignette scrim so the center sunset artwork & character shine clearly!
+	local scrim = Instance.new("Frame")
+	scrim.Name = "LoadingBgScrim"
+	scrim.Size = UDim2.fromScale(1, 1)
+	scrim.BackgroundColor3 = Color3.fromRGB(8, 16, 30)
+	scrim.BackgroundTransparency = 0.0
+	scrim.BorderSizePixel = 0
+	scrim.ZIndex = 101
+	scrim.Parent = bg
+	bgScrim = scrim
+
 	local bgGrad = Instance.new("UIGradient")
 	bgGrad.Rotation = 90
-	bgGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(14, 34, 64)),
-		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(10, 20, 38)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(8, 12, 22)),
+	bgGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.82),
+		NumberSequenceKeypoint.new(0.45, 0.72),
+		NumberSequenceKeypoint.new(0.75, 0.34),
+		NumberSequenceKeypoint.new(1.0, 0.14),
 	})
-	bgGrad.Parent = bg
+	bgGrad.Parent = scrim
 
+	-- Sleek Lower-Third Loading Bar Card (leaves the center key art & character 100% unobstructed!)
 	local c = ChunkyUI.createPanel({
 		name = "LoadingCard",
-		size = UDim2.fromOffset(476, 294),
-		position = UDim2.fromScale(0.5, 0.5),
-		anchorPoint = Vector2.new(0.5, 0.5),
+		size = UDim2.fromOffset(540, 174),
+		position = UDim2.new(0.5, 0, 1, -24),
+		anchorPoint = Vector2.new(0.5, 1),
 		bgColor = Palette.Colors.DarkPanelBg,
 		rimColor = Palette.Colors.HarborBrass,
 		strokeColor = Palette.Colors.HarborBrass,
-		strokeThickness = 3.2,
+		strokeThickness = 3.0,
 		cornerDots = true,
 		parent = bg,
 		zIndex = 102,
 	})
+	c.BackgroundTransparency = 0.12
 	card = c
 
 	ChunkyUI.addCardAura(c, Palette.Colors.HeaderSky, {
-		sunburst = true,
+		sunburst = false,
 		slash = true,
 		rarity = "Rare",
 		zIndex = 102,
@@ -196,19 +249,19 @@ function LoadingScreenController.show()
 	local function updateCardScale()
 		local cam = workspace.CurrentCamera
 		local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
-		local s = math.min(vp.X / 540, vp.Y / 340)
-		sc.Scale = math.clamp(s, 0.72, 1.08)
+		local s = math.min(vp.X / 580, vp.Y / 380)
+		sc.Scale = math.clamp(s, 0.74, 1.06)
 	end
 	updateCardScale()
 
 	emblemLabel = ChunkyUI.createLabel({
 		name = "HarborEmblem",
 		text = "⚓",
-		size = UDim2.fromOffset(56, 52),
-		position = UDim2.new(0.5, 0, 0, 14),
-		anchorPoint = Vector2.new(0.5, 0),
+		size = UDim2.fromOffset(34, 34),
+		position = UDim2.new(0, 14, 0, 10),
+		anchorPoint = Vector2.new(0, 0),
 		textColor = Palette.Colors.HarborBrass,
-		textSize = 42,
+		textSize = 26,
 		font = Palette.Fonts.Banner,
 		parent = c,
 		zIndex = 106,
@@ -218,23 +271,41 @@ function LoadingScreenController.show()
 	ChunkyUI.createLabel({
 		name = "GameTitle",
 		text = "RUN A FISHING HARBOR",
-		size = UDim2.new(1, -28, 0, 34),
-		position = UDim2.new(0, 14, 0, 68),
+		size = UDim2.new(1, -236, 0, 32),
+		position = UDim2.new(0, 52, 0, 11),
 		textColor = Color3.fromRGB(255, 246, 214),
-		textSize = 22,
+		textSize = 18,
 		font = Palette.Fonts.Banner,
+		xAlign = Enum.TextXAlignment.Left,
 		parent = c,
 		zIndex = 106,
 		stroke = true,
 	})
 
+	-- Prominent SKIP button tucked neatly on the top-right of the lower-third bar (always clickable!)
+	local skipText = if InputMode.isPC() then "SKIP  [SPACE]" else "SKIP  ⏭"
+	skipBtn = ChunkyUI.createGlossyButton({
+		name = "SkipLoadingBtn",
+		text = skipText,
+		size = UDim2.fromOffset(156, 30),
+		position = UDim2.new(1, -14, 0, 11),
+		anchorPoint = Vector2.new(1, 0),
+		color = Palette.Colors.HeaderSky,
+		textSize = 12,
+		parent = c,
+		zIndex = 108,
+		onClick = function()
+			LoadingScreenController.dismiss()
+		end,
+	})
+
 	stageLabel = ChunkyUI.createLabel({
 		name = "StageText",
 		text = "Loading Harbor World & Assets...",
-		size = UDim2.new(1, -96, 0, 22),
-		position = UDim2.new(0, 20, 0, 118),
+		size = UDim2.new(1, -96, 0, 20),
+		position = UDim2.new(0, 18, 0, 50),
 		textColor = Color3.fromRGB(162, 224, 255),
-		textSize = 13,
+		textSize = 12,
 		font = Palette.Fonts.Heading,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = c,
@@ -245,11 +316,11 @@ function LoadingScreenController.show()
 	pctLabel = ChunkyUI.createLabel({
 		name = "PercentText",
 		text = "0%",
-		size = UDim2.fromOffset(64, 22),
-		position = UDim2.new(1, -20, 0, 118),
+		size = UDim2.fromOffset(64, 20),
+		position = UDim2.new(1, -18, 0, 50),
 		anchorPoint = Vector2.new(1, 0),
 		textColor = Palette.Colors.HarborBrass,
-		textSize = 14,
+		textSize = 13,
 		font = Palette.Fonts.Banner,
 		xAlign = Enum.TextXAlignment.Right,
 		parent = c,
@@ -260,8 +331,8 @@ function LoadingScreenController.show()
 	-- Segmented 20-block pixel golden progress bar
 	local track = Instance.new("Frame")
 	track.Name = "ProgressTrack"
-	track.Size = UDim2.new(1, -40, 0, 26)
-	track.Position = UDim2.new(0, 20, 0, 144)
+	track.Size = UDim2.new(1, -36, 0, 24)
+	track.Position = UDim2.new(0, 18, 0, 74)
 	track.BackgroundColor3 = Palette.Colors.DarkInnerBg
 	track.BorderSizePixel = 0
 	track.ClipsDescendants = true
@@ -287,11 +358,11 @@ function LoadingScreenController.show()
 	grad.Parent = fill
 	ChunkyUI.addPixelProgressSegments(track, 20, 108)
 
-	-- Rotating Harbor Tip box
+	-- Compact Rotating Harbor Tip box along the bottom edge
 	local tipBox = ChunkyUI.createPanel({
 		name = "TipBox",
-		size = UDim2.new(1, -40, 0, 44),
-		position = UDim2.new(0, 20, 0, 182),
+		size = UDim2.new(1, -36, 0, 50),
+		position = UDim2.new(0, 18, 0, 108),
 		bgColor = Palette.Colors.DarkInnerBg,
 		rimColor = Palette.Colors.HeaderSky,
 		strokeThickness = 1.6,
@@ -313,31 +384,18 @@ function LoadingScreenController.show()
 	})
 	tipLabel.TextWrapped = true
 
-	-- Prominent SKIP button (always clickable!)
-	local skipText = if InputMode.isPC() then "SKIP LOADING  [SPACE]" else "SKIP LOADING  ⏭"
-	skipBtn = ChunkyUI.createGlossyButton({
-		name = "SkipLoadingBtn",
-		text = skipText,
-		size = UDim2.fromOffset(218, 38),
-		position = UDim2.new(0.5, 0, 1, -16),
-		anchorPoint = Vector2.new(0.5, 1),
-		color = Palette.Colors.HeaderSky,
-		textSize = 13,
-		parent = c,
-		zIndex = 108,
-		onClick = function()
-			LoadingScreenController.dismiss()
-		end,
-	})
-
-	-- Gentle anchor bob & rotating tips while loading
+	-- Gentle Ken Burns background zoom, anchor bob & rotating tips while loading
 	local t0 = os.clock()
 	local tipIdx = 1
 	local lastTipAt = t0
 	animConn = RunService.RenderStepped:Connect(function()
 		local now = os.clock()
+		local elapsed = now - t0
+		if bgImageScale then
+			bgImageScale.Scale = 1.0 + math.min(0.075, elapsed * 0.008)
+		end
 		if emblemLabel then
-			emblemLabel.Rotation = math.sin((now - t0) * 3.0) * 10
+			emblemLabel.Rotation = math.sin(elapsed * 3.0) * 10
 		end
 		if tipLabel and (now - lastTipAt) >= 3.2 then
 			lastTipAt = now
@@ -392,8 +450,6 @@ function LoadingScreenController.beginPreload()
 		if hw then
 			local shop = hw:FindFirstChild("ShopStall")
 			if shop then table.insert(preloadTargets, shop) end
-			local fusion = hw:FindFirstChild("FusionStation")
-			if fusion then table.insert(preloadTargets, fusion) end
 		end
 		-- Preload every unique SFX asset ID via Sound instances so ContentProvider decodes them as Audio (zero asset-type warnings!)
 		local preloadAudioFolder = Instance.new("Folder")

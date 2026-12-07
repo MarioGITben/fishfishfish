@@ -7,7 +7,7 @@
 --     Mobile Left: compact ☰ Menu tab popping out a 2x3 Chunky Icon-Tile Drawer (hidden on PC!)
 --     Mobile Bottom: compact Bag Bar (hidden on PC!)
 -- • Layer 25 (HarborMenusGui, DeviceSafeInsets):
---     Center/Right dark-charcoal modals with vibrant glossy striped headers for Shop, Missions, Settings, Bag, Index, Fusion!
+--     Center/Right dark-charcoal modals with vibrant glossy striped headers for Shop, Missions, Settings, Bag, Index!
 -- • Physical Harbor Shop rule preserved: NO remote Shop button — "Shop Path" shows the 3D guide arrow!
 -- • Complete "Can't Buy" feedback on every shop/VIP/mission button + 2D UI Tab Tutorial Arrow coordinator!
 
@@ -47,7 +47,6 @@ local RewardClaimModal = require(script.Parent.Parent.UI.RewardClaimModal)
 
 local BagController = require(script.Parent.BagController)
 local IndexController = require(script.Parent.IndexController)
-local FusionController = require(script.Parent.FusionController)
 local QuestController = require(script.Parent.QuestController)
 local EffectsController = require(script.Parent.EffectsController)
 local DailyRewardController = require(script.Parent.DailyRewardController)
@@ -91,13 +90,14 @@ local bagFill: Frame
 local bagLabel: TextLabel
 local bagScale: UIScale
 
--- Live Tutorial Progress Pill (Steps 1-5) / Next Goal Chip (post-tutorial)
+-- Live Starter Tutorial Progress Bar (Steps 1-5 only; smoothly fades out & disappears once complete!)
 local nextGoalBtn: TextButton
 local nextGoalFill: Frame
 local nextGoalText: TextLabel
-local goalCollapsed = false
+local wasInTutorialSteps = false
+local tutorialHideToken = 0
+local tutorialFadeActive = false
 local lastBagWarnFull = false
-local lastGoalAffordable = false
 
 -- Center Harbor Shop Modal (supports Full 6-Tab Harbor Shop OR Bags-Only Bag Merchant view!)
 local shopPanel: SidePanel.SidePanelHandle
@@ -105,6 +105,20 @@ local shopTabCol: Frame
 local shopScroll: ScrollingFrame
 local shopConfirmBox: Frame
 local shopConfirmLabel: TextLabel
+local shopShowroomBox: Frame
+local shopShowroomTitle: TextLabel
+local shopShowroomVp: ViewportFrame
+local showroomCam: Camera? = nil
+local showroomCenter = Vector3.zero
+local showroomBaseDist = 10
+local showroomZoom = 1.0
+local showroomYaw = 0.65
+local showroomPitch = 0.42
+local showroomDragging = false
+local showroomLastDragPos = Vector2.zero
+local showroomConn: RBXScriptConnection? = nil
+local showroomDragMoveConn: RBXScriptConnection? = nil
+local showroomDragEndConn: RBXScriptConnection? = nil
 local shopTabButtons: { [string]: TextButton } = {}
 local shopTabColors: { [string]: Color3 } = {}
 local activeShopTab = "Rods"
@@ -567,6 +581,92 @@ local function startShopHoverSpin(cam: Camera, center: Vector3, dist: number, ba
 	end)
 end
 
+local function updateShowroomCamera()
+	if not showroomCam or not showroomCam.Parent then
+		return
+	end
+	local cp = math.cos(showroomPitch)
+	local sp = math.sin(showroomPitch)
+	local offset = Vector3.new(math.sin(showroomYaw) * cp, sp, math.cos(showroomYaw) * cp) * (showroomBaseDist * showroomZoom)
+	showroomCam.CFrame = CFrame.lookAt(showroomCenter + offset, showroomCenter)
+end
+
+local function closeShopShowroom()
+	showroomDragging = false
+	if showroomConn then
+		showroomConn:Disconnect()
+		showroomConn = nil
+	end
+	if showroomDragMoveConn then
+		showroomDragMoveConn:Disconnect()
+		showroomDragMoveConn = nil
+	end
+	if showroomDragEndConn then
+		showroomDragEndConn:Disconnect()
+		showroomDragEndConn = nil
+	end
+	if shopShowroomBox then
+		shopShowroomBox.Visible = false
+	end
+	if shopShowroomVp then
+		for _, ch in ipairs(shopShowroomVp:GetChildren()) do
+			ch:Destroy()
+		end
+	end
+	showroomCam = nil
+end
+
+local function openShopShowroom(title: string, spec: ShopPreviewBuilder.PreviewSpec)
+	if not shopShowroomBox or not shopShowroomVp then
+		return
+	end
+	closeShopShowroom()
+	stopShopHoverSpin()
+	shopConfirmBox.Visible = false
+	shopShowroomTitle.Text = "🔍 360° SHOWROOM — " .. title
+	shopShowroomBox.Visible = true
+
+	local model, viewDir, zoomMult = ShopPreviewBuilder.build(spec)
+	local center, dist, baseDir = ChunkyUI.setViewportModel(shopShowroomVp, model, viewDir, zoomMult)
+	showroomCam = shopShowroomVp.CurrentCamera
+	showroomCenter = center or Vector3.zero
+	showroomBaseDist = dist or 12
+	showroomZoom = 1.0
+	local bd = baseDir or Vector3.new(0.7, 0.45, -0.55).Unit
+	showroomYaw = math.atan2(bd.X, bd.Z)
+	showroomPitch = math.clamp(math.asin(math.clamp(bd.Y, -0.95, 0.95)), 0.12, 1.15)
+	updateShowroomCamera()
+
+	showroomDragMoveConn = UserInputService.InputChanged:Connect(function(input)
+		if not showroomDragging then
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			local curPos = Vector2.new(input.Position.X, input.Position.Y)
+			local delta = curPos - showroomLastDragPos
+			showroomLastDragPos = curPos
+			showroomYaw -= delta.X * 0.012
+			showroomPitch = math.clamp(showroomPitch + delta.Y * 0.009, 0.08, 1.25)
+			updateShowroomCamera()
+		end
+	end)
+	showroomDragEndConn = UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			showroomDragging = false
+		end
+	end)
+	showroomConn = RunService.RenderStepped:Connect(function(dt)
+		if not shopShowroomBox.Visible then
+			closeShopShowroom()
+			return
+		end
+		if not showroomDragging then
+			showroomYaw += dt * 0.45
+			updateShowroomCamera()
+		end
+	end)
+end
+
 local function createShopRow(
 	parent: Instance,
 	layoutOrder: number,
@@ -635,6 +735,34 @@ local function createShopRow(
 				end
 			end)
 		end
+
+		-- Clickable 360° Showroom trigger overlay on every 3D shop preview!
+		local inspectBtn = Instance.new("TextButton")
+		inspectBtn.Name = "Inspect360Btn"
+		inspectBtn.Size = UDim2.fromScale(1, 1)
+		inspectBtn.BackgroundTransparency = 1
+		inspectBtn.Text = ""
+		inspectBtn.ZIndex = 31
+		inspectBtn.Parent = box
+		inspectBtn.Activated:Connect(function()
+			EffectsController.playSound("UiClick")
+			openShopShowroom(title, previewSpec)
+		end)
+
+		local badge360 = ChunkyUI.createLabel({
+			name = "Badge360",
+			text = "360°",
+			size = UDim2.fromOffset(30, 14),
+			position = UDim2.new(1, -2, 1, -2),
+			anchorPoint = Vector2.new(1, 1),
+			textColor = Color3.fromRGB(255, 240, 148),
+			textSize = 9,
+			parent = box,
+			zIndex = 32,
+			stroke = true,
+		})
+		badge360.BackgroundTransparency = 0.25
+		badge360.BackgroundColor3 = Color3.fromRGB(16, 26, 42)
 		textLeft = 88
 	end
 
@@ -1151,26 +1279,22 @@ local function rebuildShopItems()
 			local pAcc = netInfo.color or Palette.Colors.HeaderGold
 			if owned then
 				local curScoop = NetsConfig.clampScoopLevel(netLvls[netInfo.id])
-				local curInfo = NetsConfig.getScoopInfo(curScoop)
 				local curHaul = NetsConfig.getEffectiveCatchesPerHaul(netInfo.id, curScoop)
 				local curIv = NetsConfig.getEffectiveInterval(netInfo.id, curScoop)
 				local nextPrice = NetsConfig.getNextScoopPrice(netInfo.id, curScoop)
-				local capTag = string.format("Fixed %dh Cap", netInfo.capHours or 2)
+				local capTag = string.format("Fixed %dh Cap", netInfo.capHours or 4)
 				if nextPrice then
 					local nextScoop = curScoop + 1
-					local nextInfo = NetsConfig.getScoopInfo(nextScoop)
 					local nextHaul = NetsConfig.getEffectiveCatchesPerHaul(netInfo.id, nextScoop)
 					local nextIv = NetsConfig.getEffectiveInterval(netInfo.id, nextScoop)
 					local title = string.format("%s (Scoop Lv.%d/%d)", netInfo.displayName, curScoop, NetsConfig.MaxScoopLevel)
 					local sub = string.format(
-						"%s • Now: %d/haul every %.1fs (%s) → Next: %d/haul every %.1fs (%s)!",
+						"%s • Now: %d/haul every %.1fs → Next: %d/haul every %.1fs!",
 						capTag,
 						curHaul,
 						curIv,
-						curInfo.label,
 						nextHaul,
-						nextIv,
-						nextInfo.label
+						nextIv
 					)
 					createShopRow(
 						shopScroll,
@@ -1188,7 +1312,7 @@ local function rebuildShopItems()
 					)
 				else
 					local title = string.format("%s (★ MAX SCOOP Lv.%d)", netInfo.displayName, NetsConfig.MaxScoopLevel)
-					local sub = string.format("%s • %s: %d Common fish every %.1fs into your Bucket!", capTag, curInfo.label, curHaul, curIv)
+					local sub = string.format("%s • MAX Scoop: %d Common fish every %.1fs into your Bucket!", capTag, curHaul, curIv)
 					createShopRow(shopScroll, order, title, sub, "MAX SCOOP", disabledCol, function()
 						showClientError(netInfo.displayName .. " scooping is already maxed out (Lv.5)!")
 					end, nil, pSpec, Palette.Colors.HeaderGold)
@@ -1322,7 +1446,7 @@ local function buildShopSidePanel()
 		{ id = "Bags", label = "🎒 Bags", color = Palette.Colors.DockWood },
 		{ id = "AutoCollect", label = "💰 Auto", color = Palette.Colors.HarborBrass },
 		{ id = "Boats", label = "⛵ Boats", color = Palette.Colors.Success },
-		{ id = "Nets", label = "🕸 Nets", color = Palette.Colors.HeaderGold },
+		{ id = "Nets", label = "🕸 Net", color = Palette.Colors.HeaderGold },
 		{ id = "VIP", label = "⭐ VIP", color = Palette.Colors.HeaderPurple },
 	}
 	for _, tab in ipairs(tabs) do
@@ -1426,14 +1550,147 @@ local function buildShopSidePanel()
 		end,
 	})
 
+	-- Interactive 360° Drag-to-Rotate Showroom Overlay (inspect Boat interiors, decks, rods & gear from any angle!)
+	shopShowroomBox = ChunkyUI.createPanel({
+		name = "ShopShowroomOverlay",
+		size = UDim2.new(1, -8, 1, -8),
+		position = UDim2.fromScale(0.5, 0.5),
+		anchorPoint = Vector2.new(0.5, 0.5),
+		bgColor = Color3.fromRGB(18, 26, 40),
+		rimColor = Palette.Colors.HeaderSky,
+		parent = shopPanel.body,
+		zIndex = 34,
+	})
+	shopShowroomBox.Visible = false
+
+	shopShowroomTitle = ChunkyUI.createLabel({
+		name = "ShowroomTitle",
+		text = "🔍 360° SHOWROOM",
+		size = UDim2.new(1, -110, 0, 26),
+		position = UDim2.new(0, 12, 0, 8),
+		textColor = Color3.fromRGB(255, 232, 124),
+		textSize = 15,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = shopShowroomBox,
+		zIndex = 36,
+		stroke = true,
+	})
+
+	ChunkyUI.createGlossyButton({
+		name = "ShowroomCloseBtn",
+		text = "CLOSE",
+		size = UDim2.fromOffset(86, 30),
+		position = UDim2.new(1, -10, 0, 7),
+		anchorPoint = Vector2.new(1, 0),
+		color = Palette.Colors.DangerAlert,
+		textSize = 13,
+		parent = shopShowroomBox,
+		zIndex = 37,
+		onClick = closeShopShowroom,
+	})
+
+	local stageFrame = Instance.new("Frame")
+	stageFrame.Name = "ShowroomStage"
+	stageFrame.Size = UDim2.new(1, -20, 1, -94)
+	stageFrame.Position = UDim2.new(0, 10, 0, 42)
+	stageFrame.BackgroundColor3 = Color3.fromRGB(12, 20, 34)
+	stageFrame.BorderSizePixel = 0
+	stageFrame.ClipsDescendants = true
+	stageFrame.ZIndex = 35
+	stageFrame.Parent = shopShowroomBox
+	ChunkyUI.addStroke(stageFrame, 2.0, Palette.Colors.HeaderSky)
+
+	shopShowroomVp = Instance.new("ViewportFrame")
+	shopShowroomVp.Name = "ShowroomViewport"
+	shopShowroomVp.Size = UDim2.fromScale(1, 1)
+	shopShowroomVp.BackgroundTransparency = 1
+	shopShowroomVp.ZIndex = 36
+	shopShowroomVp.Parent = stageFrame
+
+	local dragArea = Instance.new("TextButton")
+	dragArea.Name = "ShowroomDragArea"
+	dragArea.Size = UDim2.fromScale(1, 1)
+	dragArea.BackgroundTransparency = 1
+	dragArea.Text = ""
+	dragArea.ZIndex = 37
+	dragArea.Parent = stageFrame
+	dragArea.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			showroomDragging = true
+			showroomLastDragPos = Vector2.new(input.Position.X, input.Position.Y)
+		end
+	end)
+
+	ChunkyUI.createLabel({
+		name = "ShowroomHint",
+		text = "↔ Drag to orbit 360° • Drag ↑↓ to peek inside cabins & upper decks!",
+		size = UDim2.new(1, -210, 0, 26),
+		position = UDim2.new(0, 12, 1, -38),
+		textColor = Palette.Colors.DarkMutedText,
+		textSize = 11,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = shopShowroomBox,
+		zIndex = 36,
+	})
+
+	ChunkyUI.createGlossyButton({
+		name = "ZoomOutBtn",
+		text = "−",
+		size = UDim2.fromOffset(38, 32),
+		position = UDim2.new(1, -152, 1, -10),
+		anchorPoint = Vector2.new(1, 1),
+		color = Palette.Colors.PanelDark,
+		textSize = 18,
+		parent = shopShowroomBox,
+		zIndex = 37,
+		onClick = function()
+			showroomZoom = math.clamp(showroomZoom + 0.18, 0.55, 1.85)
+			updateShowroomCamera()
+		end,
+	})
+	ChunkyUI.createGlossyButton({
+		name = "ResetViewBtn",
+		text = "RESET",
+		size = UDim2.fromOffset(66, 32),
+		position = UDim2.new(1, -80, 1, -10),
+		anchorPoint = Vector2.new(1, 1),
+		color = Palette.Colors.HeaderSky,
+		textSize = 12,
+		parent = shopShowroomBox,
+		zIndex = 37,
+		onClick = function()
+			showroomZoom = 1.0
+			showroomPitch = 0.42
+			updateShowroomCamera()
+		end,
+	})
+	ChunkyUI.createGlossyButton({
+		name = "ZoomInBtn",
+		text = "+",
+		size = UDim2.fromOffset(38, 32),
+		position = UDim2.new(1, -10, 1, -10),
+		anchorPoint = Vector2.new(1, 1),
+		color = Palette.Colors.Success,
+		textSize = 18,
+		parent = shopShowroomBox,
+		zIndex = 37,
+		onClick = function()
+			showroomZoom = math.clamp(showroomZoom - 0.18, 0.55, 1.85)
+			updateShowroomCamera()
+		end,
+	})
+
 	local wasShopOpen = false
 	UIState.onChanged(function(snap)
 		local isOpen = (snap.activeMenu == "Shop")
 		if isOpen and not wasShopOpen then
 			shopConfirmBox.Visible = false
+			closeShopShowroom()
 			if computeShopSignature(State.get()) ~= lastShopSignature then
 				rebuildShopItems()
 			end
+		elseif not isOpen and wasShopOpen then
+			closeShopShowroom()
 		end
 		wasShopOpen = isOpen
 	end)
@@ -2391,39 +2648,64 @@ local function updateHud(state: any)
 	end
 	lastBagWarnFull = nearlyFull
 
-	-- Live Golden Tutorial Progress Pill (Steps 1-5) OR Collapsible Next Goal Chip (post-tutorial!)
+	-- Live Golden Starter Tutorial Progress Pill (Steps 1-5 ONLY; smoothly fades out & disappears once completed!)
 	local stepIdx = tonumber(state.questStep) or 1
 	local curStep = QuestConfig.Steps[stepIdx]
 	if nextGoalBtn and nextGoalFill and nextGoalText then
-		if curStep then
+		if not synced then
+			nextGoalBtn.Visible = false
+		elseif curStep then
+			wasInTutorialSteps = true
+			tutorialFadeActive = false
+			tutorialHideToken += 1
 			local pVal = math.min(curStep.target, tonumber(state.questProgress) or 0)
+			nextGoalBtn.Visible = true
+			nextGoalBtn.Position = UDim2.new(0.5, 0, 0, 6)
 			nextGoalBtn.Size = UDim2.fromOffset(338, 30)
 			nextGoalBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
+			nextGoalBtn.BackgroundTransparency = 0
 			nextGoalFill.Visible = true
+			nextGoalFill.BackgroundTransparency = 0
 			nextGoalFill.Size = UDim2.fromScale(math.clamp(pVal / math.max(1, curStep.target), 0, 1), 1)
 			nextGoalFill.BackgroundColor3 = Palette.Colors.HeaderGold
+			nextGoalText.TextTransparency = 0
 			nextGoalText.Text = string.format("⭐ Step %d/%d: %s (%d/%d)", stepIdx, #QuestConfig.Steps, curStep.title, pVal, curStep.target)
-		else
-			nextGoalFill.Visible = false
-			local goalText = tostring(state.nextGoal or "Next: Canvas Sack ($200 • Needs Lv.2)")
-			local affordNow = isNextGoalAffordable(state)
-			if goalCollapsed then
-				nextGoalText.Text = "🎯 Goal"
-				nextGoalBtn.Size = UDim2.fromOffset(94, 30)
-			else
-				nextGoalText.Text = goalText
-				nextGoalBtn.Size = UDim2.fromOffset(338, 30)
-			end
-			nextGoalBtn.BackgroundColor3 = if affordNow then Palette.Colors.Success else Palette.Colors.DarkPanelBg
-			if affordNow and not lastGoalAffordable then
-				ToastQueue.push({
-					text = "★ Upgrade ready! " .. goalText,
-					color = Palette.Colors.Success,
-					duration = 2.6,
-					mergeKey = "GoalReady",
+		elseif wasInTutorialSteps then
+			wasInTutorialSteps = false
+			tutorialFadeActive = true
+			tutorialHideToken += 1
+			local myTok = tutorialHideToken
+			nextGoalBtn.Visible = true
+			nextGoalBtn.Position = UDim2.new(0.5, 0, 0, 6)
+			nextGoalBtn.Size = UDim2.fromOffset(338, 30)
+			nextGoalBtn.BackgroundTransparency = 0
+			nextGoalFill.Visible = true
+			nextGoalFill.BackgroundTransparency = 0
+			nextGoalFill.Size = UDim2.fromScale(1, 1)
+			nextGoalFill.BackgroundColor3 = Palette.Colors.Success
+			nextGoalText.TextTransparency = 0
+			nextGoalText.Text = "✅ HARBOR TUTORIAL COMPLETE!"
+			task.delay(1.6, function()
+				if tutorialHideToken ~= myTok or not nextGoalBtn then
+					return
+				end
+				local fadeInfo = TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+				local tw = TweenService:Create(nextGoalBtn, fadeInfo, {
+					Position = UDim2.new(0.5, 0, 0, -40),
+					BackgroundTransparency = 1,
 				})
-			end
-			lastGoalAffordable = affordNow
+				TweenService:Create(nextGoalFill, fadeInfo, { BackgroundTransparency = 1 }):Play()
+				TweenService:Create(nextGoalText, fadeInfo, { TextTransparency = 1 }):Play()
+				tw:Play()
+				tw.Completed:Connect(function()
+					if tutorialHideToken == myTok and nextGoalBtn then
+						tutorialFadeActive = false
+						nextGoalBtn.Visible = false
+					end
+				end)
+			end)
+		elseif not tutorialFadeActive then
+			nextGoalBtn.Visible = false
 		end
 	end
 
@@ -2848,10 +3130,10 @@ function HudController.Init()
 	hudRoot.BackgroundTransparency = 1
 	hudRoot.Parent = hudGui
 
-	-- TOP-LEFT CURRENCY BAR (Cash + Pearls — tucked cleanly below Roblox CoreUI icons!)
+	-- TOP-LEFT STATUS BAR (Day/Night Tide + Auto-Idle + Offline Cap + Active Potion — left-aligned below CoreUI!)
 	local topLeftBar = Instance.new("Frame")
-	topLeftBar.Name = "TopLeftCurrencyBar"
-	topLeftBar.Size = UDim2.fromOffset(234, 40)
+	topLeftBar.Name = "TopLeftStatusBar"
+	topLeftBar.Size = UDim2.fromOffset(480, 40)
 	topLeftBar.Position = UDim2.new(0, 12, 0, 56)
 	topLeftBar.AnchorPoint = Vector2.new(0, 0)
 	topLeftBar.BackgroundTransparency = 1
@@ -2869,10 +3151,10 @@ function HudController.Init()
 	topLeftLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	topLeftLayout.Parent = topLeftBar
 
-	-- TOP-RIGHT STATUS BAR (Day/Night Tide Timer + Active Luck Potion — right-aligned clear of CoreUI!)
+	-- TOP-RIGHT CURRENCY BAR (Cash + Pearls — right-aligned directly above the Circular Boat Compass!)
 	local topRightBar = Instance.new("Frame")
-	topRightBar.Name = "TopRightStatusBar"
-	topRightBar.Size = UDim2.fromOffset(252, 40)
+	topRightBar.Name = "TopRightCurrencyBar"
+	topRightBar.Size = UDim2.fromOffset(236, 40)
 	topRightBar.Position = UDim2.new(1, -12, 0, 56)
 	topRightBar.AnchorPoint = Vector2.new(1, 0)
 	topRightBar.BackgroundTransparency = 1
@@ -2896,10 +3178,10 @@ function HudController.Init()
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkPanelBg,
 		rimColor = Palette.Colors.Success,
-		parent = topLeftBar,
+		parent = topRightBar,
 		zIndex = 10,
 	})
-	moneyPill.LayoutOrder = 1
+	moneyPill.LayoutOrder = 2
 	moneyPillScale = Instance.new("UIScale")
 	moneyPillScale.Scale = 1
 	moneyPillScale.Parent = moneyPill
@@ -3066,10 +3348,10 @@ function HudController.Init()
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkPanelBg,
 		rimColor = Palette.Colors.HeaderPurple,
-		parent = topLeftBar,
+		parent = topRightBar,
 		zIndex = 10,
 	})
-	pearlsPill.LayoutOrder = 2
+	pearlsPill.LayoutOrder = 1
 	pearlsPill.Visible = false
 
 	pearlsLabel = ChunkyUI.createLabel({
@@ -3090,7 +3372,7 @@ function HudController.Init()
 		size = UDim2.fromOffset(98, 38),
 		color = Palette.Colors.HeaderSky,
 		textSize = 12,
-		parent = topRightBar,
+		parent = topLeftBar,
 		zIndex = 10,
 		onClick = function()
 			local isNight = workspace:GetAttribute("IsNightTide") == true
@@ -3102,9 +3384,9 @@ function HudController.Init()
 			})
 		end,
 	})
-	tideChipBtn.LayoutOrder = 3
+	tideChipBtn.LayoutOrder = 1
 
-	-- Merged Top-Right ⚡ Auto-Idle Button (Pass Timer + Toggleable ON/PAUSED ONLY while Auto-Collect Pass is active!)
+	-- Merged Top-Left ⚡ Auto-Idle Button (Pass Timer + Toggleable ON/PAUSED ONLY while Auto-Collect Pass is active!)
 	autoIdleChipBtn = ChunkyUI.createGlossyButton({
 		name = "AutoIdleBtn",
 		text = "🔒 Auto-Idle (Lv.12)",
@@ -3112,7 +3394,7 @@ function HudController.Init()
 		color = Color3.fromRGB(50, 56, 70),
 		textSize = 11,
 		font = Palette.Fonts.Body,
-		parent = topRightBar,
+		parent = topLeftBar,
 		zIndex = 10,
 		onClick = function()
 			local st = State.get()
@@ -3166,7 +3448,7 @@ function HudController.Init()
 		color = Color3.fromRGB(44, 54, 74),
 		textSize = 11,
 		font = Palette.Fonts.Body,
-		parent = topRightBar,
+		parent = topLeftBar,
 		zIndex = 10,
 		onClick = function()
 			local st = State.get()
@@ -3175,8 +3457,8 @@ function HudController.Init()
 				QuestController.showShopGuide()
 			end
 			local msg = if offCap >= 4
-				then "⏱ Offline Cap: 4h (MAX) — Auto Rods & Nets earn up to 4h while you're offline!"
-				else string.format("⏱ Offline Cap: %dh — Follow the green arrow to the Harbor Shop (Nets & Offline tab) to upgrade!", offCap)
+				then "⏱ Offline Cap: 4h (MAX) — Auto Rods & Harbor Trawl Net earn up to 4h while you're offline!"
+				else string.format("⏱ Offline Cap: %dh — Follow the green arrow to the Harbor Shop (Net & Offline tab) to upgrade!", offCap)
 			ToastQueue.push({
 				text = msg,
 				color = Palette.Colors.HeaderSky,
@@ -3185,19 +3467,19 @@ function HudController.Init()
 			})
 		end,
 	})
-	offlineCapChipBtn.LayoutOrder = 1
+	offlineCapChipBtn.LayoutOrder = 3
 
-	-- Live Active Luck Potion Countdown Pill (auto-shown left of OfflineCapChip while a Luck Potion is active!)
+	-- Live Active Luck Potion Countdown Pill (auto-shown next to OfflineCapChip while a Luck Potion is active!)
 	potionPill = ChunkyUI.createPanel({
 		name = "PotionPill",
 		size = UDim2.fromOffset(138, 38),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = Palette.Colors.DarkPanelBg,
 		rimColor = Palette.Colors.Success,
-		parent = topRightBar,
+		parent = topLeftBar,
 		zIndex = 10,
 	})
-	potionPill.LayoutOrder = 0
+	potionPill.LayoutOrder = 4
 	potionPill.Visible = false
 
 	potionLabel = ChunkyUI.createLabel({
@@ -3381,6 +3663,7 @@ function HudController.Init()
 	nextGoalBtn.Text = ""
 	nextGoalBtn.AutoButtonColor = false
 	nextGoalBtn.ClipsDescendants = true
+	nextGoalBtn.Visible = false
 	nextGoalBtn.ZIndex = 10
 	nextGoalBtn.Parent = hudRoot
 	ChunkyUI.addStroke(nextGoalBtn, 2.4, Palette.Colors.OutlineDark)
@@ -3425,9 +3708,6 @@ function HudController.Init()
 		local st = State.get()
 		if QuestConfig.Steps[tonumber(st.questStep) or 1] then
 			UIState.openMenu("Quests")
-		else
-			goalCollapsed = not goalCollapsed
-			updateHud(st)
 		end
 	end)
 
@@ -3630,7 +3910,6 @@ function HudController.Init()
 	buildOfflineOverlay()
 	BagController.mount(menusGui)
 	IndexController.mount(menusGui)
-	FusionController.mount(menusGui)
 	DailyRewardController.mount(menusGui)
 	AutoRodController.mount(menusGui)
 	LeaderboardController.mount(menusGui)
@@ -3659,7 +3938,9 @@ function HudController.Init()
 		nextGoalBtn.AnchorPoint = Vector2.new(0.5, 0)
 		if sideQuestFrame and sideQuestScale then
 			sideQuestScale.Scale = math.clamp(vpW / 900, 0.78, 1.0)
-			sideQuestFrame.Position = UDim2.new(1, -10, 0, sideY + 46)
+			local compassOpen = Players.LocalPlayer:GetAttribute("_CompassDialVisible") == true
+			local questY = sideY + (if compassOpen then 132 else 46)
+			sideQuestFrame.Position = UDim2.new(1, -10, 0, questY)
 		end
 	end
 
@@ -3699,6 +3980,7 @@ function HudController.Init()
 	pcall(function()
 		GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(updateTopHudMetrics)
 	end)
+	Players.LocalPlayer:GetAttributeChangedSignal("_CompassDialVisible"):Connect(updateTopHudMetrics)
 	local cam0 = workspace.CurrentCamera
 	if cam0 then
 		cam0:GetPropertyChangedSignal("ViewportSize"):Connect(updateTopHudMetrics)

@@ -37,7 +37,6 @@ local CoralBayService = require(Services.CoralBayService)
 local SharkService = require(Services.SharkService)
 local IndexRewardService = require(Services.IndexRewardService)
 local WorldCycleService = require(Services.WorldCycleService)
-local FusionService = require(Services.FusionService)
 local SprintService = require(Services.SprintService)
 local MonetizationService = require(Services.MonetizationService)
 local FishingService = require(Services.FishingService)
@@ -69,7 +68,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(#RodsConfig.List == 6, "Expected 6 rods (5 shop + PrismaticIndexRod)")
 		assert((RodsConfig.ById.PrismaticIndexRod :: any).indexRewardOnly == true, "PrismaticIndexRod must be indexRewardOnly")
 		assert(#NetsConfig.List == 2 and NetsConfig.MaxScoopLevel == 5, "Expected 2 nets with Lv.1-5 scooping")
-		assert(NetsConfig.ById.SmallPierNet.capHours == 2 and NetsConfig.ById.HarborTrawlNet.capHours == 4, "Expected fixed 2h/4h net caps")
+		assert(#NetsConfig.List == 1 and NetsConfig.ById.HarborTrawlNet.capHours == 4 and NetsConfig.ById.SmallPierNet == nil, "Expected single unified HarborTrawlNet with fixed 4h cap")
 		assert(#BoatsConfig.List == 5, "Expected 5 boats")
 		assert(#BaitConfig.List == 3, "Expected 3 bait packs")
 		assert(#RetentionConfig.IndexMilestones == 7, "Expected 7 index milestones")
@@ -82,19 +81,19 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(#QuestConfig.Steps == 5 and #QuestConfig.StoryQuests == 11 and HarborConfig.MaxPlots == 8 and CustomersConfig.PoolSize == 16)
 	end)
 
-	test("Value formula & Additive 2-Mutation stacking (Shiny+Golden=x5, Golden+Rainbow=x13)", function()
-		assert(RollService.computeValue(100, 1.0, { 1.0, 5.0 }, nil) == 80)
-		assert(RollService.computeValue(100, 3.0, { 1.0, 5.0 }, nil) == 100)
-		assert(RollService.computeValue(100, 5.0, { 1.0, 5.0 }, nil) == 120)
-		assert(RollService.computeValue(100, 3.0, { 1.0, 5.0 }, "Shiny") == 200)
-		assert(RollService.computeValue(100, 5.0, { 1.0, 5.0 }, "Glitched") == 3000)
-		-- Additive stacking: Shiny(x2 => +1) + Golden(x4 => +3) => 1 + 4 = x5
-		assert(RollService.computeMutationMultiplier({ "Shiny", "Golden" }) == 5, "Shiny+Golden should be x5")
-		-- Golden(x4 => +3) + Rainbow(x10 => +9) => 1 + 12 = x13
-		assert(RollService.computeMutationMultiplier({ "Golden", "Rainbow" }) == 13, "Golden+Rainbow should be x13")
+	test("Value formula & Multiplicative 2-Mutation synergy (Shiny=x3, Golden=x6, Rainbow=x15, Glitched=x35)", function()
+		assert(RollService.computeValue(100, 1.0, { 1.0, 5.0 }, nil) == 85)
+		assert(RollService.computeValue(100, 3.0, { 1.0, 5.0 }, nil) == 125)
+		assert(RollService.computeValue(100, 5.0, { 1.0, 5.0 }, nil) == 165)
+		assert(RollService.computeValue(100, 3.0, { 1.0, 5.0 }, "Shiny") == 375)
+		assert(RollService.computeValue(100, 5.0, { 1.0, 5.0 }, "Glitched") == 5775)
+		-- Multiplicative synergy: Shiny(x3) * Golden(x6) = x18
+		assert(RollService.computeMutationMultiplier({ "Shiny", "Golden" }) == 18, "Shiny+Golden should be x18")
+		-- Golden(x6) * Rainbow(x15) = x90
+		assert(RollService.computeMutationMultiplier({ "Golden", "Rainbow" }) == 90, "Golden+Rainbow should be x90")
 		-- Cap strictly at max 2 mutations even if 3 passed
-		assert(RollService.computeMutationMultiplier({ "Shiny", "Golden", "Rainbow" }) == 5, "Must cap at 2 mutations")
-		assert(RollService.computeValue(100, 3.0, { 1.0, 5.0 }, { "Shiny", "Golden" }) == 500)
+		assert(RollService.computeMutationMultiplier({ "Shiny", "Golden", "Rainbow" }) == 18, "Must cap at 2 mutations")
+		assert(RollService.computeValue(100, 3.0, { 1.0, 5.0 }, { "Shiny", "Golden" }) == 2250)
 	end)
 
 	test("200k mutation rolls match table & Glitched is event-only", function()
@@ -219,64 +218,12 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(nightHitsNight > 50, "Night Glow fish must spawn during Night Tide!")
 	end)
 
-	test("Fish Fusion: 18% weighted non-event mutation, >=70% avg weight floor, 0% Glitched, max 2 stacked", function()
-		local rng = Random.new(31415)
-		-- Reject <3 or mismatched species
-		local bad1 = FusionService.fuseThreeFish({
-			{ uid = "1", fishId = "AzureSnapper", rarity = "Rare", weight = 5, value = 62, source = "Rod" },
-			{ uid = "2", fishId = "AzureSnapper", rarity = "Rare", weight = 5, value = 62, source = "Rod" },
-		}, rng)
-		assert(bad1 == false, "Must reject <3 fish")
-		local bad2 = FusionService.fuseThreeFish({
-			{ uid = "1", fishId = "AzureSnapper", rarity = "Rare", weight = 5, value = 62, source = "Rod" },
-			{ uid = "2", fishId = "AzureSnapper", rarity = "Rare", weight = 5, value = 62, source = "Rod" },
-			{ uid = "3", fishId = "BrickPerch", rarity = "Common", weight = 1, value = 16, source = "Rod" },
-		}, rng)
-		assert(bad2 == false, "Must reject mismatched species")
-
-		-- 10,000 trial Monte Carlo on AzureSnapper (weightRange 3.0..7.5, avg input weight = 6.0 -> floor = 4.2)
-		local inputs = {
-			{ uid = "a", fishId = "AzureSnapper", rarity = "Rare", weight = 6.0, value = 70, source = "Rod" :: "Rod" },
-			{ uid = "b", fishId = "AzureSnapper", rarity = "Rare", weight = 6.0, value = 70, source = "Rod" :: "Rod" },
-			{ uid = "c", fishId = "AzureSnapper", rarity = "Rare", weight = 6.0, value = 70, source = "Rod" :: "Rod" },
-		}
-		local N = 10000
-		local mutHits = 0
-		local glitchedHits = 0
-		local minSeenWeight = 999
-		for _ = 1, N do
-			local ok, fused, rolled = FusionService.fuseThreeFish(inputs, rng)
-			assert(ok and fused ~= nil)
-			if fused.weight < minSeenWeight then minSeenWeight = fused.weight end
-			if rolled then mutHits += 1 end
-			if fused.mutations then
-				assert(#fused.mutations <= 2)
-				for _, m in ipairs(fused.mutations) do
-					if m == "Glitched" then glitchedHits += 1 end
-				end
-			end
-		end
-		local rate = mutHits / N
-		assert(glitchedHits == 0, "Fusion must never roll Glitched")
-		assert(minSeenWeight >= 4.2, "Weight floor violated: got " .. tostring(minSeenWeight))
-		assert(rate >= 0.16 and rate <= 0.20, "Expected ~18% fusion mutation rate, got " .. tostring(rate))
-
-		-- Verify stacking a 2nd distinct mutation when input already has Shiny
-		local shinyInputs = {
-			{ uid = "a", fishId = "AzureSnapper", rarity = "Rare", mutation = "Shiny", mutations = { "Shiny" }, weight = 6.0, value = 140, source = "Rod" :: "Rod" },
-			{ uid = "b", fishId = "AzureSnapper", rarity = "Rare", weight = 6.0, value = 70, source = "Rod" :: "Rod" },
-			{ uid = "c", fishId = "AzureSnapper", rarity = "Rare", weight = 6.0, value = 70, source = "Rod" :: "Rod" },
-		}
-		local stackedCount = 0
-		for _ = 1, 500 do
-			local ok, fused = FusionService.fuseThreeFish(shinyInputs, rng)
-			assert(ok and fused and fused.mutations and fused.mutations[1] == "Shiny")
-			if #fused.mutations == 2 then
-				assert(fused.mutations[2] ~= "Shiny", "Stacked mutations must be distinct!")
-				stackedCount += 1
-			end
-		end
-		assert(stackedCount > 45 and stackedCount < 140, "Expected ~90 stacked 2-mutation fusions out of 500, got " .. tostring(stackedCount))
+	test("Sea-only mutated fish: Fusion retired & economy rods nudged cleanly", function()
+		assert(Services:FindFirstChild("FusionService") == nil, "FusionService must be retired")
+		assert(RodsConfig.ById.CoralStriker.price == 1800)
+		assert(RodsConfig.ById.CaptainRod.price == 18000)
+		assert(RodsConfig.ById.GoldenBrickRod.price == 120000)
+		assert(FishConfig.ById.CelestialWhale.baseValue == 22100)
 	end)
 
 	test("Boat cooler bonus, Island Quick-Sell 70%, Treasure cooldown, Bucket/Market/Offline intact", function()
@@ -1059,11 +1006,11 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 
 	test("Giants: in-range value formula unchanged; over-max follows the giant branch", function()
 		-- unchanged in-range (continuity at max = 1.2x)
-		assert(RollService.computeValue(100, 5.0, { 1.0, 5.0 }, nil) == 120)
-		-- ratio 2 => 1.2 * 2^0.85
-		local expected = math.floor(100 * 1.2 * (10 / 5) ^ SizeTiers.ValueExponent + 0.5)
+		assert(RollService.computeValue(100, 5.0, { 1.0, 5.0 }, nil) == 165)
+		-- ratio 2 => 1.65 * 2^1.05
+		local expected = math.floor(100 * 1.65 * (10 / 5) ^ SizeTiers.ValueExponent + 0.5)
 		assert(RollService.computeValue(100, 10.0, { 1.0, 5.0 }, nil) == expected)
-		assert(RollService.computeValue(100, 10.0, { 1.0, 5.0 }, nil) > 120, "giant must be worth more than a max-size fish")
+		assert(RollService.computeValue(100, 10.0, { 1.0, 5.0 }, nil) > 165, "giant must be worth more than a max-size fish")
 		-- monotonic
 		assert(RollService.computeValue(100, 50.0, { 1.0, 5.0 }, nil) > RollService.computeValue(100, 10.0, { 1.0, 5.0 }, nil))
 	end)
@@ -1168,11 +1115,6 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		end)
 		SizeTiers.Enabled = true
 		assert(okSwitch, "kill switch failed")
-
-		local giantFish: DataService.CaughtFish = { uid = "g", fishId = "VioletTuna", rarity = "Epic", weight = 40.0, value = 999, source = "Rod" }
-		local normalFish: DataService.CaughtFish = { uid = "n", fishId = "VioletTuna", rarity = "Epic", weight = 10.0, value = 155, source = "Rod" }
-		local okF, _, _, why = FusionService.fuseThreeFish({ giantFish, normalFish, normalFish }, Random.new(1))
-		assert(okF == false and why == "Giants can't be fused", "fusion must reject giants")
 
 		local normalCh = RodsConfig.getCatchChallenge("Epic", "CaptainRod", 1, false)
 		local giantCh = RodsConfig.getCatchChallenge("Epic", "CaptainRod", 1, false, SizeTiers.Tiers.Epic)

@@ -18,6 +18,7 @@ local Net = require(Shared.Net)
 local HarborConfig = require(Shared.Config.Harbor)
 local FishConfig = require(Shared.Config.Fish)
 local RodsConfig = require(Shared.Config.Rods)
+local NetsConfig = require(Shared.Config.Nets)
 local CustomersConfig = require(Shared.Config.Customers)
 local RarityConfig = require(Shared.Config.Rarity)
 local SizeTiers = require(Shared.Config.SizeTiers)
@@ -43,11 +44,30 @@ type BuiltRod = {
 	waterPos: Vector3,
 }
 
+type BuiltPierNet = {
+	model: Model,
+	arm: Model,
+	armBaseCF: CFrame,
+	buildKey: string,
+	tier: number,
+	speedMult: number,
+	capTag: BillboardGui,
+	capLabel: TextLabel,
+	allCapped: boolean,
+	partialCapped: boolean,
+	ripplePart: Part,
+	splashPos: Vector3,
+	haulFish: { BasePart },
+	lastDipPhase: number,
+	rippleAge: number,
+}
+
 type PlotVisuals = {
 	plotId: number,
 	plotModel: Model,
 	folder: Folder,
 	rods: { [number]: BuiltRod },
+	pierNet: BuiltPierNet?,
 	autoRodIds: { [number]: string },
 	autoRodPrompts: { [number]: ProximityPrompt },
 	bagMerchantModel: Model?,
@@ -197,6 +217,12 @@ local function clearPlotDynamicProps(pv: PlotVisuals)
 	if pv.bucket then
 		pv.bucket.model:Destroy()
 		pv.bucket = nil
+	end
+	if pv.pierNet then
+		if pv.pierNet.model.Parent then
+			pv.pierNet.model:Destroy()
+		end
+		pv.pierNet = nil
 	end
 	if pv.marketUpgradeProps then
 		pv.marketUpgradeProps:Destroy()
@@ -1097,6 +1123,250 @@ local function refreshPlotVisuals(pv: PlotVisuals)
 	syncBagMerchant(pv, isOwner)
 	syncAquarium(pv, aqLevel, aqCount, aqCap, aqBonusPct, aqFishJson, isOwner)
 	syncBucket(pv, bucketCount, bucketCap, bucketLevel)
+
+	-- Single Unified Shoreline-Mounted 3D Pier Net (anchored in MarketCounter-local coords facing -Z over PlotWater;
+	-- visually evolves across Scoop Lv.1-2 -> Lv.3-4 -> Lv.5 MAX, replicated multiplayer via PierNetSpec!)
+	local cappedStr = tostring(pv.plotModel:GetAttribute("NetCappedIds") or "")
+	local specAttr = tostring(pv.plotModel:GetAttribute("PierNetSpec") or "")
+	local scoopLvl = 0
+	if specAttr ~= "" then
+		scoopLvl = tonumber(specAttr) or 0
+	elseif isOwner then
+		local stOwn = State.get()
+		local ownedNetsMap = if stOwn and type(stOwn.nets) == "table" then stOwn.nets else nil
+		local netLvlsMap = if stOwn and type(stOwn.netLevels) == "table" then stOwn.netLevels else nil
+		if ownedNetsMap ~= nil and ownedNetsMap.HarborTrawlNet == true then
+			scoopLvl = NetsConfig.clampScoopLevel(if netLvlsMap then netLvlsMap.HarborTrawlNet else 1)
+		end
+	end
+	local netTier = if scoopLvl >= 5 then 3 elseif scoopLvl >= 3 then 2 elseif scoopLvl >= 1 then 1 else 0
+
+	local plotWater = getPart(pv.plotModel, "PlotWater")
+
+	local function makeNetPart(parent: Instance, name: string, size: Vector3, cf: CFrame, col: Color3, mat: Enum.Material?, tr: number?, shape: Enum.PartType?): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		if shape then
+			p.Shape = shape
+		end
+		p.Size = size
+		p.CFrame = cf
+		p.Color = col
+		p.Material = mat or Enum.Material.SmoothPlastic
+		p.Transparency = tr or 0
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = (tr or 0) < 0.5
+		p.Parent = parent
+		return p
+	end
+
+	if netTier <= 0 then
+		if pv.pierNet then
+			if pv.pierNet.model.Parent then
+				pv.pierNet.model:Destroy()
+			end
+			pv.pierNet = nil
+		end
+	elseif counter then
+		local allCapped = string.find(cappedStr, "HarborTrawlNet", 1, true) ~= nil
+		local partialCapped = false
+		local visualScoopLvl = NetsConfig.clampScoopLevel(scoopLvl)
+		local activeSpeed = NetsConfig.getScoopInfo(visualScoopLvl).speedMult
+		local buildKey = string.format("T%d_L%d", netTier, visualScoopLvl)
+		local existingNet = pv.pierNet
+
+		if not existingNet or existingNet.buildKey ~= buildKey or not existingNet.model.Parent then
+			if existingNet and existingNet.model.Parent then
+				existingNet.model:Destroy()
+			end
+
+			-- Flush MarketCounter-local shoreline anchor: east of RodSpot3 (+22), west of Aquarium (+33.2),
+			-- right in front of BucketPad (+25, -21.5), 1.2 studs back from shoreline edge (-33.0), facing straight -Z into PlotWater!
+			local baseCF = counter.CFrame * CFrame.new(28.8, -1.7, -31.8)
+			local woodDark = Color3.fromRGB(118, 72, 38)
+			local woodMid = Color3.fromRGB(154, 98, 52)
+			local brassCol = Color3.fromRGB(246, 204, 72)
+			local steelCol = Color3.fromRGB(94, 114, 134)
+			local trawlCfg = NetsConfig.ById.HarborTrawlNet
+			local rimCol = if trawlCfg then trawlCfg.color else Color3.fromRGB(48, 196, 214)
+			local accentCol = if netTier == 3 then brassCol elseif netTier == 2 then Color3.fromRGB(108, 228, 242) else (if trawlCfg then trawlCfg.accentColor else brassCol)
+
+			local m = Instance.new("Model")
+			m.Name = "PierNet_Unified"
+
+			local billboardHost: Part
+			if netTier == 1 then
+				-- Tier 1 (Small Pier Net): compact timber dock crane + footing + brass winch cap
+				makeNetPart(m, "NetFooting", Vector3.new(2.2, 0.30, 2.0), baseCF * CFrame.new(0, 0.15, 0), woodDark)
+				local post = makeNetPart(m, "NetPost", Vector3.new(0.76, 3.3, 0.76), baseCF * CFrame.new(0, 1.75, 0), woodMid)
+				makeNetPart(m, "NetBrace", Vector3.new(0.36, 0.36, 1.8), baseCF * CFrame.new(0, 0.95, 0.65) * CFrame.Angles(math.rad(-42), 0, 0), woodDark)
+				makeNetPart(m, "NetPostCap", Vector3.new(0.96, 0.28, 0.96), baseCF * CFrame.new(0, 3.45, 0), accentCol, Enum.Material.Metal)
+				makeNetPart(m, "WinchSpool", Vector3.new(0.55, 0.56, 0.56), baseCF * CFrame.new(0.58, 2.25, 0), brassCol, Enum.Material.Metal, 0, Enum.PartType.Cylinder)
+				billboardHost = post
+			else
+				-- Tier 2 (Harbor Trawl Net) & Tier 3 (Dual-Capacity Grand Trawl Rig): reinforced twin-post A-frame crane + brass winch drum!
+				local frameW = if netTier == 3 then 2.35 else 1.85
+				makeNetPart(m, "NetFooting", Vector3.new(frameW + 1.1, 0.34, 2.4), baseCF * CFrame.new(0, 0.17, 0), woodDark)
+				local postL = makeNetPart(m, "NetPostL", Vector3.new(0.68, 3.45, 0.68), baseCF * CFrame.new(-frameW * 0.5, 1.82, 0), woodMid)
+				makeNetPart(m, "NetPostR", Vector3.new(0.68, 3.45, 0.68), baseCF * CFrame.new( frameW * 0.5, 1.82, 0), woodMid)
+				makeNetPart(m, "PostCapL", Vector3.new(0.86, 0.26, 0.86), baseCF * CFrame.new(-frameW * 0.5, 3.60, 0), accentCol, Enum.Material.Metal)
+				makeNetPart(m, "PostCapR", Vector3.new(0.86, 0.26, 0.86), baseCF * CFrame.new( frameW * 0.5, 3.60, 0), accentCol, Enum.Material.Metal)
+				makeNetPart(m, "CrossBeam", Vector3.new(frameW + 0.72, 0.44, 0.56), baseCF * CFrame.new(0, 3.10, 0), woodDark)
+				-- Horizontal winch drum between posts
+				makeNetPart(m, "WinchDrum", Vector3.new(frameW - 0.52, 0.88, 0.88), baseCF * CFrame.new(0, 2.05, 0.15), brassCol, Enum.Material.Metal, 0, Enum.PartType.Cylinder)
+				makeNetPart(m, "WinchAxle", Vector3.new(frameW + 0.96, 0.24, 0.24), baseCF * CFrame.new(0, 2.05, 0.15), steelCol, Enum.Material.Metal, 0, Enum.PartType.Cylinder)
+				-- Rear diagonal timber braces
+				makeNetPart(m, "RearBraceL", Vector3.new(0.34, 0.34, 1.9), baseCF * CFrame.new(-frameW * 0.5, 1.0, 0.72) * CFrame.Angles(math.rad(-42), 0, 0), woodDark)
+				makeNetPart(m, "RearBraceR", Vector3.new(0.34, 0.34, 1.9), baseCF * CFrame.new( frameW * 0.5, 1.0, 0.72) * CFrame.Angles(math.rad(-42), 0, 0), woodDark)
+				if netTier == 3 then
+					-- Tier 3 Dual-Capacity prestige trim: twin side brass flywheels + mast lantern finial!
+					makeNetPart(m, "FlywheelL", Vector3.new(0.24, 1.12, 1.12), baseCF * CFrame.new(-frameW * 0.5 - 0.46, 2.05, 0.15), brassCol, Enum.Material.Metal, 0, Enum.PartType.Cylinder)
+					makeNetPart(m, "FlywheelR", Vector3.new(0.24, 1.12, 1.12), baseCF * CFrame.new( frameW * 0.5 + 0.46, 2.05, 0.15), brassCol, Enum.Material.Metal, 0, Enum.PartType.Cylinder)
+					makeNetPart(m, "LanternStem", Vector3.new(0.34, 0.95, 0.34), baseCF * CFrame.new(0, 3.72, 0), steelCol, Enum.Material.Metal)
+					makeNetPart(m, "LanternGlow", Vector3.new(0.58, 0.62, 0.58), baseCF * CFrame.new(0, 4.35, 0), Color3.fromRGB(112, 236, 255), Enum.Material.Neon)
+					makeNetPart(m, "LanternCap", Vector3.new(0.76, 0.20, 0.76), baseCF * CFrame.new(0, 4.72, 0), brassCol, Enum.Material.Metal)
+				end
+				billboardHost = postL
+			end
+
+			-- Articulated dipping net arm & mesh basket (pivots smoothly from shoreline crane straight out into PlotWater!)
+			local arm = Instance.new("Model")
+			arm.Name = "ScoopArm"
+			local armBaseCF = baseCF * CFrame.new(0, 3.12, 0)
+			local pivotPart = makeNetPart(arm, "ArmPivot", Vector3.new(0.50, 0.50, 0.50), armBaseCF, accentCol, Enum.Material.Metal)
+			arm.PrimaryPart = pivotPart
+
+			local boomLen = if netTier == 3 then 7.5 elseif netTier == 2 then 7.0 else 6.4
+			local hoopW = (if netTier == 3 then 3.9 elseif netTier == 2 then 3.2 else 2.35) + (visualScoopLvl - 1) * (if netTier == 3 then 0.30 else 0.24)
+			local hoopD = hoopW * 0.88
+			local bagDepth = if netTier == 3 then 1.65 elseif netTier == 2 then 1.45 else 1.25
+
+			if netTier >= 2 then
+				-- Twin spreader boom poles for heavy trawl tiers
+				makeNetPart(arm, "BoomPoleL", Vector3.new(0.24, 0.24, boomLen), armBaseCF * CFrame.new(-0.42, 0, -boomLen * 0.5), woodMid)
+				makeNetPart(arm, "BoomPoleR", Vector3.new(0.24, 0.24, boomLen), armBaseCF * CFrame.new( 0.42, 0, -boomLen * 0.5), woodMid)
+				makeNetPart(arm, "BoomTieMid", Vector3.new(1.10, 0.22, 0.28), armBaseCF * CFrame.new(0, 0, -boomLen * 0.55), steelCol, Enum.Material.Metal)
+			else
+				makeNetPart(arm, "BoomPole", Vector3.new(0.30, 0.30, boomLen), armBaseCF * CFrame.new(0, 0, -boomLen * 0.5), woodMid)
+			end
+
+			local hoopCF = armBaseCF * CFrame.new(0, -0.22, -boomLen - hoopD * 0.46)
+			local rimThick = if netTier == 3 then 0.24 else 0.20
+			makeNetPart(arm, "NetRimF", Vector3.new(hoopW, rimThick, rimThick), hoopCF * CFrame.new(0, 0, -hoopD * 0.5), rimCol)
+			makeNetPart(arm, "NetRimB", Vector3.new(hoopW, rimThick, rimThick), hoopCF * CFrame.new(0, 0,  hoopD * 0.5), rimCol)
+			makeNetPart(arm, "NetRimL", Vector3.new(rimThick, rimThick, hoopD), hoopCF * CFrame.new(-hoopW * 0.5, 0, 0), rimCol)
+			makeNetPart(arm, "NetRimR", Vector3.new(rimThick, rimThick, hoopD), hoopCF * CFrame.new( hoopW * 0.5, 0, 0), rimCol)
+			if netTier == 3 then
+				-- Gold corner brackets + central crossbar reinforcing the dual-capacity trawl basket
+				makeNetPart(arm, "TrawlCross", Vector3.new(hoopW * 0.94, 0.16, 0.18), hoopCF * CFrame.new(0, 0.04, 0), brassCol, Enum.Material.Metal)
+			end
+			makeNetPart(arm, "NetMeshBag", Vector3.new(hoopW * 0.88, bagDepth, hoopD * 0.88), hoopCF * CFrame.new(0, -bagDepth * 0.56, 0), Color3.fromRGB(224, 218, 198), Enum.Material.SmoothPlastic, 0.34)
+			makeNetPart(arm, "NetBagFloor", Vector3.new(hoopW * 0.72, 0.22, hoopD * 0.72), hoopCF * CFrame.new(0, -bagDepth * 0.96, 0), Color3.fromRGB(206, 196, 174), Enum.Material.SmoothPlastic, 0.24)
+
+			-- Visible glossy haul fish nested inside the basket (1 on Tier 1, 2 on Tier 2, 3 on Tier 3 — revealed as basket lifts out of water!)
+			local haulFish: { BasePart } = {}
+			local fishSpecs = {
+				{ off = Vector3.new(0, -bagDepth * 0.74, 0), rot = 18, col = Color3.fromRGB(168, 224, 255) },
+				{ off = Vector3.new(-hoopW * 0.22, -bagDepth * 0.70, 0.25), rot = -34, col = Color3.fromRGB(255, 206, 88) },
+				{ off = Vector3.new(hoopW * 0.22, -bagDepth * 0.72, -0.22), rot = 52, col = Color3.fromRGB(112, 236, 184) },
+			}
+			for fIdx = 1, netTier do
+				local fs = fishSpecs[fIdx]
+				local fBody = makeNetPart(
+					arm,
+					"HaulFish_" .. tostring(fIdx),
+					Vector3.new(0.42, 0.34, 0.96),
+					hoopCF * CFrame.new(fs.off) * CFrame.Angles(0, math.rad(fs.rot), math.rad(14)),
+					fs.col,
+					Enum.Material.SmoothPlastic,
+					1
+				)
+				table.insert(haulFish, fBody)
+			end
+			arm.Parent = m
+
+			-- Water-surface splash ripple ring positioned right where the net basket plunges into PlotWater!
+			local waterTopY = if plotWater then (plotWater.Position.Y + plotWater.Size.Y * 0.5) else (baseCF.Position.Y - 3.2)
+			local dipWorld = (armBaseCF * CFrame.new(0, 0, -(boomLen + hoopD * 0.45) * 0.68)).Position
+			local splashPos = Vector3.new(dipWorld.X, waterTopY + 0.05, dipWorld.Z)
+			local ripplePart = makeNetPart(
+				m,
+				"NetWaterRipple",
+				Vector3.new(0.08, hoopW * 1.15, hoopW * 1.15),
+				CFrame.new(splashPos) * CFrame.Angles(0, 0, math.rad(90)),
+				Color3.fromRGB(224, 248, 255),
+				Enum.Material.Neon,
+				1,
+				Enum.PartType.Cylinder
+			)
+
+			-- Owner-only floating Cap Billboard (hidden while scooping smoothly; lights up when capped!)
+			local bb = Instance.new("BillboardGui")
+			bb.Name = "NetCapBillboard"
+			bb.Size = UDim2.fromOffset(172, 44)
+			bb.StudsOffset = Vector3.new(0, 3.6, 0)
+			bb.AlwaysOnTop = true
+			bb.MaxDistance = 85
+			bb.Enabled = false
+			bb.Parent = billboardHost
+
+			local bg = Instance.new("Frame")
+			bg.Size = UDim2.fromScale(1, 1)
+			bg.BackgroundColor3 = Color3.fromRGB(48, 32, 18)
+			bg.BorderSizePixel = 0
+			bg.Parent = bb
+			local stStroke = Instance.new("UIStroke")
+			stStroke.Thickness = 2.4
+			stStroke.Color = Color3.fromRGB(255, 206, 62)
+			stStroke.Parent = bg
+
+			local lbl = Instance.new("TextLabel")
+			lbl.Size = UDim2.fromScale(1, 1)
+			lbl.BackgroundTransparency = 1
+			lbl.Text = "🕸 NET CAP REACHED\nEmpty Bucket!"
+			lbl.TextColor3 = Color3.fromRGB(255, 228, 112)
+			lbl.TextSize = 11
+			lbl.FontFace = Palette.Fonts.Body
+			lbl.Parent = bg
+
+			m.Parent = pv.folder
+			pv.pierNet = {
+				model = m,
+				arm = arm,
+				armBaseCF = armBaseCF,
+				buildKey = buildKey,
+				tier = netTier,
+				speedMult = activeSpeed,
+				capTag = bb,
+				capLabel = lbl,
+				allCapped = allCapped,
+				partialCapped = partialCapped,
+				ripplePart = ripplePart,
+				splashPos = splashPos,
+				haulFish = haulFish,
+				lastDipPhase = 0,
+				rippleAge = 99,
+			}
+			existingNet = pv.pierNet
+		end
+
+		if existingNet then
+			existingNet.allCapped = allCapped
+			existingNet.partialCapped = partialCapped
+			existingNet.speedMult = activeSpeed
+			if isOwner and allCapped then
+				existingNet.capLabel.Text = "🕸 4h CAP REACHED\nEmpty Bucket!"
+				existingNet.capTag.Enabled = true
+			else
+				existingNet.capTag.Enabled = false
+			end
+		end
+	end
 	syncMarketUpgrades(pv, customerLevel)
 	syncCashPile(pv, registerCash)
 	syncStockDisplay(pv, stockJson)
@@ -1816,11 +2086,18 @@ local function handleAutoRodCatch(payload: any)
 			flyFishToBucket(pv.plotModel, rod.waterPos, fishId, mutation)
 		end
 	else
-		-- Net catch -> fly from plot water into bucket
-		local water = getPart(pv.plotModel, "PlotWater")
-		if water then
-			local startPos = Vector3.new(water.Position.X + 6, water.Position.Y + water.Size.Y * 0.5, water.Position.Z + 8)
-			EffectsController.spawnSplash(startPos, 0.9)
+		-- Net catch -> fly straight from our unified shoreline 3D Pier Net splash point into the Harbor Bucket!
+		local startPos: Vector3? = nil
+		if pv.pierNet and pv.pierNet.model.Parent then
+			startPos = pv.pierNet.splashPos
+		else
+			local water = getPart(pv.plotModel, "PlotWater")
+			if water then
+				startPos = Vector3.new(water.Position.X + 6, water.Position.Y + water.Size.Y * 0.5, water.Position.Z + 8)
+			end
+		end
+		if startPos then
+			EffectsController.spawnSplash(startPos, 0.95)
 			EffectsController.playSoundAt("AutoRodPlop", startPos, { pitch = 0.88 })
 			flyFishToBucket(pv.plotModel, startPos, fishId, mutation)
 		end
@@ -1846,6 +2123,7 @@ local function bindPlot(plotModel: Model)
 		plotModel = plotModel,
 		folder = folder,
 		rods = {},
+		pierNet = nil,
 		autoRodIds = {},
 		autoRodPrompts = {},
 		bagMerchantModel = nil,
@@ -2001,6 +2279,45 @@ function PlotController.Init()
 					pv.trophySpinner:PivotTo(pv.trophySpinnerBaseCF * CFrame.new(0, hover, 0) * CFrame.Angles(0, tNow * 0.95 + pv.plotId, 0))
 				end
 
+				-- Unified Shoreline 3D Pier Net Dipping Animation (submerges into PlotWater, pulses foam ripple & reveals 1-3 basket haul fish!)
+				local pn = pv.pierNet
+				if pn and pn.arm and pn.arm.Parent then
+					if pn.allCapped then
+						pn.arm:PivotTo(pn.armBaseCF * CFrame.Angles(math.rad(14), 0, 0))
+						pn.ripplePart.Transparency = 1
+						for _, fb in ipairs(pn.haulFish) do
+							fb.Transparency = 1
+						end
+					else
+						local dipCycle = math.sin(tNow * (0.95 * pn.speedMult) + pv.plotId)
+						-- Smoothly plunges into PlotWater (-52 deg) & lifts out dripping (-10 deg)!
+						local pitchDeg = -31 + dipCycle * 21
+						pn.arm:PivotTo(pn.armBaseCF * CFrame.Angles(math.rad(pitchDeg), 0, 0))
+
+						-- Trigger a fresh water-surface foam ripple whenever the basket plunges below -42 deg
+						if dipCycle < -0.52 and pn.lastDipPhase >= -0.52 then
+							pn.rippleAge = 0
+						end
+						pn.lastDipPhase = dipCycle
+
+						if pn.rippleAge < 1.05 then
+							pn.rippleAge += dt
+							local frac = math.clamp(pn.rippleAge / 1.05, 0, 1)
+							local dia = (2.6 + pn.tier * 0.7) + frac * (3.2 + pn.tier * 0.6)
+							pn.ripplePart.Size = Vector3.new(0.08, dia, dia)
+							pn.ripplePart.Transparency = 0.36 + frac * 0.64
+						else
+							pn.ripplePart.Transparency = 1
+						end
+
+						-- Reveal gleaming caught fish inside the mesh basket as it lifts back above the waves!
+						local showFish = dipCycle > 0.15
+						for _, fb in ipairs(pn.haulFish) do
+							fb.Transparency = if showFish then 0 else 1
+						end
+					end
+				end
+
 				local aq = pv.aquarium
 				if aq and #aq.swimmers > 0 then
 					local aqDist = if camPos then (camPos - aq.waterCenterCF.Position).Magnitude else 0
@@ -2125,7 +2442,7 @@ function PlotController.Init()
 		end
 	end)
 
-	-- Spawn Public Harbor Plaza Side-Space Showcase Pedestals (Shop Rod Stands & Fusion Crystal Figurines!)
+	-- Spawn Public Harbor Plaza Side-Space Showcase Pedestals (Shop Rod Stands & Coastal Trophy Displays!)
 	task.spawn(function()
 		task.wait(1.0)
 		local plazaFolder = Instance.new("Folder")
@@ -2142,17 +2459,15 @@ function PlotController.Init()
 			shopPos = Vector3.new(38.5, 5.6, 0.0)
 		end
 		local groundY = 3.72
-		-- Prestige Rod Showcase Stands cleanly framing the Harbor Shop wings (zero overlap with Demand Board or Fusion!)
+		-- Prestige Rod Showcase Stands cleanly framing the Harbor Shop wings
 		HarborPropBuilder.buildPlazaRodPedestal(CFrame.new(shopPos.X - 9.5, groundY, shopPos.Z - 14.5), "CaptainRod", "⚓ Harbor Captain Rod").Parent = plazaFolder
 		HarborPropBuilder.buildPlazaRodPedestal(CFrame.new(shopPos.X - 9.5, groundY, shopPos.Z + 14.5), "GoldenBrickRod", "★ Golden Brick Rod").Parent = plazaFolder
 		HarborPropBuilder.buildPlazaRodPedestal(CFrame.new(shopPos.X + 1.5, groundY, shopPos.Z + 22.0), "PrismaticIndexRod", "🌈 Prismatic Index Rod").Parent = plazaFolder
 
-		-- Arcane Crystal Fish Figurines symmetrically flanking the South-wing Fish Fusion Station!
-		local fusionRef = workspace:FindFirstChild("FusionStation", true)
-		if fusionRef then
-			local fPos = if fusionRef:IsA("BasePart") then fusionRef.Position elseif fusionRef:IsA("Model") then fusionRef:GetPivot().Position else Vector3.new(28, 4.2, 24.5)
-			HarborPropBuilder.buildFusionCrystalPedestal(CFrame.new(fPos.X - 10.0, groundY, fPos.Z - 4.5), "SunburstMarlin", "Golden").Parent = plazaFolder
-			HarborPropBuilder.buildFusionCrystalPedestal(CFrame.new(fPos.X + 10.0, groundY, fPos.Z - 4.5), "PoseidonsTridentFish", "Rainbow").Parent = plazaFolder
+		-- Clean Coastal Harbor Barrel & Supply Crate Cluster where the retired Fusion Station stood (zero prompts!)
+		local coastalCluster = HarborPropBuilder.buildPlazaCoastalPropCluster
+		if type(coastalCluster) == "function" then
+			coastalCluster(CFrame.new(28, groundY, 24.5)).Parent = plazaFolder
 		end
 
 		-- Flush Visual Harbor Teleport Pads at public Harbor Stations (ONE central Harbor Plaza hub + Shallow Dock!)

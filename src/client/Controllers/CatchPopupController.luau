@@ -111,7 +111,7 @@ function CatchPopupController.showDelayed(result: any, delaySec: number?)
 end
 
 function CatchPopupController.show(result: any)
-	if result.source ~= "Rod" and result.source ~= "Fusion" then
+	if result.source ~= "Rod" then
 		return
 	end
 
@@ -141,10 +141,7 @@ function CatchPopupController.show(result: any)
 		prismaticPill.Visible = isPrismaticRodCatch
 	end
 
-	if result.source == "Fusion" then
-		bannerLabel.Text = if result.rolledNewMutation then "⚡ MUTATED FUSION! ⚡" else "⚡ FUSION COMPLETE!"
-		bannerLabel.TextColor3 = Color3.fromRGB(206, 132, 255)
-	elseif result.isFirstCatch then
+	if result.isFirstCatch then
 		bannerLabel.Text = "FIRST CATCH!"
 		bannerLabel.TextColor3 = Palette.Colors.Highlight
 	elseif rarity == "Mythic" then
@@ -177,8 +174,15 @@ function CatchPopupController.show(result: any)
 	end
 
 	if popupStroke then
-		popupStroke.Color = if isHighRarity then tier.color else Palette.Colors.OutlineDark
-		popupStroke.Thickness = if rarity == "Mythic" then 4.5 elseif isHighRarity then 3.5 else 3
+		ChunkyUI.clearMutationGradient(popupStroke)
+		if #mutList > 0 then
+			popupStroke.Color = Color3.new(1, 1, 1)
+			popupStroke.Thickness = 4.2
+			ChunkyUI.applyMutationGradient(popupStroke, mutList, { rotation = 22, speed = 1.4 })
+		else
+			popupStroke.Color = if isHighRarity then tier.color else Palette.Colors.OutlineDark
+			popupStroke.Thickness = if rarity == "Mythic" then 4.5 elseif isHighRarity then 3.5 else 3
+		end
 	end
 
 	if type(result.fishId) == "string" and fishViewport then
@@ -214,6 +218,13 @@ function CatchPopupController.show(result: any)
 	end
 
 	nameLabel.Text = tostring(result.displayName)
+	ChunkyUI.clearMutationGradient(nameLabel)
+	if #mutList > 0 then
+		nameLabel.TextColor3 = Color3.new(1, 1, 1)
+		ChunkyUI.applyMutationGradient(nameLabel, mutList, { rotation = 10, speed = 1.35 })
+	else
+		nameLabel.TextColor3 = Palette.Colors.SailCream
+	end
 	rarityBadge.BackgroundColor3 = tier.color
 	rarityText.Text = string.upper(tier.displayName)
 
@@ -227,23 +238,21 @@ function CatchPopupController.show(result: any)
 
 	if #mutList > 0 then
 		local names = {}
-		local bonus = 0
-		local primaryColor = Palette.Colors.Highlight
-		for i, mId in ipairs(mutList) do
+		local product = 1
+		for _, mId in ipairs(mutList) do
 			local info = MutationsConfig.ById[mId]
 			if info then
 				table.insert(names, string.upper(info.displayName))
-				bonus += (info.multiplier - 1)
-				if i == 1 then
-					primaryColor = info.color
-				end
+				product *= info.multiplier
 			end
 		end
-		local totalMult = 1 + bonus
+		local totalMult = math.min(250, product)
 		mutationLabel.Visible = true
 		mutationLabel.Text = string.format("★ %s (x%d VALUE!) ★", table.concat(names, " + "), totalMult)
-		mutationLabel.TextColor3 = if #mutList >= 2 then Color3.fromRGB(255, 224, 72) else primaryColor
+		mutationLabel.TextColor3 = Color3.new(1, 1, 1)
+		ChunkyUI.applyMutationGradient(mutationLabel, mutList, { rotation = 6, speed = 1.55 })
 	else
+		ChunkyUI.clearMutationGradient(mutationLabel)
 		mutationLabel.Visible = false
 	end
 
