@@ -2712,6 +2712,45 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(bowP ~= nil and bowP:FindFirstChild("BowSprayPort") ~= nil, "Boat must have BowSprayPort")
 		assert(bowS ~= nil and bowS:FindFirstChild("BowSprayStarboard") ~= nil, "Boat must have BowSprayStarboard")
 		boat:Destroy()
+
+		-- Trawler anti-moonwalk deck traction, non-colliding HullBase & perimeter guardrails
+		local trawler = BoatBuilder.build("Trawler", CFrame.new(0, 1, 0), 1)
+		local tHull = trawler.PrimaryPart
+		local tDeck = trawler:FindFirstChild("WalkableMainDeckCollider")
+		local tRail = trawler:FindFirstChild("DeckGuardrail_Bow")
+		assert(tHull ~= nil and tHull.CanCollide == false and tHull.CanQuery == false, "Trawler HullBase must be non-colliding & non-queryable")
+		assert(tDeck ~= nil and tDeck:IsA("BasePart") and tDeck.CanCollide == true and tDeck.CustomPhysicalProperties.Friction >= 0.8, "Trawler deck must be high-traction")
+		assert(tRail ~= nil, "Trawler must have DeckGuardrail_Bow")
+		trawler:Destroy()
+	end)
+
+	test("Story NPCs & Messina Trading Company quest progression", function()
+		local NpcsConfig = require(Shared.Config.Npcs)
+		assert(#NpcsConfig.List == 6, "Expected 6 Story NPCs across Harbor & Messina")
+		assert(NpcsConfig.ById.DirectorLorenzo ~= nil and NpcsConfig.ById.CaptainMaris ~= nil, "Missing key NPCs")
+
+		local d = DataService.reconcile({ schemaVersion = 9, level = 12, talkedNpcs = { CaptainMaris = true } })
+		local cq1 = QuestConfig.CompanyQuests[1]
+		local prog1, target1, ready1, locked1 = QuestConfig.getCompanyProgress(cq1, d)
+		assert(prog1 == 1 and target1 == 1 and ready1 == true and locked1 == false, "Talking to CaptainMaris at Lv.12 must ready Company_Charter")
+		assert(QuestConfig.RepeatableById.MessinaCatch5 ~= nil, "Missing MessinaCatch5 daily mission")
+	end)
+
+	test("MessinaVoxelBuilder builds matte MagicaVoxel town & trees with 0 Studs", function()
+		local MessinaVoxelBuilder = require(Shared.Util.MessinaVoxelBuilder)
+		local hq = MessinaVoxelBuilder.buildCompanyHQ(CFrame.new(0, 0, 0))
+		local palm = MessinaVoxelBuilder.buildPalmTree(CFrame.new(20, 0, 0), 1.0)
+		local studCount = 0
+		for _, m in ipairs({ hq, palm }) do
+			for _, d in ipairs(m:GetDescendants()) do
+				if d:IsA("BasePart") and d.TopSurface == Enum.SurfaceType.Studs then
+					studCount += 1
+				end
+			end
+		end
+		assert(studCount == 0, "MessinaVoxelBuilder models must have 0 Studs")
+		hq:Destroy()
+		palm:Destroy()
 	end)
 
 	return {

@@ -30,6 +30,7 @@ export type StoryQuest = {
 	shortTitle: string,
 	prompt: string,
 	target: number,
+	npcId: string?,
 	rewardMoney: number,
 	rewardXp: number,
 	rewardPearls: number,
@@ -116,6 +117,15 @@ local RepeatableMissions: { RepeatableMission } = {
 		rewardXp = 80,
 		rewardPearls = 1,
 	},
+	{
+		id = "MessinaCatch5",
+		title = "Messina Manifest",
+		prompt = "Catch 5 fish in the Straits of Messina",
+		target = 5,
+		rewardMoney = 950,
+		rewardXp = 220,
+		rewardPearls = 2,
+	},
 }
 
 local RepeatableById: { [string]: RepeatableMission } = {}
@@ -130,10 +140,11 @@ local StoryQuests: { StoryQuest } = {
 		id = "Story_FirstRodUpgrade",
 		chapter = 1,
 		minLevel = 1,
-		title = "Upgrade Your Rod",
+		title = "Harbor Briefing & Rod Upgrade",
 		shortTitle = "Upgrade Rod",
-		prompt = "Buy a new Rod or upgrade any Rod to Lv.2+ at the Harbor Shop!",
+		prompt = "Speak with Harbormaster Barnaby at the Plaza & upgrade any Rod to Lv.2+!",
 		target = 1,
+		npcId = "HarbormasterBarnaby",
 		rewardMoney = 350,
 		rewardXp = 90,
 		rewardPearls = 1,
@@ -144,8 +155,9 @@ local StoryQuests: { StoryQuest } = {
 		minLevel = 3,
 		title = "Chasing Shimmer",
 		shortTitle = "Catch 3 Rare+",
-		prompt = "Catch 3 Rare or better fish with your fishing rod!",
+		prompt = "Catch 3 Rare or better fish (visit Old Angler Sal on the West Boulevard for tips)!",
 		target = 3,
+		npcId = "OldAnglerSal",
 		rewardMoney = 650,
 		rewardXp = 160,
 		rewardPearls = 2,
@@ -158,6 +170,7 @@ local StoryQuests: { StoryQuest } = {
 		shortTitle = "Stall Lv.3",
 		prompt = "Upgrade your Market Stall to Level 3!",
 		target = 3,
+		npcId = "HarbormasterBarnaby",
 		rewardMoney = 1500,
 		rewardXp = 260,
 		rewardPearls = 2,
@@ -166,10 +179,11 @@ local StoryQuests: { StoryQuest } = {
 		id = "Story_FirstBoat",
 		chapter = 4,
 		minLevel = 10,
-		title = "Set Sail!",
+		title = "Set Sail with Captain Maris!",
 		shortTitle = "Own a Boat",
-		prompt = "Unlock your first Boat (Rowboat or higher) at the Harbor Shop!",
+		prompt = "Talk to Captain Maris at East Dock & unlock your first Boat at the Harbor Shop!",
 		target = 1,
+		npcId = "CaptainMaris",
 		rewardMoney = 3500,
 		rewardXp = 420,
 		rewardPearls = 3,
@@ -182,6 +196,7 @@ local StoryQuests: { StoryQuest } = {
 		shortTitle = "Coral Bay Fish",
 		prompt = "Sail to Coral Bay Island and catch 8 Coral Bay fish!",
 		target = 8,
+		npcId = "CaptainMaris",
 		rewardMoney = 8000,
 		rewardXp = 650,
 		rewardPearls = 4,
@@ -265,6 +280,93 @@ for _, sq in ipairs(StoryQuests) do
 	StoryById[sq.id] = sq
 end
 
+-- Parallel Messina Maritime Trading Company Quest Line (unlocks Lv. 12+ once player can sail!)
+local CompanyQuests: { StoryQuest } = {
+	{
+		id = "Company_Charter",
+		chapter = 1,
+		minLevel = 12,
+		title = "Messina Charter",
+		shortTitle = "Talk to Maris",
+		prompt = "Speak with Captain Maris at Harbor East Dock to receive your Messina Company Charter!",
+		target = 1,
+		npcId = "CaptainMaris",
+		rewardMoney = 2500,
+		rewardXp = 320,
+		rewardPearls = 2,
+	},
+	{
+		id = "Company_ReportHQ",
+		chapter = 2,
+		minLevel = 12,
+		title = "Welcome to Messina Co.",
+		shortTitle = "Meet Lorenzo",
+		prompt = "Sail northeast to Capo Peloro and report to Director Lorenzo at Messina Trading Co. HQ!",
+		target = 1,
+		npcId = "DirectorLorenzo",
+		rewardMoney = 5000,
+		rewardXp = 520,
+		rewardPearls = 3,
+	},
+	{
+		id = "Company_TameStrait",
+		chapter = 3,
+		minLevel = 14,
+		title = "Taming the Strait",
+		shortTitle = "Messina Catch",
+		prompt = "Speak with Keeper Elena at Torre Faro & catch 5 Straits of Messina fish!",
+		target = 5,
+		npcId = "KeeperElena",
+		rewardMoney = 12000,
+		rewardXp = 850,
+		rewardPearls = 4,
+	},
+	{
+		id = "Company_AeolianRelic",
+		chapter = 4,
+		minLevel = 16,
+		title = "Aeolian Expedition",
+		shortTitle = "Aeolian Chest",
+		prompt = "Meet Explorer Sofia on Aeolian Island & claim 1 Aeolian Relic Chest or Grand Vault!",
+		target = 1,
+		npcId = "ExplorerSofia",
+		rewardMoney = 22000,
+		rewardXp = 1300,
+		rewardPearls = 5,
+	},
+	{
+		id = "Company_BoilingRare",
+		chapter = 5,
+		minLevel = 18,
+		title = "Boiling Current Manifest",
+		shortTitle = "3 Messina Rare+",
+		prompt = "Catch 3 Rare or better fish in the Straits of Messina for the Trading Company!",
+		target = 3,
+		npcId = "DirectorLorenzo",
+		rewardMoney = 42000,
+		rewardXp = 2000,
+		rewardPearls = 6,
+	},
+	{
+		id = "Company_Partner",
+		chapter = 6,
+		minLevel = 22,
+		title = "Messina Company Partner",
+		shortTitle = "Trawler+ & Report",
+		prompt = "Own a Captain's Trawler (or higher) & report to Director Lorenzo at Messina HQ!",
+		target = 1,
+		npcId = "DirectorLorenzo",
+		rewardMoney = 95000,
+		rewardXp = 3600,
+		rewardPearls = 10,
+	},
+}
+
+local CompanyById: { [string]: StoryQuest } = {}
+for _, cq in ipairs(CompanyQuests) do
+	CompanyById[cq.id] = cq
+end
+
 -- Pure shared progress evaluator for StoryQuests (used identically by Server QuestService & Client HudController!)
 local function getStoryProgress(quest: StoryQuest, data: any): (number, number, boolean, boolean)
 	if type(data) ~= "table" then
@@ -319,6 +421,37 @@ local function getStoryProgress(quest: StoryQuest, data: any): (number, number, 
 		prog = math.max(prog, idxCount)
 	elseif quest.id == "Story_MasterFleet" then
 		if type(data.boats) == "table" and (data.boats.SolarYacht == true or data.boats.RoyalSchooner == true) then
+			prog = 1
+		end
+	end
+
+	prog = math.min(quest.target, prog)
+	local ready = (not levelLocked) and (prog >= quest.target)
+	return prog, quest.target, ready, levelLocked
+end
+
+local function getCompanyProgress(quest: StoryQuest, data: any): (number, number, boolean, boolean)
+	if type(data) ~= "table" then
+		return 0, quest.target, false, true
+	end
+	local curLevel = math.max(1, math.floor(tonumber(data.level) or 1))
+	local levelLocked = curLevel < quest.minLevel
+	local savedMap = if type(data.companyQuestProgress) == "table" then data.companyQuestProgress else {}
+	local prog = math.max(0, math.floor(tonumber(savedMap[quest.id]) or 0))
+	local talked = if type(data.talkedNpcs) == "table" then data.talkedNpcs else {}
+
+	if quest.id == "Company_Charter" then
+		if talked.CaptainMaris == true then
+			prog = 1
+		end
+	elseif quest.id == "Company_ReportHQ" then
+		if talked.DirectorLorenzo == true then
+			prog = 1
+		end
+	elseif quest.id == "Company_Partner" then
+		local boats = if type(data.boats) == "table" then data.boats else {}
+		local hasTrawlerPlus = boats.Trawler == true or boats.SolarYacht == true or boats.RoyalSchooner == true
+		if hasTrawlerPlus and talked.DirectorLorenzo == true then
 			prog = 1
 		end
 	end
@@ -395,5 +528,9 @@ return {
 	StoryById = StoryById,
 	AllStoryCompleteIndex = #StoryQuests + 1,
 	getStoryProgress = getStoryProgress,
+	CompanyQuests = CompanyQuests,
+	CompanyById = CompanyById,
+	AllCompanyCompleteIndex = #CompanyQuests + 1,
+	getCompanyProgress = getCompanyProgress,
 	checkActionGate = checkActionGate,
 }

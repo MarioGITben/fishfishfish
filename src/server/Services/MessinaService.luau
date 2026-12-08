@@ -81,6 +81,31 @@ local function getSpotPart(idx: number): BasePart?
 	return if p and p:IsA("BasePart") then p else nil
 end
 
+local function isSpotClear(spot: BasePart): boolean
+	local checkCF = CFrame.new(spot.Position + Vector3.new(0, 4.0, 0))
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore: { Instance } = {}
+	local root = getMessinaRoot()
+	local aeo = if root then root:FindFirstChild("AeolianTreasureIsland") else nil
+	if aeo then
+		for _, ch in ipairs(aeo:GetChildren()) do
+			if ch:IsA("BasePart") or ch.Name == "TreasureSpots"
+				or ch.Name == "MessinaGrandVault" or ch.Name == "AeolianRelicChest_1" or ch.Name == "AeolianRelicChest_2" then
+				table.insert(ignore, ch)
+			end
+		end
+	end
+	params.FilterDescendantsInstances = ignore
+	local hits = workspace:GetPartBoundsInBox(checkCF, Vector3.new(10, 7, 10), params)
+	for _, h in ipairs(hits) do
+		if h.CanCollide and h.Transparency < 0.95 then
+			return false
+		end
+	end
+	return true
+end
+
 local function positionTreasureModel(modelName: string, spotIdx: number)
 	local root = getMessinaRoot()
 	local island = if root then root:FindFirstChild("AeolianTreasureIsland") else nil
@@ -92,7 +117,22 @@ local function positionTreasureModel(modelName: string, spotIdx: number)
 	if not model or not spot then
 		return
 	end
-	local targetCF = CFrame.new(spot.Position + Vector3.new(0, spot.Size.Y * 0.5 + 1.5, 0))
+	-- Ground-snap downward so chests never float or bury beneath terrain/grass!
+	local groundY = spot.Position.Y + spot.Size.Y * 0.5
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.IgnoreWater = true
+	local ignore: { Instance } = { model }
+	for _, nm in ipairs({ "MessinaGrandVault", "AeolianRelicChest_1", "AeolianRelicChest_2", "TreasureSpots" }) do
+		local c = island:FindFirstChild(nm)
+		if c then table.insert(ignore, c) end
+	end
+	rp.FilterDescendantsInstances = ignore
+	local hit = workspace:Raycast(spot.Position + Vector3.new(0, 12, 0), Vector3.new(0, -24, 0), rp)
+	if hit then
+		groundY = hit.Position.Y
+	end
+	local targetCF = CFrame.new(Vector3.new(spot.Position.X, groundY + 1.5, spot.Position.Z))
 		* (spot.CFrame - spot.CFrame.Position)
 	if model:IsA("Model") then
 		model:PivotTo(targetCF)
@@ -134,7 +174,17 @@ local function relocateSingleChest(slotIndex: number)
 	local candidates: { number } = {}
 	for i = 1, totalSpots do
 		if not used[i] and i ~= activeSpotIndices[slotIndex] then
-			table.insert(candidates, i)
+			local sp = getSpotPart(i)
+			if not sp or isSpotClear(sp) then
+				table.insert(candidates, i)
+			end
+		end
+	end
+	if #candidates == 0 then
+		for i = 1, totalSpots do
+			if not used[i] and i ~= activeSpotIndices[slotIndex] then
+				table.insert(candidates, i)
+			end
 		end
 	end
 	if #candidates > 0 then
@@ -239,6 +289,11 @@ function MessinaService.handleClaimTreasure(player: Player, chestId: any)
 	if pearls > 0 then
 		DataService.addPearls(player, pearls)
 	end
+	if type(data.companyQuestProgress) ~= "table" then
+		data.companyQuestProgress = {}
+	end
+	data.companyQuestProgress.Company_AeolianRelic = 1
+	DataService.syncClient(player)
 
 	local pearlSuffix = if pearls > 0 then string.format(" + %d Pearls!", pearls) else "!"
 	Net.get("UpgradeFeedback"):FireClient(player, {

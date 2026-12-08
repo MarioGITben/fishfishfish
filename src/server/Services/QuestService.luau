@@ -182,10 +182,10 @@ function QuestService.ensureDailyMissionReset(data: any, nowSec: number?): boole
 	end
 	local todayKey = QuestConfig.getDailyMissionDayKey(nowSec)
 	if type(data.missions) ~= "table" then
-		data.missions = { Catch10 = 0, Sell10 = 0, CatchRare = 0 }
+		data.missions = { Catch10 = 0, Sell10 = 0, CatchRare = 0, MessinaCatch5 = 0 }
 	end
 	if type(data.missionCompletions) ~= "table" then
-		data.missionCompletions = { Catch10 = 0, Sell10 = 0, CatchRare = 0 }
+		data.missionCompletions = { Catch10 = 0, Sell10 = 0, CatchRare = 0, MessinaCatch5 = 0 }
 	end
 	if tonumber(data.missionResetDay) ~= todayKey then
 		data.missionResetDay = todayKey
@@ -384,6 +384,95 @@ function QuestService.claimStoryQuest(player: Player): (boolean, string)
 	return true, "Claimed " .. sq.id
 end
 
+local function bumpCompanyProgress(player: Player, questId: string, delta: number)
+	local data = DataService.get(player)
+	local cq = QuestConfig.CompanyById[questId]
+	if not data or not cq or delta <= 0 then
+		return
+	end
+	if type(data.companyQuestProgress) ~= "table" then
+		data.companyQuestProgress = {}
+	end
+	local cur = math.max(0, math.floor(tonumber(data.companyQuestProgress[questId]) or 0))
+	if cur >= cq.target then
+		return
+	end
+	data.companyQuestProgress[questId] = math.min(cq.target, cur + delta)
+	DataService.syncClient(player)
+end
+
+function QuestService.onNpcTalked(player: Player, npcId: string)
+	local data = DataService.get(player)
+	if not data or type(npcId) ~= "string" then
+		return
+	end
+	if type(data.talkedNpcs) ~= "table" then
+		data.talkedNpcs = {}
+	end
+	if data.talkedNpcs[npcId] ~= true then
+		data.talkedNpcs[npcId] = true
+		DataService.syncClient(player)
+	end
+end
+
+function QuestService.claimCompanyQuest(player: Player): (boolean, string)
+	local data = DataService.get(player)
+	if not data then
+		return false, "No profile"
+	end
+	local idx = math.max(1, math.floor(tonumber(data.companyQuestIndex) or 1))
+	local cq = QuestConfig.CompanyQuests[idx]
+	if not cq then
+		return false, "All Messina Company contracts completed"
+	end
+	local prog, target, ready, levelLocked = QuestConfig.getCompanyProgress(cq, data)
+	if levelLocked then
+		Net.get("ActionError"):FireClient(player, {
+			code = "CompanyQuestLocked",
+			message = string.format("Reach Lv.%d to unlock %s!", cq.minLevel, cq.title),
+		})
+		return false, "Level locked"
+	end
+	if not ready then
+		Net.get("ActionError"):FireClient(player, {
+			code = "CompanyQuestIncomplete",
+			message = string.format("%s not ready yet! (%d/%d)", cq.title, prog, target),
+		})
+		return false, "Incomplete"
+	end
+
+	data.companyQuestIndex = math.min(QuestConfig.AllCompanyCompleteIndex, idx + 1)
+	if cq.rewardMoney > 0 then
+		DataService.addMoney(player, cq.rewardMoney)
+	end
+	local xpTxt = ""
+	if cq.rewardXp > 0 then
+		DataService.addXp(player, cq.rewardXp)
+		xpTxt = " | +" .. tostring(cq.rewardXp) .. " XP"
+	end
+	local pearlTxt = ""
+	if cq.rewardPearls > 0 then
+		DataService.addPearls(player, cq.rewardPearls)
+		Net.get("PearlDropped"):FireClient(player, { amount = cq.rewardPearls, source = "CompanyQuest" })
+		pearlTxt = " + " .. tostring(cq.rewardPearls) .. "🦪"
+	end
+	DataService.syncClient(player)
+	DataService.saveNow(player)
+
+	local nextCq = QuestConfig.CompanyQuests[data.companyQuestIndex]
+	local nextSubtitle = if nextCq
+		then string.format("Next Contract: %s!", nextCq.title)
+		else "Messina Company Partner! +10% Export Desk Unlocked!"
+
+	Net.get("RewardClaimed"):FireClient(player, {
+		title = string.format("⚓ Messina Contract %d Complete!", cq.chapter),
+		rewardText = string.format("+$%d%s%s", cq.rewardMoney, xpTxt, pearlTxt),
+		icon = "⚓",
+		subtitle = nextSubtitle,
+	})
+	return true, "Claimed " .. cq.id
+end
+
 function QuestService.Init()
 	DataService.onProfileLoaded(function(player, data)
 		if QuestService.ensureDailyMissionReset(data) then
@@ -413,6 +502,12 @@ function QuestService.Init()
 					bumpStoryProgress(player, "Story_CoralVoyage", 1)
 				elseif fInfo.zone == "MythicZone" then
 					bumpStoryProgress(player, "Story_MythicVoyage", 1)
+				elseif fInfo.zone == "MessinaStraits" then
+					bumpMission(player, "MessinaCatch5", 1)
+					bumpCompanyProgress(player, "Company_TameStrait", 1)
+					if RarityConfig.RareOrBetter[caught.rarity] == true then
+						bumpCompanyProgress(player, "Company_BoilingRare", 1)
+					end
 				end
 			end
 		end
@@ -453,6 +548,13 @@ function QuestService.Init()
 			return
 		end
 		QuestService.claimStoryQuest(player)
+	end)
+
+	Net.get("ClaimCompanyQuest").OnServerEvent:Connect(function(player)
+		if not RateLimiter.allow(player, "ClaimCompanyQuest", 0.4) then
+			return
+		end
+		QuestService.claimCompanyQuest(player)
 	end)
 end
 

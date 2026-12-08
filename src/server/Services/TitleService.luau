@@ -303,18 +303,18 @@ function TitleService.applyOverheadTitle(player: Player, data: DataService.Playe
 		return
 	end
 
-	-- Pixel-Art Title Plaque BillboardGui (matches Inventory Titles Tab 1:1!)
+	-- Compact Ornate RPG Title Banner BillboardGui (world-space scaled so it never overwhelms zoomed-out cameras!)
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "HarborPlayerTitle"
 	bb.Adornee = head
 	bb.AlwaysOnTop = false -- CRITICAL: world BillboardGuis must keep AlwaysOnTop = false for crisp occlusion & Studio rendering
-	bb.MaxDistance = 72
-	bb.StudsOffset = Vector3.new(0, TITLE_OFFSET_Y + 0.30, 0)
-	bb.Size = UDim2.fromOffset(250, 84)
+	bb.MaxDistance = 64
+	bb.StudsOffset = Vector3.new(0, 2.35, 0)
+	bb.Size = UDim2.fromScale(4.6, 0.96)
 	bb.LightInfluence = 0
 	bb:SetAttribute("TitleId", def.id)
 	bb:SetAttribute("VfxStyle", def.vfxStyle)
-	bb:SetAttribute("BaseOffsetY", TITLE_OFFSET_Y + 0.30)
+	bb:SetAttribute("BaseOffsetY", 2.35)
 	bb.Parent = head
 
 	TitleBadgeBuilder.build(def.id, bb, "Overhead")

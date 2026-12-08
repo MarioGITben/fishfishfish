@@ -172,7 +172,8 @@ local function applyServerGameplayState(st: CycleState, syncLighting: boolean)
 end
 
 local function tunePostProcessing()
-	-- Balanced cozy harbor daylight: prevents washed-out white stalls/shops/boardwalk!
+	-- Balanced cozy harbor daylight + authentic Mediterranean latitude (Strait of Messina 38.2°N)
+	Lighting.GeographicLatitude = 38.2
 	Lighting.ExposureCompensation = -0.18
 	Lighting.EnvironmentDiffuseScale = 0.65
 	Lighting.EnvironmentSpecularScale = 0.45

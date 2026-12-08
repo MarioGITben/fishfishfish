@@ -79,34 +79,34 @@ WorldCycleMath.SUNRISE_WATER_TINT = Color3.fromRGB(255, 208, 176)
 WorldCycleMath.SUNSET_WATER_TINT = Color3.fromRGB(255, 198, 156)
 WorldCycleMath.NIGHT_WATER_TINT = Color3.fromRGB(24, 58, 112)
 
--- Audited pure skybox texture packs (zero scripts, CelestialBodiesShown = true everywhere so the real moving Sun & Moon glide smoothly!)
--- Sunrise & Day both use the classic coastal rocky-mountains skybox (4524901329..4524901978) tinted warmly by Atmosphere/SunRays/Clouds!
+-- Clean orb-free seamless sky dome across all phases (eliminates duplicate baked skybox sun/moon orb
+-- and twilight skybox pop while Atmosphere, SunRays & volumetric Terrain.Clouds paint Sunrise/Day/Sunset/Night!)
 WorldCycleMath.SKY_PACKS = {
 	Sunrise = {
-		Bk = "rbxassetid://4524901329",
-		Dn = "rbxassetid://4524901421",
-		Ft = "rbxassetid://4524901557",
-		Lf = "rbxassetid://4524901687",
-		Rt = "rbxassetid://4524901829",
-		Up = "rbxassetid://4524901978",
+		Bk = "rbxassetid://6444884337",
+		Dn = "rbxassetid://6444884785",
+		Ft = "rbxassetid://6444884337",
+		Lf = "rbxassetid://6444884337",
+		Rt = "rbxassetid://6444884337",
+		Up = "rbxassetid://6412503613",
 		CelestialBodiesShown = true,
 		SunAngularSize = 17,
 		MoonAngularSize = 12,
 		StarCount = 1400,
 	},
 	Day = {
-		Bk = "rbxassetid://4524901329",
-		Dn = "rbxassetid://4524901421",
-		Ft = "rbxassetid://4524901557",
-		Lf = "rbxassetid://4524901687",
-		Rt = "rbxassetid://4524901829",
-		Up = "rbxassetid://4524901978",
+		Bk = "rbxassetid://6444884337",
+		Dn = "rbxassetid://6444884785",
+		Ft = "rbxassetid://6444884337",
+		Lf = "rbxassetid://6444884337",
+		Rt = "rbxassetid://6444884337",
+		Up = "rbxassetid://6412503613",
 		CelestialBodiesShown = true,
 		SunAngularSize = 14,
 		MoonAngularSize = 11,
 		StarCount = 3200,
 	},
-	-- Seamless starry Night Tide sky dome (vivid moon + 3,800 stars!)
+	-- Seamless starry Night Tide sky dome (single crisp moon + 3,800 stars!)
 	Night = {
 		Bk = "rbxassetid://6444884337",
 		Dn = "rbxassetid://6444884785",

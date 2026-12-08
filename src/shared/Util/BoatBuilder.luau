@@ -130,9 +130,11 @@ local function makeHullBase(size: Vector3, cf: CFrame, color: Color3, parent: In
 	p.TopSurface = Enum.SurfaceType.Smooth
 	p.BottomSurface = Enum.SurfaceType.Smooth
 	p.Anchored = true
-	p.CanCollide = true
+	-- Keep HullBase non-colliding & non-queryable so its invisible physics root NEVER interferes with wave-bobbing WalkableMainDeckCollider!
+	p.CanCollide = false
+	p.CanQuery = false
 	p.RootPriority = 10
-	p.CustomPhysicalProperties = PhysicalProperties.new(0.8, 0.0, 0.0, 1.0, 1.0)
+	p.CustomPhysicalProperties = PhysicalProperties.new(0.8, 0.7, 0.0, 1.0, 1.0)
 	p.Parent = parent
 
 	local centerAtt = Instance.new("Attachment")
@@ -4163,6 +4165,8 @@ local function addWalkableMainDeck(originCF: CFrame, hull: BasePart, deckW: numb
 	})
 	deck.CanCollide = true
 	deck.CanQuery = true
+	-- High non-slip marine deck traction so standing/walking avatars never slide or moonwalk on swells!
+	deck.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.85, 0.0, 1.0, 1.0)
 	local w = Instance.new("WeldConstraint")
 	w.Part0 = hull
 	w.Part1 = deck
@@ -4233,7 +4237,7 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 		local rowboatOrigin = originCF * CFrame.new(0, rowboatDraftStud, 0)
 		buildRowboatVoxels(rowboatOrigin, info, visualContainer)
 		scaleContainerAroundOrigin(rowboatOrigin, visualContainer, boatScale)
-		addWalkableMainDeck(originCF, hull, 3.8 * boatScale, 11.4 * boatScale, 0.05 * boatScale + rowboatDraftStud, 0)
+		addWalkableMainDeck(originCF, hull, 3.8 * boatScale, 11.4 * boatScale, 0.22 * boatScale + rowboatDraftStud, 0)
 		-- Seat top (Y + 0.35) sits 100% flush with ThwartBench_2 top (0.79 * boatScale + rowboatDraftStud) so player never floats!
 		local benchTopY = 0.79 * boatScale + rowboatDraftStud
 		local seat = makeSeat("DriverSeat", originCF * CFrame.new(0, benchTopY - 0.35, 0.0), C_WOOD_DARK, model, hull, true)
@@ -4263,6 +4267,8 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 		buildTrawlerVoxels(originCF, info, visualContainer)
 		scaleContainerAroundOrigin(originCF, visualContainer, boatScale)
 		addWalkableMainDeck(originCF, hull, 6.8 * boatScale, 17.6 * boatScale, 0.72 * boatScale, 0.5 * boatScale)
+		-- Invisible perimeter gunwale & bow guardrails so avatars walking toward the Trawler's flared V-bow never clip off into freefall/moonwalk!
+		addDeckGuardrails(originCF, hull, 3.45 * boatScale, -7.8 * boatScale, 8.8 * boatScale, 0.72 * boatScale, 2.8)
 		-- 4 flush invisible co-op seats: Captain at Helm (flush on HelmSeatCushion!), 1 Forward Console Lounge, 2 Aft Transom Bench!
 		local seatsToHide: { BasePart } = {
 			makeSeat("DriverSeat", originCF * CFrame.new(0, 2.38 * boatScale - 0.37, 2.70 * boatScale), C_YELLOW, model, hull, true),

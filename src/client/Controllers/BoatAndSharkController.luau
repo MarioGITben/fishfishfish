@@ -922,6 +922,16 @@ local function wireCoralPrompt(prompt: ProximityPrompt)
 			local chestId = prompt:GetAttribute("ChestId") or (if prompt.Parent then prompt.Parent.Name else "MessinaGrandVault")
 			Net.get("ClaimMessinaTreasure"):FireServer(chestId)
 		end)
+	elseif prompt.Name == "ExamineAncientSeal" then
+		prompt.Triggered:Connect(function()
+			EffectsController.playSound("RareHarmonic")
+			ToastQueue.push({
+				text = "✨ Ancient Sealed Vault — Something powerful slumbers beneath these runes... (Coming Soon!)",
+				color = Palette.Colors.HeaderGold,
+				duration = 3.2,
+				mergeKey = "AncientSeal",
+			})
+		end)
 	elseif prompt.Name == "ReturnBoatPrompt" then
 		-- Return home from Coral Bay is strictly via interacting with your parked Boat!
 		prompt.Enabled = false
@@ -1407,8 +1417,8 @@ function BoatAndSharkController.Init()
 			leftBoostScale.Scale = math.clamp(vpH / 520, 0.68, 1.0)
 		end
 		if leftBoostBtn then
-			local boostAnchorY = if vpH < 450 then 0.66 else 0.52
-			leftBoostBtn.Position = UDim2.new(0, 12, boostAnchorY, 0)
+			local boostAnchorY = if vpH < 450 then 0.60 else 0.56
+			leftBoostBtn.Position = UDim2.new(1, -14, boostAnchorY, 0)
 		end
 	end
 	local function hookCompassCam()
@@ -1424,12 +1434,12 @@ function BoatAndSharkController.Init()
 	end)
 	hookCompassCam()
 
-	-- 2B. Minimal Left-Side Vertical Icon-Only Boost Bar (Clean Dark Border — Zero Yellow! PC Shift, Click/Hold & Mobile Touch!)
+	-- 2B. Minimal Right-Side Vertical Icon-Only Boost Bar (PC Shift, Click/Hold!)
 	leftBoostBtn = Instance.new("TextButton")
 	leftBoostBtn.Name = "LeftBoatBoostBtn"
 	leftBoostBtn.Size = UDim2.fromOffset(44, 154)
-	leftBoostBtn.Position = UDim2.new(0, 14, 0.5, 0)
-	leftBoostBtn.AnchorPoint = Vector2.new(0, 0.5)
+	leftBoostBtn.Position = UDim2.new(1, -14, 0.56, 0)
+	leftBoostBtn.AnchorPoint = Vector2.new(1, 0.5)
 	leftBoostBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
 	leftBoostBtn.BorderSizePixel = 0
 	leftBoostBtn.Text = ""
@@ -1493,13 +1503,12 @@ function BoatAndSharkController.Init()
 	leftBoostIconScale.Scale = 1
 	leftBoostIconScale.Parent = leftBoostIcon
 
-	-- 2D. Model-Specific Toggleable Boat Lights Button (💡 + [K] hotkey on PC — also works while standing on own deck!)
-	-- (Global 👁 Hide HUD toggle + [U] hotkey is now unified across on-foot & driving in HudController + UIState!)
+	-- 2D. Model-Specific Toggleable Boat Lights Button (💡 + [K] hotkey on PC — Right-Side Stack!)
 	boatLightToggleBtn = Instance.new("TextButton")
 	boatLightToggleBtn.Name = "BoatLightToggleBtn"
 	boatLightToggleBtn.Size = UDim2.fromOffset(36, 36)
-	boatLightToggleBtn.Position = UDim2.new(0, 16, 0.5, 146)
-	boatLightToggleBtn.AnchorPoint = Vector2.new(0, 0.5)
+	boatLightToggleBtn.Position = UDim2.new(1, -18, 0.56, 104)
+	boatLightToggleBtn.AnchorPoint = Vector2.new(1, 0.5)
 	boatLightToggleBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
 	boatLightToggleBtn.BackgroundTransparency = 0.16
 	boatLightToggleBtn.BorderSizePixel = 0
@@ -1511,6 +1520,10 @@ function BoatAndSharkController.Init()
 	boatLightToggleBtn.Visible = false
 	boatLightToggleBtn.ZIndex = 44
 	boatLightToggleBtn.Parent = overlayGui
+	local lightScale = Instance.new("UIScale")
+	lightScale.Name = "LightScale"
+	lightScale.Scale = 1
+	lightScale.Parent = boatLightToggleBtn
 	local lightCorner = Instance.new("UICorner")
 	lightCorner.CornerRadius = UDim.new(1, 0)
 	lightCorner.Parent = boatLightToggleBtn
@@ -1520,13 +1533,13 @@ function BoatAndSharkController.Init()
 	boatLightStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	boatLightStroke.Parent = boatLightToggleBtn
 
-	-- 2E. Offshore Ghost Courier Button (Strictly shown ONLY when Chest Lv.1+ AND Boat Tier 3+ AND exploring offshore!)
+	-- 2E. Offshore Ghost Courier Button (Right-Side Responsive — Strictly shown ONLY when Chest Lv.1+ AND Boat Tier 3+ AND offshore!)
 	deliverCourierBtn = ChunkyUI.createGlossyButton({
 		name = "DeliverCourierBtn",
 		text = "👻 COURIER (0)",
 		size = UDim2.fromOffset(136, 38),
-		position = UDim2.new(0, 16, 1, -112),
-		anchorPoint = Vector2.new(0, 1),
+		position = UDim2.new(1, -14, 1, -108),
+		anchorPoint = Vector2.new(1, 1),
 		color = Color3.fromRGB(36, 154, 194),
 		textSize = 12,
 		parent = overlayGui,
@@ -1541,6 +1554,12 @@ function BoatAndSharkController.Init()
 	})
 	deliverCourierBtn.Visible = false
 	deliverCourierStroke = ChunkyUI.addStroke(deliverCourierBtn, 2.2, Color3.fromRGB(112, 242, 255))
+	local courierScale = deliverCourierBtn:FindFirstChildOfClass("UIScale")
+	if not courierScale then
+		courierScale = Instance.new("UIScale")
+		courierScale.Scale = 1
+		courierScale.Parent = deliverCourierBtn
+	end
 
 	-- Live-Tracking Ghost Courier Skiff Animation:
 	-- Fades in from sea mist -> glides smoothly alongside the player's boat -> opens mini-chest to load fish -> drifts toward Harbor & fades out!
@@ -1839,15 +1858,18 @@ function BoatAndSharkController.Init()
 			stroke = true,
 		})
 
-		-- Level 1 Boat: Left/Right Arrow Steering Cluster (Bottom-Left)
+		-- Level 1 Boat: Left/Right Arrow Steering Cluster (Bottom-Left, responsive mobile UIScale)
 		local lv1ArrowBox = Instance.new("Frame")
 		lv1ArrowBox.Name = "Lv1ArrowSteer"
 		lv1ArrowBox.Size = UDim2.fromOffset(144, 68)
-		lv1ArrowBox.Position = UDim2.new(0, 18, 1, -22)
+		lv1ArrowBox.Position = UDim2.new(0, 16, 1, -20)
 		lv1ArrowBox.AnchorPoint = Vector2.new(0, 1)
 		lv1ArrowBox.BackgroundTransparency = 1
 		lv1ArrowBox.ZIndex = 35
 		lv1ArrowBox.Parent = mobileDriveHud
+		local lv1ArrowScale = Instance.new("UIScale")
+		lv1ArrowScale.Scale = 1
+		lv1ArrowScale.Parent = lv1ArrowBox
 
 		local function mkDriveBtn(name: string, text: string, size: UDim2, pos: UDim2, anchor: Vector2, bgCol: Color3, parentInst: Instance): (TextButton, UIStroke)
 			local btn = Instance.new("TextButton")
@@ -1871,15 +1893,18 @@ function BoatAndSharkController.Init()
 		local arrowLeftBtn, arrowLeftStroke = mkDriveBtn("ArrowLeftBtn", "◀", UDim2.fromOffset(66, 66), UDim2.fromOffset(0, 0), Vector2.new(0, 0), Palette.Colors.DarkCardBg, lv1ArrowBox)
 		local arrowRightBtn, arrowRightStroke = mkDriveBtn("ArrowRightBtn", "▶", UDim2.fromOffset(66, 66), UDim2.fromOffset(76, 0), Vector2.new(0, 0), Palette.Colors.DarkCardBg, lv1ArrowBox)
 
-		-- Level 2-5 Boats: Interactive Rotating Ship's Helm (Bottom-Left)
+		-- Level 2-5 Boats: Interactive Rotating Ship's Helm (Bottom-Left, responsive mobile UIScale)
 		local helmContainer = Instance.new("Frame")
 		helmContainer.Name = "HelmSteerContainer"
 		helmContainer.Size = UDim2.fromOffset(140, 152)
-		helmContainer.Position = UDim2.new(0, 18, 1, -18)
+		helmContainer.Position = UDim2.new(0, 16, 1, -18)
 		helmContainer.AnchorPoint = Vector2.new(0, 1)
 		helmContainer.BackgroundTransparency = 1
 		helmContainer.ZIndex = 35
 		helmContainer.Parent = mobileDriveHud
+		local helmScale = Instance.new("UIScale")
+		helmScale.Scale = 1
+		helmScale.Parent = helmContainer
 
 		local rudderBg = Instance.new("Frame")
 		rudderBg.Name = "RudderTrack"
@@ -1986,15 +2011,18 @@ function BoatAndSharkController.Init()
 			end
 		end
 
-		-- Right-Side Throttle + Cruise + Boost Cluster (Bottom-Right, clear of Roblox Jump)
+		-- Right-Side Throttle + Cruise + Boost Cluster (Bottom-Right, clear of Roblox Jump, responsive mobile UIScale)
 		local rightDriveBox = Instance.new("Frame")
 		rightDriveBox.Name = "RightDriveCluster"
 		rightDriveBox.Size = UDim2.fromOffset(154, 154)
-		rightDriveBox.Position = UDim2.new(1, -18, 1, -98)
+		rightDriveBox.Position = UDim2.new(1, -14, 1, -88)
 		rightDriveBox.AnchorPoint = Vector2.new(1, 1)
 		rightDriveBox.BackgroundTransparency = 1
 		rightDriveBox.ZIndex = 35
 		rightDriveBox.Parent = mobileDriveHud
+		local rightDriveScale = Instance.new("UIScale")
+		rightDriveScale.Scale = 1
+		rightDriveScale.Parent = rightDriveBox
 
 		local cruiseBtn, cruiseStroke = mkDriveBtn("CruiseBtn", "CRUISE", UDim2.fromOffset(72, 26), UDim2.fromOffset(82, 0), Vector2.new(0, 0), Palette.Colors.DarkPanelBg, rightDriveBox)
 		cruiseBtn.TextSize = 11
@@ -2260,21 +2288,56 @@ function BoatAndSharkController.Init()
 			leftBoostScale.Scale = 1.0
 		end
 		local cam = workspace.CurrentCamera
+		local vpW = if cam then cam.ViewportSize.X else 1280
 		local vpH = if cam then cam.ViewportSize.Y else 720
 		local bScale = math.clamp(vpH / 520, 0.68, 1.0)
-		local boostAnchorY = if vpH < 450 then 0.66 else 0.52
-		leftBoostBtn.Position = UDim2.new(0, 12, boostAnchorY, 0)
+		local mobileScale = math.clamp(math.min(vpW / 860, vpH / 460), 0.68, 1.0)
+		local boostAnchorY = if vpH < 450 then 0.60 else 0.56
+		leftBoostBtn.Position = UDim2.new(1, -14, boostAnchorY, 0)
 		leftBoostScale.Scale = bScale
+
+		-- Responsive mobile driving cluster scaling (zero overlap on compact 667x375 / 844x390 phones!)
+		lv1ArrowScale.Scale = mobileScale
+		helmScale.Scale = mobileScale
+		rightDriveScale.Scale = mobileScale
+		local driveBottomOff = if vpH < 440 then 78 else 96
+		rightDriveBox.Position = UDim2.new(1, -14, 1, -driveBottomOff)
+		local scaledDriveH = math.floor(154 * mobileScale)
+
 		local lightOffsetY = if showBoost
 			then math.floor(96 * bScale) + 8
 			else 0
+		lightScale.Scale = if isTouch then math.clamp(mobileScale * 1.06, 0.78, 1.0) else bScale
 
 		local showLightBtn = isSeatedInBoat and isBoatDriver and (not hideAll)
 		boatLightToggleBtn.Visible = showLightBtn
 		if showLightBtn then
-			-- Clean dedicated left-edge spot directly under boost bar (or centered left when no boost) — zero crowding!
-			boatLightToggleBtn.Position = UDim2.new(0, 16, if isTouch then 0.42 else boostAnchorY, lightOffsetY)
+			if isTouch then
+				-- Right edge cleanly above mobile throttle/boost cluster!
+				boatLightToggleBtn.AnchorPoint = Vector2.new(1, 1)
+				boatLightToggleBtn.Position = UDim2.new(1, -14, 1, -(driveBottomOff + scaledDriveH + 10))
+			else
+				-- Right edge directly centered beneath the vertical boost bar (or mid-right when no boost)
+				boatLightToggleBtn.AnchorPoint = Vector2.new(1, 0.5)
+				boatLightToggleBtn.Position = UDim2.new(1, -18, boostAnchorY, lightOffsetY)
+			end
 			refreshBoatLightButtonStyle()
+		end
+
+		-- Right-edge Ghost Courier button positioning (responsive on phones & clear of mobile drive cluster!)
+		if deliverCourierBtn then
+			if courierScale then
+				courierScale.Scale = if isTouch then math.clamp(mobileScale, 0.76, 0.94) else 1.0
+			end
+			deliverCourierBtn.AnchorPoint = Vector2.new(1, 1)
+			if isTouch and showMobileDrive then
+				local lightW = if showLightBtn then (math.floor(36 * lightScale.Scale) + 8) else 0
+				deliverCourierBtn.Position = UDim2.new(1, -(14 + lightW), 1, -(driveBottomOff + scaledDriveH + 10))
+			elseif isTouch then
+				deliverCourierBtn.Position = UDim2.new(1, -14, 1, -92)
+			else
+				deliverCourierBtn.Position = UDim2.new(1, -14, 1, -108)
+			end
 		end
 	end
 

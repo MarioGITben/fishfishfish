@@ -116,6 +116,8 @@ local SFX: { [string]: SfxDef } = {
 	MenuClose = { id = "rbxassetid://9126015484", pitch = 1.02, volume = 0.16, jitter = 0.03, minGap = 0.08 },
 	ToggleOn = { id = "rbxassetid://7381723941", pitch = 1.36, volume = 0.34, jitter = 0.02, minGap = 0.06 },
 	ToggleOff = { id = "rbxassetid://7381723941", pitch = 0.84, volume = 0.30, jitter = 0.02, minGap = 0.06 },
+	SettingsOn = { id = "rbxassetid://92708987611847", pitch = 1.26, volume = 0.22, jitter = 0.02, minGap = 0.05 },
+	SettingsOff = { id = "rbxassetid://92708987611847", pitch = 0.94, volume = 0.20, jitter = 0.02, minGap = 0.05 },
 	FishLock = { id = "rbxassetid://9125478705", pitch = 1.38, volume = 0.38, jitter = 0.03, minGap = 0.06 },
 	FishUnlock = { id = "rbxassetid://9125478705", pitch = 0.88, volume = 0.34, jitter = 0.03, minGap = 0.06 },
 	UiError = { id = "rbxassetid://76139149036816", pitch = 1.00, volume = 0.46, jitter = 0.02, minGap = 0.12 },

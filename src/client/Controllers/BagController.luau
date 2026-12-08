@@ -1847,7 +1847,7 @@ function BagController.refresh(state: any)
 				local progTxt = TitlesConfig.getProgressText(def.id, state)
 				local sLbl = ChunkyUI.createLabel({
 					name = "Sub",
-					text = if unlocked then (def.requirementText .. "  •  ✨ Pixel Plaque") else progTxt,
+					text = if unlocked then def.requirementText else progTxt,
 					size = UDim2.new(1, -308, 0, 44),
 					position = UDim2.new(0, 190, 0, 36),
 					textColor = if unlocked then Color3.fromRGB(168, 236, 186) else Palette.Colors.DarkMutedText,

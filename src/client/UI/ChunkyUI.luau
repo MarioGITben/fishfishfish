@@ -425,6 +425,7 @@ function ChunkyUI.createGlossyButton(props: {
 	cornerRadius: UDim?,
 	parent: Instance,
 	zIndex: number?,
+	silentClick: boolean?,
 	onClick: (() -> ())?,
 }): TextButton
 	local useFont = props.font or Palette.Fonts.Heading
@@ -506,8 +507,11 @@ function ChunkyUI.createGlossyButton(props: {
 
 	if props.onClick then
 		local cb = props.onClick
+		local silentClick = props.silentClick == true
 		btn.Activated:Connect(function()
-			playUiClick()
+			if not silentClick then
+				playUiClick()
+			end
 			cb()
 		end)
 	end
@@ -1039,6 +1043,7 @@ function ChunkyUI.createBannerButton(props: {
 	uiScale.Parent = btn
 	btn.MouseEnter:Connect(function()
 		st.Color = Palette.Colors.HarborBrass
+		playUiHover()
 	end)
 	btn.MouseButton1Down:Connect(function()
 		TweenService:Create(uiScale, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 0.95 }):Play()
@@ -1127,6 +1132,7 @@ function ChunkyUI.createDetachedTab(props: {
 	btn.MouseEnter:Connect(function()
 		prevCol = st.Color
 		st.Color = Palette.Colors.HarborBrass
+		playUiHover()
 	end)
 	btn.MouseLeave:Connect(function()
 		st.Color = prevCol

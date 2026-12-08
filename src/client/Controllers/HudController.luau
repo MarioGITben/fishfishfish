@@ -170,7 +170,7 @@ type SideQuestRow = {
 	barFill: Frame,
 	barTrack: Frame,
 	rewardLabel: TextLabel,
-	actionKind: "ClaimStoryQuest" | "ClaimMission" | "OpenQuests",
+	actionKind: "ClaimStoryQuest" | "ClaimCompanyQuest" | "ClaimMission" | "OpenQuests",
 	missionId: string?,
 	lastProgressKey: string,
 	lastFrac: number,
@@ -399,6 +399,14 @@ function HudController.getClaimableMissionCount(state: any): number
 		if sq then
 			local _, _, sqReady = QuestConfig.getStoryProgress(sq, state)
 			if sqReady then
+				count += 1
+			end
+		end
+		local cqIdx = math.max(1, math.floor(tonumber(state.companyQuestIndex) or 1))
+		local cq = QuestConfig.CompanyQuests[cqIdx]
+		if cq then
+			local _, _, cqReady = QuestConfig.getCompanyProgress(cq, state)
+			if cqReady then
 				count += 1
 			end
 		end
@@ -1948,6 +1956,13 @@ local function computeMissionsSignature(state: any): string
 		local sp, st, sr, sl = QuestConfig.getStoryProgress(sq, state)
 		sqSig = string.format("%s:%d/%d:%s:%s", sq.id, sp, st, tostring(sr), tostring(sl))
 	end
+	local cqIdx = math.max(1, math.floor(tonumber(state.companyQuestIndex) or 1))
+	local cq = QuestConfig.CompanyQuests[cqIdx]
+	local cqSig = "DONE"
+	if cq then
+		local cp, ct, cr, cl = QuestConfig.getCompanyProgress(cq, state)
+		cqSig = string.format("%s:%d/%d:%s:%s", cq.id, cp, ct, tostring(cr), tostring(cl))
+	end
 	local mMap = if type(state.missions) == "table" then state.missions else {}
 	local cMap = if type(state.missionCompletions) == "table" then state.missionCompletions else {}
 	local mParts = {}
@@ -1957,7 +1972,7 @@ local function computeMissionsSignature(state: any): string
 	local bId = if type(state.bounty) == "table" then tostring(state.bounty.fishId or "") else ""
 	local dId = tostring(workspace:GetAttribute("InDemandFishId") or "")
 	local bonusBit = if state.dailyAllMissionsBonusClaimed == true then "1" else "0"
-	return string.format("s%d:%d|L%d|q%d:%s|%s|dc%s|b%s|d%s", curStepIdx, curProg, lvl, sqIdx, sqSig, table.concat(mParts, ","), bonusBit, bId, dId)
+	return string.format("s%d:%d|L%d|q%d:%s|cq%d:%s|%s|dc%s|b%s|d%s", curStepIdx, curProg, lvl, sqIdx, sqSig, cqIdx, cqSig, table.concat(mParts, ","), bonusBit, bId, dId)
 end
 
 -- Rebuild dynamic Missions Panel: 5-Step Tutorial + 11 Progressive Harbor Chapters (or "Next Quest: ???") + 3 Repeatable Missions + Bounty + In-Demand!
@@ -2233,6 +2248,82 @@ local function rebuildMissionsPanel(state: any)
 				parent = mysteryCard,
 				zIndex = 29,
 			}).TextWrapped = true
+		end
+
+		-- MESSINA MARITIME TRADING COMPANY QUEST TRACK (Unlocks at Lv. 12+)
+		local totalCq = #QuestConfig.CompanyQuests
+		local cqIdx = math.max(1, math.floor(tonumber(state.companyQuestIndex) or 1))
+		local activeCq = QuestConfig.CompanyQuests[cqIdx]
+		if activeCq then
+			local curLvl = math.max(1, math.floor(tonumber(state.level) or 1))
+			local cqProg, cqTarget, cqReady, cqLocked = QuestConfig.getCompanyProgress(activeCq, state)
+			addSectionHeader(string.format("⚓ MESSINA TRADING CO. (CONTRACT %d / %d)", activeCq.chapter, totalCq), Palette.Colors.HeaderSky)
+			order += 1
+			local cRow = ChunkyUI.createPanel({
+				name = "CompanyQuestCard_" .. activeCq.id,
+				size = UDim2.new(1, -6, 0, 78),
+				position = UDim2.new(0, 0, 0, 0),
+				bgColor = if cqReady then Color3.fromRGB(26, 68, 72) elseif cqLocked then Color3.fromRGB(40, 44, 58) else Color3.fromRGB(34, 54, 78),
+				parent = missionsScroll,
+				zIndex = 27,
+			})
+			cRow.LayoutOrder = order
+			ChunkyUI.addStroke(cRow, 2.8, if cqReady then Palette.Colors.Success elseif cqLocked then Palette.Colors.HeaderPurple else Palette.Colors.HeaderSky)
+
+			local cRew = Format.money(activeCq.rewardMoney)
+				.. " | " .. tostring(activeCq.rewardXp) .. "XP"
+				.. (if activeCq.rewardPearls > 0 then (" +" .. tostring(activeCq.rewardPearls) .. "🦪") else "")
+			ChunkyUI.createLabel({
+				name = "CQTitle",
+				text = string.format("%s Co.%d: %s — %s", if cqLocked then "🔒" else "⚓", activeCq.chapter, activeCq.title, cRew),
+				size = UDim2.new(1, -134, 0, 22),
+				position = UDim2.new(0, 12, 0, 6),
+				textColor = Color3.fromRGB(255, 255, 255),
+				textSize = 14,
+				xAlign = Enum.TextXAlignment.Left,
+				parent = cRow,
+				zIndex = 29,
+				stroke = true,
+			})
+			local cSub = if cqLocked
+				then string.format("Reach Lv.%d to unlock Messina Company Contracts! (%d/%d)", activeCq.minLevel, curLvl, activeCq.minLevel)
+				else string.format("%s (%d/%d)", activeCq.prompt, cqProg, cqTarget)
+			ChunkyUI.createLabel({
+				name = "CQSub",
+				text = cSub,
+				size = UDim2.new(1, -134, 0, 28),
+				position = UDim2.new(0, 12, 0, 28),
+				textColor = if cqLocked then Color3.fromRGB(210, 200, 255) else Palette.Colors.DarkMutedText,
+				textSize = 12,
+				xAlign = Enum.TextXAlignment.Left,
+				parent = cRow,
+				zIndex = 29,
+			}).TextWrapped = true
+
+			local cClaimBtn = ChunkyUI.createGlossyButton({
+				name = "ClaimCompanyQuestBtn",
+				text = if cqReady then "CLAIM!" elseif cqLocked then ("LV." .. tostring(activeCq.minLevel)) else string.format("%d/%d", cqProg, cqTarget),
+				size = UDim2.fromOffset(108, 44),
+				position = UDim2.new(1, -10, 0.5, 0),
+				anchorPoint = Vector2.new(1, 0.5),
+				color = if cqReady then Palette.Colors.Success elseif cqLocked then Color3.fromRGB(82, 74, 114) else Color3.fromRGB(62, 84, 106),
+				textSize = 14,
+				parent = cRow,
+				zIndex = 31,
+				onClick = function()
+					if cqLocked then
+						ToastQueue.push({ text = string.format("🔒 Reach Lv.%d to unlock Messina Trading Co.!", activeCq.minLevel), color = Palette.Colors.HeaderPurple, duration = 2.2 })
+						return
+					end
+					if not cqReady then
+						ToastQueue.push({ text = string.format("⚓ %s (%d/%d)", activeCq.prompt, cqProg, cqTarget), color = Palette.Colors.HeaderSky, duration = 2.2 })
+						return
+					end
+					EffectsController.playSound("MilestoneClaim")
+					Net.get("ClaimCompanyQuest"):FireServer()
+				end,
+			})
+			local _ = cClaimBtn
 		end
 	end
 
@@ -2549,12 +2640,13 @@ local function buildSettingsSidePanel()
 		textSize = 15,
 		parent = settingsScroll,
 		zIndex = 27,
+		silentClick = true,
 		onClick = function()
 			local s = State.get().settings or { sfx = true }
 			local nextVal = not (s.sfx ~= false)
 			Net.get("UpdateSettings"):FireServer({ sfx = nextVal })
 			if nextVal then
-				EffectsController.playSound("ToggleOn")
+				EffectsController.playSound("SettingsOn")
 			end
 		end,
 	})
@@ -2569,6 +2661,7 @@ local function buildSettingsSidePanel()
 		textSize = 15,
 		parent = settingsScroll,
 		zIndex = 27,
+		silentClick = true,
 		onClick = function()
 			local s = State.get().settings or {}
 			local curVol = if type(s.musicVolume) == "number" then s.musicVolume elseif s.music == false then 0 else 1.0
@@ -2584,7 +2677,7 @@ local function buildSettingsSidePanel()
 			end
 			local nextIdx = (curIdx % #levels) + 1
 			local nextSpec = levels[nextIdx]
-			EffectsController.playSound(if nextSpec.mult > 0 then "ToggleOn" else "ToggleOff")
+			EffectsController.playSound(if nextSpec.mult > 0 then "SettingsOn" else "SettingsOff")
 			Net.get("UpdateSettings"):FireServer({ music = (nextSpec.mult > 0), musicVolume = nextSpec.mult })
 		end,
 	})
@@ -2599,10 +2692,11 @@ local function buildSettingsSidePanel()
 		textSize = 15,
 		parent = settingsScroll,
 		zIndex = 27,
+		silentClick = true,
 		onClick = function()
 			local s = State.get().settings or { shake = true }
 			local nextVal = not (s.shake ~= false)
-			EffectsController.playSound(if nextVal then "ToggleOn" else "ToggleOff")
+			EffectsController.playSound(if nextVal then "SettingsOn" else "SettingsOff")
 			Net.get("UpdateSettings"):FireServer({ shake = nextVal })
 		end,
 	})
@@ -2617,10 +2711,11 @@ local function buildSettingsSidePanel()
 		textSize = 15,
 		parent = settingsScroll,
 		zIndex = 27,
+		silentClick = true,
 		onClick = function()
 			local s = State.get().settings or { autoFish = false }
 			local nextVal = not (s.autoFish == true)
-			EffectsController.playSound(if nextVal then "ToggleOn" else "ToggleOff")
+			EffectsController.playSound(if nextVal then "SettingsOn" else "SettingsOff")
 			Net.get("UpdateSettings"):FireServer({ autoFish = nextVal })
 		end,
 	})
@@ -2635,6 +2730,7 @@ local function buildSettingsSidePanel()
 		textSize = 15,
 		parent = settingsScroll,
 		zIndex = 27,
+		silentClick = true,
 		onClick = function()
 			local st = State.get()
 			local lvl = math.max(1, math.floor(tonumber(st.level) or 1))
@@ -2650,7 +2746,7 @@ local function buildSettingsSidePanel()
 			end
 			local s = st.settings or { autoStock = true }
 			local nextVal = not (s.autoStock ~= false)
-			EffectsController.playSound(if nextVal then "ToggleOn" else "ToggleOff")
+			EffectsController.playSound(if nextVal then "SettingsOn" else "SettingsOff")
 			Net.get("UpdateSettings"):FireServer({ autoStock = nextVal })
 		end,
 	})
@@ -2658,13 +2754,14 @@ local function buildSettingsSidePanel()
 
 	lowVfxToggleBtn = ChunkyUI.createGlossyButton({
 		name = "LowVfxSettingToggle",
-		text = "⚡ PERFORMANCE: OFF (HIGH)",
+		text = "🎨 GRAPHIC SETTINGS: HIGH",
 		size = UDim2.new(1, -6, 0, 38),
 		color = Palette.Colors.PanelDark,
 		font = Palette.Fonts.Body,
 		textSize = 15,
 		parent = settingsScroll,
 		zIndex = 27,
+		silentClick = true,
 		onClick = function()
 			local s = State.get().settings or {}
 			local cur = if s.perfMode == "Medium" or s.perfMode == "Max" or s.perfMode == "High"
@@ -2672,7 +2769,7 @@ local function buildSettingsSidePanel()
 				elseif s.lowVfx == true then "Max"
 				else "High"
 			local nextMode = if cur == "High" then "Medium" elseif cur == "Medium" then "Max" else "High"
-			EffectsController.playSound(if nextMode == "High" then "ToggleOff" else "ToggleOn")
+			EffectsController.playSound(if nextMode == "High" then "SettingsOff" else "SettingsOn")
 			Net.get("UpdateSettings"):FireServer({ perfMode = nextMode, lowVfx = (nextMode ~= "High") })
 		end,
 	})
@@ -2693,6 +2790,7 @@ local function buildSettingsSidePanel()
 		textSize = 15,
 		parent = settingsScroll,
 		zIndex = 27,
+		silentClick = true,
 		onClick = function()
 			local s = State.get().settings or {}
 			local curSens = if type(s.mobileSteerSens) == "number" then s.mobileSteerSens else 1.0
@@ -2706,7 +2804,7 @@ local function buildSettingsSidePanel()
 				end
 			end
 			local nextSpec = STEER_SENS_LEVELS[(curIdx % #STEER_SENS_LEVELS) + 1]
-			EffectsController.playSound("ToggleOn")
+			EffectsController.playSound("SettingsOn")
 			if Players.LocalPlayer then
 				Players.LocalPlayer:SetAttribute("MobileSteerSens", nextSpec.mult)
 			end
@@ -2714,6 +2812,7 @@ local function buildSettingsSidePanel()
 		end,
 	})
 	steerSensBtn.LayoutOrder = 8
+	steerSensBtn.Visible = InputMode.isTouch()
 
 	local resetBtn = ChunkyUI.createGlossyButton({
 		name = "ResetTutorialsBtn",
@@ -2724,7 +2823,9 @@ local function buildSettingsSidePanel()
 		textSize = 15,
 		parent = settingsScroll,
 		zIndex = 27,
+		silentClick = true,
 		onClick = function()
+			EffectsController.playSound("SettingsOn")
 			Net.get("ResetHints"):FireServer()
 			ToastQueue.push({
 				text = "Tutorial hints re-enabled!",
@@ -3173,7 +3274,7 @@ local function updateHud(state: any)
 			money: number,
 			xp: number,
 			pearls: number,
-			actionKind: "ClaimStoryQuest" | "ClaimMission" | "OpenQuests",
+			actionKind: "ClaimStoryQuest" | "ClaimCompanyQuest" | "ClaimMission" | "OpenQuests",
 			missionId: string?,
 			progressKey: string,
 		}
@@ -3252,10 +3353,33 @@ local function updateHud(state: any)
 			end
 		end
 
-		-- 2. DAILY QUESTS (Rows 2, 3 & 4): Display ALL 3 Daily 3× Quests simultaneously!
+		-- 1B. MESSINA COMPANY CONTRACT (Shows in tracker once Lv.12+ or started, replacing 3rd daily slot!)
+		local curLvlNow = math.max(1, math.floor(tonumber(state.level) or 1))
+		local cqIdx = math.max(1, math.floor(tonumber(state.companyQuestIndex) or 1))
+		local cq = QuestConfig.CompanyQuests[cqIdx]
+		local showCompanyInTracker = (curStep == nil) and cq ~= nil and (curLvlNow >= 12 or cqIdx > 1)
+		if showCompanyInTracker and cq then
+			local cqProg, cqTarget, cqReady = QuestConfig.getCompanyProgress(cq, state)
+			table.insert(entries, {
+				id = "cq_" .. cq.id,
+				objRich = string.format('<font color="#54DCFF"><b>⚓ %s</b></font> (%d/%d)', cq.shortTitle, cqProg, cqTarget),
+				barColor = if cqReady then Color3.fromRGB(78, 236, 126) else Color3.fromRGB(72, 212, 255),
+				frac = math.clamp(cqProg / math.max(1, cqTarget), 0, 1),
+				ready = cqReady,
+				money = cq.rewardMoney,
+				xp = cq.rewardXp,
+				pearls = cq.rewardPearls,
+				actionKind = if cqReady then "ClaimCompanyQuest" else "OpenQuests",
+				missionId = cq.id,
+				progressKey = cq.id .. ":" .. tostring(cqProg),
+			})
+		end
+
+		-- 2. DAILY QUESTS (Remaining slots up to 4 rows total):
 		local cMap = if type(state.missionCompletions) == "table" then state.missionCompletions else {}
 		local maxDaily = QuestConfig.MaxDailyRepeats
-		for idx = 1, 3 do
+		local dailyLimit = if showCompanyInTracker then 2 else 3
+		for idx = 1, dailyLimit do
 			local m = QuestConfig.RepeatableMissions[idx]
 			if m then
 				local doneToday = math.clamp(math.floor(tonumber(cMap[m.id]) or 0), 0, maxDaily)
@@ -3428,13 +3552,13 @@ local function updateHud(state: any)
 		end
 		if lowVfxToggleBtn then
 			if perfMode == "Max" then
-				lowVfxToggleBtn.Text = "⚡ PERFORMANCE: MAX"
+				lowVfxToggleBtn.Text = "🎨 GRAPHIC SETTINGS: MAX FPS"
 				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.Success
 			elseif perfMode == "Medium" then
-				lowVfxToggleBtn.Text = "⚡ PERFORMANCE: MEDIUM"
+				lowVfxToggleBtn.Text = "🎨 GRAPHIC SETTINGS: MEDIUM"
 				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.HeaderGold
 			else
-				lowVfxToggleBtn.Text = "⚡ PERFORMANCE: OFF (HIGH)"
+				lowVfxToggleBtn.Text = "🎨 GRAPHIC SETTINGS: HIGH"
 				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.PanelDark
 			end
 		end
@@ -4469,6 +4593,15 @@ function HudController.Init()
 				rowEntry.rewardLabel.Text = '<font color="#56E878"><b>CLAIMING...</b></font>'
 				EffectsController.playSound("MilestoneClaim")
 				Net.get("ClaimStoryQuest"):FireServer()
+			elseif rowEntry.actionKind == "ClaimCompanyQuest" then
+				local now = os.clock()
+				if (now - (claimDebounceAt["CompanyQuest"] or 0)) < 0.45 then
+					return
+				end
+				claimDebounceAt["CompanyQuest"] = now
+				rowEntry.rewardLabel.Text = '<font color="#56E878"><b>CLAIMING...</b></font>'
+				EffectsController.playSound("MilestoneClaim")
+				Net.get("ClaimCompanyQuest"):FireServer()
 			elseif rowEntry.actionKind == "ClaimMission" and rowEntry.missionId then
 				local now = os.clock()
 				if (now - (claimDebounceAt[rowEntry.missionId] or 0)) < 0.45 then
@@ -4677,8 +4810,18 @@ function HudController.Init()
 			end
 		end
 		local isPC = InputMode.isPC()
-		-- Default mobile Quests tracker to sleek 1-line collapsed pill (always expanded by default on PC)
-		if not sideQuestUserToggled then
+		if steerSensBtn then
+			steerSensBtn.Visible = InputMode.isTouch()
+		end
+		-- Default mobile Quests tracker to sleek 1-line collapsed pill (and auto-collapse on small phones while driving!)
+		local cam = workspace.CurrentCamera
+		local vpH = if cam then cam.ViewportSize.Y else 720
+		if (not isPC) and snap.isInBoat and vpH < 460 then
+			if not sideQuestCollapsed then
+				sideQuestCollapsed = true
+				updateHud(State.get())
+			end
+		elseif not sideQuestUserToggled then
 			local wantCollapsed = not isPC
 			if sideQuestCollapsed ~= wantCollapsed then
 				sideQuestCollapsed = wantCollapsed

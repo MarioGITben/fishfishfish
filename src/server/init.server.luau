@@ -31,6 +31,7 @@ local orderedServices = {
 	require(ServicesFolder.ChestService),
 	require(ServicesFolder.MarketService),
 	require(ServicesFolder.QuestService),
+	require(ServicesFolder.NpcService),
 	require(ServicesFolder.BountyService),
 	require(ServicesFolder.IdleService),
 	require(ServicesFolder.WorldCycleService),

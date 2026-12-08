@@ -144,6 +144,7 @@ type StallFloatEntry = {
 }
 
 local bobbers: { [Instance]: BobEntry } = {}
+local charterPatrols: { [Instance]: { model: Model, baseCF: CFrame, wake: Trail? } } = {}
 local spinners: { [Instance]: SpinEntry } = {}
 local clouds: { [Instance]: CloudEntry } = {}
 local lighthouseBeams: { [Instance]: { part: BasePart, baseCF: CFrame } } = {}
@@ -723,6 +724,19 @@ local function syncLanterns(isNight: boolean)
 	end
 end
 
+local function registerCharterPatrol(inst: Instance)
+	if not inst:IsA("Model") or charterPatrols[inst] then
+		return
+	end
+	local hull = inst.PrimaryPart
+	local wake = if hull then hull:FindFirstChild("CharterWakeTrail") else nil
+	charterPatrols[inst] = {
+		model = inst,
+		baseCF = inst:GetPivot(),
+		wake = if wake and wake:IsA("Trail") then wake else nil,
+	}
+end
+
 local function registerBobber(inst: Instance)
 	if not inst:IsA("Model") or bobbers[inst] then
 		return
@@ -811,6 +825,7 @@ end
 
 function DioramaMotionController.Init()
 	for _, inst in ipairs(CollectionService:GetTagged("WaveBobber")) do registerBobber(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("HarborCharterPatrol")) do registerCharterPatrol(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("FusionSpinner")) do registerSpinner(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("VoxelCloud")) do registerCloud(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("LighthouseBeamPivot")) do registerLighthouseBeam(inst) end
@@ -861,6 +876,8 @@ function DioramaMotionController.Init()
 
 	CollectionService:GetInstanceAddedSignal("WaveBobber"):Connect(registerBobber)
 	CollectionService:GetInstanceRemovedSignal("WaveBobber"):Connect(function(inst) bobbers[inst] = nil end)
+	CollectionService:GetInstanceAddedSignal("HarborCharterPatrol"):Connect(registerCharterPatrol)
+	CollectionService:GetInstanceRemovedSignal("HarborCharterPatrol"):Connect(function(inst) charterPatrols[inst] = nil end)
 
 	CollectionService:GetInstanceAddedSignal("FusionSpinner"):Connect(registerSpinner)
 	CollectionService:GetInstanceRemovedSignal("FusionSpinner"):Connect(function(inst) spinners[inst] = nil end)
@@ -1056,6 +1073,43 @@ function DioramaMotionController.Init()
 					b.model:PivotTo(b.baseCF * CFrame.new(0, bob, 0) * CFrame.Angles(pitch, 0, roll))
 				else
 					bobbers[inst] = nil
+				end
+			end
+
+			-- Scenic Harbor Charter Boat Patrol Loop (6s dock pause -> smooth harbor bay loop -> return!)
+			for inst, ch in pairs(charterPatrols) do
+				if ch.model.Parent then
+					local origin = ch.baseCF.Position
+					local cycleDur = 38.0
+					local pauseDur = 6.0
+					local phase = t % cycleDur
+					local bob = math.sin(t * 1.7) * 0.24
+					local rollWave = math.sin(t * 1.25) * math.rad(1.8)
+					local pitchWave = math.cos(t * 1.1) * math.rad(1.2)
+					if phase < pauseDur then
+						if ch.wake and ch.wake.Enabled then ch.wake.Enabled = false end
+						ch.model:PivotTo(ch.baseCF * CFrame.new(0, bob, 0) * CFrame.Angles(pitchWave, 0, rollWave))
+					else
+						local u = (phase - pauseDur) / (cycleDur - pauseDur) -- 0..1 smooth loop
+						local ang = u * math.pi * 2
+						-- Smooth teardrop cruise east/north into open bay clear of all player berths & piers
+						local rx = 62 * (1 - math.cos(ang)) * 0.5 + 18 * math.sin(ang)
+						local rz = -68 * math.sin(ang)
+						local pos = Vector3.new(origin.X + rx, origin.Y + bob, origin.Z + rz)
+						local dAng = 0.02
+						local uNext = (u + dAng / (math.pi * 2)) % 1
+						local angN = uNext * math.pi * 2
+						local rxN = 62 * (1 - math.cos(angN)) * 0.5 + 18 * math.sin(angN)
+						local rzN = -68 * math.sin(angN)
+						local nextPos = Vector3.new(origin.X + rxN, origin.Y + bob, origin.Z + rzN)
+						local moveDir = nextPos - pos
+						local yaw = if moveDir.Magnitude > 0.01 then math.atan2(-moveDir.X, -moveDir.Z) else 0
+						local turnBank = math.clamp(math.sin(ang) * math.rad(3.2), -math.rad(4), math.rad(4))
+						if ch.wake and not ch.wake.Enabled and perfTier <= 1 then ch.wake.Enabled = true end
+						ch.model:PivotTo(CFrame.new(pos) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitchWave - math.rad(1.0), 0, rollWave + turnBank))
+					end
+				else
+					charterPatrols[inst] = nil
 				end
 			end
 

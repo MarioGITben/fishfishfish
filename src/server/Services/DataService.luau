@@ -127,6 +127,9 @@ export type PlayerData = {
 	questProgress: number,
 	storyQuestIndex: number,
 	storyQuestProgress: { [string]: number },
+	companyQuestIndex: number,
+	companyQuestProgress: { [string]: number },
+	talkedNpcs: { [string]: boolean },
 	missions: { [string]: number },
 	missionCompletions: { [string]: number },
 	missionResetDay: number,
@@ -259,15 +262,20 @@ function DataService.createDefaultData(): PlayerData
 		questProgress = 0,
 		storyQuestIndex = 1,
 		storyQuestProgress = {},
+		companyQuestIndex = 1,
+		companyQuestProgress = {},
+		talkedNpcs = {},
 		missions = {
 			Catch10 = 0,
 			Sell10 = 0,
 			CatchRare = 0,
+			MessinaCatch5 = 0,
 		},
 		missionCompletions = {
 			Catch10 = 0,
 			Sell10 = 0,
 			CatchRare = 0,
+			MessinaCatch5 = 0,
 		},
 		missionResetDay = QuestConfig.getDailyMissionDayKey(),
 		dailyAllMissionsBonusClaimed = false,
@@ -423,6 +431,8 @@ function DataService.reconcile(saved: any): PlayerData
 					or key == "missions"
 					or key == "missionCompletions"
 					or key == "storyQuestProgress"
+					or key == "companyQuestProgress"
+					or key == "talkedNpcs"
 					or key == "autoRodRods"
 					or key == "rodLevels"
 					or key == "potions"
@@ -580,6 +590,29 @@ function DataService.reconcile(saved: any): PlayerData
 		end
 	end
 	merged.storyQuestProgress = cleanStoryProg
+	merged.companyQuestIndex = math.clamp(
+		math.floor(tonumber(merged.companyQuestIndex) or 1),
+		1,
+		QuestConfig.AllCompanyCompleteIndex
+	)
+	local cleanCompanyProg: { [string]: number } = {}
+	if type(merged.companyQuestProgress) == "table" then
+		for k, v in pairs(merged.companyQuestProgress) do
+			if type(k) == "string" and QuestConfig.CompanyById[k] ~= nil then
+				cleanCompanyProg[k] = math.max(0, math.floor(tonumber(v) or 0))
+			end
+		end
+	end
+	merged.companyQuestProgress = cleanCompanyProg
+	local cleanTalked: { [string]: boolean } = {}
+	if type(merged.talkedNpcs) == "table" then
+		for k, v in pairs(merged.talkedNpcs) do
+			if type(k) == "string" and v == true then
+				cleanTalked[k] = true
+			end
+		end
+	end
+	merged.talkedNpcs = cleanTalked
 	merged.lastVipCall = math.max(0, math.floor(tonumber(merged.lastVipCall) or 0))
 	merged.pearls = math.max(0, math.floor(tonumber(merged.pearls) or 0))
 	-- Legacy consumable Bait replaced by permanent Per-Rod Upgrades (clear equippedBait cleanly)
@@ -1464,6 +1497,9 @@ local function flushSyncClient(player: Player)
 		questProgress = data.questProgress,
 		storyQuestIndex = data.storyQuestIndex or 1,
 		storyQuestProgress = data.storyQuestProgress or {},
+		companyQuestIndex = data.companyQuestIndex or 1,
+		companyQuestProgress = data.companyQuestProgress or {},
+		talkedNpcs = data.talkedNpcs or {},
 		missions = data.missions,
 		missionCompletions = data.missionCompletions,
 		missionResetDay = data.missionResetDay,

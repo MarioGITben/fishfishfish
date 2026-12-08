@@ -1074,6 +1074,12 @@ function BoatMotionController.Init()
 			clearRiderState()
 			return
 		end
+		-- Strictly lock standing deck carry to Walkable* colliders (never HullBase or Seat parts, preventing moonwalk resets!)
+		local hitName = hit.Instance.Name
+		if hitName == "HullBase" or hit.Instance:IsA("Seat") or hit.Instance:IsA("VehicleSeat") or string.sub(hitName, 1, 8) ~= "Walkable" then
+			clearRiderState()
+			return
+		end
 
 		local hitModel: Model? = nil
 		local cur: Instance? = hit.Instance
