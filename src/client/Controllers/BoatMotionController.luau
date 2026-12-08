@@ -13,6 +13,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local BoatsConfig = require(Shared.Config.Boats)
+local WeatherConfig = require(Shared.Config.Weather)
 local ZonesConfig = require(Shared.Config.Zones)
 local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 
@@ -203,9 +204,15 @@ type BoatAnimEntry = {
 	propeller: Motor6D?,
 	propBase: CFrame?,
 	wakeTrail: Trail?,
+	wakeTrailPort: Trail?,
+	wakeTrailStarboard: Trail?,
 	bowSpray: ParticleEmitter?,
+	bowSprayPort: ParticleEmitter?,
+	bowSprayStarboard: ParticleEmitter?,
 	idleRipple: ParticleEmitter?,
 	sternChurn: ParticleEmitter?,
+	lastWaveSlapAt: number,
+	lastThrottle: number,
 	wakeSound: Sound?,
 	engineSound: Sound?,
 	whirlpoolSound: Sound?,
@@ -342,10 +349,28 @@ local function refreshBoatRefs(entry: BoatAnimEntry, tNow: number?)
 		local wt = hull:FindFirstChild("BoatWakeTrail")
 		entry.wakeTrail = if wt and wt:IsA("Trail") then wt else nil
 	end
+	if not entry.wakeTrailPort or not entry.wakeTrailPort.Parent then
+		local wtp = hull:FindFirstChild("WakeTrailPort")
+		entry.wakeTrailPort = if wtp and wtp:IsA("Trail") then wtp else nil
+	end
+	if not entry.wakeTrailStarboard or not entry.wakeTrailStarboard.Parent then
+		local wts = hull:FindFirstChild("WakeTrailStarboard")
+		entry.wakeTrailStarboard = if wts and wts:IsA("Trail") then wts else nil
+	end
 	if not entry.bowSpray or not entry.bowSpray.Parent then
 		local bowAtt = hull:FindFirstChild("BowSprayAtt")
 		local bs = if bowAtt then bowAtt:FindFirstChild("BowSpray") else nil
 		entry.bowSpray = if bs and bs:IsA("ParticleEmitter") then bs else nil
+	end
+	if not entry.bowSprayPort or not entry.bowSprayPort.Parent then
+		local bowAttP = hull:FindFirstChild("BowSprayAtt_Port")
+		local bsp = if bowAttP then bowAttP:FindFirstChild("BowSprayPort") else nil
+		entry.bowSprayPort = if bsp and bsp:IsA("ParticleEmitter") then bsp else nil
+	end
+	if not entry.bowSprayStarboard or not entry.bowSprayStarboard.Parent then
+		local bowAttS = hull:FindFirstChild("BowSprayAtt_Starboard")
+		local bss = if bowAttS then bowAttS:FindFirstChild("BowSprayStarboard") else nil
+		entry.bowSprayStarboard = if bss and bss:IsA("ParticleEmitter") then bss else nil
 	end
 	if not entry.idleRipple or not entry.idleRipple.Parent then
 		local ripAtt = hull:FindFirstChild("WaterRippleAtt")
@@ -532,15 +557,19 @@ local function readHelmInput(seat: VehicleSeat?): (number, number)
 	end
 
 	-- Touch / Gamepad ControlModule fallback if VehicleSeat failed to populate ThrottleFloat/SteerFloat
+	local isMobileInput = false
 	if math.abs(throttle) < 0.05 and math.abs(steer) < 0.05 and controlModule and type(controlModule.GetMoveVector) == "function" then
 		local ok, mv = pcall(controlModule.GetMoveVector, controlModule)
 		if ok and typeof(mv) == "Vector3" and mv.Magnitude > 0.12 then
 			throttle = math.clamp(-mv.Z, -1, 1)
 			steer = math.clamp(mv.X, -1, 1)
+			if UserInputService.TouchEnabled then
+				isMobileInput = true
+			end
 		end
 	end
 
-	return math.clamp(throttle, -1, 1), math.clamp(steer, -1, 1)
+	return math.clamp(throttle, -1, 1), math.clamp(steer, -1, 1), isMobileInput
 end
 
 local function trackBoat(model: Instance)
@@ -566,6 +595,10 @@ local function trackBoat(model: Instance)
 	local prop = if visualRoot then visualRoot:FindFirstChild("PropellerPivot") else nil
 	local bowAtt = hull:FindFirstChild("BowSprayAtt")
 	local bowSpray = if bowAtt then bowAtt:FindFirstChild("BowSpray") else nil
+	local bowAttP = hull:FindFirstChild("BowSprayAtt_Port")
+	local bowSprayPort = if bowAttP then bowAttP:FindFirstChild("BowSprayPort") else nil
+	local bowAttS = hull:FindFirstChild("BowSprayAtt_Starboard")
+	local bowSprayStarboard = if bowAttS then bowAttS:FindFirstChild("BowSprayStarboard") else nil
 	local ripAtt = hull:FindFirstChild("WaterRippleAtt")
 	local idleRipple = if ripAtt then ripAtt:FindFirstChild("IdleWaterRipple") else nil
 	local stAtt = hull:FindFirstChild("SternChurnAtt")
@@ -670,9 +703,15 @@ local function trackBoat(model: Instance)
 		propeller = if prop and prop:IsA("Motor6D") then prop else nil,
 		propBase = if prop and prop:IsA("Motor6D") then prop.C0 else nil,
 		wakeTrail = hull:FindFirstChild("BoatWakeTrail") :: Trail?,
+		wakeTrailPort = hull:FindFirstChild("WakeTrailPort") :: Trail?,
+		wakeTrailStarboard = hull:FindFirstChild("WakeTrailStarboard") :: Trail?,
 		bowSpray = if bowSpray and bowSpray:IsA("ParticleEmitter") then bowSpray else nil,
+		bowSprayPort = if bowSprayPort and bowSprayPort:IsA("ParticleEmitter") then bowSprayPort else nil,
+		bowSprayStarboard = if bowSprayStarboard and bowSprayStarboard:IsA("ParticleEmitter") then bowSprayStarboard else nil,
 		idleRipple = if idleRipple and idleRipple:IsA("ParticleEmitter") then idleRipple else nil,
 		sternChurn = if sternChurn and sternChurn:IsA("ParticleEmitter") then sternChurn else nil,
+		lastWaveSlapAt = 0,
+		lastThrottle = 0,
 		wakeSound = wakeSound,
 		engineSound = engineSound,
 		whirlpoolSound = whirlpoolSound,
@@ -770,10 +809,13 @@ function BoatMotionController.Init()
 				continue
 			end
 
-			local throttle, steer = 0, 0
+			local throttle, steer, usedTouchFallback = 0, 0, false
 			if isSeated then
-				throttle, steer = readHelmInput(seat)
+				throttle, steer, usedTouchFallback = readHelmInput(seat)
 			end
+			entry.lastThrottle = throttle
+			local isMobileSteer = mobileHelmActive or usedTouchFallback
+			local mobileSens = if isMobileSteer then math.clamp(tonumber(localPlayer:GetAttribute("MobileSteerSens")) or 1.0, 0.5, 1.8) else 1.0
 
 			-- Model-Specific Turbo / Sail Boost (PC LeftShift/RightShift OR Mobile Boost Hold Button — based strictly on Boat Model!)
 			local boostSpec = entry.boostSpec
@@ -813,9 +855,10 @@ function BoatMotionController.Init()
 				+ 0.10 * math.clamp((distHarbor - 2000) / 600, 0, 1)
 			local boostMult = if entry.isBoosting and boostSpec ~= nil then boostSpec.speedMult else 1.0
 
-			local maxFwd = (tonumber(model:GetAttribute("MaxFwdSpeed")) or 32) * tailwindMult * boostMult
+			local weatherSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
+			local maxFwd = (tonumber(model:GetAttribute("MaxFwdSpeed")) or 32) * tailwindMult * weatherSpec.boatTailwindMult * boostMult
 			local maxRev = tonumber(model:GetAttribute("MaxRevSpeed")) or 14
-			local maxTurnRate = 1.78
+			local maxTurnRate = math.clamp(1.78 * mobileSens, 1.05, 2.85)
 
 			local targetSpeed = 0
 			if throttle > 0.05 then
@@ -823,17 +866,42 @@ function BoatMotionController.Init()
 			elseif throttle < -0.05 then
 				targetSpeed = throttle * maxRev
 			end
-			-- Crisp self-stop braking (~0.4s) when releasing throttle so players stop naturally and cast right away!
-			local speedLerp = if entry.isBoosting then 5.4 elseif math.abs(targetSpeed) > math.abs(entry.helmSpeed) then 3.2 else 5.5
-			entry.helmSpeed += (targetSpeed - entry.helmSpeed) * math.min(1, safeDt * speedLerp)
-			if math.abs(entry.helmSpeed) < 0.35 and math.abs(targetSpeed) < 0.05 then
-				entry.helmSpeed = 0
+			-- Hydrodynamic Coasting Inertia: releasing throttle glides forward smoothly on water (~2.5-3.8s);
+			-- active reverse (S / Mobile REV) brakes crisply so players can still stop on a dime!
+			if entry.isBoosting then
+				entry.helmSpeed += (targetSpeed - entry.helmSpeed) * math.min(1, safeDt * 5.0)
+			elseif throttle > 0.05 then
+				local accelLerp = if targetSpeed > entry.helmSpeed then 2.8 else 4.0
+				entry.helmSpeed += (targetSpeed - entry.helmSpeed) * math.min(1, safeDt * accelLerp)
+			elseif throttle < -0.05 then
+				local brakeLerp = if entry.helmSpeed > 1.5 then 5.4 else 3.4
+				entry.helmSpeed += (targetSpeed - entry.helmSpeed) * math.min(1, safeDt * brakeLerp)
+			else
+				local HULL_DRAG_MULT: { [string]: number } = {
+					Rowboat = 1.22,
+					Motorboat = 1.0,
+					Trawler = 0.88,
+					SolarYacht = 0.88,
+					RoyalSchooner = 0.78,
+				}
+				local dragMult = HULL_DRAG_MULT[entry.boatId] or 1.0
+				local v = entry.helmSpeed
+				local dragDecel = (0.36 * math.abs(v) + 0.008 * v * v) * dragMult
+				if v > 0 then
+					entry.helmSpeed = math.max(0, v - dragDecel * safeDt)
+				elseif v < 0 then
+					entry.helmSpeed = math.min(0, v + dragDecel * safeDt)
+				end
+				if math.abs(entry.helmSpeed) < 0.25 then
+					entry.helmSpeed = 0
+				end
 			end
 			localBoatSpeed = math.abs(entry.helmSpeed)
 
 			local turnSign = if entry.helmSpeed < -1.5 then -1 else 1
 			local targetTurn = -steer * maxTurnRate * turnSign
-			entry.helmTurnRate += (targetTurn - entry.helmTurnRate) * math.min(1, safeDt * 6.5)
+			local steerResp = 6.5 * math.clamp(mobileSens, 0.75, 1.35)
+			entry.helmTurnRate += (targetTurn - entry.helmTurnRate) * math.min(1, safeDt * steerResp)
 			if math.abs(entry.helmTurnRate) < 0.01 and math.abs(steer) < 0.05 then
 				entry.helmTurnRate = 0
 			end
@@ -915,10 +983,13 @@ function BoatMotionController.Init()
 				entry.helmYaw = wrapAngle(entry.helmYaw + wpForce.yawTorque * safeDt)
 			end
 			entry.wpIntensity = wpForce.intensity
-			entry.wpHeel = if wpForce.intensity > 0.15
-				then math.clamp(-wpForce.yawTorque * 0.11, -math.rad(8.5), math.rad(8.5))
+			entry.wpHeel = if wpForce.intensity > 0.12
+				then math.clamp(-wpForce.yawTorque * 0.14, -math.rad(12.5), math.rad(12.5))
 				else 0
 			model:SetAttribute("WhirlpoolIntensity", wpForce.intensity)
+			if isSeated then
+				workspace:SetAttribute("_LocalMessinaCurrentIntensity", wpForce.intensity)
+			end
 
 			-- Client-synced Tangential Slingshot (whips hull around & flings out organically without server/client velocity fighting!)
 			local slingRem = slingEndsAt - os.clock()
@@ -1057,17 +1128,19 @@ function BoatMotionController.Init()
 		riderLastDeckCF = curDeckCF
 	end
 
-	-- 2. 60-144 FPS Visual Motion Loop (with 3-tier Distance LOD!)
+	-- 2. 60-144 FPS Visual Motion Loop (with 3-tier PerfTier + Frustum + Parked-Boat LOD!)
 	local animFrameCounter = 0
 	RunService.RenderStepped:Connect(function(dt)
 		animFrameCounter += 1
 		local safeDt = math.min(dt, 0.05)
 		local tNow = os.clock()
-		local lowVfx = localPlayer:GetAttribute("LowVfxMode") == true
-		local nearDist = if lowVfx then 85 else 140
-		local farDist = if lowVfx then 170 else 280
+		local perfTier = math.clamp(math.floor(tonumber(localPlayer:GetAttribute("PerfTier")) or (if localPlayer:GetAttribute("LowVfxMode") == true then 2 else 0)), 0, 2)
+		local nearDist = if perfTier >= 2 then 65 elseif perfTier == 1 then 95 else 140
+		local farDist = if perfTier >= 2 then 120 elseif perfTier == 1 then 180 else 280
+		local fxScale = if perfTier >= 2 then 0.25 elseif perfTier == 1 then 0.5 else 1.0
 		local cam = workspace.CurrentCamera
 		local camPos = if cam then cam.CFrame.Position else nil
+		local vpSize = if cam then cam.ViewportSize else Vector2.zero
 		local sfxMuted = SoundService:GetAttribute("_HarborSfxMuted") == true
 		local localChar = localPlayer.Character
 		local localHum = if localChar then localChar:FindFirstChildOfClass("Humanoid") else nil
@@ -1086,12 +1159,13 @@ function BoatMotionController.Init()
 				if entry.wakeSound then entry.wakeSound.Volume = 0 end
 				if entry.engineSound then entry.engineSound.Volume = 0 end
 				if entry.wakeTrail and entry.wakeTrail.Enabled then entry.wakeTrail.Enabled = false end
+				if entry.wakeTrailPort and entry.wakeTrailPort.Enabled then entry.wakeTrailPort.Enabled = false end
+				if entry.wakeTrailStarboard and entry.wakeTrailStarboard.Enabled then entry.wakeTrailStarboard.Enabled = false end
 				if entry.bowSpray and entry.bowSpray.Rate > 0 then entry.bowSpray.Rate = 0 end
+				if entry.bowSprayPort and entry.bowSprayPort.Rate > 0 then entry.bowSprayPort.Rate = 0 end
+				if entry.bowSprayStarboard and entry.bowSprayStarboard.Rate > 0 then entry.bowSprayStarboard.Rate = 0 end
 				if entry.idleRipple and entry.idleRipple.Rate > 0 then entry.idleRipple.Rate = 0 end
 				if entry.sternChurn and entry.sternChurn.Rate > 0 then entry.sternChurn.Rate = 0 end
-				continue
-			end
-			if not isLocalBoat and dist > nearDist and ((animFrameCounter + entry.slotHash) % 2 ~= 0) then
 				continue
 			end
 
@@ -1099,6 +1173,31 @@ function BoatMotionController.Init()
 			local fwd = entry.hull.CFrame.LookVector
 			local signedSpeed = vel.X * fwd.X + vel.Z * fwd.Z
 			local speedMag = Vector3.new(vel.X, 0, vel.Z).Magnitude
+			local isParked = speedMag < 1.0
+
+			if not isLocalBoat then
+				if perfTier >= 2 and isParked and dist > nearDist then
+					if entry.wakeTrail and entry.wakeTrail.Enabled then entry.wakeTrail.Enabled = false end
+					if entry.wakeTrailPort and entry.wakeTrailPort.Enabled then entry.wakeTrailPort.Enabled = false end
+					if entry.wakeTrailStarboard and entry.wakeTrailStarboard.Enabled then entry.wakeTrailStarboard.Enabled = false end
+					if entry.bowSpray and entry.bowSpray.Rate > 0 then entry.bowSpray.Rate = 0 end
+					if entry.bowSprayPort and entry.bowSprayPort.Rate > 0 then entry.bowSprayPort.Rate = 0 end
+					if entry.bowSprayStarboard and entry.bowSprayStarboard.Rate > 0 then entry.bowSprayStarboard.Rate = 0 end
+					if entry.idleRipple and entry.idleRipple.Rate > 0 then entry.idleRipple.Rate = 0 end
+					if entry.sternChurn and entry.sternChurn.Rate > 0 then entry.sternChurn.Rate = 0 end
+					continue
+				end
+				if cam and vpSize.X > 0 and dist > 45 then
+					local vp, inFront = cam:WorldToViewportPoint(entry.hull.Position)
+					if (not inFront and vp.Z > 35) or vp.X < -240 or vp.X > (vpSize.X + 240) then
+						continue
+					end
+				end
+				local stepDiv = if isParked then (if perfTier >= 2 then 6 elseif perfTier == 1 then 5 else 3) elseif dist > nearDist then 2 else 1
+				if (animFrameCounter + entry.slotHash) % stepDiv ~= 0 then
+					continue
+				end
+			end
 			local angVelY = entry.hull.AssemblyAngularVelocity.Y
 			local maxFwd = math.max(10, tonumber(model:GetAttribute("MaxFwdSpeed")) or 36)
 			local speedFrac = math.clamp(speedMag / maxFwd, 0, 1)
@@ -1107,19 +1206,23 @@ function BoatMotionController.Init()
 				ridingSpeedFrac = speedFrac
 			end
 
-			-- Silky 60-144 FPS dual-harmonic idle ocean swell (lush visible rocking/heaving even when parked!)
-			-- + dynamic turn banking + throttle bow-lift via HullMotionJoint
-			local waveBob = math.sin(tNow * 1.95 + entry.phase) * (0.22 + speedFrac * 0.08)
-				+ math.sin(tNow * 3.15 + entry.phase * 1.7) * 0.06
-			local waveRoll = math.sin(tNow * 1.35 + entry.phase) * math.rad(3.1)
-				+ math.cos(tNow * 2.25 + entry.phase) * math.rad(0.9)
-			local wavePitch = math.cos(tNow * 1.18 + entry.phase) * math.rad(2.1)
-				+ math.sin(tNow * 2.05 + entry.phase) * math.rad(0.6)
+			-- Silky 60-144 FPS dual-harmonic idle ocean swell + Messina Straits current heave/roll + turn banking!
+			local wpMotion = math.max(entry.wpIntensity or 0, tonumber(model:GetAttribute("WhirlpoolIntensity")) or 0)
+			local currentHeave = 1.0 + wpMotion * 1.45
+			local waveBob = (math.sin(tNow * 1.95 + entry.phase) * (0.22 + speedFrac * 0.08)
+				+ math.sin(tNow * 3.15 + entry.phase * 1.7) * 0.06) * currentHeave
+			local waveRoll = (math.sin(tNow * 1.35 + entry.phase) * math.rad(3.1)
+				+ math.cos(tNow * 2.25 + entry.phase) * math.rad(0.9)) * (1.0 + wpMotion * 1.6)
+			local wavePitch = (math.cos(tNow * 1.18 + entry.phase) * math.rad(2.1)
+				+ math.sin(tNow * 2.05 + entry.phase) * math.rad(0.6)) * (1.0 + wpMotion * 1.4)
 			local waveSway = math.sin(tNow * 0.95 + entry.phase) * (0.10 * (1 - speedFrac * 0.7))
 
 			local targetRoll = math.clamp(-angVelY * 0.14, -math.rad(7.5), math.rad(7.5)) * math.max(0.25, speedFrac) + entry.wpHeel
 			local boostPitchBonus = if entry.isBoosting then math.rad(2.2) else 0
-			local targetPitch = math.rad(3.2) * math.clamp(signedSpeed / maxFwd, -0.35, 1) + boostPitchBonus
+			local isCoastingForward = (not isLocalBoat or math.abs(entry.lastThrottle) <= 0.05) and signedSpeed > 3.5
+			local targetPitch = if isCoastingForward
+				then -math.rad(1.3) * speedFrac
+				else math.rad(3.2) * math.clamp(signedSpeed / maxFwd, -0.35, 1) + boostPitchBonus
 			entry.visRoll += (targetRoll - entry.visRoll) * math.min(1, safeDt * 7.5)
 			entry.visPitch += (targetPitch - entry.visPitch) * math.min(1, safeDt * 6.0)
 
@@ -1128,7 +1231,9 @@ function BoatMotionController.Init()
 					* CFrame.Angles(entry.visPitch + wavePitch, 0, entry.visRoll + waveRoll)
 			end
 
-			-- Articulated Rowboat Oars: dual stow-to-row mode!
+			-- Skip detailed rigging math on parked non-local boats!
+			if isLocalBoat or not isParked then
+				-- Articulated Rowboat Oars: dual stow-to-row mode!
 			-- Stows neatly lengthwise on the wooden benches when docked, smoothly swings out & rows when sailing!
 			if entry.oarL and entry.oarLBase and entry.oarR and entry.oarRBase then
 				local rowL = entry.oarLRow or entry.oarLBase
@@ -1254,23 +1359,59 @@ function BoatMotionController.Init()
 				entry.propAngle = (entry.propAngle + safeDt * rpm) % (math.pi * 2)
 				entry.propeller.C0 = entry.propBase * CFrame.Angles(entry.propAngle, 0, 0)
 			end
+			end
 
-			-- Smooth client-side Waterline Idle Ripples, Stern Churn, Wake Trail, Bow Spray & Per-Boat Speed-Scaled Audio!
+			-- Smooth client-side Waterline Idle Ripples, Stern Churn, Twin V-Wake Trails, Dual Bow Spray & Decoupled Coasting Audio!
 			local prof = entry.audioProfile
-			local boostFxMult = (if entry.isBoosting then 1.65 else 1.0) * prof.fxMult
+			local tierMult = if isLocalBoat then fxScale elseif perfTier >= 2 then 0 else fxScale
+			local currentSprayBoost = 1.0 + (entry.wpIntensity or 0) * 1.35
+			local boostFxMult = (if entry.isBoosting then 1.65 else 1.0) * prof.fxMult * tierMult * currentSprayBoost
+			local wakeEnabled = (speedMag > 3.2) and (tierMult > 0)
+			local sideWakeEnabled = wakeEnabled and (perfTier <= 1)
+			local wakeLifetime = 0.95 + speedFrac * 0.75 + (if entry.isBoosting then 0.25 else 0)
 			if entry.wakeTrail then
-				entry.wakeTrail.Enabled = speedMag > 3.5
+				entry.wakeTrail.Enabled = wakeEnabled
+				entry.wakeTrail.Lifetime = wakeLifetime
+			end
+			if entry.wakeTrailPort then
+				entry.wakeTrailPort.Enabled = sideWakeEnabled
+				entry.wakeTrailPort.Lifetime = wakeLifetime + 0.15
+			end
+			if entry.wakeTrailStarboard then
+				entry.wakeTrailStarboard.Enabled = sideWakeEnabled
+				entry.wakeTrailStarboard.Lifetime = wakeLifetime + 0.15
 			end
 			if entry.bowSpray then
-				entry.bowSpray.Rate = if speedMag > 7.0 then math.floor((6 + speedFrac * 26) * boostFxMult) else 0
+				entry.bowSpray.Rate = if speedMag > 6.5 and tierMult > 0 then math.floor((7 + speedFrac * 28) * boostFxMult) else 0
+			end
+			local turnBias = math.clamp(angVelY * 0.45, -0.45, 0.45)
+			if entry.bowSprayPort then
+				local portMult = 1.0 + math.max(0, -turnBias)
+				entry.bowSprayPort.Rate = if speedMag > 5.0 and perfTier <= 1 and tierMult > 0 then math.floor((6 + speedFrac * 24) * boostFxMult * portMult) else 0
+			end
+			if entry.bowSprayStarboard then
+				local stbdMult = 1.0 + math.max(0, turnBias)
+				entry.bowSprayStarboard.Rate = if speedMag > 5.0 and perfTier <= 1 and tierMult > 0 then math.floor((6 + speedFrac * 24) * boostFxMult * stbdMult) else 0
+			end
+			-- Rhythmic wave-slap splash bursts when slicing through swells at cruising/boost speed
+			if isLocalBoat and speedFrac > 0.35 and tierMult > 0 and wavePitch < -math.rad(1.1) and (tNow - entry.lastWaveSlapAt) > 0.55 then
+				entry.lastWaveSlapAt = tNow
+				local burstCnt = math.max(1, math.floor((3 + speedFrac * 5) * tierMult))
+				if entry.bowSpray then entry.bowSpray:Emit(burstCnt) end
+				if perfTier <= 1 then
+					if entry.bowSprayPort then entry.bowSprayPort:Emit(burstCnt) end
+					if entry.bowSprayStarboard then entry.bowSprayStarboard:Emit(burstCnt) end
+				end
 			end
 			if entry.idleRipple then
-				entry.idleRipple.Rate = math.floor((5 + speedFrac * 7) * math.max(0.8, prof.fxMult * 0.7))
+				entry.idleRipple.Rate = if tierMult > 0 then math.floor((5 + speedFrac * 7) * math.max(0.8, prof.fxMult * 0.7) * tierMult) else 0
 			end
+			local isReverseBraking = isLocalBoat and entry.lastThrottle < -0.15 and signedSpeed > 4.0
 			if entry.sternChurn then
-				entry.sternChurn.Rate = if speedMag > 2.0
-					then math.floor((8 + speedFrac * 24) * boostFxMult)
-					elseif entry.isMotorized then 2
+				local brakeMult = if isReverseBraking then 1.75 else 1.0
+				entry.sternChurn.Rate = if tierMult <= 0 then 0
+					elseif speedMag > 2.0 then math.floor((9 + speedFrac * 26) * boostFxMult * brakeMult)
+					elseif entry.isMotorized then math.max(1, math.floor(2 * tierMult))
 					else 0
 			end
 			if entry.wakeSound and entry.wakeSound.Parent then
@@ -1279,7 +1420,8 @@ function BoatMotionController.Init()
 				entry.wakeSound.PlaybackSpeed = 0.65 + speedFrac * 0.56 + (if entry.isBoosting then 0.22 else 0)
 			end
 			if entry.engineSound and entry.engineSound.Parent then
-				if speedMag < 1.8 then
+				local throttleEffort = if isLocalBoat then math.abs(entry.lastThrottle) else speedFrac
+				if speedMag < 1.8 or throttleEffort < 0.05 then
 					local idlePulse = 0.78 + 0.22 * math.sin(tNow * prof.idlePulseHz * math.pi * 2)
 					local targetIdle = if sfxMuted then 0 else prof.idleVol * idlePulse
 					entry.engineSound.Volume += (targetIdle - entry.engineSound.Volume) * math.min(1, safeDt * 5)

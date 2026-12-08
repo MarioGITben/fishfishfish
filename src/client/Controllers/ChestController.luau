@@ -34,6 +34,12 @@ local EffectsController = require(script.Parent.EffectsController)
 local ChestController = {}
 
 local activeTab: "InChest" | "FromBag" = "InChest"
+local CHEST_PAGE_SIZE = 40
+local currentPage = 1
+local pageBar: Frame
+local pagePrevBtn: TextButton
+local pageNextBtn: TextButton
+local pageInfoLbl: TextLabel
 
 local heroCard: Frame
 local chestTitleLbl: TextLabel
@@ -250,6 +256,7 @@ local function computeSignature(state: any): string
 	local bagList = if type(state.bagContents) == "table" then state.bagContents else {}
 	local parts: { string } = {
 		activeTab,
+		tostring(currentPage),
 		tostring(chestLvl),
 		tostring(state.chestCapacity or 0),
 		tostring(state.money or 0),
@@ -438,7 +445,25 @@ local function refreshChestUI(state: any, force: boolean?)
 	local isInChest = (activeTab == "InChest")
 	local keyPrefix = if isInChest then "C::" else "B::"
 
-	for idx, fish in ipairs(sorted) do
+	local totalItems = #sorted
+	local totalPages = math.max(1, math.ceil(totalItems / CHEST_PAGE_SIZE))
+	currentPage = math.clamp(currentPage, 1, totalPages)
+	local startIdx = (currentPage - 1) * CHEST_PAGE_SIZE + 1
+	local endIdx = math.min(totalItems, startIdx + CHEST_PAGE_SIZE - 1)
+
+	if pageBar then
+		local showPager = totalPages > 1
+		pageBar.Visible = showPager
+		scroll.Size = if showPager then UDim2.new(1, 0, 1, -258) else UDim2.new(1, 0, 1, -220)
+		if showPager then
+			pageInfoLbl.Text = string.format("Page %d / %d (%d fish)", currentPage, totalPages, totalItems)
+			pagePrevBtn.BackgroundColor3 = if currentPage > 1 then Palette.Colors.HeaderSky else Color3.fromRGB(44, 50, 64)
+			pageNextBtn.BackgroundColor3 = if currentPage < totalPages then Palette.Colors.HeaderSky else Color3.fromRGB(44, 50, 64)
+		end
+	end
+
+	for idx = startIdx, endIdx do
+		local fish = sorted[idx]
 		local cacheKey = keyPrefix .. fish.uid
 		keepUids[cacheKey] = true
 		local existing = rowCache[cacheKey]
@@ -719,6 +744,7 @@ function ChestController.Init()
 		zIndex = 27,
 		onClick = function()
 			activeTab = "InChest"
+			currentPage = 1
 			refreshChestUI(State.get(), true)
 		end,
 	})
@@ -734,6 +760,7 @@ function ChestController.Init()
 		zIndex = 27,
 		onClick = function()
 			activeTab = "FromBag"
+			currentPage = 1
 			refreshChestUI(State.get(), true)
 		end,
 	})
@@ -757,6 +784,60 @@ function ChestController.Init()
 	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	listLayout.Parent = scroll
 
+	pageBar = Instance.new("Frame")
+	pageBar.Name = "ChestPageBar"
+	pageBar.Size = UDim2.new(1, 0, 0, 34)
+	pageBar.Position = UDim2.new(0, 0, 1, -34)
+	pageBar.BackgroundTransparency = 1
+	pageBar.Visible = false
+	pageBar.ZIndex = 27
+	pageBar.Parent = panel.body
+
+	pagePrevBtn = ChunkyUI.createGlossyButton({
+		name = "PagePrevBtn",
+		text = "◀ PREV",
+		size = UDim2.fromOffset(96, 30),
+		position = UDim2.new(0, 0, 0.5, 0),
+		anchorPoint = Vector2.new(0, 0.5),
+		color = Palette.Colors.HeaderSky,
+		textSize = 13,
+		parent = pageBar,
+		zIndex = 28,
+		onClick = function()
+			if currentPage > 1 then
+				currentPage -= 1
+				scroll.CanvasPosition = Vector2.zero
+				refreshChestUI(State.get(), true)
+			end
+		end,
+	})
+	pageInfoLbl = ChunkyUI.createLabel({
+		name = "PageInfoLbl",
+		text = "Page 1 / 1",
+		size = UDim2.new(1, -204, 1, 0),
+		position = UDim2.new(0, 102, 0, 0),
+		textColor = Palette.Colors.SailCream,
+		textSize = 13,
+		parent = pageBar,
+		zIndex = 28,
+	})
+	pageNextBtn = ChunkyUI.createGlossyButton({
+		name = "PageNextBtn",
+		text = "NEXT ▶",
+		size = UDim2.fromOffset(96, 30),
+		position = UDim2.new(1, 0, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
+		color = Palette.Colors.HeaderSky,
+		textSize = 13,
+		parent = pageBar,
+		zIndex = 28,
+		onClick = function()
+			currentPage += 1
+			scroll.CanvasPosition = Vector2.zero
+			refreshChestUI(State.get(), true)
+		end,
+	})
+
 	UIState.onChanged(function(snap)
 		if snap.activeMenu == "Chest" then
 			local st = State.get()
@@ -766,7 +847,17 @@ function ChestController.Init()
 			else
 				activeTab = "InChest"
 			end
+			currentPage = 1
 			refreshChestUI(st, true)
+		else
+			-- Free ViewportFrame render targets when Chest modal is closed!
+			for key, entry in pairs(rowCache) do
+				if entry.row.Parent then
+					entry.row:Destroy()
+				end
+				rowCache[key] = nil
+			end
+			lastSignature = ""
 		end
 	end)
 

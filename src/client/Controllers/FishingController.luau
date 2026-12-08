@@ -1445,6 +1445,75 @@ function FishingController.Init()
 		updateAutoTapChip()
 	end)
 
+	local moveCheckSpawned = true
+	local _ = moveCheckSpawned
+	-- Auto-Fish turns OFF cleanly when the player intentionally moves their character!
+	task.spawn(function()
+		local moveHeldSec = 0
+		local anchorPos: Vector3? = nil
+		while true do
+			task.wait(0.08)
+			if not autoFishEnabled then
+				moveHeldSec = 0
+				anchorPos = nil
+				continue
+			end
+			if (os.clock() - lastLocalAutoFishToggleAt) < 0.28 then
+				anchorPos = nil
+				continue
+			end
+			local char = Players.LocalPlayer.Character
+			local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+			local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+			if not char or not hum or hum.Health <= 0 or not hrp or not hrp:IsA("BasePart") then
+				continue
+			end
+			if hum.SeatPart ~= nil then
+				moveHeldSec = 0
+				anchorPos = nil
+				continue
+			end
+			local onBoat = char:GetAttribute("OnBoat") == true
+			if not onBoat and anchorPos == nil then
+				anchorPos = hrp.Position
+			elseif onBoat then
+				anchorPos = nil
+			end
+
+			local st = hum:GetState()
+			local isJumpingOrSwimming = hum.Jump
+				or st == Enum.HumanoidStateType.Jumping
+				or st == Enum.HumanoidStateType.Swimming
+			local isWalking = hum.MoveDirection.Magnitude > 0.12
+			if isWalking then
+				moveHeldSec += 0.08
+			else
+				moveHeldSec = 0
+			end
+			local walkedAway = false
+			if anchorPos ~= nil then
+				local d = Vector3.new(hrp.Position.X - anchorPos.X, 0, hrp.Position.Z - anchorPos.Z).Magnitude
+				if d > 3.5 then
+					walkedAway = true
+				end
+			end
+
+			if isJumpingOrSwimming or moveHeldSec >= 0.14 or walkedAway then
+				moveHeldSec = 0
+				anchorPos = nil
+				setAutoFishEnabled(false, true)
+				EffectsController.playSound("ToggleOff")
+				ToastQueue.push({
+					text = "🤖 Auto-Fish OFF (character moved)",
+					color = Palette.Colors.HeaderSky,
+					duration = 1.8,
+					channel = "Side",
+					mergeKey = "AutoFishToggle",
+				})
+			end
+		end
+	end)
+
 	-- Player Auto-Fishing Loop (hands-free Cast -> Bite -> Reel using real held rod & zone with ZERO rarity cap!)
 	task.spawn(function()
 		local lastAutoCastSentAt = 0

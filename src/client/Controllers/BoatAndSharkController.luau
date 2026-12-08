@@ -21,6 +21,7 @@ local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
 local BoatsConfig = require(Shared.Config.Boats)
 local HarborConfig = require(Shared.Config.Harbor)
+local WeatherConfig = require(Shared.Config.Weather)
 local ZonesConfig = require(Shared.Config.Zones)
 local Progression = require(Shared.Config.Progression)
 local Format = require(Shared.Util.Format)
@@ -102,7 +103,8 @@ local deepHotspotPositions: { Vector3 } = {}
 local deepHotspotModels: { Model } = {}
 local ambientSharks: { {
 	model: Model,
-	tailWag: VoxelFishEngine.TailWagState?,
+	swimRig: VoxelFishEngine.FastSwimRig?,
+	wakeTrail: Trail?,
 	center: Vector3,
 	radius: number,
 	speed: number,
@@ -117,7 +119,7 @@ type StalkerStateName = "Hidden" | "Emerging" | "Tailgating" | "Flanking" | "Cir
 local stalker = {
 	state = "Hidden" :: StalkerStateName,
 	model = nil :: Model?,
-	tailWag = nil :: VoxelFishEngine.TailWagState?,
+	swimRig = nil :: VoxelFishEngine.FastSwimRig?,
 	pos = Vector3.zero,
 	heading = Vector3.new(0, 0, -1),
 	orbitAngle = 0,
@@ -190,7 +192,7 @@ local function clearStalkerShark(cooldownSec: number?)
 		stalker.model:Destroy()
 	end
 	stalker.model = nil
-	stalker.tailWag = nil
+	stalker.swimRig = nil
 	stalker.state = "Hidden"
 	stalker.circleElapsed = 0
 	if cooldownSec and cooldownSec > 0 then
@@ -198,10 +200,10 @@ local function clearStalkerShark(cooldownSec: number?)
 	end
 end
 
-local function attachWaterlineWake(sharkModel: Model, scale: number)
+local function attachWaterlineWake(sharkModel: Model, scale: number): Trail?
 	local core = sharkModel.PrimaryPart
 	if not core then
-		return
+		return nil
 	end
 	local a0 = Instance.new("Attachment")
 	a0.Name = "WakeLeft"
@@ -227,6 +229,7 @@ local function attachWaterlineWake(sharkModel: Model, scale: number)
 	trail.LightEmission = 0.25
 	trail.FaceCamera = false
 	trail.Parent = core
+	return trail
 end
 
 local function spawnAmbientSharks()
@@ -258,12 +261,13 @@ local function spawnAmbientSharks()
 		local isHammerhead = (orb :: any).species == "MessinaHammerhead"
 		local shark = if isHammerhead then MessinaHammerhead.buildOceanShark(1.05, false) else GreatWhiteShark.buildOceanShark(1.0, false)
 		shark.Name = (if isHammerhead then "AmbientHammerhead_" else "AmbientGreatWhite_") .. tostring(i)
-		local tailWag = VoxelFishEngine.captureTailWagState(shark)
-		attachWaterlineWake(shark, 1.0)
+		local swimRig = VoxelFishEngine.rigForFastSwimming(shark)
+		local wakeTrail = attachWaterlineWake(shark, 1.0)
 		shark.Parent = fxFolder
 		table.insert(ambientSharks, {
 			model = shark,
-			tailWag = tailWag,
+			swimRig = swimRig,
+			wakeTrail = wakeTrail,
 			center = orb.center,
 			radius = orb.radius,
 			speed = orb.speed,
@@ -271,11 +275,43 @@ local function spawnAmbientSharks()
 		})
 	end
 
+	local sharkFrame = 0
 	RunService.RenderStepped:Connect(function(dt)
+		sharkFrame += 1
 		local tNow = os.clock()
+		local perfTier = math.clamp(math.floor(tonumber(localPlayer:GetAttribute("PerfTier")) or (if localPlayer:GetAttribute("LowVfxMode") == true then 2 else 0)), 0, 2)
+		local maxSharkDist = if perfTier >= 2 then 160 elseif perfTier == 1 then 240 else 340
+		local maxWakeDist = if perfTier >= 2 then 0 elseif perfTier == 1 then 120 else 180
+		local cam = workspace.CurrentCamera
+		local camPos = if cam then cam.CFrame.Position else nil
+		local vpSize = if cam then cam.ViewportSize else Vector2.zero
+
 		for idx, s in ipairs(ambientSharks) do
 			if s.model.Parent then
-				s.angle += s.speed * dt
+				local dist = if camPos then (camPos - s.center).Magnitude else 0
+				if dist > maxSharkDist then
+					if s.wakeTrail and s.wakeTrail.Enabled then
+						s.wakeTrail.Enabled = false
+					end
+					continue
+				end
+				if s.wakeTrail then
+					local wantWake = (dist <= maxWakeDist)
+					if s.wakeTrail.Enabled ~= wantWake then
+						s.wakeTrail.Enabled = wantWake
+					end
+				end
+				local stepDiv = if perfTier >= 2 then 4 elseif perfTier == 1 then 3 elseif dist > 140 then 3 else 1
+				if ((sharkFrame + idx) % stepDiv) ~= 0 then
+					continue
+				end
+				if cam and vpSize.X > 0 and dist > 75 then
+					local vp, inFront = cam:WorldToViewportPoint(s.center)
+					if (not inFront and vp.Z > 45) or vp.X < -220 or vp.X > (vpSize.X + 220) then
+						continue
+					end
+				end
+				s.angle += s.speed * dt * stepDiv
 				local x = s.center.X + math.cos(s.angle) * s.radius
 				local z = s.center.Z + math.sin(s.angle) * s.radius
 				local stepA = if s.speed > 0 then 0.12 else -0.12
@@ -285,9 +321,11 @@ local function spawnAmbientSharks()
 				local pos = Vector3.new(x, bobY, z)
 				local swayYaw = math.sin(tNow * 4.2 + idx) * math.rad(4)
 				local bankRoll = (if s.speed > 0 then -1 else 1) * math.rad(6)
-				s.model:PivotTo(CFrame.lookAt(pos, Vector3.new(nx, bobY, nz)) * CFrame.Angles(0, swayYaw, bankRoll))
-				if s.tailWag then
-					VoxelFishEngine.applyTailWag(s.tailWag, math.sin(tNow * 6.0 + idx) * math.rad(18))
+				local cf = CFrame.lookAt(pos, Vector3.new(nx, bobY, nz)) * CFrame.Angles(0, swayYaw, bankRoll)
+				if s.swimRig then
+					VoxelFishEngine.stepFastSwim(s.swimRig, cf, tNow, idx, 6.0, math.rad(18), false)
+				else
+					s.model:PivotTo(cf)
 				end
 			end
 		end
@@ -313,7 +351,7 @@ local function spawnAmbientSharks()
 			if shouldStalk and boatHull and tNow >= stalker.cooldownUntil then
 				local shark = GreatWhiteShark.buildOceanShark(1.18, false)
 				shark.Name = "StalkerGreatWhite"
-				local tw = VoxelFishEngine.captureTailWagState(shark)
+				local sr = VoxelFishEngine.rigForFastSwimming(shark)
 				attachWaterlineWake(shark, 1.18)
 				shark.Parent = fxFolder
 
@@ -322,7 +360,7 @@ local function spawnAmbientSharks()
 				local trailDist = boatHull.Size.Z * 0.5 + 16.5
 				local startP = Vector3.new(boatHull.Position.X, -7.8, boatHull.Position.Z) - fwd * trailDist
 				stalker.model = shark
-				stalker.tailWag = tw
+				stalker.swimRig = sr
 				stalker.pos = startP
 				stalker.heading = fwd
 				stalker.emergeY = -7.8
@@ -354,9 +392,11 @@ local function spawnAmbientSharks()
 				stalker.emergeY -= safeDt * 6.5
 				local nextPos = stalker.pos + stalker.heading * (safeDt * 18)
 				stalker.pos = Vector3.new(nextPos.X, stalker.emergeY, nextPos.Z)
-				stalker.model:PivotTo(CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(math.rad(-22), 0, 0))
-				if stalker.tailWag then
-					VoxelFishEngine.applyTailWag(stalker.tailWag, math.sin(tNow * 6.5) * math.rad(16))
+				local cf = CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(math.rad(-22), 0, 0)
+				if stalker.swimRig then
+					VoxelFishEngine.stepFastSwim(stalker.swimRig, cf, tNow, 0, 6.5, math.rad(16), false)
+				else
+					stalker.model:PivotTo(cf)
 				end
 				if stalker.emergeY <= -10.5 then
 					clearStalkerShark(2.0)
@@ -401,9 +441,11 @@ local function spawnAmbientSharks()
 					stalker.heading = nextH
 					stalker.bankRoll += (math.clamp(-turnRate * 0.24, -math.rad(20), math.rad(20)) - stalker.bankRoll) * math.min(1, safeDt * 6.0)
 					local risePitch = math.rad(14 * math.clamp((-0.45 - stalker.emergeY) / 7.0, 0, 1))
-					stalker.model:PivotTo(CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(risePitch, 0, stalker.bankRoll))
-					if stalker.tailWag then
-						VoxelFishEngine.applyTailWag(stalker.tailWag, math.sin(tNow * 7.8) * math.rad(22))
+					local cf = CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(risePitch, 0, stalker.bankRoll)
+					if stalker.swimRig then
+						VoxelFishEngine.stepFastSwim(stalker.swimRig, cf, tNow, 0, 7.8, math.rad(22), false)
+					else
+						stalker.model:PivotTo(cf)
 					end
 					if stalker.emergeY >= -0.46 then
 						if isReversing then
@@ -461,10 +503,12 @@ local function spawnAmbientSharks()
 						stalker.heading = nextH
 						stalker.bankRoll += (math.clamp(-turnRate * 0.22, -math.rad(20), math.rad(20)) - stalker.bankRoll) * math.min(1, safeDt * 7.0)
 						local swayYaw = math.sin(tNow * 5.2) * math.rad(4.2)
-						stalker.model:PivotTo(CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(0, swayYaw, stalker.bankRoll))
-						if stalker.tailWag then
-							local tailFreq = 7.4 + math.clamp(boatSpeed * 0.06, 0, 3.6)
-							VoxelFishEngine.applyTailWag(stalker.tailWag, math.sin(tNow * tailFreq) * math.rad(24))
+						local cf = CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(0, swayYaw, stalker.bankRoll)
+						local tailFreq = 7.4 + math.clamp(boatSpeed * 0.06, 0, 3.6)
+						if stalker.swimRig then
+							VoxelFishEngine.stepFastSwim(stalker.swimRig, cf, tNow, 0, tailFreq, math.rad(24), false)
+						else
+							stalker.model:PivotTo(cf)
 						end
 					end
 				elseif stalker.state == "Flanking" then
@@ -505,9 +549,11 @@ local function spawnAmbientSharks()
 						stalker.bankRoll += (targetBank - stalker.bankRoll) * math.min(1, safeDt * 7.5)
 						local divePitch = math.rad(-5.5 * math.sin(sweepAlpha * math.pi))
 						local swayYaw = math.sin(tNow * 7.2) * math.rad(5.0)
-						stalker.model:PivotTo(CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(divePitch, swayYaw, stalker.bankRoll))
-						if stalker.tailWag then
-							VoxelFishEngine.applyTailWag(stalker.tailWag, math.sin(tNow * 11.4) * math.rad(29))
+						local cf = CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(divePitch, swayYaw, stalker.bankRoll)
+						if stalker.swimRig then
+							VoxelFishEngine.stepFastSwim(stalker.swimRig, cf, tNow, 0, 11.4, math.rad(29), false)
+						else
+							stalker.model:PivotTo(cf)
 						end
 					end
 				elseif stalker.state == "Circling" then
@@ -544,9 +590,11 @@ local function spawnAmbientSharks()
 						local targetBank = math.clamp(math.rad(-10) - turnRate * 0.16, -math.rad(20), math.rad(8))
 						stalker.bankRoll += (targetBank - stalker.bankRoll) * math.min(1, safeDt * 6.5)
 						local swayYaw = math.sin(tNow * 4.6) * math.rad(4.0)
-						stalker.model:PivotTo(CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(0, swayYaw, stalker.bankRoll))
-						if stalker.tailWag then
-							VoxelFishEngine.applyTailWag(stalker.tailWag, math.sin(tNow * 6.8) * math.rad(20))
+						local cf = CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(0, swayYaw, stalker.bankRoll)
+						if stalker.swimRig then
+							VoxelFishEngine.stepFastSwim(stalker.swimRig, cf, tNow, 0, 6.8, math.rad(20), false)
+						else
+							stalker.model:PivotTo(cf)
 						end
 					end
 				end
@@ -576,7 +624,8 @@ local function spawnAmbientSharks()
 			local period = math.max(1, ZonesConfig.MessinaStraits.TidalPeriodSeconds or 10)
 			local sWave = math.sin((workspace:GetServerTimeNow() / period) * math.pi * 2)
 			local surge01 = (sWave + 1) * 0.5
-			local surgeMult = 0.85 + 0.45 * surge01
+			local weatherCurMult = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear")).currentMult
+			local surgeMult = (0.85 + 0.50 * surge01) * weatherCurMult
 
 			local wpFolder = messinaRoot:FindFirstChild("MessinaWhirlpools")
 			if wpFolder then
@@ -2118,9 +2167,13 @@ function BoatAndSharkController.Init()
 		local function updateHelmFromPos(pos: Vector3)
 			local centerX = helmTouchPad.AbsolutePosition.X + helmTouchPad.AbsoluteSize.X * 0.5
 			local dx = pos.X - centerX
-			local steer = math.clamp(dx / 52, -1, 1)
-			if math.abs(steer) < 0.08 then
-				steer = 0
+			local sens = math.clamp(tonumber(localPlayer:GetAttribute("MobileSteerSens")) or 1.0, 0.5, 1.8)
+			local effectiveThrow = 52 / math.sqrt(sens)
+			local raw = math.clamp(dx / effectiveThrow, -1, 1)
+			local steer = 0
+			if math.abs(raw) >= 0.08 then
+				local sign = if raw >= 0 then 1 else -1
+				steer = sign * (math.abs(raw) ^ 1.25)
 			end
 			mobileHelmDragSteer = steer
 			helmWheel.Rotation = steer * 75
@@ -2776,10 +2829,13 @@ function BoatAndSharkController.Init()
 		end
 	end)
 
-	-- Smooth 60 FPS Upscaled Top-Left Compass + Left-Side Clean Boost Bar + Offshore Ghost Courier Button updater
+	-- Smooth 60 FPS Upscaled Top-Left Compass + Left-Side Clean Boost Bar + 5Hz Offshore Ghost Courier Button updater
+	local lastCourierCheck = 0
 	RunService.RenderStepped:Connect(function()
-		-- Update Offshore Ghost Courier HUD button visibility & live unlocked bag count / cooldown!
-		if deliverCourierBtn then
+		-- Update Offshore Ghost Courier HUD button visibility & live unlocked bag count / cooldown at 5Hz!
+		local nowHud = os.clock()
+		if deliverCourierBtn and (nowHud - lastCourierCheck) >= 0.2 then
+			lastCourierCheck = nowHud
 			local st = State.get()
 			local uiSnap = UIState.get()
 			local chestLvl = math.floor(tonumber(st and st.chestLevel) or 0)

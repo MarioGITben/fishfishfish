@@ -466,14 +466,22 @@ function CustomPromptController.Init()
 	promptScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	promptScreenGui.Parent = playerGui
 
+	local trackedPrompts: { [ProximityPrompt]: boolean } = {}
 	for _, d in ipairs(workspace:GetDescendants()) do
 		if d:IsA("ProximityPrompt") then
+			trackedPrompts[d] = true
 			convertPrompt(d)
 		end
 	end
 	workspace.DescendantAdded:Connect(function(d)
 		if d:IsA("ProximityPrompt") then
+			trackedPrompts[d] = true
 			convertPrompt(d)
+		end
+	end)
+	workspace.DescendantRemoving:Connect(function(d)
+		if d:IsA("ProximityPrompt") then
+			trackedPrompts[d] = nil
 		end
 	end)
 
@@ -528,8 +536,8 @@ function CustomPromptController.Init()
 
 		-- 2. Fallback scan: if ProximityPromptService disabled/re-enabled cleared inRangePrompts, find closest enabled prompt in range!
 		if not bestPrompt and hrpPos then
-			for _, d in ipairs(workspace:GetDescendants()) do
-				if d:IsA("ProximityPrompt") and d.Enabled then
+			for d in pairs(trackedPrompts) do
+				if d.Parent and d.Enabled then
 					local pos = getPromptWorldPos(d)
 					if pos then
 						local dist = (hrpPos - pos).Magnitude

@@ -53,12 +53,15 @@ export type BountyData = {
 export type PlayerSettings = {
 	sfx: boolean,
 	music: boolean,
+	musicVolume: number?,
 	shake: boolean,
 	autoTap: boolean?,
 	autoFish: boolean?,
 	autoStock: boolean?,
 	autoStockChest: boolean?,
 	lowVfx: boolean?,
+	perfMode: ("High" | "Medium" | "Max")?,
+	mobileSteerSens: number?,
 }
 
 export type ActiveLuckBoost = {
@@ -166,6 +169,8 @@ local extraCounterPassByPlayer: { [Player]: boolean } = {}
 local onProfileLoadedCallbacks: { (Player, PlayerData) -> () } = {}
 local onStateSyncedCallbacks: { (Player, PlayerData) -> () } = {}
 local pendingSyncByPlayer: { [Player]: boolean } = {}
+local fullSyncByPlayer: { [Player]: boolean } = {}
+local lastSyncSigsByPlayer: { [Player]: { chest: string, bag: string, aquarium: string, index: string } } = {}
 
 local function deepCopy<T>(t: T): T
 	if type(t) ~= "table" then
@@ -216,12 +221,15 @@ function DataService.createDefaultData(): PlayerData
 		settings = {
 			sfx = true,
 			music = true,
+			musicVolume = 1.0,
 			shake = true,
 			autoTap = true,
 			autoFish = false,
 			autoStock = true,
 			autoStockChest = false,
 			lowVfx = false,
+			perfMode = "High",
+			mobileSteerSens = 1.0,
 		},
 		autoRods = 0,
 		autoRodTier = 1,
@@ -667,15 +675,28 @@ function DataService.reconcile(saved: any): PlayerData
 
 	-- Sanitize player comfort/assist settings (preserving saved values, defaulting missing toggles cleanly!)
 	local rawSettings = if type(merged.settings) == "table" then merged.settings else {}
+	local rawPerf = rawSettings.perfMode
+	local perfMode: "High" | "Medium" | "Max" = if rawPerf == "Max" or rawPerf == "Medium" or rawPerf == "High"
+		then rawPerf
+		elseif rawSettings.lowVfx == true then "Max"
+		else "High"
 	merged.settings = {
 		sfx = rawSettings.sfx ~= false,
 		music = rawSettings.music ~= false,
+		musicVolume = if type(rawSettings.musicVolume) == "number"
+			then math.clamp(rawSettings.musicVolume, 0, 1)
+			elseif rawSettings.music == false then 0
+			else 1.0,
 		shake = rawSettings.shake ~= false,
 		autoTap = rawSettings.autoTap ~= false,
 		autoFish = rawSettings.autoFish == true,
 		autoStock = rawSettings.autoStock ~= false,
 		autoStockChest = rawSettings.autoStockChest == true,
-		lowVfx = rawSettings.lowVfx == true,
+		lowVfx = perfMode ~= "High",
+		perfMode = perfMode,
+		mobileSteerSens = if type(rawSettings.mobileSteerSens) == "number"
+			then math.clamp(rawSettings.mobileSteerSens, 0.5, 1.8)
+			else 1.0,
 	}
 
 	-- Migration v6 -> v7: slower XP curve + level gates. Convert lifetime XP from the OLD curve to the
@@ -1311,8 +1332,37 @@ function DataService.grantDoubleCashDuration(data: PlayerData, addSeconds: numbe
 	return math.max(0, nextExp - now)
 end
 
+local function computeFishListSig(list: { CaughtFish }?): string
+	if type(list) ~= "table" or #list == 0 then
+		return "0"
+	end
+	local parts = table.create(#list + 1)
+	parts[1] = tostring(#list)
+	for i, item in ipairs(list) do
+		parts[i + 1] = string.format("%s:%s:%s:%s", tostring(item.uid), tostring(item.locked == true), tostring(item.weight or ""), tostring(item.value or ""))
+	end
+	return table.concat(parts, "|")
+end
+
+local function computeIndexSig(indexMap: { [string]: any }?): string
+	if type(indexMap) ~= "table" then
+		return "0"
+	end
+	local count = 0
+	local totalCaught = 0
+	for _, entry in pairs(indexMap) do
+		if type(entry) == "table" then
+			count += 1
+			totalCaught += tonumber(entry.caught) or 0
+		end
+	end
+	return tostring(count) .. ":" .. tostring(totalCaught)
+end
+
 local function flushSyncClient(player: Player)
 	pendingSyncByPlayer[player] = nil
+	local wantFull = fullSyncByPlayer[player] == true
+	fullSyncByPlayer[player] = nil
 	if not player.Parent then
 		return
 	end
@@ -1327,6 +1377,28 @@ local function flushSyncClient(player: Player)
 		cb(player, data)
 	end
 
+	local sigs = lastSyncSigsByPlayer[player]
+	if not sigs then
+		sigs = { chest = "", bag = "", aquarium = "", index = "" }
+		lastSyncSigsByPlayer[player] = sigs
+		wantFull = true
+	end
+
+	local chestSig = computeFishListSig(data.chestContents)
+	local bagSig = computeFishListSig(data.bagContents)
+	local aqSig = computeFishListSig(data.aquariumContents)
+	local idxSig = computeIndexSig(data.index)
+
+	local sendChest = wantFull or (sigs.chest ~= chestSig)
+	local sendBag = wantFull or (sigs.bag ~= bagSig)
+	local sendAq = wantFull or (sigs.aquarium ~= aqSig)
+	local sendIdx = wantFull or (sigs.index ~= idxSig)
+
+	sigs.chest = chestSig
+	sigs.bag = bagSig
+	sigs.aquarium = aqSig
+	sigs.index = idxSig
+
 	local onIsland = (onCoralBayByPlayer[player] == true)
 		or (onMythicZoneByPlayer[player] == true)
 		or (onMessinaStraitsByPlayer[player] == true)
@@ -1334,7 +1406,8 @@ local function flushSyncClient(player: Player)
 	local bucketCap = DataService.getBucketCapacity(data)
 	local activeLuckBonus = DataService.getActiveLuckBonus(data)
 	player:SetAttribute("ActiveLuckBoost", activeLuckBonus > 0)
-	local payload = {
+	local payload: { [string]: any } = {
+		_isDelta = not wantFull,
 		money = data.money,
 		pearls = data.pearls,
 		dailyStreak = data.dailyStreak or 0,
@@ -1370,12 +1443,10 @@ local function flushSyncClient(player: Player)
 		bucketCount = #data.bucketContents,
 		bucketCapacity = bucketCap,
 		aquariumLevel = data.aquariumLevel or 1,
-		aquariumContents = data.aquariumContents or {},
 		aquariumCount = #(data.aquariumContents or {}),
 		aquariumCapacity = DataService.getAquariumCapacity(data),
 		aquariumBonusPct = math.floor(DataService.getAquariumMarketBonus(data) * 100 + 0.5),
 		chestLevel = data.chestLevel or 0,
-		chestContents = data.chestContents or {},
 		chestCount = #(data.chestContents or {}),
 		chestCapacity = DataService.getChestCapacity(data),
 		stockCount = #data.marketStock,
@@ -1387,10 +1458,8 @@ local function flushSyncClient(player: Player)
 		bag = data.bag,
 		bagCapacity = bagCap,
 		bagCount = #data.bagContents,
-		bagContents = data.bagContents,
 		hotbarSlots = data.hotbarSlots,
 		zones = data.zones,
-		index = data.index,
 		questStep = data.questStep,
 		questProgress = data.questProgress,
 		storyQuestIndex = data.storyQuestIndex or 1,
@@ -1405,11 +1474,22 @@ local function flushSyncClient(player: Player)
 		autoCollectRemainingSeconds = DataService.getAutoCollectRemaining(data),
 		doubleCashExpiresAt = math.floor(tonumber(data.doubleCashExpiresAt) or 0),
 		doubleCashRemainingSeconds = DataService.getDoubleCashRemaining(data),
-		onCoralBay = onCoralBayByPlayer[player] == true,
 		onMythicZone = onMythicZoneByPlayer[player] == true,
 		onMessinaStraits = onMessinaStraitsByPlayer[player] == true,
 		stats = data.stats,
 	}
+	if sendAq then
+		payload.aquariumContents = data.aquariumContents or {}
+	end
+	if sendChest then
+		payload.chestContents = data.chestContents or {}
+	end
+	if sendBag then
+		payload.bagContents = data.bagContents
+	end
+	if sendIdx then
+		payload.index = data.index
+	end
 
 	Net.get("StateSync"):FireClient(player, payload)
 end
@@ -1515,6 +1595,7 @@ local function handlePlayerAdded(player: Player)
 		cb(player, data)
 	end
 
+	fullSyncByPlayer[player] = true
 	DataService.syncClient(player)
 end
 
@@ -1528,6 +1609,8 @@ local function handlePlayerRemoving(player: Player)
 	local data = profiles[player]
 	profiles[player] = nil
 	pendingSyncByPlayer[player] = nil
+	fullSyncByPlayer[player] = nil
+	lastSyncSigsByPlayer[player] = nil
 	onCoralBayByPlayer[player] = nil
 	onMythicZoneByPlayer[player] = nil
 	onMessinaStraitsByPlayer[player] = nil
@@ -1544,6 +1627,7 @@ function DataService.Init()
 			return
 		end
 		if profiles[player] then
+			fullSyncByPlayer[player] = true
 			DataService.syncClient(player)
 		end
 	end)
@@ -1562,6 +1646,11 @@ function DataService.Init()
 		if type(patch.music) == "boolean" then
 			data.settings.music = patch.music
 		end
+		if type(patch.musicVolume) == "number" then
+			local mv = math.clamp(patch.musicVolume, 0, 1)
+			data.settings.musicVolume = mv
+			data.settings.music = mv > 0.01
+		end
 		if type(patch.shake) == "boolean" then
 			data.settings.shake = patch.shake
 		end
@@ -1577,8 +1666,15 @@ function DataService.Init()
 		if type(patch.autoStockChest) == "boolean" then
 			data.settings.autoStockChest = patch.autoStockChest
 		end
-		if type(patch.lowVfx) == "boolean" then
+		if patch.perfMode == "High" or patch.perfMode == "Medium" or patch.perfMode == "Max" then
+			data.settings.perfMode = patch.perfMode
+			data.settings.lowVfx = patch.perfMode ~= "High"
+		elseif type(patch.lowVfx) == "boolean" then
 			data.settings.lowVfx = patch.lowVfx
+			data.settings.perfMode = if patch.lowVfx then "Max" else "High"
+		end
+		if type(patch.mobileSteerSens) == "number" then
+			data.settings.mobileSteerSens = math.clamp(patch.mobileSteerSens, 0.5, 1.8)
 		end
 		DataService.syncClient(player)
 	end)

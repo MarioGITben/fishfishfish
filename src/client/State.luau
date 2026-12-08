@@ -28,7 +28,7 @@ local currentState: any = {
 	boatCoolerBonus = 0,
 	onCoralBay = false,
 	badges = {},
-	settings = { sfx = true, music = true, shake = true },
+	settings = { sfx = true, music = true, shake = true, lowVfx = false, perfMode = "High" },
 	autoRods = 0,
 	bucketLevel = 1,
 	bucketCount = 0,
@@ -112,6 +112,20 @@ function State.init()
 			return
 		end
 		hasSynced = true
+		if payload._isDelta == true and type(currentState) == "table" then
+			if payload.aquariumContents == nil then
+				payload.aquariumContents = currentState.aquariumContents
+			end
+			if payload.chestContents == nil then
+				payload.chestContents = currentState.chestContents
+			end
+			if payload.bagContents == nil then
+				payload.bagContents = currentState.bagContents
+			end
+			if payload.index == nil then
+				payload.index = currentState.index
+			end
+		end
 		currentState = payload
 		for _, cb in ipairs(listeners) do
 			task.spawn(cb, currentState)

@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RetentionConfig = require(Shared.Config.Retention)
+local WeatherConfig = require(Shared.Config.Weather)
 local WorldCycleMath = require(Shared.Util.WorldCycleMath)
 
 export type CycleState = WorldCycleMath.CycleState
@@ -21,6 +22,45 @@ local cycleEpochServerTime = 0
 local lastAppliedSkyPhase: WorldCycleMath.SkyPhase? = nil
 local lastDebugForceNight: any = nil
 local lastDebugForceElapsed: any = nil
+
+local weatherRng = Random.new()
+local currentWeatherId: WeatherConfig.WeatherId = "Clear"
+local weatherStartedAt = 0
+local weatherEndsAt = 0
+local lastForcedWeather: any = nil
+
+local function pickNextWeather(prevId: WeatherConfig.WeatherId): WeatherConfig.WeatherId
+	local totalWeight = 0
+	local pool: { WeatherConfig.WeatherSpec } = {}
+	for _, id in ipairs(WeatherConfig.Order) do
+		local spec = WeatherConfig.ById[id]
+		if spec and (id == "Clear" or id ~= prevId) then
+			totalWeight += spec.weight
+			table.insert(pool, spec)
+		end
+	end
+	local roll = weatherRng:NextNumber(0, math.max(1, totalWeight))
+	local acc = 0
+	for _, spec in ipairs(pool) do
+		acc += spec.weight
+		if roll <= acc then
+			return spec.id
+		end
+	end
+	return "Clear"
+end
+
+local function applyWeatherAttributes(id: WeatherConfig.WeatherId, startedAt: number, endsAt: number)
+	local spec = WeatherConfig.getSpec(id)
+	workspace:SetAttribute("WeatherId", spec.id)
+	workspace:SetAttribute("WeatherLabel", spec.label)
+	workspace:SetAttribute("WeatherStartedAt", startedAt)
+	workspace:SetAttribute("WeatherEndsAt", endsAt)
+end
+
+function WorldCycleService.getCurrentWeather(): WeatherConfig.WeatherSpec
+	return WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or currentWeatherId))
+end
 
 -- Pure testable state calculator for any elapsed time (seconds) in the cycle.
 function WorldCycleService.computeCycleState(elapsedSeconds: number): CycleState
@@ -153,6 +193,12 @@ function WorldCycleService.Init()
 	-- Start server cycle gently in early Sunrise (5:30 AM) so joining players immediately see the golden sunrise unfold!
 	cycleEpochServerTime = workspace:GetServerTimeNow() - 10
 	workspace:SetAttribute("WorldCycleEpochServerTime", cycleEpochServerTime)
+	local nowSrv = workspace:GetServerTimeNow()
+	currentWeatherId = "Clear"
+	weatherStartedAt = nowSrv
+	local clearSpec = WeatherConfig.ById.Clear
+	weatherEndsAt = nowSrv + weatherRng:NextNumber(clearSpec.minDurationSec, clearSpec.maxDurationSec)
+	applyWeatherAttributes(currentWeatherId, weatherStartedAt, weatherEndsAt)
 	tunePostProcessing()
 	applyServerGameplayState(WorldCycleService.computeCycleState(10), true)
 end
@@ -180,6 +226,29 @@ function WorldCycleService.Start()
 			-- Never overwrite Lighting.ClockTime on the 1s server tick during normal play;
 			-- clients drive Lighting smoothly on RenderStepped from WorldCycleEpochServerTime!
 			applyServerGameplayState(st, debugChanged)
+
+			-- Dynamic 4-State Weather Scheduler
+			local nowSrv = workspace:GetServerTimeNow()
+			local forceW = workspace:GetAttribute("_DebugForceWeather")
+			if type(forceW) == "string" and WeatherConfig.ById[forceW :: WeatherConfig.WeatherId] then
+				if lastForcedWeather ~= forceW then
+					lastForcedWeather = forceW
+					currentWeatherId = forceW :: WeatherConfig.WeatherId
+					weatherStartedAt = nowSrv
+					weatherEndsAt = nowSrv + 300
+					applyWeatherAttributes(currentWeatherId, weatherStartedAt, weatherEndsAt)
+				end
+			else
+				lastForcedWeather = nil
+				if nowSrv >= weatherEndsAt then
+					currentWeatherId = pickNextWeather(currentWeatherId)
+					local spec = WeatherConfig.getSpec(currentWeatherId)
+					weatherStartedAt = nowSrv
+					weatherEndsAt = nowSrv + weatherRng:NextNumber(spec.minDurationSec, spec.maxDurationSec)
+					applyWeatherAttributes(currentWeatherId, weatherStartedAt, weatherEndsAt)
+				end
+			end
+
 			task.wait(1)
 		end
 	end)

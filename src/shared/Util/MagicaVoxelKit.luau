@@ -359,7 +359,11 @@ function MagicaVoxelKit.compile(grid: VoxelCanvas, palette: VoxelPalette, option
 						p.CanCollide = if style.canCollide ~= nil then style.canCollide else defaultCollide
 						p.CanQuery = if style.canQuery ~= nil then style.canQuery else defaultQuery
 						p.CanTouch = false
-						p.CastShadow = if style.castShadow ~= nil then style.castShadow else (p.Material ~= Enum.Material.Neon and p.Transparency < 0.5)
+						local maxDim = math.max(size.X, size.Y, size.Z)
+						local vol = size.X * size.Y * size.Z
+						local autoShadow = (p.Material ~= Enum.Material.Neon and p.Transparency < 0.5)
+							and (maxDim >= 1.6 and vol >= 0.8)
+						p.CastShadow = if style.castShadow ~= nil then style.castShadow else autoShadow
 						p.Parent = model
 
 						if style.nightLantern then

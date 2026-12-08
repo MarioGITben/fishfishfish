@@ -4671,18 +4671,50 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 		wake.Name = "BoatWakeTrail"
 		wake.Attachment0 = aPort
 		wake.Attachment1 = aStbd
-		wake.Color = ColorSequence.new(Color3.fromRGB(240, 250, 255), Color3.fromRGB(116, 218, 255))
+		wake.Color = ColorSequence.new(Color3.fromRGB(244, 252, 255), Color3.fromRGB(132, 224, 255))
 		wake.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.24),
-			NumberSequenceKeypoint.new(0.6, 0.62),
+			NumberSequenceKeypoint.new(0, 0.22),
+			NumberSequenceKeypoint.new(0.55, 0.58),
 			NumberSequenceKeypoint.new(1, 1),
 		})
-		wake.Lifetime = 1.25
-		wake.MinLength = 0.25
-		wake.LightEmission = 0.18
+		wake.Lifetime = 1.45
+		wake.MinLength = 0.20
+		wake.LightEmission = 0.20
 		wake.FaceCamera = false
 		wake.Enabled = false
 		wake.Parent = primary
+
+		-- Twin Kelvin V-Wake Foam Ribbons (angled outward from bow shoulders past stern!)
+		local function makeSideWake(tag: string, sideSign: number)
+			local wIn = Instance.new("Attachment")
+			wIn.Name = "WakeShoulder_" .. tag
+			wIn.Position = Vector3.new(sideSign * (halfW * 0.85), wakeY, -halfL * 0.28)
+			wIn.Parent = primary
+
+			local wOut = Instance.new("Attachment")
+			wOut.Name = "WakeOuter_" .. tag
+			wOut.Position = Vector3.new(sideSign * (halfW * 1.38), wakeY, halfL * 0.95)
+			wOut.Parent = primary
+
+			local sideWake = Instance.new("Trail")
+			sideWake.Name = "WakeTrail" .. tag
+			sideWake.Attachment0 = wIn
+			sideWake.Attachment1 = wOut
+			sideWake.Color = ColorSequence.new(Color3.fromRGB(248, 254, 255), Color3.fromRGB(156, 232, 255))
+			sideWake.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.16),
+				NumberSequenceKeypoint.new(0.45, 0.52),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			sideWake.Lifetime = 1.65
+			sideWake.MinLength = 0.22
+			sideWake.LightEmission = 0.22
+			sideWake.FaceCamera = false
+			sideWake.Enabled = false
+			sideWake.Parent = primary
+		end
+		makeSideWake("Port", -1)
+		makeSideWake("Starboard", 1)
 
 		local bowAtt = Instance.new("Attachment")
 		bowAtt.Name = "BowSprayAtt"
@@ -4691,22 +4723,56 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 
 		local spray = Instance.new("ParticleEmitter")
 		spray.Name = "BowSpray"
-		spray.Color = ColorSequence.new(Color3.fromRGB(238, 250, 255), Color3.fromRGB(142, 224, 255))
+		spray.Color = ColorSequence.new(Color3.fromRGB(244, 253, 255), Color3.fromRGB(152, 232, 255))
 		spray.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.35),
+			NumberSequenceKeypoint.new(0, 0.42),
+			NumberSequenceKeypoint.new(0.35, 0.72),
 			NumberSequenceKeypoint.new(1, 0),
 		})
 		spray.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.25),
+			NumberSequenceKeypoint.new(0, 0.18),
 			NumberSequenceKeypoint.new(1, 1),
 		})
-		spray.Lifetime = NumberRange.new(0.35, 0.65)
-		spray.Speed = NumberRange.new(4, 10)
-		spray.SpreadAngle = Vector2.new(48, 32)
-		spray.Acceleration = Vector3.new(0, -24, 0)
+		spray.Lifetime = NumberRange.new(0.40, 0.78)
+		spray.Speed = NumberRange.new(5.5, 13.5)
+		spray.SpreadAngle = Vector2.new(52, 36)
+		spray.Acceleration = Vector3.new(0, -26, 0)
 		spray.EmissionDirection = Enum.NormalId.Top
+		spray.LightEmission = 0.20
 		spray.Rate = 0
 		spray.Parent = bowAtt
+
+		-- Dual Outward Bow Chine Splash Plumes (Port & Starboard bow wave-slicing spray!)
+		local function makeBowSideSpray(tag: string, sideSign: number)
+			local att = Instance.new("Attachment")
+			att.Name = "BowSprayAtt_" .. tag
+			att.Position = Vector3.new(sideSign * (halfW * 0.55), -0.18, -halfL * 0.78)
+			att.Parent = primary
+
+			local em = Instance.new("ParticleEmitter")
+			em.Name = "BowSpray" .. tag
+			em.Color = ColorSequence.new(Color3.fromRGB(248, 254, 255), Color3.fromRGB(168, 236, 255))
+			em.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.36),
+				NumberSequenceKeypoint.new(0.4, 0.85),
+				NumberSequenceKeypoint.new(1, 0.05),
+			})
+			em.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.14),
+				NumberSequenceKeypoint.new(0.65, 0.58),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			em.Lifetime = NumberRange.new(0.45, 0.88)
+			em.Speed = NumberRange.new(5.0, 12.0)
+			em.SpreadAngle = Vector2.new(34, 28)
+			em.Acceleration = Vector3.new(0, -24, 0)
+			em.EmissionDirection = if sideSign < 0 then Enum.NormalId.Left else Enum.NormalId.Right
+			em.LightEmission = 0.24
+			em.Rate = 0
+			em.Parent = att
+		end
+		makeBowSideSpray("Port", -1)
+		makeBowSideSpray("Starboard", 1)
 
 		-- Gentle waterline lapping foam ripples around the hull (ALWAYS softly active when idle/docked!)
 		local rippleAtt = Instance.new("Attachment")

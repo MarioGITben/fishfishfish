@@ -13,6 +13,7 @@ local RodsConfig = require(Shared.Config.Rods)
 local RarityConfig = require(Shared.Config.Rarity)
 local BaitConfig = require(Shared.Config.Bait)
 local Progression = require(Shared.Config.Progression)
+local WeatherConfig = require(Shared.Config.Weather)
 local SizeTiers = require(Shared.Config.SizeTiers)
 local WaterCheck = require(Shared.Util.WaterCheck)
 local CatchFilter = require(Shared.Util.CatchFilter)
@@ -260,7 +261,8 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 
 	local gen = nextGeneration(player)
 	local token = HttpService:GenerateGUID(false)
-	local biteDelay = if isFirstCatch then 1.5 else rng:NextNumber(rodStats.biteMin, rodStats.biteMax)
+	local weatherSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
+	local biteDelay = if isFirstCatch then 1.5 else rng:NextNumber(rodStats.biteMin, rodStats.biteMax) * weatherSpec.biteSpeedMult
 	local biteWindow = if isFirstCatch then BITE_WINDOW_FIRST_CATCH else BITE_WINDOW_NORMAL
 
 	local state: CastState = {
@@ -321,7 +323,8 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 
 			local liveLvl = DataService.getRodLevel(liveData, liveData.equippedRod)
 			local liveStats = RodsConfig.getRodStats(liveData.equippedRod, liveLvl)
-			local effectiveLuck = liveStats.luck + DataService.getActiveLuckBonus(liveData)
+			local weatherSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
+			local effectiveLuck = liveStats.luck + DataService.getActiveLuckBonus(liveData) + weatherSpec.luckBonus
 			local mutMult = liveStats.mutationMultiplier
 			local extraPearlChance = liveStats.pearlChanceBonus
 			local valueMult = 1.0

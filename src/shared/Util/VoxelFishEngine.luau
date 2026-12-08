@@ -514,7 +514,7 @@ local function makeBrickPart(name: string, size: Vector3, pos: Vector3, style: R
 	p.CanCollide = false
 	p.CanQuery = false
 	p.CanTouch = false
-	p.CastShadow = (mat ~= Enum.Material.Neon) and (math.max(size.X, size.Y, size.Z) > 0.25)
+	p.CastShadow = (mat ~= Enum.Material.Neon) and (math.max(size.X, size.Y, size.Z) > 1.2)
 	return p
 end
 
@@ -883,6 +883,165 @@ function VoxelFishEngine.applyFishAnimation(state: TailWagState?, tNow: number, 
 		end
 		if state.rightWing then
 			applySubPartAngles(state.rightWing, CFrame.Angles(feather, 0, flap))
+		end
+	end
+end
+
+-- Fast rigid-assembly rigging for swimming Aquarium fish & Ocean sharks:
+-- Keeps ONLY BodyCore anchored; welds static body parts to BodyCore and binds articulated
+-- Tail/Jaw/Wing segments via Motor6D so moving a 400-part fish takes 1-5 CFrame writes!
+export type FastSwimRig = {
+	root: BasePart,
+	tailMotor: Motor6D?,
+	tailBaseC0: CFrame?,
+	tailAxis: string,
+	jawMotor: Motor6D?,
+	jawBaseC0: CFrame?,
+	leftWingMotor: Motor6D?,
+	leftWingBaseC0: CFrame?,
+	rightWingMotor: Motor6D?,
+	rightWingBaseC0: CFrame?,
+}
+
+function VoxelFishEngine.rigForFastSwimming(model: Model): FastSwimRig?
+	local root = model.PrimaryPart or model:FindFirstChild("BodyCore") :: BasePart?
+	if not root or not root:IsA("BasePart") then
+		return nil
+	end
+	root.Anchored = true
+	root.CanCollide = false
+	root.CanQuery = false
+	root.CanTouch = false
+	root.CastShadow = false
+
+	local segPartSet: { [BasePart]: boolean } = {}
+	local function rigSegment(pivotName: string, segName: string, motorName: string): (Motor6D?, CFrame?)
+		local piv = model:FindFirstChild(pivotName)
+		local seg = model:FindFirstChild(segName)
+		if not piv or not piv:IsA("BasePart") or not seg then
+			return nil, nil
+		end
+		segPartSet[piv] = true
+		piv.Anchored = false
+		piv.Massless = true
+		piv.CanCollide = false
+		piv.CanQuery = false
+		piv.CanTouch = false
+		piv.CastShadow = false
+
+		local baseC0 = root.CFrame:ToObjectSpace(piv.CFrame)
+		local motor = Instance.new("Motor6D")
+		motor.Name = motorName
+		motor.Part0 = root
+		motor.Part1 = piv
+		motor.C0 = baseC0
+		motor.C1 = CFrame.new()
+		motor.Parent = root
+
+		local invPiv = piv.CFrame:Inverse()
+		for _, d in ipairs(seg:GetDescendants()) do
+			if d:IsA("BasePart") then
+				segPartSet[d] = true
+				d.Anchored = false
+				d.Massless = true
+				d.CanCollide = false
+				d.CanQuery = false
+				d.CanTouch = false
+				d.CastShadow = false
+				local w = Instance.new("Weld")
+				w.Part0 = piv
+				w.Part1 = d
+				w.C0 = invPiv * d.CFrame
+				w.Parent = d
+			end
+		end
+		return motor, baseC0
+	end
+
+	local tailMotor, tailBaseC0 = rigSegment("TailPivot", "TailSegment", "FastTailMotor")
+	local jawMotor, jawBaseC0 = rigSegment("JawPivot", "JawSegment", "FastJawMotor")
+	local lwMotor, lwBaseC0 = rigSegment("LeftWingPivot", "LeftWingSegment", "FastLeftWingMotor")
+	local rwMotor, rwBaseC0 = rigSegment("RightWingPivot", "RightWingSegment", "FastRightWingMotor")
+
+	local invRoot = root.CFrame:Inverse()
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") and d ~= root and not segPartSet[d] then
+			d.Anchored = false
+			d.Massless = true
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+			d.CastShadow = false
+			local w = Instance.new("Weld")
+			w.Part0 = root
+			w.Part1 = d
+			w.C0 = invRoot * d.CFrame
+			w.Parent = d
+		end
+	end
+
+	local axisAttr = model:GetAttribute("TailAxis")
+	local tailPiv = model:FindFirstChild("TailPivot")
+	if not axisAttr and tailPiv then
+		axisAttr = tailPiv:GetAttribute("TailAxis")
+	end
+
+	return {
+		root = root,
+		tailMotor = tailMotor,
+		tailBaseC0 = tailBaseC0,
+		tailAxis = if tostring(axisAttr) == "Pitch" then "Pitch" else "Yaw",
+		jawMotor = jawMotor,
+		jawBaseC0 = jawBaseC0,
+		leftWingMotor = lwMotor,
+		leftWingBaseC0 = lwBaseC0,
+		rightWingMotor = rwMotor,
+		rightWingBaseC0 = rwBaseC0,
+	}
+end
+
+function VoxelFishEngine.stepFastSwim(
+	rig: FastSwimRig?,
+	cf: CFrame,
+	tNow: number,
+	phase: number,
+	tailFreq: number?,
+	tailAmpRad: number?,
+	animateFullJoints: boolean?
+)
+	if not rig or not rig.root.Parent then
+		return
+	end
+	rig.root.CFrame = cf
+
+	if rig.tailMotor and rig.tailBaseC0 then
+		local freq = tailFreq or (if rig.tailAxis == "Pitch" then 3.2 else 6.5)
+		local amp = tailAmpRad or (if rig.tailAxis == "Pitch" then math.rad(19) else math.rad(16))
+		local ang = math.sin(tNow * freq + phase) * amp
+		local rotCF = if rig.tailAxis == "Pitch" then CFrame.Angles(ang, 0, 0) else CFrame.Angles(0, ang, 0)
+		rig.tailMotor.C0 = rig.tailBaseC0 * rotCF
+	end
+
+	if animateFullJoints == false then
+		return
+	end
+
+	if rig.jawMotor and rig.jawBaseC0 then
+		local breath = (0.5 - 0.5 * math.cos(tNow * 1.85 + phase * 1.3)) ^ 1.65
+		local jawOpen = breath * math.rad(if rig.tailAxis == "Pitch" then 22 else 25)
+		rig.jawMotor.C0 = rig.jawBaseC0 * CFrame.Angles(-jawOpen, 0, 0)
+	end
+
+	if rig.leftWingMotor or rig.rightWingMotor then
+		local wingFreq = if rig.tailAxis == "Pitch" then 2.4 else 3.8
+		local wingAmp = math.rad(if rig.tailAxis == "Pitch" then 22 else 26)
+		local flap = math.sin(tNow * wingFreq + phase - 0.75) * wingAmp
+		local feather = math.cos(tNow * wingFreq + phase - 0.75) * math.rad(8)
+		if rig.leftWingMotor and rig.leftWingBaseC0 then
+			rig.leftWingMotor.C0 = rig.leftWingBaseC0 * CFrame.Angles(feather, 0, -flap)
+		end
+		if rig.rightWingMotor and rig.rightWingBaseC0 then
+			rig.rightWingMotor.C0 = rig.rightWingBaseC0 * CFrame.Angles(feather, 0, flap)
 		end
 	end
 end

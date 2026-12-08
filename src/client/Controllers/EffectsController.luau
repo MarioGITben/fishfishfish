@@ -4105,11 +4105,11 @@ end
 
 function EffectsController.setMusicMuted(muted: boolean)
 	isMusicMuted = muted
-	for _, s in ipairs(waterAmbienceSounds) do
-		if s.Parent then
-			s.Volume = if muted then 0 else 0.14
-		end
-	end
+	SoundService:SetAttribute("_HarborMusicMuted", muted)
+end
+
+function EffectsController.setMusicVolume(vol: number)
+	SoundService:SetAttribute("_HarborMusicVolume", math.clamp(vol, 0, 1))
 end
 
 function EffectsController.setShakeEnabled(enabled: boolean)
@@ -4350,31 +4350,6 @@ function EffectsController.Init()
 			mergeKey = "ActionErr_" .. code,
 		})
 	end)
-
-	-- 3D Spatial Water Ambience attached strictly to shoreline FishingArea water parts (silent inland!)
-	local function attachShoreAmbience(part: Instance)
-		if not part:IsA("BasePart") or part:FindFirstChild("HarborWaterAmbience") then
-			return
-		end
-		local amb = Instance.new("Sound")
-		amb.Name = "HarborWaterAmbience"
-		amb.SoundId = "rbxasset://sounds/action_swim.mp3"
-		amb.Looped = true
-		amb.PlaybackSpeed = 0.58
-		amb.Volume = if isMusicMuted then 0 else 0.14
-		amb.RollOffMode = Enum.RollOffMode.Linear
-		amb.RollOffMinDistance = 10
-		amb.RollOffMaxDistance = 40
-		amb.Parent = part
-		pcall(function()
-			amb:Play()
-		end)
-		table.insert(waterAmbienceSounds, amb)
-	end
-	for _, area in ipairs(CollectionService:GetTagged("FishingArea")) do
-		attachShoreAmbience(area)
-	end
-	CollectionService:GetInstanceAddedSignal("FishingArea"):Connect(attachShoreAmbience)
 
 	-- Server-approved Robux Checkout Prompts (VIP Dev Product & Extra Counter Slot Game Pass)
 	Net.get("PromptProductPurchase").OnClientEvent:Connect(function(payload)
@@ -4780,6 +4755,8 @@ function EffectsController.Init()
 	local rodBodyGlowSet: { [BasePart]: { segFrac: number, baseTrans: number, isPrismatic: boolean, phase: number } } = {}
 	local rodPulseRingSet: { [BasePart]: { weld: Weld?, startPos: Vector3, endPos: Vector3, baseRad: number, phase: number, speed: number, isPrismatic: boolean } } = {}
 	local rodBodyArcSet: { [Beam]: { pPart: BasePart?, amp: number, isPrismatic: boolean, nextSnap: number } } = {}
+	local ambientLightSet: { [PointLight]: number } = {}
+	local titleBadgeSet: { [Frame]: boolean } = {}
 	local handlePhaseMap: { [Instance]: number } = {}
 	local prismSeedCounter = 0
 
@@ -5076,6 +5053,26 @@ function EffectsController.Init()
 		if inst:IsA("Beam") then highTierWispSet[inst] = nil end
 	end)
 
+	local function trackAmbientLight(inst: Instance)
+		if inst:IsA("PointLight") then
+			ambientLightSet[inst] = tonumber(inst:GetAttribute("BaseBrightness")) or 1.6
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("HighTierAmbientLight")) do trackAmbientLight(inst) end
+	CollectionService:GetInstanceAddedSignal("HighTierAmbientLight"):Connect(trackAmbientLight)
+	CollectionService:GetInstanceRemovedSignal("HighTierAmbientLight"):Connect(function(inst)
+		if inst:IsA("PointLight") then ambientLightSet[inst] = nil end
+	end)
+
+	local function trackTitleBadge(inst: Instance)
+		if inst:IsA("Frame") then titleBadgeSet[inst] = true end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("AnimatedTitleBadge")) do trackTitleBadge(inst) end
+	CollectionService:GetInstanceAddedSignal("AnimatedTitleBadge"):Connect(trackTitleBadge)
+	CollectionService:GetInstanceRemovedSignal("AnimatedTitleBadge"):Connect(function(inst)
+		if inst:IsA("Frame") then titleBadgeSet[inst] = nil end
+	end)
+
 	-- Proud Two-Hand Showcase Arm Pose whenever holding a Flex Fish Tool (leaves legs 100% free for walking!)
 	local flexHoldMotors: { [Model]: RigMotorMap } = {}
 	RunService.Stepped:Connect(function()
@@ -5145,8 +5142,9 @@ function EffectsController.Init()
 	RunService.Heartbeat:Connect(function(dt)
 		fxFrame += 1
 		local halfRatePass = (fxFrame % 2 == 0)
-		local lowVfx = localPlayer:GetAttribute("LowVfxMode") == true
-		local maxFxDist = if lowVfx then 70 else 110
+		local perfTier = math.clamp(math.floor(tonumber(localPlayer:GetAttribute("PerfTier")) or (if localPlayer:GetAttribute("LowVfxMode") == true then 2 else 0)), 0, 2)
+		local lowVfx = perfTier >= 1
+		local maxFxDist = if perfTier >= 2 then 35 elseif perfTier == 1 then 65 else 110
 		local cam = workspace.CurrentCamera
 		local camPos = if cam then cam.CFrame.Position else nil
 		local tNow = os.clock()
@@ -5193,40 +5191,47 @@ function EffectsController.Init()
 			end
 		end
 
-		-- 1C. Bioluminescent Flowing Glow-Gradient Wisps on Legendary & Mythic Fish (with Sunrise & Night Tide contrast boost!)
-		local isNightGlow = workspace:GetAttribute("IsNightTide") == true
-		local srBoost = tonumber(workspace:GetAttribute("SunriseBlend")) or 0
-		local skyGlowMult = if isNightGlow then 1.24 elseif srBoost > 0.1 then (1 + 0.18 * srBoost) else 1.0
-		local maxWispDist = if lowVfx then 85 else 135
-		for wisp, info in pairs(highTierWispSet) do
-			if not wisp.Parent then
-				highTierWispSet[wisp] = nil
-			elseif wisp:IsDescendantOf(workspace) then
-				local pPart = info.pPart
-				if pPart and pPart.Parent then
-					local d = if camPos then (camPos - pPart.Position).Magnitude else 0
-					if d <= maxWispDist and (d <= 60 or halfRatePass) then
-						local spd = if info.isMythic then 2.6 else 2.1
-						wisp.CurveSize0 = math.sin(tNow * spd + info.phase) * info.amp
-						wisp.CurveSize1 = -math.cos(tNow * (spd * 0.84) + info.phase) * info.amp * 0.92
-						wisp.Width0 = info.w0 * skyGlowMult
-						wisp.Width1 = info.w1 * skyGlowMult
+		-- 1C. Bioluminescent Flowing Glow-Gradient Wisps on Legendary & Mythic Fish (paused on Max!)
+		if perfTier < 2 then
+			local isNightGlow = workspace:GetAttribute("IsNightTide") == true
+			local srBoost = tonumber(workspace:GetAttribute("SunriseBlend")) or 0
+			local skyGlowMult = if isNightGlow then 1.24 elseif srBoost > 0.1 then (1 + 0.18 * srBoost) else 1.0
+			local maxWispDist = if perfTier == 1 then 70 else 135
+			for wisp, info in pairs(highTierWispSet) do
+				if not wisp.Parent then
+					highTierWispSet[wisp] = nil
+				elseif wisp:IsDescendantOf(workspace) then
+					local pPart = info.pPart
+					if pPart and pPart.Parent then
+						local d = if camPos then (camPos - pPart.Position).Magnitude else 0
+						if d <= maxWispDist and (d <= 60 or halfRatePass) then
+							local spd = if info.isMythic then 2.6 else 2.1
+							wisp.CurveSize0 = math.sin(tNow * spd + info.phase) * info.amp
+							wisp.CurveSize1 = -math.cos(tNow * (spd * 0.84) + info.phase) * info.amp * 0.92
+							wisp.Width0 = info.w0 * skyGlowMult
+							wisp.Width1 = info.w1 * skyGlowMult
+						end
 					end
 				end
 			end
 		end
 
-		-- 1D. Breathing Glow Pulse on Legendary/Mythic Ambient Lights & Living Pixel Title Badges
-		for _, light in ipairs(CollectionService:GetTagged("HighTierAmbientLight")) do
-			if light:IsA("PointLight") and light:IsDescendantOf(workspace) then
-				local baseB = tonumber(light:GetAttribute("BaseBrightness")) or 1.6
-				local mult = if lowVfx then 0.65 else (1.0 + 0.18 * math.sin(tNow * 2.6))
-				light.Brightness = baseB * mult
+		-- 1D. Breathing Glow Pulse on Ambient Lights & Living Pixel Title Badges (event-tracked!)
+		if perfTier < 2 then
+			for light, baseB in pairs(ambientLightSet) do
+				if not light.Parent then
+					ambientLightSet[light] = nil
+				elseif light:IsDescendantOf(workspace) then
+					local mult = if lowVfx then 0.65 else (1.0 + 0.18 * math.sin(tNow * 2.6))
+					light.Brightness = baseB * mult
+				end
 			end
 		end
-		if halfRatePass then
-			for _, badge in ipairs(CollectionService:GetTagged("AnimatedTitleBadge")) do
-				if badge:IsA("Frame") then
+		if perfTier < 2 and halfRatePass then
+			for badge in pairs(titleBadgeSet) do
+				if not badge.Parent then
+					titleBadgeSet[badge] = nil
+				else
 					if badge:GetAttribute("SwayBadge") == true then
 						badge.Rotation = math.sin(tNow * 1.8) * 1.5
 					end
@@ -5422,9 +5427,10 @@ function EffectsController.Init()
 			end
 		end
 
-		-- 4. 30Hz Rainbow Hue Shimmer on Prismatic Rod Neon Parts, Ribbons, Flares, Lights, Prism Titles & Active Prismatic String!
+		-- 4. Rainbow Hue Shimmer (30Hz High, 15Hz Medium, 10Hz Max!)
+		local colorInterval = if perfTier >= 2 then 0.10 elseif perfTier == 1 then 0.066 else 0.033
 		colorAccum += dt
-		if colorAccum < 0.033 then
+		if colorAccum < colorInterval then
 			return
 		end
 		colorAccum = 0

@@ -878,6 +878,9 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 		parent = model,
 	})
 
+	local glassWalls: { BasePart } = {}
+	local tankEmitters: { ParticleEmitter } = {}
+
 	-- 2. Sandy Aquarium Floor Bed + Sculpted MagicaVoxel Coral & Kelp Decor inside tank!
 	local tankBottomY = cfg.baseH + 0.25
 	makePart({
@@ -885,6 +888,7 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 		size = Vector3.new(cfg.w - 0.35, 0.45, cfg.d - 0.35),
 		cf = anchorCF * CFrame.new(0, tankBottomY + 0.22, 0),
 		color = Color3.fromRGB(238, 214, 146),
+		castShadow = false,
 		parent = model,
 	})
 
@@ -917,7 +921,7 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 		tagAsRemodel = false,
 	})
 
-	-- 3. Glowing Translucent Water Core (interior where 3D fish visibly swim!)
+	-- 3. Glowing Translucent Water Core (SmoothPlastic eliminates double-Glass refraction over swimming voxels!)
 	local waterCenterY = tankBottomY + 0.35 + (cfg.h - 0.5) * 0.5
 	local waterCenterCF = anchorCF * CFrame.new(0, waterCenterY, 0)
 	local waterCore = makePart({
@@ -925,8 +929,9 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 		size = Vector3.new(cfg.w - 0.45, cfg.h - 0.55, cfg.d - 0.45),
 		cf = waterCenterCF,
 		color = cfg.waterCol,
-		mat = Enum.Material.Glass,
+		mat = Enum.Material.SmoothPlastic,
 		transparency = 0.88,
+		castShadow = false,
 		parent = model,
 	})
 
@@ -946,7 +951,7 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 		{ "GlassLeft",  Vector3.new(wallT, glassH - 0.08, cfg.d - 0.48), Vector3.new(-cfg.w * 0.5, glassY, 0) },
 		{ "GlassRight", Vector3.new(wallT, glassH - 0.08, cfg.d - 0.48), Vector3.new(cfg.w * 0.5, glassY, 0) },
 	}) do
-		makePart({
+		local gw = makePart({
 			name = side[1],
 			size = side[2],
 			cf = anchorCF * CFrame.new(side[3]),
@@ -954,8 +959,10 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 			mat = Enum.Material.Glass,
 			transparency = 0.90,
 			canCollide = true,
+			castShadow = false,
 			parent = model,
 		})
+		table.insert(glassWalls, gw)
 	end
 
 	-- 4 Corner Posts
@@ -1035,6 +1042,7 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 		bubbles.Speed = NumberRange.new(1.4, 2.4)
 		bubbles.EmissionDirection = Enum.NormalId.Top
 		bubbles.Parent = bubbleSrc
+		table.insert(tankEmitters, bubbles)
 	end
 
 	-- Sunken Treasure Chest & Outer Panoramic Reef Clusters (Lv 3+)
@@ -1095,6 +1103,7 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 		bubblesR.Speed = NumberRange.new(1.4, 2.4)
 		bubblesR.EmissionDirection = Enum.NormalId.Top
 		bubblesR.Parent = bubbleSrcR
+		table.insert(tankEmitters, bubblesR)
 	end
 
 	-- Royal Neon Coral Arch & Golden Crown Crest (Lv 4)
@@ -1125,6 +1134,7 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 		sparkles.Speed = NumberRange.new(0.8, 1.6)
 		sparkles.EmissionDirection = Enum.NormalId.Top
 		sparkles.Parent = waterCore
+		table.insert(tankEmitters, sparkles)
 	end
 
 	-- 6. Overhead Crisp Live Aquarium Sign
@@ -1171,6 +1181,8 @@ function HarborPropBuilder.buildAquariumTank(anchorCF: CFrame, level: number)
 		swimBounds = Vector3.new((cfg.w - 4.4) * 0.5, (cfg.h - 3.2) * 0.5, (cfg.d - 3.8) * 0.5),
 		interior = interior,
 		signLabel = signLabel,
+		glassWalls = glassWalls,
+		tankEmitters = tankEmitters,
 	}
 end
 

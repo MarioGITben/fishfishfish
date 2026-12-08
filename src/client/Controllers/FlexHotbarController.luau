@@ -35,6 +35,8 @@ type SlotUI = {
 	lockLbl: TextLabel,
 	fishUid: string?,
 	lastFishKey: string?,
+	lastStyleSig: string?,
+	isActiveHighlighted: boolean?,
 }
 
 local FlexHotbarController = {}
@@ -71,9 +73,12 @@ end
 local function highlightActiveSlot()
 	for i, s in ipairs(slots) do
 		local isAct = (i == activeSlotIndex)
-		s.stroke.Color = if isAct then Palette.Colors.HarborBrass else Palette.Colors.OutlineDark
-		s.stroke.Thickness = if isAct then 3.0 else 2.2
-		s.numTag.TextColor3 = if isAct then Palette.Colors.HarborBrass else Palette.Colors.SailCream
+		if s.isActiveHighlighted ~= isAct then
+			s.isActiveHighlighted = isAct
+			s.stroke.Color = if isAct then Palette.Colors.HarborBrass else Palette.Colors.OutlineDark
+			s.stroke.Thickness = if isAct then 3.0 else 2.2
+			s.numTag.TextColor3 = if isAct then Palette.Colors.HarborBrass else Palette.Colors.SailCream
+		end
 	end
 end
 
@@ -125,42 +130,47 @@ local function refreshSlots(state: any)
 	local rodLevels = state.rodLevels or {}
 	local rodLvl = math.clamp(math.floor(tonumber(rodLevels[rodInfo.id]) or 1), 1, RodsConfig.MaxUpgradeLevel)
 	local s1 = slots[1]
-	s1.btn.BackgroundColor3 = Palette.Colors.DarkCardBg
-	ChunkyUI.clearMutationGradient(s1.innerRimStroke)
-	if rodInfo.id == "PrismaticIndexRod" then
-		s1.innerRimStroke.Color = Color3.new(1, 1, 1)
-		s1.innerRimStroke.Thickness = 2.0
-		s1.innerRimStroke.Transparency = 0.05
-		ChunkyUI.applyMutationGradient(s1.innerRimStroke, "Rainbow", { rotation = 22, speed = 1.4 })
-	elseif rodInfo.id == "GoldenBrickRod" or rodLvl >= RodsConfig.MaxUpgradeLevel then
-		s1.innerRimStroke.Color = Palette.Colors.HeaderGold
-		s1.innerRimStroke.Thickness = 1.8
-		s1.innerRimStroke.Transparency = 0.10
-	else
-		s1.innerRimStroke.Color = rodInfo.color or Palette.Colors.PixelBorder
-		s1.innerRimStroke.Thickness = 1.5
-		s1.innerRimStroke.Transparency = 0.18
-	end
-	s1.iconLbl.Visible = false
-	s1.vp.Visible = true
 	local rodKey = "Rod::" .. rodInfo.id .. "::" .. tostring(rodLvl)
-	if s1.lastFishKey ~= rodKey then
-		s1.lastFishKey = rodKey
-		local rodModel = RodModelBuilder.buildShowcaseModel(rodInfo.id, rodLvl, false)
-		ChunkyUI.setViewportModel(s1.vp, rodModel, Vector3.new(0.86, 0.34, -0.38).Unit, 1.24)
+	if s1.lastStyleSig ~= rodKey then
+		s1.lastStyleSig = rodKey
+		s1.btn.BackgroundColor3 = Palette.Colors.DarkCardBg
+		if rodInfo.id == "PrismaticIndexRod" then
+			s1.innerRimStroke.Color = Color3.new(1, 1, 1)
+			s1.innerRimStroke.Thickness = 2.0
+			s1.innerRimStroke.Transparency = 0.05
+			ChunkyUI.applyMutationGradient(s1.innerRimStroke, "Rainbow", { rotation = 22, speed = 1.4 })
+		else
+			ChunkyUI.clearMutationGradient(s1.innerRimStroke)
+			if rodInfo.id == "GoldenBrickRod" or rodLvl >= RodsConfig.MaxUpgradeLevel then
+				s1.innerRimStroke.Color = Palette.Colors.HeaderGold
+				s1.innerRimStroke.Thickness = 1.8
+				s1.innerRimStroke.Transparency = 0.10
+			else
+				s1.innerRimStroke.Color = rodInfo.color or Palette.Colors.PixelBorder
+				s1.innerRimStroke.Thickness = 1.5
+				s1.innerRimStroke.Transparency = 0.18
+			end
+		end
+		s1.iconLbl.Visible = false
+		s1.vp.Visible = true
+		if s1.lastFishKey ~= rodKey then
+			s1.lastFishKey = rodKey
+			local rodModel = RodModelBuilder.buildShowcaseModel(rodInfo.id, rodLvl, false)
+			ChunkyUI.setViewportModel(s1.vp, rodModel, Vector3.new(0.86, 0.34, -0.38).Unit, 1.24)
+		end
+		local rodShort = rodInfo.displayName:match("^%S+") or "Rod"
+		if rodLvl >= RodsConfig.MaxUpgradeLevel then
+			s1.subLbl.Text = rodShort .. " ★MAX"
+			s1.subLbl.TextColor3 = Palette.Colors.HarborBrass
+		elseif rodLvl > 1 then
+			s1.subLbl.Text = string.format("%s Lv.%d", rodShort, rodLvl)
+			s1.subLbl.TextColor3 = Palette.Colors.SeafoamRim
+		else
+			s1.subLbl.Text = rodShort
+			s1.subLbl.TextColor3 = rodInfo.accentColor
+		end
+		s1.lockLbl.Visible = false
 	end
-	local rodShort = rodInfo.displayName:match("^%S+") or "Rod"
-	if rodLvl >= RodsConfig.MaxUpgradeLevel then
-		s1.subLbl.Text = rodShort .. " ★MAX"
-		s1.subLbl.TextColor3 = Palette.Colors.HarborBrass
-	elseif rodLvl > 1 then
-		s1.subLbl.Text = string.format("%s Lv.%d", rodShort, rodLvl)
-		s1.subLbl.TextColor3 = Palette.Colors.SeafoamRim
-	else
-		s1.subLbl.Text = rodShort
-		s1.subLbl.TextColor3 = rodInfo.accentColor
-	end
-	s1.lockLbl.Visible = false
 
 	-- Slots 2..5: Player-assigned persistent Minecraft-style Hotbar slots (state.hotbarSlots["2".."5"] -> fish.uid)
 	local fishByUid: { [string]: any } = {}
@@ -183,54 +193,67 @@ local function refreshSlots(state: any)
 				elseif type(fish.mutation) == "string" and fish.mutation ~= "" then fish.mutation
 				else nil
 			local mutSource: any = if type(fish.mutations) == "table" and #fish.mutations > 0 then fish.mutations else mutId
+			local mutListStr = if type(fish.mutations) == "table" and #fish.mutations > 0
+				then table.concat(fish.mutations, ",")
+				else tostring(mutId or "")
 			local fishKey = fish.fishId .. "::" .. tostring(mutId or "")
+			local styleSig = string.format("%s::%s::%s::%s", fish.uid, fishKey, tostring(fish.rarity or ""), mutListStr)
 
 			slot.fishUid = fish.uid
-			slot.btn.BackgroundColor3 = Palette.Colors.DarkCardBg
-			ChunkyUI.clearMutationGradient(slot.innerRimStroke)
-			ChunkyUI.clearMutationGradient(slot.subLbl)
-			if mutId then
-				slot.innerRimStroke.Color = Color3.new(1, 1, 1)
-				slot.innerRimStroke.Thickness = 2.0
-				slot.innerRimStroke.Transparency = 0.05
-				ChunkyUI.applyMutationGradient(slot.innerRimStroke, mutSource, { rotation = 22, speed = 1.4 })
-			else
-				slot.innerRimStroke.Color = tier.color
-				slot.innerRimStroke.Thickness = 1.4
-				slot.innerRimStroke.Transparency = 0.22
+			if slot.lastStyleSig ~= styleSig then
+				slot.lastStyleSig = styleSig
+				slot.btn.BackgroundColor3 = Palette.Colors.DarkCardBg
+				if mutId then
+					slot.innerRimStroke.Color = Color3.new(1, 1, 1)
+					slot.innerRimStroke.Thickness = 2.0
+					slot.innerRimStroke.Transparency = 0.05
+					ChunkyUI.applyMutationGradient(slot.innerRimStroke, mutSource, { rotation = 22, speed = 1.4 })
+					slot.subLbl.TextColor3 = Color3.new(1, 1, 1)
+					ChunkyUI.applyMutationGradient(slot.subLbl, mutSource, { rotation = 10, speed = 1.45 })
+				else
+					ChunkyUI.clearMutationGradient(slot.innerRimStroke)
+					ChunkyUI.clearMutationGradient(slot.subLbl)
+					slot.innerRimStroke.Color = tier.color
+					slot.innerRimStroke.Thickness = 1.4
+					slot.innerRimStroke.Transparency = 0.22
+					slot.subLbl.TextColor3 = tier.color
+				end
+				slot.iconLbl.Visible = false
+				slot.vp.Visible = true
+				if slot.lastFishKey ~= fishKey then
+					slot.lastFishKey = fishKey
+					ChunkyUI.setViewportFish(slot.vp, fish.fishId, false, mutId)
+				end
 			end
-			slot.iconLbl.Visible = false
-			slot.vp.Visible = true
-			if slot.lastFishKey ~= fishKey then
-				slot.lastFishKey = fishKey
-				ChunkyUI.setViewportFish(slot.vp, fish.fishId, false, mutId)
+			local weightTxt = (if SizeTiers.classify(fish.fishId, tonumber(fish.weight)) then "🐋 " else "") .. Format.weight(fish.weight or 1)
+			if slot.subLbl.Text ~= weightTxt then
+				slot.subLbl.Text = weightTxt
 			end
-			slot.subLbl.Text = (if SizeTiers.classify(fish.fishId, tonumber(fish.weight)) then "🐋 " else "") .. Format.weight(fish.weight or 1)
-			if mutId then
-				slot.subLbl.TextColor3 = Color3.new(1, 1, 1)
-				ChunkyUI.applyMutationGradient(slot.subLbl, mutSource, { rotation = 10, speed = 1.45 })
-			else
-				slot.subLbl.TextColor3 = tier.color
+			local isLocked = (fish.locked == true)
+			if slot.lockLbl.Visible ~= isLocked then
+				slot.lockLbl.Visible = isLocked
 			end
-			slot.lockLbl.Visible = (fish.locked == true)
 			if i == activeSlotIndex then
 				activeStillPresent = true
 			end
 		else
 			slot.fishUid = nil
 			slot.lastFishKey = nil
-			slot.btn.BackgroundColor3 = Palette.Colors.DarkInnerBg
-			ChunkyUI.clearMutationGradient(slot.innerRimStroke)
-			ChunkyUI.clearMutationGradient(slot.subLbl)
-			slot.innerRimStroke.Color = Palette.Colors.PixelBorder
-			slot.innerRimStroke.Thickness = 1.4
-			slot.innerRimStroke.Transparency = 0.55
-			slot.vp.Visible = false
-			slot.iconLbl.Visible = true
-			slot.iconLbl.Text = "·"
-			slot.iconLbl.TextColor3 = Palette.Colors.PixelBorder
-			slot.subLbl.Text = ""
-			slot.lockLbl.Visible = false
+			if slot.lastStyleSig ~= "EMPTY" then
+				slot.lastStyleSig = "EMPTY"
+				slot.btn.BackgroundColor3 = Palette.Colors.DarkInnerBg
+				ChunkyUI.clearMutationGradient(slot.innerRimStroke)
+				ChunkyUI.clearMutationGradient(slot.subLbl)
+				slot.innerRimStroke.Color = Palette.Colors.PixelBorder
+				slot.innerRimStroke.Thickness = 1.4
+				slot.innerRimStroke.Transparency = 0.55
+				slot.vp.Visible = false
+				slot.iconLbl.Visible = true
+				slot.iconLbl.Text = "·"
+				slot.iconLbl.TextColor3 = Palette.Colors.PixelBorder
+				slot.subLbl.Text = ""
+				slot.lockLbl.Visible = false
+			end
 		end
 	end
 
@@ -340,10 +363,10 @@ function FlexHotbarController.Init()
 
 		local innerRim = Instance.new("Frame")
 		innerRim.Name = "InnerRim"
-		innerRim.Size = UDim2.new(1, -4, 1, -4)
-		innerRim.Position = UDim2.fromOffset(2, 2)
+		innerRim.Size = UDim2.new(1, -6, 1, -6)
+		innerRim.Position = UDim2.fromOffset(3, 3)
 		innerRim.BackgroundTransparency = 1
-		innerRim.ZIndex = 13
+		innerRim.ZIndex = 14
 		innerRim.Parent = btn
 		local innerStroke = Instance.new("UIStroke")
 		innerStroke.Thickness = 1.4

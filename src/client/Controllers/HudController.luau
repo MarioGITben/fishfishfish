@@ -32,6 +32,8 @@ local FishConfig = require(Shared.Config.Fish)
 local RarityConfig = require(Shared.Config.Rarity)
 local QuestConfig = require(Shared.Config.Quest)
 local Progression = require(Shared.Config.Progression)
+local WeatherConfig = require(Shared.Config.Weather)
+local AudioConfig = require(Shared.Config.Audio)
 local Format = require(Shared.Util.Format)
 local ShopPreviewBuilder = require(Shared.Util.ShopPreviewBuilder)
 
@@ -82,6 +84,7 @@ local pearlsPill: Frame
 local pearlsLabel: TextLabel
 local potionPill: Frame
 local potionLabel: TextLabel
+local weatherChipBtn: TextButton
 local tideChipBtn: TextButton
 local menuBtn: TextButton
 local menuBadge: TextLabel
@@ -190,6 +193,7 @@ local shakeToggleBtn: TextButton
 local autoFishSettingBtn: TextButton
 local autoStockSettingBtn: TextButton
 local lowVfxToggleBtn: TextButton
+local steerSensBtn: TextButton
 
 -- Celebratory Animated Level-Up Banner Overlay (DisplayOrder = 33, non-blocking)
 local levelUpBanner: Frame
@@ -2558,7 +2562,7 @@ local function buildSettingsSidePanel()
 
 	musicToggleBtn = ChunkyUI.createGlossyButton({
 		name = "MusicToggle",
-		text = "Music: ON",
+		text = "🎵 MUSIC: HIGH",
 		size = UDim2.new(1, -6, 0, 38),
 		color = Palette.Colors.Success,
 		font = Palette.Fonts.Body,
@@ -2566,10 +2570,22 @@ local function buildSettingsSidePanel()
 		parent = settingsScroll,
 		zIndex = 27,
 		onClick = function()
-			local s = State.get().settings or { music = true }
-			local nextVal = not (s.music ~= false)
-			EffectsController.playSound(if nextVal then "ToggleOn" else "ToggleOff")
-			Net.get("UpdateSettings"):FireServer({ music = nextVal })
+			local s = State.get().settings or {}
+			local curVol = if type(s.musicVolume) == "number" then s.musicVolume elseif s.music == false then 0 else 1.0
+			local levels = AudioConfig.MUSIC_VOLUME_LEVELS
+			local curIdx = 1
+			local bestDiff = 99
+			for idx, lv in ipairs(levels) do
+				local diff = math.abs(curVol - lv.mult)
+				if diff < bestDiff then
+					bestDiff = diff
+					curIdx = idx
+				end
+			end
+			local nextIdx = (curIdx % #levels) + 1
+			local nextSpec = levels[nextIdx]
+			EffectsController.playSound(if nextSpec.mult > 0 then "ToggleOn" else "ToggleOff")
+			Net.get("UpdateSettings"):FireServer({ music = (nextSpec.mult > 0), musicVolume = nextSpec.mult })
 		end,
 	})
 	musicToggleBtn.LayoutOrder = 2
@@ -2642,7 +2658,7 @@ local function buildSettingsSidePanel()
 
 	lowVfxToggleBtn = ChunkyUI.createGlossyButton({
 		name = "LowVfxSettingToggle",
-		text = "⚡ Performance Mode: OFF",
+		text = "⚡ PERFORMANCE: OFF (HIGH)",
 		size = UDim2.new(1, -6, 0, 38),
 		color = Palette.Colors.PanelDark,
 		font = Palette.Fonts.Body,
@@ -2650,13 +2666,54 @@ local function buildSettingsSidePanel()
 		parent = settingsScroll,
 		zIndex = 27,
 		onClick = function()
-			local s = State.get().settings or { lowVfx = false }
-			local nextVal = not (s.lowVfx == true)
-			EffectsController.playSound(if nextVal then "ToggleOn" else "ToggleOff")
-			Net.get("UpdateSettings"):FireServer({ lowVfx = nextVal })
+			local s = State.get().settings or {}
+			local cur = if s.perfMode == "Medium" or s.perfMode == "Max" or s.perfMode == "High"
+				then s.perfMode
+				elseif s.lowVfx == true then "Max"
+				else "High"
+			local nextMode = if cur == "High" then "Medium" elseif cur == "Medium" then "Max" else "High"
+			EffectsController.playSound(if nextMode == "High" then "ToggleOff" else "ToggleOn")
+			Net.get("UpdateSettings"):FireServer({ perfMode = nextMode, lowVfx = (nextMode ~= "High") })
 		end,
 	})
 	lowVfxToggleBtn.LayoutOrder = 7
+
+	local STEER_SENS_LEVELS = {
+		{ mult = 0.65, label = "🧭 MOBILE STEER: LOW (0.65×)", color = Palette.Colors.HeaderSky },
+		{ mult = 1.00, label = "🧭 MOBILE STEER: NORMAL (1.0×)", color = Palette.Colors.Success },
+		{ mult = 1.35, label = "🧭 MOBILE STEER: HIGH (1.35×)", color = Palette.Colors.HeaderGold },
+		{ mult = 1.70, label = "🧭 MOBILE STEER: ULTRA (1.70×)", color = Palette.Colors.CatchGold },
+	}
+	steerSensBtn = ChunkyUI.createGlossyButton({
+		name = "MobileSteerSensToggle",
+		text = "🧭 MOBILE STEER: NORMAL (1.0×)",
+		size = UDim2.new(1, -6, 0, 38),
+		color = Palette.Colors.Success,
+		font = Palette.Fonts.Body,
+		textSize = 15,
+		parent = settingsScroll,
+		zIndex = 27,
+		onClick = function()
+			local s = State.get().settings or {}
+			local curSens = if type(s.mobileSteerSens) == "number" then s.mobileSteerSens else 1.0
+			local curIdx = 2
+			local bestDiff = 99
+			for idx, lv in ipairs(STEER_SENS_LEVELS) do
+				local d = math.abs(curSens - lv.mult)
+				if d < bestDiff then
+					bestDiff = d
+					curIdx = idx
+				end
+			end
+			local nextSpec = STEER_SENS_LEVELS[(curIdx % #STEER_SENS_LEVELS) + 1]
+			EffectsController.playSound("ToggleOn")
+			if Players.LocalPlayer then
+				Players.LocalPlayer:SetAttribute("MobileSteerSens", nextSpec.mult)
+			end
+			Net.get("UpdateSettings"):FireServer({ mobileSteerSens = nextSpec.mult })
+		end,
+	})
+	steerSensBtn.LayoutOrder = 8
 
 	local resetBtn = ChunkyUI.createGlossyButton({
 		name = "ResetTutorialsBtn",
@@ -2676,7 +2733,7 @@ local function buildSettingsSidePanel()
 			})
 		end,
 	})
-	resetBtn.LayoutOrder = 8
+	resetBtn.LayoutOrder = 9
 end
 
 local function claimOfflineModal()
@@ -3305,31 +3362,81 @@ local function updateHud(state: any)
 	local s = state.settings
 	if type(s) == "table" then
 		local sfxOn = s.sfx ~= false
-		local musicOn = s.music ~= false
+		local musicVol = if type(s.musicVolume) == "number" then math.clamp(s.musicVolume, 0, 1) elseif s.music == false then 0 else 1.0
+		local musicOn = (s.music ~= false) and (musicVol > 0.01)
 		local shakeOn = s.shake ~= false
 		EffectsController.setMuted(not sfxOn)
 		EffectsController.setMusicMuted(not musicOn)
+		EffectsController.setMusicVolume(musicVol)
 		EffectsController.setShakeEnabled(shakeOn)
 		if sfxToggleBtn then
 			sfxToggleBtn.Text = if sfxOn then "SOUND EFFECTS: ON" else "SOUND EFFECTS: OFF"
 			sfxToggleBtn.BackgroundColor3 = if sfxOn then Palette.Colors.Success else Palette.Colors.PanelDark
 		end
 		if musicToggleBtn then
-			musicToggleBtn.Text = if musicOn then "MUSIC: ON" else "MUSIC: OFF"
+			local matchedLabel = if musicOn then "🎵 MUSIC: HIGH" else "🔇 MUSIC: OFF"
+			local bestDiff = 99
+			for _, lv in ipairs(AudioConfig.MUSIC_VOLUME_LEVELS) do
+				local d = math.abs(musicVol - lv.mult)
+				if d < bestDiff then
+					bestDiff = d
+					matchedLabel = lv.label
+				end
+			end
+			musicToggleBtn.Text = matchedLabel
 			musicToggleBtn.BackgroundColor3 = if musicOn then Palette.Colors.Success else Palette.Colors.PanelDark
 		end
 		if shakeToggleBtn then
 			shakeToggleBtn.Text = if shakeOn then "SCREEN SHAKE: ON" else "SCREEN SHAKE: OFF"
 			shakeToggleBtn.BackgroundColor3 = if shakeOn then Palette.Colors.Success else Palette.Colors.PanelDark
 		end
-		local isLowVfx = s.lowVfx == true
+		local perfMode = if s.perfMode == "Max" or s.perfMode == "Medium" or s.perfMode == "High"
+			then s.perfMode
+			elseif s.lowVfx == true then "Max"
+			else "High"
+		local perfTier = if perfMode == "Max" then 2 elseif perfMode == "Medium" then 1 else 0
+		local isLowVfx = perfTier >= 1
 		local lp = Players.LocalPlayer
 		if lp then
+			lp:SetAttribute("PerfMode", perfMode)
+			lp:SetAttribute("PerfTier", perfTier)
 			lp:SetAttribute("LowVfxMode", isLowVfx)
+			local sensVal = if type(s.mobileSteerSens) == "number" then math.clamp(s.mobileSteerSens, 0.5, 1.8) else 1.0
+			lp:SetAttribute("MobileSteerSens", sensVal)
+		end
+		if steerSensBtn then
+			local sensVal = if type(s.mobileSteerSens) == "number" then math.clamp(s.mobileSteerSens, 0.5, 1.8) else 1.0
+			local matchedText = "🧭 MOBILE STEER: NORMAL (1.0×)"
+			local matchedColor = Palette.Colors.Success
+			local presets = {
+				{ mult = 0.65, label = "🧭 MOBILE STEER: LOW (0.65×)", color = Palette.Colors.HeaderSky },
+				{ mult = 1.00, label = "🧭 MOBILE STEER: NORMAL (1.0×)", color = Palette.Colors.Success },
+				{ mult = 1.35, label = "🧭 MOBILE STEER: HIGH (1.35×)", color = Palette.Colors.HeaderGold },
+				{ mult = 1.70, label = "🧭 MOBILE STEER: ULTRA (1.70×)", color = Palette.Colors.CatchGold },
+			}
+			local bestD = 99
+			for _, pr in ipairs(presets) do
+				local d = math.abs(sensVal - pr.mult)
+				if d < bestD then
+					bestD = d
+					matchedText = pr.label
+					matchedColor = pr.color
+				end
+			end
+			steerSensBtn.Text = matchedText
+			steerSensBtn.BackgroundColor3 = matchedColor
 		end
 		if lowVfxToggleBtn then
-			lowVfxToggleBtn.Text = if isLowVfx then "⚡ PERFORMANCE MODE: ON" else "⚡ PERFORMANCE MODE: OFF"
-			lowVfxToggleBtn.BackgroundColor3 = if isLowVfx then Palette.Colors.Success else Palette.Colors.PanelDark
+			if perfMode == "Max" then
+				lowVfxToggleBtn.Text = "⚡ PERFORMANCE: MAX"
+				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.Success
+			elseif perfMode == "Medium" then
+				lowVfxToggleBtn.Text = "⚡ PERFORMANCE: MEDIUM"
+				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.HeaderGold
+			else
+				lowVfxToggleBtn.Text = "⚡ PERFORMANCE: OFF (HIGH)"
+				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.PanelDark
+			end
 		end
 		if autoFishSettingBtn then
 			local autoFishOn = s.autoFish == true
@@ -3755,6 +3862,26 @@ function HudController.Init()
 		zIndex = 12,
 		stroke = true,
 	})
+
+	weatherChipBtn = ChunkyUI.createGlossyButton({
+		name = "WeatherChip",
+		text = "☀ Clear",
+		size = UDim2.fromOffset(92, 38),
+		color = Palette.Colors.HeaderSky,
+		textSize = 12,
+		parent = topRightBar,
+		zIndex = 10,
+		onClick = function()
+			local wSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
+			ToastQueue.push({
+				text = string.format("%s %s — %s", wSpec.icon, wSpec.label, wSpec.perkSummary),
+				color = wSpec.badgeColor,
+				duration = 3.0,
+				mergeKey = "WeatherTip",
+			})
+		end,
+	})
+	weatherChipBtn.LayoutOrder = 2
 
 	tideChipBtn = ChunkyUI.createGlossyButton({
 		name = "TideChip",
@@ -4801,6 +4928,17 @@ function HudController.Init()
 	workspace:GetAttributeChangedSignal("IsNightTide"):Connect(updateTideChip)
 	workspace:GetAttributeChangedSignal("NightTideRemaining"):Connect(updateTideChip)
 
+	local function updateWeatherChip()
+		if not weatherChipBtn then
+			return
+		end
+		local wSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
+		weatherChipBtn.Text = string.format("%s %s", wSpec.icon, wSpec.label)
+		weatherChipBtn.BackgroundColor3 = wSpec.badgeColor
+	end
+	updateWeatherChip()
+	workspace:GetAttributeChangedSignal("WeatherId"):Connect(updateWeatherChip)
+
 	-- Live 1-second Luck Potion + Timed Auto-Collect Cash countdown updater (with 5m low-time & expiry warnings!)
 	task.spawn(function()
 		while true do
@@ -4880,6 +5018,49 @@ function HudController.Init()
 	State.onChanged(updateHud)
 	-- Quietly pre-warm stripped display boat templates in the background so clicking Shop -> Boats is instant!
 	task.delay(1.8, ShopPreviewBuilder.prewarmBoatsAsync)
+
+	-- Auto-FPS Advisor: if average FPS stays < 28 for 8s while on HIGH, suggest Medium/Max Performance once!
+	task.spawn(function()
+		local advisorDone = false
+		local lowFpsStreak = 0
+		local frameCount = 0
+		local accum = 0
+		local startAt = os.clock()
+		local hbConn: RBXScriptConnection? = nil
+		hbConn = RunService.Heartbeat:Connect(function(dt)
+			if advisorDone or (os.clock() - startAt) > 90 then
+				if hbConn then
+					hbConn:Disconnect()
+					hbConn = nil
+				end
+				return
+			end
+			frameCount += 1
+			accum += dt
+			if accum >= 1.0 then
+				local fps = frameCount / accum
+				frameCount = 0
+				accum = 0
+				local lp = Players.LocalPlayer
+				local tier = if lp then (tonumber(lp:GetAttribute("PerfTier")) or 0) else 0
+				if tier == 0 and fps < 28 then
+					lowFpsStreak += 1
+					if lowFpsStreak >= 8 then
+						advisorDone = true
+						ToastQueue.push({
+							text = "⚡ Low FPS? Open Settings → Performance (Medium / Max) for a big FPS boost!",
+							color = Palette.Colors.HeaderGold,
+							duration = 4.5,
+							channel = "Center",
+							mergeKey = "AutoPerfAdvisor",
+						})
+					end
+				else
+					lowFpsStreak = 0
+				end
+			end
+		end)
+	end)
 end
 
 return HudController

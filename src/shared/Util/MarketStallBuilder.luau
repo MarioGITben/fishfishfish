@@ -310,10 +310,13 @@ local function makeSmoothPart(props: {
 	local sz = props.size
 	local maxAx = math.max(sz.X, sz.Y, sz.Z)
 	local minAx = math.min(sz.X, sz.Y, sz.Z)
+	local vol = sz.X * sz.Y * sz.Z
 	local autoShadow = (p.Transparency < 0.5)
-		and (maxAx >= 1.8)
-		and (minAx >= 0.20)
-		and not (maxAx < 3.6 and minAx < 0.26)
+		and (p.Material ~= Enum.Material.Neon)
+		and (p.Material ~= Enum.Material.Glass)
+		and (maxAx >= 2.2)
+		and (minAx >= 0.24)
+		and (vol >= 1.2)
 	p.CastShadow = if props.castShadow ~= nil then props.castShadow else autoShadow
 	p.Parent = props.parent
 	return p

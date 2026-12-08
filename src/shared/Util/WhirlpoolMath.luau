@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 
 local BoatsConfig = require(Shared.Config.Boats)
+local WeatherConfig = require(Shared.Config.Weather)
 local ZonesConfig = require(Shared.Config.Zones)
 
 export type VortexSpec = ZonesConfig.WhirlpoolVortexSpec
@@ -21,13 +22,13 @@ export type CurrentForceResult = {
 
 local WhirlpoolMath = {}
 
--- 10-second deterministic tidal Surge/Lull multiplier (0.78x at Lull -> 1.18x at Surge)
+-- 10-second deterministic tidal Surge/Lull multiplier (0.72x at Lull -> 1.34x at Surge)
 function WhirlpoolMath.getTidalMultiplier(timeSec: number?): (number, number)
 	local t = timeSec or 0
 	local period = math.max(1, ZonesConfig.MessinaStraits.TidalPeriodSeconds or 10.0)
 	local s = math.sin((t / period) * math.pi * 2) -- -1 .. +1
 	local phase01 = (s + 1) * 0.5
-	local mult = 0.98 + 0.20 * s -- 0.78 .. 1.18
+	local mult = 1.03 + 0.31 * s -- 0.72 .. 1.34
 	return mult, phase01
 end
 
@@ -46,6 +47,8 @@ function WhirlpoolMath.computeCurrentForce(
 	local boostMitigation = if isBoosting then 0.92 else 0.78
 	local resistanceFactor = math.clamp(1.0 - resistance * boostMitigation, 0.12, 1.0)
 	local tidalMult, surgePhase = WhirlpoolMath.getTidalMultiplier(timeSec)
+	local weatherMult = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear")).currentMult
+	local envMult = tidalMult * weatherMult
 
 	local totalVel = Vector3.zero
 	local totalYaw = 0
@@ -61,12 +64,12 @@ function WhirlpoolMath.computeCurrentForce(
 		local dist = math.sqrt(dx * dx + dz * dz)
 
 		if dist < v.outerRadius then
-			local falloff = math.clamp(1.0 - (dist / v.outerRadius), 0, 1) ^ 1.35
+			local falloff = math.clamp(1.0 - (dist / v.outerRadius), 0, 1) ^ 1.25
 			local coreRatio = if dist < v.eyeRadius * 1.8 then (1.0 - dist / (v.eyeRadius * 1.8)) else 0
-			local coreSwirlMult = 1.0 + 0.45 * coreRatio
-			local corePullMult = 1.0 + 0.60 * coreRatio
-			local coreYawMult = 1.0 + 0.85 * coreRatio
-			local eff = falloff * resistanceFactor * tidalMult
+			local coreSwirlMult = 1.0 + 0.65 * coreRatio
+			local corePullMult = 1.0 + 0.80 * coreRatio
+			local coreYawMult = 1.0 + 1.05 * coreRatio
+			local eff = falloff * resistanceFactor * envMult
 
 			local dirOut = if dist > 0.01 then Vector3.new(dx / dist, 0, dz / dist) else Vector3.new(1, 0, 0)
 			local inward = -dirOut
@@ -121,10 +124,10 @@ function WhirlpoolMath.computeCurrentForce(
 		local dirOut = -dirIn
 		local sign = if nearestV and not nearestV.clockwise then -1 else 1
 		local tangent = Vector3.new(-dirOut.Z * sign, 0, dirOut.X * sign)
-		local ringEff = bandFalloff * resistanceFactor * tidalMult
-		-- Pulls boats into the swirling eddy + tangentially along the maelstrom!
-		totalVel += (tangent * 28 + dirIn * 18) * ringEff
-		totalYaw += sign * 0.95 * ringEff
+		local ringEff = bandFalloff * resistanceFactor * envMult
+		-- Pulls boats strongly into the swirling eddy + tangentially along the maelstrom!
+		totalVel += (tangent * 42 + dirIn * 26) * ringEff
+		totalYaw += sign * 1.38 * ringEff
 
 		if bandFalloff > 0.45 and effectiveRes < (mCfg.RingMinSafeResistance or 0.62) then
 			dominant = dominant or nearestV

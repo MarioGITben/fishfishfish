@@ -1253,15 +1253,20 @@ function BagController.refresh(state: any)
 			end
 		end
 
-		-- Prune cached fish cards that are no longer in bagContents (sold/stocked/deposited)
-		local ownedUids: { [string]: boolean } = {}
-		for _, item in ipairs(allFish) do
+		-- Cap simultaneous mounted ViewportFrame cards on massive bags (keeps UI snappy & memory low!)
+		local BAG_RENDER_CAP = 60
+		local renderCount = math.min(#filtered, BAG_RENDER_CAP)
+
+		-- Prune cached fish cards that are no longer in top render slice
+		local keepUids: { [string]: boolean } = {}
+		for i = 1, renderCount do
+			local item = filtered[i]
 			if type(item.uid) == "string" then
-				ownedUids[item.uid] = true
+				keepUids[item.uid] = true
 			end
 		end
 		for cachedUid, cachedEntry in pairs(fishCardCache) do
-			if not ownedUids[cachedUid] then
+			if not keepUids[cachedUid] then
 				if cachedEntry.card and cachedEntry.card.Parent then
 					cachedEntry.card:Destroy()
 				end
@@ -1272,7 +1277,8 @@ function BagController.refresh(state: any)
 		-- Update or create cached fish cards IN-PLACE (ZERO 3D ViewportFrame reloads on click, lock, sort, or filter!)
 		local visibleUids: { [string]: boolean } = {}
 		local selectedItem: any = nil
-		for i, item in ipairs(filtered) do
+		for i = 1, renderCount do
+			local item = filtered[i]
 			local uid = tostring(item.uid)
 			local isLocked = item.locked == true
 			local isSel = (selectedUid ~= nil and uid == selectedUid)

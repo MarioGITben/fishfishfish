@@ -20,6 +20,9 @@ local CustomersConfig = require(Shared.Config.Customers)
 local MutationsConfig = require(Shared.Config.Mutations)
 local RarityConfig = require(Shared.Config.Rarity)
 local Progression = require(Shared.Config.Progression)
+local WeatherConfig = require(Shared.Config.Weather)
+local AudioConfig = require(Shared.Config.Audio)
+local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
 local GreatWhiteShark = require(Shared.Util.FishModels.GreatWhiteShark)
 local RodModelBuilder = require(Shared.Util.RodModelBuilder)
@@ -2588,7 +2591,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			local p = m.PrimaryPart :: BasePart
 			assert(p:FindFirstChild("TierGlowGradient") ~= nil, fid .. " missing TierGlowGradient")
 			assert(p:FindFirstChild("TierBokehStardust") ~= nil, fid .. " missing TierBokehStardust")
-			assert(p:FindFirstChild("TierAmbientLight") ~= nil, fid .. " missing TierAmbientLight")
+			assert(p:FindFirstChild("TierAmbientLight") == nil, fid .. " must NOT attach PointLight")
 			local wisp = p:FindFirstChild("TierGlowWisp") :: Beam
 			assert(wisp ~= nil and wisp:IsA("Beam") and wisp.Texture == "", fid .. " TierGlowWisp must be smooth (Texture == '')")
 			m:Destroy()
@@ -2613,6 +2616,102 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			end
 			tool:Destroy()
 		end
+	end)
+
+	test("Performance Optimization: FastSwimRig, 3-Tier perfMode, Shadow Budget & Beam Segments", function()
+		-- 1. VoxelFishEngine.rigForFastSwimming welds body & binds Motor6Ds with zero CastShadow
+		local whale = BrickFishBuilder.build("CelestialWhale")
+		local rig = VoxelFishEngine.rigForFastSwimming(whale)
+		assert(rig ~= nil, "CelestialWhale must produce FastSwimRig")
+		assert(rig.root.Anchored == true, "FastSwimRig root must remain Anchored")
+		assert(rig.tailMotor ~= nil and rig.tailMotor:IsA("Motor6D"), "FastSwimRig missing tailMotor")
+		for _, d in ipairs(whale:GetDescendants()) do
+			if d:IsA("BasePart") then
+				assert(d.CastShadow == false, "FastSwimRig part must have CastShadow=false")
+				if d ~= rig.root then
+					assert(d.Anchored == false and d.Massless == true, "FastSwimRig child part must be unanchored & Massless")
+				end
+			end
+		end
+		local targetCF = CFrame.new(10, 5, -12) * CFrame.Angles(0, math.rad(45), 0)
+		VoxelFishEngine.stepFastSwim(rig, targetCF, 1.2, 0.5, 3.2, math.rad(19), true)
+		assert((rig.root.Position - targetCF.Position).Magnitude < 0.001, "stepFastSwim must move root cleanly")
+		whale:Destroy()
+
+		-- 2. BrickFishBuilder TierGlowWisp Beam.Segments <= 8
+		local marlin = BrickFishBuilder.build("SunburstMarlin")
+		local wisp = marlin.PrimaryPart and marlin.PrimaryPart:FindFirstChild("TierGlowWisp")
+		assert(wisp ~= nil and wisp:IsA("Beam") and wisp.Segments <= 8, "TierGlowWisp Segments must be <= 8")
+		marlin:Destroy()
+
+		-- 3. DataService.reconcile 3-tier perfMode migration & clamping
+		local r1 = DataService.reconcile({ schemaVersion = 9, settings = { lowVfx = true } })
+		assert(r1.settings.perfMode == "Max" and r1.settings.lowVfx == true, "Legacy lowVfx=true must migrate to perfMode='Max'")
+		local r2 = DataService.reconcile({ schemaVersion = 9, settings = { perfMode = "Medium" } })
+		assert(r2.settings.perfMode == "Medium" and r2.settings.lowVfx == true, "perfMode='Medium' must set lowVfx=true")
+		local r3 = DataService.reconcile({ schemaVersion = 9, settings = { perfMode = "High" } })
+		assert(r3.settings.perfMode == "High" and r3.settings.lowVfx == false, "perfMode='High' must set lowVfx=false")
+
+		-- 4. MarketStallBuilder shadow-caster reduction (< 45% parts cast shadows)
+		for lvl = 1, 10 do
+			local st = MarketStallBuilder.build(CFrame.new(), lvl)
+			local totalP, shadowP = 0, 0
+			for _, d in ipairs(st:GetDescendants()) do
+				if d:IsA("BasePart") then
+					totalP += 1
+					if d.CastShadow then shadowP += 1 end
+				end
+			end
+			st:Destroy()
+			assert(shadowP < totalP * 0.45, string.format("MarketStall Lv.%d shadow ratio too high (%d/%d)", lvl, shadowP, totalP))
+		end
+	end)
+
+	test("Weather, Cozy Audio & Enhanced Messina Straits Current", function()
+		-- 1. WeatherConfig 4 states
+		for _, wId in ipairs(WeatherConfig.Order) do
+			local spec = WeatherConfig.ById[wId]
+			assert(spec ~= nil and spec.weight > 0 and spec.maxDurationSec >= spec.minDurationSec, "Invalid WeatherConfig: " .. tostring(wId))
+			assert(spec.rainRate[0] >= spec.rainRate[1] and spec.rainRate[1] >= spec.rainRate[2], "Rain rate must scale down across PerfTiers: " .. tostring(wId))
+		end
+
+		-- 2. AudioConfig playlists & ambience
+		for _, list in pairs(AudioConfig.Playlists) do
+			assert(#list >= 1, "Playlist must not be empty")
+			for _, tr in ipairs(list) do
+				assert(string.sub(tr.id, 1, 13) == "rbxassetid://", "Invalid music track id: " .. tostring(tr.id))
+			end
+		end
+
+		-- 3. DataService.reconcile musicVolume
+		local m1 = DataService.reconcile({ schemaVersion = 9, settings = { music = false } })
+		assert(m1.settings.music == false and m1.settings.musicVolume == 0, "Legacy music=false must set musicVolume=0")
+		local m2 = DataService.reconcile({ schemaVersion = 9, settings = { musicVolume = 0.65 } })
+		assert(m2.settings.musicVolume == 0.65 and m2.settings.music == true, "musicVolume=0.65 must keep music=true")
+
+		-- 4. WhirlpoolMath enhanced tidal surge & ring current
+		local minMult, _ = WhirlpoolMath.getTidalMultiplier(7.5)
+		local maxMult, _ = WhirlpoolMath.getTidalMultiplier(2.5)
+		assert(maxMult > minMult and maxMult >= 1.30, "Tidal Surge multiplier must reach >= 1.30x")
+	end)
+
+	test("Mobile steering sensitivity defaults, clamping & BoatBuilder V-wake / dual bow spray VFX", function()
+		local dDef = DataService.reconcile({ schemaVersion = 9, settings = {} })
+		assert(dDef.settings.mobileSteerSens == 1.0, "Default mobileSteerSens must be 1.0")
+		local dLow = DataService.reconcile({ schemaVersion = 9, settings = { mobileSteerSens = 0.1 } })
+		assert(dLow.settings.mobileSteerSens == 0.5, "mobileSteerSens must clamp min to 0.5")
+		local dHigh = DataService.reconcile({ schemaVersion = 9, settings = { mobileSteerSens = 9.0 } })
+		assert(dHigh.settings.mobileSteerSens == 1.8, "mobileSteerSens must clamp max to 1.8")
+
+		local boat = BoatBuilder.build("Motorboat", CFrame.new(0, 1, 0), 1)
+		local pri = boat.PrimaryPart
+		assert(pri ~= nil, "Boat must have PrimaryPart")
+		assert(pri:FindFirstChild("WakeTrailPort") ~= nil and pri:FindFirstChild("WakeTrailStarboard") ~= nil, "Boat must have twin V-wake trails")
+		local bowP = pri:FindFirstChild("BowSprayAtt_Port")
+		local bowS = pri:FindFirstChild("BowSprayAtt_Starboard")
+		assert(bowP ~= nil and bowP:FindFirstChild("BowSprayPort") ~= nil, "Boat must have BowSprayPort")
+		assert(bowS ~= nil and bowS:FindFirstChild("BowSprayStarboard") ~= nil, "Boat must have BowSprayStarboard")
+		boat:Destroy()
 	end)
 
 	return {

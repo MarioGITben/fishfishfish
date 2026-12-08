@@ -192,7 +192,7 @@ local function applyHighTierGlowGradient(model: Model, info: FishConfig.FishInfo
 		})
 		wisp.Width0 = (if isMythic then 0.32 else 0.24) * s
 		wisp.Width1 = (if isMythic then 0.14 else 0.10) * s
-		wisp.Segments = 24
+		wisp.Segments = 8
 		local amp = (if isMythic then 0.95 else 0.72) * s
 		wisp.CurveSize0 = amp
 		wisp.CurveSize1 = -amp
@@ -206,17 +206,7 @@ local function applyHighTierGlowGradient(model: Model, info: FishConfig.FishInfo
 		CollectionService:AddTag(wisp, "HighTierFishWisp")
 	end
 
-	-- 4. Soft Controlled Ambient Glow Light (no harsh shadows, gentle breathing pulse in DioramaMotionController)
-	local light = Instance.new("PointLight")
-	light.Name = "TierAmbientLight"
-	light.Color = if isMythic then Color3.fromRGB(118, 224, 255) else Color3.fromRGB(255, 206, 86)
-	local baseBright = if isMythic then 0.85 else 0.60
-	light.Brightness = baseBright
-	light.Range = if isMythic then 9 else 7
-	light.Shadows = false
-	light:SetAttribute("BaseBrightness", baseBright)
-	light.Parent = primary
-	CollectionService:AddTag(light, "HighTierAmbientLight")
+	-- Soft ambient glow is provided by TierGlowGradient + TierBokehStardust + TierGlowWisp (zero PointLight glare)
 end
 
 function BrickFishBuilder.build(fishId: string, mutationId: string?): Model

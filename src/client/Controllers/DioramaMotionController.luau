@@ -19,6 +19,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RetentionConfig = require(Shared.Config.Retention)
+local WeatherConfig = require(Shared.Config.Weather)
 local WorldCycleMath = require(Shared.Util.WorldCycleMath)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 
@@ -57,6 +58,8 @@ type CloudEntry = {
 
 type WaterTexEntry = {
 	tex: Texture,
+	host: BasePart?,
+	radius: number,
 	scrollU: number,
 	scrollV: number,
 	dayColor: Color3,
@@ -151,11 +154,59 @@ local stallFloaters: { [Instance]: StallFloatEntry } = {}
 local seagulls: { SeagullEntry } = {}
 local nocturnalSeabirds: { NocturnalSeabirdEntry } = {}
 local boatLightRigs: { [Model]: BoatLightRig } = {}
+local nightLanternLights: { [PointLight]: BasePart } = {}
+local plotEmitters: { [ParticleEmitter]: BasePart | Attachment } = {}
 local nightFlockAlpha = 0
 local lastAppliedDayVis = -1
 local lastAppliedNightVis = -1
-local harborWaveSound: Sound? = nil
-local deepSwellSound: Sound? = nil
+
+local cachedSky: Sky? = nil
+local cachedAtmo: Atmosphere? = nil
+local cachedSunRays: SunRaysEffect? = nil
+local cachedBloom: BloomEffect? = nil
+local cachedClouds: Clouds? = nil
+
+local function getPerfTier(): number
+	local lp = Players.LocalPlayer
+	if not lp then
+		return 0
+	end
+	return math.clamp(math.floor(tonumber(lp:GetAttribute("PerfTier")) or (if lp:GetAttribute("LowVfxMode") == true then 2 else 0)), 0, 2)
+end
+
+local function ensureLightingRefs()
+	if not cachedSky or not cachedSky.Parent then
+		cachedSky = Lighting:FindFirstChildOfClass("Sky")
+	end
+	if not cachedAtmo or not cachedAtmo.Parent then
+		cachedAtmo = Lighting:FindFirstChildOfClass("Atmosphere")
+	end
+	if not cachedSunRays or not cachedSunRays.Parent then
+		cachedSunRays = Lighting:FindFirstChildOfClass("SunRaysEffect")
+	end
+	if not cachedBloom or not cachedBloom.Parent then
+		cachedBloom = Lighting:FindFirstChildOfClass("BloomEffect")
+	end
+	if not cachedClouds or not cachedClouds.Parent then
+		local t = workspace:FindFirstChildOfClass("Terrain")
+		cachedClouds = if t then t:FindFirstChildOfClass("Clouds") else nil
+	end
+end
+
+local function applyPerfTierVisuals()
+	ensureLightingRefs()
+	local tier = getPerfTier()
+	Lighting.GlobalShadows = (tier < 2)
+	if cachedSunRays then
+		cachedSunRays.Enabled = (tier == 0)
+	end
+	if cachedBloom then
+		cachedBloom.Enabled = (tier < 2)
+	end
+	if cachedClouds then
+		cachedClouds.Enabled = (tier == 0)
+	end
+end
 
 local NIGHT_WAVE_TINT = Color3.fromRGB(118, 212, 255)
 local SUNRISE_WAVE_TINT = Color3.fromRGB(255, 224, 198)
@@ -206,17 +257,22 @@ local function updateSmoothSkyAndLighting()
 	end
 
 	local st = WorldCycleMath.computeCycleState(elapsed)
-	Lighting.ClockTime = st.clockTime
-	Lighting.Ambient = st.ambient
-	Lighting.OutdoorAmbient = st.outdoorAmbient
-	Lighting.Brightness = st.brightness
-	Lighting.ExposureCompensation = st.exposure
+	local wSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
+	local flash = tonumber(Lighting:GetAttribute("_WeatherLightningFlash")) or 0
 
-	local sky = Lighting:FindFirstChildOfClass("Sky")
+	Lighting.ClockTime = st.clockTime
+	Lighting.Ambient = if wSpec.ambientBlend > 0.01 then st.ambient:Lerp(wSpec.ambientTint, wSpec.ambientBlend) else st.ambient
+	Lighting.OutdoorAmbient = if wSpec.ambientBlend > 0.01 then st.outdoorAmbient:Lerp(wSpec.ambientTint, wSpec.ambientBlend * 0.8) else st.outdoorAmbient
+	Lighting.Brightness = st.brightness * wSpec.brightnessMult + flash * 1.4
+	Lighting.ExposureCompensation = st.exposure + wSpec.exposureDelta + flash
+
+	ensureLightingRefs()
+	local sky = cachedSky
 	if not sky then
 		sky = Instance.new("Sky")
 		sky.Name = "HarborSky"
 		sky.Parent = Lighting
+		cachedSky = sky
 	end
 	if lastClientSkyPhase ~= st.skyPhase then
 		lastClientSkyPhase = st.skyPhase
@@ -235,22 +291,20 @@ local function updateSmoothSkyAndLighting()
 	end
 	sky.SunAngularSize = st.sunAngularSize
 
-	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
-	if atmo then
-		atmo.Color = st.atmoColor
-		atmo.Decay = st.atmoDecay
-		atmo.Glare = st.atmoGlare
+	if cachedAtmo then
+		cachedAtmo.Color = if wSpec.ambientBlend > 0.01 then st.atmoColor:Lerp(wSpec.ambientTint, wSpec.ambientBlend * 0.65) else st.atmoColor
+		cachedAtmo.Decay = if wSpec.ambientBlend > 0.01 then st.atmoDecay:Lerp(wSpec.cloudTint, wSpec.ambientBlend * 0.55) else st.atmoDecay
+		cachedAtmo.Glare = st.atmoGlare * (1 - wSpec.ambientBlend * 0.85)
 	end
 
-	local sunRays = Lighting:FindFirstChildOfClass("SunRaysEffect")
-	if sunRays then
-		sunRays.Intensity = st.sunRaysIntensity
+	if cachedSunRays then
+		cachedSunRays.Intensity = st.sunRaysIntensity * (1 - wSpec.ambientBlend * 0.9)
 	end
 
-	local terrain = workspace:FindFirstChildOfClass("Terrain")
-	local clouds = if terrain then terrain:FindFirstChildOfClass("Clouds") else nil
-	if clouds then
-		clouds.Color = st.cloudColor
+	if cachedClouds then
+		cachedClouds.Color = if wSpec.cloudTintBlend > 0.01 then st.cloudColor:Lerp(wSpec.cloudTint, wSpec.cloudTintBlend) else st.cloudColor
+		cachedClouds.Cover = wSpec.cloudCover
+		cachedClouds.Density = wSpec.cloudDensity
 	end
 end
 
@@ -259,8 +313,12 @@ local function registerWaterTex(inst: Instance)
 		return
 	end
 	local dc = inst:GetAttribute("DayTexColor")
+	local host = if inst.Parent and inst.Parent:IsA("BasePart") then inst.Parent else nil
+	local rad = if host then host.Size.Magnitude * 0.5 else 0
 	waterTextures[inst] = {
 		tex = inst,
+		host = host,
+		radius = rad,
 		scrollU = tonumber(inst:GetAttribute("ScrollU")) or 2.0,
 		scrollV = tonumber(inst:GetAttribute("ScrollV")) or 1.2,
 		dayColor = if typeof(dc) == "Color3" then dc else inst.Color3,
@@ -829,27 +887,86 @@ function DioramaMotionController.Init()
 	end)
 	CollectionService:GetInstanceRemovedSignal("StallFloatBob"):Connect(function(inst) stallFloaters[inst] = nil end)
 
-	CollectionService:GetInstanceAddedSignal("NightLanternLight"):Connect(function()
-		syncLanterns(workspace:GetAttribute("IsNightTide") == true)
+	local function trackNightLight(inst: Instance)
+		if inst:IsA("PointLight") and inst.Parent and inst.Parent:IsA("BasePart") then
+			nightLanternLights[inst] = inst.Parent
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("NightLanternLight")) do
+		trackNightLight(inst)
+	end
+	local function syncLanternsNow()
+		local wSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
+		syncLanterns((workspace:GetAttribute("IsNightTide") == true) or wSpec.forceLanternsOn)
+	end
+	CollectionService:GetInstanceAddedSignal("NightLanternLight"):Connect(function(inst)
+		trackNightLight(inst)
+		syncLanternsNow()
 	end)
+	CollectionService:GetInstanceRemovedSignal("NightLanternLight"):Connect(function(inst)
+		if inst:IsA("PointLight") then
+			nightLanternLights[inst] = nil
+		end
+	end)
+
+	local function isAquariumEmitter(em: ParticleEmitter): boolean
+		local p = em.Parent
+		while p and p ~= workspace do
+			if string.sub(p.Name, 1, 12) == "AquariumTank" or em.Name == "TierGlowGradient" or em.Name == "TierBokehStardust" then
+				return true
+			end
+			p = p.Parent
+		end
+		return false
+	end
+	local function trackPlotEmitter(inst: Instance)
+		if inst:IsA("ParticleEmitter") and not isAquariumEmitter(inst) then
+			local p = inst.Parent
+			if p and (p:IsA("BasePart") or p:IsA("Attachment")) then
+				plotEmitters[inst] = p
+			end
+		end
+	end
+	local function hookPlotVfxFolder(folder: Instance)
+		for _, d in ipairs(folder:GetDescendants()) do
+			trackPlotEmitter(d)
+		end
+		folder.DescendantAdded:Connect(trackPlotEmitter)
+		folder.DescendantRemoving:Connect(function(d)
+			if d:IsA("ParticleEmitter") then
+				plotEmitters[d] = nil
+			end
+		end)
+	end
+	local existingPlotVfx = workspace:FindFirstChild("ClientPlotVisuals")
+	if existingPlotVfx then
+		hookPlotVfxFolder(existingPlotVfx)
+	else
+		workspace.ChildAdded:Connect(function(ch)
+			if ch.Name == "ClientPlotVisuals" then
+				hookPlotVfxFolder(ch)
+			end
+		end)
+	end
 
 	local function refreshAtmosphereVisuals()
 		local isNight = workspace:GetAttribute("IsNightTide") == true
 		local sunsetBlend = tonumber(workspace:GetAttribute("SunsetBlend")) or 0
 		local sunriseBlend = tonumber(workspace:GetAttribute("SunriseBlend")) or 0
-		syncLanterns(isNight)
+		local wSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
+		syncLanterns(isNight or wSpec.forceLanternsOn)
 		syncWaterTexColors(isNight, sunsetBlend, sunriseBlend)
 	end
 	refreshAtmosphereVisuals()
 	updateSmoothSkyAndLighting()
 	workspace:GetAttributeChangedSignal("IsNightTide"):Connect(refreshAtmosphereVisuals)
+	workspace:GetAttributeChangedSignal("WeatherId"):Connect(refreshAtmosphereVisuals)
 	workspace:GetAttributeChangedSignal("SunsetBlend"):Connect(refreshAtmosphereVisuals)
 	workspace:GetAttributeChangedSignal("SunriseBlend"):Connect(refreshAtmosphereVisuals)
 
 	spawnCoastalSeagulls()
 	spawnNocturnalSeabirds()
 	nightFlockAlpha = if workspace:GetAttribute("IsNightTide") == true then 1 else 0
-	setupCoastalSoundscape()
 
 	-- Observe all player boats (and any standalone boat preview with LightsOn) for live replicated light rendering!
 	local function hookBoatsFolder(folder: Instance)
@@ -872,54 +989,65 @@ function DioramaMotionController.Init()
 	end)
 	workspace.ChildRemoved:Connect(unregisterBoatLightModel)
 
-	-- Smooth 60-144 FPS Sun/Moon sky interpolation, dual counter-scrolling ocean ripples + coastal wave ambience crossfade
+	-- Smooth Sun/Moon sky interpolation (throttled for ShadowMap!), distance-culled water fallback + coastal wave ambience
+	local lpLocal = Players.LocalPlayer
+	applyPerfTierVisuals()
+	if lpLocal then
+		lpLocal:GetAttributeChangedSignal("PerfTier"):Connect(applyPerfTierVisuals)
+		lpLocal:GetAttributeChangedSignal("LowVfxMode"):Connect(applyPerfTierVisuals)
+	end
+
+	local skyAccum = 0
+	local texFrame = 0
 	RunService.RenderStepped:Connect(function(dt)
-		updateSmoothSkyAndLighting()
-		local safeDt = math.min(dt, 0.05)
-		for inst, wt in pairs(waterTextures) do
-			if wt.tex.Parent then
-				local tileU = math.max(1, wt.tex.StudsPerTileU)
-				local tileV = math.max(1, wt.tex.StudsPerTileV)
-				wt.tex.OffsetStudsU = (wt.tex.OffsetStudsU + wt.scrollU * safeDt) % tileU
-				wt.tex.OffsetStudsV = (wt.tex.OffsetStudsV + wt.scrollV * safeDt) % tileV
-			else
-				waterTextures[inst] = nil
-			end
+		texFrame += 1
+		local tier = getPerfTier()
+		local skyInterval = if tier >= 2 then 0.50 elseif tier == 1 then 0.20 else 0.10
+		skyAccum += dt
+		if skyAccum >= skyInterval then
+			skyAccum = 0
+			updateSmoothSkyAndLighting()
 		end
 
-		if harborWaveSound and deepSwellSound then
-			local sfxMuted = SoundService:GetAttribute("_HarborSfxMuted") == true
-			local lp = Players.LocalPlayer
-			local ch = if lp then lp.Character else nil
-			local hrp = if ch then ch:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-			local targetHarborVol = 0
-			local targetDeepVol = 0
-			if not sfxMuted and hrp then
-				local dx = hrp.Position.X - (-134)
-				local dz = hrp.Position.Z
-				local dist = math.sqrt(dx * dx + dz * dz)
-				local deepFrac = math.clamp((dist - 420) / 700, 0, 1)
-				targetHarborVol = 0.07 * (1 - deepFrac * 0.75)
-				targetDeepVol = 0.09 * deepFrac
+		local safeDt = math.min(dt, 0.05)
+		local texStep = if tier >= 2 then 4 elseif tier == 1 then 2 else 1
+		if next(waterTextures) ~= nil and (texFrame % texStep == 0) then
+			local cam = workspace.CurrentCamera
+			local camPos = if cam then cam.CFrame.Position else nil
+			local maxTexDist = if tier >= 2 then 180 elseif tier == 1 then 300 else 480
+			local stepDt = safeDt * texStep
+			for inst, wt in pairs(waterTextures) do
+				if wt.tex.Parent then
+					if not camPos or not wt.host or ((camPos - wt.host.Position).Magnitude - wt.radius) <= maxTexDist then
+						local tileU = math.max(1, wt.tex.StudsPerTileU)
+						local tileV = math.max(1, wt.tex.StudsPerTileV)
+						wt.tex.OffsetStudsU = (wt.tex.OffsetStudsU + wt.scrollU * stepDt) % tileU
+						wt.tex.OffsetStudsV = (wt.tex.OffsetStudsV + wt.scrollV * stepDt) % tileV
+					end
+				else
+					waterTextures[inst] = nil
+				end
 			end
-			local lerpA = math.min(1, safeDt * 3.0)
-			harborWaveSound.Volume += (targetHarborVol - harborWaveSound.Volume) * lerpA
-			deepSwellSound.Volume += (targetDeepVol - deepSwellSound.Volume) * lerpA
 		end
 	end)
 
 	local lodAccum = 0
+	local mutAccum = 0
+	local hbFrame = 0
 	local harborCenter = Vector3.new(-134, 4, 0)
 	RunService.Heartbeat:Connect(function(dt)
+		hbFrame += 1
 		local t = os.clock()
 		local lp = Players.LocalPlayer
-		local lowVfx = lp ~= nil and lp:GetAttribute("LowVfxMode") == true
+		local perfTier = getPerfTier()
 		local cam = workspace.CurrentCamera
 		local camPos = if cam then cam.CFrame.Position else nil
 		local harborDist = if camPos then (camPos - harborCenter).Magnitude else 0
-		local animHarbor = harborDist <= (if lowVfx then 140 else 220)
+		local animHarbor = harborDist <= (if perfTier >= 2 then 95 elseif perfTier == 1 then 140 else 220)
+		local animStep = if perfTier >= 2 then 6 elseif perfTier == 1 then 4 else 2
+		local runAnimNow = (hbFrame % animStep == 0)
 
-		if animHarbor then
+		if animHarbor and runAnimNow then
 			for inst, b in pairs(bobbers) do
 				if b.model.Parent then
 					local bob = math.sin(t * 1.85 + b.phase) * b.ampY
@@ -940,25 +1068,31 @@ function DioramaMotionController.Init()
 				end
 			end
 
-			-- Gentle Harbor Shoreline Foam wave lapping (pure horizontal Z lap + soft opacity breathing; never dips into water!)
+			-- Gentle Harbor Shoreline Foam wave lapping (modulated by current weather!)
+			local wSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
+			local foamAmp = 0.30 * wSpec.shoreFoamMult
 			for inst, sf in pairs(shoreFoams) do
 				if sf.part.Parent then
-					local wave = math.sin(t * 1.45 + sf.phase)
-					sf.part.Position = sf.basePos + Vector3.new(0, 0, wave * 0.30 * sf.dirZ)
-					sf.part.Transparency = 0.28 - wave * 0.08
+					local wave = math.sin(t * (1.45 * math.min(1.4, wSpec.shoreFoamMult)) + sf.phase)
+					sf.part.Position = sf.basePos + Vector3.new(0, 0, wave * foamAmp * sf.dirZ)
+					sf.part.Transparency = math.clamp(0.62 - wave * 0.09 * wSpec.shoreFoamMult, 0.35, 0.80)
 				else
 					shoreFoams[inst] = nil
 				end
 			end
 		end
 
-		for inst, cl in pairs(clouds) do
-			if cl.model.Parent then
-				cl.offset = (cl.offset + cl.speed * dt) % cl.spanX
-				local shift = cl.offset - cl.spanX * 0.5
-				cl.model:PivotTo(cl.baseCF + Vector3.new(shift, 0, 0))
-			else
-				clouds[inst] = nil
+		if perfTier < 2 and (hbFrame % 4 == 0) then
+			local wSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
+			local cloudDt = dt * 4 * wSpec.cloudSpeedMult
+			for inst, cl in pairs(clouds) do
+				if cl.model.Parent then
+					cl.offset = (cl.offset + cl.speed * cloudDt) % cl.spanX
+					local shift = cl.offset - cl.spanX * 0.5
+					cl.model:PivotTo(cl.baseCF + Vector3.new(shift, 0, 0))
+				else
+					clouds[inst] = nil
+				end
 			end
 		end
 
@@ -971,52 +1105,53 @@ function DioramaMotionController.Init()
 		end
 
 		-- Level 9 & Level 10 Animated Landmarks: Spinning 3D Celestial Orbital Rings & Floating/Gliding Mythic Objects!
-		local orbMaxDist = if lowVfx then 110 else 180
-		local flMaxDist = if lowVfx then 100 else 165
-		for inst, orb in pairs(orbitalRings) do
-			if orb.model.Parent then
-				if not camPos or (camPos - orb.baseCF.Position).Magnitude <= orbMaxDist then
-					orb.model:PivotTo(orb.baseCF * CFrame.Angles(0, t * orb.speed + orb.phase, 0))
-				end
-			else
-				orbitalRings[inst] = nil
-			end
-		end
-
-		for inst, fl in pairs(stallFloaters) do
-			if fl.inst.Parent then
-				if not camPos or (camPos - fl.baseCF.Position).Magnitude <= flMaxDist then
-					local bob = math.sin(t * fl.bobSpeed + fl.phase) * fl.bobAmp
-					local swayX = if fl.swayX ~= 0 then math.sin(t * (fl.bobSpeed * 0.55) + fl.phase) * fl.swayX else 0
-					local pitch = if fl.pitchAmp ~= 0 then math.cos(t * fl.bobSpeed + fl.phase) * fl.pitchAmp else 0
-					local yaw = if fl.spinSpeed ~= 0 then t * fl.spinSpeed + fl.phase else 0
-					local roll = if fl.swayX ~= 0 then -math.cos(t * (fl.bobSpeed * 0.55) + fl.phase) * math.rad(10) else 0
-					local targetCF = fl.baseCF * CFrame.new(swayX, bob, 0) * CFrame.Angles(pitch, yaw, roll)
-					if fl.isModel then
-						(fl.inst :: Model):PivotTo(targetCF)
-					else
-						(fl.inst :: BasePart).CFrame = targetCF
+		if perfTier < 2 and runAnimNow then
+			local orbMaxDist = if perfTier == 1 then 110 else 180
+			local flMaxDist = if perfTier == 1 then 100 else 165
+			for inst, orb in pairs(orbitalRings) do
+				if orb.model.Parent then
+					if not camPos or (camPos - orb.baseCF.Position).Magnitude <= orbMaxDist then
+						orb.model:PivotTo(orb.baseCF * CFrame.Angles(0, t * orb.speed + orb.phase, 0))
 					end
+				else
+					orbitalRings[inst] = nil
 				end
-			else
-				stallFloaters[inst] = nil
+			end
+
+			for inst, fl in pairs(stallFloaters) do
+				if fl.inst.Parent then
+					if not camPos or (camPos - fl.baseCF.Position).Magnitude <= flMaxDist then
+						local bob = math.sin(t * fl.bobSpeed + fl.phase) * fl.bobAmp
+						local swayX = if fl.swayX ~= 0 then math.sin(t * (fl.bobSpeed * 0.55) + fl.phase) * fl.swayX else 0
+						local pitch = if fl.pitchAmp ~= 0 then math.cos(t * fl.bobSpeed + fl.phase) * fl.pitchAmp else 0
+						local yaw = if fl.spinSpeed ~= 0 then t * fl.spinSpeed + fl.phase else 0
+						local roll = if fl.swayX ~= 0 then -math.cos(t * (fl.bobSpeed * 0.55) + fl.phase) * math.rad(10) else 0
+						local targetCF = fl.baseCF * CFrame.new(swayX, bob, 0) * CFrame.Angles(pitch, yaw, roll)
+						if fl.isModel then
+							(fl.inst :: Model):PivotTo(targetCF)
+						else
+							(fl.inst :: BasePart).CFrame = targetCF
+						end
+					end
+				else
+					stallFloaters[inst] = nil
+				end
 			end
 		end
 
-		-- Periodic 0.35s Future-Lighting & Decorative Emitter Distance LOD (keeps GPU load steady on full 8-plot servers!)
+		-- Periodic 0.35s Zero-GetDescendants Distance LOD (keeps GPU load steady on full 8-plot servers!)
 		lodAccum += dt
 		if lodAccum >= 0.35 and camPos then
 			lodAccum = 0
-			local lightMaxDist = if lowVfx then 110 else 175
-			for _, inst in ipairs(CollectionService:GetTagged("NightLanternLight")) do
-				if inst:IsA("PointLight") then
-					local p = inst.Parent
-					if p and p:IsA("BasePart") then
-						inst.Enabled = (camPos - p.Position).Magnitude <= lightMaxDist
-					end
+			local lightMaxDist = if perfTier >= 2 then 60 elseif perfTier == 1 then 110 else 175
+			for light, p in pairs(nightLanternLights) do
+				if light.Parent and p.Parent then
+					light.Enabled = (camPos - p.Position).Magnitude <= lightMaxDist
+				else
+					nightLanternLights[light] = nil
 				end
 			end
-			local boatLightDist = if lowVfx then 120 else 200
+			local boatLightDist = if perfTier >= 2 then 75 elseif perfTier == 1 then 120 else 200
 			for m, rig in pairs(boatLightRigs) do
 				if m.Parent then
 					local p = m.PrimaryPart
@@ -1030,53 +1165,53 @@ function DioramaMotionController.Init()
 					end
 				end
 			end
-			local plotVfxFolder = workspace:FindFirstChild("ClientPlotVisuals")
-			if plotVfxFolder then
-				local emitterDist = if lowVfx then 85 else 145
-				for _, d in ipairs(plotVfxFolder:GetDescendants()) do
-					if d:IsA("ParticleEmitter") then
-						local p = d.Parent
-						local pos = if p and p:IsA("BasePart") then p.Position elseif p and p:IsA("Attachment") then p.WorldPosition else nil
-						if pos then
-							d.Enabled = (camPos - pos).Magnitude <= emitterDist
-						end
-					end
+			local emitterDist = if perfTier >= 2 then 45 elseif perfTier == 1 then 85 else 145
+			for em, p in pairs(plotEmitters) do
+				if em.Parent and p.Parent then
+					local pos = if p:IsA("BasePart") then p.Position else (p :: Attachment).WorldPosition
+					em.Enabled = (perfTier < 2) and ((camPos - pos).Magnitude <= emitterDist)
+				else
+					plotEmitters[em] = nil
 				end
 			end
 		end
 
-		-- Live 3D Rainbow / Glitched color-shimmer on held mutated trophy fish!
-		local mutMaxDist = if lowVfx then 75 else 125
-		for inst, entry in pairs(mutatedFish3D) do
-			if entry.model.Parent then
-				local prim = entry.model.PrimaryPart
-				if camPos and prim and (camPos - prim.Position).Magnitude > mutMaxDist then
-					continue
-				end
-				if entry.mutId == "Rainbow" then
-					local baseHue = (t * 0.28 + entry.phase) % 1
-					for idx, part in ipairs(entry.parts) do
-						if part.Parent then
-							part.Color = Color3.fromHSV((baseHue + idx * 0.045) % 1, 0.72, 1.0)
-						end
+		-- Live 3D Rainbow / Glitched color-shimmer on held mutated trophy fish (10Hz on High, OFF on Medium/Max!)
+		mutAccum += dt
+		if perfTier == 0 and mutAccum >= 0.10 then
+			mutAccum = 0
+			local mutMaxDist = 125
+			for inst, entry in pairs(mutatedFish3D) do
+				if entry.model.Parent then
+					local prim = entry.model.PrimaryPart
+					if camPos and prim and (camPos - prim.Position).Magnitude > mutMaxDist then
+						continue
 					end
-				elseif entry.mutId == "Glitched" then
-					local pulse = math.floor((t * 7.0 + entry.phase) % 5)
-					for idx, part in ipairs(entry.parts) do
-						if part.Parent then
-							local pick = (pulse + idx) % 3
-							if pick == 0 then
-								part.Color = Color3.fromRGB(0, 255, 224)
-							elseif pick == 1 then
-								part.Color = Color3.fromRGB(255, 56, 214)
-							else
-								part.Color = Color3.fromRGB(235, 255, 255)
+					if entry.mutId == "Rainbow" then
+						local baseHue = (t * 0.28 + entry.phase) % 1
+						for idx, part in ipairs(entry.parts) do
+							if part.Parent then
+								part.Color = Color3.fromHSV((baseHue + idx * 0.045) % 1, 0.72, 1.0)
+							end
+						end
+					elseif entry.mutId == "Glitched" then
+						local pulse = math.floor((t * 7.0 + entry.phase) % 5)
+						for idx, part in ipairs(entry.parts) do
+							if part.Parent then
+								local pick = (pulse + idx) % 3
+								if pick == 0 then
+									part.Color = Color3.fromRGB(0, 255, 224)
+								elseif pick == 1 then
+									part.Color = Color3.fromRGB(255, 56, 214)
+								else
+									part.Color = Color3.fromRGB(235, 255, 255)
+								end
 							end
 						end
 					end
+				else
+					mutatedFish3D[inst] = nil
 				end
-			else
-				mutatedFish3D[inst] = nil
 			end
 		end
 
@@ -1119,8 +1254,8 @@ function DioramaMotionController.Init()
 		local dayVis = 1 - nightFlockAlpha
 		local nightVis = nightFlockAlpha
 
-		-- 1. Daytime Coastal Seagulls (climb away & fade out during Night Tide!)
-		if animHarbor and (dayVis > 0.005 or lastAppliedDayVis ~= 0) then
+		-- 1. Daytime Coastal Seagulls (climb away & fade out during Night Tide; paused in Max Performance!)
+		if perfTier < 2 and runAnimNow and animHarbor and (dayVis > 0.005 or lastAppliedDayVis ~= 0) then
 			local dayTrans = 1 - dayVis
 			local climbOff = (1 - dayVis) * 26
 			for _, g in ipairs(seagulls) do
@@ -1154,10 +1289,10 @@ function DioramaMotionController.Init()
 		end
 
 		-- 2. Night Tide Nocturnal Seabirds (4 Sooty Shearwaters + 2 low wave-skimming Storm-Petrels!)
-		if animHarbor and (nightVis > 0.005 or lastAppliedNightVis ~= 0) then
+		if perfTier < 2 and runAnimNow and animHarbor and (nightVis > 0.005 or lastAppliedNightVis ~= 0) then
 			local nightTrans = 1 - nightVis
 			local swoopOff = (1 - nightVis) * 24
-			local glintOn = (nightVis > 0.45)
+			local glintOn = (nightVis > 0.45) and (perfTier == 0)
 			for _, nb in ipairs(nocturnalSeabirds) do
 				local body = nb.model.PrimaryPart
 				if nb.model.Parent and body then

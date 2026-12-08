@@ -6,6 +6,7 @@
 -- • Arcade pixel headers/badges/numbers + clean GothamBold readable body text
 -- • Shared live Animated Rotating Sunburst engine behind Fish Index, Inventory & Catch Popup models!
 
+local Players = game:GetService("Players")
 local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -60,6 +61,7 @@ local activeAuraVfx: { AuraVfxEntry } = {}
 local activeMutGradients: { MutGradEntry } = {}
 local auraVfxConn: RBXScriptConnection? = nil
 local auraVfxElapsed = 0
+local auraVfxAccum = 0
 
 local SOFT_NEBULA_TEX = "rbxasset://textures/particles/smoke_main.dds"
 local SOFT_SPARKLE_TEX = "rbxasset://textures/particles/sparkles_main.dds"
@@ -94,7 +96,19 @@ local function ensureAuraVfxLoop()
 			end
 			return
 		end
-		auraVfxElapsed += dt
+		local lp = Players.LocalPlayer
+		local perfTier = if lp then math.clamp(math.floor(tonumber(lp:GetAttribute("PerfTier")) or (if lp:GetAttribute("LowVfxMode") == true then 2 else 0)), 0, 2) else 0
+		if perfTier >= 2 then
+			return
+		end
+		local interval = if perfTier == 1 then 0.066 else 0.033
+		auraVfxAccum += dt
+		if auraVfxAccum < interval then
+			return
+		end
+		local stepDt = auraVfxAccum
+		auraVfxAccum = 0
+		auraVfxElapsed += stepDt
 		local tNow = auraVfxElapsed
 		local gi = 1
 		while gi <= #activeMutGradients do
@@ -137,15 +151,15 @@ local function ensureAuraVfxLoop()
 					local ph = entry.phase
 					local breathe = math.sin(tNow * 2.1 + ph)
 					if entry.bloomA and entry.bloomA.Parent then
-						entry.bloomA.Rotation = (entry.bloomA.Rotation + dt * 10) % 360
+						entry.bloomA.Rotation = (entry.bloomA.Rotation + stepDt * 10) % 360
 						entry.bloomA.ImageTransparency = math.clamp(entry.baseBloomT + breathe * 0.06, 0.32, 0.94)
 					end
 					if entry.bloomB and entry.bloomB.Parent and entry.bloomB.Visible then
-						entry.bloomB.Rotation = (entry.bloomB.Rotation - dt * 14) % 360
+						entry.bloomB.Rotation = (entry.bloomB.Rotation - stepDt * 14) % 360
 						entry.bloomB.ImageTransparency = math.clamp(entry.baseBloomT + 0.06 - breathe * 0.07, 0.36, 0.94)
 					end
 					if entry.starCore and entry.starCore.Parent then
-						entry.starCore.Rotation = (entry.starCore.Rotation - dt * (if entry.isMythic then 22 else 14)) % 360
+						entry.starCore.Rotation = (entry.starCore.Rotation - stepDt * (if entry.isMythic then 22 else 14)) % 360
 						local coreScale = 0.86 + 0.10 * math.sin(tNow * 2.8 + ph * 1.4)
 						entry.starCore.Size = UDim2.fromScale(coreScale, coreScale)
 						entry.starCore.ImageTransparency = math.clamp(entry.baseCoreT + breathe * 0.07, 0.34, 0.94)
@@ -1529,7 +1543,7 @@ function ChunkyUI.setViewportFish(vp: ViewportFrame, fishId: string, silhouette:
 				d.Color = Color3.fromRGB(10, 12, 16)
 				d.Material = Enum.Material.SmoothPlastic
 			end
-		elseif d:IsA("Script") or d:IsA("LocalScript") or d:IsA("BillboardGui") or d:IsA("ParticleEmitter") or d:IsA("Highlight") or d:IsA("PointLight") then
+		elseif d:IsA("Script") or d:IsA("LocalScript") or d:IsA("BillboardGui") or d:IsA("ParticleEmitter") or d:IsA("Highlight") or d:IsA("PointLight") or d:IsA("Beam") or d:IsA("Trail") or d:IsA("Attachment") then
 			d:Destroy()
 		end
 	end
@@ -1888,7 +1902,6 @@ function ChunkyUI.applyMutationGradient(
 	if not target then
 		return nil
 	end
-	ChunkyUI.clearMutationGradient(target)
 
 	local mut1: string? = nil
 	local mut2: string? = nil
@@ -1899,12 +1912,23 @@ function ChunkyUI.applyMutationGradient(
 		mut2 = if type(mutationOrList[2]) == "string" then mutationOrList[2] else nil
 	end
 	if not mut1 or not MUTATION_GRAD_PALETTES[mut1] then
+		ChunkyUI.clearMutationGradient(target)
 		return nil
 	end
 
+	local rot = if opts and opts.rotation then opts.rotation else 18
+	local spd = if opts and opts.speed then opts.speed else 1.25
+	local gradKey = string.format("%s|%s|%.1f|%.2f", mut1, tostring(mut2 or ""), rot, spd)
+	local existing = target:FindFirstChild("MutatedAnimGradient")
+	if existing and existing:IsA("UIGradient") and existing:GetAttribute("_MutGradKey") == gradKey then
+		return existing
+	end
+	ChunkyUI.clearMutationGradient(target)
+
 	local grad = Instance.new("UIGradient")
 	grad.Name = "MutatedAnimGradient"
-	grad.Rotation = if opts and opts.rotation then opts.rotation else 18
+	grad.Rotation = rot
+	grad:SetAttribute("_MutGradKey", gradKey)
 
 	local mode: "Sweep" | "Rainbow" | "Glitched" = if mut1 == "Rainbow" or mut2 == "Rainbow"
 		then "Rainbow"
