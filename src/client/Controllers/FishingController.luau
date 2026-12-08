@@ -1169,8 +1169,11 @@ function FishingController.Init()
 				CatchPopupController.showDelayed(payload, modalDelay)
 				local tier = RarityConfig.Tiers[payload.rarity] or RarityConfig.Tiers.Rare
 				local giantTier = if type(payload.sizeTier) == "string" then SizeTiers.ById[payload.sizeTier] else nil
+				local oddsSuffix = if type(payload.catchOdds) == "string" and payload.catchOdds ~= "" and payload.catchOdds ~= "—"
+					then (" • " .. tostring(payload.catchOdds))
+					else ""
 				local toastCfg = {
-					text = string.format("★ %s%s (%s • %s)", if giantTier then (string.upper(giantTier.displayName) .. " ") else "", tostring(payload.displayName), Format.weight(payload.weight or 1), Format.money(payload.value or 1)),
+					text = string.format("★ %s%s (%s • %s%s)", if giantTier then (string.upper(giantTier.displayName) .. " ") else "", tostring(payload.displayName), Format.weight(payload.weight or 1), Format.money(payload.value or 1), oddsSuffix),
 					color = if giantTier then giantTier.color else tier.color,
 					duration = 2.6,
 					channel = "Center",

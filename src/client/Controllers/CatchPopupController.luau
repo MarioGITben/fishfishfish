@@ -226,7 +226,11 @@ function CatchPopupController.show(result: any)
 		nameLabel.TextColor3 = Palette.Colors.SailCream
 	end
 	rarityBadge.BackgroundColor3 = tier.color
-	rarityText.Text = string.upper(tier.displayName)
+	local oddsTag = if type(result.catchOdds) == "string" and result.catchOdds ~= "" and result.catchOdds ~= "—"
+		then (" • " .. string.upper(result.catchOdds))
+		else ""
+	rarityText.Text = string.upper(tier.displayName) .. oddsTag
+	rarityBadge.Size = UDim2.fromOffset(if oddsTag ~= "" then 200 else 120, 24)
 
 	local oldGrad = rarityBadge:FindFirstChildOfClass("UIGradient")
 	if oldGrad then

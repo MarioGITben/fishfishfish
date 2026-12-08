@@ -39,6 +39,7 @@ local FlexHotbarController = require(Controllers.FlexHotbarController)
 local DioramaMotionController = require(Controllers.DioramaMotionController)
 local WeatherAndAudioController = require(Controllers.WeatherAndAudioController)
 local NpcDialogueController = require(Controllers.NpcDialogueController)
+local MessinaTownNpcController = require(Controllers.MessinaTownNpcController)
 
 ToastQueue.Init()
 UiArrowTutorial.Init()
@@ -61,6 +62,7 @@ FlexHotbarController.Init()
 DioramaMotionController.Init()
 WeatherAndAudioController.Init()
 NpcDialogueController.Init()
+MessinaTownNpcController.Init()
 
 -- Request initial state & plot assignment from server after all controllers are mounted
 State.init()

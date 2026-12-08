@@ -2912,21 +2912,26 @@ function EffectsController.formatColoredChatAnnouncement(kind: string, data: any
 		local leadWord = if giantTier then giantTier.displayName else rarity
 		local article = if leadWord:match("^[AEIOUaeiou]") then "an" else "a"
 
+		local oddsTag = if type(d.catchOdds) == "string" and d.catchOdds ~= "" and d.catchOdds ~= "—"
+			then (" • " .. escapeRichText(d.catchOdds))
+			else ""
+
 		if rarity == "Mythic" then
 			return string.format(
-				'<font color="%s"><b>[%s]</b></font> <font color="#FFFFFF"><b>%s</b></font> <font color="#D8EEFF">caught %s</font> <font color="#FF78E8"><b>%s%s</b></font> <font color="#FFE066">(%s)</font><font color="#44F2FF">!</font>',
+				'<font color="%s"><b>[%s]</b></font> <font color="#FFFFFF"><b>%s</b></font> <font color="#D8EEFF">caught %s</font> <font color="#FF78E8"><b>%s%s</b></font> <font color="#FFE066">(%s%s)</font><font color="#44F2FF">!</font>',
 				tagHex,
 				tagText,
 				playerStr,
 				article,
 				mutStr,
 				fishStr,
-				weightStr
+				weightStr,
+				oddsTag
 			)
 		end
 
 		return string.format(
-			'<font color="%s"><b>[%s]</b></font> <font color="#FFFFFF"><b>%s</b></font> <font color="#DCE8F8">caught %s</font> <font color="%s"><b>%s%s</b></font> <font color="#FFE088">(%s)</font>!',
+			'<font color="%s"><b>[%s]</b></font> <font color="#FFFFFF"><b>%s</b></font> <font color="#DCE8F8">caught %s</font> <font color="%s"><b>%s%s</b></font> <font color="#FFE088">(%s%s)</font>!',
 			tagHex,
 			tagText,
 			playerStr,
@@ -2934,7 +2939,8 @@ function EffectsController.formatColoredChatAnnouncement(kind: string, data: any
 			rStyle.accent,
 			mutStr,
 			fishStr,
-			weightStr
+			weightStr,
+			oddsTag
 		)
 	elseif kind == "Bounty" then
 		local cashStr = escapeRichText(Format.money(tonumber(d.reward) or 0))
@@ -3005,8 +3011,11 @@ local function showRareAnnouncement(data: any)
 	local leadWord = if giantTier then giantTier.displayName else tostring(data.rarity)
 	local article = if leadWord:match("^[AEIOUaeiou]") then "an" else "a"
 	local valText = if tonumber(data.value) and (tonumber(data.value) :: number) > 0 then (" • " .. Format.money(tonumber(data.value) :: number)) else ""
+	local oddsBannerTag = if type(data.catchOdds) == "string" and data.catchOdds ~= "" and data.catchOdds ~= "—"
+		then (" • " .. tostring(data.catchOdds))
+		else ""
 	local msg = string.format(
-		"★ %s caught %s %s%s %s%s (%s%s)! ★",
+		"★ %s caught %s %s%s %s%s (%s%s%s)! ★",
 		tostring(data.playerName),
 		article,
 		sizeText,
@@ -3014,7 +3023,8 @@ local function showRareAnnouncement(data: any)
 		mutText,
 		tostring(data.fishName),
 		Format.weight(tonumber(data.weight) or 0),
-		valText
+		valText,
+		oddsBannerTag
 	)
 
 	ChunkyUI.clearMutationGradient(announceBanner)

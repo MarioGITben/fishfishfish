@@ -216,6 +216,41 @@ function NpcService.Init()
 			source = "MessinaExport",
 		})
 	end)
+
+	-- Wholesome Beggar NPC ("Old Matteo") coin toss: $50 -> +35 XP blessing!
+	local beggarPos = Vector3.new(3744, 7.2, -4270)
+	local beggarTipsByPlayer: { [Player]: number } = {}
+	Net.get("TipMessinaBeggar").OnServerEvent:Connect(function(player)
+		if not RateLimiter.allow(player, "TipMessinaBeggar", 2.0) then
+			return
+		end
+		local data = DataService.get(player)
+		if not data then
+			return
+		end
+		local char = player.Character
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if not hrp or (hrp.Position - beggarPos).Magnitude > 30 then
+			return
+		end
+		if (tonumber(data.money) or 0) < 50 then
+			Net.get("ActionError"):FireClient(player, {
+				code = "NotEnoughCoins",
+				message = "You need $50 to toss a coin to Old Matteo!",
+			})
+			return
+		end
+		data.money -= 50
+		DataService.addXp(player, 35)
+		local count = (beggarTipsByPlayer[player] or 0) + 1
+		beggarTipsByPlayer[player] = count
+		DataService.syncClient(player)
+		Net.get("SellFeedback"):FireClient(player, {
+			source = "MessinaBeggarTip",
+			tipCount = count,
+			xp = 35,
+		})
+	end)
 end
 
 function NpcService.Start() end

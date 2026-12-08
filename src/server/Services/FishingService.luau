@@ -17,6 +17,7 @@ local WeatherConfig = require(Shared.Config.Weather)
 local SizeTiers = require(Shared.Config.SizeTiers)
 local WaterCheck = require(Shared.Util.WaterCheck)
 local CatchFilter = require(Shared.Util.CatchFilter)
+local CatchRates = require(Shared.Util.CatchRates)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -51,6 +52,8 @@ type CastState = {
 	autoTapInterval: number,
 	extraPearlChance: number,
 	lastTapBroadcast: number,
+	effectiveLuck: number,
+	isNight: boolean,
 }
 
 local BITE_WINDOW_NORMAL = 1.9
@@ -291,6 +294,8 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 		autoTapInterval = 0.52,
 		extraPearlChance = 0,
 		lastTapBroadcast = 0,
+		effectiveLuck = 1.0,
+		isNight = false,
 	}
 	states[player] = state
 
@@ -420,6 +425,8 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 			current.canAutoTap = playerAutoFish
 			current.autoTapInterval = effectiveAutoInterval
 			current.extraPearlChance = extraPearlChance
+			current.effectiveLuck = effectiveLuck
+			current.isNight = isNight
 
 			-- Send only rarity + Tug-of-War, Thrash & Hold Chance parameters to client (never leaks exact fish species!)
 			Net.get("Bite"):FireClient(player, {
@@ -648,6 +655,16 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 		})
 	end
 
+	local catchProb = CatchRates.getCombinedCatchChance(
+		roll.fishId,
+		current.zoneId,
+		current.effectiveLuck or 1.0,
+		current.isNight == true,
+		roll.mutation,
+		roll.sizeTier
+	)
+	local catchOdds = CatchRates.formatOdds(catchProb, false)
+
 	Net.get("CatchResult"):FireClient(player, {
 		fishId = roll.fishId,
 		displayName = roll.displayName,
@@ -657,6 +674,8 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 		weight = roll.weight,
 		value = roll.value,
 		sizeTier = roll.sizeTier,
+		catchProb = catchProb,
+		catchOdds = catchOdds,
 		isFirstCatch = isFirstCatch,
 		isNewIndex = isNewIndex,
 		leveledUp = leveledUp,
@@ -689,6 +708,7 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 			weight = roll.weight,
 			value = roll.value,
 			sizeTier = roll.sizeTier,
+			catchOdds = catchOdds,
 		})
 	end
 end

@@ -455,6 +455,28 @@ function ContextActionController.Init()
 		return Enum.ContextActionResult.Pass
 	end, false, Enum.KeyCode.ButtonA)
 
+	-- Wire Shipwright Dock Booth prompt ("⚓ Shipwright" -> Harbor Shop / Boats)
+	local function wireShipwrightPrompt(anchor: Instance)
+		if anchor:IsA("BasePart") and not anchor:FindFirstChild("ShipwrightPrompt") then
+			local prompt = Instance.new("ProximityPrompt")
+			prompt.Name = "ShipwrightPrompt"
+			prompt.ObjectText = "Harbor Shipwright"
+			prompt.ActionText = "Browse Boats & Gear"
+			prompt.MaxActivationDistance = 12
+			prompt.HoldDuration = 0
+			prompt.RequiresLineOfSight = false
+			prompt.Style = Enum.ProximityPromptStyle.Custom
+			prompt.Parent = anchor
+			prompt.Triggered:Connect(function()
+				UIState.openMenu("Shop")
+			end)
+		end
+	end
+	for _, anchor in ipairs(CollectionService:GetTagged("ShipwrightBoothPrompt")) do
+		wireShipwrightPrompt(anchor)
+	end
+	CollectionService:GetInstanceAddedSignal("ShipwrightBoothPrompt"):Connect(wireShipwrightPrompt)
+
 	task.spawn(function()
 		while true do
 			task.wait(0.14)

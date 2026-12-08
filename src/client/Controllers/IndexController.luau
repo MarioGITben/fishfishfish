@@ -333,8 +333,9 @@ local function refreshInspector(state: any)
 	local zoneForRate, isNightRate = CatchRates.resolveZoneForFish(fish, zoneHint)
 	local liveProb = CatchRates.getFishChance(fish.id, zoneForRate, effLuck, isNightRate)
 	local baseProb = CatchRates.getFishChance(fish.id, zoneForRate, 1.0, isNightRate)
-	local livePctStr = CatchRates.formatPercent(liveProb)
-	local basePctStr = CatchRates.formatPercent(baseProb)
+	local liveOddsStr = CatchRates.formatOdds(liveProb, false)
+	local baseOddsStr = CatchRates.formatOdds(baseProb, false)
+	local oddsCol, oddsRainbow = CatchRates.getOddsTierColor(liveProb)
 
 	local modelKey = fish.id .. ":" .. (if discovered then "1" else "0")
 	if lastInspectorModelKey ~= modelKey then
@@ -349,18 +350,25 @@ local function refreshInspector(state: any)
 	previewRarityPill.BackgroundColor3 = tileCol
 	previewRarityLbl.Text = string.upper(tier.displayName)
 
-	chanceMainLbl.Text = string.format("🎯 %s Chance", livePctStr)
+	chanceMainLbl.Text = string.format("🎯 %s Odds", liveOddsStr)
+	ChunkyUI.clearMutationGradient(chanceMainLbl)
+	if oddsRainbow then
+		chanceMainLbl.TextColor3 = Color3.new(1, 1, 1)
+		ChunkyUI.addRainbowGradient(chanceMainLbl)
+	else
+		chanceMainLbl.TextColor3 = oddsCol
+	end
 	local homeNote = ""
 	if activeZoneId == "MythicZone" and fish.zone ~= "MythicZone" then
 		local homeZone, homeNight = CatchRates.resolveZoneForFish(fish, fish.zone)
 		local homeBase = CatchRates.getFishChance(fish.id, homeZone, 1.0, homeNight)
-		homeNote = string.format(" • Home: %s", CatchRates.formatPercent(homeBase))
+		homeNote = string.format(" • Home: %s", CatchRates.formatOdds(homeBase, false))
 	end
 	if math.abs(effLuck - 1.0) > 0.01 then
 		local potNote = if potBonus > 0 then " +🧪" else ""
-		chanceBaseLbl.Text = string.format("Base: %s • Luck x%.2f%s%s", basePctStr, effLuck, potNote, homeNote)
+		chanceBaseLbl.Text = string.format("Base: %s • Luck x%.2f%s%s", baseOddsStr, effLuck, potNote, homeNote)
 	else
-		chanceBaseLbl.Text = string.format("Base: %s%s", basePctStr, if homeNote ~= "" then homeNote else " (Upgrade Rod for higher odds!)")
+		chanceBaseLbl.Text = string.format("Base: %s%s", baseOddsStr, if homeNote ~= "" then homeNote else " (Upgrade Rod for better odds!)")
 	end
 	local chanceStroke = chancePill:FindFirstChildOfClass("UIStroke")
 	if chanceStroke then
@@ -484,7 +492,7 @@ local function rebuildGrid(state: any, resetScroll: boolean?)
 
 	local effLuck, potBonus = computePlayerEffectiveLuck(state)
 	local potTag = if potBonus > 0 then string.format(" (+%.2f 🧪)", potBonus) else ""
-	luckStripLbl.Text = string.format("🍀 Live Luck: x%.2f%s  •  Select any fish for live %% Catch Odds!", effLuck, potTag)
+	luckStripLbl.Text = string.format("🍀 Live Luck: x%.2f%s  •  Select any fish for live 1-in-X Odds!", effLuck, potTag)
 
 	local indexData = state.index or {}
 	local list = getFilteredFishList(activeZoneId, activeRarityId)
@@ -523,7 +531,9 @@ local function rebuildGrid(state: any, resetScroll: boolean?)
 		local isSelected = (fish.id == selectedFishId)
 		local zoneHint = if activeZoneId == "AllZones" then fish.zone else activeZoneId
 		local zoneForRate, isNightRate = CatchRates.resolveZoneForFish(fish, zoneHint)
-		local tilePct = CatchRates.formatPercent(CatchRates.getFishChance(fish.id, zoneForRate, effLuck, isNightRate))
+		local tileProb = CatchRates.getFishChance(fish.id, zoneForRate, effLuck, isNightRate)
+		local tilePct = CatchRates.formatOdds(tileProb, true)
+		local tileOddsCol, tileOddsRainbow = CatchRates.getOddsTierColor(tileProb)
 
 		local isHighTier = (fish.rarity == "Epic" or fish.rarity == "Legendary" or fish.rarity == "Mythic")
 		local isMythic = (fish.rarity == "Mythic")
@@ -597,10 +607,10 @@ local function rebuildGrid(state: any, resetScroll: boolean?)
 			})
 		end
 
-		-- Subtle % chance pill at top-right of every tile
+		-- Subtle 1-in-X odds pill at top-right of every tile
 		local pctChip = Instance.new("Frame")
 		pctChip.Name = "PctChip"
-		pctChip.Size = UDim2.fromOffset(60, 20)
+		pctChip.Size = UDim2.fromOffset(72, 20)
 		pctChip.Position = UDim2.new(1, -4, 0, 4)
 		pctChip.AnchorPoint = Vector2.new(1, 0)
 		pctChip.BackgroundColor3 = Palette.Colors.DarkInnerBg
@@ -610,16 +620,19 @@ local function rebuildGrid(state: any, resetScroll: boolean?)
 		pctChip.Parent = tile
 		ChunkyUI.addCorner(pctChip, UDim.new(0, 5))
 
-		ChunkyUI.createLabel({
+		local pctLbl = ChunkyUI.createLabel({
 			name = "PctText",
 			text = tilePct,
 			size = UDim2.fromScale(1, 1),
-			textColor = Palette.Colors.HarborBrass,
+			textColor = tileOddsCol,
 			textSize = 9,
 			parent = pctChip,
 			zIndex = 31,
 			stroke = true,
 		})
+		if tileOddsRainbow then
+			ChunkyUI.addRainbowGradient(pctLbl)
+		end
 
 		ChunkyUI.createFishViewport({
 			parent = tile,
@@ -871,7 +884,7 @@ function IndexController.mount(menusGui: ScreenGui)
 	})
 	luckStripLbl = ChunkyUI.createLabel({
 		name = "LuckStripText",
-		text = "🍀 Live Luck: x1.00 • Select any fish for live % Catch Odds!",
+		text = "🍀 Live Luck: x1.00 • Select any fish for live 1-in-X Odds!",
 		size = UDim2.new(1, -10, 1, 0),
 		position = UDim2.new(0, 5, 0, 0),
 		textColor = Palette.Colors.SeafoamRim,
@@ -1097,7 +1110,7 @@ function IndexController.mount(menusGui: ScreenGui)
 
 	chanceMainLbl = ChunkyUI.createLabel({
 		name = "ChanceMain",
-		text = "🎯 18.4% Chance",
+		text = "🎯 1 in 5 Odds",
 		size = UDim2.new(1, -8, 0, 22),
 		position = UDim2.new(0, 4, 0, 2),
 		textColor = Palette.Colors.HarborBrass,

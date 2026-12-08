@@ -6,6 +6,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
@@ -51,8 +52,8 @@ local pavilionModel: Model? = nil
 local pavilionBoards: { [string]: { rows: { TextLabel }, titleLabel: TextLabel } }? = nil
 local podiumAnchors: { CFrame }? = nil
 local podiumLabels: { TextLabel }? = nil
-local podiumStatues: { [number]: { userId: number, model: Model } } = {}
-local avatarRigCache: { [number]: Model } = {}
+local podiumStatues: { [number]: { userId: number, model: Model, animConn: RBXScriptConnection? } } = {}
+local avatarDescCache: { [number]: HumanoidDescription } = {}
 local podiumRefreshToken = 0
 
 local METRIC_SPECS = {
@@ -92,54 +93,191 @@ local function loadAvatarThumb(userId: number, img: ImageLabel)
 	end)
 end
 
-local function sanitizeStatueRig(rig: Model, rank: number)
+local function normalizeR6Description(desc: HumanoidDescription, rank: number): HumanoidDescription
+	desc.HeightScale = 1
+	desc.WidthScale = 1
+	desc.DepthScale = 1
+	desc.HeadScale = 1
+	desc.BodyTypeScale = 0
+	desc.ProportionScale = 0
+	-- If a player only wore R15 3D layered clothing, give their R6 statue a clean harbor outfit fallback
+	if desc.Shirt == 0 then
+		desc.TorsoColor = if rank == 1
+			then Color3.fromRGB(218, 162, 42)
+			elseif rank == 2 then Color3.fromRGB(72, 128, 198)
+			else Color3.fromRGB(162, 92, 54)
+		desc.LeftArmColor = desc.TorsoColor
+		desc.RightArmColor = desc.TorsoColor
+	end
+	if desc.Pants == 0 then
+		desc.LeftLegColor = Color3.fromRGB(38, 46, 62)
+		desc.RightLegColor = Color3.fromRGB(38, 46, 62)
+	end
+	return desc
+end
+
+local function sanitizeR6StatueRig(rig: Model, rank: number)
 	rig.Name = "PodiumStatue_" .. tostring(rank)
+	local hrp = rig:FindFirstChild("HumanoidRootPart")
 	for _, desc in ipairs(rig:GetDescendants()) do
 		if desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("Sound") then
 			desc:Destroy()
 		elseif desc:IsA("BasePart") then
-			desc.Anchored = true
+			-- Anchor ONLY HumanoidRootPart so R6 Motor6D joints animate cleanly!
+			desc.Anchored = (desc == hrp)
 			desc.CanCollide = false
 			desc.CanTouch = false
 			desc.CanQuery = false
+			desc.Massless = (desc ~= hrp)
 		end
 	end
 	local hum = rig:FindFirstChildOfClass("Humanoid")
 	if hum then
 		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 		hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+		hum.EvaluateStateMachine = false
+	end
+	if hrp and hrp:IsA("BasePart") then
+		rig.PrimaryPart = hrp
 	end
 	if rank == 1 then
 		local head = rig:FindFirstChild("Head")
 		if head and head:IsA("BasePart") and not rig:FindFirstChild("ChampionCrown") then
 			local crown = Instance.new("Part")
 			crown.Name = "ChampionCrown"
-			crown.Size = Vector3.new(1.35, 0.48, 1.35)
+			crown.Size = Vector3.new(1.35, 0.44, 1.35)
 			crown.Color = Color3.fromRGB(255, 214, 52)
 			crown.Material = Enum.Material.Neon
 			crown.TopSurface = Enum.SurfaceType.Smooth
 			crown.BottomSurface = Enum.SurfaceType.Smooth
-			crown.Anchored = true
+			crown.Anchored = false
 			crown.CanCollide = false
 			crown.CanQuery = false
-			crown.CFrame = head.CFrame * CFrame.new(0, 0.78, 0)
+			crown.Massless = true
+			crown.CFrame = head.CFrame * CFrame.new(0, 0.72, 0)
 			crown.Parent = rig
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = head
+			weld.Part1 = crown
+			weld.Parent = crown
 		end
 	end
 end
 
-local function buildFallbackStatueRig(rank: number): Model?
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local rigs = if assets then assets:FindFirstChild("CustomerRigs") else nil
-	if rigs then
-		local tpl = rigs:FindFirstChild("Rig_" .. tostring(rank)) or rigs:FindFirstChild("Rig_VIP") or rigs:GetChildren()[1]
-		if tpl and tpl:IsA("Model") then
-			local clone = tpl:Clone()
-			sanitizeStatueRig(clone, rank)
-			return clone
+local function buildFallbackR6Rig(rank: number): Model
+	local desc = Instance.new("HumanoidDescription")
+	desc.HeadColor = Color3.fromRGB(238, 198, 166)
+	normalizeR6Description(desc, rank)
+	local ok, model = pcall(function()
+		return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R6)
+	end)
+	desc:Destroy()
+	if ok and model and model:IsA("Model") then
+		sanitizeR6StatueRig(model, rank)
+		return model
+	end
+	local fallback = Instance.new("Model")
+	local hrp = Instance.new("Part")
+	hrp.Name = "HumanoidRootPart"
+	hrp.Size = Vector3.new(2, 2, 1)
+	hrp.Transparency = 1
+	hrp.Anchored = true
+	hrp.Parent = fallback
+	fallback.PrimaryPart = hrp
+	sanitizeR6StatueRig(fallback, rank)
+	return fallback
+end
+
+local function startR6PodiumAnimation(rig: Model, rank: number): RBXScriptConnection?
+	local torso = rig:FindFirstChild("Torso")
+	local hrp = rig:FindFirstChild("HumanoidRootPart")
+	if not torso or not hrp then
+		return nil
+	end
+	local rootJoint = hrp:FindFirstChild("RootJoint") :: Motor6D?
+	local neck = torso:FindFirstChild("Neck") :: Motor6D?
+	local rShoulder = torso:FindFirstChild("Right Shoulder") :: Motor6D?
+	local lShoulder = torso:FindFirstChild("Left Shoulder") :: Motor6D?
+	local rHip = torso:FindFirstChild("Right Hip") :: Motor6D?
+	local lHip = torso:FindFirstChild("Left Hip") :: Motor6D?
+
+	local t0 = os.clock() + rank * 0.9
+	return RunService.Heartbeat:Connect(function()
+		if not rig.Parent then
+			return
+		end
+		local t = os.clock() - t0
+		local breathe = math.sin(t * 2.1) * 0.04
+		if rank == 1 then
+			-- #1 Champion: Heroic breathing + periodic victory cheer raise!
+			local cheerCycle = (t % 4.6)
+			local cheerAmt = if cheerCycle < 1.6 then math.sin((cheerCycle / 1.6) * math.pi) else 0
+			if rootJoint then
+				rootJoint.Transform = CFrame.new(0, breathe * 0.4 + cheerAmt * 0.08, 0) * CFrame.Angles(0, 0, math.sin(t * 1.1) * 0.05)
+			end
+			if neck then
+				neck.Transform = CFrame.Angles(cheerAmt * 0.12, math.sin(t * 0.9) * 0.16, 0)
+			end
+			if rShoulder then
+				rShoulder.Transform = CFrame.Angles(0, 0, math.rad(14) + cheerAmt * math.rad(128) + math.sin(t * 2.1) * 0.06)
+			end
+			if lShoulder then
+				lShoulder.Transform = CFrame.Angles(0, 0, -math.rad(14) - cheerAmt * math.rad(128) - math.sin(t * 2.1) * 0.06)
+			end
+			if rHip then
+				rHip.Transform = CFrame.Angles(0, 0, math.sin(t * 1.1) * 0.03)
+			end
+			if lHip then
+				lHip.Transform = CFrame.Angles(0, 0, -math.sin(t * 1.1) * 0.03)
+			end
+		elseif rank == 2 then
+			-- #2 Silver: Friendly harbor wave + gentle idle sway
+			local waveCycle = (t % 4.0)
+			local waveActive = if waveCycle < 1.8 then math.sin((waveCycle / 1.8) * math.pi) else 0
+			local waveOsc = math.sin(t * 9.0) * 0.25 * waveActive
+			if rootJoint then
+				rootJoint.Transform = CFrame.new(0, breathe * 0.3, 0) * CFrame.Angles(0, 0, math.sin(t * 1.3) * 0.04)
+			end
+			if neck then
+				neck.Transform = CFrame.Angles(0, math.sin(t * 1.2) * 0.14, 0)
+			end
+			if rShoulder then
+				rShoulder.Transform = CFrame.Angles(0, 0, math.rad(12) + waveActive * math.rad(118) + waveOsc)
+			end
+			if lShoulder then
+				lShoulder.Transform = CFrame.Angles(0, 0, -math.rad(10) - math.sin(t * 2.0) * 0.06)
+			end
+		else
+			-- #3 Bronze: Confident arms-akimbo / relaxed harbor stance
+			if rootJoint then
+				rootJoint.Transform = CFrame.new(0, breathe * 0.35, 0) * CFrame.Angles(0, 0, math.sin(t * 1.0) * 0.05)
+			end
+			if neck then
+				neck.Transform = CFrame.Angles(0, math.sin(t * 0.85) * 0.18, 0)
+			end
+			if rShoulder then
+				rShoulder.Transform = CFrame.Angles(math.rad(12), 0, math.rad(28) + math.sin(t * 1.8) * 0.05)
+			end
+			if lShoulder then
+				lShoulder.Transform = CFrame.Angles(math.rad(12), 0, -math.rad(28) - math.sin(t * 1.8) * 0.05)
+			end
+		end
+	end)
+end
+
+local function computeR6FootOffset(rig: Model): number
+	local hrp = rig:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not hrp then
+		return 3.0
+	end
+	local lowestY = hrp.Position.Y - 3.0
+	for _, legName in ipairs({ "Left Leg", "Right Leg" }) do
+		local leg = rig:FindFirstChild(legName)
+		if leg and leg:IsA("BasePart") then
+			lowestY = math.min(lowestY, leg.Position.Y - leg.Size.Y * 0.5)
 		end
 	end
-	return nil
+	return math.max(2.6, hrp.Position.Y - lowestY)
 end
 
 local function mountStatueOnPodium(rank: number, userId: number, token: number)
@@ -158,20 +296,31 @@ local function mountStatueOnPodium(rank: number, userId: number, token: number)
 
 	task.spawn(function()
 		local rig: Model? = nil
-		if avatarRigCache[userId] then
-			rig = avatarRigCache[userId]:Clone()
-		elseif userId > 0 then
-			local ok, fetched = pcall(function()
-				return Players:CreateHumanoidModelFromUserId(userId)
-			end)
-			if ok and fetched and fetched:IsA("Model") then
-				sanitizeStatueRig(fetched, rank)
-				avatarRigCache[userId] = fetched:Clone()
-				rig = fetched
+		if userId > 0 then
+			local desc = avatarDescCache[userId]
+			if not desc then
+				local okDesc, fetchedDesc = pcall(function()
+					return Players:GetHumanoidDescriptionFromUserId(userId)
+				end)
+				if okDesc and fetchedDesc then
+					desc = fetchedDesc
+					avatarDescCache[userId] = fetchedDesc
+				end
+			end
+			if desc then
+				local cloneDesc = desc:Clone()
+				normalizeR6Description(cloneDesc, rank)
+				local okRig, r6Model = pcall(function()
+					return Players:CreateHumanoidModelFromDescription(cloneDesc, Enum.HumanoidRigType.R6)
+				end)
+				cloneDesc:Destroy()
+				if okRig and r6Model and r6Model:IsA("Model") then
+					rig = r6Model
+				end
 			end
 		end
 		if not rig then
-			rig = buildFallbackStatueRig(rank)
+			rig = buildFallbackR6Rig(rank)
 		end
 		if not rig or token ~= podiumRefreshToken or not pavilionModel or not pavilionModel.Parent then
 			if rig then
@@ -180,20 +329,25 @@ local function mountStatueOnPodium(rank: number, userId: number, token: number)
 			return
 		end
 
-		sanitizeStatueRig(rig, rank)
+		sanitizeR6StatueRig(rig, rank)
 		local old = podiumStatues[rank]
-		if old and old.model.Parent then
-			old.model:Destroy()
+		if old then
+			if old.animConn then
+				old.animConn:Disconnect()
+			end
+			if old.model.Parent then
+				old.model:Destroy()
+			end
 		end
 
-		local hum = rig:FindFirstChildOfClass("Humanoid")
-		local hrp = rig:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local hipOffset = if hum and hrp then (hum.HipHeight + hrp.Size.Y * 0.5) else 2.95
-		rig:PivotTo(anchorCF * CFrame.new(0, hipOffset, 0))
+		local footOffset = computeR6FootOffset(rig)
+		rig:PivotTo(anchorCF * CFrame.new(0, footOffset, 0))
 		rig.Parent = pavilionModel
+		local animConn = startR6PodiumAnimation(rig, rank)
 		podiumStatues[rank] = {
 			userId = userId,
 			model = rig,
+			animConn = animConn,
 		}
 	end)
 end
@@ -403,14 +557,19 @@ local function spawnHarborLeaderboardPavilion()
 	if existing then
 		existing:Destroy()
 	end
-	-- Placed cleanly on the expanded North wing of Harbor Plaza (100% on solid paved floor, clear sightline to courtyard!), facing +Z!
-	local plazaCF = CFrame.new(24, 3.7, -28)
+	-- Placed cleanly on the North wing of Harbor Plaza with East Victory Stage beside it, leaving all 3 boards 100% unobstructed!
+	local plazaCF = CFrame.new(20.5, 3.7, -29.0)
 	local built = HarborPropBuilder.buildLeaderboardPavilion(plazaCF)
 	built.model.Parent = workspace
 	pavilionModel = built.model
 	pavilionBoards = built.boards
 	podiumAnchors = built.podiumAnchors
 	podiumLabels = built.podiumLabels
+	for _, st in pairs(podiumStatues) do
+		if st.animConn then
+			st.animConn:Disconnect()
+		end
+	end
 	table.clear(podiumStatues)
 
 	local prompt = Instance.new("ProximityPrompt")

@@ -96,7 +96,7 @@ export type IslandExclusion = {
 local IslandExclusions: { IslandExclusion } = {
 	{ id = "CoralBay",       centerX = -150, centerZ = 682,   halfX = 155, halfZ = 110 },
 	{ id = "MythicZone",     centerX = 190,  centerZ = 760,   halfX = 125, halfZ = 125 },
-	{ id = "MessinaStraits", centerX = 4060, centerZ = -4120, halfX = 1350, halfZ = 1350 },
+	{ id = "MessinaStraits", centerX = 4300, centerZ = -4300, halfX = 2650, halfZ = 2650 },
 }
 
 -- Single source of truth for playable 15,000 × 15,000 ocean boat clamp bounds (200-stud buffer inside ±7,300 walls)
@@ -148,16 +148,16 @@ export type WhirlpoolVortexSpec = {
 }
 
 local MessinaStraits = {
-	Center = Vector3.new(4060, 0, -4120),
-	BasinHalfX = 1280,
-	BasinHalfZ = 1280,
-	RingInnerRadius = 940,
-	RingCenterRadius = 1180,
-	RingOuterRadius = 1420,
-	RingSafeRadius = 1560,
+	Center = Vector3.new(4300, 0, -4300),
+	BasinHalfX = 2600,
+	BasinHalfZ = 2600,
+	RingInnerRadius = 2210,
+	RingCenterRadius = 2450,
+	RingOuterRadius = 2690,
+	RingSafeRadius = 2820,
 	RingMinSafeResistance = 0.62,
 	TrenchCenter = Vector3.new(4060, 0.32, -4120),
-	AeolianIslandCenter = Vector3.new(4560, 0, -4640),
+	AeolianIslandCenter = Vector3.new(5580, 0, -5460),
 	-- Fishing bonuses in the Swordfish Trench
 	BaseLuckBonus = 0.45,
 	LegendaryWeightMult = 2.0,
@@ -180,8 +180,8 @@ local MessinaStraits = {
 	-- 12 Colossal Charybdis Whirlpools forming a 360° encircling maelstrom ring around Messina (R = 1,180, overlap > 60m)
 	Whirlpools = (function(): { WhirlpoolVortexSpec }
 		local list: { WhirlpoolVortexSpec } = {}
-		local cx, cz = 4060, -4120
-		local ringR = 1180
+		local cx, cz = 4300, -4300
+		local ringR = 2450
 		for i = 0, 11 do
 			local ang = math.rad(i * 30)
 			table.insert(list, {

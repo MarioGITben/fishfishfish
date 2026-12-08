@@ -3973,7 +3973,7 @@ local function buildRoyalSchoonerVoxels(originCF: CFrame, _info: BoatsConfig.Boa
 				table.insert(botPts, botP)
 				makeBoatPart({
 					name = ms.name .. "_Shroud_" .. sideTag .. tostring(shIdx),
-					size = Vector3.new(0.08, 0.08, (topAnchor - botP).Magnitude),
+					size = Vector3.new(0.15, 0.15, (topAnchor - botP).Magnitude),
 					cf = originCF * CFrame.lookAt((botP + topAnchor) * 0.5, topAnchor),
 					color = C_TAR,
 					castShadow = false,
@@ -3986,7 +3986,7 @@ local function buildRoyalSchoonerVoxels(originCF: CFrame, _info: BoatsConfig.Boa
 				local rAft = botPts[3]:Lerp(topAnchor, frac)
 				makeBoatPart({
 					name = ms.name .. "_Ratline_" .. sideTag .. tostring(rIdx),
-					size = Vector3.new(0.06, 0.06, (rAft - rFore).Magnitude + 0.04),
+					size = Vector3.new(0.12, 0.12, (rAft - rFore).Magnitude + 0.04),
 					cf = originCF * CFrame.lookAt((rFore + rAft) * 0.5, rAft),
 					color = C_TAR,
 					castShadow = false,
@@ -3997,7 +3997,7 @@ local function buildRoyalSchoonerVoxels(originCF: CFrame, _info: BoatsConfig.Boa
 			local spreadTip = pCap + Vector3.new(s * (ms.spreadW * 0.46), 0, 0)
 			makeBoatPart({
 				name = ms.name .. "_TopShroud_" .. sideTag,
-				size = Vector3.new(0.07, 0.07, (topTip - spreadTip).Magnitude),
+				size = Vector3.new(0.13, 0.13, (topTip - spreadTip).Magnitude),
 				cf = originCF * CFrame.lookAt((spreadTip + topTip) * 0.5, topTip),
 				color = C_TAR,
 				castShadow = false,
@@ -4034,7 +4034,7 @@ local function buildRoyalSchoonerVoxels(originCF: CFrame, _info: BoatsConfig.Boa
 	for sIdx, st in ipairs(stays) do
 		makeBoatPart({
 			name = "SchoonerStay_" .. tostring(sIdx),
-			size = Vector3.new(0.08, 0.08, (st.b - st.a).Magnitude),
+			size = Vector3.new(0.14, 0.14, (st.b - st.a).Magnitude),
 			cf = originCF * CFrame.lookAt((st.a + st.b) * 0.5, st.b),
 			color = C_TAR,
 			castShadow = false,
@@ -4174,7 +4174,7 @@ local function addWalkableMainDeck(originCF: CFrame, hull: BasePart, deckW: numb
 end
 
 -- Adds invisible perimeter gunwale guardrails welded to HullBase so avatars walking on deck at sea don't accidentally slide into Shark Water!
-local function addDeckGuardrails(originCF: CFrame, hull: BasePart, halfW: number, zMin: number, zMax: number, deckTopY: number, customHeight: number?)
+local function addDeckGuardrails(originCF: CFrame, hull: BasePart, halfW: number, zMin: number, zMax: number, deckTopY: number, customHeight: number?, skipBowRail: boolean?)
 	local railH = customHeight or 2.4
 	local railThick = 0.36
 	local len = math.max(1, zMax - zMin)
@@ -4183,9 +4183,11 @@ local function addDeckGuardrails(originCF: CFrame, hull: BasePart, halfW: number
 	local railSpecs = {
 		{ name = "DeckGuardrail_Port", size = Vector3.new(railThick, railH, len), cf = originCF * CFrame.new(-halfW, railY, midZ) },
 		{ name = "DeckGuardrail_Stbd", size = Vector3.new(railThick, railH, len), cf = originCF * CFrame.new( halfW, railY, midZ) },
-		{ name = "DeckGuardrail_Bow",  size = Vector3.new(halfW * 2.0, railH, railThick), cf = originCF * CFrame.new(0, railY, zMin) },
 		{ name = "DeckGuardrail_Stern", size = Vector3.new(halfW * 2.0, railH, railThick), cf = originCF * CFrame.new(0, railY, zMax) },
 	}
+	if not skipBowRail then
+		table.insert(railSpecs, { name = "DeckGuardrail_Bow", size = Vector3.new(halfW * 2.0, railH, railThick), cf = originCF * CFrame.new(0, railY, zMin) })
+	end
 	for _, rs in ipairs(railSpecs) do
 		local rp = makeBoatPart({
 			name = rs.name,
@@ -4310,7 +4312,7 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 		buildRoyalSchoonerVoxels(originCF, info, visualContainer)
 		scaleContainerAroundOrigin(originCF, visualContainer, boatScale)
 		addWalkableMainDeck(originCF, hull, 11.2 * boatScale, 33.4 * boatScale, 2.22 * boatScale, 0.3 * boatScale)
-		addDeckGuardrails(originCF, hull, 5.85 * boatScale, -10.5 * boatScale, 17.8 * boatScale, 2.22 * boatScale, 4.2)
+		addDeckGuardrails(originCF, hull, 5.85 * boatScale, -10.5 * boatScale, 17.8 * boatScale, 2.22 * boatScale, 4.2, true)
 		-- Tapered Bow Guardrails & Cabin Wall Colliders so players never walk into hollow bow/cabin walls!
 		for _, s in ipairs({ -1, 1 }) do
 			local sideTag = if s < 0 then "L" else "R"
@@ -4398,7 +4400,7 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 		ffw.Part0 = hull
 		ffw.Part1 = foreFloor
 		ffw.Parent = foreFloor
-		local fcBot = Vector3.new(0, 2.22, -10.8) * boatScale
+		local fcBot = Vector3.new(0, 2.22, -9.8) * boatScale
 		local fcTop = Vector3.new(0, 2.73, -11.55) * boatScale
 		local foreStep = makeBoatPart({
 			name = "WalkableForecastleStep",

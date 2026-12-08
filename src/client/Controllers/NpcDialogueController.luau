@@ -6,6 +6,8 @@ local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local NpcsConfig = require(Shared.Config.Npcs)
@@ -24,14 +26,109 @@ local modalCard: Frame
 local speakerNameLbl: TextLabel
 local speakerTitleLbl: TextLabel
 local bodyLbl: TextLabel
+local continueArrowLbl: TextLabel
 local questLineLbl: TextLabel
 local actionBtn: TextButton
 local exportBtn: TextButton
 local closeBtn: TextButton
+local modalScale: UIScale
 
 local activeNpcId: string? = nil
 local activeClaimKind: "Story" | "Company" | nil = nil
 local npcBaseCFrames: { [string]: CFrame } = {}
+local typeToken = 0
+local isTyping = false
+local activeBubbleGui: BillboardGui? = nil
+local lastAmbientByNpc: { [string]: number } = {}
+
+local NPC_VOICE_PITCH: { [string]: number } = {
+	CaptainMaris = 0.86,
+	OldAnglerSal = 0.82,
+	HarbormasterBarnaby = 1.0,
+	DirectorLorenzo = 0.96,
+	KeeperElena = 1.18,
+	ExplorerSofia = 1.22,
+}
+
+local voiceBlipSound: Sound? = nil
+local function playVoiceBlip(npcId: string)
+	if not voiceBlipSound then
+		local s = Instance.new("Sound")
+		s.Name = "NpcVoiceBlip"
+		s.SoundId = "rbxassetid://6895079853"
+		s.Volume = 0.12
+		s.Parent = SoundService
+		voiceBlipSound = s
+	end
+	if voiceBlipSound then
+		voiceBlipSound.PlaybackSpeed = (NPC_VOICE_PITCH[npcId] or 1.0) + (math.random() - 0.5) * 0.06
+		voiceBlipSound:Play()
+	end
+end
+
+local function ensureStorySpeechBubble(npcId: string): (BillboardGui?, TextLabel?)
+	local folder = workspace:FindFirstChild("StoryNpcs")
+	local rig = if folder then folder:FindFirstChild(npcId) else nil
+	local head = if rig then rig:FindFirstChild("Head") else nil
+	local attach = if head and head:IsA("BasePart") then head elseif rig and rig:IsA("Model") then rig.PrimaryPart else nil
+	if not attach or not attach:IsA("BasePart") then
+		return nil, nil
+	end
+	local existing = attach:FindFirstChild("StoryNpcSpeechBubble")
+	if existing and existing:IsA("BillboardGui") then
+		local lbl = existing:FindFirstChild("BubbleText", true)
+		return existing, if lbl and lbl:IsA("TextLabel") then lbl else nil
+	end
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "StoryNpcSpeechBubble"
+	bb.Size = UDim2.fromOffset(210, 62)
+	bb.StudsOffset = Vector3.new(0, 3.6, 0)
+	bb.MaxDistance = 64
+	bb.AlwaysOnTop = false
+	bb.Enabled = false
+	bb.Parent = attach
+
+	local bg = Instance.new("Frame")
+	bg.Name = "BubbleBox"
+	bg.Size = UDim2.new(1, 0, 1, -10)
+	bg.BackgroundColor3 = Color3.fromRGB(24, 28, 38)
+	bg.BackgroundTransparency = 0.12
+	bg.BorderSizePixel = 0
+	bg.Parent = bb
+	local cr = Instance.new("UICorner")
+	cr.CornerRadius = UDim.new(0, 10)
+	cr.Parent = bg
+	local st = Instance.new("UIStroke")
+	st.Thickness = 2
+	st.Color = Palette.Colors.HarborBrass
+	st.Parent = bg
+
+	local tail = Instance.new("TextLabel")
+	tail.Name = "BubbleTail"
+	tail.Size = UDim2.fromOffset(18, 12)
+	tail.Position = UDim2.new(0.5, 0, 1, -11)
+	tail.AnchorPoint = Vector2.new(0.5, 0)
+	tail.BackgroundTransparency = 1
+	tail.Text = "▼"
+	tail.TextColor3 = Palette.Colors.HarborBrass
+	tail.TextScaled = true
+	tail.Font = Enum.Font.GothamBold
+	tail.Parent = bb
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Name = "BubbleText"
+	lbl.Size = UDim2.new(1, -14, 1, -8)
+	lbl.Position = UDim2.new(0, 7, 0, 4)
+	lbl.BackgroundTransparency = 1
+	lbl.Font = Enum.Font.GothamMedium
+	lbl.Text = ""
+	lbl.TextColor3 = Palette.Colors.SailCream
+	lbl.TextWrapped = true
+	lbl.TextScaled = true
+	lbl.Parent = bg
+
+	return bb, lbl
+end
 
 local function computeQuestStateForNpc(npcId: string, st: any): (string, string?, "Story" | "Company" | nil)
 	if type(st) ~= "table" then
@@ -85,10 +182,36 @@ local function refreshNpcMarkers()
 end
 
 local function closeDialogue()
+	typeToken += 1
+	isTyping = false
 	activeNpcId = nil
 	activeClaimKind = nil
+	if activeBubbleGui then
+		activeBubbleGui.Enabled = false
+		activeBubbleGui = nil
+	end
 	if modalCard then
 		modalCard.Visible = false
+	end
+end
+
+local function finishTypewriterNow()
+	if not isTyping then
+		return
+	end
+	typeToken += 1
+	isTyping = false
+	if bodyLbl then
+		bodyLbl.MaxVisibleGraphemes = -1
+	end
+	if continueArrowLbl then
+		continueArrowLbl.Visible = true
+	end
+	if activeBubbleGui then
+		local lbl = activeBubbleGui:FindFirstChild("BubbleText", true)
+		if lbl and lbl:IsA("TextLabel") then
+			lbl.MaxVisibleGraphemes = -1
+		end
 	end
 end
 
@@ -112,6 +235,70 @@ local function openDialogue(npcId: string)
 		line ..= "\n\n" .. spec.loreLines[math.random(1, #spec.loreLines)]
 	end
 	bodyLbl.Text = line
+	bodyLbl.MaxVisibleGraphemes = 0
+	if continueArrowLbl then
+		continueArrowLbl.Visible = false
+	end
+
+	-- Pop-in spring + typewriter text & overhead speech bubble!
+	if activeBubbleGui and activeBubbleGui.Parent then
+		activeBubbleGui.Enabled = false
+	end
+	local bb, bbLbl = ensureStorySpeechBubble(npcId)
+	if bb and bbLbl then
+		bbLbl.Text = spec.greeting
+		bbLbl.MaxVisibleGraphemes = 0
+		bb.Enabled = true
+		activeBubbleGui = bb
+	end
+
+	typeToken += 1
+	local myTypeToken = typeToken
+	isTyping = true
+	task.spawn(function()
+		local total = utf8.len(line) or #line
+		local bubbleTotal = utf8.len(spec.greeting) or #spec.greeting
+		if bbLbl then
+			bbLbl.Text = "• • •"
+			bbLbl.MaxVisibleGraphemes = -1
+			task.wait(0.16)
+			if typeToken ~= myTypeToken then
+				return
+			end
+			bbLbl.Text = spec.greeting
+			bbLbl.MaxVisibleGraphemes = 0
+		end
+		for i = 1, total do
+			if typeToken ~= myTypeToken then
+				return
+			end
+			bodyLbl.MaxVisibleGraphemes = i
+			if bbLbl and i <= bubbleTotal then
+				bbLbl.MaxVisibleGraphemes = i
+			end
+			if i % 4 == 1 then
+				playVoiceBlip(npcId)
+			end
+			local ch = line:sub(i, i)
+			if ch == "." or ch == "!" or ch == "?" then
+				task.wait(0.085)
+			elseif ch == "," then
+				task.wait(0.045)
+			else
+				task.wait(0.019)
+			end
+		end
+		if typeToken == myTypeToken then
+			isTyping = false
+			bodyLbl.MaxVisibleGraphemes = -1
+			if bbLbl then
+				bbLbl.MaxVisibleGraphemes = -1
+			end
+			if continueArrowLbl then
+				continueArrowLbl.Visible = true
+			end
+		end
+	end)
 
 	if qText then
 		questLineLbl.Text = qText
@@ -152,6 +339,14 @@ local function openDialogue(npcId: string)
 	end
 
 	modalCard.Visible = true
+	if modalScale then
+		local cam = workspace.CurrentCamera
+		local vpW = if cam then cam.ViewportSize.X else 1280
+		local vpH = if cam then cam.ViewportSize.Y else 720
+		local targetS = math.clamp(math.min(vpW / 540, vpH / 420), 0.70, 1.0)
+		modalScale.Scale = targetS * 0.84
+		TweenService:Create(modalScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = targetS }):Play()
+	end
 end
 
 function NpcDialogueController.Init()
@@ -176,14 +371,14 @@ function NpcDialogueController.Init()
 	})
 	modalCard.Visible = false
 
-	local scale = Instance.new("UIScale")
-	scale.Scale = 1
-	scale.Parent = modalCard
+	modalScale = Instance.new("UIScale")
+	modalScale.Scale = 1
+	modalScale.Parent = modalCard
 	local function updateScale()
 		local cam = workspace.CurrentCamera
 		local vpW = if cam then cam.ViewportSize.X else 1280
 		local vpH = if cam then cam.ViewportSize.Y else 720
-		scale.Scale = math.clamp(math.min(vpW / 540, vpH / 420), 0.70, 1.0)
+		modalScale.Scale = math.clamp(math.min(vpW / 540, vpH / 420), 0.70, 1.0)
 	end
 	updateScale()
 	local cam = workspace.CurrentCamera
@@ -232,6 +427,26 @@ function NpcDialogueController.Init()
 	bodyLbl.TextXAlignment = Enum.TextXAlignment.Left
 	bodyLbl.TextYAlignment = Enum.TextYAlignment.Top
 	bodyLbl.TextWrapped = true
+
+	continueArrowLbl = ChunkyUI.createLabel({
+		name = "ContinueArrow",
+		text = "▼",
+		size = UDim2.fromOffset(18, 18),
+		position = UDim2.new(1, -18, 0, 112),
+		textColor = Palette.Colors.HarborBrass,
+		textSize = 13,
+		font = Palette.Fonts.Heading,
+		parent = modalCard,
+		zIndex = 33,
+	})
+	continueArrowLbl.Visible = false
+
+	-- Click dialogue body to skip typewriter animation immediately
+	modalCard.InputBegan:Connect(function(input)
+		if isTyping and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+			finishTypewriterNow()
+		end
+	end)
 
 	questLineLbl = ChunkyUI.createLabel({
 		name = "QuestLine",
@@ -307,16 +522,35 @@ function NpcDialogueController.Init()
 		end
 	end)
 
-	-- Auto-close dialogue if player walks away
+	-- Auto-close dialogue if player walks away + ambient greeting bubbles when walking near idle Story NPCs
 	RunService.Heartbeat:Connect(function()
-		if not activeNpcId or not modalCard.Visible then
-			return
-		end
-		local spec = NpcsConfig.ById[activeNpcId]
 		local lpChar = Players.LocalPlayer.Character
 		local lpHrp = if lpChar then lpChar:FindFirstChild("HumanoidRootPart") else nil
-		if not spec or not lpHrp or not lpHrp:IsA("BasePart") or (lpHrp.Position - spec.position).Magnitude > 22 then
-			closeDialogue()
+		if activeNpcId and modalCard.Visible then
+			local spec = NpcsConfig.ById[activeNpcId]
+			if not spec or not lpHrp or not lpHrp:IsA("BasePart") or (lpHrp.Position - spec.position).Magnitude > 22 then
+				closeDialogue()
+			end
+			return
+		end
+		if lpHrp and lpHrp:IsA("BasePart") then
+			local now = os.clock()
+			for _, spec in ipairs(NpcsConfig.List) do
+				if (lpHrp.Position - spec.position).Magnitude <= 34 and (now - (lastAmbientByNpc[spec.id] or 0)) >= 18 then
+					lastAmbientByNpc[spec.id] = now
+					local bb, bbLbl = ensureStorySpeechBubble(spec.id)
+					if bb and bbLbl then
+						bbLbl.Text = spec.greeting
+						bbLbl.MaxVisibleGraphemes = -1
+						bb.Enabled = true
+						task.delay(3.4, function()
+							if activeNpcId ~= spec.id and bb.Parent then
+								bb.Enabled = false
+							end
+						end)
+					end
+				end
+			end
 		end
 	end)
 

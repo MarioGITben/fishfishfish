@@ -1674,11 +1674,66 @@ function HarborPropBuilder.buildLeaderboardPavilion(anchorCF: CFrame): {
 		}
 	end
 
-	-- Top-3 Gold / Silver / Bronze MagicaVoxel Avatar Podiums standing cleanly in front of the Pavilion terrace!
+	-- Top-3 Gold / Silver / Bronze MagicaVoxel Avatar Podiums on a dedicated East Victory Stage (unobstructed boards!)
+	local stageCF = anchorCF * CFrame.new(19.6, 0, 2.0) * CFrame.Angles(0, math.rad(-14), 0)
+	local stageHeight = 0.45
+	makePart({
+		name = "VictoryStageBase",
+		size = Vector3.new(13.0, stageHeight, 5.2),
+		cf = stageCF * CFrame.new(0, stageHeight * 0.5, 0),
+		color = Color3.fromRGB(78, 86, 104),
+		mat = Enum.Material.SmoothPlastic,
+		canCollide = true,
+		parent = model,
+	})
+	makePart({
+		name = "VictoryStageTrim",
+		size = Vector3.new(13.3, 0.14, 5.5),
+		cf = stageCF * CFrame.new(0, stageHeight - 0.05, 0),
+		color = Color3.fromRGB(246, 198, 54),
+		mat = Enum.Material.Metal,
+		canCollide = false,
+		parent = model,
+	})
+	-- Victory Stage Front Header Plaque ("🏆 RICHEST HARBORS — TOP 3")
+	local stageSign = makePart({
+		name = "VictoryStageHeader",
+		size = Vector3.new(7.4, 0.72, 0.18),
+		cf = stageCF * CFrame.new(0, 0.24, 2.74),
+		color = Color3.fromRGB(20, 24, 34),
+		mat = Enum.Material.SmoothPlastic,
+		parent = model,
+	})
+	local ssg = Instance.new("SurfaceGui")
+	ssg.Name = "StageHeaderGui"
+	ssg.Face = Enum.NormalId.Back
+	ssg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	ssg.PixelsPerStud = 64
+	ssg.LightInfluence = 0.15
+	ssg.Parent = stageSign
+	local sBg = Instance.new("Frame")
+	sBg.Size = UDim2.fromScale(1, 1)
+	sBg.BackgroundColor3 = Color3.fromRGB(22, 27, 38)
+	sBg.BorderSizePixel = 0
+	sBg.Parent = ssg
+	local sStroke = Instance.new("UIStroke")
+	sStroke.Thickness = 3
+	sStroke.Color = Color3.fromRGB(246, 198, 54)
+	sStroke.Parent = sBg
+	local sLbl = Instance.new("TextLabel")
+	sLbl.Size = UDim2.new(1, -10, 1, -4)
+	sLbl.Position = UDim2.new(0, 5, 0, 2)
+	sLbl.BackgroundTransparency = 1
+	sLbl.FontFace = Palette.Fonts.Banner
+	sLbl.Text = "🏆 RICHEST HARBORS — TOP 3"
+	sLbl.TextColor3 = Color3.fromRGB(255, 224, 92)
+	sLbl.TextScaled = true
+	sLbl.Parent = sBg
+
 	local podiumDefs = {
-		{ rank = 1, x = 0.0, z = 5.2, h = 2.4, topCol = Color3.fromRGB(246, 198, 52), baseCol = Color3.fromRGB(168, 128, 34), badge = "🥇 #1" },
-		{ rank = 2, x = -5.2, z = 5.2, h = 1.75, topCol = Color3.fromRGB(204, 214, 228), baseCol = Color3.fromRGB(118, 128, 146), badge = "🥈 #2" },
-		{ rank = 3, x = 5.2, z = 5.2, h = 1.35, topCol = Color3.fromRGB(214, 142, 78), baseCol = Color3.fromRGB(132, 82, 46), badge = "🥉 #3" },
+		{ rank = 1, x = 0.0, z = 0.0, h = 2.25, topCol = Color3.fromRGB(246, 198, 52), baseCol = Color3.fromRGB(168, 128, 34), badge = "🥇 #1" },
+		{ rank = 2, x = -4.0, z = 0.0, h = 1.65, topCol = Color3.fromRGB(204, 214, 228), baseCol = Color3.fromRGB(118, 128, 146), badge = "🥈 #2" },
+		{ rank = 3, x = 4.0, z = 0.0, h = 1.25, topCol = Color3.fromRGB(214, 142, 78), baseCol = Color3.fromRGB(132, 82, 46), badge = "🥉 #3" },
 	}
 	local podiumAnchors: { CFrame } = {}
 	local podiumLabels: { TextLabel } = {}
@@ -1686,17 +1741,17 @@ function HarborPropBuilder.buildLeaderboardPavilion(anchorCF: CFrame): {
 	for _, pd in ipairs(podiumDefs) do
 		local pedBase = makePart({
 			name = "PodiumBase_" .. tostring(pd.rank),
-			size = Vector3.new(3.8, pd.h, 3.4),
-			cf = anchorCF * CFrame.new(pd.x, pd.h * 0.5 + 0.1, pd.z),
+			size = Vector3.new(3.3, pd.h, 3.1),
+			cf = stageCF * CFrame.new(pd.x, stageHeight + pd.h * 0.5, pd.z),
 			color = pd.baseCol,
 			mat = Enum.Material.SmoothPlastic,
 			canCollide = true,
 			parent = model,
 		})
-		makePart({
+		local pedCap = makePart({
 			name = "PodiumCap_" .. tostring(pd.rank),
-			size = Vector3.new(4.1, 0.32, 3.7),
-			cf = anchorCF * CFrame.new(pd.x, pd.h + 0.16, pd.z),
+			size = Vector3.new(3.6, 0.32, 3.4),
+			cf = stageCF * CFrame.new(pd.x, stageHeight + pd.h + 0.16, pd.z),
 			color = pd.topCol,
 			mat = Enum.Material.Metal,
 			canCollide = false,
@@ -1706,8 +1761,8 @@ function HarborPropBuilder.buildLeaderboardPavilion(anchorCF: CFrame): {
 		-- Crisp front Brass Stat Plaque ("🥇 Name • $125.4K") facing +Z toward Boulevard
 		local plaque = makePart({
 			name = "PodiumPlaque_" .. tostring(pd.rank),
-			size = Vector3.new(3.4, 1.05, 0.14),
-			cf = anchorCF * CFrame.new(pd.x, math.max(0.75, pd.h * 0.52), pd.z + 1.74),
+			size = Vector3.new(3.0, 0.98, 0.14),
+			cf = stageCF * CFrame.new(pd.x, stageHeight + math.max(0.65, pd.h * 0.50), pd.z + 1.58),
 			color = Color3.fromRGB(24, 28, 40),
 			mat = Enum.Material.SmoothPlastic,
 			parent = model,
@@ -1743,17 +1798,36 @@ function HarborPropBuilder.buildLeaderboardPavilion(anchorCF: CFrame): {
 		pLbl.Parent = pBg
 
 		-- Standing CFrame atop the podium facing +Z (toward Boulevard)
-		podiumAnchors[pd.rank] = anchorCF * CFrame.new(pd.x, pd.h + 0.34, pd.z) * CFrame.Angles(0, math.pi, 0)
+		podiumAnchors[pd.rank] = stageCF * CFrame.new(pd.x, stageHeight + pd.h + 0.32, pd.z) * CFrame.Angles(0, math.pi, 0)
 		podiumLabels[pd.rank] = pLbl
 
-		-- Subtle rotating Golden Crown Halo floating above #1 Podium!
+		-- Subtle rotating Golden Crown Halo + rising golden sparkles on #1 Podium!
 		if pd.rank == 1 then
+			local spark = Instance.new("ParticleEmitter")
+			spark.Name = "ChampionSparkles"
+			spark.Color = ColorSequence.new(Color3.fromRGB(255, 228, 92), Color3.fromRGB(255, 255, 210))
+			spark.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.22),
+				NumberSequenceKeypoint.new(0.7, 0.16),
+				NumberSequenceKeypoint.new(1, 0),
+			})
+			spark.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.2),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			spark.Lifetime = NumberRange.new(1.2, 2.0)
+			spark.Rate = 7
+			spark.Speed = NumberRange.new(1.2, 2.2)
+			spark.EmissionDirection = Enum.NormalId.Top
+			spark.LightEmission = 0.7
+			spark.Parent = pedCap
+
 			local haloModel = Instance.new("Model")
 			haloModel.Name = "PodiumCrownHalo"
 			local haloCenter = makePart({
 				name = "HaloCore",
 				size = Vector3.new(0.3, 0.3, 0.3),
-				cf = anchorCF * CFrame.new(pd.x, pd.h + 6.9, pd.z),
+				cf = stageCF * CFrame.new(pd.x, stageHeight + pd.h + 6.5, pd.z),
 				color = pd.topCol,
 				transparency = 1,
 				parent = haloModel,

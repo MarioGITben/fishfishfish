@@ -61,6 +61,7 @@ local REMOTE_NAMES = {
 	"EquipTitle",
 	"RequestLeaderboard",
 	"TeleportStation",
+	"TipMessinaBeggar",
 
 	-- Server -> Client
 	"CastAccepted",

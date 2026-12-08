@@ -23,6 +23,7 @@ local NetsConfig = require(Shared.Config.Nets)
 local HarborConfig = require(Shared.Config.Harbor)
 local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 local TitlesConfig = require(Shared.Config.Titles)
+local CatchRates = require(Shared.Util.CatchRates)
 local TitleBadgeBuilder = require(Shared.Util.TitleBadgeBuilder)
 local Progression = require(Shared.Config.Progression)
 local Palette = require(Shared.Config.Palette)
@@ -681,7 +682,26 @@ local function refreshHotbarTray(state: any)
 				hotbarHintLbl.TextColor3 = Palette.Colors.SeafoamRim
 			end
 		elseif selectedUid then
-			hotbarHintLbl.Text = "Tap Slot [2–5] (or press 2–5) to place selected fish!"
+			local selOddsStr = ""
+			if type(state.bagContents) == "table" then
+				for _, bf in ipairs(state.bagContents) do
+					if type(bf) == "table" and bf.uid == selectedUid then
+						local fishInfo = FishConfig.ById[bf.fishId]
+						if fishInfo then
+							local hz, hn = CatchRates.resolveZoneForFish(fishInfo, fishInfo.zone)
+							local mutId = if type(bf.mutations) == "table" and bf.mutations[1] then bf.mutations[1] else bf.mutation
+							local gTier = SizeTiers.classify(bf.fishId, tonumber(bf.bestWeight or bf.weight))
+							local prob = CatchRates.getCombinedCatchChance(bf.fishId, hz, 1.0, hn, mutId, if gTier then gTier.id else nil)
+							local odds = CatchRates.formatOdds(prob, false)
+							if odds ~= "—" then
+								selOddsStr = string.format("🎯 %s • ", odds)
+							end
+						end
+						break
+					end
+				end
+			end
+			hotbarHintLbl.Text = selOddsStr .. "Tap Slot [2–5] (or press 2–5) to place!"
 			hotbarHintLbl.TextColor3 = Palette.Colors.HarborBrass
 		elseif selectedHotbarSlot then
 			hotbarHintLbl.Text = string.format("Slot [%d] selected — tap another Slot [2–5] to swap, or × to clear!", selectedHotbarSlot)

@@ -11,6 +11,8 @@ local RarityConfig = require(Shared.Config.Rarity)
 local RodsConfig = require(Shared.Config.Rods)
 local ZonesConfig = require(Shared.Config.Zones)
 local DailyRewardsConfig = require(Shared.Config.DailyRewards)
+local MutationsConfig = require(Shared.Config.Mutations)
+local SizeTiers = require(Shared.Config.SizeTiers)
 
 local CatchRates = {}
 
@@ -201,6 +203,106 @@ function CatchRates.getFishChance(fishId: string, zoneId: string, luck: number, 
 	end
 
 	return rarityProb / poolCount
+end
+
+local function formatCommaInt(n: number): string
+	local s = tostring(math.floor(n + 0.5))
+	local formatted = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+	if formatted:sub(1, 1) == "," then
+		formatted = formatted:sub(2)
+	end
+	return formatted
+end
+
+local function formatCompactCount(denom: number): string
+	if denom >= 1e9 then
+		local v = denom / 1e9
+		return (if v >= 10 then string.format("%.1fB", v) else string.format("%.2fB", v)):gsub("%.0+B$", "B")
+	elseif denom >= 1e6 then
+		local v = denom / 1e6
+		return (if v >= 10 then string.format("%.1fM", v) else string.format("%.2fM", v)):gsub("%.0+M$", "M")
+	elseif denom >= 1e3 then
+		local v = denom / 1e3
+		return (if v >= 10 then string.format("%.1fK", v) else string.format("%.2fK", v)):gsub("%.0+K$", "K")
+	end
+	return tostring(denom)
+end
+
+-- Trending Roblox RNG "1 in X" odds formatter (zero drop-rate changes)
+function CatchRates.formatOdds(prob: number, compact: boolean?): string
+	if type(prob) ~= "number" or prob <= 0 then
+		return "—"
+	end
+	local denom = math.max(1, math.floor(1 / prob + 0.5))
+	if denom >= 1e6 then
+		return "1 in " .. formatCompactCount(denom)
+	elseif denom >= 1e3 then
+		if compact then
+			return "1 in " .. formatCompactCount(denom)
+		else
+			return "1 in " .. formatCommaInt(denom)
+		end
+	end
+	return "1 in " .. tostring(denom)
+end
+
+-- Prestige color tiers for "1 in X" odds:
+-- < 1K: Cream/Gold | 1K+: Glowing Cyan | 100K+: Vibrant Magenta | 1M+: Rainbow Shimmer
+function CatchRates.getOddsTierColor(prob: number): (Color3, boolean)
+	if type(prob) ~= "number" or prob <= 0 then
+		return Color3.fromRGB(190, 202, 218), false
+	end
+	local denom = 1 / prob
+	if denom >= 1e6 then
+		return Color3.new(1, 1, 1), true
+	elseif denom >= 1e5 then
+		return Color3.fromRGB(255, 108, 240), false
+	elseif denom >= 1e3 then
+		return Color3.fromRGB(72, 234, 255), false
+	end
+	return Color3.fromRGB(255, 224, 130), false
+end
+
+-- Combined single-cast catch probability when Species × Mutation × Giant Size Tier stack!
+function CatchRates.getCombinedCatchChance(
+	fishId: string,
+	zoneId: string,
+	luck: number,
+	isNight: boolean?,
+	mutationId: string?,
+	sizeTierId: string?
+): number
+	local baseProb = CatchRates.getFishChance(fishId, zoneId, luck, isNight)
+	if baseProb <= 0 then
+		local fish = FishConfig.ById[fishId]
+		if fish then
+			local homeZone, homeNight = CatchRates.resolveZoneForFish(fish, fish.zone)
+			baseProb = CatchRates.getFishChance(fishId, homeZone, luck, homeNight)
+		end
+	end
+	if baseProb <= 0 then
+		return 0
+	end
+
+	local prob = baseProb
+	if type(mutationId) == "string" and mutationId ~= "" then
+		local mut = MutationsConfig.ById[mutationId]
+		if mut and mut.chance > 0 then
+			prob *= mut.chance
+		end
+	end
+
+	if type(sizeTierId) == "string" and sizeTierId ~= "" then
+		local st = SizeTiers.ById[sizeTierId]
+		if st then
+			local stChance = SizeTiers.getChance(st.rarity, luck)
+			if stChance > 0 then
+				prob *= stChance
+			end
+		end
+	end
+
+	return prob
 end
 
 function CatchRates.formatPercent(prob: number): string
