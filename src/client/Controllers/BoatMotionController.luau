@@ -234,6 +234,8 @@ type BoatAnimEntry = {
 	radarAngle: number,
 	helmWheelAngle: number,
 	rudderAngle: number,
+	driverSightlineParts: { BasePart }?,
+	driverSightlineAlpha: number,
 }
 
 local trackedBoats: { [Model]: BoatAnimEntry } = {}
@@ -418,10 +420,10 @@ local function refreshBoatRefs(entry: BoatAnimEntry, tNow: number?)
 			end
 			allOk = allOk and entry.propeller ~= nil and entry.radar ~= nil
 		else
-			-- RoyalSchooner
+			-- RoyalSchooner (3-Mast Galleon Rig: Fore Square, Main Square, Mizzen Gaff + 3 Mast Flags + Driver Sightline Fade)
 			if not entry.sailBooms then
 				local foundBooms: { { motor: Motor6D, base: CFrame, idx: number } } = {}
-				for idx = 1, 2 do
+				for idx = 1, 3 do
 					local sb = vr:FindFirstChild("SailBoomPivot_" .. tostring(idx))
 					if sb and sb:IsA("Motor6D") then
 						table.insert(foundBooms, { motor = sb, base = sb.C0, idx = idx })
@@ -454,7 +456,7 @@ local function refreshBoatRefs(entry: BoatAnimEntry, tNow: number?)
 			end
 			if not entry.mastFlags then
 				local foundFlags: { { motor: Motor6D, base: CFrame, idx: number } } = {}
-				for idx = 1, 2 do
+				for idx = 1, 3 do
 					local mf = vr:FindFirstChild("MastFlagPivot_" .. tostring(idx))
 					if mf and mf:IsA("Motor6D") then
 						table.insert(foundFlags, { motor = mf, base = mf.C0, idx = idx })
@@ -462,6 +464,18 @@ local function refreshBoatRefs(entry: BoatAnimEntry, tNow: number?)
 				end
 				if #foundFlags > 0 then
 					entry.mastFlags = foundFlags
+				end
+			end
+			if not entry.driverSightlineParts then
+				local bv = model:FindFirstChild("BoatVisuals")
+				if bv then
+					local foundSight: { BasePart } = {}
+					for _, desc in ipairs(bv:GetDescendants()) do
+						if desc:IsA("BasePart") and desc:GetAttribute("DriverSightlineFade") == true then
+							table.insert(foundSight, desc)
+						end
+					end
+					entry.driverSightlineParts = foundSight
 				end
 			end
 			if not entry.sternFlag then
@@ -685,6 +699,8 @@ local function trackBoat(model: Instance)
 		radarAngle = 0,
 		helmWheelAngle = 0,
 		rudderAngle = 0,
+		driverSightlineParts = nil,
+		driverSightlineAlpha = 0,
 	}
 end
 
@@ -1166,25 +1182,44 @@ function BoatMotionController.Init()
 				entry.craneNet.C0 = entry.craneNetBase * CFrame.Angles(swayX, 0, swayZ)
 			end
 
-			-- Articulated Pirate Topsail Schooner Hybrid Rig:
-			-- • Foremast (idx == 1): Forward-facing square yards centered at 0 deg yaw w/ turn bracing & forward gale pitch billow!
-			-- • Mainmast (idx == 2): Classic Pirate Schooner Gaff Mainsail w/ smooth breeze sway & windward tack!
+			-- Articulated 3-Mast Pirate Galleon Hybrid Rig:
+			-- • Foremast (idx == 1) & Mainmast (idx == 2): Forward-facing square yards w/ turn bracing & forward gale pitch billow!
+			-- • Mizzenmast (idx == 3): Classic Pirate Gaff Spanker w/ smooth breeze sway & windward tack!
 			if entry.sailBooms then
 				local turnSignal = if math.abs(entry.helmTurnRate) > 0.04 then entry.helmTurnRate else angVelY
 				for _, sb in ipairs(entry.sailBooms) do
-					if sb.idx == 1 then
-						local braceYaw = math.clamp(-turnSignal * 0.16, -math.rad(10), math.rad(10))
-						local breezeBreath = math.sin(tNow * (1.35 + speedFrac * 1.4) + entry.phase) * math.rad(1.8 + speedFrac * 1.4)
+					if sb.idx == 1 or sb.idx == 2 then
+						local phaseOff = if sb.idx == 2 then 0.55 else 0
+						local braceYaw = math.clamp(-turnSignal * (if sb.idx == 1 then 0.16 else 0.13), -math.rad(10), math.rad(10))
+						local breezeBreath = math.sin(tNow * (1.35 + speedFrac * 1.4) + entry.phase + phaseOff) * math.rad(1.8 + speedFrac * 1.4)
 						local forwardBillowPitch = -math.rad(1.5 + speedFrac * 4.5 + (if entry.isBoosting then 4.2 else 0))
-							+ math.sin(tNow * 2.1) * math.rad(1.0 + (if entry.isBoosting then 1.4 else 0))
+							+ math.sin(tNow * 2.1 + phaseOff) * math.rad(1.0 + (if entry.isBoosting then 1.4 else 0))
 						sb.motor.C0 = sb.base * CFrame.Angles(forwardBillowPitch, braceYaw + breezeBreath, 0)
 					else
-						local boostLean = if entry.isBoosting then math.rad(5.0) else 0
-						local windBase = math.rad(3.0 + speedFrac * 6.5) + boostLean
-						local breezeSway = math.sin(tNow * (1.30 + speedFrac * 1.55) + entry.phase + 0.8) * math.rad(2.8 + speedFrac * 2.2)
-						local turnTack = math.clamp(-turnSignal * 0.18, -math.rad(12), math.rad(12))
-						local galeRoll = (if entry.isBoosting then math.rad(2.0) else math.rad(0.8 * speedFrac)) * math.sin(tNow * 2.2)
-						sb.motor.C0 = sb.base * CFrame.Angles(0, math.clamp(windBase + breezeSway + turnTack, -math.rad(12), math.rad(12)), galeRoll)
+						local boostLean = if entry.isBoosting then math.rad(1.2) else 0
+						local windBase = math.rad(0.6 + speedFrac * 0.8) + boostLean
+						local breezeSway = math.sin(tNow * (1.30 + speedFrac * 1.55) + entry.phase + 0.8) * math.rad(0.9 + speedFrac * 0.6)
+						local turnTack = math.clamp(-turnSignal * 0.04, -math.rad(1.2), math.rad(1.2))
+						local galeRoll = (if entry.isBoosting then math.rad(1.6) else math.rad(0.7 * speedFrac)) * math.sin(tNow * 2.2)
+						sb.motor.C0 = sb.base * CFrame.Angles(0, math.clamp(windBase + breezeSway + turnTack, -math.rad(2.2), math.rad(2.2)), galeRoll)
+					end
+				end
+			end
+
+			-- Driver-only local sightline fade on lower-center Course canvas when steering from DriverSeat
+			if entry.driverSightlineParts and #entry.driverSightlineParts > 0 then
+				local occ = if entry.driverSeat then entry.driverSeat.Occupant else nil
+				local isDriving = occ ~= nil and localChar ~= nil and occ.Parent == localChar
+				local targetAlpha = if isDriving then 0.32 else 0
+				if math.abs(entry.driverSightlineAlpha - targetAlpha) > 0.004 then
+					entry.driverSightlineAlpha += (targetAlpha - entry.driverSightlineAlpha) * math.min(1, safeDt * 7.5)
+					if math.abs(entry.driverSightlineAlpha - targetAlpha) <= 0.004 then
+						entry.driverSightlineAlpha = targetAlpha
+					end
+					for _, sp in ipairs(entry.driverSightlineParts) do
+						if sp.Parent then
+							sp.LocalTransparencyModifier = entry.driverSightlineAlpha
+						end
 					end
 				end
 			end

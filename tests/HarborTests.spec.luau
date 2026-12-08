@@ -2324,16 +2324,31 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		schooner2:Destroy()
 
 		local foreYard = schooner:FindFirstChild("ForeSquareRig_Course_Yard", true)
+		local mainYard = schooner:FindFirstChild("MainSquareRig_Course_Yard", true)
 		local mainGaffBoom = schooner:FindFirstChild("MainGaff_Boom", true)
 		local bowJib = schooner:FindFirstChild("BowInnerJib_Core", true)
+		local bowFlyJib = schooner:FindFirstChild("BowFlyingJib_Core", true)
 		assert(foreYard ~= nil and foreYard:IsA("BasePart") and foreYard.Size.X > foreYard.Size.Z * 5, "ForeSquareRig_Course_Yard must span port-to-starboard (X) facing forward")
-		assert(mainGaffBoom ~= nil and mainGaffBoom:IsA("BasePart") and mainGaffBoom.Size.Z > mainGaffBoom.Size.X * 4, "MainGaff_Boom must run fore-and-aft (Z) on mainmast")
+		assert(mainYard ~= nil and mainYard:IsA("BasePart") and mainYard.Size.X > mainYard.Size.Z * 5, "MainSquareRig_Course_Yard must span port-to-starboard (X) on mainmast")
+		assert(mainGaffBoom ~= nil and mainGaffBoom:IsA("BasePart") and mainGaffBoom.Size.Z > mainGaffBoom.Size.X * 4, "MainGaff_Boom must run fore-and-aft (Z) on mizzenmast")
 		assert(bowJib ~= nil and bowJib:IsA("BasePart"), "Pirate Schooner must include 3D sculpted BowInnerJib_Core")
-		assert(schooner:FindFirstChild("PirateJollyRoger_1", true) ~= nil, "Pirate Schooner must fly Jolly Roger masthead flags")
+		assert(bowFlyJib ~= nil and bowFlyJib:IsA("BasePart"), "Pirate Schooner must include 3D sculpted BowFlyingJib_Core")
+		assert(schooner:FindFirstChild("BowSpritSail_Canvas", true) == nil, "Bottom BowSpritSail must be removed")
+		assert(schooner:FindFirstChild("SchoonerDolphinStriker", true) == nil and schooner:FindFirstChild("BowWhiskerStay_L", true) == nil, "Under-bowsprit antennas must be removed")
+		assert(schooner:FindFirstChild("SchoonerBowFill_1", true) ~= nil, "Solid bow fill must seal prow cavity")
+		assert(schooner:FindFirstChild("MizzenTopsail_Yard", true) ~= nil, "Forward-facing MizzenTopsail_Yard must sit above Mizzen Crow's Nest")
+		assert(schooner:FindFirstChild("DeckGuardrail_BowL", true) ~= nil and schooner:FindFirstChild("WalkableCabinWall_FrontL", true) ~= nil, "Tapered bow & cabin wall colliders must be present")
+		assert(schooner:FindFirstChild("BowMiddleJib_Core", true) == nil, "Front rig must have exactly 2 bow jibs (no BowMiddleJib)")
+		assert(schooner:FindFirstChild("BowInnerJib_CoreUpper", true) ~= nil and schooner:FindFirstChild("BowFlyingJib_CoreUpper", true) ~= nil, "Both bow jibs must use slim 2-wedge scalene triangles")
+		assert(schooner:FindFirstChild("MainGaff_PeakHalyard_1", true) ~= nil, "Mizzen lateen rig must have connected peak halyards")
+		assert(schooner:FindFirstChild("MainGaff_MainmastTackCollar", true) ~= nil, "Lateen Mizzen tack must connect to Mainmast with brass collar")
+		assert(schooner:FindFirstChild("MainGaff_TopsailCanvas", true) == nil, "Mizzen rig must not have legacy pointed topsail")
+		assert(schooner:FindFirstChild("SchoonerBeakCheek_L", true) ~= nil and schooner:FindFirstChild("BowspritBand_1", true) ~= nil, "Beakhead cheeks & coaxial bowsprit bands must be present")
+		assert(schooner:FindFirstChild("PirateJollyRoger_1", true) ~= nil and schooner:FindFirstChild("PirateJollyRoger_3", true) ~= nil, "Pirate Schooner must fly Jolly Roger masthead flags on all 3 masts")
 		assert(schooner:FindFirstChild("SternGalleryWin_5", true) ~= nil, "Pirate Schooner must include 5-window arched Captain's Cabin stern gallery")
 		assert(schooner:FindFirstChild("PirateGunportFrame_1_L", true) ~= nil, "Pirate Schooner must include framed broadside gunports")
 		assert(schooner:FindFirstChild("DrivingPitTopRail_L", true) ~= nil, "Pirate Schooner must include recessed Driving Pit balustrades")
-		assert(schooner:FindFirstChild("SailBoomPivot_1", true) ~= nil and schooner:FindFirstChild("SailBoomPivot_2", true) ~= nil, "Pirate Schooner must preserve SailBoomPivot_1/2 Motor6Ds")
+		assert(schooner:FindFirstChild("SailBoomPivot_1", true) ~= nil and schooner:FindFirstChild("SailBoomPivot_2", true) ~= nil and schooner:FindFirstChild("SailBoomPivot_3", true) ~= nil, "Pirate Schooner must preserve SailBoomPivot_1/2/3 Motor6Ds")
 		assert(schooner:FindFirstChild("JibRigPivot", true) ~= nil, "Pirate Schooner must preserve JibRigPivot Motor6D")
 		assert(schooner:FindFirstChild("CaptainCabinTable", true) ~= nil, "Pirate Schooner must include Captain's Chart Table")
 		assert(schooner:FindFirstChild("CaptainCabinThrone", true) ~= nil, "Pirate Schooner must include Captain's Throne")
@@ -2341,24 +2356,40 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(schooner:FindFirstChild("CaptainCabinChandelier", true) ~= nil, "Pirate Schooner must include Captain's Chandelier")
 		assert(schooner:FindFirstChild("PassengerSeat8", true) ~= nil, "Pirate Schooner must include sit-able PassengerSeat8 on Captain's Throne")
 		assert(schooner:FindFirstChild("WalkableQuarterdeckFloor", true) ~= nil, "Pirate Schooner must include walkable Poop Deck floor")
+		assert(schooner:FindFirstChild("WalkableForecastleCollider", true) ~= nil, "Pirate Schooner must include flush WalkableForecastleCollider")
 		assert(schooner:FindFirstChild("WalkableQuarterStair_L", true) ~= nil and schooner:FindFirstChild("WalkableQuarterStair_R", true) ~= nil, "Pirate Schooner must include twin walkable side stairs")
-		assert(schooner:FindFirstChild("Foremast_CrowsNest", true) ~= nil and schooner:FindFirstChild("Mainmast_CrowsNest", true) ~= nil, "Pirate Schooner must include Foremast & Mainmast Crow's Nests")
+		assert(schooner:FindFirstChild("Foremast_CrowsNest", true) ~= nil and schooner:FindFirstChild("Mainmast_CrowsNest", true) ~= nil and schooner:FindFirstChild("Mizzenmast_CrowsNest", true) ~= nil, "Pirate Schooner must include Foremast, Mainmast & Mizzenmast Crow's Nests")
+		assert(schooner:FindFirstChild("SchoonerHeadrailUpper_L_1", true) ~= nil and schooner:FindFirstChild("BowCheekScroll_L_1", true) ~= nil, "Pirate Schooner must include curved gilded bow headrails & cheek scrollwork")
+		assert(schooner:FindFirstChild("FigureheadWing_L", true) ~= nil and schooner:FindFirstChild("SchoonerJibboom", true) ~= nil, "Pirate Schooner must include winged figurehead & stepped jibboom")
+		assert(schooner:FindFirstChild("ForeSquareRig_Course_CanvasBotC", true) ~= nil, "Pirate Schooner must include arched Course center clew for helm sightline")
 
-		-- Waist-high perimeter rails & flush bow jibs + smart shadow culling ratio
+		-- Waist-high perimeter rails, lowered cohesive sail proportions & flush bow jibs + smart shadow culling ratio
 		local hullSeat = schooner:FindFirstChild("HelmSeat", true)
 		local mainDeckFloor = schooner:FindFirstChild("WalkableMainDeckCollider", true)
+		local poopFloor = schooner:FindFirstChild("WalkableQuarterdeckFloor", true)
 		local topRailSample = schooner:FindFirstChild("SchoonerTopRail_4_L", true)
 		if mainDeckFloor and mainDeckFloor:IsA("BasePart") and topRailSample and topRailSample:IsA("BasePart") then
 			local railHeightAboveDeck = topRailSample.Position.Y - (mainDeckFloor.Position.Y + mainDeckFloor.Size.Y * 0.5)
 			assert(railHeightAboveDeck >= 3.2, string.format("SchoonerTopRail must be waist/chest height >= 3.2 studs above deck (got %.2f)", railHeightAboveDeck))
 		end
+		if poopFloor and poopFloor:IsA("BasePart") then
+			local boomClearance = mainGaffBoom.Position.Y - (poopFloor.Position.Y + poopFloor.Size.Y * 0.5)
+			assert(boomClearance >= 5.0 and boomClearance <= 8.0, string.format("Lowered MainGaff_Boom must clear Poop Deck by 5..8 studs (got %.2f)", boomClearance))
+		end
+		-- Verify BowspritBand_1..3 sit coaxially on the bowsprit centerline (no floating bands!)
+		local bsPart = schooner:FindFirstChild("SchoonerBowsprit", true)
+		local band2 = schooner:FindFirstChild("BowspritBand_2", true)
+		if bsPart and bsPart:IsA("BasePart") and band2 and band2:IsA("BasePart") then
+			local bsRel = bsPart.CFrame:PointToObjectSpace(band2.Position)
+			assert(math.abs(bsRel.X) < 0.15 and math.abs(bsRel.Y) < 0.15, string.format("BowspritBand_2 must sit coaxially on SchoonerBowsprit (relY=%.2f)", bsRel.Y))
+		end
 		local luff1 = schooner:FindFirstChild("BowInnerJib_LuffRope", true)
-		local luff2 = schooner:FindFirstChild("BowFlyingJib_LuffRope", true)
+		local luff3 = schooner:FindFirstChild("BowFlyingJib_LuffRope", true)
 		if luff1 and luff1:IsA("BasePart") then
 			assert(luff1.Position.Z < -15, "BowInnerJib_LuffRope must stay ahead of foremast on bowsprit")
 		end
-		if luff2 and luff2:IsA("BasePart") then
-			assert(luff2.Position.Z < -20, "BowFlyingJib_LuffRope must stay ahead of foremast on jibboom")
+		if luff3 and luff3:IsA("BasePart") then
+			assert(luff3.Position.Z < -20, "BowFlyingJib_LuffRope must stay ahead of foremast on jibboom")
 		end
 		local totalParts, shadowParts = 0, 0
 		for _, d in ipairs(schooner:GetDescendants()) do

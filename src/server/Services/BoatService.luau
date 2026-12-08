@@ -316,7 +316,7 @@ local function getBerthCFrame(plotId: number, boatId: string?): CFrame
 	end
 	-- Hug the wooden pier edge cleanly (~2 studs mooring clearance) so players board directly from dry wood!
 	local fwdClear = if boatId == "RoyalSchooner"
-		then 12.5
+		then 13.9
 		elseif boatId == "SolarYacht" then 9.0
 		elseif boatId == "Trawler" then 7.5
 		elseif boatId == "Motorboat" then 6.0
