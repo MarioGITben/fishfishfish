@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local TitlesConfig = require(Shared.Config.Titles)
+local TitleBadgeBuilder = require(Shared.Util.TitleBadgeBuilder)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -302,83 +303,21 @@ function TitleService.applyOverheadTitle(player: Player, data: DataService.Playe
 		return
 	end
 
-	-- Pure floating text BillboardGui (NO background frame/box!)
+	-- Pixel-Art Title Plaque BillboardGui (matches Inventory Titles Tab 1:1!)
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "HarborPlayerTitle"
 	bb.Adornee = head
 	bb.AlwaysOnTop = false -- CRITICAL: world BillboardGuis must keep AlwaysOnTop = false for crisp occlusion & Studio rendering
-	bb.MaxDistance = 64
-	bb.StudsOffset = Vector3.new(0, TITLE_OFFSET_Y, 0)
-	bb.Size = UDim2.fromOffset(310, 44)
+	bb.MaxDistance = 72
+	bb.StudsOffset = Vector3.new(0, TITLE_OFFSET_Y + 0.30, 0)
+	bb.Size = UDim2.fromOffset(250, 84)
 	bb.LightInfluence = 0
 	bb:SetAttribute("TitleId", def.id)
 	bb:SetAttribute("VfxStyle", def.vfxStyle)
-	bb:SetAttribute("BaseOffsetY", TITLE_OFFSET_Y)
+	bb:SetAttribute("BaseOffsetY", TITLE_OFFSET_Y + 0.30)
 	bb.Parent = head
 
-	local textStr = string.format("%s %s", def.icon, def.displayName)
-	local gradSeq = TitlesConfig.buildColorSequence(def)
-
-	-- Soft colored outer halo glow text behind the main letters (readability over sky & water without a box!)
-	local glowLbl = Instance.new("TextLabel")
-	glowLbl.Name = "TitleGlow"
-	glowLbl.Size = UDim2.fromScale(1, 1)
-	glowLbl.Position = UDim2.fromOffset(0, 1)
-	glowLbl.BackgroundTransparency = 1
-	glowLbl.Font = Enum.Font.FredokaOne
-	glowLbl.Text = textStr
-	glowLbl.TextColor3 = def.accentColor
-	glowLbl.TextTransparency = 0.56
-	glowLbl.TextScaled = true
-	glowLbl.TextXAlignment = Enum.TextXAlignment.Center
-	glowLbl.ZIndex = 1
-	glowLbl.Parent = bb
-
-	local glowStroke = Instance.new("UIStroke")
-	glowStroke.Name = "GlowStroke"
-	glowStroke.Color = def.particlePrimary
-	glowStroke.Thickness = 4.2
-	glowStroke.Transparency = 0.62
-	glowStroke.Parent = glowLbl
-
-	local padG = Instance.new("UIPadding")
-	padG.PaddingLeft = UDim.new(0, 8)
-	padG.PaddingRight = UDim.new(0, 8)
-	padG.PaddingTop = UDim.new(0, 4)
-	padG.PaddingBottom = UDim.new(0, 4)
-	padG.Parent = glowLbl
-
-	-- Crisp foreground floating title text tinted with per-title multi-stop UIGradient
-	local label = Instance.new("TextLabel")
-	label.Name = "TitleText"
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.FredokaOne
-	label.Text = textStr
-	label.TextColor3 = Color3.fromRGB(255, 255, 255)
-	label.TextScaled = true
-	label.TextXAlignment = Enum.TextXAlignment.Center
-	label.ZIndex = 2
-	label.Parent = bb
-
-	local pad = Instance.new("UIPadding")
-	pad.PaddingLeft = UDim.new(0, 8)
-	pad.PaddingRight = UDim.new(0, 8)
-	pad.PaddingTop = UDim.new(0, 4)
-	pad.PaddingBottom = UDim.new(0, 4)
-	pad.Parent = label
-
-	local grad = Instance.new("UIGradient")
-	grad.Name = "TitleGradient"
-	grad.Color = gradSeq
-	grad.Rotation = 0
-	grad.Parent = label
-
-	local textStroke = Instance.new("UIStroke")
-	textStroke.Color = Color3.fromRGB(8, 12, 22)
-	textStroke.Thickness = 2.4
-	textStroke.Transparency = 0.06
-	textStroke.Parent = label
+	TitleBadgeBuilder.build(def.id, bb, "Overhead")
 
 	CollectionService:AddTag(bb, TITLE_TAG)
 	attachTitleVfx(head, def)

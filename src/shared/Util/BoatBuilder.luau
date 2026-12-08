@@ -175,7 +175,7 @@ local function makeSeat(name: string, cf: CFrame, color: Color3, parent: Instanc
 	seat.BottomSurface = Enum.SurfaceType.Smooth
 	seat.Anchored = false
 	seat.Massless = true
-	seat.CanCollide = true
+	seat.CanCollide = false
 	seat.Disabled = false
 	if isDriver then
 		seat.HeadsUpDisplay = false
@@ -664,7 +664,7 @@ local function attachAnimatedSailBooms(visualRoot: BasePart, parent: Instance, s
 	local C_SAIL_SEAM = Color3.fromRGB(194, 184, 164)
 	local C_TAR_ROPE = Color3.fromRGB(32, 30, 30)
 
-	local tanRake = math.tan(math.rad(3.5))
+	local tanRake = 0
 
 	local function makeSailWedge(name: string, size: Vector3, cf: CFrame, col: Color3): WedgePart
 		local w = Instance.new("WedgePart")
@@ -689,7 +689,7 @@ local function attachAnimatedSailBooms(visualRoot: BasePart, parent: Instance, s
 	-- 1. FOREMAST (SailBoomPivot_1): 3 Tiered Seamless Forward-Facing Pirate Square Sails
 	------------------------------------------------------------------------
 	do
-		local foreBaseY = 7.60
+		local foreBaseY = 8.80
 		local foreMastZ = -8.4
 		local rakeOffsetZ = (foreBaseY - 2.15) * tanRake
 		local pivotC0 = CFrame.new(0, foreBaseY * sc, (foreMastZ + rakeOffsetZ - 0.52) * sc)
@@ -705,9 +705,9 @@ local function attachAnimatedSailBooms(visualRoot: BasePart, parent: Instance, s
 
 		local rigParts: { BasePart } = {}
 		local foreTiers = {
-			{ tag = "Course",     yardY = 7.8,  sailH = 7.2, yardW = 14.6, belly = 1.24, trim = true },
-			{ tag = "Topsail",    yardY = 14.4, sailH = 5.6, yardW = 11.8, belly = 0.96, trim = false },
-			{ tag = "Topgallant", yardY = 19.2, sailH = 4.0, yardW = 8.6,  belly = 0.72, trim = false },
+			{ tag = "Course",     yardY = 9.0,  sailH = 6.4, yardW = 14.6, belly = 1.24, trim = true },
+			{ tag = "Topsail",    yardY = 15.0, sailH = 5.2, yardW = 11.8, belly = 0.96, trim = false },
+			{ tag = "Topgallant", yardY = 19.8, sailH = 3.8, yardW = 8.6,  belly = 0.72, trim = false },
 		}
 
 		for _, tier in ipairs(foreTiers) do
@@ -836,10 +836,10 @@ local function attachAnimatedSailBooms(visualRoot: BasePart, parent: Instance, s
 	-- 2. MAINMAST (SailBoomPivot_2): Elevated Pirate Schooner Gaff Mainsail + Topsail (Clears Tall Poop Deck!)
 	------------------------------------------------------------------------
 	do
-		local mainBoomY = 11.40
+		local mainBoomY = 13.40
 		local mainMastZ = 2.8
-		local boomLen = 14.4
-		local luffH = 12.8
+		local boomLen = 12.8
+		local luffH = 11.2
 		local gaffLen = 10.4
 		local gaffRad = math.rad(28)
 		local topSailH = 8.8
@@ -976,9 +976,9 @@ local function attachAnimatedBowJibs(visualRoot: BasePart, parent: Instance, sca
 		local centerLocal = Vector3.new(0, (tack.Y + head.Y) * 0.5, (tack.Z + head.Z) * 0.5)
 		local offsetCF = CFrame.new(centerLocal * sc)
 		local layers = {
-			{ suffix = "Core",   dx = 0,            w = 0.24, col = C_SAIL_CANVAS, yaw = 0 },
-			{ suffix = "BellyA", dx = bellyX,       w = 0.16, col = C_SAIL_CANVAS, yaw = math.rad(4.0) },
-			{ suffix = "BellyB", dx = -bellyX * 0.4,w = 0.14, col = C_SAIL_SEAM,   yaw = math.rad(-2.8) },
+			{ suffix = "Core",   dx = 0,     w = 0.24, col = C_SAIL_CANVAS, yaw = 0 },
+			{ suffix = "BellyA", dx = 0.14,  w = 0.16, col = C_SAIL_CANVAS, yaw = 0 },
+			{ suffix = "BellyB", dx = -0.10, w = 0.14, col = C_SAIL_SEAM,   yaw = 0 },
 		}
 		for _, ly in ipairs(layers) do
 			local w = Instance.new("WedgePart")
@@ -1018,10 +1018,10 @@ local function attachAnimatedBowJibs(visualRoot: BasePart, parent: Instance, sca
 		wc.Parent = stay
 	end
 
-	-- Inner Fore Staysail (stays cleanly clear ahead of Foremast square sails Z <= -10.8)
-	make3DJibSail("BowInnerJib", Vector3.new(0, 4.90, -22.2), Vector3.new(0, 19.6, -10.8), 0.32)
+	-- Inner Fore Staysail (stays cleanly clear ahead of Foremast square sails Z <= -12.4)
+	make3DJibSail("BowInnerJib", Vector3.new(0, 4.90, -22.2), Vector3.new(0, 19.6, -12.4), 0.24)
 	-- Outer Flying Jib (sweeps from bowsprit tip up to Fore Topmast stay!)
-	make3DJibSail("BowFlyingJib", Vector3.new(0, 5.75, -28.4), Vector3.new(0, 26.2, -11.2), 0.40)
+	make3DJibSail("BowFlyingJib", Vector3.new(0, 5.75, -28.4), Vector3.new(0, 26.2, -12.8), 0.30)
 
 	local m6d = Instance.new("Motor6D")
 	m6d.Name = "JibRigPivot"
@@ -3560,9 +3560,9 @@ local function buildRoyalSchoonerVoxels(originCF: CFrame, _info: BoatsConfig.Boa
 	addSchoonerBrassLantern("SchoonerForemastLantern", Vector3.new(0, 20.6, -7.75), 30, 1.45, false, false)
 	addSchoonerBrassLantern("SchoonerMainmastLantern", Vector3.new(0, 23.0, 3.55), 34, 1.50, false, false)
 
-	-- 7. TALLER HISTORICAL MASTS + FENCED CROW'S NEST BASKETS + RATLINES + STAYS!
-	local rakeRad = math.rad(3.5)
-	local tanRake = math.tan(rakeRad)
+	-- 7. LASER-STRAIGHT HISTORICAL MASTS + FENCED CROW'S NEST BASKETS + RATLINES + STAYS!
+	local rakeRad = 0
+	local tanRake = 0
 	local masts = {
 		{ name = "Foremast", z = -8.4, lowerH = 18.0, topH = 9.8, baseR = 0.62, spreadW = 4.8, ratCount = 10 },
 		{ name = "Mainmast", z =  2.8, lowerH = 20.5, topH = 11.0, baseR = 0.66, spreadW = 5.2, ratCount = 11 },
@@ -3909,9 +3909,9 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 		-- 4 flush invisible co-op seats: Captain at Helm (flush on HelmSeatCushion!), 1 Forward Console Lounge, 2 Aft Transom Bench!
 		local seatsToHide: { BasePart } = {
 			makeSeat("DriverSeat", originCF * CFrame.new(0, 2.38 * boatScale - 0.37, 2.70 * boatScale), C_YELLOW, model, hull, true),
-			makeSeat("PassengerSeat1", originCF * CFrame.new(0, 1.82 * boatScale, -2.70 * boatScale), C_DARK, model, hull),
-			makeSeat("PassengerSeat2", originCF * CFrame.new(-1.55 * boatScale, 1.80 * boatScale, 7.65 * boatScale), C_DARK, model, hull),
-			makeSeat("PassengerSeat3", originCF * CFrame.new(1.55 * boatScale, 1.80 * boatScale, 7.65 * boatScale), C_DARK, model, hull),
+			makeSeat("PassengerSeat1", originCF * CFrame.new(0, 1.75 * boatScale - 0.35, -2.85 * boatScale), C_DARK, model, hull),
+			makeSeat("PassengerSeat2", originCF * CFrame.new(-1.55 * boatScale, 1.45 * boatScale, 7.65 * boatScale), C_DARK, model, hull),
+			makeSeat("PassengerSeat3", originCF * CFrame.new(1.55 * boatScale, 1.45 * boatScale, 7.65 * boatScale), C_DARK, model, hull),
 		}
 		for _, s in ipairs(seatsToHide) do
 			s.Transparency = 1

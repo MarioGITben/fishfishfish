@@ -42,18 +42,135 @@ local MAX_BOOST_FOV = 82
 local boatFovActive = false
 
 local mobileBoostHeld = false
+local mobileHelmActive = false
+local mobileHelmThrottle = 0
+local mobileHelmSteer = 0
 local localBoostCan = false
 local localBoostFuel = 1.0
 local localBoostActive = false
 local localBoostLabel = ""
+local localBoatSpeed = 0
 
 function BoatMotionController.setMobileBoostHeld(held: boolean)
 	mobileBoostHeld = held == true
 end
 
+function BoatMotionController.setMobileHelmInput(active: boolean, throttle: number?, steer: number?)
+	mobileHelmActive = active == true
+	if mobileHelmActive then
+		mobileHelmThrottle = math.clamp(throttle or 0, -1, 1)
+		mobileHelmSteer = math.clamp(steer or 0, -1, 1)
+	else
+		mobileHelmThrottle = 0
+		mobileHelmSteer = 0
+	end
+end
+
+local slingVelActive = Vector3.zero
+local slingSpinDir = 1
+local slingEndsAt = 0
+
+function BoatMotionController.applyWhirlpoolSlingshot(slingshotVel: Vector3, spinDir: number?)
+	slingVelActive = Vector3.new(slingshotVel.X, 0, slingshotVel.Z)
+	slingSpinDir = spinDir or 1
+	slingEndsAt = os.clock() + 1.15
+end
+
+function BoatMotionController.getLocalBoatSpeed(): number
+	return localBoatSpeed
+end
+
 function BoatMotionController.getLocalBoostStatus(): (boolean, number, boolean, string)
 	return localBoostCan, localBoostFuel, localBoostActive, localBoostLabel
 end
+
+type BoatAudioProfile = {
+	engineId: string,
+	idlePitch: number,
+	idleVol: number,
+	idlePulseHz: number,
+	basePitch: number,
+	pitchSpan: number,
+	boostPitch: number,
+	baseVol: number,
+	volSpan: number,
+	lowPassGain: number?,
+	wakeMult: number,
+	fxMult: number,
+}
+
+local BOAT_AUDIO_PROFILES: { [string]: BoatAudioProfile } = {
+	Rowboat = {
+		engineId = "rbxassetid://9114455247",
+		idlePitch = 0.66,
+		idleVol = 0.025,
+		idlePulseHz = 1.2,
+		basePitch = 0.78,
+		pitchSpan = 0.28,
+		boostPitch = 0.10,
+		baseVol = 0.04,
+		volSpan = 0.11,
+		lowPassGain = -6,
+		wakeMult = 0.65,
+		fxMult = 0.65,
+	},
+	Motorboat = {
+		engineId = "rbxasset://sounds/action_swim.mp3",
+		idlePitch = 0.38,
+		idleVol = 0.032,
+		idlePulseHz = 7.5,
+		basePitch = 0.56,
+		pitchSpan = 0.62,
+		boostPitch = 0.28,
+		baseVol = 0.05,
+		volSpan = 0.16,
+		lowPassGain = -8,
+		wakeMult = 1.0,
+		fxMult = 1.05,
+	},
+	Trawler = {
+		engineId = "rbxassetid://9126194638",
+		idlePitch = 0.25,
+		idleVol = 0.042,
+		idlePulseHz = 4.2,
+		basePitch = 0.34,
+		pitchSpan = 0.26,
+		boostPitch = 0.12,
+		baseVol = 0.06,
+		volSpan = 0.16,
+		lowPassGain = -12,
+		wakeMult = 1.20,
+		fxMult = 1.35,
+	},
+	SolarYacht = {
+		engineId = "rbxasset://sounds/action_swim.mp3",
+		idlePitch = 0.72,
+		idleVol = 0.016,
+		idlePulseHz = 1.8,
+		basePitch = 0.90,
+		pitchSpan = 0.48,
+		boostPitch = 0.24,
+		baseVol = 0.025,
+		volSpan = 0.09,
+		lowPassGain = -10,
+		wakeMult = 0.95,
+		fxMult = 1.40,
+	},
+	RoyalSchooner = {
+		engineId = "rbxassetid://9126015484",
+		idlePitch = 0.46,
+		idleVol = 0.028,
+		idlePulseHz = 0.9,
+		basePitch = 0.60,
+		pitchSpan = 0.34,
+		boostPitch = 0.16,
+		baseVol = 0.05,
+		volSpan = 0.15,
+		lowPassGain = -4,
+		wakeMult = 1.35,
+		fxMult = 1.75,
+	},
+}
 
 type BoatAnimEntry = {
 	model: Model,
@@ -91,6 +208,8 @@ type BoatAnimEntry = {
 	sternChurn: ParticleEmitter?,
 	wakeSound: Sound?,
 	engineSound: Sound?,
+	whirlpoolSound: Sound?,
+	audioProfile: BoatAudioProfile,
 	isMotorized: boolean,
 	boatId: string,
 	slotHash: number,
@@ -108,6 +227,8 @@ type BoatAnimEntry = {
 	-- Visual smoothing state
 	visRoll: number,
 	visPitch: number,
+	wpIntensity: number,
+	wpHeel: number,
 	oarPhase: number,
 	propAngle: number,
 	radarAngle: number,
@@ -362,6 +483,10 @@ end
 
 -- Reads VehicleSeat input first (PC/Mobile/Gamepad), with direct PC WASD/Arrow + ControlModule Touch fallback!
 local function readHelmInput(seat: VehicleSeat?): (number, number)
+	if mobileHelmActive then
+		return math.clamp(mobileHelmThrottle, -1, 1), math.clamp(mobileHelmSteer, -1, 1)
+	end
+
 	local throttle = if seat then seat.ThrottleFloat else 0
 	local steer = if seat then seat.SteerFloat else 0
 
@@ -456,26 +581,56 @@ local function trackBoat(model: Instance)
 		wakeSound = ws
 	end
 
+	local audioProfile = BOAT_AUDIO_PROFILES[boatId] or BOAT_AUDIO_PROFILES.Motorboat
+
 	local engineSound: Sound? = nil
-	if isMotorized then
-		local es = hull:FindFirstChild("BoatEngineHum") :: Sound?
-		if not es then
-			local hum = Instance.new("Sound")
-			hum.Name = "BoatEngineHum"
-			hum.SoundId = "rbxasset://sounds/action_swim.mp3"
-			hum.Looped = true
-			hum.Volume = 0
-			hum.PlaybackSpeed = 0.36
-			hum.RollOffMode = Enum.RollOffMode.Linear
-			hum.RollOffMinDistance = 10
-			hum.RollOffMaxDistance = 55
-			hum.Parent = hull
-			pcall(function()
-				hum:Play()
-			end)
-			es = hum
+	local es = hull:FindFirstChild("BoatEngineHum") :: Sound?
+	if not es then
+		local hum = Instance.new("Sound")
+		hum.Name = "BoatEngineHum"
+		hum.SoundId = audioProfile.engineId
+		hum.Looped = true
+		hum.Volume = 0
+		hum.PlaybackSpeed = audioProfile.basePitch
+		hum.RollOffMode = Enum.RollOffMode.Linear
+		hum.RollOffMinDistance = 12
+		hum.RollOffMaxDistance = 65
+		if audioProfile.lowPassGain then
+			local eq = Instance.new("EqualizerSoundEffect")
+			eq.HighGain = audioProfile.lowPassGain
+			eq.MidGain = -2
+			eq.LowGain = 3
+			eq.Parent = hum
 		end
-		engineSound = es
+		hum.Parent = hull
+		pcall(function()
+			hum:Play()
+		end)
+		es = hum
+	end
+	engineSound = es
+
+	local whirlpoolSound: Sound? = hull:FindFirstChild("CharybdisRoarSound") :: Sound?
+	if not whirlpoolSound then
+		local wpSnd = Instance.new("Sound")
+		wpSnd.Name = "CharybdisRoarSound"
+		wpSnd.SoundId = "rbxassetid://9126194638"
+		wpSnd.Looped = true
+		wpSnd.Volume = 0
+		wpSnd.PlaybackSpeed = 0.68
+		wpSnd.RollOffMode = Enum.RollOffMode.Linear
+		wpSnd.RollOffMinDistance = 16
+		wpSnd.RollOffMaxDistance = 90
+		local eq = Instance.new("EqualizerSoundEffect")
+		eq.HighGain = -10
+		eq.MidGain = 0
+		eq.LowGain = 4
+		eq.Parent = wpSnd
+		wpSnd.Parent = hull
+		pcall(function()
+			wpSnd:Play()
+		end)
+		whirlpoolSound = wpSnd
 	end
 
 	trackedBoats[model] = {
@@ -506,6 +661,8 @@ local function trackBoat(model: Instance)
 		sternChurn = if sternChurn and sternChurn:IsA("ParticleEmitter") then sternChurn else nil,
 		wakeSound = wakeSound,
 		engineSound = engineSound,
+		whirlpoolSound = whirlpoolSound,
+		audioProfile = audioProfile,
 		isMotorized = isMotorized,
 		boatId = boatId,
 		slotHash = plotId,
@@ -521,6 +678,8 @@ local function trackBoat(model: Instance)
 		helmYaw = extractYaw(hull.CFrame),
 		visRoll = 0,
 		visPitch = 0,
+		wpIntensity = 0,
+		wpHeel = 0,
 		oarPhase = 0,
 		propAngle = 0,
 		radarAngle = 0,
@@ -654,6 +813,7 @@ function BoatMotionController.Init()
 			if math.abs(entry.helmSpeed) < 0.35 and math.abs(targetSpeed) < 0.05 then
 				entry.helmSpeed = 0
 			end
+			localBoatSpeed = math.abs(entry.helmSpeed)
 
 			local turnSign = if entry.helmSpeed < -1.5 then -1 else 1
 			local targetTurn = -steer * maxTurnRate * turnSign
@@ -738,7 +898,19 @@ function BoatMotionController.Init()
 				desiredVel += wpForce.velocity
 				entry.helmYaw = wrapAngle(entry.helmYaw + wpForce.yawTorque * safeDt)
 			end
+			entry.wpIntensity = wpForce.intensity
+			entry.wpHeel = if wpForce.intensity > 0.15
+				then math.clamp(-wpForce.yawTorque * 0.11, -math.rad(8.5), math.rad(8.5))
+				else 0
 			model:SetAttribute("WhirlpoolIntensity", wpForce.intensity)
+
+			-- Client-synced Tangential Slingshot (whips hull around & flings out organically without server/client velocity fighting!)
+			local slingRem = slingEndsAt - os.clock()
+			if slingRem > 0 then
+				local alpha = math.clamp(slingRem / 1.15, 0, 1)
+				desiredVel += slingVelActive * alpha
+				entry.helmYaw = wrapAngle(entry.helmYaw + slingSpinDir * 4.5 * alpha * safeDt)
+			end
 
 			local yVel = (WATER_Y - entry.hull.Position.Y) * 14
 			if entry.linVel then
@@ -929,7 +1101,7 @@ function BoatMotionController.Init()
 				+ math.sin(tNow * 2.05 + entry.phase) * math.rad(0.6)
 			local waveSway = math.sin(tNow * 0.95 + entry.phase) * (0.10 * (1 - speedFrac * 0.7))
 
-			local targetRoll = math.clamp(-angVelY * 0.14, -math.rad(7.5), math.rad(7.5)) * math.max(0.25, speedFrac)
+			local targetRoll = math.clamp(-angVelY * 0.14, -math.rad(7.5), math.rad(7.5)) * math.max(0.25, speedFrac) + entry.wpHeel
 			local boostPitchBonus = if entry.isBoosting then math.rad(2.2) else 0
 			local targetPitch = math.rad(3.2) * math.clamp(signedSpeed / maxFwd, -0.35, 1) + boostPitchBonus
 			entry.visRoll += (targetRoll - entry.visRoll) * math.min(1, safeDt * 7.5)
@@ -1007,12 +1179,12 @@ function BoatMotionController.Init()
 							+ math.sin(tNow * 2.1) * math.rad(1.0 + (if entry.isBoosting then 1.4 else 0))
 						sb.motor.C0 = sb.base * CFrame.Angles(forwardBillowPitch, braceYaw + breezeBreath, 0)
 					else
-						local boostLean = if entry.isBoosting then math.rad(7.5) else 0
-						local windBase = math.rad(4.5 + speedFrac * 11.0) + boostLean
-						local breezeSway = math.sin(tNow * (1.30 + speedFrac * 1.55) + entry.phase + 0.8) * math.rad(4.2 + speedFrac * 3.4)
-						local turnTack = math.clamp(-turnSignal * 0.24, -math.rad(16), math.rad(16))
-						local galeRoll = (if entry.isBoosting then math.rad(2.4) else math.rad(0.8 * speedFrac)) * math.sin(tNow * 2.2)
-						sb.motor.C0 = sb.base * CFrame.Angles(0, windBase + breezeSway + turnTack, galeRoll)
+						local boostLean = if entry.isBoosting then math.rad(5.0) else 0
+						local windBase = math.rad(3.0 + speedFrac * 6.5) + boostLean
+						local breezeSway = math.sin(tNow * (1.30 + speedFrac * 1.55) + entry.phase + 0.8) * math.rad(2.8 + speedFrac * 2.2)
+						local turnTack = math.clamp(-turnSignal * 0.18, -math.rad(12), math.rad(12))
+						local galeRoll = (if entry.isBoosting then math.rad(2.0) else math.rad(0.8 * speedFrac)) * math.sin(tNow * 2.2)
+						sb.motor.C0 = sb.base * CFrame.Angles(0, math.clamp(windBase + breezeSway + turnTack, -math.rad(12), math.rad(12)), galeRoll)
 					end
 				end
 			end
@@ -1048,16 +1220,17 @@ function BoatMotionController.Init()
 				entry.propeller.C0 = entry.propBase * CFrame.Angles(entry.propAngle, 0, 0)
 			end
 
-			-- Smooth client-side Waterline Idle Ripples, Stern Churn, Wake Trail, Bow Spray & Speed-Scaled Audio!
-			local boostFxMult = if entry.isBoosting then 1.6 else 1.0
+			-- Smooth client-side Waterline Idle Ripples, Stern Churn, Wake Trail, Bow Spray & Per-Boat Speed-Scaled Audio!
+			local prof = entry.audioProfile
+			local boostFxMult = (if entry.isBoosting then 1.65 else 1.0) * prof.fxMult
 			if entry.wakeTrail then
-				entry.wakeTrail.Enabled = speedMag > 4.0
+				entry.wakeTrail.Enabled = speedMag > 3.5
 			end
 			if entry.bowSpray then
-				entry.bowSpray.Rate = if speedMag > 8.0 then math.floor((6 + speedFrac * 28) * boostFxMult) else 0
+				entry.bowSpray.Rate = if speedMag > 7.0 then math.floor((6 + speedFrac * 26) * boostFxMult) else 0
 			end
 			if entry.idleRipple then
-				entry.idleRipple.Rate = math.floor(5 + speedFrac * 7)
+				entry.idleRipple.Rate = math.floor((5 + speedFrac * 7) * math.max(0.8, prof.fxMult * 0.7))
 			end
 			if entry.sternChurn then
 				entry.sternChurn.Rate = if speedMag > 2.0
@@ -1066,14 +1239,28 @@ function BoatMotionController.Init()
 					else 0
 			end
 			if entry.wakeSound and entry.wakeSound.Parent then
-				local targetVol = if sfxMuted or speedMag < 2.0 then 0 else (0.04 + speedFrac * 0.22) * (if entry.isBoosting then 1.25 else 1.0)
+				local targetVol = if sfxMuted or speedMag < 2.0 then 0 else (0.04 + speedFrac * 0.20) * prof.wakeMult * (if entry.isBoosting then 1.25 else 1.0)
 				entry.wakeSound.Volume += (targetVol - entry.wakeSound.Volume) * math.min(1, safeDt * 6)
-				entry.wakeSound.PlaybackSpeed = 0.65 + speedFrac * 0.58 + (if entry.isBoosting then 0.22 else 0)
+				entry.wakeSound.PlaybackSpeed = 0.65 + speedFrac * 0.56 + (if entry.isBoosting then 0.22 else 0)
 			end
 			if entry.engineSound and entry.engineSound.Parent then
-				local targetEng = if sfxMuted or speedMag < 2.0 then 0 else (0.03 + speedFrac * 0.13) * (if entry.isBoosting then 1.35 else 1.0)
-				entry.engineSound.Volume += (targetEng - entry.engineSound.Volume) * math.min(1, safeDt * 6)
-				entry.engineSound.PlaybackSpeed = 0.34 + speedFrac * 0.42 + (if entry.isBoosting then 0.24 else 0)
+				if speedMag < 1.8 then
+					local idlePulse = 0.78 + 0.22 * math.sin(tNow * prof.idlePulseHz * math.pi * 2)
+					local targetIdle = if sfxMuted then 0 else prof.idleVol * idlePulse
+					entry.engineSound.Volume += (targetIdle - entry.engineSound.Volume) * math.min(1, safeDt * 5)
+					entry.engineSound.PlaybackSpeed = prof.idlePitch
+				else
+					local oarPulse = if entry.boatId == "Rowboat" then (0.55 + 0.45 * math.max(0, math.sin(tNow * 6.5))) else 1.0
+					local targetEng = if sfxMuted then 0 else (prof.baseVol + speedFrac * prof.volSpan) * oarPulse * (if entry.isBoosting then 1.35 else 1.0)
+					entry.engineSound.Volume += (targetEng - entry.engineSound.Volume) * math.min(1, safeDt * 6)
+					entry.engineSound.PlaybackSpeed = prof.basePitch + speedFrac * prof.pitchSpan + (if entry.isBoosting then prof.boostPitch else 0)
+				end
+			end
+			if entry.whirlpoolSound and entry.whirlpoolSound.Parent then
+				local wpInt = tonumber(model:GetAttribute("WhirlpoolIntensity")) or entry.wpIntensity or 0
+				local targetWpVol = if sfxMuted or wpInt < 0.08 then 0 else math.clamp(wpInt * 0.34, 0, 0.34)
+				entry.whirlpoolSound.Volume += (targetWpVol - entry.whirlpoolSound.Volume) * math.min(1, safeDt * 5)
+				entry.whirlpoolSound.PlaybackSpeed = 0.64 + wpInt * 0.26
 			end
 		end
 

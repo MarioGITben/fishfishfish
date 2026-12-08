@@ -23,6 +23,7 @@ local NetsConfig = require(Shared.Config.Nets)
 local HarborConfig = require(Shared.Config.Harbor)
 local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 local TitlesConfig = require(Shared.Config.Titles)
+local TitleBadgeBuilder = require(Shared.Util.TitleBadgeBuilder)
 local Progression = require(Shared.Config.Progression)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
@@ -1736,7 +1737,7 @@ function BagController.refresh(state: any)
 		order += 1
 		local banner = ChunkyUI.createPanel({
 			name = "EquippedTitleBanner",
-			size = UDim2.new(1, -8, 0, 46),
+			size = UDim2.new(1, -8, 0, if eqDef then 64 else 46),
 			position = UDim2.new(0, 0, 0, 0),
 			bgColor = Palette.Colors.DarkInnerBg,
 			cornerRadius = UDim.new(0, 10),
@@ -1747,15 +1748,28 @@ function BagController.refresh(state: any)
 		})
 		banner.LayoutOrder = order
 
+		if eqDef then
+			local badgeBox = Instance.new("Frame")
+			badgeBox.Name = "EquippedBadgeHolder"
+			badgeBox.Size = UDim2.fromOffset(170, 56)
+			badgeBox.Position = UDim2.new(0, 10, 0.5, 0)
+			badgeBox.AnchorPoint = Vector2.new(0, 0.5)
+			badgeBox.BackgroundTransparency = 1
+			badgeBox.ZIndex = 28
+			badgeBox.Parent = banner
+			TitleBadgeBuilder.build(eqDef.id, badgeBox, "Banner", 30)
+		end
+
 		local bannerLbl = ChunkyUI.createLabel({
 			name = "EqTitleLbl",
 			text = if eqDef
-				then string.format("Overhead Title: %s %s  ✨", eqDef.icon, eqDef.displayName)
+				then string.format("Equipped Overhead Title: %s", eqDef.displayName)
 				else "Overhead Title: None — Unlock a prestige title below!",
-			size = UDim2.new(1, -16, 1, 0),
-			position = UDim2.new(0, 8, 0, 0),
+			size = UDim2.new(1, if eqDef then -196 else -16, 1, 0),
+			position = UDim2.new(0, if eqDef then 188 else 8, 0, 0),
 			textColor = if eqDef then Color3.fromRGB(255, 255, 255) else Palette.Colors.DarkMutedText,
-			textSize = 15,
+			textSize = 14,
+			xAlign = if eqDef then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center,
 			parent = banner,
 			zIndex = 28,
 			stroke = true,
@@ -1775,7 +1789,7 @@ function BagController.refresh(state: any)
 				local isEq = (eqDef ~= nil and eqDef.id == def.id)
 				local row = ChunkyUI.createPanel({
 					name = "TitleRow_" .. def.id,
-					size = UDim2.new(1, -8, 0, 78),
+					size = UDim2.new(1, -8, 0, 92),
 					position = UDim2.new(0, 0, 0, 0),
 					bgColor = Palette.Colors.DarkCardBg,
 					cornerRadius = UDim.new(0, 11),
@@ -1786,21 +1800,33 @@ function BagController.refresh(state: any)
 				})
 				row.LayoutOrder = order
 
-				attachInlineModelPreview(
-					row,
-					{ kind = "Title", id = def.id },
-					if isEq then Palette.Colors.HarborBrass elseif unlocked then def.color else Palette.Colors.PixelBorder,
-					62,
-					not unlocked
-				)
+				-- Live Pixel-Art Title Badge preview matching overhead display 1:1!
+				local badgeHolder = Instance.new("Frame")
+				badgeHolder.Name = "TitleBadgePreview"
+				badgeHolder.Size = UDim2.fromOffset(172, 68)
+				badgeHolder.Position = UDim2.new(0, 10, 0.5, 0)
+				badgeHolder.AnchorPoint = Vector2.new(0, 0.5)
+				badgeHolder.BackgroundTransparency = 1
+				badgeHolder.ZIndex = 28
+				badgeHolder.Parent = row
+				local badgeFrame = TitleBadgeBuilder.build(def.id, badgeHolder, "Card", 30)
+				if not unlocked then
+					for _, desc in ipairs(badgeFrame:GetDescendants()) do
+						if desc:IsA("GuiObject") and desc.BackgroundTransparency < 1 then
+							desc.BackgroundTransparency = math.min(0.85, desc.BackgroundTransparency + 0.35)
+						elseif desc:IsA("TextLabel") then
+							desc.TextTransparency = 0.45
+						end
+					end
+				end
 
 				local tLbl = ChunkyUI.createLabel({
 					name = "Title",
 					text = string.format("%s %s", def.icon, def.displayName),
-					size = UDim2.new(1, -204, 0, 26),
-					position = UDim2.new(0, 80, 0, 8),
+					size = UDim2.new(1, -308, 0, 24),
+					position = UDim2.new(0, 190, 0, 10),
 					textColor = if unlocked then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(185, 192, 206),
-					textSize = 16,
+					textSize = 14,
 					xAlign = Enum.TextXAlignment.Left,
 					parent = row,
 					zIndex = 28,
@@ -1815,9 +1841,9 @@ function BagController.refresh(state: any)
 				local progTxt = TitlesConfig.getProgressText(def.id, state)
 				local sLbl = ChunkyUI.createLabel({
 					name = "Sub",
-					text = if unlocked then (def.requirementText .. "  •  ✨ Floating VFX") else progTxt,
-					size = UDim2.new(1, -204, 0, 34),
-					position = UDim2.new(0, 80, 0, 36),
+					text = if unlocked then (def.requirementText .. "  •  ✨ Pixel Plaque") else progTxt,
+					size = UDim2.new(1, -308, 0, 44),
+					position = UDim2.new(0, 190, 0, 36),
 					textColor = if unlocked then Color3.fromRGB(168, 236, 186) else Palette.Colors.DarkMutedText,
 					textSize = 11,
 					xAlign = Enum.TextXAlignment.Left,

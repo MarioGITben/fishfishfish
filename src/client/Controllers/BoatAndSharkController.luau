@@ -12,6 +12,7 @@ local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -27,6 +28,7 @@ local BoatBuilder = require(Shared.Util.BoatBuilder)
 local HarborPropBuilder = require(Shared.Util.HarborPropBuilder)
 local VoxelFishEngine = require(Shared.Util.VoxelFishEngine)
 local GreatWhiteShark = require(Shared.Util.FishModels.GreatWhiteShark)
+local MessinaHammerhead = require(Shared.Util.FishModels.MessinaHammerhead)
 
 local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
@@ -86,8 +88,14 @@ local wasInDeepOcean = false
 local wasInDeepHotspot = false
 local mythicColorCorr: ColorCorrectionEffect? = nil
 local deepOceanColorCorr: ColorCorrectionEffect? = nil
+local underwaterColorCorr: ColorCorrectionEffect? = nil
+local underwaterBlur: BlurEffect? = nil
+local underwaterMuffle: EqualizerSoundEffect? = nil
+local wasUnderwater = false
 local baseAtmoDensity: number? = nil
 local baseAtmoHaze: number? = nil
+local baseAtmoColor: Color3? = nil
+local baseAtmoDecay: Color3? = nil
 
 local hotSpotModel: Model? = nil
 local deepHotspotPositions: { Vector3 } = {}
@@ -240,10 +248,16 @@ local function spawnAmbientSharks()
 		{ center = Vector3.new(1420, -0.45, 40),    radius = 42, speed = -0.52, angle = 2.1 },
 		{ center = Vector3.new(-1680,-0.45, -60),   radius = 42, speed = 0.52, angle = 3.7 },
 		{ center = Vector3.new(-120, -0.45, 1520),  radius = 42, speed = -0.50, angle = 5.0 },
+		-- 4 Messina Straits Mediterranean Hammerhead Sharks patrolling the trench & channels!
+		{ center = Vector3.new(3850, -0.45, -4020), radius = 48, speed = 0.56, angle = 0.6, species = "MessinaHammerhead" },
+		{ center = Vector3.new(4180, -0.45, -4320), radius = 52, speed = -0.54, angle = 2.4, species = "MessinaHammerhead" },
+		{ center = Vector3.new(4520, -0.45, -4120), radius = 46, speed = 0.58, angle = 4.1, species = "MessinaHammerhead" },
+		{ center = Vector3.new(4020, -0.45, -4680), radius = 50, speed = -0.52, angle = 5.3, species = "MessinaHammerhead" },
 	}
 	for i, orb in ipairs(orbits) do
-		local shark = GreatWhiteShark.buildOceanShark(1.0, false)
-		shark.Name = "AmbientGreatWhite_" .. tostring(i)
+		local isHammerhead = (orb :: any).species == "MessinaHammerhead"
+		local shark = if isHammerhead then MessinaHammerhead.buildOceanShark(1.05, false) else GreatWhiteShark.buildOceanShark(1.0, false)
+		shark.Name = (if isHammerhead then "AmbientHammerhead_" else "AmbientGreatWhite_") .. tostring(i)
 		local tailWag = VoxelFishEngine.captureTailWagState(shark)
 		attachWaterlineWake(shark, 1.0)
 		shark.Parent = fxFolder
@@ -554,22 +568,53 @@ local function spawnAmbientSharks()
 			end
 		end
 
-		-- Animate Straits of Messina: 5 Charybdis Whirlpools (with 10s Surge/Lull), Faro Point Lighthouse Beam
+		-- Animate Straits of Messina: 12 360° Charybdis Whirlpools (distance-culled, 10s Surge/Lull foam modulation), Faro Point Lighthouse Beam
 		local messinaRoot = workspace:FindFirstChild("MessinaStraitsZone")
 		if messinaRoot then
+			local cam = workspace.CurrentCamera
+			local camPos = if cam then cam.CFrame.Position else nil
 			local period = math.max(1, ZonesConfig.MessinaStraits.TidalPeriodSeconds or 10)
 			local sWave = math.sin((workspace:GetServerTimeNow() / period) * math.pi * 2)
-			local surgeMult = 0.98 + 0.35 * sWave
+			local surge01 = (sWave + 1) * 0.5
+			local surgeMult = 0.85 + 0.45 * surge01
 
 			local wpFolder = messinaRoot:FindFirstChild("MessinaWhirlpools")
 			if wpFolder then
 				for _, vModel in ipairs(wpFolder:GetChildren()) do
 					local dir = if vModel:GetAttribute("Clockwise") == false then -1 else 1
-					for _, ring in ipairs(vModel:GetChildren()) do
-						if ring:IsA("BasePart") then
-							local baseRate = tonumber(ring:GetAttribute("SpinRate"))
-							if baseRate then
-								ring.CFrame = CFrame.new(ring.Position) * CFrame.Angles(0, tNow * baseRate * dir * surgeMult, 0)
+					local vx = tonumber(vModel:GetAttribute("CenterX"))
+					local vz = tonumber(vModel:GetAttribute("CenterZ"))
+					local distSq = 0
+					local isNearBeam = true
+					local isNearMist = true
+					if camPos and vx and vz then
+						local dx = camPos.X - vx
+						local dz = camPos.Z - vz
+						distSq = dx * dx + dz * dz
+						isNearBeam = distSq <= (950 * 950)
+						isNearMist = distSq <= (480 * 480)
+					end
+
+					for _, child in ipairs(vModel:GetChildren()) do
+						if child:IsA("BasePart") then
+							for _, sub in ipairs(child:GetChildren()) do
+								if sub:IsA("ParticleEmitter") then
+									sub.Enabled = isNearMist
+								elseif sub:IsA("Beam") then
+									sub.Enabled = isNearBeam
+									if isNearBeam then
+										local baseW = tonumber(sub:GetAttribute("BaseWidth0")) or 3.2
+										sub.Width0 = baseW * (0.72 + 0.36 * surge01)
+									end
+								elseif sub:IsA("Attachment") then
+									local sRad = tonumber(sub:GetAttribute("SpiralRad"))
+									local sAng0 = tonumber(sub:GetAttribute("SpiralAng0"))
+									local sRate = tonumber(sub:GetAttribute("SpiralRate"))
+									if isNearBeam and sRad and sAng0 and sRate then
+										local a = sAng0 + tNow * sRate * dir * surgeMult
+										sub.Position = Vector3.new(math.cos(a) * sRad, 0.08, math.sin(a) * sRad)
+									end
+								end
 							end
 						end
 					end
@@ -582,16 +627,100 @@ local function spawnAmbientSharks()
 				lhPivot.CFrame = CFrame.new(lhPivot.Position) * CFrame.Angles(0, tNow * 0.65, 0)
 			end
 		end
+
+		-- Zero-Part Realistic Underwater Camera Atmosphere + Muffled Audio + Plunge Cue (when camera dips below Y = 0.25)
+		local camNow = workspace.CurrentCamera
+		local isSubmerged = if camNow then camNow.CFrame.Position.Y < 0.25 else false
+		if isSubmerged ~= wasUnderwater then
+			wasUnderwater = isSubmerged
+			EffectsController.playSound("Splash")
+			if not underwaterColorCorr then
+				local cc = Instance.new("ColorCorrectionEffect")
+				cc.Name = "UnderwaterColorCorr"
+				cc.TintColor = Color3.fromRGB(78, 172, 212)
+				cc.Brightness = -0.08
+				cc.Contrast = 0.08
+				cc.Saturation = -0.10
+				cc.Enabled = false
+				cc.Parent = Lighting
+				underwaterColorCorr = cc
+			end
+			if not underwaterBlur then
+				local bl = Instance.new("BlurEffect")
+				bl.Name = "UnderwaterBlur"
+				bl.Size = 5
+				bl.Enabled = false
+				bl.Parent = Lighting
+				underwaterBlur = bl
+			end
+			if not underwaterMuffle then
+				local eq = Instance.new("EqualizerSoundEffect")
+				eq.Name = "UnderwaterAudioMuffle"
+				eq.HighGain = -22
+				eq.MidGain = -6
+				eq.LowGain = 2
+				eq.Enabled = false
+				eq.Parent = SoundService
+				underwaterMuffle = eq
+			end
+			if underwaterColorCorr then
+				underwaterColorCorr.Enabled = isSubmerged
+			end
+			if underwaterBlur then
+				underwaterBlur.Enabled = isSubmerged
+			end
+			if underwaterMuffle then
+				underwaterMuffle.Enabled = isSubmerged
+			end
+			local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
+			if atmo then
+				if baseAtmoDensity == nil then
+					baseAtmoDensity = atmo.Density
+					baseAtmoHaze = atmo.Haze
+					baseAtmoColor = atmo.Color
+					baseAtmoDecay = atmo.Decay
+				end
+				if isSubmerged then
+					atmo.Density = 0.68
+					atmo.Haze = 6.5
+					atmo.Color = Color3.fromRGB(16, 68, 98)
+					atmo.Decay = Color3.fromRGB(8, 28, 48)
+				else
+					atmo.Density = baseAtmoDensity or 0.26
+					atmo.Haze = baseAtmoHaze or 1.4
+					atmo.Color = baseAtmoColor or Color3.fromRGB(190, 224, 248)
+					atmo.Decay = baseAtmoDecay or Color3.fromRGB(120, 170, 210)
+				end
+			end
+		end
+
+		-- Storm -> Calm Trench camera turbulence when fighting the 360° Charybdis Maelstrom
+		local lpChar = localPlayer.Character
+		local lpHum = if lpChar then lpChar:FindFirstChildOfClass("Humanoid") else nil
+		if lpHum and isSeatedInBoat then
+			local boatsF = workspace:FindFirstChild("PlayerBoats")
+			local myB = if boatsF then boatsF:FindFirstChild("Boat_" .. tostring(localPlayer.UserId)) else nil
+			local wpInt = if myB then tonumber(myB:GetAttribute("WhirlpoolIntensity")) or 0 else 0
+			if wpInt >= 0.20 then
+				local shake = wpInt * 0.35
+				lpHum.CameraOffset = Vector3.new(math.sin(tNow * 23) * shake, math.cos(tNow * 19) * shake * 0.7, 0)
+			elseif lpHum.CameraOffset.Magnitude > 0.01 then
+				lpHum.CameraOffset = Vector3.zero
+			end
+		end
 	end)
 end
 
 -- Dramatic breaching Great White Shark attack animation with open toothed jaws, wake trail & live target homing!
 -- If `startOrigin` is supplied (from an active circling/tailgating Stalker Shark), the shark lunges directly out of its orbit!
-local function animateSharkCharge(targetPos: Vector3, duration: number, startOrigin: Vector3?)
-	local shark = GreatWhiteShark.buildOceanShark(1.25, true)
-	shark.Name = "ChargingGreatWhite"
+local function animateSharkCharge(targetPos: Vector3, duration: number, startOrigin: Vector3?, species: string?)
+	local isHammerhead = (species == "MessinaHammerhead")
+	local shark = if isHammerhead
+		then MessinaHammerhead.buildOceanShark(1.30, true)
+		else GreatWhiteShark.buildOceanShark(1.25, true)
+	shark.Name = if isHammerhead then "ChargingHammerhead" else "ChargingGreatWhite"
 	local tailWag = VoxelFishEngine.captureTailWagState(shark)
-	attachWaterlineWake(shark, 1.25)
+	attachWaterlineWake(shark, if isHammerhead then 1.30 else 1.25)
 	shark.Parent = fxFolder
 
 	local startPos = if startOrigin
@@ -1629,12 +1758,451 @@ function BoatAndSharkController.Init()
 		end
 	end
 
+		-- 2C. Dedicated Tiered Mobile Driving HUD (Level 1 Arrows | Level 2-5 Interactive Rotating Helm + Right-Side Boost & Throttle + Cruise + Speedometer)
+		local mobileDriveHud = Instance.new("Frame")
+		mobileDriveHud.Name = "MobileDriveHud"
+		mobileDriveHud.Size = UDim2.fromScale(1, 1)
+		mobileDriveHud.BackgroundTransparency = 1
+		mobileDriveHud.Visible = false
+		mobileDriveHud.ZIndex = 34
+		mobileDriveHud.Parent = overlayGui
+
+		-- Speedometer Pill (Center-Bottom)
+		local speedoPill = Instance.new("Frame")
+		speedoPill.Name = "SpeedometerPill"
+		speedoPill.Size = UDim2.fromOffset(104, 30)
+		speedoPill.Position = UDim2.new(0.5, 0, 1, -22)
+		speedoPill.AnchorPoint = Vector2.new(0.5, 1)
+		speedoPill.BackgroundColor3 = Palette.Colors.DarkPanelBg
+		speedoPill.BorderSizePixel = 0
+		speedoPill.ZIndex = 35
+		speedoPill.Parent = mobileDriveHud
+		local speedoStroke = ChunkyUI.addStroke(speedoPill, 2, Palette.Colors.OutlineDark)
+		local speedoLbl = ChunkyUI.createLabel({
+			name = "SpeedText",
+			text = "0 KTS",
+			size = UDim2.fromScale(1, 1),
+			textColor = Color3.fromRGB(232, 244, 255),
+			textSize = 14,
+			font = Palette.Fonts.Heading,
+			parent = speedoPill,
+			zIndex = 36,
+			stroke = true,
+		})
+
+		-- Level 1 Boat: Left/Right Arrow Steering Cluster (Bottom-Left)
+		local lv1ArrowBox = Instance.new("Frame")
+		lv1ArrowBox.Name = "Lv1ArrowSteer"
+		lv1ArrowBox.Size = UDim2.fromOffset(144, 68)
+		lv1ArrowBox.Position = UDim2.new(0, 18, 1, -22)
+		lv1ArrowBox.AnchorPoint = Vector2.new(0, 1)
+		lv1ArrowBox.BackgroundTransparency = 1
+		lv1ArrowBox.ZIndex = 35
+		lv1ArrowBox.Parent = mobileDriveHud
+
+		local function mkDriveBtn(name: string, text: string, size: UDim2, pos: UDim2, anchor: Vector2, bgCol: Color3, parentInst: Instance): (TextButton, UIStroke)
+			local btn = Instance.new("TextButton")
+			btn.Name = name
+			btn.Size = size
+			btn.Position = pos
+			btn.AnchorPoint = anchor
+			btn.BackgroundColor3 = bgCol
+			btn.BorderSizePixel = 0
+			btn.Text = text
+			btn.FontFace = Palette.Fonts.Heading
+			btn.TextSize = 22
+			btn.TextColor3 = Color3.fromRGB(246, 250, 255)
+			btn.AutoButtonColor = false
+			btn.ZIndex = 36
+			btn.Parent = parentInst
+			local st = ChunkyUI.addStroke(btn, 2.5, Palette.Colors.OutlineDark)
+			return btn, st
+		end
+
+		local arrowLeftBtn, arrowLeftStroke = mkDriveBtn("ArrowLeftBtn", "◀", UDim2.fromOffset(66, 66), UDim2.fromOffset(0, 0), Vector2.new(0, 0), Palette.Colors.DarkCardBg, lv1ArrowBox)
+		local arrowRightBtn, arrowRightStroke = mkDriveBtn("ArrowRightBtn", "▶", UDim2.fromOffset(66, 66), UDim2.fromOffset(76, 0), Vector2.new(0, 0), Palette.Colors.DarkCardBg, lv1ArrowBox)
+
+		-- Level 2-5 Boats: Interactive Rotating Ship's Helm (Bottom-Left)
+		local helmContainer = Instance.new("Frame")
+		helmContainer.Name = "HelmSteerContainer"
+		helmContainer.Size = UDim2.fromOffset(140, 152)
+		helmContainer.Position = UDim2.new(0, 18, 1, -18)
+		helmContainer.AnchorPoint = Vector2.new(0, 1)
+		helmContainer.BackgroundTransparency = 1
+		helmContainer.ZIndex = 35
+		helmContainer.Parent = mobileDriveHud
+
+		local rudderBg = Instance.new("Frame")
+		rudderBg.Name = "RudderTrack"
+		rudderBg.Size = UDim2.fromOffset(100, 8)
+		rudderBg.Position = UDim2.new(0.5, 0, 0, 2)
+		rudderBg.AnchorPoint = Vector2.new(0.5, 0)
+		rudderBg.BackgroundColor3 = Palette.Colors.DarkInnerBg
+		rudderBg.BorderSizePixel = 0
+		rudderBg.ZIndex = 36
+		rudderBg.Parent = helmContainer
+		ChunkyUI.addStroke(rudderBg, 1.5, Palette.Colors.OutlineDark)
+		local rudderPip = Instance.new("Frame")
+		rudderPip.Name = "RudderPip"
+		rudderPip.Size = UDim2.fromOffset(10, 10)
+		rudderPip.Position = UDim2.fromScale(0.5, 0.5)
+		rudderPip.AnchorPoint = Vector2.new(0.5, 0.5)
+		rudderPip.BackgroundColor3 = Palette.Colors.HeaderSky
+		rudderPip.BorderSizePixel = 0
+		rudderPip.ZIndex = 37
+		rudderPip.Parent = rudderBg
+
+		local helmTouchPad = Instance.new("TextButton")
+		helmTouchPad.Name = "HelmTouchPad"
+		helmTouchPad.Size = UDim2.fromOffset(132, 132)
+		helmTouchPad.Position = UDim2.new(0.5, 0, 1, 0)
+		helmTouchPad.AnchorPoint = Vector2.new(0.5, 1)
+		helmTouchPad.BackgroundColor3 = Palette.Colors.DarkPanelBg
+		helmTouchPad.BackgroundTransparency = 0.25
+		helmTouchPad.BorderSizePixel = 0
+		helmTouchPad.Text = ""
+		helmTouchPad.AutoButtonColor = false
+		helmTouchPad.ZIndex = 36
+		helmTouchPad.Parent = helmContainer
+		local helmCorner = Instance.new("UICorner")
+		helmCorner.CornerRadius = UDim.new(1, 0)
+		helmCorner.Parent = helmTouchPad
+		local helmPadStroke = ChunkyUI.addStroke(helmTouchPad, 2.5, Palette.Colors.OutlineDark)
+
+		local helmWheel = Instance.new("Frame")
+		helmWheel.Name = "HelmWheelGraphic"
+		helmWheel.Size = UDim2.fromOffset(112, 112)
+		helmWheel.Position = UDim2.fromScale(0.5, 0.5)
+		helmWheel.AnchorPoint = Vector2.new(0.5, 0.5)
+		helmWheel.BackgroundTransparency = 1
+		helmWheel.ZIndex = 37
+		helmWheel.Parent = helmTouchPad
+
+		local helmRim = Instance.new("Frame")
+		helmRim.Name = "HelmRim"
+		helmRim.Size = UDim2.fromOffset(88, 88)
+		helmRim.Position = UDim2.fromScale(0.5, 0.5)
+		helmRim.AnchorPoint = Vector2.new(0.5, 0.5)
+		helmRim.BackgroundTransparency = 1
+		helmRim.ZIndex = 37
+		helmRim.Parent = helmWheel
+		local rimCorner = Instance.new("UICorner")
+		rimCorner.CornerRadius = UDim.new(1, 0)
+		rimCorner.Parent = helmRim
+		local helmRimStroke = ChunkyUI.addStroke(helmRim, 6, Color3.fromRGB(168, 186, 208))
+
+		local helmSpokes: { Frame } = {}
+		for sIdx = 1, 4 do
+			local spoke = Instance.new("Frame")
+			spoke.Name = "Spoke_" .. sIdx
+			spoke.Size = UDim2.fromOffset(106, 6)
+			spoke.Position = UDim2.fromScale(0.5, 0.5)
+			spoke.AnchorPoint = Vector2.new(0.5, 0.5)
+			spoke.Rotation = (sIdx - 1) * 45
+			spoke.BackgroundColor3 = Color3.fromRGB(168, 186, 208)
+			spoke.BorderSizePixel = 0
+			spoke.ZIndex = 36
+			spoke.Parent = helmWheel
+			table.insert(helmSpokes, spoke)
+		end
+
+		local helmHub = Instance.new("Frame")
+		helmHub.Name = "HelmHub"
+		helmHub.Size = UDim2.fromOffset(26, 26)
+		helmHub.Position = UDim2.fromScale(0.5, 0.5)
+		helmHub.AnchorPoint = Vector2.new(0.5, 0.5)
+		helmHub.BackgroundColor3 = Palette.Colors.HarborBrass
+		helmHub.BorderSizePixel = 0
+		helmHub.ZIndex = 38
+		helmHub.Parent = helmWheel
+		local hubCorner = Instance.new("UICorner")
+		hubCorner.CornerRadius = UDim.new(1, 0)
+		hubCorner.Parent = helmHub
+		ChunkyUI.addStroke(helmHub, 2, Palette.Colors.OutlineDark)
+
+		local function applyHelmTheme(boatId: string)
+			local rimCol = Color3.fromRGB(168, 186, 208)
+			local hubCol = Palette.Colors.HeaderSky
+			if boatId == "SolarYacht" then
+				rimCol = Color3.fromRGB(244, 246, 250)
+				hubCol = Palette.Colors.HarborBrass
+			elseif boatId == "RoyalSchooner" then
+				rimCol = Color3.fromRGB(148, 86, 42)
+				hubCol = Palette.Colors.HarborBrass
+			end
+			helmRimStroke.Color = rimCol
+			helmHub.BackgroundColor3 = hubCol
+			for _, sp in ipairs(helmSpokes) do
+				sp.BackgroundColor3 = rimCol
+			end
+		end
+
+		-- Right-Side Throttle + Cruise + Boost Cluster (Bottom-Right, clear of Roblox Jump)
+		local rightDriveBox = Instance.new("Frame")
+		rightDriveBox.Name = "RightDriveCluster"
+		rightDriveBox.Size = UDim2.fromOffset(154, 154)
+		rightDriveBox.Position = UDim2.new(1, -18, 1, -98)
+		rightDriveBox.AnchorPoint = Vector2.new(1, 1)
+		rightDriveBox.BackgroundTransparency = 1
+		rightDriveBox.ZIndex = 35
+		rightDriveBox.Parent = mobileDriveHud
+
+		local cruiseBtn, cruiseStroke = mkDriveBtn("CruiseBtn", "CRUISE", UDim2.fromOffset(72, 26), UDim2.fromOffset(82, 0), Vector2.new(0, 0), Palette.Colors.DarkPanelBg, rightDriveBox)
+		cruiseBtn.TextSize = 11
+		local fwdBtn, fwdStroke = mkDriveBtn("ThrottleFwdBtn", "▲", UDim2.fromOffset(72, 66), UDim2.fromOffset(82, 32), Vector2.new(0, 0), Palette.Colors.DarkCardBg, rightDriveBox)
+		local revBtn, revStroke = mkDriveBtn("ThrottleRevBtn", "▼", UDim2.fromOffset(72, 48), UDim2.fromOffset(82, 104), Vector2.new(0, 0), Palette.Colors.DarkCardBg, rightDriveBox)
+		revBtn.TextSize = 18
+
+		-- Right-Side Boost Button (directly beside Forward Throttle!)
+		local rightBoostBtn = Instance.new("TextButton")
+		rightBoostBtn.Name = "RightMobileBoostBtn"
+		rightBoostBtn.Size = UDim2.fromOffset(68, 120)
+		rightBoostBtn.Position = UDim2.fromOffset(4, 32)
+		rightBoostBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
+		rightBoostBtn.BorderSizePixel = 0
+		rightBoostBtn.Text = ""
+		rightBoostBtn.AutoButtonColor = false
+		rightBoostBtn.ClipsDescendants = true
+		rightBoostBtn.ZIndex = 36
+		rightBoostBtn.Parent = rightDriveBox
+		local rightBoostStroke = ChunkyUI.addStroke(rightBoostBtn, 2.5, Palette.Colors.OutlineDark)
+		local rightBoostTrack = Instance.new("Frame")
+		rightBoostTrack.Size = UDim2.new(1, -8, 1, -8)
+		rightBoostTrack.Position = UDim2.fromScale(0.5, 0.5)
+		rightBoostTrack.AnchorPoint = Vector2.new(0.5, 0.5)
+		rightBoostTrack.BackgroundColor3 = Palette.Colors.DarkInnerBg
+		rightBoostTrack.BorderSizePixel = 0
+		rightBoostTrack.ZIndex = 36
+		rightBoostTrack.Parent = rightBoostBtn
+		local rightBoostFill = Instance.new("Frame")
+		rightBoostFill.Size = UDim2.fromScale(1, 1)
+		rightBoostFill.Position = UDim2.fromScale(0, 1)
+		rightBoostFill.AnchorPoint = Vector2.new(0, 1)
+		rightBoostFill.BackgroundColor3 = Palette.Colors.HeaderSky
+		rightBoostFill.BorderSizePixel = 0
+		rightBoostFill.ZIndex = 37
+		rightBoostFill.Parent = rightBoostTrack
+		ChunkyUI.createLabel({
+			name = "BoostLbl",
+			text = "⚡\nBOOST",
+			size = UDim2.fromScale(1, 1),
+			textColor = Color3.fromRGB(255, 255, 255),
+			textSize = 13,
+			font = Palette.Fonts.Heading,
+			parent = rightBoostBtn,
+			zIndex = 38,
+			stroke = true,
+		})
+
+		-- Multi-Touch Input State for Mobile Driving
+		local mobileSteerLeftHeld = false
+		local mobileSteerRightHeld = false
+		local mobileFwdHeld = false
+		local mobileRevHeld = false
+		local mobileCruiseOn = false
+		local mobileHelmDragSteer = 0
+		local helmTouchInput: InputObject? = nil
+		local leftArrowInput: InputObject? = nil
+		local rightArrowInput: InputObject? = nil
+		local fwdTouchInput: InputObject? = nil
+		local revTouchInput: InputObject? = nil
+		local boostTouchInput: InputObject? = nil
+
+		local function syncTouchGuiThumbstick(hideThumbstick: boolean)
+			local pg = localPlayer:FindFirstChild("PlayerGui")
+			local tg = if pg then pg:FindFirstChild("TouchGui") else nil
+			local tcf = if tg then tg:FindFirstChild("TouchControlFrame") else nil
+			if tcf and tcf:IsA("GuiObject") then
+				tcf.Visible = not hideThumbstick
+			end
+		end
+
+		local function pushMobileHelmState()
+			if not mobileDriveHud.Visible then
+				BoatMotionController.setMobileHelmInput(false, 0, 0)
+				return
+			end
+			local bInfo = BoatsConfig.ById[currentBoatId]
+			local boatOrder = if bInfo then (bInfo.order or 1) else 1
+			local throttle = 0
+			if mobileRevHeld then
+				mobileCruiseOn = false
+				throttle = -1
+			elseif mobileFwdHeld or mobileCruiseOn then
+				throttle = 1
+			end
+			local steer = 0
+			if boatOrder <= 1 then
+				if mobileSteerLeftHeld then steer -= 1 end
+				if mobileSteerRightHeld then steer += 1 end
+			else
+				steer = mobileHelmDragSteer
+			end
+			BoatMotionController.setMobileHelmInput(true, throttle, steer)
+			cruiseBtn.BackgroundColor3 = if mobileCruiseOn then Palette.Colors.Success else Palette.Colors.DarkPanelBg
+			cruiseStroke.Color = if mobileCruiseOn then Color3.fromRGB(168, 255, 198) else Palette.Colors.OutlineDark
+		end
+
+		local function resetMobileDriveInputs()
+			mobileSteerLeftHeld = false
+			mobileSteerRightHeld = false
+			mobileFwdHeld = false
+			mobileRevHeld = false
+			mobileCruiseOn = false
+			mobileHelmDragSteer = 0
+			helmTouchInput = nil
+			leftArrowInput = nil
+			rightArrowInput = nil
+			fwdTouchInput = nil
+			revTouchInput = nil
+			boostTouchInput = nil
+			helmWheel.Rotation = 0
+			rudderPip.Position = UDim2.fromScale(0.5, 0.5)
+			BoatMotionController.setMobileBoostHeld(false)
+			BoatMotionController.setMobileHelmInput(false, 0, 0)
+		end
+
+		local function isTouchOrClick(inp: InputObject): boolean
+			return inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1
+		end
+
+		arrowLeftBtn.InputBegan:Connect(function(inp)
+			if isTouchOrClick(inp) and not leftArrowInput then
+				leftArrowInput = inp
+				mobileSteerLeftHeld = true
+				arrowLeftBtn.BackgroundColor3 = Palette.Colors.HeaderSky
+				arrowLeftStroke.Color = Color3.fromRGB(162, 232, 255)
+				pushMobileHelmState()
+			end
+		end)
+		arrowRightBtn.InputBegan:Connect(function(inp)
+			if isTouchOrClick(inp) and not rightArrowInput then
+				rightArrowInput = inp
+				mobileSteerRightHeld = true
+				arrowRightBtn.BackgroundColor3 = Palette.Colors.HeaderSky
+				arrowRightStroke.Color = Color3.fromRGB(162, 232, 255)
+				pushMobileHelmState()
+			end
+		end)
+		fwdBtn.InputBegan:Connect(function(inp)
+			if isTouchOrClick(inp) and not fwdTouchInput then
+				fwdTouchInput = inp
+				mobileFwdHeld = true
+				fwdBtn.BackgroundColor3 = Palette.Colors.Success
+				fwdStroke.Color = Color3.fromRGB(168, 255, 198)
+				pushMobileHelmState()
+			end
+		end)
+		revBtn.InputBegan:Connect(function(inp)
+			if isTouchOrClick(inp) and not revTouchInput then
+				revTouchInput = inp
+				mobileRevHeld = true
+				mobileCruiseOn = false
+				revBtn.BackgroundColor3 = Palette.Colors.DangerAlert
+				revStroke.Color = Color3.fromRGB(255, 180, 180)
+				pushMobileHelmState()
+			end
+		end)
+		cruiseBtn.Activated:Connect(function()
+			mobileCruiseOn = not mobileCruiseOn
+			EffectsController.playSound(if mobileCruiseOn then "ToggleOn" else "ToggleOff")
+			pushMobileHelmState()
+		end)
+		rightBoostBtn.InputBegan:Connect(function(inp)
+			if isTouchOrClick(inp) and not boostTouchInput and currentBoatHasBoost then
+				boostTouchInput = inp
+				BoatMotionController.setMobileBoostHeld(true)
+			end
+		end)
+
+		local function updateHelmFromPos(pos: Vector3)
+			local centerX = helmTouchPad.AbsolutePosition.X + helmTouchPad.AbsoluteSize.X * 0.5
+			local dx = pos.X - centerX
+			local steer = math.clamp(dx / 52, -1, 1)
+			if math.abs(steer) < 0.08 then
+				steer = 0
+			end
+			mobileHelmDragSteer = steer
+			helmWheel.Rotation = steer * 75
+			rudderPip.Position = UDim2.fromScale(0.5 + steer * 0.44, 0.5)
+			pushMobileHelmState()
+		end
+
+		helmTouchPad.InputBegan:Connect(function(inp)
+			if isTouchOrClick(inp) and not helmTouchInput then
+				helmTouchInput = inp
+				helmPadStroke.Color = Palette.Colors.HeaderSky
+				updateHelmFromPos(inp.Position)
+			end
+		end)
+
+		UserInputService.InputChanged:Connect(function(inp)
+			if helmTouchInput ~= nil and inp == helmTouchInput then
+				updateHelmFromPos(inp.Position)
+			end
+		end)
+
+		UserInputService.InputEnded:Connect(function(inp)
+			if inp == leftArrowInput then
+				leftArrowInput = nil
+				mobileSteerLeftHeld = false
+				arrowLeftBtn.BackgroundColor3 = Palette.Colors.DarkCardBg
+				arrowLeftStroke.Color = Palette.Colors.OutlineDark
+				pushMobileHelmState()
+			elseif inp == rightArrowInput then
+				rightArrowInput = nil
+				mobileSteerRightHeld = false
+				arrowRightBtn.BackgroundColor3 = Palette.Colors.DarkCardBg
+				arrowRightStroke.Color = Palette.Colors.OutlineDark
+				pushMobileHelmState()
+			elseif inp == fwdTouchInput then
+				fwdTouchInput = nil
+				mobileFwdHeld = false
+				fwdBtn.BackgroundColor3 = Palette.Colors.DarkCardBg
+				fwdStroke.Color = Palette.Colors.OutlineDark
+				pushMobileHelmState()
+			elseif inp == revTouchInput then
+				revTouchInput = nil
+				mobileRevHeld = false
+				revBtn.BackgroundColor3 = Palette.Colors.DarkCardBg
+				revStroke.Color = Palette.Colors.OutlineDark
+				pushMobileHelmState()
+			elseif inp == boostTouchInput then
+				boostTouchInput = nil
+				BoatMotionController.setMobileBoostHeld(false)
+			elseif inp == helmTouchInput then
+				helmTouchInput = nil
+				mobileHelmDragSteer = 0
+				helmPadStroke.Color = Palette.Colors.OutlineDark
+				helmWheel.Rotation = 0
+				rudderPip.Position = UDim2.fromScale(0.5, 0.5)
+				pushMobileHelmState()
+			end
+		end)
+
 	local function applyDrivingHudVisibility()
 		local hideAll = UIState.get().hudHidden
+		local isTouch = InputMode.isTouch()
 		compassOrbitContainer.Visible = isSeatedInBoat and (not hideAll)
-		local showBoost = isSeatedInBoat and isBoatDriver and currentBoatHasBoost and (not hideAll)
+
+		local showMobileDrive = isSeatedInBoat and isBoatDriver and isTouch and (not hideAll)
+		mobileDriveHud.Visible = showMobileDrive
+		syncTouchGuiThumbstick(showMobileDrive)
+		if showMobileDrive then
+			local bInfo = BoatsConfig.ById[currentBoatId]
+			local boatOrder = if bInfo then (bInfo.order or 1) else 1
+			lv1ArrowBox.Visible = (boatOrder <= 1)
+			helmContainer.Visible = (boatOrder >= 2)
+			applyHelmTheme(currentBoatId)
+			rightBoostBtn.Visible = currentBoatHasBoost
+			pushMobileHelmState()
+		else
+			resetMobileDriveInputs()
+		end
+
+		local showBoost = isSeatedInBoat and isBoatDriver and currentBoatHasBoost and (not hideAll) and (not isTouch)
 		leftBoostBtn.Visible = showBoost
-		if not showBoost then
+		if not showBoost and not showMobileDrive then
 			BoatMotionController.setMobileBoostHeld(false)
 			leftBoostScale.Scale = 1.0
 		end
@@ -1644,7 +2212,7 @@ function BoatAndSharkController.Init()
 		local boostAnchorY = if vpH < 450 then 0.66 else 0.52
 		leftBoostBtn.Position = UDim2.new(0, 12, boostAnchorY, 0)
 		leftBoostScale.Scale = bScale
-		local lightOffsetY = if (isBoatDriver and currentBoatHasBoost and not hideAll)
+		local lightOffsetY = if showBoost
 			then math.floor(96 * bScale) + 8
 			else 0
 
@@ -1652,7 +2220,7 @@ function BoatAndSharkController.Init()
 		boatLightToggleBtn.Visible = showLightBtn
 		if showLightBtn then
 			-- Clean dedicated left-edge spot directly under boost bar (or centered left when no boost) — zero crowding!
-			boatLightToggleBtn.Position = UDim2.new(0, 16, boostAnchorY, lightOffsetY)
+			boatLightToggleBtn.Position = UDim2.new(0, 16, if isTouch then 0.42 else boostAnchorY, lightOffsetY)
 			refreshBoatLightButtonStyle()
 		end
 	end
@@ -1748,8 +2316,11 @@ function BoatAndSharkController.Init()
 	-- Network Listeners
 	Net.get("SharkWarning").OnClientEvent:Connect(function(payload)
 		EffectsController.playSound("Bite")
+		local sp = if type(payload) == "table" and type(payload.species) == "string" then payload.species else "GreatWhite"
 		ToastQueue.push({
-			text = "⚠ SHARK NEARBY! Step back to safe water!",
+			text = if sp == "MessinaHammerhead"
+				then "⚠ MESSINA HAMMERHEAD! Climb onto land or your boat!"
+				else "⚠ SHARK NEARBY! Step back to safe water!",
 			color = Palette.Colors.DangerAlert,
 			duration = 2.0,
 			priority = "High",
@@ -1761,7 +2332,7 @@ function BoatAndSharkController.Init()
 				clearStalkerShark(5.0)
 				workspace:SetAttribute("_ClientStalkerSharkState", "Lunging")
 			end
-			animateSharkCharge(payload.pos, if payload.isFirstBump then 0.95 else 1.45, lungeOrigin)
+			animateSharkCharge(payload.pos, if payload.isFirstBump then 0.95 else 1.45, lungeOrigin, sp)
 		end
 	end)
 
@@ -1770,12 +2341,13 @@ function BoatAndSharkController.Init()
 		if type(payload) == "table" and payload.pos then
 			EffectsController.spawnSplash(payload.pos, 2.5)
 		end
+		local sp = if type(payload) == "table" and type(payload.species) == "string" then payload.species else "GreatWhite"
 		local rb = BoatsConfig.ById.Rowboat
 		showOneTimeSharkPopup(
 			"SharkBump",
-			"SHARKS IN DARK WATER!",
+			if sp == "MessinaHammerhead" then "MESSINA HAMMERHEADS!" else "SHARKS IN DARK WATER!",
 			string.format(
-				"That shark bumped you back to safety! Walk to the Harbor Shop to buy a %s (%s + %d Pearls) to cross to Coral Bay.",
+				"That shark bumped you back to safety! Walk to the Harbor Shop to buy a %s (%s + %d Pearls) or stay on dry land.",
 				rb.displayName,
 				Format.money(rb.price),
 				rb.pearlCost
@@ -1789,11 +2361,12 @@ function BoatAndSharkController.Init()
 		if type(payload) == "table" and payload.pos then
 			EffectsController.spawnSplash(payload.pos, 3.0)
 		end
+		local sp = if type(payload) == "table" and type(payload.species) == "string" then payload.species else "GreatWhite"
 		task.delay(0.55, function()
 			showOneTimeSharkPopup(
 				"SharkChomp",
-				"CHOMP! EATEN BY A SHARK!",
-				"Zero coins or fish lost! Buy a Boat at the Harbor Shop to sail safely across the dark Shark Water."
+				if sp == "MessinaHammerhead" then "CHOMP! BITTEN BY A MESSINA HAMMERHEAD!" else "CHOMP! EATEN BY A SHARK!",
+				"Zero coins or fish lost! Stay aboard your Boat or climb onto Harbor/Messina islands to stay safe."
 			)
 		end)
 	end)
@@ -1814,15 +2387,9 @@ function BoatAndSharkController.Init()
 
 	Net.get("WhirlpoolEject").OnClientEvent:Connect(function(payload)
 		EffectsController.playSound("Splash")
-		local boatName = if type(payload) == "table" and type(payload.boatId) == "string" then payload.boatId else "boat"
-		ToastQueue.push({
-			text = string.format("🌀 Charybdis Current overpowered your %s! Upgrade to Trawler+ or Boost during Lulls!", boatName),
-			color = Color3.fromRGB(255, 168, 56),
-			duration = 4.0,
-			channel = "Center",
-			priority = "High",
-			mergeKey = "WhirlpoolEject",
-		})
+		if type(payload) == "table" and typeof(payload.slingshotVel) == "Vector3" then
+			BoatMotionController.applyWhirlpoolSlingshot(payload.slingshotVel)
+		end
 	end)
 
 	Net.get("BoatDropped").OnClientEvent:Connect(function(payload)
@@ -2202,21 +2769,7 @@ function BoatAndSharkController.Init()
 					end
 				end
 
-				-- Whirlpool intensity warning while steering through Charybdis
-				local boatsF = workspace:FindFirstChild("PlayerBoats")
-				local myB = if boatsF then boatsF:FindFirstChild("Boat_" .. tostring(localPlayer.UserId)) else nil
-				local wpInt = if myB then tonumber(myB:GetAttribute("WhirlpoolIntensity")) or 0 else 0
-				if wpInt >= 0.30 and (os.clock() - lastWhirlpoolWarnAt) > 4.5 then
-					lastWhirlpoolWarnAt = os.clock()
-					ToastQueue.push({
-						text = "🌀 CHARYBDIS CURRENT! Hold BOOST & steer hard to cross!",
-						color = Color3.fromRGB(72, 228, 255),
-						duration = 2.4,
-						channel = "Center",
-						priority = "High",
-						mergeKey = "WhirlpoolWarn",
-					})
-				end
+				-- (Whirlpool intensity warning modal removed for clean sailing UI!)
 
 				-- (60 FPS compass dial & vertical left-side boost updates run in RenderStepped below!)
 			end
@@ -2310,16 +2863,31 @@ function BoatAndSharkController.Init()
 			compassHomePip.Position = UDim2.fromScale(0.5 + math.sin(homeAng) * 0.46, 0.5 - math.cos(homeAng) * 0.46)
 			compassDeepPip.Position = UDim2.fromScale(0.5 + math.sin(deepAng) * 0.46, 0.5 - math.cos(deepAng) * 0.46)
 
-			-- Anti-overlap angular spread (>= 32 deg) for outer meters-only labels
+			-- Messina Straits bearing & distance pip
+			local mCenter = ZonesConfig.MessinaStraits.TrenchCenter
+			local mDelta = mCenter - p
+			local mDist = math.floor(Vector3.new(mDelta.X, 0, mDelta.Z).Magnitude + 0.5)
+			local mAng = if mDist >= 5 then math.atan2(mDelta.X, -mDelta.Z) else 0
+			compassMessinaPip.Position = UDim2.fromScale(0.5 + math.sin(mAng) * 0.46, 0.5 - math.cos(mAng) * 0.46)
+
+			-- 3-Way Anti-Overlap angular spread (>= 32 deg) across Harbor, Deep Ocean & Messina
 			local lblHomeAng = homeAng
 			local lblDeepAng = deepAng
-			local angDiff = math.atan2(math.sin(lblDeepAng - lblHomeAng), math.cos(lblDeepAng - lblHomeAng))
-			local minSep = math.rad(32)
-			if math.abs(angDiff) < minSep then
-				local push = (minSep - math.abs(angDiff)) * 0.5
-				local sgn = if angDiff >= 0 then 1 else -1
-				lblDeepAng += sgn * push
-				lblHomeAng -= sgn * push
+			local lblMessinaAng = mAng
+			local minSep = math.rad(34)
+			local function separatePair(a: number, b: number): (number, number)
+				local d = math.atan2(math.sin(b - a), math.cos(b - a))
+				if math.abs(d) < minSep then
+					local push = (minSep - math.abs(d)) * 0.5
+					local sgn = if d >= 0 then 1 else -1
+					return a - sgn * push, b + sgn * push
+				end
+				return a, b
+			end
+			for _ = 1, 2 do
+				lblHomeAng, lblDeepAng = separatePair(lblHomeAng, lblDeepAng)
+				lblDeepAng, lblMessinaAng = separatePair(lblDeepAng, lblMessinaAng)
+				lblHomeAng, lblMessinaAng = separatePair(lblHomeAng, lblMessinaAng)
 			end
 
 			local cx, cy = 122, 92
@@ -2336,17 +2904,36 @@ function BoatAndSharkController.Init()
 			compassDeepLbl.Text = if deepRem <= 0 then "Deep Ocean 0m" else string.format("Deep Ocean %dm", deepRem)
 			compassDeepLbl.TextTransparency = if deepRem <= 0 then 0.35 else 0
 
-			-- Messina Straits bearing & distance pip
-			local mCenter = ZonesConfig.MessinaStraits.TrenchCenter
-			local mDelta = mCenter - p
-			local mDist = math.floor(Vector3.new(mDelta.X, 0, mDelta.Z).Magnitude + 0.5)
-			local mAng = if mDist >= 5 then math.atan2(mDelta.X, -mDelta.Z) else 0
-			compassMessinaPip.Position = UDim2.fromScale(0.5 + math.sin(mAng) * 0.46, 0.5 - math.cos(mAng) * 0.46)
-			local mx = math.clamp(cx + math.sin(mAng) * rx, 55, 189)
-			local my = math.clamp(cy - math.cos(mAng) * ry, 14, 170)
+			local mx = math.clamp(cx + math.sin(lblMessinaAng) * rx, 55, 189)
+			local my = math.clamp(cy - math.cos(lblMessinaAng) * ry, 14, 170)
 			compassMessinaLbl.Position = UDim2.fromOffset(mx, my)
 			compassMessinaLbl.Text = if mDist >= 1000 then string.format("Messina %.1fkm", mDist / 1000) else string.format("Messina %dm", mDist)
 			compassMessinaLbl.TextTransparency = if mDist < 220 then 0.35 else 0
+		end
+
+		if mobileDriveHud.Visible and isBoatDriver then
+			local spd = math.floor(BoatMotionController.getLocalBoatSpeed() + 0.5)
+			speedoLbl.Text = string.format("%d KTS", spd)
+			local boatsF = workspace:FindFirstChild("PlayerBoats")
+			local myB = if boatsF then boatsF:FindFirstChild("Boat_" .. tostring(localPlayer.UserId)) else nil
+			local wpInt = if myB then tonumber(myB:GetAttribute("WhirlpoolIntensity")) or 0 else 0
+			speedoStroke.Color = if wpInt >= 0.25 then Color3.fromRGB(72, 228, 255) else Palette.Colors.OutlineDark
+
+			if rightBoostBtn.Visible then
+				local _, bFuel, bActive = BoatMotionController.getLocalBoostStatus()
+				local fuelClamped = math.clamp(bFuel, 0, 1)
+				rightBoostFill.Size = UDim2.fromScale(1, fuelClamped)
+				if bActive then
+					rightBoostFill.BackgroundColor3 = Color3.fromRGB(255, 206, 56)
+					rightBoostStroke.Color = Color3.fromRGB(255, 232, 128)
+				elseif fuelClamped < 0.25 then
+					rightBoostFill.BackgroundColor3 = Palette.Colors.DangerAlert
+					rightBoostStroke.Color = Palette.Colors.OutlineDark
+				else
+					rightBoostFill.BackgroundColor3 = Palette.Colors.HeaderSky
+					rightBoostStroke.Color = Palette.Colors.OutlineDark
+				end
+			end
 		end
 
 		if leftBoostBtn.Visible and isBoatDriver then

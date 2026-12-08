@@ -96,7 +96,7 @@ export type IslandExclusion = {
 local IslandExclusions: { IslandExclusion } = {
 	{ id = "CoralBay",       centerX = -150, centerZ = 682,   halfX = 155, halfZ = 110 },
 	{ id = "MythicZone",     centerX = 190,  centerZ = 760,   halfX = 125, halfZ = 125 },
-	{ id = "MessinaStraits", centerX = 4100, centerZ = -4200, halfX = 950, halfZ = 950 },
+	{ id = "MessinaStraits", centerX = 4060, centerZ = -4120, halfX = 1350, halfZ = 1350 },
 }
 
 -- Single source of truth for playable 15,000 × 15,000 ocean boat clamp bounds (200-stud buffer inside ±7,300 walls)
@@ -149,8 +149,13 @@ export type WhirlpoolVortexSpec = {
 
 local MessinaStraits = {
 	Center = Vector3.new(4060, 0, -4120),
-	BasinHalfX = 950,
-	BasinHalfZ = 950,
+	BasinHalfX = 1280,
+	BasinHalfZ = 1280,
+	RingInnerRadius = 940,
+	RingCenterRadius = 1180,
+	RingOuterRadius = 1420,
+	RingSafeRadius = 1560,
+	RingMinSafeResistance = 0.62,
 	TrenchCenter = Vector3.new(4060, 0.32, -4120),
 	AeolianIslandCenter = Vector3.new(4560, 0, -4640),
 	-- Fishing bonuses in the Swordfish Trench
@@ -172,69 +177,28 @@ local MessinaStraits = {
 	TreasureSpotCount = 12,
 	-- Tidal Surge/Lull rhythm
 	TidalPeriodSeconds = 10.0,
-	-- 5 Colossal Charybdis Whirlpools across the SW approach mouth of the strait
-	Whirlpools = {
-		{
-			id = "CharybdisMain",
-			x = 3520,
-			z = -3650,
-			outerRadius = 165,
-			eyeRadius = 46,
-			swirlSpeed = 52,
-			pullSpeed = 40,
-			yawTorque = 2.1,
-			clockwise = true,
-			minSafeResistance = 0.65, -- Trawler (0.72)+ can power through; Rowboat/Motorboat get spun & ejected
-		},
-		{
-			id = "ScyllaEddyNW",
-			x = 3350,
-			z = -3840,
-			outerRadius = 125,
-			eyeRadius = 34,
-			swirlSpeed = 42,
-			pullSpeed = 30,
-			yawTorque = 1.65,
-			clockwise = false,
-			minSafeResistance = 0.50,
-		},
-		{
-			id = "CalabriaEddySE",
-			x = 3720,
-			z = -3470,
-			outerRadius = 125,
-			eyeRadius = 34,
-			swirlSpeed = 42,
-			pullSpeed = 30,
-			yawTorque = 1.65,
-			clockwise = false,
-			minSafeResistance = 0.50,
-		},
-		{
-			id = "PeloroVortexN",
-			x = 3590,
-			z = -3910,
-			outerRadius = 115,
-			eyeRadius = 30,
-			swirlSpeed = 38,
-			pullSpeed = 26,
-			yawTorque = 1.45,
-			clockwise = true,
-			minSafeResistance = 0.40,
-		},
-		{
-			id = "TrenchEddyE",
-			x = 3810,
-			z = -3690,
-			outerRadius = 115,
-			eyeRadius = 30,
-			swirlSpeed = 38,
-			pullSpeed = 26,
-			yawTorque = 1.45,
-			clockwise = false,
-			minSafeResistance = 0.40,
-		},
-	} :: { WhirlpoolVortexSpec },
+	-- 12 Colossal Charybdis Whirlpools forming a 360° encircling maelstrom ring around Messina (R = 1,180, overlap > 60m)
+	Whirlpools = (function(): { WhirlpoolVortexSpec }
+		local list: { WhirlpoolVortexSpec } = {}
+		local cx, cz = 4060, -4120
+		local ringR = 1180
+		for i = 0, 11 do
+			local ang = math.rad(i * 30)
+			table.insert(list, {
+				id = "CharybdisRing_" .. tostring(i + 1),
+				x = math.floor(cx + math.cos(ang) * ringR + 0.5),
+				z = math.floor(cz + math.sin(ang) * ringR + 0.5),
+				outerRadius = 340,
+				eyeRadius = 90,
+				swirlSpeed = 52,
+				pullSpeed = 38,
+				yawTorque = 2.05,
+				clockwise = (i % 2 == 0),
+				minSafeResistance = 0.62, -- Trawler (0.72)+ can cross; Rowboat/Motorboat get spun & ejected
+			})
+		end
+		return list
+	end)(),
 	VoyageBuoys = {
 		Vector3.new(1120, 0.32, -1280),
 		Vector3.new(2100, 0.32, -2260),

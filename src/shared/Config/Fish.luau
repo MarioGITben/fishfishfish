@@ -441,6 +441,18 @@ local List: { FishInfo } = {
 		description = "Ornate volcanic scorpionfish bristling with glowing magma-tipped spines.",
 	},
 	{
+		id = "MessinaHammerhead",
+		displayName = "Messina Hammerhead",
+		zone = "MessinaStraits",
+		rarity = "Epic",
+		baseValue = 6200,
+		weightRange = { 85.0, 240.0 },
+		bodyColor = Color3.fromRGB(64, 76, 94),
+		accentColor = Color3.fromRGB(255, 122, 47),
+		shape = "Shark",
+		description = "Fierce bronze-slate hammerhead shark that patrols the volcanic Straits of Messina.",
+	},
+	{
 		id = "MessinaSwordfish",
 		displayName = "Imperial Messina Swordfish",
 		zone = "MessinaStraits",

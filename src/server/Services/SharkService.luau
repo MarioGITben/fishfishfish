@@ -50,8 +50,20 @@ function SharkService.isInSafeHarborBasin(position: Vector3): boolean
 	return position.X >= -442 and position.X <= 175 and position.Z >= -93 and position.Z <= 93
 end
 
+-- Pure, unit-testable Messina Straits water hazard check:
+-- True ONLY when wading/swimming in Messina water (NOT on a Boat, NOT standing on Capo Peloro, Calabria Cliffs, or Aeolian Volcano!).
+function SharkService.isInMessinaWater(position: Vector3, onBoat: boolean, onSolidLand: boolean): boolean
+	if onBoat or onSolidLand then
+		return false
+	end
+	if position.Y >= 2.6 then
+		return false
+	end
+	return SharkService.isInMessinaZoneBounds(position)
+end
+
 -- Zero-gap open-water SharkZone check: covers all tagged SharkZone boxes PLUS analytic open ocean
--- everywhere outside Safe Harbor shallow waters, Coral Bay Lagoon, and Mythic Zone!
+-- everywhere outside Safe Harbor shallow waters, Coral Bay Lagoon, Mythic Zone, and Messina Straits!
 function SharkService.isInSharkZone(position: Vector3): boolean
 	if SharkService.isInCoralBayBounds(position) or SharkService.isInMythicZoneBounds(position) or SharkService.isInMessinaZoneBounds(position) then
 		return false
@@ -248,12 +260,13 @@ local function triggerMythicWhirlpool(player: Player, character: Model, root: Ba
 	end)
 end
 
-local function triggerSharkEncounter(player: Player, character: Model, root: BasePart)
+local function triggerSharkEncounter(player: Player, character: Model, root: BasePart, species: string?)
 	local data = DataService.get(player)
 	if not data then
 		return
 	end
 
+	local sharkSpecies = species or "GreatWhite"
 	eating[player] = true
 	local isFirstBump = (data.sharkWarned ~= true)
 
@@ -261,6 +274,7 @@ local function triggerSharkEncounter(player: Player, character: Model, root: Bas
 	Net.get("SharkWarning"):FireClient(player, {
 		pos = root.Position,
 		isFirstBump = isFirstBump,
+		species = sharkSpecies,
 	})
 
 	task.delay(if isFirstBump then 1.0 else 1.5, function()
@@ -274,7 +288,14 @@ local function triggerSharkEncounter(player: Player, character: Model, root: Bas
 		local latestHum = if latestChar then latestChar:FindFirstChildOfClass("Humanoid") else nil
 
 		-- If player managed to climb back onto safe land/boat during warning, cancel cleanly
-		if not latestChar or not latestRoot or isOnBoat(latestChar) or isStandingOnSolidLand(latestChar, latestRoot, latestHum) or not SharkService.isInSharkZone(latestRoot.Position) then
+		local stillInHazard = if latestChar and latestRoot
+			then (
+				if sharkSpecies == "MessinaHammerhead"
+					then SharkService.isInMessinaWater(latestRoot.Position, isOnBoat(latestChar), isStandingOnSolidLand(latestChar, latestRoot, latestHum))
+					else (not isOnBoat(latestChar) and not isStandingOnSolidLand(latestChar, latestRoot, latestHum) and SharkService.isInSharkZone(latestRoot.Position))
+			)
+			else false
+		if not latestChar or not latestRoot or not stillInHazard then
 			if latestHum then
 				setWaterImpairment(player, latestHum, false)
 			end
@@ -286,7 +307,7 @@ local function triggerSharkEncounter(player: Player, character: Model, root: Bas
 			-- Teach first, then threaten: playful bump back onto dock with NO death
 			data.sharkWarned = true
 			DataService.syncClient(player)
-			Net.get("SharkBump"):FireClient(player, { pos = latestRoot.Position })
+			Net.get("SharkBump"):FireClient(player, { pos = latestRoot.Position, species = sharkSpecies })
 			if latestHum then
 				setWaterImpairment(player, latestHum, false)
 			end
@@ -297,6 +318,7 @@ local function triggerSharkEncounter(player: Player, character: Model, root: Bas
 			Net.get("SharkChomp"):FireClient(player, {
 				pos = latestRoot.Position,
 				deathCount = data.sharkDeaths,
+				species = sharkSpecies,
 			})
 			task.wait(0.55)
 			if player.Parent then
@@ -407,11 +429,17 @@ function SharkService.Start()
 				continue
 			end
 
-			-- Shark Zone check (ONLY when actually wading in dark water, NEVER when standing on solid land or on a Boat!)
-			if not onBoat and not isStandingOnSolidLand(character, root, hum) and SharkService.isInSharkZone(root.Position) then
+			-- Shark Zone check (Deep Ocean Great White OR Messina Straits Hammerhead — ONLY when wading in water, NEVER on land/boat!)
+			local onSolidLand = isStandingOnSolidLand(character, root, hum)
+			if not onBoat and not onSolidLand and SharkService.isInMessinaWater(root.Position, onBoat, onSolidLand) then
 				setWaterImpairment(player, hum, true)
 				if not eating[player] then
-					triggerSharkEncounter(player, character, root)
+					triggerSharkEncounter(player, character, root, "MessinaHammerhead")
+				end
+			elseif not onBoat and not onSolidLand and SharkService.isInSharkZone(root.Position) then
+				setWaterImpairment(player, hum, true)
+				if not eating[player] then
+					triggerSharkEncounter(player, character, root, "GreatWhite")
 				end
 			else
 				setWaterImpairment(player, hum, false)

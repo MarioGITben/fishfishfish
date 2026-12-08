@@ -3234,7 +3234,50 @@ local function spawnCastSplashdownFx(splashPos: Vector3, rodId: string)
 			end)
 		end
 	elseif isGold then
-		spawnShockwaveRing(splashPos + Vector3.new(0, 0.18, 0), Color3.fromRGB(255, 212, 62), 1.3, 8.2, 0.48)
+		-- 3 staggered smooth glowing golden ripple rings + 5 floating miniature golden bricks erupting from splash!
+		local goldRings = {
+			Color3.fromRGB(255, 224, 92),
+			Color3.fromRGB(248, 186, 42),
+			Color3.fromRGB(255, 242, 168),
+		}
+		for i, col in ipairs(goldRings) do
+			task.delay((i - 1) * 0.08, function()
+				spawnShockwaveRing(splashPos + Vector3.new(0, 0.16 + i * 0.04, 0), col, 1.3, 7.6 + i * 1.9, 0.56)
+			end)
+		end
+		for bIdx = 1, 5 do
+			local ang = (bIdx - 1) * (math.pi * 2 / 5) + math.random() * 0.35
+			local dist = 1.5 + math.random() * 1.3
+			local peakY = 1.6 + math.random() * 1.4
+			local brick = Instance.new("Part")
+			brick.Name = "GoldenSplashBrick"
+			brick.Size = Vector3.new(0.42, 0.22, 0.62)
+			brick.Color = Color3.fromRGB(255, 208, 56)
+			brick.Material = Enum.Material.Neon
+			brick.Transparency = 0.06
+			brick.Anchored = true
+			brick.CanCollide = false
+			brick.CanQuery = false
+			brick.CanTouch = false
+			brick.CastShadow = false
+			brick.CFrame = CFrame.new(splashPos + Vector3.new(math.cos(ang) * 0.4, 0.2, math.sin(ang) * 0.4)) * CFrame.Angles(math.rad(14), ang, math.rad(20))
+			brick.Parent = effectsFolder
+			TweenService:Create(brick, TweenInfo.new(0.44, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+				CFrame = CFrame.new(splashPos + Vector3.new(math.cos(ang) * dist, peakY, math.sin(ang) * dist)) * CFrame.Angles(math.rad(10), ang + 0.9, math.rad(15)),
+			}):Play()
+			task.delay(0.54, function()
+				if brick.Parent then
+					local fadeTw = TweenService:Create(brick, TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+						Transparency = 1,
+						Size = Vector3.new(0.10, 0.06, 0.14),
+					})
+					fadeTw:Play()
+					fadeTw.Completed:Connect(function()
+						if brick.Parent then brick:Destroy() end
+					end)
+				end
+			end)
+		end
 	elseif isCaptain then
 		spawnShockwaveRing(splashPos + Vector3.new(0, 0.16, 0), Color3.fromRGB(108, 186, 255), 1.2, 6.8, 0.44)
 	elseif rodId == "CoralStriker" then
@@ -4942,6 +4985,7 @@ function EffectsController.Init()
 	for _, inst in ipairs(CollectionService:GetTagged("PrismaticRodLight")) do trackPrismLight(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("RodEnergyRibbon")) do trackRodRibbon(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("PrismaticOrbitCrystal")) do trackPrismCrystal(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("GoldenOrbitBrick")) do trackPrismCrystal(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("HighTierFishWisp")) do trackHighTierWisp(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("RodPlasmaArc")) do trackRodArc(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("RodStarFlare")) do trackRodFlare(inst) end
@@ -5021,6 +5065,10 @@ function EffectsController.Init()
 	end)
 	CollectionService:GetInstanceAddedSignal("PrismaticOrbitCrystal"):Connect(trackPrismCrystal)
 	CollectionService:GetInstanceRemovedSignal("PrismaticOrbitCrystal"):Connect(function(inst)
+		if inst:IsA("BasePart") then prismCrystalSet[inst] = nil end
+	end)
+	CollectionService:GetInstanceAddedSignal("GoldenOrbitBrick"):Connect(trackPrismCrystal)
+	CollectionService:GetInstanceRemovedSignal("GoldenOrbitBrick"):Connect(function(inst)
 		if inst:IsA("BasePart") then prismCrystalSet[inst] = nil end
 	end)
 	CollectionService:GetInstanceAddedSignal("HighTierFishWisp"):Connect(trackHighTierWisp)
@@ -5163,6 +5211,28 @@ function EffectsController.Init()
 						wisp.CurveSize1 = -math.cos(tNow * (spd * 0.84) + info.phase) * info.amp * 0.92
 						wisp.Width0 = info.w0 * skyGlowMult
 						wisp.Width1 = info.w1 * skyGlowMult
+					end
+				end
+			end
+		end
+
+		-- 1D. Breathing Glow Pulse on Legendary/Mythic Ambient Lights & Living Pixel Title Badges
+		for _, light in ipairs(CollectionService:GetTagged("HighTierAmbientLight")) do
+			if light:IsA("PointLight") and light:IsDescendantOf(workspace) then
+				local baseB = tonumber(light:GetAttribute("BaseBrightness")) or 1.6
+				local mult = if lowVfx then 0.65 else (1.0 + 0.18 * math.sin(tNow * 2.6))
+				light.Brightness = baseB * mult
+			end
+		end
+		if halfRatePass then
+			for _, badge in ipairs(CollectionService:GetTagged("AnimatedTitleBadge")) do
+				if badge:IsA("Frame") then
+					if badge:GetAttribute("SwayBadge") == true then
+						badge.Rotation = math.sin(tNow * 1.8) * 1.5
+					end
+					local lure = badge:FindFirstChild("LureHalo")
+					if lure and lure:IsA("Frame") then
+						lure.BackgroundTransparency = 0.50 + 0.25 * math.sin(tNow * 3.4)
 					end
 				end
 			end

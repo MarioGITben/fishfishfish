@@ -42,6 +42,7 @@ local MonetizationService = require(Services.MonetizationService)
 local FishingService = require(Services.FishingService)
 local MessinaService = require(Services.MessinaService)
 local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
+local TitleBadgeBuilder = require(Shared.Util.TitleBadgeBuilder)
 
 local function runTests(): { passed: number, failed: number, log: { string } }
 	local passed = 0
@@ -2536,6 +2537,51 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		-- 6. DataService v9 schema migration
 		local rec = DataService.reconcile({ schemaVersion = 8, money = 5000 })
 		assert(rec.schemaVersion == 9 and rec.lastMessinaTreasureClaim == 0 and type(rec.lastMessinaRelicClaims) == "table")
+	end)
+
+	test("Pixel Title Badges, Legendary/Mythic Strong Glow & Smooth Rod VFX + GoldenBrickRod Remodel", function()
+		-- 1. All 6 pixel title badges build cleanly in Overhead, Card & Banner modes
+		local holder = Instance.new("Frame")
+		for _, def in ipairs(TitlesConfig.List) do
+			for _, mode in ipairs({ "Overhead", "Card", "Banner" }) do
+				local badge = TitleBadgeBuilder.build(def.id, holder, mode :: any)
+				assert(badge ~= nil and #badge:GetDescendants() >= 4, "TitleBadgeBuilder failed for " .. def.id .. " (" .. mode .. ")")
+				badge:Destroy()
+			end
+		end
+		holder:Destroy()
+
+		-- 2. Legendary & Mythic fish have intensified glow aura, smooth TierGlowWisp beams & TierAmbientLight
+		for _, fid in ipairs({ "MessinaSwordfish", "CharybdisLeviathan", "SunburstMarlin", "PoseidonsTridentFish" }) do
+			local m = BrickFishBuilder.build(fid)
+			local p = m.PrimaryPart :: BasePart
+			assert(p:FindFirstChild("TierGlowGradient") ~= nil, fid .. " missing TierGlowGradient")
+			assert(p:FindFirstChild("TierBokehStardust") ~= nil, fid .. " missing TierBokehStardust")
+			assert(p:FindFirstChild("TierAmbientLight") ~= nil, fid .. " missing TierAmbientLight")
+			local wisp = p:FindFirstChild("TierGlowWisp") :: Beam
+			assert(wisp ~= nil and wisp:IsA("Beam") and wisp.Texture == "", fid .. " TierGlowWisp must be smooth (Texture == '')")
+			m:Destroy()
+		end
+
+		-- 3. All 6 rods use smooth Beam ribbons (zero pixel/dotted textures) & GoldenBrickRod has Chain + Ingot + Orbit Bricks
+		for _, rod in ipairs(RodsConfig.List) do
+			local tool = RodModelBuilder.buildRodTool(rod.id, 5)
+			assert(tool:FindFirstChild("RodTip", true) ~= nil, rod.id .. " missing Tip.RodTip")
+			for _, d in ipairs(tool:GetDescendants()) do
+				if d:IsA("Beam") then
+					assert(d.Texture == "", rod.id .. " Beam " .. d.Name .. " must use smooth texture (no pixel dots)")
+				end
+			end
+			if rod.id == "GoldenBrickRod" then
+				assert(tool:FindFirstChild("GoldenTipIngot", true) ~= nil, "GoldenBrickRod missing GoldenTipIngot")
+				assert(tool:FindFirstChild("GoldenChainLink_1", true) ~= nil, "GoldenBrickRod missing GoldenChainLink_1")
+				assert(tool:FindFirstChild("GoldenOrbitBrick_1", true) ~= nil, "GoldenBrickRod missing GoldenOrbitBrick_1")
+				assert(tool:FindFirstChild("RodSwingTrail", true) ~= nil, "GoldenBrickRod missing smooth RodSwingTrail")
+			elseif rod.id == "PrismaticIndexRod" then
+				assert(tool:FindFirstChild("RodSwingTrail", true) ~= nil, "PrismaticIndexRod missing smooth RodSwingTrail")
+			end
+			tool:Destroy()
+		end
 	end)
 
 	return {

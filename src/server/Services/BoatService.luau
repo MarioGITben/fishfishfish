@@ -314,13 +314,13 @@ local function getBerthCFrame(plotId: number, boatId: string?): CFrame
 			baseCF = CFrame.new(berth.Position.X, WATER_Y, berth.Position.Z) * (berth.CFrame - berth.CFrame.Position)
 		end
 	end
-	-- Push hulls generously into open water clear of the pier, then align bow facing East (+X) for instant smooth departure!
+	-- Hug the wooden pier edge cleanly (~2 studs mooring clearance) so players board directly from dry wood!
 	local fwdClear = if boatId == "RoyalSchooner"
-		then 34.0
-		elseif boatId == "SolarYacht" then 25.0
-		elseif boatId == "Trawler" then 21.0
-		elseif boatId == "Motorboat" then 18.0
-		else 14.0
+		then 12.5
+		elseif boatId == "SolarYacht" then 9.0
+		elseif boatId == "Trawler" then 7.5
+		elseif boatId == "Motorboat" then 6.0
+		else 4.5
 	local spawnPos = (baseCF * CFrame.new(0, 0, -fwdClear)).Position
 	return CFrame.new(spawnPos.X, WATER_Y, spawnPos.Z) * CFrame.Angles(0, -math.rad(90), 0)
 end
@@ -751,6 +751,16 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 									end
 									local hum = prevChar:FindFirstChildOfClass("Humanoid")
 									if hum and hum.SeatPart == nil then
+										-- At Home berth, step the player cleanly onto the dry wooden pier!
+										if rec.location == "Home" then
+											local plot = PlotService.getPlotById(rec.plotId)
+											local berth = if plot then plot:FindFirstChild("BoatBerth", true) else nil
+											if berth and berth:IsA("BasePart") then
+												prevChar:PivotTo(CFrame.new(berth.Position.X, berth.Position.Y + 4.2, berth.Position.Z))
+												hrp.AssemblyLinearVelocity = Vector3.zero
+												return
+											end
+										end
 										local rel = deck.CFrame:PointToObjectSpace(hrp.Position)
 										local halfX = math.max(0.5, deck.Size.X * 0.5 - 1.1)
 										local halfZ = math.max(0.5, deck.Size.Z * 0.5 - 1.4)
@@ -1324,21 +1334,40 @@ function BoatService.Start()
 						hull.AssemblyLinearVelocity = Vector3.new(capped.X, 0, capped.Z)
 					end
 
-					-- Server-authoritative Charybdis Whirlpool eye ejection for under-geared boats!
+					-- Server-authoritative Charybdis Whirlpool tangential slingshot (spins & flings hull organically, no static teleport!)
 					if whirlpoolRes.insideEye and RateLimiter.allow(owner, "WhirlpoolEject", 1.8) then
-						local ejectPos = WhirlpoolMath.getEjectionTarget(whirlpoolRes.dominantVortex)
-						rec.model:PivotTo(CFrame.new(ejectPos) * CFrame.Angles(0, math.rad(135), 0))
-						hull.AssemblyLinearVelocity = Vector3.zero
-						hull.AssemblyAngularVelocity = Vector3.zero
+						local slingVel = WhirlpoolMath.getSlingshotVelocity(whirlpoolRes.dominantVortex, pos2d)
+						hull.AssemblyLinearVelocity = Vector3.new(slingVel.X, 0, slingVel.Z)
+						hull.AssemblyAngularVelocity = Vector3.new(0, 4.2, 0)
+						rec.model:SetAttribute("WhirlpoolSlingshotAt", workspace:GetServerTimeNow())
 						Net.get("WhirlpoolEject"):FireClient(owner, {
-							vortexId = if whirlpoolRes.dominantVortex then whirlpoolRes.dominantVortex.id else "CharybdisMain",
+							vortexId = if whirlpoolRes.dominantVortex then whirlpoolRes.dominantVortex.id else "CharybdisRing",
 							boatId = rec.boatId,
+							slingshotVel = slingVel,
 						})
 					end
 
 					rec.currentSpeed = horizSpeed
 					rec.currentYaw = extractYaw(hull.CFrame)
 					setBoatSpeedVisuals(rec, horizSpeed)
+
+					-- Seated Passenger Weld Guard: prevents remote passengers from drifting/floating behind moving boats
+					for _, s in ipairs(rec.allSeats) do
+						local occ = s.Occupant
+						if occ and occ.Parent then
+							local pChar = occ.Parent
+							local pHrp = pChar:FindFirstChild("HumanoidRootPart")
+							if pHrp and pHrp:IsA("BasePart") and (pHrp.Position - s.Position).Magnitude > 5.5 then
+								pChar:PivotTo(s.CFrame * CFrame.new(0, 1.2, 0))
+								pHrp.AssemblyLinearVelocity = hull.AssemblyLinearVelocity
+								pHrp.AssemblyAngularVelocity = Vector3.zero
+								local sw = s:FindFirstChild("SeatWeld")
+								if not sw then
+									s:Sit(occ)
+								end
+							end
+						end
+					end
 
 					-- Server-authoritative Zone arrival & Mythic Lv.25 enforcement
 					local pos = Vector3.new(hull.Position.X, WATER_Y, hull.Position.Z)
