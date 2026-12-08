@@ -15,12 +15,14 @@ local Net = require(Shared.Net)
 
 local DataService = require(script.Parent.DataService)
 local PlotService = require(script.Parent.PlotService)
+local ZonesConfig = require(Shared.Config.Zones)
 
 local SharkService = {}
 
 local sharkZones: { BasePart } = {}
 local coralBounds: { BasePart } = {}
 local mythicBounds: { BasePart } = {}
+local islandZoneBounds: { BasePart } = {}
 local eating: { [Player]: boolean } = {}
 local whirlpooling: { [Player]: boolean } = {}
 local slowedInWater: { [Player]: boolean } = {}
@@ -51,7 +53,7 @@ end
 -- Zero-gap open-water SharkZone check: covers all tagged SharkZone boxes PLUS analytic open ocean
 -- everywhere outside Safe Harbor shallow waters, Coral Bay Lagoon, and Mythic Zone!
 function SharkService.isInSharkZone(position: Vector3): boolean
-	if SharkService.isInCoralBayBounds(position) or SharkService.isInMythicZoneBounds(position) then
+	if SharkService.isInCoralBayBounds(position) or SharkService.isInMythicZoneBounds(position) or SharkService.isInMessinaZoneBounds(position) then
 		return false
 	end
 	for _, zone in ipairs(sharkZones) do
@@ -84,6 +86,17 @@ function SharkService.isInMythicZoneBounds(position: Vector3): boolean
 		end
 	end
 	return false
+end
+
+function SharkService.isInMessinaZoneBounds(position: Vector3): boolean
+	for _, box in ipairs(islandZoneBounds) do
+		if box.Parent and box:GetAttribute("ZoneId") == "MessinaStraits" and SharkService.isPointInBox(box.CFrame, box.Size, position) then
+			return true
+		end
+	end
+	local c = ZonesConfig.MessinaStraits.Center
+	return math.abs(position.X - c.X) <= (ZonesConfig.MessinaStraits.BasinHalfX or 950)
+		and math.abs(position.Z - c.Z) <= (ZonesConfig.MessinaStraits.BasinHalfZ or 950)
 end
 
 -- Pure, unit-testable Poseidon Zone (MythicZone) water hazard check:
@@ -323,6 +336,13 @@ function SharkService.Init()
 	end)
 	CollectionService:GetInstanceRemovedSignal("MythicZoneBounds"):Connect(function()
 		refreshTagged("MythicZoneBounds", mythicBounds)
+	end)
+	refreshTagged("IslandZoneBounds", islandZoneBounds)
+	CollectionService:GetInstanceAddedSignal("IslandZoneBounds"):Connect(function()
+		refreshTagged("IslandZoneBounds", islandZoneBounds)
+	end)
+	CollectionService:GetInstanceRemovedSignal("IslandZoneBounds"):Connect(function()
+		refreshTagged("IslandZoneBounds", islandZoneBounds)
 	end)
 
 	Players.PlayerRemoving:Connect(function(player)

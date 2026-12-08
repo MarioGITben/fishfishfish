@@ -131,6 +131,7 @@ local function makeHullBase(size: Vector3, cf: CFrame, color: Color3, parent: In
 	p.BottomSurface = Enum.SurfaceType.Smooth
 	p.Anchored = true
 	p.CanCollide = true
+	p.RootPriority = 10
 	p.CustomPhysicalProperties = PhysicalProperties.new(0.8, 0.0, 0.0, 1.0, 1.0)
 	p.Parent = parent
 

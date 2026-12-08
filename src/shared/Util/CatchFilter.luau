@@ -20,6 +20,7 @@ export type CatchFilterConfig = {
 	keepMutated: boolean,
 	keepGiants: boolean,
 	keepNewIndex: boolean,
+	keepBounty: boolean,
 	[string]: any,
 }
 
@@ -46,6 +47,7 @@ function CatchFilter.createDefault(): CatchFilterConfig
 		keepMutated = false,
 		keepGiants = false,
 		keepNewIndex = false,
+		keepBounty = false,
 	}
 end
 
@@ -78,6 +80,7 @@ function CatchFilter.normalize(raw: any): CatchFilterConfig
 	out.keepMutated = (src.keepMutated == true)
 	out.keepGiants = (src.keepGiants == true)
 	out.keepNewIndex = (src.keepNewIndex == true)
+	out.keepBounty = (src.keepBounty == true)
 	return out :: CatchFilterConfig
 end
 
@@ -90,6 +93,7 @@ function CatchFilter.applyPreset(filter: CatchFilterConfig, presetId: string): b
 		filter.keepMutated = false
 		filter.keepGiants = false
 		filter.keepNewIndex = false
+		filter.keepBounty = false
 		return true
 	elseif presetId == "All" then
 		for _, rId in ipairs(RarityConfig.Order) do
@@ -162,12 +166,11 @@ function CatchFilter.evaluateSkip(rawFilter: any, roll: any, opts: EvalOptions?)
 	end
 	local f = CatchFilter.normalize(rawFilter)
 
-	-- 1. Never auto-skip the player's active Rare Fish Bounty target!
-	if opts and type(opts.activeBountyFishId) == "string" and opts.activeBountyFishId ~= "" and roll.fishId == opts.activeBountyFishId then
+	-- 1. Opt-in Safety Keep Protections (strict tier skip by default; must be explicitly toggled ON!)
+	if f.keepBounty == true and opts and type(opts.activeBountyFishId) == "string" and opts.activeBountyFishId ~= "" and roll.fishId == opts.activeBountyFishId then
 		return false, nil
 	end
 
-	-- 2. Opt-in Safety Keep Protections (strict tier skip by default; must be explicitly toggled ON!)
 	if f.keepNewIndex == true and opts and opts.isNewIndex == true then
 		return false, nil
 	end
@@ -180,11 +183,11 @@ function CatchFilter.evaluateSkip(rawFilter: any, roll: any, opts: EvalOptions?)
 		return false, nil
 	end
 
-	-- 3. Strict Canonical Rarity Tier Check (falls back to FishConfig rarity if roll.rarity is missing!)
+	-- 2. Strict Canonical Rarity Tier Check (prefers FishConfig canonical species rarity so fallback rolls can never bypass!)
 	local fishDef = if type(roll.fishId) == "string" then FishConfig.ById[roll.fishId] else nil
-	local rawRarity = if type(roll.rarity) == "string" and RarityConfig.Tiers[roll.rarity]
-		then roll.rarity
-		elseif fishDef and RarityConfig.Tiers[fishDef.rarity] then fishDef.rarity
+	local rawRarity = if fishDef and RarityConfig.Tiers[fishDef.rarity]
+		then fishDef.rarity
+		elseif type(roll.rarity) == "string" and RarityConfig.Tiers[roll.rarity] then roll.rarity
 		else "Common"
 	if f[rawRarity] == false then
 		return true, "Rarity"

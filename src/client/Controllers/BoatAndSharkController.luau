@@ -67,8 +67,10 @@ local compassDial: Frame
 local compassNeedlePivot: Frame
 local compassHomePip: Frame
 local compassDeepPip: Frame
+local compassMessinaPip: Frame
 local compassHarborLbl: TextLabel
 local compassDeepLbl: TextLabel
+local compassMessinaLbl: TextLabel
 local currentBoatLocation = "Home"
 local currentBoatName = "YOUR BOAT"
 local currentBoatId = "Rowboat"
@@ -76,6 +78,10 @@ local currentBoatHasBoost = false
 local isBoatDriver = false
 local isSeatedInBoat = false
 local wasInMythicZone = false
+local wasInMessinaZone = false
+local messinaColorCorr: ColorCorrectionEffect? = nil
+local lastWhirlpoolWarnAt = 0
+local lastTreasureShimmerAt = 0
 local wasInDeepOcean = false
 local wasInDeepHotspot = false
 local mythicColorCorr: ColorCorrectionEffect? = nil
@@ -547,6 +553,35 @@ local function spawnAmbientSharks()
 				ringInner.CFrame = CFrame.new(ringInner.Position) * CFrame.Angles(math.sin(tNow * 0.9) * 0.12, -tNow * 0.85, math.rad(90))
 			end
 		end
+
+		-- Animate Straits of Messina: 5 Charybdis Whirlpools (with 10s Surge/Lull), Faro Point Lighthouse Beam
+		local messinaRoot = workspace:FindFirstChild("MessinaStraitsZone")
+		if messinaRoot then
+			local period = math.max(1, ZonesConfig.MessinaStraits.TidalPeriodSeconds or 10)
+			local sWave = math.sin((workspace:GetServerTimeNow() / period) * math.pi * 2)
+			local surgeMult = 0.98 + 0.35 * sWave
+
+			local wpFolder = messinaRoot:FindFirstChild("MessinaWhirlpools")
+			if wpFolder then
+				for _, vModel in ipairs(wpFolder:GetChildren()) do
+					local dir = if vModel:GetAttribute("Clockwise") == false then -1 else 1
+					for _, ring in ipairs(vModel:GetChildren()) do
+						if ring:IsA("BasePart") then
+							local baseRate = tonumber(ring:GetAttribute("SpinRate"))
+							if baseRate then
+								ring.CFrame = CFrame.new(ring.Position) * CFrame.Angles(0, tNow * baseRate * dir * surgeMult, 0)
+							end
+						end
+					end
+				end
+			end
+
+			local capo = messinaRoot:FindFirstChild("CapoPeloro")
+			local lhPivot = if capo then capo:FindFirstChild("LighthouseBeamPivot", true) else nil
+			if lhPivot and lhPivot:IsA("BasePart") then
+				lhPivot.CFrame = CFrame.new(lhPivot.Position) * CFrame.Angles(0, tNow * 0.65, 0)
+			end
+		end
 	end)
 end
 
@@ -703,6 +738,11 @@ local function wireCoralPrompt(prompt: ProximityPrompt)
 	elseif prompt.Name == "TreasureChestPrompt" then
 		prompt.Triggered:Connect(function()
 			Net.get("ClaimTreasure"):FireServer()
+		end)
+	elseif prompt.Name == "MessinaVaultPrompt" or prompt.Name == "AeolianRelicPrompt" then
+		prompt.Triggered:Connect(function()
+			local chestId = prompt:GetAttribute("ChestId") or (if prompt.Parent then prompt.Parent.Name else "MessinaGrandVault")
+			Net.get("ClaimMessinaTreasure"):FireServer(chestId)
 		end)
 	elseif prompt.Name == "ReturnBoatPrompt" then
 		-- Return home from Coral Bay is strictly via interacting with your parked Boat!
@@ -1143,6 +1183,7 @@ function BoatAndSharkController.Init()
 	end
 	compassHomePip = makeRimPip("HomeHarborPip", Color3.fromRGB(255, 214, 56))
 	compassDeepPip = makeRimPip("DeepOceanPip", Color3.fromRGB(82, 224, 255))
+	compassMessinaPip = makeRimPip("MessinaPip", Color3.fromRGB(68, 244, 198))
 
 	local function makeOuterZoneLabel(name: string, col: Color3, width: number): TextLabel
 		local lbl = Instance.new("TextLabel")
@@ -1162,6 +1203,7 @@ function BoatAndSharkController.Init()
 	end
 	compassHarborLbl = makeOuterZoneLabel("HarborZoneDir", Color3.fromRGB(255, 220, 88), 96)
 	compassDeepLbl = makeOuterZoneLabel("DeepOceanZoneDir", Color3.fromRGB(92, 232, 255), 118)
+	compassMessinaLbl = makeOuterZoneLabel("MessinaZoneDir", Color3.fromRGB(98, 252, 212), 118)
 
 	local compassOrbitScale = Instance.new("UIScale")
 	compassOrbitScale.Scale = 1
@@ -1770,6 +1812,19 @@ function BoatAndSharkController.Init()
 		spawnMythicWhirlpoolVfx(payload.pos, dur, isVictim)
 	end)
 
+	Net.get("WhirlpoolEject").OnClientEvent:Connect(function(payload)
+		EffectsController.playSound("Splash")
+		local boatName = if type(payload) == "table" and type(payload.boatId) == "string" then payload.boatId else "boat"
+		ToastQueue.push({
+			text = string.format("🌀 Charybdis Current overpowered your %s! Upgrade to Trawler+ or Boost during Lulls!", boatName),
+			color = Color3.fromRGB(255, 168, 56),
+			duration = 4.0,
+			channel = "Center",
+			priority = "High",
+			mergeKey = "WhirlpoolEject",
+		})
+	end)
+
 	Net.get("BoatDropped").OnClientEvent:Connect(function(payload)
 		if type(payload) == "table" and typeof(payload.berthPos) == "Vector3" then
 			EffectsController.playSoundAt("Horn", payload.berthPos)
@@ -2079,6 +2134,90 @@ function BoatAndSharkController.Init()
 					end
 				end
 
+				-- Straits of Messina biome shift + arrival banner
+				local mCenter = ZonesConfig.MessinaStraits.Center
+				local inMessinaNow = math.abs(p.X - mCenter.X) <= (ZonesConfig.MessinaStraits.BasinHalfX or 950)
+					and math.abs(p.Z - mCenter.Z) <= (ZonesConfig.MessinaStraits.BasinHalfZ or 950)
+				if inMessinaNow ~= wasInMessinaZone then
+					wasInMessinaZone = inMessinaNow
+					if not messinaColorCorr or not messinaColorCorr.Parent then
+						local cc = Instance.new("ColorCorrectionEffect")
+						cc.Name = "MessinaStraitsAtmosphere"
+						cc.Saturation = 0
+						cc.Contrast = 0
+						cc.TintColor = Color3.fromRGB(255, 255, 255)
+						cc.Parent = Lighting
+						messinaColorCorr = cc
+					end
+					if inMessinaNow then
+						EffectsController.playSound("RareHarmonic")
+						ToastQueue.push({
+							text = "🌀 Entered Straits of Messina — Swordfish Trench & Aeolian Treasure Island! (×3 Species Value)",
+							color = Color3.fromRGB(68, 244, 198),
+							duration = 3.5,
+							channel = "Center",
+							priority = "High",
+							mergeKey = "MessinaEnter",
+						})
+						TweenService:Create(messinaColorCorr :: ColorCorrectionEffect, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+							Saturation = 0.12,
+							Contrast = 0.05,
+							TintColor = Color3.fromRGB(228, 246, 255),
+						}):Play()
+					else
+						TweenService:Create(messinaColorCorr :: ColorCorrectionEffect, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+							Saturation = 0,
+							Contrast = 0,
+							TintColor = Color3.fromRGB(255, 255, 255),
+						}):Play()
+					end
+				end
+
+				-- 90-stud Aeolian Treasure Island shimmer cue (gentle chime + toast when approaching a randomized chest!)
+				local aeolianCenter = ZonesConfig.MessinaStraits.AeolianIslandCenter
+				if (Vector3.new(p.X - aeolianCenter.X, 0, p.Z - aeolianCenter.Z)).Magnitude <= 420 then
+					local tJson = workspace:GetAttribute("MessinaTreasuresJson")
+					if type(tJson) == "string" and tJson ~= "" then
+						local okT, list = pcall(HttpService.JSONDecode, HttpService, tJson)
+						if okT and type(list) == "table" then
+							for _, entry in ipairs(list) do
+								if type(entry) == "table" and entry.x and entry.z then
+									local d = math.sqrt((p.X - entry.x) ^ 2 + (p.Z - entry.z) ^ 2)
+									if d <= 90 and d > 18 and (os.clock() - lastTreasureShimmerAt) > 12 then
+										lastTreasureShimmerAt = os.clock()
+										EffectsController.playSound("RareHarmonic")
+										ToastQueue.push({
+											text = "✨ Golden shimmer nearby! An Aeolian Treasure chest is within 90m!",
+											color = Color3.fromRGB(255, 218, 72),
+											duration = 2.6,
+											channel = "Side",
+											priority = "Normal",
+											mergeKey = "AeolianShimmer",
+										})
+										break
+									end
+								end
+							end
+						end
+					end
+				end
+
+				-- Whirlpool intensity warning while steering through Charybdis
+				local boatsF = workspace:FindFirstChild("PlayerBoats")
+				local myB = if boatsF then boatsF:FindFirstChild("Boat_" .. tostring(localPlayer.UserId)) else nil
+				local wpInt = if myB then tonumber(myB:GetAttribute("WhirlpoolIntensity")) or 0 else 0
+				if wpInt >= 0.30 and (os.clock() - lastWhirlpoolWarnAt) > 4.5 then
+					lastWhirlpoolWarnAt = os.clock()
+					ToastQueue.push({
+						text = "🌀 CHARYBDIS CURRENT! Hold BOOST & steer hard to cross!",
+						color = Color3.fromRGB(72, 228, 255),
+						duration = 2.4,
+						channel = "Center",
+						priority = "High",
+						mergeKey = "WhirlpoolWarn",
+					})
+				end
+
 				-- (60 FPS compass dial & vertical left-side boost updates run in RenderStepped below!)
 			end
 		end
@@ -2196,6 +2335,18 @@ function BoatAndSharkController.Init()
 			compassDeepLbl.Position = UDim2.fromOffset(dx, dy)
 			compassDeepLbl.Text = if deepRem <= 0 then "Deep Ocean 0m" else string.format("Deep Ocean %dm", deepRem)
 			compassDeepLbl.TextTransparency = if deepRem <= 0 then 0.35 else 0
+
+			-- Messina Straits bearing & distance pip
+			local mCenter = ZonesConfig.MessinaStraits.TrenchCenter
+			local mDelta = mCenter - p
+			local mDist = math.floor(Vector3.new(mDelta.X, 0, mDelta.Z).Magnitude + 0.5)
+			local mAng = if mDist >= 5 then math.atan2(mDelta.X, -mDelta.Z) else 0
+			compassMessinaPip.Position = UDim2.fromScale(0.5 + math.sin(mAng) * 0.46, 0.5 - math.cos(mAng) * 0.46)
+			local mx = math.clamp(cx + math.sin(mAng) * rx, 55, 189)
+			local my = math.clamp(cy - math.cos(mAng) * ry, 14, 170)
+			compassMessinaLbl.Position = UDim2.fromOffset(mx, my)
+			compassMessinaLbl.Text = if mDist >= 1000 then string.format("Messina %.1fkm", mDist / 1000) else string.format("Messina %dm", mDist)
+			compassMessinaLbl.TextTransparency = if mDist < 220 then 0.35 else 0
 		end
 
 		if leftBoostBtn.Visible and isBoatDriver then

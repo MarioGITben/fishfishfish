@@ -2084,11 +2084,11 @@ function HarborPropBuilder.buildStorageChest(anchorCF: CFrame, level: number?): 
 				})
 			end
 		end
-		-- Translucent cyan blueprint ghost silhouette hinting where the Storage Chest will appear
+		-- Translucent cyan blueprint ghost silhouette hinting where the Storage Chest will appear (lifted cleanly above PalletSlat top)
 		makePart({
 			name = "BlueprintGhost",
 			size = Vector3.new(3.6, 1.85, 2.4),
-			cf = anchorCF * CFrame.new(0, 1.24, 0),
+			cf = anchorCF * CFrame.new(0, 1.30, 0),
 			color = C_CYAN_NEON,
 			mat = Enum.Material.Neon,
 			transparency = 0.78,
@@ -2116,10 +2116,10 @@ function HarborPropBuilder.buildStorageChest(anchorCF: CFrame, level: number?): 
 			parent = model,
 		})
 
-		-- Subtle horizontal seam molding + vertical metal reinforcement bands
+		-- Subtle horizontal seam molding + proud vertical metal reinforcement bands (stepped >= 0.04 studs apart to guarantee 0 Z-fighting!)
 		makePart({
 			name = "ChestBaseRim",
-			size = Vector3.new(bodyW + 0.16, 0.22, bodyD + 0.16),
+			size = Vector3.new(bodyW + 0.14, 0.22, bodyD + 0.14),
 			cf = anchorCF * CFrame.new(0, floorY + 0.12, 0),
 			color = trimCol,
 			mat = trimMat,
@@ -2128,7 +2128,7 @@ function HarborPropBuilder.buildStorageChest(anchorCF: CFrame, level: number?): 
 		makePart({
 			name = "ChestTopRim",
 			size = Vector3.new(bodyW + 0.14, 0.18, bodyD + 0.14),
-			cf = anchorCF * CFrame.new(0, floorY + bodyH - 0.08, 0),
+			cf = anchorCF * CFrame.new(0, floorY + bodyH - 0.09, 0),
 			color = trimCol,
 			mat = trimMat,
 			parent = model,
@@ -2138,7 +2138,7 @@ function HarborPropBuilder.buildStorageChest(anchorCF: CFrame, level: number?): 
 		for idx, bx in ipairs(bandXs) do
 			makePart({
 				name = "ChestStrap_" .. tostring(idx),
-				size = Vector3.new(0.28, bodyH + 0.06, bodyD + 0.16),
+				size = Vector3.new(0.28, bodyH - 0.02, bodyD + 0.22),
 				cf = anchorCF * CFrame.new(bx, floorY + bodyH * 0.5, 0),
 				color = trimCol,
 				mat = trimMat,
@@ -2146,19 +2146,19 @@ function HarborPropBuilder.buildStorageChest(anchorCF: CFrame, level: number?): 
 			})
 		end
 
-		-- Front lock plate + clasp + optional gem core
+		-- Front lock plate + clasp + optional gem core (cleanly proud of ChestStrap on +Z)
 		makePart({
 			name = "LockPlate",
-			size = Vector3.new(0.76, 0.88, 0.20),
-			cf = anchorCF * CFrame.new(0, floorY + bodyH * 0.68, bodyD * 0.5 + 0.08),
+			size = Vector3.new(0.76, 0.88, 0.16),
+			cf = anchorCF * CFrame.new(0, floorY + bodyH * 0.68, bodyD * 0.5 + 0.14),
 			color = if lvl >= 2 then C_GOLD else C_BRASS,
 			mat = Enum.Material.Metal,
 			parent = model,
 		})
 		makePart({
 			name = "LockGem",
-			size = Vector3.new(0.32, 0.36, 0.24),
-			cf = anchorCF * CFrame.new(0, floorY + bodyH * 0.68, bodyD * 0.5 + 0.14),
+			size = Vector3.new(0.32, 0.36, 0.12),
+			cf = anchorCF * CFrame.new(0, floorY + bodyH * 0.68, bodyD * 0.5 + 0.24),
 			color = if lvl == 4 then C_CYAN_NEON elseif lvl == 3 then C_EMERALD else C_OAK_DARK,
 			mat = if lvl >= 3 then Enum.Material.Neon else Enum.Material.SmoothPlastic,
 			parent = model,
@@ -2178,26 +2178,26 @@ function HarborPropBuilder.buildStorageChest(anchorCF: CFrame, level: number?): 
 			end
 		end
 
-		-- Internal glow seam (lights up subtly when chest holds fish or receives a Ghost Courier delivery!)
+		-- Internal glow seam (tucked cleanly between ChestBody top and LidBase bottom!)
 		fillGlow = makePart({
 			name = "ChestFillGlow",
-			size = Vector3.new(bodyW - 0.34, 0.14, bodyD - 0.34),
-			cf = anchorCF * CFrame.new(0, floorY + bodyH + 0.02, 0),
+			size = Vector3.new(bodyW - 0.34, 0.06, bodyD - 0.34),
+			cf = anchorCF * CFrame.new(0, floorY + bodyH + 0.03, 0),
 			color = if lvl == 4 then C_CYAN_NEON else Color3.fromRGB(255, 224, 118),
 			mat = Enum.Material.Neon,
 			transparency = 0.85,
 			parent = model,
 		})
 
-		-- Articulated Rear-Hinged MagicaVoxel Lid (pivots around rear top edge so delivery pop swings naturally!)
+		-- Articulated Rear-Hinged MagicaVoxel Lid (pivots cleanly above ChestTopRim with zero Z-fighting or swing clipping!)
 		local lidM = Instance.new("Model")
 		lidM.Name = "LidPivot"
 		lidM.Parent = model
-		local hingeCF = anchorCF * CFrame.new(0, floorY + bodyH + 0.04, -bodyD * 0.5)
+		local hingeCF = anchorCF * CFrame.new(0, floorY + bodyH + 0.06, -bodyD * 0.5 - 0.06)
 		local hingePart = makePart({
 			name = "HingeBar",
-			size = Vector3.new(bodyW - 0.3, 0.22, 0.24),
-			cf = hingeCF,
+			size = Vector3.new(bodyW - 0.40, 0.18, 0.16),
+			cf = hingeCF * CFrame.new(0, 0.02, -0.10),
 			color = trimCol,
 			mat = trimMat,
 			parent = lidM,
@@ -2205,26 +2205,27 @@ function HarborPropBuilder.buildStorageChest(anchorCF: CFrame, level: number?): 
 		lidM.PrimaryPart = hingePart
 
 		local lidH = if lvl >= 3 then 0.62 else 0.46
+		local lidCenterZ = bodyD * 0.5 + 0.06
 		makePart({
 			name = "LidBase",
 			size = Vector3.new(bodyW + 0.12, lidH, bodyD + 0.12),
-			cf = hingeCF * CFrame.new(0, lidH * 0.5, bodyD * 0.5),
+			cf = hingeCF * CFrame.new(0, lidH * 0.5, lidCenterZ),
 			color = bodyCol,
 			parent = lidM,
 		})
-		-- Arched stepped crown layers on top of the lid
+		-- Arched stepped crown layers on top of the lid (stacked flush with zero overlap!)
 		makePart({
 			name = "LidCrown1",
 			size = Vector3.new(bodyW - 0.16, 0.34, bodyD * 0.72),
-			cf = hingeCF * CFrame.new(0, lidH + 0.16, bodyD * 0.5),
+			cf = hingeCF * CFrame.new(0, lidH + 0.17, lidCenterZ),
 			color = if lvl == 1 then C_OAK_MID else bodyCol,
 			parent = lidM,
 		})
 		if lvl >= 3 then
 			makePart({
 				name = "LidCrown2",
-				size = Vector3.new(bodyW - 0.64, 0.26, bodyD * 0.42),
-				cf = hingeCF * CFrame.new(0, lidH + 0.44, bodyD * 0.5),
+				size = Vector3.new(bodyW - 0.64, 0.24, bodyD * 0.42),
+				cf = hingeCF * CFrame.new(0, lidH + 0.46, lidCenterZ),
 				color = trimCol,
 				mat = trimMat,
 				parent = lidM,
@@ -2232,9 +2233,17 @@ function HarborPropBuilder.buildStorageChest(anchorCF: CFrame, level: number?): 
 		end
 		for idx, bx in ipairs(bandXs) do
 			makePart({
-				name = "LidStrap_" .. tostring(idx),
-				size = Vector3.new(0.28, lidH + 0.38, bodyD + 0.18),
-				cf = hingeCF * CFrame.new(bx, lidH * 0.5 + 0.14, bodyD * 0.5),
+				name = "LidStrapLower_" .. tostring(idx),
+				size = Vector3.new(0.28, lidH + 0.04, bodyD + 0.20),
+				cf = hingeCF * CFrame.new(bx, lidH * 0.5 + 0.02, lidCenterZ),
+				color = trimCol,
+				mat = trimMat,
+				parent = lidM,
+			})
+			makePart({
+				name = "LidStrapCrown_" .. tostring(idx),
+				size = Vector3.new(0.28, 0.38, bodyD * 0.72 + 0.10),
+				cf = hingeCF * CFrame.new(bx, lidH + 0.19, lidCenterZ),
 				color = trimCol,
 				mat = trimMat,
 				parent = lidM,
@@ -2245,7 +2254,7 @@ function HarborPropBuilder.buildStorageChest(anchorCF: CFrame, level: number?): 
 			makePart({
 				name = "RelicCrest",
 				size = Vector3.new(0.75, 0.75, 0.75),
-				cf = hingeCF * CFrame.new(0, lidH + 0.96, bodyD * 0.5) * CFrame.Angles(math.rad(45), math.rad(45), 0),
+				cf = hingeCF * CFrame.new(0, lidH + 1.00, lidCenterZ) * CFrame.Angles(math.rad(45), math.rad(45), 0),
 				color = C_CYAN_NEON,
 				mat = Enum.Material.Neon,
 				parent = lidM,
@@ -2253,7 +2262,7 @@ function HarborPropBuilder.buildStorageChest(anchorCF: CFrame, level: number?): 
 		end
 
 		lidPivot = lidM
-		lidBaseCF = hingeCF
+		lidBaseCF = hingePart.CFrame
 
 		-- Tier-specific coastal accents around the pallet
 		if lvl == 2 then

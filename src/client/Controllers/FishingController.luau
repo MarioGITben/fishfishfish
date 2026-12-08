@@ -416,9 +416,7 @@ local function refreshBiteHeaderText()
 	if not biteHeaderLabel then
 		return
 	end
-	local tier = RarityConfig.Tiers[biteRarity] or RarityConfig.Tiers.Common
-	local rarIcon = if biteIsGiant then "🐋" elseif biteRarity == "Mythic" then "👑" elseif biteRarity == "Legendary" then "🌟" elseif biteRarity == "Epic" then "⚡" elseif biteRarity == "Rare" then "💎" else "🐟"
-	local titleTag = if biteIsGiant then ("GIANT " .. string.upper(biteRarity) .. "!") else (string.upper(biteRarity) .. " BITE!")
+	-- Mystery Fishing Bite: never reveal fish tier/rarity or giant size in text (visual bait VFX & animation only!)
 	local lvlTag = if biteRodLevelShown >= RodsConfig.MaxUpgradeLevel then "★MAX" else string.format("Lv.%d", biteRodLevelShown)
 	local bonusPct = math.floor(RodsConfig.getStreakHoldBonus(biteManualStreak) * 100 + 0.5)
 	local shownHold = math.min(98, biteHoldPct + bonusPct)
@@ -429,15 +427,13 @@ local function refreshBiteHeaderText()
 	local bonusStr = if bonusPct > 0 then string.format(" (+%d%%🔥)", bonusPct) else ""
 	biteHeaderLabel.RichText = true
 	biteHeaderLabel.Text = string.format(
-		'%s %s • %s • <font color="%s">🎯 %d%% HOLD%s</font>',
-		rarIcon,
-		titleTag,
+		'🎣 FISH ON! • %s • <font color="%s">🎯 %d%% HOLD%s</font>',
 		lvlTag,
 		holdHex,
 		shownHold,
 		bonusStr
 	)
-	biteHeaderLabel.TextColor3 = if biteIsGiant then Color3.fromRGB(255, 224, 96) else tier.color
+	biteHeaderLabel.TextColor3 = Palette.Colors.Highlight
 end
 
 refreshBiteBarProgress = function()
@@ -591,10 +587,10 @@ local function showBiteBar(payload: any)
 	biteSplashPos = payload.splashPos
 
 	if biteBarStroke then
-		biteBarStroke.Color = if biteIsGiant then Color3.fromRGB(255, 214, 72) else Palette.Colors.OutlineDark
+		biteBarStroke.Color = Palette.Colors.OutlineDark
 	end
 	if biteFishRider then
-		biteFishRider.Text = if biteIsGiant then "🐋" else "🐟"
+		biteFishRider.Text = "🐟"
 	end
 	refreshBiteHeaderText()
 	updateAutoTapChip()
@@ -1095,14 +1091,6 @@ function FishingController.Init()
 		showBiteBar(payload)
 		if payload.isGiant == true then
 			EffectsController.triggerShake(0.5, 0.5)
-			ToastQueue.push({
-				text = "🐋 Something HUGE is on the line! Keep reeling!",
-				color = Color3.fromRGB(255, 214, 72),
-				duration = 2.4,
-				channel = "Center",
-				priority = "High",
-				mergeKey = "GiantBite",
-			})
 		end
 		if payload.splashPos then
 			EffectsController.onBite(payload.splashPos, tostring(payload.rarity or "Common"), payload.isGiant == true)
@@ -1295,23 +1283,12 @@ function FishingController.Init()
 		elseif reason == "TooFarFromWater" then
 			msg = "Step closer to the water to cast!"
 		elseif reason == "TooSlow" or reason == "LostTension" then
-			local rar = tostring(if type(payload) == "table" and payload.rarity then payload.rarity else "")
-			local isG = (type(payload) == "table" and payload.isGiant == true)
-			if isG then
-				msg = string.format("🐋 The GIANT %s pulled free! Tap faster or upgrade your Rod Level!", rar)
-			elseif RarityConfig.RareOrBetter[rar] then
-				msg = string.format("%s fish pulled free! Keep tapping to fill the bar to 100%%!", rar)
-			else
-				msg = "Fish pulled free! Keep tapping to keep the bar ahead!"
-			end
+			msg = "Fish pulled free! Keep tapping to fill the bar to 100%!"
 			col = Palette.Colors.DangerAlert
 		elseif reason == "LineSnapped" then
-			local rar = tostring(if type(payload) == "table" then payload.rarity else "Rare")
-			local isG = (type(payload) == "table" and payload.isGiant == true)
 			local holdPct = if type(payload) == "table" then tonumber(payload.holdChancePct) else nil
 			local holdNote = if holdPct then string.format(" (%d%% Hold)", math.floor(holdPct + 0.5)) else ""
-			local giantTag = if isG then "GIANT " else ""
-			msg = string.format("💥 Line snapped on a %s%s fish%s! Upgrade your Rod Level in Inventory → Rods!", giantTag, rar, holdNote)
+			msg = string.format("💥 Line snapped%s! Upgrade your Rod Level in Inventory → Rods!", holdNote)
 			col = Palette.Colors.DangerAlert
 		elseif reason == "TooEarly" then
 			msg = "Pulled early! Wait for the ! bite."

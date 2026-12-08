@@ -50,6 +50,8 @@ local PROMPT_META: { [string]: { object: string, action: string } } = {
 	CollectCashPrompt = { object = "Cash Register", action = "Collect Cash" },
 	IslandSellPrompt = { object = "Island Buyer", action = "Sell All (70%)" },
 	TreasureChestPrompt = { object = "Treasure Cove", action = "Open Chest" },
+	MessinaVaultPrompt = { object = "Aeolian Grand Vault", action = "Open Vault" },
+	AeolianRelicPrompt = { object = "Aeolian Relic Chest", action = "Open Relic" },
 	PlantAutoRodPrompt = { object = "Spring Auto Rod", action = "Plant Rod" },
 	UpgradeAutoRodPrompt = { object = "Spring Auto Rod", action = "Upgrade Rod" },
 	BoardBoatPrompt = { object = "Fishing Boat", action = "Board Boat" },

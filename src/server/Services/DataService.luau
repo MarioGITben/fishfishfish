@@ -97,6 +97,8 @@ export type PlayerData = {
 	sharkDeaths: number,
 	badges: { [string]: boolean },
 	lastTreasureClaim: number,
+	lastMessinaTreasureClaim: number,
+	lastMessinaRelicClaims: { [string]: number },
 	settings: PlayerSettings,
 	autoRods: number,
 	autoRodTier: number,
@@ -138,7 +140,7 @@ export type PlayerData = {
 }
 
 local STORE_NAME = "RunAFishingHarbor_v1"
-local CURRENT_SCHEMA_VERSION = 8
+local CURRENT_SCHEMA_VERSION = 9
 local SESSION_LOCK_TIMEOUT = 180
 local AUTOSAVE_INTERVAL = 60
 local MIN_SAVE_INTERVAL = 6.2 -- Respects Roblox's 6s per-key DataStore write cooldown
@@ -159,6 +161,7 @@ local lastSaveAtByUserId: { [number]: number } = {}
 local pendingSaveByUserId: { [number]: thread } = {}
 local onCoralBayByPlayer: { [Player]: boolean } = {}
 local onMythicZoneByPlayer: { [Player]: boolean } = {}
+local onMessinaStraitsByPlayer: { [Player]: boolean } = {}
 local extraCounterPassByPlayer: { [Player]: boolean } = {}
 local onProfileLoadedCallbacks: { (Player, PlayerData) -> () } = {}
 local onStateSyncedCallbacks: { (Player, PlayerData) -> () } = {}
@@ -208,6 +211,8 @@ function DataService.createDefaultData(): PlayerData
 		sharkDeaths = 0,
 		badges = {},
 		lastTreasureClaim = 0,
+		lastMessinaTreasureClaim = 0,
+		lastMessinaRelicClaims = {},
 		settings = {
 			sfx = true,
 			music = true,
@@ -493,6 +498,16 @@ function DataService.reconcile(saved: any): PlayerData
 	end
 
 	merged.schemaVersion = CURRENT_SCHEMA_VERSION
+	merged.lastMessinaTreasureClaim = math.max(0, math.floor(tonumber(merged.lastMessinaTreasureClaim) or 0))
+	local cleanRelicClaims: { [string]: number } = {}
+	if type(merged.lastMessinaRelicClaims) == "table" then
+		for k, v in pairs(merged.lastMessinaRelicClaims) do
+			if type(k) == "string" then
+				cleanRelicClaims[k] = math.max(0, math.floor(tonumber(v) or 0))
+			end
+		end
+	end
+	merged.lastMessinaRelicClaims = cleanRelicClaims
 	merged.dailyStreak = math.clamp(math.floor(tonumber(merged.dailyStreak) or 0), 0, #DailyRewardsConfig.Days)
 	merged.lastDailyClaim = math.max(0, math.floor(tonumber(merged.lastDailyClaim) or 0))
 	local cleanPotions: { [string]: number } = {}
@@ -887,7 +902,9 @@ function DataService.getPlayerBagCapacity(player: Player): number
 	if not data then
 		return 5
 	end
-	local awayAtSea = (onCoralBayByPlayer[player] == true) or (onMythicZoneByPlayer[player] == true)
+	local awayAtSea = (onCoralBayByPlayer[player] == true)
+		or (onMythicZoneByPlayer[player] == true)
+		or (onMessinaStraitsByPlayer[player] == true)
 	return DataService.getBagCapacity(data, awayAtSea)
 end
 
@@ -917,6 +934,20 @@ end
 
 function DataService.isOnMythicZone(player: Player): boolean
 	return onMythicZoneByPlayer[player] == true
+end
+
+function DataService.setOnMessinaStraits(player: Player, onIsland: boolean)
+	if onMessinaStraitsByPlayer[player] == onIsland then
+		return
+	end
+	onMessinaStraitsByPlayer[player] = onIsland
+	if profiles[player] then
+		DataService.syncClient(player)
+	end
+end
+
+function DataService.isOnMessinaStraits(player: Player): boolean
+	return onMessinaStraitsByPlayer[player] == true
 end
 
 function DataService.setHasExtraCounterSlot(player: Player, owned: boolean)
@@ -1296,7 +1327,9 @@ local function flushSyncClient(player: Player)
 		cb(player, data)
 	end
 
-	local onIsland = (onCoralBayByPlayer[player] == true) or (onMythicZoneByPlayer[player] == true)
+	local onIsland = (onCoralBayByPlayer[player] == true)
+		or (onMythicZoneByPlayer[player] == true)
+		or (onMessinaStraitsByPlayer[player] == true)
 	local bagCap = DataService.getBagCapacity(data, onIsland)
 	local bucketCap = DataService.getBucketCapacity(data)
 	local activeLuckBonus = DataService.getActiveLuckBonus(data)
@@ -1372,6 +1405,9 @@ local function flushSyncClient(player: Player)
 		autoCollectRemainingSeconds = DataService.getAutoCollectRemaining(data),
 		doubleCashExpiresAt = math.floor(tonumber(data.doubleCashExpiresAt) or 0),
 		doubleCashRemainingSeconds = DataService.getDoubleCashRemaining(data),
+		onCoralBay = onCoralBayByPlayer[player] == true,
+		onMythicZone = onMythicZoneByPlayer[player] == true,
+		onMessinaStraits = onMessinaStraitsByPlayer[player] == true,
 		stats = data.stats,
 	}
 
@@ -1473,6 +1509,7 @@ local function handlePlayerAdded(player: Player)
 	profiles[player] = data
 	onCoralBayByPlayer[player] = false
 	onMythicZoneByPlayer[player] = false
+	onMessinaStraitsByPlayer[player] = false
 
 	for _, cb in ipairs(onProfileLoadedCallbacks) do
 		cb(player, data)
@@ -1493,6 +1530,7 @@ local function handlePlayerRemoving(player: Player)
 	pendingSyncByPlayer[player] = nil
 	onCoralBayByPlayer[player] = nil
 	onMythicZoneByPlayer[player] = nil
+	onMessinaStraitsByPlayer[player] = nil
 	extraCounterPassByPlayer[player] = nil
 	if data then
 		saveWithLock(userId, data, true)
@@ -1592,6 +1630,8 @@ function DataService.Init()
 			data.catchFilter.keepGiants = value
 		elseif keyOrRarity == "KeepNewIndex" and type(value) == "boolean" then
 			data.catchFilter.keepNewIndex = value
+		elseif keyOrRarity == "KeepBounty" and type(value) == "boolean" then
+			data.catchFilter.keepBounty = value
 		elseif RarityConfig.Tiers[keyOrRarity] and type(value) == "boolean" then
 			-- Enforce at least 1 rarity tier stays enabled so player can never block 100% of catches!
 			if not value then

@@ -11,7 +11,9 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local BoatsConfig = require(Shared.Config.Boats)
 local Progression = require(Shared.Config.Progression)
+local ZonesConfig = require(Shared.Config.Zones)
 local BoatBuilder = require(Shared.Util.BoatBuilder)
+local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -38,7 +40,7 @@ type BoatRecord = {
 	linVel: LinearVelocity?,
 	alignOri: AlignOrientation?,
 	wakeTrail: Trail?,
-	location: "Home" | "CoralBay" | "MythicZone" | "Sailing" | "Exploring",
+	location: "Home" | "CoralBay" | "MythicZone" | "MessinaStraits" | "Sailing" | "Exploring",
 	mode: "Idle" | "Manual" | "AutoSail",
 	sailToken: number,
 	currentSpeed: number,
@@ -63,6 +65,9 @@ local LAND_BOXES: { LandBox } = {
 	{ name = "Harbor", minX = -455, maxX = 175, minZ = -102, maxZ = 108 },
 	{ name = "CoralBay", minX = -308, maxX = 8, minZ = 582, maxZ = 788 },
 	{ name = "MythicZone", minX = 86, maxX = 294, minZ = 658, maxZ = 864 },
+	{ name = "CapoPeloro", minX = 3300, maxX = 4020, minZ = -4550, maxZ = -4090 },
+	{ name = "CalabriaCliffs", minX = 4070, maxX = 4770, minZ = -3990, maxZ = -3570 },
+	{ name = "AeolianIsland", minX = 4250, maxX = 4870, minZ = -4910, maxZ = -4370 },
 }
 BoatService.LAND_BOXES = LAND_BOXES
 
@@ -352,6 +357,12 @@ local function isNearMythicZoneDock(pos: Vector3): boolean
 		return math.abs(pos.X - dock.Position.X) <= 115 and math.abs(pos.Z - (dock.Position.Z + 45)) <= 100
 	end
 	return pos.X >= 75 and pos.Z >= 650
+end
+
+local function isNearMessinaZone(pos: Vector3): boolean
+	local c = ZonesConfig.MessinaStraits.Center
+	return math.abs(pos.X - c.X) <= (ZonesConfig.MessinaStraits.BasinHalfX or 950)
+		and math.abs(pos.Z - c.Z) <= (ZonesConfig.MessinaStraits.BasinHalfZ or 950)
 end
 
 local function syncRiderUI(player: Player, rec: BoatRecord?, isSeated: boolean)
@@ -832,14 +843,44 @@ function BoatService.boardBoat(player: Player, targetRec: BoatRecord?)
 		return
 	end
 
+	local function seatPlayerSafely(seat: Seat | VehicleSeat)
+		local savedBoatCF = primary.CFrame
+		local wasAnchored = primary.Anchored
+		-- Temporarily anchor HullBase while creating SeatWeld so the physics solver ALWAYS snaps the character to the seat (0.00 stud boat drift!)
+		primary.Anchored = true
+		primary.AssemblyLinearVelocity = Vector3.zero
+		primary.AssemblyAngularVelocity = Vector3.zero
+
+		-- Detach from any prior seat before teleporting onto the target seat facing the boat's forward direction!
+		if hum.Sit then
+			hum.Sit = false
+		end
+		char:PivotTo(seat.CFrame * CFrame.new(0, 2.0, 0))
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+
+		seat:Sit(hum)
+
+		task.defer(function()
+			if rec.model.Parent and primary.Parent then
+				if (primary.Position - savedBoatCF.Position).Magnitude > 0.25 then
+					rec.model:PivotTo(savedBoatCF)
+				end
+				primary.AssemblyLinearVelocity = Vector3.zero
+				primary.AssemblyAngularVelocity = Vector3.zero
+				primary.Anchored = wasAnchored
+			end
+		end)
+	end
+
 	if player == rec.owner then
 		if rec.driverSeat.Occupant == nil then
-			rec.driverSeat:Sit(hum)
+			seatPlayerSafely(rec.driverSeat)
 		end
 	else
 		for _, seat in ipairs(rec.allSeats) do
 			if seat ~= rec.driverSeat and seat.Occupant == nil then
-				seat:Sit(hum)
+				seatPlayerSafely(seat)
 				return
 			end
 		end
@@ -1089,6 +1130,7 @@ local function hookPlayerDeathReset(player: Player)
 		end
 		hum.Died:Connect(function()
 			DataService.setOnMythicZone(player, false)
+			DataService.setOnMessinaStraits(player, false)
 			CoralBayService.onReturnHome(player)
 			char:SetAttribute("OnBoat", false)
 			char:SetAttribute("BoatMoving", false)
@@ -1136,6 +1178,7 @@ function BoatService.Init()
 
 	PlotService.onTeleportHome(function(player)
 		DataService.setOnMythicZone(player, false)
+		DataService.setOnMessinaStraits(player, false)
 		CoralBayService.onReturnHome(player)
 		if player.Character then
 			local hum = player.Character:FindFirstChildOfClass("Humanoid")
@@ -1201,6 +1244,7 @@ function BoatService.Init()
 			return
 		end
 		DataService.setOnMythicZone(player, false)
+		DataService.setOnMessinaStraits(player, false)
 		CoralBayService.onReturnHome(player)
 		BoatService.resetBoatToHome(player)
 		Net.get("UpgradeFeedback"):FireClient(player, {
@@ -1229,7 +1273,9 @@ function BoatService.Start()
 			end
 			local hull = rec.model.PrimaryPart
 			local boatInfo = BoatsConfig.ById[rec.boatId] or BoatsConfig.List[1]
-			local maxAllowedSpeed = boatInfo.speed * 1.55
+			local pos2d = Vector3.new(hull.Position.X, WATER_Y, hull.Position.Z)
+			local whirlpoolRes = WhirlpoolMath.computeCurrentForce(pos2d, rec.boatId, false, workspace:GetServerTimeNow())
+			local maxAllowedSpeed = boatInfo.speed * (if whirlpoolRes.intensity > 0.05 then 2.35 else 1.65)
 
 			local vel = hull.AssemblyLinearVelocity
 			local horizSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
@@ -1266,15 +1312,28 @@ function BoatService.Start()
 							end)
 						end
 					end
-					-- Server anti-cheat bounds, Y clamp & speed cap (matches symmetric 5400x5400 ocean!)
+					-- Server anti-cheat bounds, Y clamp & speed cap (matches 15,000x15,000 ocean!)
 					local p = hull.Position
-					if p.X < -2540 or p.X > 2272 or p.Z < -2406 or p.Z > 2406 or math.abs(p.Y - WATER_Y) > 6 then
-						local clamped = Vector3.new(math.clamp(p.X, -2520, 2252), WATER_Y, math.clamp(p.Z, -2386, 2386))
+					local ob = ZonesConfig.OceanBounds
+					if p.X < (ob.minX - 20) or p.X > (ob.maxX + 20) or p.Z < (ob.minZ - 20) or p.Z > (ob.maxZ + 20) or math.abs(p.Y - WATER_Y) > 6 then
+						local clamped = Vector3.new(math.clamp(p.X, ob.clampMinX, ob.clampMaxX), WATER_Y, math.clamp(p.Z, ob.clampMinZ, ob.clampMaxZ))
 						rec.model:PivotTo(CFrame.new(clamped) * CFrame.Angles(0, extractYaw(hull.CFrame), 0))
 						hull.AssemblyLinearVelocity = Vector3.zero
 					elseif horizSpeed > maxAllowedSpeed then
 						local capped = Vector3.new(vel.X, 0, vel.Z).Unit * maxAllowedSpeed
 						hull.AssemblyLinearVelocity = Vector3.new(capped.X, 0, capped.Z)
+					end
+
+					-- Server-authoritative Charybdis Whirlpool eye ejection for under-geared boats!
+					if whirlpoolRes.insideEye and RateLimiter.allow(owner, "WhirlpoolEject", 1.8) then
+						local ejectPos = WhirlpoolMath.getEjectionTarget(whirlpoolRes.dominantVortex)
+						rec.model:PivotTo(CFrame.new(ejectPos) * CFrame.Angles(0, math.rad(135), 0))
+						hull.AssemblyLinearVelocity = Vector3.zero
+						hull.AssemblyAngularVelocity = Vector3.zero
+						Net.get("WhirlpoolEject"):FireClient(owner, {
+							vortexId = if whirlpoolRes.dominantVortex then whirlpoolRes.dominantVortex.id else "CharybdisMain",
+							boatId = rec.boatId,
+						})
 					end
 
 					rec.currentSpeed = horizSpeed
@@ -1285,6 +1344,7 @@ function BoatService.Start()
 					local pos = Vector3.new(hull.Position.X, WATER_Y, hull.Position.Z)
 					local inBay = isNearCoralBayDock(pos)
 					local inMythic = isNearMythicZoneDock(pos)
+					local inMessina = isNearMessinaZone(pos)
 
 					if inMythic then
 						local data = DataService.get(owner)
@@ -1330,6 +1390,24 @@ function BoatService.Start()
 						rec.location = "Exploring"
 						for _, r in ipairs(getAllAboardPlayers(rec)) do
 							CoralBayService.onReturnHome(r)
+							if boatByRider[r] == rec then
+								syncRiderUI(r, rec, true)
+							end
+						end
+					elseif inMessina and rec.location ~= "MessinaStraits" then
+						rec.location = "MessinaStraits"
+						for _, r in ipairs(getAllAboardPlayers(rec)) do
+							DataService.setOnMythicZone(r, false)
+							CoralBayService.onReturnHome(r)
+							DataService.setOnMessinaStraits(r, true)
+							if boatByRider[r] == rec then
+								syncRiderUI(r, rec, true)
+							end
+						end
+					elseif not inMessina and rec.location == "MessinaStraits" then
+						rec.location = "Exploring"
+						for _, r in ipairs(getAllAboardPlayers(rec)) do
+							DataService.setOnMessinaStraits(r, false)
 							if boatByRider[r] == rec then
 								syncRiderUI(r, rec, true)
 							end

@@ -89,6 +89,14 @@ return {
 			rewardMoney = 1200,
 			rewardPearls = 4,
 		},
+		{
+			id = "MessinaStraitsComplete",
+			title = "Straits of Messina Master (8/8)",
+			kind = "Zone",
+			zone = "MessinaStraits",
+			rewardMoney = 15000,
+			rewardPearls = 8,
+		},
 	},
 
 	NightTide = {

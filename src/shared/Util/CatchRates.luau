@@ -37,6 +37,13 @@ function CatchRates.getMythicChance(zoneId: string, luck: number): number
 		local clampedLuck = math.clamp(luck, 1.0, maxCap)
 		local boosted = rates.MythicZoneBaseChance * (1 + (clampedLuck - 1) * rates.MythicZoneLuckSlope)
 		return math.clamp(boosted, rates.MythicZoneBaseChance, rates.MythicZoneMaxChance)
+	elseif zoneId == "MessinaStraits" then
+		local maxCap = DailyRewardsConfig.MaxPotionLuckCap or RodsConfig.MaxLuckCap
+		local clampedLuck = math.clamp(luck, 1.0, maxCap)
+		local base = rates.MessinaBaseChance or 0.015
+		local maxC = rates.MessinaMaxChance or 0.045
+		local slope = rates.MessinaLuckSlope or 0.95
+		return math.clamp(base * (1 + (clampedLuck - 1) * slope), base, maxC)
 	elseif zoneId == "DeepOcean" then
 		return rates.DeepOceanMythicChance or 0.0005
 	elseif zoneId == "ShallowDock" then
@@ -58,6 +65,9 @@ function CatchRates.resolveZoneForFish(fish: FishConfig.FishInfo, tabZoneId: str
 	end
 	if tabZoneId == "DeepOcean" or fish.zone == "DeepOcean" then
 		return "DeepOcean", false
+	end
+	if tabZoneId == "MessinaStraits" or fish.zone == "MessinaStraits" then
+		return "MessinaStraits", false
 	end
 	if fish.zone == "CoralBay" then
 		return "CoralBay", false
@@ -81,6 +91,7 @@ function CatchRates.getFishChance(fishId: string, zoneId: string, luck: number, 
 	local clampedLuck = math.clamp(luck, 1.0, maxCap)
 	local isMythicZone = (zoneId == "MythicZone")
 	local isDeepOcean = (zoneId == "DeepOcean")
+	local isMessina = (zoneId == "MessinaStraits")
 
 	local mythicBucket = getZoneBucket(zoneId, "Mythic")
 	local canRollMythic = isMythicZone or (mythicBucket ~= nil and #mythicBucket > 0)
@@ -137,7 +148,7 @@ function CatchRates.getFishChance(fishId: string, zoneId: string, luck: number, 
 
 	-- Non-Mythic rarity share
 	local luckSlope = RarityConfig.LuckSlope or 0.30
-	local legMult = if isDeepOcean then ZonesConfig.DeepOcean.LegendaryWeightMult else 1.0
+	local legMult = if isDeepOcean then ZonesConfig.DeepOcean.LegendaryWeightMult elseif isMessina then (ZonesConfig.MessinaStraits.LegendaryWeightMult or 2.0) else 1.0
 	local totalWeight = 0
 	local targetTierWeight = 0
 	for _, rarityId in ipairs(RarityConfig.Order) do

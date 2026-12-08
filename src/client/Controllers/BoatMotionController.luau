@@ -13,6 +13,8 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local BoatsConfig = require(Shared.Config.Boats)
+local ZonesConfig = require(Shared.Config.Zones)
+local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 
 local localPlayer = Players.LocalPlayer
 local controlModule: any = nil
@@ -141,7 +143,8 @@ end
 -- Using a count instead of binary pass/fail guarantees reversing or turning AWAY from a dock always frees the boat!
 local function countBlockedWaterPoints(boatModel: Model, hull: BasePart, cf: CFrame): number
 	local pos = cf.Position
-	if pos.X < -2520 or pos.X > 2252 or pos.Z < -2386 or pos.Z > 2386 then
+	local ob = ZonesConfig.OceanBounds
+	if pos.X < ob.minX or pos.X > ob.maxX or pos.Z < ob.minZ or pos.Z > ob.maxZ then
 		return 99
 	end
 	local halfW = hull.Size.X * 0.45
@@ -179,11 +182,12 @@ local function countBlockedWaterPoints(boatModel: Model, hull: BasePart, cf: CFr
 	return blocked
 end
 
-local function refreshBoatRefs(entry: BoatAnimEntry, tNow: number)
+local function refreshBoatRefs(entry: BoatAnimEntry, tNow: number?)
 	if entry.refsSettled then
 		return
 	end
-	if tNow < entry.nextRefScanAt then
+	local now = tNow or os.clock()
+	if now < entry.nextRefScanAt then
 		return
 	end
 	local model = entry.model
@@ -352,7 +356,7 @@ local function refreshBoatRefs(entry: BoatAnimEntry, tNow: number)
 	if allOk then
 		entry.refsSettled = true
 	else
-		entry.nextRefScanAt = tNow + 1.0
+		entry.nextRefScanAt = now + 1.0
 	end
 end
 
@@ -556,13 +560,14 @@ function BoatMotionController.Init()
 	-- 1. Zero-latency Client Helm Physics Loop (runs ONLY for local driver's Manual-mode boat!)
 	RunService.Heartbeat:Connect(function(dt)
 		local safeDt = math.min(dt, 0.06)
+		local hbNow = os.clock()
 		local foundLocalDriverBoat = false
 		for model, entry in pairs(trackedBoats) do
 			if not model.Parent or not entry.hull.Parent then
 				trackedBoats[model] = nil
 				continue
 			end
-			refreshBoatRefs(entry)
+			refreshBoatRefs(entry, hbNow)
 			local ownerId = tonumber(model:GetAttribute("OwnerUserId")) or 0
 			local mode = tostring(model:GetAttribute("BoatMode") or "Idle")
 			local seat = entry.driverSeat
@@ -624,11 +629,13 @@ function BoatMotionController.Init()
 				end
 			end
 
-			-- Smooth +15% Open-Sea Tailwind once sailing past 500 studs from Harbor (-134, 0)
+			-- Smooth +15% Open-Sea Tailwind past 500m, ramping up to +25% past 2,000m for 5,500m+ voyages!
 			local dxHarbor = entry.hull.Position.X - (-134)
 			local dzHarbor = entry.hull.Position.Z
 			local distHarbor = math.sqrt(dxHarbor * dxHarbor + dzHarbor * dzHarbor)
-			local tailwindMult = 1.0 + 0.15 * math.clamp((distHarbor - 450) / 200, 0, 1)
+			local tailwindMult = 1.0
+				+ 0.15 * math.clamp((distHarbor - 450) / 200, 0, 1)
+				+ 0.10 * math.clamp((distHarbor - 2000) / 600, 0, 1)
 			local boostMult = if entry.isBoosting and boostSpec ~= nil then boostSpec.speedMult else 1.0
 
 			local maxFwd = (tonumber(model:GetAttribute("MaxFwdSpeed")) or 32) * tailwindMult * boostMult
@@ -724,6 +731,15 @@ function BoatMotionController.Init()
 			end
 
 			entry.helmYaw = nextYaw
+
+			-- Layer Charybdis Whirlpool current force (tangential swirl + inward pull + yaw tug)
+			local wpForce = WhirlpoolMath.computeCurrentForce(curPos, entry.boatId, entry.isBoosting, workspace:GetServerTimeNow())
+			if wpForce.intensity > 0.01 then
+				desiredVel += wpForce.velocity
+				entry.helmYaw = wrapAngle(entry.helmYaw + wpForce.yawTorque * safeDt)
+			end
+			model:SetAttribute("WhirlpoolIntensity", wpForce.intensity)
+
 			local yVel = (WATER_Y - entry.hull.Position.Y) * 14
 			if entry.linVel then
 				if not entry.linVel.Enabled then

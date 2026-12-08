@@ -40,6 +40,8 @@ local WorldCycleService = require(Services.WorldCycleService)
 local SprintService = require(Services.SprintService)
 local MonetizationService = require(Services.MonetizationService)
 local FishingService = require(Services.FishingService)
+local MessinaService = require(Services.MessinaService)
+local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 
 local function runTests(): { passed: number, failed: number, log: { string } }
 	local passed = 0
@@ -57,20 +59,23 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		end
 	end
 
-	test("Config integrity (28 fish, 6 rods, 2 nets, 5 boats, 3 baits, 7 index milestones)", function()
-		assert(#FishConfig.List == 28, "Expected 28 fish, got " .. #FishConfig.List)
+	test("Config integrity (36 fish, 6 rods, 1 net, 5 boats, 3 baits, 8 index milestones)", function()
+		assert(#FishConfig.List == 36, "Expected 36 fish, got " .. #FishConfig.List)
 		assert(#FishConfig.ByZone.ShallowDock == 8, "Expected 8 Shallow Dock fish (Common-Epic)")
 		assert(#FishConfig.ByZone.DeepOcean == 2, "Expected 2 Deep Ocean fish (SunburstMarlin & HarborKingKoi)")
 		assert(#FishConfig.ByZone.CoralBay == 13, "Expected 13 Coral Bay fish")
 		assert(#FishConfig.ByZone.NightTide == 3, "Expected 3 Night Tide Glow fish")
 		assert(#FishConfig.ByZone.MythicZone == 2, "Expected 2 Mythic Zone fish (PoseidonsTridentFish & CelestialWhale)")
+		assert(#FishConfig.ByZone.MessinaStraits == 8, "Expected 8 Straits of Messina fish")
 		assert(FishConfig.ById.PoseidonsTridentFish ~= nil and FishConfig.ById.PoseidonsTridentFish.rarity == "Mythic")
+		assert(FishConfig.ById.MessinaSwordfish ~= nil and FishConfig.ById.MessinaSwordfish.rarity == "Legendary")
+		assert(FishConfig.ById.CharybdisLeviathan ~= nil and FishConfig.ById.CharybdisLeviathan.rarity == "Mythic")
 		assert(#RodsConfig.List == 6, "Expected 6 rods (5 shop + PrismaticIndexRod)")
 		assert((RodsConfig.ById.PrismaticIndexRod :: any).indexRewardOnly == true, "PrismaticIndexRod must be indexRewardOnly")
 		assert(#NetsConfig.List == 1 and NetsConfig.MaxScoopLevel == 5 and NetsConfig.ById.HarborTrawlNet.capHours == 4 and NetsConfig.ById.SmallPierNet == nil, "Expected single unified HarborTrawlNet with Lv.1-5 scooping and fixed 4h cap")
 		assert(#BoatsConfig.List == 5, "Expected 5 boats")
 		assert(#BaitConfig.List == 3, "Expected 3 bait packs")
-		assert(#RetentionConfig.IndexMilestones == 7, "Expected 7 index milestones")
+		assert(#RetentionConfig.IndexMilestones == 8, "Expected 8 index milestones")
 		assert(BoatsConfig.ById.Rowboat.price == 10000 and BoatsConfig.ById.Rowboat.pearlCost == 2 and BoatsConfig.ById.Rowboat.boost == nil)
 		assert(BoatsConfig.ById.Motorboat.price == 65000 and BoatsConfig.ById.Motorboat.pearlCost == 6 and BoatsConfig.ById.Motorboat.boost ~= nil)
 		assert(BoatsConfig.ById.Trawler.price == 320000 and BoatsConfig.ById.Trawler.pearlCost == 12 and BoatsConfig.ById.Trawler.indexRequired == 15)
@@ -326,8 +331,8 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(poseidonHits > mythicHits * 0.4, "Expected Poseidon's Trident Fish to be featured Mythic in MythicZone")
 	end)
 
-	test("Unified MagicaVoxel models (all 28/28 fish + Ocean Shark) & mutations build cleanly with zero Highlight outlines", function()
-		assert(#FishConfig.List == 28, "Expected 28 fish species in FishConfig.List")
+	test("Unified MagicaVoxel models (all 36/36 fish + Ocean Shark) & mutations build cleanly with zero Highlight outlines", function()
+		assert(#FishConfig.List == 36, "Expected 36 fish species in FishConfig.List")
 
 		for _, info in ipairs(FishConfig.List) do
 			local fishId = info.id
@@ -2419,6 +2424,118 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 
 		-- 3. PlotService.updatePlotAttributes exists for dirty-checked plot replication
 		assert(type(PlotService.updatePlotAttributes) == "function", "PlotService.updatePlotAttributes must be exposed")
+	end)
+
+	test("Boat Boarding RootPriority, Strict Catch Filter & Zero Storage Chest Z-Fighting", function()
+		local BoatBuilder = require(Shared.Util.BoatBuilder)
+		local CatchFilter = require(Shared.Util.CatchFilter)
+		local HarborPropBuilder = require(Shared.Util.HarborPropBuilder)
+
+		-- 1. All 5 boats set HullBase.RootPriority = 10 so SeatWeld never drags boats onto docks
+		for _, boatDef in ipairs(BoatsConfig.List) do
+			local bm = BoatBuilder.build(boatDef.id, CFrame.new(0, 0.85, 0))
+			local hull = bm.PrimaryPart
+			assert(hull ~= nil and hull.RootPriority == 10, boatDef.id .. " HullBase.RootPriority must be 10")
+			bm:Destroy()
+		end
+
+		-- 2. CatchFilter strictly skips disabled tiers (no silent activeBountyFishId bypass, canonical FishConfig rarity first!)
+		local legFilter = CatchFilter.createDefault()
+		CatchFilter.applyPreset(legFilter, "Leg+")
+		assert(legFilter.keepBounty == false, "keepBounty must default to false")
+		local skipBounty, reasonBounty = CatchFilter.evaluateSkip(legFilter, {
+			fishId = "AzureSnapper",
+			rarity = "Rare",
+			weight = 8.5,
+		}, { activeBountyFishId = "AzureSnapper" })
+		assert(skipBounty == true and reasonBounty == "Rarity", "Leg+ filter must skip Rare bounty fish when keepBounty is OFF")
+
+		legFilter.keepBounty = true
+		local keepBountySkip = CatchFilter.evaluateSkip(legFilter, {
+			fishId = "AzureSnapper",
+			rarity = "Rare",
+			weight = 8.5,
+		}, { activeBountyFishId = "AzureSnapper" })
+		assert(keepBountySkip == false, "Leg+ filter must keep Rare bounty fish when keepBounty is explicitly ON")
+
+		-- Canonical FishConfig species rarity must beat a mismatched roll.rarity string
+		local skipMismatch, reasonMismatch = CatchFilter.evaluateSkip(legFilter, {
+			fishId = "SunnyMinnow",
+			rarity = "Mythic",
+			weight = 1.2,
+		}, {})
+		assert(skipMismatch == true and reasonMismatch == "Rarity", "CatchFilter must use canonical FishConfig rarity so Common fish cannot slip through")
+
+		-- 3. Storage Chest Lv.0..4 has zero coplanar trim Z-fighting
+		for lvl = 0, 4 do
+			local built = HarborPropBuilder.buildStorageChest(CFrame.new(0, 0, 0), lvl)
+			local m = built.model
+			if lvl == 0 then
+				local ghost = m:FindFirstChild("BlueprintGhost", true) :: BasePart
+				local slat = m:FindFirstChild("PalletSlat_1", true) :: BasePart
+				assert(ghost and slat and (ghost.Position.Y - ghost.Size.Y * 0.5) > (slat.Position.Y + slat.Size.Y * 0.5) + 0.02, "Lv.0 BlueprintGhost must clear PalletSlat top")
+			else
+				local baseRim = m:FindFirstChild("ChestBaseRim", true) :: BasePart
+				local strap = m:FindFirstChild("ChestStrap_1", true) :: BasePart
+				assert(baseRim and strap and math.abs(strap.Size.Z - baseRim.Size.Z) >= 0.04, "Lv." .. tostring(lvl) .. " ChestStrap Z must step proud of ChestBaseRim")
+				local crown = m:FindFirstChild("LidCrown1", true) :: BasePart
+				local crownStrap = m:FindFirstChild("LidStrapCrown_1", true) :: BasePart
+				assert(crown and crownStrap, "Lv." .. tostring(lvl) .. " missing LidCrown1 / LidStrapCrown_1")
+				local crownTop = crown.Position.Y + crown.Size.Y * 0.5
+				local strapTop = crownStrap.Position.Y + crownStrap.Size.Y * 0.5
+				assert(strapTop - crownTop >= 0.03, "Lv." .. tostring(lvl) .. " LidStrapCrown top must sit proud of LidCrown1 top")
+			end
+			m:Destroy()
+		end
+	end)
+
+	test("Straits of Messina: WhirlpoolMath boat resistance, 15k ocean exclusions, randomized Aeolian treasure & ~3x fish", function()
+		-- 1. Whirlpool current force scales inversely with boat currentResistance & triggers eye ejection for Rowboat
+		local mainVortex = ZonesConfig.MessinaStraits.Whirlpools[1]
+		local centerPos = Vector3.new(mainVortex.x + 10, 0.85, mainVortex.z + 10)
+		local rowRes = WhirlpoolMath.computeCurrentForce(centerPos, "Rowboat", false, 0)
+		local trawlerRes = WhirlpoolMath.computeCurrentForce(centerPos, "Trawler", true, 0)
+		local schoonerRes = WhirlpoolMath.computeCurrentForce(centerPos, "RoyalSchooner", false, 0)
+		assert(rowRes.insideEye == true, "Rowboat inside CharybdisMain eye must trigger ejection")
+		assert(trawlerRes.insideEye == false, "Boosting Trawler must resist CharybdisMain eye ejection")
+		assert(rowRes.velocity.Magnitude > trawlerRes.velocity.Magnitude, "Rowboat must suffer stronger pull than boosting Trawler")
+		assert(schoonerRes.velocity.Magnitude < rowRes.velocity.Magnitude, "RoyalSchooner must resist currents better than Rowboat")
+
+		local ejectPt = WhirlpoolMath.getEjectionTarget(mainVortex)
+		assert(ejectPt.X < mainVortex.x and ejectPt.Z > mainVortex.z, "Ejection target must push SW toward Harbor approach")
+
+		-- 2. Tidal Surge/Lull multiplier oscillates cleanly between 0.78 and 1.18
+		local lullMult, lullPhase = WhirlpoolMath.getTidalMultiplier(7.5)
+		local surgeMult, surgePhase = WhirlpoolMath.getTidalMultiplier(2.5)
+		assert(surgeMult > lullMult and surgePhase > lullPhase, "Surge must exceed Lull")
+
+		-- 3. 15k Ocean & Messina exclusion
+		assert(ZonesConfig.OceanBounds.maxX >= 6900 and ZonesConfig.OceanBounds.minX <= -7200, "OceanBounds must reflect 15,000x15,000 ocean")
+		assert(ZonesConfig.isDeepOceanPosition(ZonesConfig.MessinaStraits.TrenchCenter) == false, "MessinaStraits must be excluded from DeepOcean")
+		assert(ZonesConfig.isDeepOceanPosition(Vector3.new(-4500, 0, -4500)) == true, "Outer 15k sea must be valid DeepOcean")
+
+		-- 4. MessinaService randomized spot picker, cooldown & high-worth rewards
+		local rand = Random.new(42)
+		local spots = MessinaService.pickRandomTreasureSpots(12, 3, rand)
+		assert(#spots == 3 and spots[1] ~= spots[2] and spots[2] ~= spots[3] and spots[1] ~= spots[3], "Must pick 3 distinct random treasure spots")
+		local can1 = MessinaService.canClaimVault(0, 1000, 900)
+		local can2 = MessinaService.canClaimVault(500, 1000, 900)
+		assert(can1 == true and can2 == false, "Messina Vault cooldown check failed")
+		local gCoins, gPearls = MessinaService.rollVaultReward("GrandVault", rand)
+		assert(gCoins >= 25000 and gCoins <= 65000 and gPearls >= 2 and gPearls <= 4, "GrandVault reward out of expected bounds")
+		local rCoins = MessinaService.rollVaultReward("RelicChest", rand)
+		assert(rCoins >= 8000 and rCoins <= 18000, "RelicChest reward out of expected bounds")
+
+		-- 5. RollService & CatchRates work for MessinaStraits (~3x species, Legendary & Mythic)
+		local roll = RollService.rollCatch("MessinaStraits", 2.0, rand)
+		assert(FishConfig.ById[roll.fishId] ~= nil, "MessinaStraits roll must return valid FishConfig entry")
+		local swordChance = CatchRates.getFishChance("MessinaSwordfish", "MessinaStraits", 2.0, false)
+		local charybdisChance = CatchRates.getFishChance("CharybdisLeviathan", "MessinaStraits", 2.0, false)
+		assert(swordChance > 0 and charybdisChance > 0, "MessinaSwordfish & CharybdisLeviathan must have >0 catch chance in MessinaStraits")
+
+		-- 6. DataService v9 schema migration
+		local rec = DataService.reconcile({ schemaVersion = 8, money = 5000 })
+		assert(rec.schemaVersion == 9 and rec.lastMessinaTreasureClaim == 0 and type(rec.lastMessinaRelicClaims) == "table")
 	end)
 
 	return {

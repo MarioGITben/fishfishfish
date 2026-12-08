@@ -169,6 +169,13 @@ function RollService.getMythicChance(zoneId: string, luck: number): number
 		local clampedLuck = math.clamp(luck, 1.0, maxCap)
 		local boosted = rates.MythicZoneBaseChance * (1 + (clampedLuck - 1) * rates.MythicZoneLuckSlope)
 		return math.clamp(boosted, rates.MythicZoneBaseChance, rates.MythicZoneMaxChance)
+	elseif zoneId == "MessinaStraits" then
+		local maxCap = DailyRewardsConfig.MaxPotionLuckCap or RodsConfig.MaxLuckCap
+		local clampedLuck = math.clamp(luck, 1.0, maxCap)
+		local base = rates.MessinaBaseChance or 0.015
+		local maxC = rates.MessinaMaxChance or 0.045
+		local slope = rates.MessinaLuckSlope or 0.95
+		return math.clamp(base * (1 + (clampedLuck - 1) * slope), base, maxC)
 	elseif zoneId == "DeepOcean" then
 		return rates.DeepOceanMythicChance or 0.0005
 	elseif zoneId == "ShallowDock" then
@@ -189,6 +196,7 @@ function RollService.rollRarity(
 	local clampedLuck = math.clamp(luck, 1.0, maxCap)
 	local isMythicZone = (zoneId == "MythicZone")
 	local isDeepOcean = (zoneId == "DeepOcean")
+	local isMessina = (zoneId == "MessinaStraits")
 	local capTier = maxTierIndex or 99
 
 	local mythicBucket = getZoneBucket(zoneId, "Mythic")
@@ -202,7 +210,7 @@ function RollService.rollRarity(
 
 	local luckSlope = RarityConfig.LuckSlope or 0.30
 	local boost = if rareBoost and rareBoost > 1 then rareBoost else 1
-	local legMult = (if isDeepOcean then ZonesConfig.DeepOcean.LegendaryWeightMult else 1.0)
+	local legMult = (if isDeepOcean then ZonesConfig.DeepOcean.LegendaryWeightMult elseif isMessina then (ZonesConfig.MessinaStraits.LegendaryWeightMult or 2.0) else 1.0)
 		* (if legendaryBoost and legendaryBoost > 1 then legendaryBoost else 1.0)
 
 	local entries = {}
@@ -315,7 +323,7 @@ function RollService.rollCatch(zoneId: string, luck: number, rng: Random, option
 		fishId = fish.id,
 		displayName = fish.displayName,
 		zone = resolvedZone,
-		rarity = rarity,
+		rarity = fish.rarity,
 		mutation = mutation,
 		mutations = mutationsList,
 		weight = weight,

@@ -449,6 +449,7 @@ function CatchFilterController.mount(menusGui: ScreenGui)
 		{ key = "keepMutated", remoteKey = "KeepMutated", label = "✨ Mutated" },
 		{ key = "keepGiants", remoteKey = "KeepGiants", label = "🐋 Giants" },
 		{ key = "keepNewIndex", remoteKey = "KeepNewIndex", label = "📖 New Index" },
+		{ key = "keepBounty", remoteKey = "KeepBounty", label = "🎯 Bounty" },
 	}
 	table.clear(safetyRefs)
 	for idx, sp in ipairs(safetySpecs) do

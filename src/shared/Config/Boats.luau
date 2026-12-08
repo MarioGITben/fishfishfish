@@ -22,6 +22,7 @@ export type BoatInfo = {
 	color: Color3,
 	accentColor: Color3,
 	order: number,
+	currentResistance: number, -- 0..1 ability to fight Messina Whirlpool currents
 	description: string,
 	boost: BoatBoostSpec?, -- model-specific turbo/sail boost (nil for oar-powered Rowboat)
 }
@@ -40,7 +41,8 @@ local List: { BoatInfo } = {
 		color = Color3.fromRGB(156, 92, 48),
 		accentColor = Color3.fromRGB(48, 102, 182),
 		order = 1,
-		description = "1 seat • Sturdy • +5 Boat Cooler. Explores the Deep Ocean safely!",
+		currentResistance = 0.15,
+		description = "1 seat • Sturdy • +5 Boat Cooler. Explores the Deep Ocean safely (too weak for Messina Whirlpools)!",
 	},
 	{
 		id = "Motorboat",
@@ -55,7 +57,8 @@ local List: { BoatInfo } = {
 		color = Color3.fromRGB(38, 86, 154),
 		accentColor = Color3.fromRGB(224, 174, 114),
 		order = 2,
-		description = "2 seats (bring a friend!) • Diesel Boost • +12 Boat Cooler.",
+		currentResistance = 0.42,
+		description = "2 seats (bring a friend!) • Diesel Boost • +12 Boat Cooler • Light Whirlpool Resistance.",
 		boost = {
 			label = "DIESEL OVERDRIVE",
 			speedMult = 1.32,
@@ -76,7 +79,8 @@ local List: { BoatInfo } = {
 		color = Color3.fromRGB(208, 214, 222),
 		accentColor = Color3.fromRGB(46, 134, 174),
 		order = 3,
-		description = "4 seats • Outboard Nitro Boost • +25 Cooler • +15% Lagoon!",
+		currentResistance = 0.72,
+		description = "4 seats • Outboard Nitro Boost • +25 Cooler • +15% Lagoon • Fights Messina Whirlpools!",
 		boost = {
 			label = "OUTBOARD NITRO",
 			speedMult = 1.52,
@@ -97,7 +101,8 @@ local List: { BoatInfo } = {
 		color = Color3.fromRGB(214, 220, 228),
 		accentColor = Color3.fromRGB(36, 68, 118),
 		order = 4,
-		description = "6 seats • Solar Surge Boost • +45 Cooler • +25% Lagoon!",
+		currentResistance = 0.90,
+		description = "6 seats • Solar Surge Boost • +45 Cooler • +25% Lagoon • High Whirlpool Resistance!",
 		boost = {
 			label = "SOLAR SURGE",
 			speedMult = 1.42,
@@ -118,7 +123,8 @@ local List: { BoatInfo } = {
 		color = Color3.fromRGB(58, 44, 38),
 		accentColor = Color3.fromRGB(214, 168, 66),
 		order = 5,
-		description = "8 seats • Full-Sail Gale Boost • +70 Cooler • +35% Lagoon!",
+		currentResistance = 1.00,
+		description = "8 seats • Full-Sail Gale Boost • +70 Cooler • +35% Lagoon • Masters Charybdis Whirlpools!",
 		boost = {
 			label = "FULL-SAIL GALE",
 			speedMult = 1.48,

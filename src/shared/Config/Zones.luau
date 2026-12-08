@@ -11,7 +11,7 @@ export type ZoneInfo = {
 	spawnPosition: Vector3,
 }
 
--- 4 fishing zones: Shallow Dock, Deep Ocean (Open Sea), Coral Bay, and Mythic Zone (Poseidon's Sanctuary)
+-- 5 fishing zones: Shallow Dock, Deep Ocean (Open Sea), Coral Bay, Mythic Zone (Poseidon's Sanctuary), and Straits of Messina
 local List: { ZoneInfo } = {
 	{
 		id = "ShallowDock",
@@ -53,6 +53,16 @@ local List: { ZoneInfo } = {
 		waterColor = Color3.fromRGB(20, 148, 236),
 		spawnPosition = Vector3.new(190, 6, 760),
 	},
+	{
+		id = "MessinaStraits",
+		displayName = "Straits of Messina",
+		price = 0,
+		order = 5,
+		theme = "Mythic Whirlpool & Swordfish Trench — Italy's legendary deep-sea strait (×3 Value Species!)",
+		color = Color3.fromRGB(36, 132, 224),
+		waterColor = Color3.fromRGB(14, 58, 142),
+		spawnPosition = Vector3.new(4060, 6, -4120),
+	},
 }
 
 -- Strict Mythic drop-rate configuration:
@@ -68,6 +78,9 @@ local MythicRates = {
 	MythicZoneLuckSlope = 1.15,
 	MythicZoneFeaturedFishId = "PoseidonsTridentFish",
 	MythicZoneFeaturedWeight = 0.60,
+	MessinaBaseChance = 0.015,          -- 1.5% base for CharybdisLeviathan
+	MessinaMaxChance = 0.045,           -- 4.5% at max luck cap
+	MessinaLuckSlope = 0.95,
 }
 
 export type IslandExclusion = {
@@ -81,8 +94,21 @@ export type IslandExclusion = {
 -- Register every Island / Future Zone perimeter here so Deep Ocean & random Deep-Sea Hotspots ALWAYS exclude them!
 -- Future islands placed inside the 350..1,350 stud Mid-Sea Belt (or further) can be added as a single entry below:
 local IslandExclusions: { IslandExclusion } = {
-	{ id = "CoralBay",   centerX = -150, centerZ = 682, halfX = 155, halfZ = 110 },
-	{ id = "MythicZone", centerX = 190,  centerZ = 760, halfX = 125, halfZ = 125 },
+	{ id = "CoralBay",       centerX = -150, centerZ = 682,   halfX = 155, halfZ = 110 },
+	{ id = "MythicZone",     centerX = 190,  centerZ = 760,   halfX = 125, halfZ = 125 },
+	{ id = "MessinaStraits", centerX = 4100, centerZ = -4200, halfX = 950, halfZ = 950 },
+}
+
+-- Single source of truth for playable 15,000 × 15,000 ocean boat clamp bounds (200-stud buffer inside ±7,300 walls)
+local OceanBounds = {
+	minX = -7234,
+	maxX = 6966,
+	minZ = -7100,
+	maxZ = 7100,
+	clampMinX = -7234,
+	clampMaxX = 6966,
+	clampMinZ = -7100,
+	clampMaxZ = 7100,
 }
 
 -- True Distant Open Sea ("DeepOcean") 360° radial outer ring & 3 truly random Deep-Sea Hotspots
@@ -90,12 +116,12 @@ local DeepOcean = {
 	HarborCenterX = -134,
 	HarborCenterZ = 0,
 	MinRadius = 1350, -- Far past Coral Bay (~682m) & Mythic Zone (~826m); reserves 350..1,350m 360° belt for future islands!
-	-- Playable ocean bounds with 140-stud margin inside Boat clamp walls (X=[-2520..2252], Z=[-2386..2386])
+	-- Keep 5-minute random Deep-Sea Hotspots within a reachable 1,350..3,800 stud ring inside the 15,000x15,000 ocean
 	SpawnBounds = {
-		minX = -2380,
-		maxX = 2112,
-		minZ = -2246,
-		maxZ = 2246,
+		minX = -3800,
+		maxX = 3532,
+		minZ = -3666,
+		maxZ = 3666,
 	},
 	LegendaryWeightMult = 2.0,
 	HotspotLegendaryWeightMult = 1.5, -- stacks to x3.0 Legendary weight inside an active Hotspot!
@@ -106,6 +132,114 @@ local DeepOcean = {
 	HotspotMinSeparation = 750, -- spreads the 3 random Hotspots cleanly across different sea sectors
 	HotspotRotateSeconds = 300, -- 5 minutes (generous for long manual open-sea voyages)
 	HotspotWarnBeforeRotateSeconds = 30,
+}
+
+export type WhirlpoolVortexSpec = {
+	id: string,
+	x: number,
+	z: number,
+	outerRadius: number,
+	eyeRadius: number,
+	swirlSpeed: number,
+	pullSpeed: number,
+	yawTorque: number,
+	clockwise: boolean,
+	minSafeResistance: number,
+}
+
+local MessinaStraits = {
+	Center = Vector3.new(4060, 0, -4120),
+	BasinHalfX = 950,
+	BasinHalfZ = 950,
+	TrenchCenter = Vector3.new(4060, 0.32, -4120),
+	AeolianIslandCenter = Vector3.new(4560, 0, -4640),
+	-- Fishing bonuses in the Swordfish Trench
+	BaseLuckBonus = 0.45,
+	LegendaryWeightMult = 2.0,
+	BoilingCurrentLuckBonus = 0.35,
+	BoilingCurrentRadius = 85,
+	BoilingCurrentRotateSeconds = 240,
+	-- Aeolian Treasure Island Vault & Relics
+	TreasureCooldown = 900, -- 15 minutes
+	TreasureRotateSeconds = 600, -- 10 minutes random relocation
+	GrandVaultMinCoins = 25000,
+	GrandVaultMaxCoins = 65000,
+	GrandVaultMinPearls = 2,
+	GrandVaultMaxPearls = 4,
+	RelicMinCoins = 8000,
+	RelicMaxCoins = 18000,
+	RelicPearlChance = 0.45,
+	TreasureSpotCount = 12,
+	-- Tidal Surge/Lull rhythm
+	TidalPeriodSeconds = 10.0,
+	-- 5 Colossal Charybdis Whirlpools across the SW approach mouth of the strait
+	Whirlpools = {
+		{
+			id = "CharybdisMain",
+			x = 3520,
+			z = -3650,
+			outerRadius = 165,
+			eyeRadius = 46,
+			swirlSpeed = 52,
+			pullSpeed = 40,
+			yawTorque = 2.1,
+			clockwise = true,
+			minSafeResistance = 0.65, -- Trawler (0.72)+ can power through; Rowboat/Motorboat get spun & ejected
+		},
+		{
+			id = "ScyllaEddyNW",
+			x = 3350,
+			z = -3840,
+			outerRadius = 125,
+			eyeRadius = 34,
+			swirlSpeed = 42,
+			pullSpeed = 30,
+			yawTorque = 1.65,
+			clockwise = false,
+			minSafeResistance = 0.50,
+		},
+		{
+			id = "CalabriaEddySE",
+			x = 3720,
+			z = -3470,
+			outerRadius = 125,
+			eyeRadius = 34,
+			swirlSpeed = 42,
+			pullSpeed = 30,
+			yawTorque = 1.65,
+			clockwise = false,
+			minSafeResistance = 0.50,
+		},
+		{
+			id = "PeloroVortexN",
+			x = 3590,
+			z = -3910,
+			outerRadius = 115,
+			eyeRadius = 30,
+			swirlSpeed = 38,
+			pullSpeed = 26,
+			yawTorque = 1.45,
+			clockwise = true,
+			minSafeResistance = 0.40,
+		},
+		{
+			id = "TrenchEddyE",
+			x = 3810,
+			z = -3690,
+			outerRadius = 115,
+			eyeRadius = 30,
+			swirlSpeed = 38,
+			pullSpeed = 26,
+			yawTorque = 1.45,
+			clockwise = false,
+			minSafeResistance = 0.40,
+		},
+	} :: { WhirlpoolVortexSpec },
+	VoyageBuoys = {
+		Vector3.new(1120, 0.32, -1280),
+		Vector3.new(2100, 0.32, -2260),
+		Vector3.new(2950, 0.32, -3100),
+	},
 }
 
 local function distanceFromHarbor(pos: Vector3): number
@@ -147,7 +281,9 @@ return {
 	List = List,
 	ById = ById,
 	MythicRates = MythicRates,
+	OceanBounds = OceanBounds,
 	DeepOcean = DeepOcean,
+	MessinaStraits = MessinaStraits,
 	IslandExclusions = IslandExclusions,
 	distanceFromHarbor = distanceFromHarbor,
 	distanceToDeepOcean = distanceToDeepOcean,

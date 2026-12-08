@@ -78,6 +78,13 @@ local ZONE_TABS: { ZoneTabDef } = {
 		bgColor = Color3.fromRGB(148, 68, 236),
 		milestoneId = "MythicZoneComplete",
 	},
+	{
+		id = "MessinaStraits",
+		shortTitle = "Messina",
+		icon = "🌀",
+		bgColor = Color3.fromRGB(36, 132, 224),
+		milestoneId = "MessinaStraitsComplete",
+	},
 }
 
 local RARITY_RAIL_ORDER = { "All", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic" }
@@ -154,6 +161,10 @@ local function getZoneFishList(zoneId: string): { any }
 			end
 		elseif zoneId == "MythicZone" then
 			if f.rarity == "Mythic" then
+				table.insert(out, f)
+			end
+		elseif zoneId == "MessinaStraits" then
+			if f.zone == "MessinaStraits" and not isNight then
 				table.insert(out, f)
 			end
 		end

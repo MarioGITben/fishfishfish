@@ -65,6 +65,7 @@ local dryStreakByPlayer: { [Player]: number } = {}
 local rng = Random.new()
 local coralBonusProvider: ((Player, Vector3) -> (number, number))? = nil
 local deepOceanBonusProvider: ((Vector3) -> (number, number, number))? = nil
+local messinaBonusProvider: ((Vector3) -> (number, number))? = nil
 
 -- Pure, unit-tested cast cooldown check (seconds left, 0 when ready)
 function FishingService.getCastCooldownRemaining(lastEndAt: number?, now: number): number
@@ -86,6 +87,10 @@ end
 
 function FishingService.setDeepOceanBonusProvider(fn: (Vector3) -> (number, number, number))
 	deepOceanBonusProvider = fn
+end
+
+function FishingService.setMessinaBonusProvider(fn: (Vector3) -> (number, number))
+	messinaBonusProvider = fn
 end
 
 local function nextGeneration(player: Player): number
@@ -204,7 +209,7 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 		sendCastError(player, "BoatMoving", "Wait for the boat to stop moving before casting!")
 		return
 	end
-	if zoneId ~= "CoralBay" and zoneId ~= "MythicZone" and zoneId ~= "ShallowDock" and zoneId ~= "DeepOcean" and not data.zones[zoneId] then
+	if zoneId ~= "CoralBay" and zoneId ~= "MythicZone" and zoneId ~= "ShallowDock" and zoneId ~= "DeepOcean" and zoneId ~= "MessinaStraits" and not data.zones[zoneId] then
 		Net.get("FishEscaped"):FireClient(player, { reason = "ZoneLocked", zoneId = zoneId })
 		sendCastError(player, "ZoneLocked", "Unlock this fishing zone first!")
 		return
@@ -223,6 +228,11 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 	if zoneId == "DeepOcean" and not onAnyBoat then
 		Net.get("FishEscaped"):FireClient(player, { reason = "NeedBoat" })
 		sendCastError(player, "NeedBoat", "Sail out on a Boat (yours or a friend's!) to fish Deep Ocean waters!")
+		return
+	end
+	if zoneId == "MessinaStraits" and not DataService.isOnMessinaStraits(player) and not onAnyBoat then
+		Net.get("FishEscaped"):FireClient(player, { reason = "NeedBoat" })
+		sendCastError(player, "NeedBoat", "Sail across the Charybdis Whirlpools to fish the Straits of Messina!")
 		return
 	end
 	if zoneId == "CoralBay" and not DataService.isOnCoralBay(player) and not onAnyBoat and not isPhysicallyInsideIsland("CoralBayIsland", "CoralBayBounds", root.Position) then
@@ -328,6 +338,10 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				local extraLuck, extraLegMult, extraValMult = deepOceanBonusProvider(current.waterPoint)
 				effectiveLuck += extraLuck
 				legendaryBoost = extraLegMult
+				valueMult = extraValMult
+			elseif current.zoneId == "MessinaStraits" and messinaBonusProvider then
+				local extraLuck, extraValMult = messinaBonusProvider(current.waterPoint)
+				effectiveLuck += extraLuck
 				valueMult = extraValMult
 			end
 
