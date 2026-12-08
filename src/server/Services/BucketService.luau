@@ -179,13 +179,20 @@ function BucketService.Start()
 							-- Planted Auto-Rods are independent from the player's Auto-Fishing Catch Filter (never skipped!)
 							local added = InventoryService.addCatch(player, roll, "AutoRod", "Bucket")
 							if added and plotId then
-								Net.get("AutoRodCatch"):FireAllClients({
+								local pPlot = PlotService.getPlotById(plotId)
+								local pMc = if pPlot then (pPlot.PrimaryPart or pPlot:FindFirstChild("MarketCounter", true)) else nil
+								local autoPayload = {
 									plotId = plotId,
 									rodIndex = rodIndex,
 									fishId = roll.fishId,
 									rarity = roll.rarity,
 									mutation = roll.mutation,
-								})
+								}
+								if pMc and pMc:IsA("BasePart") then
+									Net.fireNear("AutoRodCatch", pMc.Position, 240, autoPayload, player)
+								else
+									Net.get("AutoRodCatch"):FireAllClients(autoPayload)
+								end
 							end
 						end
 					end
@@ -244,13 +251,20 @@ function BucketService.Start()
 								})
 								local added = InventoryService.addCatch(player, roll, "Net", "Bucket")
 								if added and plotId then
-									Net.get("AutoRodCatch"):FireAllClients({
+									local pPlot = PlotService.getPlotById(plotId)
+									local pMc = if pPlot then (pPlot.PrimaryPart or pPlot:FindFirstChild("MarketCounter", true)) else nil
+									local netPayload = {
 										plotId = plotId,
 										rodIndex = 0, -- net catch indicator
 										fishId = roll.fishId,
 										rarity = roll.rarity,
 										mutation = nil,
-									})
+									}
+									if pMc and pMc:IsA("BasePart") then
+										Net.fireNear("AutoRodCatch", pMc.Position, 240, netPayload, player)
+									else
+										Net.get("AutoRodCatch"):FireAllClients(netPayload)
+									end
 								end
 							end
 						end

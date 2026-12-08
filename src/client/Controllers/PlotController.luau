@@ -66,11 +66,14 @@ type PlotVisuals = {
 	plotId: number,
 	plotModel: Model,
 	folder: Folder,
+	refreshQueued: boolean,
+	partCache: { [string]: BasePart },
 	rods: { [number]: BuiltRod },
 	pierNet: BuiltPierNet?,
 	autoRodIds: { [number]: string },
 	autoRodPrompts: { [number]: ProximityPrompt },
 	bagMerchantModel: Model?,
+	bagMerchantRig: Model?,
 	bagMerchantPrompt: ProximityPrompt?,
 	bagMerchantBaseCF: CFrame?,
 	aquarium: {
@@ -85,6 +88,9 @@ type PlotVisuals = {
 			uid: string,
 			model: Model,
 			tailWag: VoxelFishEngine.TailWagState?,
+			vfxEmitters: { ParticleEmitter },
+			vfxBeams: { Beam },
+			vfxEnabled: boolean,
 			swimStyle: string,
 			phase: number,
 			speed: number,
@@ -161,16 +167,39 @@ local rigsFolder: Folder? = nil
 local walkAnimObj: Animation
 local idleAnimObj: Animation
 
+local partCacheByPlot: { [Model]: { [string]: BasePart } } = {}
+
+local function getPart(plotModel: Model, name: string): BasePart?
+	local cache = partCacheByPlot[plotModel]
+	if cache then
+		local cached = cache[name]
+		if cached and cached.Parent then
+			return cached
+		end
+	else
+		cache = {}
+		partCacheByPlot[plotModel] = cache
+	end
+	local found = plotModel:FindFirstChild(name, true)
+	if found and found:IsA("BasePart") then
+		cache[name] = found
+		return found
+	end
+	return nil
+end
+
 local function isPlotWithinRenderDistance(plotModel: Model): boolean
 	local cam = workspace.CurrentCamera
 	if not cam then
 		return true
 	end
-	local ref = plotModel.PrimaryPart or plotModel:FindFirstChild("MarketCounter", true)
-	if not ref or not ref:IsA("BasePart") then
+	local ref = plotModel.PrimaryPart or getPart(plotModel, "MarketCounter")
+	if not ref then
 		return false
 	end
-	return (cam.CFrame.Position - ref.Position).Magnitude <= CustomersConfig.MaxRenderDistance
+	local lowVfx = localPlayer:GetAttribute("LowVfxMode") == true
+	local maxDist = if lowVfx then 115 else CustomersConfig.MaxRenderDistance
+	return (cam.CFrame.Position - ref.Position).Magnitude <= maxDist
 end
 
 local function scaleModelAroundPrimary(model: Model, factor: number)
@@ -186,14 +215,6 @@ local function scaleModelAroundPrimary(model: Model, factor: number)
 			desc.CFrame = origin * CFrame.new(rel.Position * factor) * (rel - rel.Position)
 		end
 	end
-end
-
-local function getPart(plotModel: Model, name: string): BasePart?
-	local found = plotModel:FindFirstChild(name, true)
-	if found and found:IsA("BasePart") then
-		return found
-	end
-	return nil
 end
 
 local function clearPlotDynamicProps(pv: PlotVisuals)
@@ -214,6 +235,7 @@ local function clearPlotDynamicProps(pv: PlotVisuals)
 		pv.bagMerchantModel:Destroy()
 		pv.bagMerchantModel = nil
 	end
+	pv.bagMerchantRig = nil
 	pv.bagMerchantPrompt = nil
 	pv.bagMerchantBaseCF = nil
 	if pv.aquarium then
@@ -419,9 +441,15 @@ local function syncBagMerchant(pv: PlotVisuals, isOwner: boolean)
 
 		container.Parent = pv.folder
 		pv.bagMerchantModel = container
+		local rig = container:FindFirstChild("MerchantRig")
+		pv.bagMerchantRig = if rig and rig:IsA("Model") then rig else nil
 		pv.bagMerchantPrompt = prompt
 	else
 		attachBagMerchantRig(pv.bagMerchantModel, npcCF)
+		if not pv.bagMerchantRig or not pv.bagMerchantRig.Parent then
+			local rig = pv.bagMerchantModel:FindFirstChild("MerchantRig")
+			pv.bagMerchantRig = if rig and rig:IsA("Model") then rig else nil
+		end
 	end
 	if pv.bagMerchantPrompt then
 		pv.bagMerchantPrompt.Enabled = isOwner
@@ -518,17 +546,27 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 					local scaledLen = math.max(baseSize.X, baseSize.Z) * scaleFactor
 					local scaledWid = math.min(baseSize.X, baseSize.Z) * scaleFactor
 					local scaledHgt = baseSize.Y * scaleFactor
-					-- Strip shadow casting & heavy PointLights on Aquarium swimmers for crisp performance & soft underwater lighting!
+					-- Strip shadow casting & heavy PointLights on Aquarium swimmers + collect VFX emitters/beams for distance LOD!
+					local vfxEmitters: { ParticleEmitter } = {}
+					local vfxBeams: { Beam } = {}
+					local hasBokeh = false
 					for _, desc in ipairs(fishModel:GetDescendants()) do
 						if desc:IsA("BasePart") then
 							desc.CastShadow = false
 						elseif desc:IsA("PointLight") then
 							desc:Destroy()
+						elseif desc:IsA("ParticleEmitter") then
+							if desc.Name == "TierBokehStardust" then
+								hasBokeh = true
+							end
+							table.insert(vfxEmitters, desc)
+						elseif desc:IsA("Beam") then
+							table.insert(vfxBeams, desc)
 						end
 					end
 					local tailWag = VoxelFishEngine.captureTailWagState(fishModel)
-					-- Luminous shimmer trail on Rare+ / mutated / Giant trophy swimmers (scales with final fish size!)
-					if (giantTier ~= nil or item.rarity == "Rare" or item.rarity == "Epic" or item.rarity == "Legendary" or item.rarity == "Mythic" or item.mutation) and fishModel.PrimaryPart then
+					-- Luminous shimmer trail on Rare+ / mutated / Giant trophy swimmers (skip duplicate emitter if TierBokehStardust already exists!)
+					if (not hasBokeh) and (giantTier ~= nil or item.rarity == "Rare" or item.rarity == "Epic" or item.rarity == "Legendary" or item.rarity == "Mythic" or item.mutation) and fishModel.PrimaryPart then
 						local isTop = (giantTier ~= nil or item.rarity == "Legendary" or item.rarity == "Mythic")
 						local sp = Instance.new("ParticleEmitter")
 						sp.Color = if item.rarity == "Mythic"
@@ -546,6 +584,7 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 						sp.Speed = NumberRange.new(0.25, 0.75)
 						sp.LightEmission = 0.85
 						sp.Parent = fishModel.PrimaryPart
+						table.insert(vfxEmitters, sp)
 					end
 					fishModel.Parent = pv.folder
 
@@ -583,6 +622,9 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 						uid = tostring(item.uid or idx),
 						model = fishModel,
 						tailWag = tailWag,
+						vfxEmitters = vfxEmitters,
+						vfxBeams = vfxBeams,
+						vfxEnabled = true,
 						swimStyle = swimStyle,
 						phase = startPhase,
 						speed = baseSpeed,
@@ -1939,6 +1981,17 @@ local function handleCustomerSpawn(payload: any)
 	if not isPlotWithinRenderDistance(pv.plotModel) then
 		return
 	end
+	local isOwnPlot = (tonumber(pv.plotModel:GetAttribute("OwnerUserId")) or 0) == localPlayer.UserId
+	if not isOwnPlot then
+		local npcCap = if localPlayer:GetAttribute("LowVfxMode") == true then 5 else 12
+		local activeCount = 0
+		for _ in pairs(activeNpcs) do
+			activeCount += 1
+		end
+		if activeCount >= npcCap then
+			return
+		end
+	end
 
 	local entrance = getPart(pv.plotModel, "NpcEntrance")
 	local counterSpot = getPart(pv.plotModel, "NpcCounter")
@@ -2225,6 +2278,17 @@ local function handleAutoRodCatch(payload: any)
 	if not pv or not isPlotWithinRenderDistance(pv.plotModel) then
 		return
 	end
+	local isOwnPlot = (tonumber(pv.plotModel:GetAttribute("OwnerUserId")) or 0) == localPlayer.UserId
+	if not isOwnPlot then
+		if localPlayer:GetAttribute("LowVfxMode") == true then
+			return
+		end
+		local cam = workspace.CurrentCamera
+		local ref = getPart(pv.plotModel, "MarketCounter")
+		if cam and ref and (cam.CFrame.Position - ref.Position).Magnitude > 90 then
+			return
+		end
+	end
 
 	if rodIndex >= 1 then
 		local rod = pv.rods[rodIndex]
@@ -2271,11 +2335,14 @@ local function bindPlot(plotModel: Model)
 		plotId = plotId,
 		plotModel = plotModel,
 		folder = folder,
+		refreshQueued = false,
+		partCache = {},
 		rods = {},
 		pierNet = nil,
 		autoRodIds = {},
 		autoRodPrompts = {},
 		bagMerchantModel = nil,
+		bagMerchantRig = nil,
 		bagMerchantPrompt = nil,
 		bagMerchantBaseCF = nil,
 		aquarium = nil,
@@ -2300,10 +2367,22 @@ local function bindPlot(plotModel: Model)
 		usedSlots = {},
 	}
 	plotsById[plotId] = pv
+	partCacheByPlot[plotModel] = pv.partCache
 
-	plotModel.AttributeChanged:Connect(function()
-		refreshPlotVisuals(pv)
-	end)
+	local function schedulePlotRefresh()
+		if pv.refreshQueued then
+			return
+		end
+		pv.refreshQueued = true
+		task.defer(function()
+			pv.refreshQueued = false
+			if pv.plotModel.Parent then
+				refreshPlotVisuals(pv)
+			end
+		end)
+	end
+
+	plotModel.AttributeChanged:Connect(schedulePlotRefresh)
 
 	local watchedReg: BasePart? = nil
 	local function watchCashRegisterCFrame(regPart: BasePart)
@@ -2336,7 +2415,7 @@ local function bindPlot(plotModel: Model)
 			or string.sub(n, 1, 9) == "StallPost"
 			or string.sub(n, 1, 10) == "PierPlank_"
 		then
-			task.defer(refreshPlotVisuals, pv)
+			schedulePlotRefresh()
 		end
 	end)
 
@@ -2409,18 +2488,16 @@ function PlotController.Init()
 
 		-- Smoothly animate 3D Aquarium fish (distance-throttled for 60 FPS!) & gentle Bag Merchant idle breathing bob!
 		local tNow = os.clock()
+		local lowVfx = localPlayer:GetAttribute("LowVfxMode") == true
 		local cam = workspace.CurrentCamera
 		local camPos = if cam then cam.CFrame.Position else nil
 		for _, pv in pairs(plotsById) do
 			if isPlotWithinRenderDistance(pv.plotModel) then
 				-- Gentle idle sway/bob for the friendly Bag Merchant NPC so they feel alive!
-				if pv.bagMerchantModel and pv.bagMerchantBaseCF then
-					local rig = pv.bagMerchantModel:FindFirstChild("MerchantRig")
-					if rig and rig:IsA("Model") then
-						local bob = math.sin(tNow * 2.2 + pv.plotId * 1.1) * 0.08
-						local sway = math.sin(tNow * 1.1 + pv.plotId) * math.rad(5)
-						rig:PivotTo(pv.bagMerchantBaseCF * CFrame.new(0, 3.0 + bob, 0) * CFrame.Angles(0, sway, 0))
-					end
+				if pv.bagMerchantRig and pv.bagMerchantRig.Parent and pv.bagMerchantBaseCF then
+					local bob = math.sin(tNow * 2.2 + pv.plotId * 1.1) * 0.08
+					local sway = math.sin(tNow * 1.1 + pv.plotId) * math.rad(5)
+					pv.bagMerchantRig:PivotTo(pv.bagMerchantBaseCF * CFrame.new(0, 3.0 + bob, 0) * CFrame.Angles(0, sway, 0))
 				end
 
 				-- Smoothly spin Tier-3 Trophy Fish Figurine above the plot's shoreline pedestal!
@@ -2471,8 +2548,26 @@ function PlotController.Init()
 				local aq = pv.aquarium
 				if aq and #aq.swimmers > 0 then
 					local aqDist = if camPos then (camPos - aq.waterCenterCF.Position).Magnitude else 0
-					-- Distance-throttled Aquarium swim step: 60Hz <= 55 studs, 30Hz 55..135 studs, paused > 135 studs!
-					local shouldStepAq = (aqDist <= 55) or (aqDist <= 135 and ((aqFrameCounter + pv.plotId) % 2 == 0))
+					local isOwnAq = (tonumber(pv.plotModel:GetAttribute("OwnerUserId")) or 0) == localPlayer.UserId
+					local nearAq = if lowVfx then 40 else 55
+					local farAq = if lowVfx then 85 else 115
+					local vfxDist = if (lowVfx and not isOwnAq) then 55 elseif lowVfx then 85 else 110
+					local wantVfx = aqDist <= vfxDist
+					-- Distance-throttled Aquarium swim step: 60Hz <= nearAq, 20Hz nearAq..farAq, paused > farAq!
+					local shouldStepAq = (aqDist <= nearAq) or (aqDist <= farAq and ((aqFrameCounter + pv.plotId) % 3 == 0))
+					if shouldStepAq or (aqFrameCounter % 15 == (pv.plotId % 15)) then
+						for _, sw in ipairs(aq.swimmers) do
+							if sw.vfxEnabled ~= wantVfx then
+								sw.vfxEnabled = wantVfx
+								for _, em in ipairs(sw.vfxEmitters) do
+									if em.Parent then em.Enabled = wantVfx end
+								end
+								for _, bm in ipairs(sw.vfxBeams) do
+									if bm.Parent then bm.Enabled = wantVfx end
+								end
+							end
+						end
+					end
 					if shouldStepAq then
 						local centerCF = aq.waterCenterCF
 						local bY = aq.swimBounds.Y
@@ -2544,51 +2639,64 @@ function PlotController.Init()
 			{ rigIdx = 14, startX = -150, endX = 16, z = -4.2, speed = 9.0, dir = 1 },
 		}
 
+		local ambientRigs: { { rig: Model, hrp: BasePart, hipY: number, curX: number, dir: number, z: number, speed: number } } = {}
 		for _, sp in ipairs(ambientSpecs) do
-			task.spawn(function()
-				local rig = acquireRig(sp.rigIdx)
-				if not rig then
-					return
-				end
+			local rig = acquireRig(sp.rigIdx)
+			if rig then
 				rig.Name = "AmbientTownsfolk_" .. tostring(sp.rigIdx)
 				local hrp = rig:FindFirstChild("HumanoidRootPart") :: BasePart?
 				local hum = rig:FindFirstChildOfClass("Humanoid")
-				if not hrp or not hum then
+				if hrp and hum then
+					local hipY = 3.6 + hum.HipHeight + hrp.Size.Y * 0.5
+					rig.Parent = visualsRoot
+					local anim = hum:FindFirstChildOfClass("Animator")
+					if anim then
+						pcall(function()
+							local track = anim:LoadAnimation(walkAnimObj)
+							track.Looped = true
+							track:Play()
+						end)
+					end
+					table.insert(ambientRigs, {
+						rig = rig,
+						hrp = hrp,
+						hipY = hipY,
+						curX = sp.startX,
+						dir = sp.dir,
+						z = sp.z,
+						speed = sp.speed,
+					})
+				else
 					rig:Destroy()
+				end
+			end
+			task.wait(0.1)
+		end
+
+		if #ambientRigs > 0 then
+			local minX, maxX = -365, 20
+			local blvdCenter = Vector3.new(-160, 4, 0)
+			RunService.RenderStepped:Connect(function(dt)
+				local cam = workspace.CurrentCamera
+				local maxDist = if localPlayer:GetAttribute("LowVfxMode") == true then 140 else 220
+				if cam and (cam.CFrame.Position - blvdCenter).Magnitude > maxDist then
 					return
 				end
-				local hipY = 3.6 + hum.HipHeight + hrp.Size.Y * 0.5
-				rig.Parent = visualsRoot
-				local anim = hum:FindFirstChildOfClass("Animator")
-				if anim then
-					pcall(function()
-						local track = anim:LoadAnimation(walkAnimObj)
-						track.Looped = true
-						track:Play()
-					end)
+				for _, ar in ipairs(ambientRigs) do
+					if ar.rig.Parent then
+						ar.curX += ar.dir * ar.speed * dt
+						if ar.curX >= maxX then
+							ar.curX = maxX
+							ar.dir = -1
+						elseif ar.curX <= minX then
+							ar.curX = minX
+							ar.dir = 1
+						end
+						local pos = Vector3.new(ar.curX, ar.hipY, ar.z)
+						ar.hrp.CFrame = CFrame.lookAt(pos, pos + Vector3.new(ar.dir, 0, 0))
+					end
 				end
-
-				local curX = sp.startX
-				local dir = sp.dir
-				local minX = -365
-				local maxX = 20
-				RunService.RenderStepped:Connect(function(dt)
-					if not rig.Parent then
-						return
-					end
-					curX += dir * sp.speed * dt
-					if curX >= maxX then
-						curX = maxX
-						dir = -1
-					elseif curX <= minX then
-						curX = minX
-						dir = 1
-					end
-					local pos = Vector3.new(curX, hipY, sp.z)
-					hrp.CFrame = CFrame.lookAt(pos, pos + Vector3.new(dir, 0, 0))
-				end)
 			end)
-			task.wait(0.25)
 		end
 	end)
 

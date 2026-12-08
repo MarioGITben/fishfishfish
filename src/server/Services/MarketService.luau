@@ -497,7 +497,18 @@ local function spawnCustomerForPlot(plotId: number, owner: Player, data: DataSer
 
 	activeCustomersByPlot[plotId] = (activeCustomersByPlot[plotId] or 0) + 1
 
-	Net.get("CustomerSpawn"):FireAllClients({
+	local plotModel = PlotService.getPlotById(plotId)
+	local mc = if plotModel then (plotModel.PrimaryPart or plotModel:FindFirstChild("MarketCounter", true)) else nil
+	local plotPos: Vector3? = if mc and mc:IsA("BasePart") then mc.Position else nil
+	local function firePlotEvent(eventName: string, payload: any)
+		if plotPos then
+			Net.fireNear(eventName, plotPos, 260, payload, owner)
+		else
+			Net.get(eventName):FireAllClients(payload)
+		end
+	end
+
+	firePlotEvent("CustomerSpawn", {
 		plotId = plotId,
 		customerId = customerId,
 		rigIndex = rigIndex,
@@ -517,7 +528,7 @@ local function spawnCustomerForPlot(plotId: number, owner: Player, data: DataSer
 
 		local latestData = DataService.get(owner)
 		if not latestData or #latestData.marketStock == 0 then
-			Net.get("CustomerPurchase"):FireAllClients({
+			firePlotEvent("CustomerPurchase", {
 				plotId = plotId,
 				customerId = customerId,
 				purchasedUids = {},
@@ -582,7 +593,7 @@ local function spawnCustomerForPlot(plotId: number, owner: Player, data: DataSer
 			end
 		end
 
-		Net.get("CustomerPurchase"):FireAllClients({
+		firePlotEvent("CustomerPurchase", {
 			plotId = plotId,
 			customerId = customerId,
 			purchasedUids = uids,

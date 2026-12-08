@@ -31,6 +31,7 @@ local function makePart(props: {
 	canCollide: boolean?,
 	studs: boolean?,
 	transparency: number?,
+	castShadow: boolean?,
 }): Part
 	local p = Instance.new("Part")
 	p.Name = props.name
@@ -46,6 +47,14 @@ local function makePart(props: {
 	p.CanCollide = if props.canCollide ~= nil then props.canCollide else false
 	p.CanQuery = false
 	p.CanTouch = false
+	local sz = props.size
+	local maxAx = math.max(sz.X, sz.Y, sz.Z)
+	local minAx = math.min(sz.X, sz.Y, sz.Z)
+	local autoShadow = (p.Transparency < 0.5)
+		and (maxAx >= 1.8)
+		and (minAx >= 0.20)
+		and not (maxAx < 3.6 and minAx < 0.26)
+	p.CastShadow = if props.castShadow ~= nil then props.castShadow else autoShadow
 	p.Parent = props.parent
 	return p
 end

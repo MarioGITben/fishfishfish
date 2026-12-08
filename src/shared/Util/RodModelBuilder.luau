@@ -359,7 +359,7 @@ local function makeVoxelPart(
 	p.CanQuery = false
 	p.CanTouch = false
 	p.Massless = not anchored
-	p.CastShadow = (p.Material ~= Enum.Material.Neon)
+	p.CastShadow = false
 	return p
 end
 

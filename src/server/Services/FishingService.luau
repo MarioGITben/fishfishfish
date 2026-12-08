@@ -96,7 +96,17 @@ end
 
 local function broadcastFishingFx(player: Player, payload: { [string]: any })
 	payload.userId = player.UserId
-	Net.get("PlayerFishingFx"):FireAllClients(payload)
+	local ch = player.Character
+	local hrp = if ch then ch:FindFirstChild("HumanoidRootPart") else nil
+	local originPos = if typeof(payload.pos) == "Vector3"
+		then payload.pos
+		elseif hrp and hrp:IsA("BasePart") then hrp.Position
+		else nil
+	if originPos then
+		Net.fireNear("PlayerFishingFx", originPos, 220, payload, player)
+	else
+		Net.get("PlayerFishingFx"):FireAllClients(payload)
+	end
 end
 
 local function clearState(player: Player, silent: boolean?)

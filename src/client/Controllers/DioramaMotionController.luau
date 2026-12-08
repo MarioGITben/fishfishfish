@@ -908,26 +908,47 @@ function DioramaMotionController.Init()
 		end
 	end)
 
+	local lodAccum = 0
+	local harborCenter = Vector3.new(-134, 4, 0)
 	RunService.Heartbeat:Connect(function(dt)
 		local t = os.clock()
+		local lp = Players.LocalPlayer
+		local lowVfx = lp ~= nil and lp:GetAttribute("LowVfxMode") == true
+		local cam = workspace.CurrentCamera
+		local camPos = if cam then cam.CFrame.Position else nil
+		local harborDist = if camPos then (camPos - harborCenter).Magnitude else 0
+		local animHarbor = harborDist <= (if lowVfx then 140 else 220)
 
-		for inst, b in pairs(bobbers) do
-			if b.model.Parent then
-				local bob = math.sin(t * 1.85 + b.phase) * b.ampY
-				local roll = math.sin(t * 1.35 + b.phase) * b.rollAmp
-				local pitch = math.cos(t * 1.15 + b.phase) * (b.rollAmp * 0.65)
-				b.model:PivotTo(b.baseCF * CFrame.new(0, bob, 0) * CFrame.Angles(pitch, 0, roll))
-			else
-				bobbers[inst] = nil
+		if animHarbor then
+			for inst, b in pairs(bobbers) do
+				if b.model.Parent then
+					local bob = math.sin(t * 1.85 + b.phase) * b.ampY
+					local roll = math.sin(t * 1.35 + b.phase) * b.rollAmp
+					local pitch = math.cos(t * 1.15 + b.phase) * (b.rollAmp * 0.65)
+					b.model:PivotTo(b.baseCF * CFrame.new(0, bob, 0) * CFrame.Angles(pitch, 0, roll))
+				else
+					bobbers[inst] = nil
+				end
 			end
-		end
 
-		for inst, sp in pairs(spinners) do
-			if sp.model.Parent then
-				local hover = math.sin(t * 2.4 + sp.phase) * 0.35
-				sp.model:PivotTo(sp.baseCF * CFrame.new(0, hover, 0) * CFrame.Angles(0, t * sp.speed + sp.phase, 0))
-			else
-				spinners[inst] = nil
+			for inst, sp in pairs(spinners) do
+				if sp.model.Parent then
+					local hover = math.sin(t * 2.4 + sp.phase) * 0.35
+					sp.model:PivotTo(sp.baseCF * CFrame.new(0, hover, 0) * CFrame.Angles(0, t * sp.speed + sp.phase, 0))
+				else
+					spinners[inst] = nil
+				end
+			end
+
+			-- Gentle Harbor Shoreline Foam wave lapping (pure horizontal Z lap + soft opacity breathing; never dips into water!)
+			for inst, sf in pairs(shoreFoams) do
+				if sf.part.Parent then
+					local wave = math.sin(t * 1.45 + sf.phase)
+					sf.part.Position = sf.basePos + Vector3.new(0, 0, wave * 0.30 * sf.dirZ)
+					sf.part.Transparency = 0.28 - wave * 0.08
+				else
+					shoreFoams[inst] = nil
+				end
 			end
 		end
 
@@ -949,24 +970,12 @@ function DioramaMotionController.Init()
 			end
 		end
 
-		-- Gentle Harbor Shoreline Foam wave lapping (pure horizontal Z lap + soft opacity breathing; never dips into water!)
-		for inst, sf in pairs(shoreFoams) do
-			if sf.part.Parent then
-				local wave = math.sin(t * 1.45 + sf.phase)
-				sf.part.Position = sf.basePos + Vector3.new(0, 0, wave * 0.30 * sf.dirZ)
-				sf.part.Transparency = 0.28 - wave * 0.08
-			else
-				shoreFoams[inst] = nil
-			end
-		end
-
 		-- Level 9 & Level 10 Animated Landmarks: Spinning 3D Celestial Orbital Rings & Floating/Gliding Mythic Objects!
-		local cam = workspace.CurrentCamera
-		local camPos = if cam then cam.CFrame.Position else nil
-
+		local orbMaxDist = if lowVfx then 110 else 180
+		local flMaxDist = if lowVfx then 100 else 165
 		for inst, orb in pairs(orbitalRings) do
 			if orb.model.Parent then
-				if not camPos or (camPos - orb.baseCF.Position).Magnitude <= 180 then
+				if not camPos or (camPos - orb.baseCF.Position).Magnitude <= orbMaxDist then
 					orb.model:PivotTo(orb.baseCF * CFrame.Angles(0, t * orb.speed + orb.phase, 0))
 				end
 			else
@@ -976,7 +985,7 @@ function DioramaMotionController.Init()
 
 		for inst, fl in pairs(stallFloaters) do
 			if fl.inst.Parent then
-				if not camPos or (camPos - fl.baseCF.Position).Magnitude <= 165 then
+				if not camPos or (camPos - fl.baseCF.Position).Magnitude <= flMaxDist then
 					local bob = math.sin(t * fl.bobSpeed + fl.phase) * fl.bobAmp
 					local swayX = if fl.swayX ~= 0 then math.sin(t * (fl.bobSpeed * 0.55) + fl.phase) * fl.swayX else 0
 					local pitch = if fl.pitchAmp ~= 0 then math.cos(t * fl.bobSpeed + fl.phase) * fl.pitchAmp else 0
@@ -994,9 +1003,56 @@ function DioramaMotionController.Init()
 			end
 		end
 
+		-- Periodic 0.35s Future-Lighting & Decorative Emitter Distance LOD (keeps GPU load steady on full 8-plot servers!)
+		lodAccum += dt
+		if lodAccum >= 0.35 and camPos then
+			lodAccum = 0
+			local lightMaxDist = if lowVfx then 110 else 175
+			for _, inst in ipairs(CollectionService:GetTagged("NightLanternLight")) do
+				if inst:IsA("PointLight") then
+					local p = inst.Parent
+					if p and p:IsA("BasePart") then
+						inst.Enabled = (camPos - p.Position).Magnitude <= lightMaxDist
+					end
+				end
+			end
+			local boatLightDist = if lowVfx then 120 else 200
+			for m, rig in pairs(boatLightRigs) do
+				if m.Parent then
+					local p = m.PrimaryPart
+					local isOwn = tonumber(m:GetAttribute("OwnerUserId")) == (if lp then lp.UserId else -1)
+					local allow = isOwn or not p or (camPos - p.Position).Magnitude <= boatLightDist
+					local litNow = allow and (rig.blend > 0.02)
+					for _, l in ipairs(rig.lights) do
+						if l.inst.Parent then
+							l.inst.Enabled = litNow
+						end
+					end
+				end
+			end
+			local plotVfxFolder = workspace:FindFirstChild("ClientPlotVisuals")
+			if plotVfxFolder then
+				local emitterDist = if lowVfx then 85 else 145
+				for _, d in ipairs(plotVfxFolder:GetDescendants()) do
+					if d:IsA("ParticleEmitter") then
+						local p = d.Parent
+						local pos = if p and p:IsA("BasePart") then p.Position elseif p and p:IsA("Attachment") then p.WorldPosition else nil
+						if pos then
+							d.Enabled = (camPos - pos).Magnitude <= emitterDist
+						end
+					end
+				end
+			end
+		end
+
 		-- Live 3D Rainbow / Glitched color-shimmer on held mutated trophy fish!
+		local mutMaxDist = if lowVfx then 75 else 125
 		for inst, entry in pairs(mutatedFish3D) do
 			if entry.model.Parent then
+				local prim = entry.model.PrimaryPart
+				if camPos and prim and (camPos - prim.Position).Magnitude > mutMaxDist then
+					continue
+				end
 				if entry.mutId == "Rainbow" then
 					local baseHue = (t * 0.28 + entry.phase) % 1
 					for idx, part in ipairs(entry.parts) do
@@ -1064,7 +1120,7 @@ function DioramaMotionController.Init()
 		local nightVis = nightFlockAlpha
 
 		-- 1. Daytime Coastal Seagulls (climb away & fade out during Night Tide!)
-		if dayVis > 0.005 or lastAppliedDayVis ~= 0 then
+		if animHarbor and (dayVis > 0.005 or lastAppliedDayVis ~= 0) then
 			local dayTrans = 1 - dayVis
 			local climbOff = (1 - dayVis) * 26
 			for _, g in ipairs(seagulls) do
@@ -1098,7 +1154,7 @@ function DioramaMotionController.Init()
 		end
 
 		-- 2. Night Tide Nocturnal Seabirds (4 Sooty Shearwaters + 2 low wave-skimming Storm-Petrels!)
-		if nightVis > 0.005 or lastAppliedNightVis ~= 0 then
+		if animHarbor and (nightVis > 0.005 or lastAppliedNightVis ~= 0) then
 			local nightTrans = 1 - nightVis
 			local swoopOff = (1 - nightVis) * 24
 			local glintOn = (nightVis > 0.45)

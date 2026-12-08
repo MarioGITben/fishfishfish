@@ -311,7 +311,7 @@ local function getBerthCFrame(plotId: number, boatId: string?): CFrame
 	end
 	-- Push hulls generously into open water clear of the pier, then align bow facing East (+X) for instant smooth departure!
 	local fwdClear = if boatId == "RoyalSchooner"
-		then 28.0
+		then 34.0
 		elseif boatId == "SolarYacht" then 25.0
 		elseif boatId == "Trawler" then 21.0
 		elseif boatId == "Motorboat" then 18.0
@@ -382,7 +382,7 @@ function BoatService.isPointOnBoatDeck(hullCF: CFrame, hullSize: Vector3, worldP
 	return math.abs(rel.X) <= (half.X + 0.65)
 		and math.abs(rel.Z) <= (half.Z + 0.75)
 		and rel.Y >= 1.15
-		and rel.Y <= 24.0
+		and rel.Y <= 38.0
 end
 
 -- Returns the BoatRecord a player is currently riding OR standing on (owner OR friend passenger on ANY boat!)

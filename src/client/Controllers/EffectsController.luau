@@ -4724,11 +4724,11 @@ function EffectsController.Init()
 	-- Event-Cached O(1) Tag Sets for Stylized Non-Voxel Rod FX & Live Held Flex Fish Articulation!
 	local prismNeonSet: { [BasePart]: number } = {}
 	local prismLightSet: { [PointLight]: boolean } = {}
-	local rodRibbonSet: { [Beam]: { phase: number, amp: number, w0: number, w1: number, isPrismatic: boolean } } = {}
+	local rodRibbonSet: { [Beam]: { pPart: BasePart?, phase: number, amp: number, w0: number, w1: number, isPrismatic: boolean } } = {}
 	local prismCrystalSet: { [BasePart]: { weld: Weld?, z: number, y: number, rad: number, phase: number, speed: number } } = {}
-	local highTierWispSet: { [Beam]: { amp: number, phase: number, w0: number, w1: number, isMythic: boolean } } = {}
-	local rodArcSet: { [Beam]: { idx: number, radius: number, isPrismatic: boolean, isBite: boolean, nextSnap: number } } = {}
-	local rodFlareSet: { [BillboardGui]: { baseSize: number, isPrismatic: boolean, phase: number } } = {}
+	local highTierWispSet: { [Beam]: { pPart: BasePart?, amp: number, phase: number, w0: number, w1: number, isMythic: boolean } } = {}
+	local rodArcSet: { [Beam]: { pPart: BasePart?, idx: number, radius: number, isPrismatic: boolean, isBite: boolean, nextSnap: number } } = {}
+	local rodFlareSet: { [BillboardGui]: { pPart: BasePart?, starRoot: Frame?, baseSize: number, isPrismatic: boolean, phase: number } } = {}
 	local rodCoreSet: { [BasePart]: { baseDiam: number, isHalo: boolean, phase: number } } = {}
 	local heldTailSet: { [Motor6D]: { baseC0: CFrame, phase: number, amp: number, speed: number, isPitch: boolean } } = {}
 	local heldJawSet: { [Motor6D]: { baseC0: CFrame, phase: number, isPitch: boolean } } = {}
@@ -4736,7 +4736,7 @@ function EffectsController.Init()
 	local titleBillboardSet: { [BillboardGui]: { grad: UIGradient?, glowStroke: UIStroke?, baseOffsetY: number, vfxStyle: string, phase: number } } = {}
 	local rodBodyGlowSet: { [BasePart]: { segFrac: number, baseTrans: number, isPrismatic: boolean, phase: number } } = {}
 	local rodPulseRingSet: { [BasePart]: { weld: Weld?, startPos: Vector3, endPos: Vector3, baseRad: number, phase: number, speed: number, isPrismatic: boolean } } = {}
-	local rodBodyArcSet: { [Beam]: { amp: number, isPrismatic: boolean, nextSnap: number } } = {}
+	local rodBodyArcSet: { [Beam]: { pPart: BasePart?, amp: number, isPrismatic: boolean, nextSnap: number } } = {}
 	local handlePhaseMap: { [Instance]: number } = {}
 	local prismSeedCounter = 0
 
@@ -4766,7 +4766,9 @@ function EffectsController.Init()
 	end
 	local function trackRodRibbon(inst: Instance)
 		if inst:IsA("Beam") then
+			local p = inst.Parent
 			rodRibbonSet[inst] = {
+				pPart = if p and p:IsA("BasePart") then p else nil,
 				phase = tonumber(inst:GetAttribute("RibbonPhase")) or 0,
 				amp = tonumber(inst:GetAttribute("RibbonAmp")) or 0.38,
 				w0 = tonumber(inst:GetAttribute("BaseWidth0")) or inst.Width0,
@@ -4790,7 +4792,9 @@ function EffectsController.Init()
 	end
 	local function trackHighTierWisp(inst: Instance)
 		if inst:IsA("Beam") then
+			local p = inst.Parent
 			highTierWispSet[inst] = {
+				pPart = if p and p:IsA("BasePart") then p else nil,
 				amp = tonumber(inst:GetAttribute("WispAmp")) or 0.9,
 				phase = tonumber(inst:GetAttribute("WispPhase")) or 0,
 				w0 = inst.Width0,
@@ -4802,7 +4806,9 @@ function EffectsController.Init()
 	local function trackRodArc(inst: Instance)
 		if inst:IsA("Beam") then
 			local idx = tonumber(inst:GetAttribute("ArcIndex")) or 1
+			local p = inst.Parent
 			rodArcSet[inst] = {
+				pPart = if p and p:IsA("BasePart") then p else nil,
 				idx = idx,
 				radius = tonumber(inst:GetAttribute("ArcRadius")) or 0.62,
 				isPrismatic = inst:GetAttribute("IsPrismatic") == true,
@@ -4814,7 +4820,11 @@ function EffectsController.Init()
 	local function trackRodFlare(inst: Instance)
 		if inst:IsA("BillboardGui") then
 			prismSeedCounter += 1
+			local p = inst.Parent
+			local sr = inst:FindFirstChild("StarRoot")
 			rodFlareSet[inst] = {
+				pPart = if p and p:IsA("BasePart") then p else nil,
+				starRoot = if sr and sr:IsA("Frame") then sr else nil,
 				baseSize = tonumber(inst:GetAttribute("BaseSize")) or 2.0,
 				isPrismatic = inst:GetAttribute("IsPrismatic") == true,
 				phase = prismSeedCounter * 0.73,
@@ -4918,7 +4928,9 @@ function EffectsController.Init()
 	end
 	local function trackRodBodyArc(inst: Instance)
 		if inst:IsA("Beam") then
+			local p = inst.Parent
 			rodBodyArcSet[inst] = {
+				pPart = if p and p:IsA("BasePart") then p else nil,
 				amp = tonumber(inst:GetAttribute("ArcAmp")) or 0.55,
 				isPrismatic = inst:GetAttribute("IsPrismatic") == true,
 				nextSnap = 0,
@@ -5081,7 +5093,12 @@ function EffectsController.Init()
 
 	-- 60Hz smooth orbital crystals, spinning tip halo & held-fish tail wiggle + 30Hz rainbow hue cycling!
 	local colorAccum = 0
+	local fxFrame = 0
 	RunService.Heartbeat:Connect(function(dt)
+		fxFrame += 1
+		local halfRatePass = (fxFrame % 2 == 0)
+		local lowVfx = localPlayer:GetAttribute("LowVfxMode") == true
+		local maxFxDist = if lowVfx then 70 else 110
 		local cam = workspace.CurrentCamera
 		local camPos = if cam then cam.CFrame.Position else nil
 		local tNow = os.clock()
@@ -5093,16 +5110,19 @@ function EffectsController.Init()
 			if not beam.Parent then
 				rodRibbonSet[beam] = nil
 			elseif beam:IsDescendantOf(workspace) then
-				local pPart = beam.Parent
-				if pPart and pPart:IsA("BasePart") and (not camPos or (camPos - pPart.Position).Magnitude <= 125) then
+				local pPart = info.pPart
+				if pPart and pPart.Parent then
 					local isLocalRod = localChar ~= nil and beam:IsDescendantOf(localChar)
-					local boost = if isLocalRod then (1 + localTension * 0.85) else 1
-					local w = math.sin(tNow * (3.0 * boost) + info.phase) * (info.amp * boost)
-					local w2 = math.cos(tNow * (2.5 * boost) + info.phase) * (info.amp * 0.88 * boost)
-					beam.CurveSize0 = w
-					beam.CurveSize1 = -w2
-					beam.Width0 = info.w0 * (1 + (boost - 1) * 0.55)
-					beam.Width1 = info.w1 * (1 + (boost - 1) * 0.55)
+					local d = if camPos and not isLocalRod then (camPos - pPart.Position).Magnitude else 0
+					if isLocalRod or (d <= maxFxDist and (d <= 60 or halfRatePass)) then
+						local boost = if isLocalRod then (1 + localTension * 0.85) else 1
+						local w = math.sin(tNow * (3.0 * boost) + info.phase) * (info.amp * boost)
+						local w2 = math.cos(tNow * (2.5 * boost) + info.phase) * (info.amp * 0.88 * boost)
+						beam.CurveSize0 = w
+						beam.CurveSize1 = -w2
+						beam.Width0 = info.w0 * (1 + (boost - 1) * 0.55)
+						beam.Width1 = info.w1 * (1 + (boost - 1) * 0.55)
+					end
 				end
 			end
 		end
@@ -5111,14 +5131,17 @@ function EffectsController.Init()
 		for shard, info in pairs(prismCrystalSet) do
 			if not shard.Parent then
 				prismCrystalSet[shard] = nil
-			elseif shard:IsDescendantOf(workspace) and info.weld and info.weld.Parent and (not camPos or (camPos - shard.Position).Magnitude <= 115) then
+			elseif shard:IsDescendantOf(workspace) and info.weld and info.weld.Parent then
 				local isLocalRod = localChar ~= nil and shard:IsDescendantOf(localChar)
-				local surge = if isLocalRod and bobberIsBiting then (1 + localTension * 0.90) else 1
-				local ang = tNow * info.speed * surge + info.phase
-				local rad = info.rad * (if isLocalRod and bobberIsBiting then (1.06 + bobberPullFrac * 0.20) else 1.0)
-				local bobZ = math.sin(tNow * 2.4 + info.phase) * 0.16
-				info.weld.C0 = CFrame.new(math.cos(ang) * rad, info.y + math.sin(ang) * rad, info.z + bobZ)
-					* CFrame.Angles(tNow * 1.4 + info.phase, ang, math.rad(45))
+				local d = if camPos and not isLocalRod then (camPos - shard.Position).Magnitude else 0
+				if isLocalRod or (d <= maxFxDist and (d <= 60 or halfRatePass)) then
+					local surge = if isLocalRod and bobberIsBiting then (1 + localTension * 0.90) else 1
+					local ang = tNow * info.speed * surge + info.phase
+					local rad = info.rad * (if isLocalRod and bobberIsBiting then (1.06 + bobberPullFrac * 0.20) else 1.0)
+					local bobZ = math.sin(tNow * 2.4 + info.phase) * 0.16
+					info.weld.C0 = CFrame.new(math.cos(ang) * rad, info.y + math.sin(ang) * rad, info.z + bobZ)
+						* CFrame.Angles(tNow * 1.4 + info.phase, ang, math.rad(45))
+				end
 			end
 		end
 
@@ -5126,17 +5149,21 @@ function EffectsController.Init()
 		local isNightGlow = workspace:GetAttribute("IsNightTide") == true
 		local srBoost = tonumber(workspace:GetAttribute("SunriseBlend")) or 0
 		local skyGlowMult = if isNightGlow then 1.24 elseif srBoost > 0.1 then (1 + 0.18 * srBoost) else 1.0
+		local maxWispDist = if lowVfx then 85 else 135
 		for wisp, info in pairs(highTierWispSet) do
 			if not wisp.Parent then
 				highTierWispSet[wisp] = nil
 			elseif wisp:IsDescendantOf(workspace) then
-				local pPart = wisp.Parent
-				if pPart and pPart:IsA("BasePart") and (not camPos or (camPos - pPart.Position).Magnitude <= 145) then
-					local spd = if info.isMythic then 2.6 else 2.1
-					wisp.CurveSize0 = math.sin(tNow * spd + info.phase) * info.amp
-					wisp.CurveSize1 = -math.cos(tNow * (spd * 0.84) + info.phase) * info.amp * 0.92
-					wisp.Width0 = info.w0 * skyGlowMult
-					wisp.Width1 = info.w1 * skyGlowMult
+				local pPart = info.pPart
+				if pPart and pPart.Parent then
+					local d = if camPos then (camPos - pPart.Position).Magnitude else 0
+					if d <= maxWispDist and (d <= 60 or halfRatePass) then
+						local spd = if info.isMythic then 2.6 else 2.1
+						wisp.CurveSize0 = math.sin(tNow * spd + info.phase) * info.amp
+						wisp.CurveSize1 = -math.cos(tNow * (spd * 0.84) + info.phase) * info.amp * 0.92
+						wisp.Width0 = info.w0 * skyGlowMult
+						wisp.Width1 = info.w1 * skyGlowMult
+					end
 				end
 			end
 		end
@@ -5146,8 +5173,8 @@ function EffectsController.Init()
 			if not arc.Parent then
 				rodArcSet[arc] = nil
 			elseif arc:IsDescendantOf(workspace) then
-				local pPart = arc.Parent
-				if pPart and pPart:IsA("BasePart") and (not camPos or (camPos - pPart.Position).Magnitude <= 115) then
+				local pPart = info.pPart
+				if pPart and pPart.Parent and (not camPos or (camPos - pPart.Position).Magnitude <= maxFxDist) then
 					local isLocalRod = localChar ~= nil and arc:IsDescendantOf(localChar)
 					local snapInterval = if info.isBite or (isLocalRod and bobberIsBiting) then math.max(0.045, 0.08 - bobberPullFrac * 0.03) else 0.095
 					if tNow >= info.nextSnap then
@@ -5176,16 +5203,18 @@ function EffectsController.Init()
 			if not flare.Parent then
 				rodFlareSet[flare] = nil
 			elseif flare:IsDescendantOf(workspace) then
-				local pPart = flare.Parent
-				if pPart and pPart:IsA("BasePart") and (not camPos or (camPos - pPart.Position).Magnitude <= 105) then
+				local pPart = info.pPart
+				if pPart and pPart.Parent then
 					local isLocalRod = localChar ~= nil and flare:IsDescendantOf(localChar)
-					local surge = if isLocalRod and bobberIsBiting then (1.18 + bobberPullFrac * 0.42) else 1.0
-					local pulse = (0.90 + 0.14 * math.sin(tNow * 4.2 + info.phase)) * surge
-					local sz = info.baseSize * pulse
-					flare.Size = UDim2.fromScale(sz, sz)
-					local rootF = flare:FindFirstChild("StarRoot")
-					if rootF and rootF:IsA("Frame") then
-						rootF.Rotation = (tNow * (if isLocalRod and bobberIsBiting then 78 else 28) + info.phase * 40) % 360
+					local d = if camPos and not isLocalRod then (camPos - pPart.Position).Magnitude else 0
+					if isLocalRod or (d <= maxFxDist and (d <= 60 or halfRatePass)) then
+						local surge = if isLocalRod and bobberIsBiting then (1.18 + bobberPullFrac * 0.42) else 1.0
+						local pulse = (0.90 + 0.14 * math.sin(tNow * 4.2 + info.phase)) * surge
+						local sz = info.baseSize * pulse
+						flare.Size = UDim2.fromScale(sz, sz)
+						if info.starRoot and info.starRoot.Parent then
+							info.starRoot.Rotation = (tNow * (if isLocalRod and bobberIsBiting then 78 else 28) + info.phase * 40) % 360
+						end
 					end
 				end
 			end

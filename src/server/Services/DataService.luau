@@ -58,6 +58,7 @@ export type PlayerSettings = {
 	autoFish: boolean?,
 	autoStock: boolean?,
 	autoStockChest: boolean?,
+	lowVfx: boolean?,
 }
 
 export type ActiveLuckBoost = {
@@ -161,6 +162,7 @@ local onMythicZoneByPlayer: { [Player]: boolean } = {}
 local extraCounterPassByPlayer: { [Player]: boolean } = {}
 local onProfileLoadedCallbacks: { (Player, PlayerData) -> () } = {}
 local onStateSyncedCallbacks: { (Player, PlayerData) -> () } = {}
+local pendingSyncByPlayer: { [Player]: boolean } = {}
 
 local function deepCopy<T>(t: T): T
 	if type(t) ~= "table" then
@@ -214,6 +216,7 @@ function DataService.createDefaultData(): PlayerData
 			autoFish = false,
 			autoStock = true,
 			autoStockChest = false,
+			lowVfx = false,
 		},
 		autoRods = 0,
 		autoRodTier = 1,
@@ -657,6 +660,7 @@ function DataService.reconcile(saved: any): PlayerData
 		autoFish = rawSettings.autoFish == true,
 		autoStock = rawSettings.autoStock ~= false,
 		autoStockChest = rawSettings.autoStockChest == true,
+		lowVfx = rawSettings.lowVfx == true,
 	}
 
 	-- Migration v6 -> v7: slower XP curve + level gates. Convert lifetime XP from the OLD curve to the
@@ -1276,7 +1280,11 @@ function DataService.grantDoubleCashDuration(data: PlayerData, addSeconds: numbe
 	return math.max(0, nextExp - now)
 end
 
-function DataService.syncClient(player: Player)
+local function flushSyncClient(player: Player)
+	pendingSyncByPlayer[player] = nil
+	if not player.Parent then
+		return
+	end
 	local data = profiles[player]
 	if not data then
 		return
@@ -1368,6 +1376,18 @@ function DataService.syncClient(player: Player)
 	}
 
 	Net.get("StateSync"):FireClient(player, payload)
+end
+
+-- Coalesces burst state updates within the same frame so each player receives at most 1 StateSync per tick!
+function DataService.syncClient(player: Player)
+	if not profiles[player] then
+		return
+	end
+	if pendingSyncByPlayer[player] then
+		return
+	end
+	pendingSyncByPlayer[player] = true
+	task.defer(flushSyncClient, player)
 end
 
 function DataService.addMoney(player: Player, amount: number): number
@@ -1470,6 +1490,7 @@ local function handlePlayerRemoving(player: Player)
 	end
 	local data = profiles[player]
 	profiles[player] = nil
+	pendingSyncByPlayer[player] = nil
 	onCoralBayByPlayer[player] = nil
 	onMythicZoneByPlayer[player] = nil
 	extraCounterPassByPlayer[player] = nil
@@ -1517,6 +1538,9 @@ function DataService.Init()
 		end
 		if type(patch.autoStockChest) == "boolean" then
 			data.settings.autoStockChest = patch.autoStockChest
+		end
+		if type(patch.lowVfx) == "boolean" then
+			data.settings.lowVfx = patch.lowVfx
 		end
 		DataService.syncClient(player)
 	end)

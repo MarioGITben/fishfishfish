@@ -307,7 +307,14 @@ local function makeSmoothPart(props: {
 	p.CanCollide = false
 	p.CanQuery = false
 	p.CanTouch = false
-	p.CastShadow = if props.castShadow ~= nil then props.castShadow else (p.Transparency < 0.5)
+	local sz = props.size
+	local maxAx = math.max(sz.X, sz.Y, sz.Z)
+	local minAx = math.min(sz.X, sz.Y, sz.Z)
+	local autoShadow = (p.Transparency < 0.5)
+		and (maxAx >= 1.8)
+		and (minAx >= 0.20)
+		and not (maxAx < 3.6 and minAx < 0.26)
+	p.CastShadow = if props.castShadow ~= nil then props.castShadow else autoShadow
 	p.Parent = props.parent
 	return p
 end
@@ -331,7 +338,7 @@ local function makeWalkablePart(props: {
 		color = props.color or Color3.fromRGB(255, 255, 255),
 		material = props.material,
 		transparency = trans,
-		castShadow = if props.castShadow ~= nil then props.castShadow else (trans < 0.5),
+		castShadow = props.castShadow,
 		parent = props.parent,
 	})
 	p.CanCollide = true

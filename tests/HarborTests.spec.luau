@@ -2306,9 +2306,17 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(flexMythic:FindFirstChild("HeldFishGlowTrail", true) ~= nil, "Held Mythic Flex Fish must attach HeldFishGlowTrail")
 		flexMythic:Destroy()
 
-		-- 4. Level 5 RoyalSchooner ("Pirate Schooner") builds Pirate Topsail Schooner hybrid rig, 5-window stern gallery, gunports & driving pit!
+		-- 4. Level 5 RoyalSchooner ("Pirate Schooner") builds enlarged 1.72x Pirate Topsail Schooner with walk-in Captain's Cabin, Throne, taller rails, Crow's Nests & fixed jibs!
 		assert(BoatsConfig.ById.RoyalSchooner.displayName == "Pirate Schooner", "Level 5 boat displayName must be Pirate Schooner")
+		local t0 = os.clock()
 		local schooner = BoatBuilder.build("RoyalSchooner", CFrame.new(0, 0.85, 0))
+		local buildFirstDt = os.clock() - t0
+		local t1 = os.clock()
+		local schooner2 = BoatBuilder.build("RoyalSchooner", CFrame.new(0, 0.85, 0))
+		local buildCachedDt = os.clock() - t1
+		assert(buildCachedDt < 0.05, string.format("Cached RoyalSchooner clone should be < 50ms (got %.4fs, first=%.4fs)", buildCachedDt, buildFirstDt))
+		schooner2:Destroy()
+
 		local foreYard = schooner:FindFirstChild("ForeSquareRig_Course_Yard", true)
 		local mainGaffBoom = schooner:FindFirstChild("MainGaff_Boom", true)
 		local bowJib = schooner:FindFirstChild("BowInnerJib_Core", true)
@@ -2321,6 +2329,49 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(schooner:FindFirstChild("DrivingPitTopRail_L", true) ~= nil, "Pirate Schooner must include recessed Driving Pit balustrades")
 		assert(schooner:FindFirstChild("SailBoomPivot_1", true) ~= nil and schooner:FindFirstChild("SailBoomPivot_2", true) ~= nil, "Pirate Schooner must preserve SailBoomPivot_1/2 Motor6Ds")
 		assert(schooner:FindFirstChild("JibRigPivot", true) ~= nil, "Pirate Schooner must preserve JibRigPivot Motor6D")
+		assert(schooner:FindFirstChild("CaptainCabinTable", true) ~= nil, "Pirate Schooner must include Captain's Chart Table")
+		assert(schooner:FindFirstChild("CaptainCabinThrone", true) ~= nil, "Pirate Schooner must include Captain's Throne")
+		assert(schooner:FindFirstChild("CaptainCabinChest", true) ~= nil, "Pirate Schooner must include Captain's Treasure Chest")
+		assert(schooner:FindFirstChild("CaptainCabinChandelier", true) ~= nil, "Pirate Schooner must include Captain's Chandelier")
+		assert(schooner:FindFirstChild("PassengerSeat8", true) ~= nil, "Pirate Schooner must include sit-able PassengerSeat8 on Captain's Throne")
+		assert(schooner:FindFirstChild("WalkableQuarterdeckFloor", true) ~= nil, "Pirate Schooner must include walkable Poop Deck floor")
+		assert(schooner:FindFirstChild("WalkableQuarterStair_L", true) ~= nil and schooner:FindFirstChild("WalkableQuarterStair_R", true) ~= nil, "Pirate Schooner must include twin walkable side stairs")
+		assert(schooner:FindFirstChild("Foremast_CrowsNest", true) ~= nil and schooner:FindFirstChild("Mainmast_CrowsNest", true) ~= nil, "Pirate Schooner must include Foremast & Mainmast Crow's Nests")
+
+		-- Waist-high perimeter rails & flush bow jibs + smart shadow culling ratio
+		local hullSeat = schooner:FindFirstChild("HelmSeat", true)
+		local mainDeckFloor = schooner:FindFirstChild("WalkableMainDeckCollider", true)
+		local topRailSample = schooner:FindFirstChild("SchoonerTopRail_4_L", true)
+		if mainDeckFloor and mainDeckFloor:IsA("BasePart") and topRailSample and topRailSample:IsA("BasePart") then
+			local railHeightAboveDeck = topRailSample.Position.Y - (mainDeckFloor.Position.Y + mainDeckFloor.Size.Y * 0.5)
+			assert(railHeightAboveDeck >= 3.2, string.format("SchoonerTopRail must be waist/chest height >= 3.2 studs above deck (got %.2f)", railHeightAboveDeck))
+		end
+		local luff1 = schooner:FindFirstChild("BowInnerJib_LuffRope", true)
+		local luff2 = schooner:FindFirstChild("BowFlyingJib_LuffRope", true)
+		if luff1 and luff1:IsA("BasePart") then
+			assert(luff1.Position.Z < -15, "BowInnerJib_LuffRope must stay ahead of foremast on bowsprit")
+		end
+		if luff2 and luff2:IsA("BasePart") then
+			assert(luff2.Position.Z < -20, "BowFlyingJib_LuffRope must stay ahead of foremast on jibboom")
+		end
+		local totalParts, shadowParts = 0, 0
+		for _, d in ipairs(schooner:GetDescendants()) do
+			if d:IsA("BasePart") then
+				totalParts += 1
+				if d.CastShadow then
+					shadowParts += 1
+				end
+			end
+		end
+		assert(totalParts > 0 and (shadowParts / totalParts) < 0.50, string.format("Smart shadow culling must keep CastShadow < 50%% on RoyalSchooner (%d/%d)", shadowParts, totalParts))
+		if hullSeat and hullSeat:IsA("BasePart") then
+			local BoatService = require(Services.BoatService)
+			local hullRoot = schooner.PrimaryPart
+			if hullRoot then
+				local tallDeckPt = (hullRoot.CFrame * CFrame.new(0, 26, 0)).Position
+				assert(BoatService.isPointOnBoatDeck(hullRoot.CFrame, hullRoot.Size, tallDeckPt) == true, "BoatService.isPointOnBoatDeck must accept tall 1.72x Pirate Schooner Poop Deck / rigging heights (rel.Y = 26)")
+			end
+		end
 		schooner:Destroy()
 
 		-- 5. Rod tip glow uses crisp sparkles_main.dds (zero smoke_main.dds round cloud blob!)
@@ -2351,6 +2402,23 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			assert(m ~= nil and #m:GetDescendants() > 0, "ShopPreviewBuilder failed for " .. tostring(spec.kind) .. "/" .. tostring(spec.id))
 			m:Destroy()
 		end
+	end)
+
+	test("Full-Server Performance Optimization (Net.fireNear, Dirty Attributes & LowVfxMode Setting)", function()
+		local Net = require(Shared.Net)
+		local DataService = require(Services.DataService)
+		local PlotService = require(Services.PlotService)
+
+		-- 1. Net.fireNear exists & handles Vector3 origin cleanly
+		assert(type(Net.fireNear) == "function", "Net.fireNear must be exposed for proximity-filtered broadcasts")
+		Net.fireNear("AutoRodCatch", Vector3.new(0, 0, 0), 240, { ok = true }, nil)
+
+		-- 2. DataService.createDefaultData includes lowVfx = false (separate from Roblox ESC Graphics)
+		local def = DataService.createDefaultData()
+		assert(type(def.settings) == "table" and def.settings.lowVfx == false, "Default PlayerData.settings.lowVfx must be false")
+
+		-- 3. PlotService.updatePlotAttributes exists for dirty-checked plot replication
+		assert(type(PlotService.updatePlotAttributes) == "function", "PlotService.updatePlotAttributes must be exposed")
 	end)
 
 	return {

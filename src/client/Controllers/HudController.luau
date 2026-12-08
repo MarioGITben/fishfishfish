@@ -189,6 +189,7 @@ local musicToggleBtn: TextButton
 local shakeToggleBtn: TextButton
 local autoFishSettingBtn: TextButton
 local autoStockSettingBtn: TextButton
+local lowVfxToggleBtn: TextButton
 
 -- Celebratory Animated Level-Up Banner Overlay (DisplayOrder = 33, non-blocking)
 local levelUpBanner: Frame
@@ -2515,7 +2516,7 @@ local function buildSettingsSidePanel()
 		layout = "Right",
 		widthScale = 0.34,
 		maxWidth = 336,
-		maxHeight = 402,
+		maxHeight = 446,
 	})
 
 	local settingsScroll = Instance.new("ScrollingFrame")
@@ -2639,6 +2640,24 @@ local function buildSettingsSidePanel()
 	})
 	autoStockSettingBtn.LayoutOrder = 6
 
+	lowVfxToggleBtn = ChunkyUI.createGlossyButton({
+		name = "LowVfxSettingToggle",
+		text = "⚡ Performance Mode: OFF",
+		size = UDim2.new(1, -6, 0, 38),
+		color = Palette.Colors.PanelDark,
+		font = Palette.Fonts.Body,
+		textSize = 15,
+		parent = settingsScroll,
+		zIndex = 27,
+		onClick = function()
+			local s = State.get().settings or { lowVfx = false }
+			local nextVal = not (s.lowVfx == true)
+			EffectsController.playSound(if nextVal then "ToggleOn" else "ToggleOff")
+			Net.get("UpdateSettings"):FireServer({ lowVfx = nextVal })
+		end,
+	})
+	lowVfxToggleBtn.LayoutOrder = 7
+
 	local resetBtn = ChunkyUI.createGlossyButton({
 		name = "ResetTutorialsBtn",
 		text = "Replay Tutorial Hints",
@@ -2657,7 +2676,7 @@ local function buildSettingsSidePanel()
 			})
 		end,
 	})
-	resetBtn.LayoutOrder = 7
+	resetBtn.LayoutOrder = 8
 end
 
 local function claimOfflineModal()
@@ -3302,6 +3321,15 @@ local function updateHud(state: any)
 		if shakeToggleBtn then
 			shakeToggleBtn.Text = if shakeOn then "SCREEN SHAKE: ON" else "SCREEN SHAKE: OFF"
 			shakeToggleBtn.BackgroundColor3 = if shakeOn then Palette.Colors.Success else Palette.Colors.PanelDark
+		end
+		local isLowVfx = s.lowVfx == true
+		local lp = Players.LocalPlayer
+		if lp then
+			lp:SetAttribute("LowVfxMode", isLowVfx)
+		end
+		if lowVfxToggleBtn then
+			lowVfxToggleBtn.Text = if isLowVfx then "⚡ PERFORMANCE MODE: ON" else "⚡ PERFORMANCE MODE: OFF"
+			lowVfxToggleBtn.BackgroundColor3 = if isLowVfx then Palette.Colors.Success else Palette.Colors.PanelDark
 		end
 		if autoFishSettingBtn then
 			local autoFishOn = s.autoFish == true

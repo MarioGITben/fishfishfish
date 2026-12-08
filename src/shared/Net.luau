@@ -1,5 +1,6 @@
 --!strict
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -141,6 +142,28 @@ function Net.get(name: string): RemoteEvent
 		local re = folder:WaitForChild(name, 15)
 		assert(re and re:IsA("RemoteEvent"), "Missing RemoteEvent on client: " .. name)
 		return re
+	end
+end
+
+function Net.fireNear(eventName: string, originPos: Vector3, maxDist: number, payload: any, alwaysInclude: Player?)
+	if not RunService:IsServer() then
+		return
+	end
+	local re = Net.get(eventName)
+	local maxDistSq = maxDist * maxDist
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p == alwaysInclude then
+			re:FireClient(p, payload)
+		else
+			local ch = p.Character
+			local hrp = if ch then ch:FindFirstChild("HumanoidRootPart") else nil
+			if hrp and hrp:IsA("BasePart") then
+				local delta = hrp.Position - originPos
+				if (delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z) <= maxDistSq then
+					re:FireClient(p, payload)
+				end
+			end
+		end
 	end
 end
 

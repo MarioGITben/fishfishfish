@@ -90,6 +90,10 @@ type BoatAnimEntry = {
 	wakeSound: Sound?,
 	engineSound: Sound?,
 	isMotorized: boolean,
+	boatId: string,
+	slotHash: number,
+	refsSettled: boolean,
+	nextRefScanAt: number,
 	boostSpec: BoatsConfig.BoatBoostSpec?,
 	boostFuel: number,
 	boostLockUntil: number,
@@ -175,11 +179,18 @@ local function countBlockedWaterPoints(boatModel: Model, hull: BasePart, cf: CFr
 	return blocked
 end
 
-local function refreshBoatRefs(entry: BoatAnimEntry)
+local function refreshBoatRefs(entry: BoatAnimEntry, tNow: number)
+	if entry.refsSettled then
+		return
+	end
+	if tNow < entry.nextRefScanAt then
+		return
+	end
 	local model = entry.model
 	local hull = entry.hull
 	local attrBoatId = model:GetAttribute("BoatId")
 	if type(attrBoatId) == "string" and attrBoatId ~= "" then
+		entry.boatId = attrBoatId
 		local bInfo = BoatsConfig.ById[attrBoatId]
 		entry.boostSpec = if bInfo then bInfo.boost else nil
 		entry.isMotorized = (entry.boostSpec ~= nil) or (attrBoatId ~= "Rowboat")
@@ -219,12 +230,73 @@ local function refreshBoatRefs(entry: BoatAnimEntry)
 		local sc = if stAtt then stAtt:FindFirstChild("SternChurn") else nil
 		entry.sternChurn = if sc and sc:IsA("ParticleEmitter") then sc else nil
 	end
-	if not entry.oarL or not entry.oarR or not entry.propeller or not entry.sternFlag or not entry.radar or not entry.craneNet or not entry.sailBooms or not entry.jibRig or not entry.helmWheel or not entry.rudder or not entry.mastFlags then
-		local vr = model:FindFirstChild("BoatVisualRoot")
-		if vr then
+
+	local vr = model:FindFirstChild("BoatVisualRoot")
+	local bid = entry.boatId
+	local allOk = entry.driverSeat ~= nil and entry.hullJoint ~= nil and vr ~= nil
+	if vr then
+		if bid == "Rowboat" then
+			if not entry.oarL then
+				local oL = vr:FindFirstChild("OarPivotL")
+				if oL and oL:IsA("Motor6D") then
+					entry.oarL = oL
+					entry.oarLBase = oL.C0
+					local rc = oL:GetAttribute("RowC0")
+					entry.oarLRow = if typeof(rc) == "CFrame" then rc else oL.C0
+				end
+			end
+			if not entry.oarR then
+				local oR = vr:FindFirstChild("OarPivotR")
+				if oR and oR:IsA("Motor6D") then
+					entry.oarR = oR
+					entry.oarRBase = oR.C0
+					local rc = oR:GetAttribute("RowC0")
+					entry.oarRRow = if typeof(rc) == "CFrame" then rc else oR.C0
+				end
+			end
+			if not entry.sternFlag then
+				local sf = vr:FindFirstChild("SternFlagPivot")
+				if sf and sf:IsA("Motor6D") then
+					entry.sternFlag = sf
+					entry.sternFlagBase = sf.C0
+				end
+			end
+			allOk = allOk and entry.oarL ~= nil and entry.oarR ~= nil and entry.sternFlag ~= nil
+		elseif bid == "Motorboat" or bid == "Trawler" or bid == "SolarYacht" then
+			if not entry.propeller then
+				local pr = vr:FindFirstChild("PropellerPivot")
+				if pr and pr:IsA("Motor6D") then
+					entry.propeller = pr
+					entry.propBase = pr.C0
+				end
+			end
+			if not entry.radar then
+				local rd = vr:FindFirstChild("RadarPivot")
+				if rd and rd:IsA("Motor6D") then
+					entry.radar = rd
+					entry.radarBase = rd.C0
+				end
+			end
+			if bid == "Motorboat" and not entry.craneNet then
+				local cn = vr:FindFirstChild("CraneNetPivot")
+				if cn and cn:IsA("Motor6D") then
+					entry.craneNet = cn
+					entry.craneNetBase = cn.C0
+				end
+			end
+			if (bid == "Motorboat" or bid == "SolarYacht") and not entry.sternFlag then
+				local sf = vr:FindFirstChild("SternFlagPivot")
+				if sf and sf:IsA("Motor6D") then
+					entry.sternFlag = sf
+					entry.sternFlagBase = sf.C0
+				end
+			end
+			allOk = allOk and entry.propeller ~= nil and entry.radar ~= nil
+		else
+			-- RoyalSchooner
 			if not entry.sailBooms then
 				local foundBooms: { { motor: Motor6D, base: CFrame, idx: number } } = {}
-				for idx = 1, 3 do
+				for idx = 1, 2 do
 					local sb = vr:FindFirstChild("SailBoomPivot_" .. tostring(idx))
 					if sb and sb:IsA("Motor6D") then
 						table.insert(foundBooms, { motor = sb, base = sb.C0, idx = idx })
@@ -257,7 +329,7 @@ local function refreshBoatRefs(entry: BoatAnimEntry)
 			end
 			if not entry.mastFlags then
 				local foundFlags: { { motor: Motor6D, base: CFrame, idx: number } } = {}
-				for idx = 1, 3 do
+				for idx = 1, 2 do
 					local mf = vr:FindFirstChild("MastFlagPivot_" .. tostring(idx))
 					if mf and mf:IsA("Motor6D") then
 						table.insert(foundFlags, { motor = mf, base = mf.C0, idx = idx })
@@ -267,24 +339,6 @@ local function refreshBoatRefs(entry: BoatAnimEntry)
 					entry.mastFlags = foundFlags
 				end
 			end
-			if not entry.oarL then
-				local oL = vr:FindFirstChild("OarPivotL")
-				if oL and oL:IsA("Motor6D") then
-					entry.oarL = oL
-					entry.oarLBase = oL.C0
-					local rc = oL:GetAttribute("RowC0")
-					entry.oarLRow = if typeof(rc) == "CFrame" then rc else oL.C0
-				end
-			end
-			if not entry.oarR then
-				local oR = vr:FindFirstChild("OarPivotR")
-				if oR and oR:IsA("Motor6D") then
-					entry.oarR = oR
-					entry.oarRBase = oR.C0
-					local rc = oR:GetAttribute("RowC0")
-					entry.oarRRow = if typeof(rc) == "CFrame" then rc else oR.C0
-				end
-			end
 			if not entry.sternFlag then
 				local sf = vr:FindFirstChild("SternFlagPivot")
 				if sf and sf:IsA("Motor6D") then
@@ -292,28 +346,13 @@ local function refreshBoatRefs(entry: BoatAnimEntry)
 					entry.sternFlagBase = sf.C0
 				end
 			end
-			if not entry.radar then
-				local rd = vr:FindFirstChild("RadarPivot")
-				if rd and rd:IsA("Motor6D") then
-					entry.radar = rd
-					entry.radarBase = rd.C0
-				end
-			end
-			if not entry.craneNet then
-				local cn = vr:FindFirstChild("CraneNetPivot")
-				if cn and cn:IsA("Motor6D") then
-					entry.craneNet = cn
-					entry.craneNetBase = cn.C0
-				end
-			end
-			if not entry.propeller then
-				local pr = vr:FindFirstChild("PropellerPivot")
-				if pr and pr:IsA("Motor6D") then
-					entry.propeller = pr
-					entry.propBase = pr.C0
-				end
-			end
+			allOk = allOk and entry.sailBooms ~= nil and entry.jibRig ~= nil and entry.helmWheel ~= nil and entry.rudder ~= nil and entry.mastFlags ~= nil and entry.sternFlag ~= nil
 		end
+	end
+	if allOk then
+		entry.refsSettled = true
+	else
+		entry.nextRefScanAt = tNow + 1.0
 	end
 end
 
@@ -464,6 +503,10 @@ local function trackBoat(model: Instance)
 		wakeSound = wakeSound,
 		engineSound = engineSound,
 		isMotorized = isMotorized,
+		boatId = boatId,
+		slotHash = plotId,
+		refsSettled = false,
+		nextRefScanAt = 0,
 		boostSpec = boostSpec,
 		boostFuel = 1.0,
 		boostLockUntil = 0,
@@ -810,10 +853,15 @@ function BoatMotionController.Init()
 		riderLastDeckCF = curDeckCF
 	end
 
-	-- 2. 60-144 FPS Visual Motion Loop (Wave Heave, Banking Roll, Bow Pitch, Oars, Propeller, Bow Spray, Boat Audio & Cruise FOV!)
+	-- 2. 60-144 FPS Visual Motion Loop (with 3-tier Distance LOD!)
+	local animFrameCounter = 0
 	RunService.RenderStepped:Connect(function(dt)
+		animFrameCounter += 1
 		local safeDt = math.min(dt, 0.05)
 		local tNow = os.clock()
+		local lowVfx = localPlayer:GetAttribute("LowVfxMode") == true
+		local nearDist = if lowVfx then 85 else 140
+		local farDist = if lowVfx then 170 else 280
 		local cam = workspace.CurrentCamera
 		local camPos = if cam then cam.CFrame.Position else nil
 		local sfxMuted = SoundService:GetAttribute("_HarborSfxMuted") == true
@@ -827,10 +875,19 @@ function BoatMotionController.Init()
 				trackedBoats[model] = nil
 				continue
 			end
-			refreshBoatRefs(entry)
-			if camPos and (camPos - entry.hull.Position).Magnitude > MAX_ANIM_DIST then
+			refreshBoatRefs(entry, tNow)
+			local isLocalBoat = (localSeatedPart ~= nil and localSeatedPart:IsDescendantOf(model)) or (riderBoat == model)
+			local dist = if camPos then (camPos - entry.hull.Position).Magnitude else 0
+			if not isLocalBoat and dist > farDist then
 				if entry.wakeSound then entry.wakeSound.Volume = 0 end
 				if entry.engineSound then entry.engineSound.Volume = 0 end
+				if entry.wakeTrail and entry.wakeTrail.Enabled then entry.wakeTrail.Enabled = false end
+				if entry.bowSpray and entry.bowSpray.Rate > 0 then entry.bowSpray.Rate = 0 end
+				if entry.idleRipple and entry.idleRipple.Rate > 0 then entry.idleRipple.Rate = 0 end
+				if entry.sternChurn and entry.sternChurn.Rate > 0 then entry.sternChurn.Rate = 0 end
+				continue
+			end
+			if not isLocalBoat and dist > nearDist and ((animFrameCounter + entry.slotHash) % 2 ~= 0) then
 				continue
 			end
 

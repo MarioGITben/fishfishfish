@@ -26,6 +26,13 @@ local plotsById: { [number]: Model } = {}
 local ownerByPlotId: { [number]: Player } = {}
 local plotIdByPlayer: { [Player]: number } = {}
 local onTeleportHomeCallbacks: { (Player) -> () } = {}
+local plotAttrSigCache: { [Model]: { stockSig: string?, aqSig: string?, rodsSig: string?, lastCustomerLvl: number? } } = {}
+
+local function setAttrIfChanged(inst: Instance, key: string, value: any)
+	if inst:GetAttribute(key) ~= value then
+		inst:SetAttribute(key, value)
+	end
+end
 
 function PlotService.onTeleportHome(cb: (Player) -> ())
 	table.insert(onTeleportHomeCallbacks, cb)
@@ -286,100 +293,134 @@ function PlotService.updatePlotAttributes(player: Player, data: DataService.Play
 	if not plot then
 		return
 	end
+	local cache = plotAttrSigCache[plot]
+	if not cache then
+		cache = {}
+		plotAttrSigCache[plot] = cache
+	end
 
-	plot:SetAttribute("AutoRods", data.autoRods)
-	plot:SetAttribute("AutoRodTier", data.autoRodTier or 1)
+	setAttrIfChanged(plot, "AutoRods", data.autoRods)
+	setAttrIfChanged(plot, "AutoRodTier", data.autoRodTier or 1)
 	local spotRods = data.autoRodRods or {}
 	local r1 = tostring(spotRods[1] or "StarterRod")
 	local r2 = tostring(spotRods[2] or "StarterRod")
 	local r3 = tostring(spotRods[3] or "StarterRod")
-	plot:SetAttribute("AutoRod1Id", r1)
-	plot:SetAttribute("AutoRod2Id", r2)
-	plot:SetAttribute("AutoRod3Id", r3)
-	plot:SetAttribute("AutoRod1Level", DataService.getRodLevel(data, r1))
-	plot:SetAttribute("AutoRod2Level", DataService.getRodLevel(data, r2))
-	plot:SetAttribute("AutoRod3Level", DataService.getRodLevel(data, r3))
-	plot:SetAttribute("BucketLevel", data.bucketLevel)
-	plot:SetAttribute("BucketCount", #data.bucketContents)
-	plot:SetAttribute("BucketCapacity", DataService.getBucketCapacity(data))
+	setAttrIfChanged(plot, "AutoRod1Id", r1)
+	setAttrIfChanged(plot, "AutoRod2Id", r2)
+	setAttrIfChanged(plot, "AutoRod3Id", r3)
+	setAttrIfChanged(plot, "AutoRod1Level", DataService.getRodLevel(data, r1))
+	setAttrIfChanged(plot, "AutoRod2Level", DataService.getRodLevel(data, r2))
+	setAttrIfChanged(plot, "AutoRod3Level", DataService.getRodLevel(data, r3))
+	setAttrIfChanged(plot, "BucketLevel", data.bucketLevel)
+	setAttrIfChanged(plot, "BucketCount", #data.bucketContents)
+	setAttrIfChanged(plot, "BucketCapacity", DataService.getBucketCapacity(data))
 	local hasTrawlNet = data.nets and data.nets.HarborTrawlNet == true
 	if hasTrawlNet then
 		local nl = if type(data.netLevels) == "table" then data.netLevels else {}
 		local tLvl = NetsConfig.clampScoopLevel(nl.HarborTrawlNet)
-		plot:SetAttribute("PierNetSpec", tostring(tLvl))
+		setAttrIfChanged(plot, "PierNetSpec", tostring(tLvl))
 	else
-		plot:SetAttribute("PierNetSpec", "")
+		setAttrIfChanged(plot, "PierNetSpec", "")
 	end
-	plot:SetAttribute("CustomerLevel", data.customerLevel)
-	PlotService.syncCashRegisterPosition(plot, data.customerLevel or 1)
-	plot:SetAttribute("StockCount", #data.marketStock)
-	plot:SetAttribute("StockCapacity", DataService.getMarketStockCapacity(data))
-	plot:SetAttribute("RegisterCash", data.registerCash)
+	local custLvl = data.customerLevel or 1
+	setAttrIfChanged(plot, "CustomerLevel", custLvl)
+	if cache.lastCustomerLvl ~= custLvl then
+		cache.lastCustomerLvl = custLvl
+		PlotService.syncCashRegisterPosition(plot, custLvl)
+	end
+	setAttrIfChanged(plot, "StockCount", #data.marketStock)
+	setAttrIfChanged(plot, "StockCapacity", DataService.getMarketStockCapacity(data))
+	setAttrIfChanged(plot, "RegisterCash", data.registerCash)
 
 	local maxDisplay = HarborConfig.Market.maxDisplayModels
-	local displayList = {}
 	local limit = math.min(#data.marketStock, maxDisplay)
+	local stockSigParts = table.create(limit)
 	for i = 1, limit do
 		local f = data.marketStock[i]
-		if type(f) == "table" and type(f.uid) == "string" and type(f.fishId) == "string" then
-			table.insert(displayList, {
-				uid = f.uid,
-				fishId = f.fishId,
-				mutation = f.mutation,
-				rarity = f.rarity,
-			})
+		if type(f) == "table" and type(f.uid) == "string" then
+			stockSigParts[i] = f.uid
 		end
 	end
-
-	local ok, encoded = pcall(HttpService.JSONEncode, HttpService, displayList)
-	plot:SetAttribute("StockIds", if ok then encoded else "[]")
+	local stockSig = table.concat(stockSigParts, "|")
+	if cache.stockSig ~= stockSig then
+		cache.stockSig = stockSig
+		local displayList = {}
+		for i = 1, limit do
+			local f = data.marketStock[i]
+			if type(f) == "table" and type(f.uid) == "string" and type(f.fishId) == "string" then
+				table.insert(displayList, {
+					uid = f.uid,
+					fishId = f.fishId,
+					mutation = f.mutation,
+					rarity = f.rarity,
+				})
+			end
+		end
+		local ok, encoded = pcall(HttpService.JSONEncode, HttpService, displayList)
+		setAttrIfChanged(plot, "StockIds", if ok then encoded else "[]")
+	end
 
 	-- Replicate Aquarium tier, prestige bonus, and live visible swimmers for every player in the harbor!
-	plot:SetAttribute("AquariumLevel", data.aquariumLevel or 1)
-	plot:SetAttribute("AquariumCount", #(data.aquariumContents or {}))
-	plot:SetAttribute("AquariumCapacity", DataService.getAquariumCapacity(data))
-	plot:SetAttribute("AquariumBonusPct", math.floor(DataService.getAquariumMarketBonus(data) * 100 + 0.5))
+	setAttrIfChanged(plot, "AquariumLevel", data.aquariumLevel or 1)
+	setAttrIfChanged(plot, "AquariumCount", #(data.aquariumContents or {}))
+	setAttrIfChanged(plot, "AquariumCapacity", DataService.getAquariumCapacity(data))
+	setAttrIfChanged(plot, "AquariumBonusPct", math.floor(DataService.getAquariumMarketBonus(data) * 100 + 0.5))
 
-	local swimList = {}
 	local aqList = data.aquariumContents or {}
 	local maxSwim = math.min(#aqList, HarborConfig.Aquarium.maxVisibleSwimmers)
+	local aqSigParts = table.create(maxSwim)
 	for i = 1, maxSwim do
 		local f = aqList[i]
-		if type(f) == "table" and type(f.uid) == "string" and type(f.fishId) == "string" then
-			table.insert(swimList, {
-				uid = f.uid,
-				fishId = f.fishId,
-				rarity = f.rarity,
-				mutation = f.mutation,
-				weight = f.weight,
-			})
+		if type(f) == "table" and type(f.uid) == "string" then
+			aqSigParts[i] = f.uid
 		end
 	end
-	local aqOk, aqEncoded = pcall(HttpService.JSONEncode, HttpService, swimList)
-	plot:SetAttribute("AquariumFishJson", if aqOk then aqEncoded else "[]")
+	local aqSig = table.concat(aqSigParts, "|")
+	if cache.aqSig ~= aqSig then
+		cache.aqSig = aqSig
+		local swimList = {}
+		for i = 1, maxSwim do
+			local f = aqList[i]
+			if type(f) == "table" and type(f.uid) == "string" and type(f.fishId) == "string" then
+				table.insert(swimList, {
+					uid = f.uid,
+					fishId = f.fishId,
+					rarity = f.rarity,
+					mutation = f.mutation,
+					weight = f.weight,
+				})
+			end
+		end
+		local aqOk, aqEncoded = pcall(HttpService.JSONEncode, HttpService, swimList)
+		setAttrIfChanged(plot, "AquariumFishJson", if aqOk then aqEncoded else "[]")
+	end
 
 	-- Replicate purchasable 4-tier Storage Chest state across all clients!
-	plot:SetAttribute("ChestLevel", data.chestLevel or 0)
-	plot:SetAttribute("ChestCount", #(data.chestContents or {}))
-	plot:SetAttribute("ChestCapacity", DataService.getChestCapacity(data))
+	setAttrIfChanged(plot, "ChestLevel", data.chestLevel or 0)
+	setAttrIfChanged(plot, "ChestCount", #(data.chestContents or {}))
+	setAttrIfChanged(plot, "ChestCapacity", DataService.getChestCapacity(data))
 
 	-- Replicate owner level, top 3 owned rods (for Plot Rod Rack), and rarest discovered species (for Shoreline Trophy Figurine!)
-	plot:SetAttribute("OwnerLevel", math.max(1, math.floor(tonumber(data.level) or 1)))
+	setAttrIfChanged(plot, "OwnerLevel", math.max(1, math.floor(tonumber(data.level) or 1)))
 	local topRods: { { id: string, level: number } } = {}
+	local rodSigParts: { string } = {}
 	for i = #RodsConfig.List, 1, -1 do
 		local r = RodsConfig.List[i]
 		if data.rods and data.rods[r.id] then
-			table.insert(topRods, {
-				id = r.id,
-				level = DataService.getRodLevel(data, r.id),
-			})
+			local rLvl = DataService.getRodLevel(data, r.id)
+			table.insert(topRods, { id = r.id, level = rLvl })
+			table.insert(rodSigParts, r.id .. ":" .. tostring(rLvl))
 			if #topRods >= 3 then
 				break
 			end
 		end
 	end
-	local rodsOk, rodsEncoded = pcall(HttpService.JSONEncode, HttpService, topRods)
-	plot:SetAttribute("TopOwnedRodsJson", if rodsOk then rodsEncoded else "[]")
+	local rodsSig = table.concat(rodSigParts, "|")
+	if cache.rodsSig ~= rodsSig then
+		cache.rodsSig = rodsSig
+		local rodsOk, rodsEncoded = pcall(HttpService.JSONEncode, HttpService, topRods)
+		setAttrIfChanged(plot, "TopOwnedRodsJson", if rodsOk then rodsEncoded else "[]")
+	end
 
 	local bestFishId = ""
 	local bestRank = 0
@@ -398,7 +439,7 @@ function PlotService.updatePlotAttributes(player: Player, data: DataService.Play
 			end
 		end
 	end
-	plot:SetAttribute("TrophyFishId", bestFishId)
+	setAttrIfChanged(plot, "TrophyFishId", bestFishId)
 end
 
 local function assignPlot(player: Player, data: DataService.PlayerData)
@@ -464,6 +505,7 @@ local function releasePlot(player: Player)
 		ownerByPlotId[plotId] = nil
 		local plot = plotsById[plotId]
 		if plot then
+			plotAttrSigCache[plot] = nil
 			resetPlotAttributes(plot)
 		end
 	end
