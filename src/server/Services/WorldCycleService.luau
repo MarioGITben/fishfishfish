@@ -1,8 +1,9 @@
 --!strict
 
--- 10-Minute Day / Night Tide world cycle (Retention Plan §5):
--- 7 minutes bright sunny Day + warm sunset -> 3 minutes vivid starry Night Tide.
--- During Night Tide: 3 Night Glow Fish join catch pools & Nets haul 1.5x faster!
+-- 10-Minute Continuous Day / Sunrise / Sunset / Night Tide world cycle:
+-- 7 minutes Day (5:12 AM Sunrise -> Midday -> 6:36 PM Sunset) -> 3 minutes vivid starry Night Tide (6:36 PM -> 5:12 AM).
+-- Server publishes authoritative epoch (`WorldCycleEpochServerTime`) & gameplay attributes (`IsNightTide`, etc.);
+-- Clients interpolate Lighting.ClockTime, Atmosphere, SunRays, Clouds & Sky at 60-144 FPS for silky-smooth Sun & Moon motion!
 
 local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
@@ -10,167 +11,66 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RetentionConfig = require(Shared.Config.Retention)
+local WorldCycleMath = require(Shared.Util.WorldCycleMath)
 
-export type CycleState = {
-	isNight: boolean,
-	phaseRemaining: number,
-	clockTime: number,
-	sunsetBlend: number,
-	ambient: Color3,
-	outdoorAmbient: Color3,
-	brightness: number,
-	cloudColor: Color3,
-	atmoColor: Color3,
-	atmoDecay: Color3,
-	sunRaysIntensity: number,
-}
+export type CycleState = WorldCycleMath.CycleState
 
 local WorldCycleService = {}
 
-local DAY_AMBIENT = Color3.fromRGB(94, 106, 124)
-local DAY_OUTDOOR = Color3.fromRGB(114, 128, 148)
-local SUNSET_AMBIENT = Color3.fromRGB(132, 92, 80)
-local SUNSET_OUTDOOR = Color3.fromRGB(178, 118, 86)
-local NIGHT_AMBIENT = Color3.fromRGB(46, 62, 104)
-local NIGHT_OUTDOOR = Color3.fromRGB(56, 78, 126)
-
-local DAY_CLOUD_COLOR = Color3.fromRGB(255, 252, 246)
-local SUNSET_CLOUD_COLOR = Color3.fromRGB(255, 198, 148)
-local NIGHT_CLOUD_COLOR = Color3.fromRGB(116, 144, 196)
-
-local DAY_ATMO_COLOR = Color3.fromRGB(202, 234, 255)
-local SUNSET_ATMO_COLOR = Color3.fromRGB(255, 194, 148)
-local NIGHT_ATMO_COLOR = Color3.fromRGB(56, 86, 146)
-
-local DAY_ATMO_DECAY = Color3.fromRGB(142, 206, 248)
-local SUNSET_ATMO_DECAY = Color3.fromRGB(232, 132, 98)
-local NIGHT_ATMO_DECAY = Color3.fromRGB(26, 42, 86)
-
-local SUNSET_WATER_TINT = Color3.fromRGB(255, 198, 156)
-local NIGHT_WATER_TINT = Color3.fromRGB(24, 58, 112)
-
--- Audited pure skybox texture sets (zero third-party scripts!)
-local DAY_SKY_TEXTURES = {
-	Bk = "rbxassetid://4524901329",
-	Dn = "rbxassetid://4524901421",
-	Ft = "rbxassetid://4524901557",
-	Lf = "rbxassetid://4524901687",
-	Rt = "rbxassetid://4524901829",
-	Up = "rbxassetid://4524901978",
-	CelestialBodiesShown = false, -- Day coastal skybox already has a baked sun (prevents 2 suns!)
-	SunAngularSize = 14,
-	MoonAngularSize = 11,
-	StarCount = 3200,
-}
-
--- Seamless vivid starry night sky (zero cube-corner seams, pairs with indigo Atmosphere + Moon + 3,600 stars!)
-local NIGHT_SKY_TEXTURES = {
-	Bk = "rbxassetid://6444884337",
-	Dn = "rbxassetid://6444884785",
-	Ft = "rbxassetid://6444884337",
-	Lf = "rbxassetid://6444884337",
-	Rt = "rbxassetid://6444884337",
-	Up = "rbxassetid://6412503613",
-	CelestialBodiesShown = true,
-	SunAngularSize = 11,
-	MoonAngularSize = 15,
-	StarCount = 3800,
-}
-
-local cycleStartTime = os.clock()
-local lastAppliedSkyNight: boolean? = nil
+local cycleEpochServerTime = 0
+local lastAppliedSkyPhase: WorldCycleMath.SkyPhase? = nil
+local lastDebugForceNight: any = nil
+local lastDebugForceElapsed: any = nil
 
 -- Pure testable state calculator for any elapsed time (seconds) in the cycle.
 function WorldCycleService.computeCycleState(elapsedSeconds: number): CycleState
-	local dayDur = RetentionConfig.NightTide.dayDurationSeconds
-	local nightDur = RetentionConfig.NightTide.nightDurationSeconds
-	local totalDur = math.max(1, dayDur + nightDur)
-	local t = elapsedSeconds % totalDur
-
-	if t < dayDur then
-		local dayFrac = t / math.max(1, dayDur)
-		local clockTime = 8.0 + dayFrac * 9.8 -- 8:00 AM -> 5:48 PM sunset
-		local sunsetBlend = math.clamp((dayFrac - 0.80) / 0.20, 0, 1)
-		return {
-			isNight = false,
-			phaseRemaining = dayDur - t,
-			clockTime = clockTime,
-			sunsetBlend = sunsetBlend,
-			ambient = DAY_AMBIENT:Lerp(SUNSET_AMBIENT, sunsetBlend),
-			outdoorAmbient = DAY_OUTDOOR:Lerp(SUNSET_OUTDOOR, sunsetBlend),
-			brightness = 1.75 - 0.40 * sunsetBlend,
-			cloudColor = DAY_CLOUD_COLOR:Lerp(SUNSET_CLOUD_COLOR, sunsetBlend),
-			atmoColor = DAY_ATMO_COLOR:Lerp(SUNSET_ATMO_COLOR, sunsetBlend),
-			atmoDecay = DAY_ATMO_DECAY:Lerp(SUNSET_ATMO_DECAY, sunsetBlend),
-			sunRaysIntensity = 0.08 + 0.05 * sunsetBlend,
-		}
-	else
-		local nightElapsed = t - dayDur
-		local nightFrac = nightElapsed / math.max(1, nightDur)
-		-- 19.2 (7:12 PM) -> 24.0 -> 4.6 (4:36 AM)
-		local rawHour = 19.2 + nightFrac * 9.4
-		local clockTime = rawHour % 24
-		return {
-			isNight = true,
-			phaseRemaining = nightDur - nightElapsed,
-			clockTime = clockTime,
-			sunsetBlend = 0,
-			ambient = NIGHT_AMBIENT,
-			outdoorAmbient = NIGHT_OUTDOOR,
-			brightness = 0.85,
-			cloudColor = NIGHT_CLOUD_COLOR,
-			atmoColor = NIGHT_ATMO_COLOR,
-			atmoDecay = NIGHT_ATMO_DECAY,
-			sunRaysIntensity = 0.02,
-		}
-	end
+	return WorldCycleMath.computeCycleState(elapsedSeconds)
 end
 
 function WorldCycleService.isNightTide(): boolean
 	return workspace:GetAttribute("IsNightTide") == true
 end
 
-local function syncSkyTextures(isNight: boolean)
-	if lastAppliedSkyNight == isNight then
-		return
-	end
-	lastAppliedSkyNight = isNight
+local function syncSkyTextures(phase: WorldCycleMath.SkyPhase, sunAngularSize: number)
 	local sky = Lighting:FindFirstChildOfClass("Sky")
 	if not sky then
 		sky = Instance.new("Sky")
 		sky.Name = "HarborSky"
 		sky.Parent = Lighting
 	end
-	local pack = if isNight then NIGHT_SKY_TEXTURES else DAY_SKY_TEXTURES
-	sky.SkyboxBk = pack.Bk
-	sky.SkyboxDn = pack.Dn
-	sky.SkyboxFt = pack.Ft
-	sky.SkyboxLf = pack.Lf
-	sky.SkyboxRt = pack.Rt
-	sky.SkyboxUp = pack.Up
-	sky.CelestialBodiesShown = pack.CelestialBodiesShown
-	sky.SunAngularSize = pack.SunAngularSize
-	sky.MoonAngularSize = pack.MoonAngularSize
-	sky.StarCount = pack.StarCount
+	if lastAppliedSkyPhase ~= phase then
+		lastAppliedSkyPhase = phase
+		local pack = WorldCycleMath.SKY_PACKS[phase] or WorldCycleMath.SKY_PACKS.Day
+		sky.SkyboxBk = pack.Bk
+		sky.SkyboxDn = pack.Dn
+		sky.SkyboxFt = pack.Ft
+		sky.SkyboxLf = pack.Lf
+		sky.SkyboxRt = pack.Rt
+		sky.SkyboxUp = pack.Up
+		sky.SunTextureId = WorldCycleMath.SUN_TEXTURE_ID
+		sky.MoonTextureId = WorldCycleMath.MOON_TEXTURE_ID
+		sky.CelestialBodiesShown = pack.CelestialBodiesShown
+		sky.MoonAngularSize = pack.MoonAngularSize
+		sky.StarCount = pack.StarCount
+	end
+	sky.SunAngularSize = sunAngularSize
 end
 
-local function applyState(st: CycleState)
-	workspace:SetAttribute("IsNightTide", st.isNight)
-	workspace:SetAttribute("NightTideRemaining", math.max(0, math.ceil(st.phaseRemaining)))
-	workspace:SetAttribute("SunsetBlend", st.sunsetBlend)
+local function applyLightingSnapshot(st: CycleState)
 	Lighting.ClockTime = st.clockTime
 	Lighting.Ambient = st.ambient
 	Lighting.OutdoorAmbient = st.outdoorAmbient
 	Lighting.Brightness = st.brightness
-	Lighting.ExposureCompensation = if st.isNight then -0.28 else -0.18
+	Lighting.ExposureCompensation = st.exposure
 
-	syncSkyTextures(st.isNight)
+	syncSkyTextures(st.skyPhase, st.sunAngularSize)
 
-	-- Harmonize Atmosphere Color & Decay (never touch Density/Haze so client Deep Ocean horizon mist stays untouched!)
+	-- Harmonize Atmosphere Color, Decay & Glare (never touch Density/Haze so client Deep Ocean horizon mist stays untouched!)
 	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
 	if atmo then
 		atmo.Color = st.atmoColor
 		atmo.Decay = st.atmoDecay
+		atmo.Glare = st.atmoGlare
 	end
 
 	local sunRays = Lighting:FindFirstChildOfClass("SunRaysEffect")
@@ -178,14 +78,25 @@ local function applyState(st: CycleState)
 		sunRays.Intensity = st.sunRaysIntensity
 	end
 
-	-- Volumetric coastal clouds across the entire 5400x5400 sky dome
 	local terrain = workspace:FindFirstChildOfClass("Terrain")
 	local clouds = if terrain then terrain:FindFirstChildOfClass("Clouds") else nil
 	if clouds then
 		clouds.Color = st.cloudColor
 	end
+end
 
-	-- Match Harbor overhead BlockyClouds to Day / Sunset / Night Tide
+local function applyServerGameplayState(st: CycleState, syncLighting: boolean)
+	workspace:SetAttribute("IsNightTide", st.isNight)
+	workspace:SetAttribute("NightTideRemaining", math.max(0, math.ceil(st.phaseRemaining)))
+	workspace:SetAttribute("SunriseBlend", st.sunriseBlend)
+	workspace:SetAttribute("SunsetBlend", st.sunsetBlend)
+	workspace:SetAttribute("SkyPhase", st.skyPhase)
+
+	if syncLighting then
+		applyLightingSnapshot(st)
+	end
+
+	-- Match Harbor overhead BlockyClouds to Sunrise / Day / Sunset / Night Tide
 	local hw = workspace:FindFirstChild("HarborWorld")
 	local blockyClouds = if hw then hw:FindFirstChild("BlockyClouds") else nil
 	if blockyClouds then
@@ -196,17 +107,25 @@ local function applyState(st: CycleState)
 		end
 	end
 
-	-- Subtle time-of-day water tinting (warm golden-teal at Sunset, deep moonlit navy at Night Tide)
+	-- Subtle time-of-day water tinting (warm rose-gold Sunrise, amber Sunset, deep moonlit navy Night Tide)
 	for _, wp in ipairs(CollectionService:GetTagged("HarborWaterSurface")) do
 		if wp:IsA("BasePart") then
 			local dayCol = wp:GetAttribute("DayWaterColor")
 			local baseCol = if typeof(dayCol) == "Color3" then dayCol else wp.Color
-			if st.isNight then
-				wp.Color = baseCol:Lerp(NIGHT_WATER_TINT, 0.45)
-			elseif st.sunsetBlend > 0.01 then
-				wp.Color = baseCol:Lerp(SUNSET_WATER_TINT, 0.22 * st.sunsetBlend)
+			if st.isNight and st.sunriseBlend < 0.05 and st.sunsetBlend < 0.05 then
+				wp.Color = baseCol:Lerp(WorldCycleMath.NIGHT_WATER_TINT, 0.45)
 			else
-				wp.Color = baseCol
+				local col = baseCol
+				if st.isNight then
+					col = col:Lerp(WorldCycleMath.NIGHT_WATER_TINT, 0.35)
+				end
+				if st.sunriseBlend > 0.01 then
+					col = col:Lerp(WorldCycleMath.SUNRISE_WATER_TINT, 0.26 * st.sunriseBlend)
+				end
+				if st.sunsetBlend > 0.01 then
+					col = col:Lerp(WorldCycleMath.SUNSET_WATER_TINT, 0.24 * st.sunsetBlend)
+				end
+				wp.Color = col
 			end
 		end
 	end
@@ -219,9 +138,9 @@ local function tunePostProcessing()
 	Lighting.EnvironmentSpecularScale = 0.45
 	for _, c in ipairs(Lighting:GetChildren()) do
 		if c:IsA("BloomEffect") then
-			c.Intensity = 0.06
-			c.Threshold = 2.2
-			c.Size = 12
+			c.Intensity = 0.08
+			c.Threshold = 2.0
+			c.Size = 16
 		elseif c:IsA("ColorCorrectionEffect") then
 			c.Brightness = -0.02
 			c.Contrast = 0.05
@@ -231,21 +150,36 @@ local function tunePostProcessing()
 end
 
 function WorldCycleService.Init()
-	cycleStartTime = os.clock()
+	-- Start server cycle gently in early Sunrise (5:30 AM) so joining players immediately see the golden sunrise unfold!
+	cycleEpochServerTime = workspace:GetServerTimeNow() - 10
+	workspace:SetAttribute("WorldCycleEpochServerTime", cycleEpochServerTime)
 	tunePostProcessing()
-	applyState(WorldCycleService.computeCycleState(0))
+	applyServerGameplayState(WorldCycleService.computeCycleState(10), true)
 end
 
 function WorldCycleService.Start()
 	task.spawn(function()
 		while true do
 			local forceNight = workspace:GetAttribute("_DebugForceNightTide")
-			local elapsed = if forceNight == true
-				then RetentionConfig.NightTide.dayDurationSeconds + 60
-				elseif forceNight == false then 120
-				else os.clock() - cycleStartTime
+			local forceElapsed = workspace:GetAttribute("_DebugForceElapsed")
+			local elapsed: number
+			if type(forceElapsed) == "number" then
+				elapsed = forceElapsed
+			elseif forceNight == true then
+				elapsed = RetentionConfig.NightTide.dayDurationSeconds + 60
+			elseif forceNight == false then
+				elapsed = 120
+			else
+				elapsed = math.max(0, workspace:GetServerTimeNow() - cycleEpochServerTime)
+			end
+			local debugChanged = (forceNight ~= lastDebugForceNight) or (forceElapsed ~= lastDebugForceElapsed)
+			lastDebugForceNight = forceNight
+			lastDebugForceElapsed = forceElapsed
+
 			local st = WorldCycleService.computeCycleState(elapsed)
-			applyState(st)
+			-- Never overwrite Lighting.ClockTime on the 1s server tick during normal play;
+			-- clients drive Lighting smoothly on RenderStepped from WorldCycleEpochServerTime!
+			applyServerGameplayState(st, debugChanged)
 			task.wait(1)
 		end
 	end)

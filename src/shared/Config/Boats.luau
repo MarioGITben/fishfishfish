@@ -107,7 +107,7 @@ local List: { BoatInfo } = {
 	},
 	{
 		id = "RoyalSchooner",
-		displayName = "Grand Harbor Schooner",
+		displayName = "Pirate Schooner",
 		price = 2800000,
 		pearlCost = 34,
 		indexRequired = 24,
@@ -115,8 +115,8 @@ local List: { BoatInfo } = {
 		seats = 8,
 		coolerBonus = 70,
 		lagoonBonus = 0.35,
-		color = Color3.fromRGB(168, 118, 72),
-		accentColor = Color3.fromRGB(198, 154, 72),
+		color = Color3.fromRGB(58, 44, 38),
+		accentColor = Color3.fromRGB(214, 168, 66),
 		order = 5,
 		description = "8 seats • Full-Sail Gale Boost • +70 Cooler • +35% Lagoon!",
 		boost = {

@@ -210,6 +210,57 @@ function RodToolService.buildFlexFishTool(fish: DataService.CaughtFish): Tool
 			end
 		end
 
+		-- Scale glow-gradient wisp widths & attach a luminous held stardust ribbon Trail for Legendary & Mythic Flex Fish!
+		if fish.rarity == "Legendary" or fish.rarity == "Mythic" then
+			local isMythic = (fish.rarity == "Mythic")
+			local sMult = math.clamp(scaleFactor, 1.0, 2.6)
+			for _, desc in ipairs(fishModel:GetDescendants()) do
+				if desc:IsA("Beam") and (desc.Name == "TierGlowWisp" or desc.Name == "TierGlowWispB") then
+					desc.Width0 *= sMult
+					desc.Width1 *= sMult
+					local baseAmp = tonumber(desc:GetAttribute("WispAmp")) or 0.9
+					desc:SetAttribute("WispAmp", baseAmp * sMult)
+				end
+			end
+			local trA = Instance.new("Attachment")
+			trA.Name = "HeldGlowTrailA"
+			trA.Position = Vector3.new(0, bboxSize.Y * 0.36, 0)
+			trA.Parent = primary
+			local trB = Instance.new("Attachment")
+			trB.Name = "HeldGlowTrailB"
+			trB.Position = Vector3.new(0, -bboxSize.Y * 0.36, 0)
+			trB.Parent = primary
+
+			local trail = Instance.new("Trail")
+			trail.Name = "HeldFishGlowTrail"
+			trail.Attachment0 = trA
+			trail.Attachment1 = trB
+			trail.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+			trail.TextureMode = Enum.TextureMode.Wrap
+			trail.TextureLength = 3.0
+			trail.Color = if isMythic
+				then ColorSequence.new({
+					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+					ColorSequenceKeypoint.new(0.28, Color3.fromRGB(72, 244, 255)),
+					ColorSequenceKeypoint.new(0.68, Color3.fromRGB(192, 98, 255)),
+					ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 224, 92)),
+				})
+				else ColorSequence.new({
+					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 238)),
+					ColorSequenceKeypoint.new(0.40, Color3.fromRGB(255, 218, 72)),
+					ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 138, 38)),
+				})
+			trail.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.14),
+				NumberSequenceKeypoint.new(0.60, 0.50),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			trail.Lifetime = if isMythic then 0.65 else 0.50
+			trail.LightEmission = 1
+			trail.LightInfluence = 0
+			trail.Parent = primary
+		end
+
 		-- Close-range Flex Overhead Tag ("★ Golden Snapper • 12.4 kg")
 		local bb = Instance.new("BillboardGui")
 		bb.Name = "FlexFishTag"

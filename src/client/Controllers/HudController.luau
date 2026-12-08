@@ -188,7 +188,6 @@ local sfxToggleBtn: TextButton
 local musicToggleBtn: TextButton
 local shakeToggleBtn: TextButton
 local autoFishSettingBtn: TextButton
-local autoTapSettingBtn: TextButton
 local autoStockSettingBtn: TextButton
 
 -- Celebratory Animated Level-Up Banner Overlay (DisplayOrder = 33, non-blocking)
@@ -1079,7 +1078,8 @@ local function rebuildShopItems()
 			local rStats = RodsConfig.getRodStats(rod.id, rLvl)
 			local lvlTag = if owned and rLvl >= RodsConfig.MaxUpgradeLevel then " [★MAX]" elseif owned and rLvl > 1 then string.format(" [Lv.%d]", rLvl) else ""
 			local rChallenge = RodsConfig.getCatchChallenge("Mythic", rod.id, if owned then rLvl else 1, false)
-			local autoTag = if RodsConfig.canUseAutoTap(rod.id) then " • 🤖 Auto-Tap" else ""
+			local autoSpd = RodsConfig.getAutoFishReelInterval(rod.id, if owned then rLvl else 1)
+			local autoTag = string.format(" • 🤖 Auto-Fish %.2fs", autoSpd)
 			local sub = string.format("Luck x%.2f • Power x%.2f%s • %s", if owned then rStats.luck else rod.luck, rChallenge.tapPower, autoTag, rod.description)
 			local pSpec: ShopPreviewBuilder.PreviewSpec = { kind = "Rod", id = rod.id }
 			local pAcc = rod.color or Palette.Colors.HeaderSky
@@ -2609,24 +2609,6 @@ local function buildSettingsSidePanel()
 	})
 	autoFishSettingBtn.LayoutOrder = 4
 
-	autoTapSettingBtn = ChunkyUI.createGlossyButton({
-		name = "AutoTapSettingToggle",
-		text = "Auto-Tap (Captain+): ON",
-		size = UDim2.new(1, -6, 0, 38),
-		color = Palette.Colors.HeaderSky,
-		font = Palette.Fonts.Body,
-		textSize = 15,
-		parent = settingsScroll,
-		zIndex = 27,
-		onClick = function()
-			local s = State.get().settings or { autoTap = true }
-			local nextVal = not (s.autoTap ~= false)
-			EffectsController.playSound(if nextVal then "ToggleOn" else "ToggleOff")
-			Net.get("UpdateSettings"):FireServer({ autoTap = nextVal })
-		end,
-	})
-	autoTapSettingBtn.LayoutOrder = 5
-
 	autoStockSettingBtn = ChunkyUI.createGlossyButton({
 		name = "AutoStockSettingToggle",
 		text = "🔒 Auto-Idle (Pass)",
@@ -3325,11 +3307,6 @@ local function updateHud(state: any)
 			local autoFishOn = s.autoFish == true
 			autoFishSettingBtn.Text = if autoFishOn then "🤖 AUTO-FISH (ALL TIERS): ON" else "🤖 AUTO-FISH (ALL TIERS): OFF"
 			autoFishSettingBtn.BackgroundColor3 = if autoFishOn then Palette.Colors.Success else Palette.Colors.PanelDark
-		end
-		if autoTapSettingBtn then
-			local autoOn = s.autoTap ~= false
-			autoTapSettingBtn.Text = if autoOn then "🤖 AUTO-TAP (CAPTAIN+): ON" else "🤖 AUTO-TAP (CAPTAIN+): OFF"
-			autoTapSettingBtn.BackgroundColor3 = if autoOn then Palette.Colors.HeaderSky else Palette.Colors.PanelDark
 		end
 		local curLvl = math.max(1, math.floor(tonumber(state.level) or 1))
 		local acUnlocked = Progression.isUnlocked("Automation", "AutoCollectCash", curLvl)

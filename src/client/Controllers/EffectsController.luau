@@ -771,73 +771,33 @@ local function attachRodBiteCharge(char: Model?, rarity: string)
 
 	local em = Instance.new("ParticleEmitter")
 	em.Name = "RodBiteChargeFx"
+	em.Texture = "rbxasset://textures/particles/sparkles_main.dds"
 	em.Color = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
 		ColorSequenceKeypoint.new(0.35, tier.color),
 		ColorSequenceKeypoint.new(1, tier.color:Lerp(Color3.fromRGB(16, 18, 48), 0.55)),
 	})
 	em.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.10),
-		NumberSequenceKeypoint.new(0.25, if isHigh then 0.36 else 0.24),
+		NumberSequenceKeypoint.new(0, 0.08),
+		NumberSequenceKeypoint.new(0.25, if isHigh then 0.34 else 0.22),
 		NumberSequenceKeypoint.new(1, 0),
 	})
-	em.Squash = NumberSequence.new(0.4)
-	em.Lifetime = NumberRange.new(0.22, 0.48)
-	em.Rate = if rarity == "Mythic" then 40 elseif rarity == "Legendary" then 32 elseif isHigh then 22 else 12
-	em.Speed = NumberRange.new(2.4, if isHigh then 6.2 else 3.6)
-	em.Drag = 3.5
+	em.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(0.20, 0.02),
+		NumberSequenceKeypoint.new(0.75, 0.40),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	em.Squash = NumberSequence.new(0.45)
+	em.Lifetime = NumberRange.new(0.24, 0.52)
+	em.Rate = if rarity == "Mythic" then 36 elseif rarity == "Legendary" then 28 elseif isHigh then 20 else 12
+	em.Speed = NumberRange.new(2.2, if isHigh then 5.6 else 3.4)
+	em.Drag = 3.2
+	em.Acceleration = Vector3.new(0, 2.8, 0)
 	em.SpreadAngle = Vector2.new(180, 180)
 	em.LightEmission = 1
+	em.LightInfluence = 0
 	em.Parent = tip
-
-	-- Crackling rarity-tinted plasma arc snapping around the rod tip during the struggle!
-	local arcR = if isHigh then 0.82 else 0.58
-	local attA = Instance.new("Attachment")
-	attA.Name = "RodBiteArcA"
-	attA.Position = Vector3.new(arcR, 0.15, -0.08)
-	attA.Parent = tip
-	local attB = Instance.new("Attachment")
-	attB.Name = "RodBiteArcB"
-	attB.Position = Vector3.new(-arcR, -0.15, -0.12)
-	attB.Parent = tip
-
-	local arc = Instance.new("Beam")
-	arc.Name = "RodBitePlasmaArc"
-	arc.Attachment0 = attA
-	arc.Attachment1 = attB
-	arc.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, tier.color),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
-		ColorSequenceKeypoint.new(1, tier.color),
-	})
-	arc.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.8),
-		NumberSequenceKeypoint.new(0.25, 0.0),
-		NumberSequenceKeypoint.new(0.75, 0.0),
-		NumberSequenceKeypoint.new(1, 0.8),
-	})
-	arc.Width0 = if isHigh then 0.11 else 0.075
-	arc.Width1 = if isHigh then 0.07 else 0.05
-	arc.Segments = 10
-	arc.CurveSize0 = 0.65
-	arc.CurveSize1 = -0.65
-	arc.LightEmission = 1
-	arc.LightInfluence = 0
-	arc.FaceCamera = true
-	arc:SetAttribute("ArcIndex", 7)
-	arc:SetAttribute("ArcRadius", arcR)
-	arc:SetAttribute("IsBiteArc", true)
-	arc.Parent = tip
-	CollectionService:AddTag(arc, "RodPlasmaArc")
-
-	if isHigh then
-		local pl = Instance.new("PointLight")
-		pl.Name = "RodBiteChargeLight"
-		pl.Color = tier.color
-		pl.Brightness = if rarity == "Mythic" then 2.6 elseif rarity == "Legendary" then 2.2 else 1.5
-		pl.Range = if rarity == "Mythic" then 16 else 12
-		pl.Parent = tip
-	end
 end
 
 -- Tier 4 (PrismaticIndexRod) Left-Hand Arcane Channeling Aura while reeling & celebrating high-tier catches!
@@ -2230,15 +2190,15 @@ local function pulseRarityLighting(rarity: string, tintColor: Color3)
 		catchColorCorr = cc
 	end
 
-	local bloomPeak = if rarity == "Mythic" then 1.35 elseif rarity == "Legendary" then 1.05 elseif rarity == "Epic" then 0.72 else 0.42
-	local satPeak = if rarity == "Mythic" then 0.28 elseif rarity == "Legendary" then 0.18 elseif rarity == "Epic" then 0.10 else 0.04
+	local bloomPeak = if rarity == "Mythic" then 1.75 elseif rarity == "Legendary" then 1.38 elseif rarity == "Epic" then 0.72 else 0.42
+	local satPeak = if rarity == "Mythic" then 0.30 elseif rarity == "Legendary" then 0.20 elseif rarity == "Epic" then 0.10 else 0.04
 	local tintBlend = if rarity == "Mythic" then 0.24 elseif rarity == "Legendary" then 0.16 elseif rarity == "Epic" then 0.10 else 0.05
 	local targetTint = Color3.fromRGB(255, 255, 255):Lerp(tintColor, tintBlend)
-	local holdDur = if rarity == "Mythic" then 1.25 elseif rarity == "Legendary" then 0.90 elseif rarity == "Epic" then 0.55 else 0.35
+	local holdDur = if rarity == "Mythic" then 1.50 elseif rarity == "Legendary" then 1.15 elseif rarity == "Epic" then 0.55 else 0.35
 
 	TweenService:Create(catchBloom :: BloomEffect, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 		Intensity = bloomPeak,
-		Size = if rarity == "Mythic" then 38 else 26,
+		Size = if rarity == "Mythic" then 46 elseif rarity == "Legendary" then 36 else 26,
 	}):Play()
 	TweenService:Create(catchColorCorr :: ColorCorrectionEffect, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 		Saturation = satPeak,
@@ -2689,8 +2649,9 @@ local function spawnJumpingFish(fishId: string, mutation: string?, startPos: Vec
 			NumberSequenceKeypoint.new(0, 0.15),
 			NumberSequenceKeypoint.new(1, 1),
 		})
-		ribbon.Lifetime = if isCinematic then 0.45 else 0.30
-		ribbon.LightEmission = 0.9
+		ribbon.Lifetime = if isCinematic then 0.55 else 0.30
+		ribbon.LightEmission = 1
+		ribbon.LightInfluence = 0
 		ribbon.Parent = fishModel.PrimaryPart
 	end
 
@@ -2699,15 +2660,15 @@ local function spawnJumpingFish(fishId: string, mutation: string?, startPos: Vec
 			then Color3.fromRGB(58, 232, 255)
 			elseif rarity == "Legendary" then Color3.fromRGB(255, 244, 150)
 			else Color3.fromRGB(238, 150, 255)
-		local haloCount = if rarity == "Mythic" then 3 elseif rarity == "Legendary" then 2 else 1
+		local haloCount = if rarity == "Mythic" then 4 elseif rarity == "Legendary" then 3 else 1
 		spawnOrbitHalos(function()
 			return currentFocusPos
-		end, tier.color, haloB, math.max(3.6, fishMaxDim * 1.15), duration * 0.85, haloCount)
+		end, tier.color, haloB, math.max(3.8, fishMaxDim * 1.20), duration * 0.88, haloCount)
 
 		if isCinematic then
 			spawnSunburstRays(function()
 				return currentFocusPos
-			end, tier.color, haloB, math.max(6.5, fishMaxDim * 2.2), duration * 0.86, if rarity == "Mythic" then 6 else 4)
+			end, tier.color, haloB, math.max(7.2, fishMaxDim * 2.4), duration * 0.88, if rarity == "Mythic" then 10 else 6)
 		end
 	end
 
@@ -2774,7 +2735,7 @@ local function spawnJumpingFish(fishId: string, mutation: string?, startPos: Vec
 	end)
 end
 
-local function spawnBurstParticles(position: Vector3, colors: ColorSequence, count: number, size: number)
+local function spawnBurstParticles(position: Vector3, colors: ColorSequence, count: number, size: number, additiveGlow: boolean?)
 	local host = Instance.new("Part")
 	host.Anchored = true
 	host.CanCollide = false
@@ -2784,24 +2745,91 @@ local function spawnBurstParticles(position: Vector3, colors: ColorSequence, cou
 	host.Parent = effectsFolder
 
 	local emitter = Instance.new("ParticleEmitter")
+	if additiveGlow then
+		emitter.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		emitter.LightEmission = 1
+		emitter.LightInfluence = 0
+		emitter.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.05),
+			NumberSequenceKeypoint.new(0.70, 0.25),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+	end
 	emitter.Color = colors
 	emitter.Size = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, size),
 		NumberSequenceKeypoint.new(1, 0),
 	})
-	emitter.Lifetime = NumberRange.new(0.7, 1.3)
-	emitter.Speed = NumberRange.new(10, 20)
-	emitter.SpreadAngle = Vector2.new(75, 75)
-	emitter.Acceleration = Vector3.new(0, -28, 0)
+	emitter.Lifetime = NumberRange.new(0.75, 1.45)
+	emitter.Speed = NumberRange.new(10, 22)
+	emitter.SpreadAngle = Vector2.new(80, 80)
+	emitter.Acceleration = Vector3.new(0, if additiveGlow then -16 else -28, 0)
 	emitter.RotSpeed = NumberRange.new(-180, 180)
 	emitter.Rate = 0
 	emitter.Parent = host
 
 	emitter:Emit(count)
-	task.delay(1.6, function()
+	task.delay(1.8, function()
 		if host.Parent then
 			host:Destroy()
 		end
+	end)
+end
+
+-- Spiraling luminous glow-gradient wisp ribbon rising skyward on Legendary & Mythic catches (Reference #1 style!)
+local function spawnCatchGlowWispHelix(originPos: Vector3, colSeq: ColorSequence, maxHeight: number, duration: number, phaseOff: number)
+	local orb = Instance.new("Part")
+	orb.Name = "CatchGlowWispOrb"
+	orb.Size = Vector3.new(0.35, 0.35, 0.35)
+	orb.Transparency = 1
+	orb.Anchored = true
+	orb.CanCollide = false
+	orb.CanQuery = false
+	orb.CanTouch = false
+	orb.CastShadow = false
+	orb.CFrame = CFrame.new(originPos)
+	orb.Parent = effectsFolder
+
+	local a0 = Instance.new("Attachment")
+	a0.Position = Vector3.new(0, 0.55, 0)
+	a0.Parent = orb
+	local a1 = Instance.new("Attachment")
+	a1.Position = Vector3.new(0, -0.55, 0)
+	a1.Parent = orb
+
+	local tr = Instance.new("Trail")
+	tr.Name = "CatchGlowWispRibbon"
+	tr.Attachment0 = a0
+	tr.Attachment1 = a1
+	tr.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	tr.TextureMode = Enum.TextureMode.Wrap
+	tr.TextureLength = 3.5
+	tr.Color = colSeq
+	tr.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.02),
+		NumberSequenceKeypoint.new(0.55, 0.25),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	tr.Lifetime = 0.65
+	tr.LightEmission = 1
+	tr.LightInfluence = 0
+	tr.Parent = orb
+
+	local tStart = os.clock()
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		local u = (os.clock() - tStart) / duration
+		if u >= 1 or not orb.Parent then
+			conn:Disconnect()
+			if tr.Parent then tr.Enabled = false end
+			task.delay(0.75, function()
+				if orb.Parent then orb:Destroy() end
+			end)
+			return
+		end
+		local ang = phaseOff + u * math.pi * 5.2
+		local rad = (2.0 + u * 3.0) * (1 - u * 0.32)
+		orb.CFrame = CFrame.new(originPos + Vector3.new(math.cos(ang) * rad, u * maxHeight, math.sin(ang) * rad))
 	end)
 end
 
@@ -3014,11 +3042,12 @@ end
 
 local function getRodLineColorSequence(rodId: string): ColorSequence
 	if rodId == "PrismaticIndexRod" then
+		-- Blueprint rainbow-gradient cast line: Gold -> Coral -> Magenta -> Cyan!
 		return ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(96, 240, 255)),
-			ColorSequenceKeypoint.new(0.35, Color3.fromRGB(218, 134, 255)),
-			ColorSequenceKeypoint.new(0.70, Color3.fromRGB(128, 252, 214)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 224, 92)),
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 224, 82)),
+			ColorSequenceKeypoint.new(0.32, Color3.fromRGB(255, 118, 92)),
+			ColorSequenceKeypoint.new(0.64, Color3.fromRGB(238, 88, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(78, 242, 255)),
 		})
 	elseif rodId == "GoldenBrickRod" then
 		return ColorSequence.new(Color3.fromRGB(255, 212, 64), Color3.fromRGB(255, 248, 200))
@@ -3150,15 +3179,58 @@ local function spawnCastSplashdownFx(splashPos: Vector3, rodId: string)
 	)
 
 	if isPrism then
-		-- 3 staggered luminous rainbow ripple rings!
+		-- 3 staggered luminous rainbow ripple rings + radiant golden-white core + hovering faceted Prismatic Crystal Shards (Blueprint In-Game Effect!)
 		local prismRings = {
+			Color3.fromRGB(255, 232, 98),
 			Color3.fromRGB(98, 240, 255),
-			Color3.fromRGB(218, 134, 255),
-			Color3.fromRGB(255, 224, 92),
+			Color3.fromRGB(228, 108, 255),
 		}
 		for i, col in ipairs(prismRings) do
 			task.delay((i - 1) * 0.08, function()
-				spawnShockwaveRing(splashPos + Vector3.new(0, 0.16 + i * 0.04, 0), col, 1.4, 7.6 + i * 2.0, 0.56)
+				spawnShockwaveRing(splashPos + Vector3.new(0, 0.16 + i * 0.04, 0), col, 1.4, 7.8 + i * 2.2, 0.62)
+			end)
+		end
+		-- 5 floating faceted rainbow diamond shards erupting & hovering briefly out of the splash!
+		local shardCols = {
+			Color3.fromRGB(92, 242, 255),
+			Color3.fromRGB(255, 102, 214),
+			Color3.fromRGB(255, 228, 86),
+			Color3.fromRGB(168, 106, 255),
+			Color3.fromRGB(88, 246, 198),
+		}
+		for sIdx = 1, 5 do
+			local ang = (sIdx - 1) * (math.pi * 2 / 5) + math.random() * 0.35
+			local dist = 1.6 + math.random() * 1.4
+			local peakY = 1.8 + math.random() * 1.6
+			local sz = 0.28 + (sIdx % 2) * 0.12
+			local shard = Instance.new("Part")
+			shard.Name = "PrismaticSplashCrystal"
+			shard.Size = Vector3.new(sz, sz * 1.9, sz)
+			shard.Color = shardCols[sIdx]
+			shard.Material = Enum.Material.Neon
+			shard.Transparency = 0.08
+			shard.Anchored = true
+			shard.CanCollide = false
+			shard.CanQuery = false
+			shard.CanTouch = false
+			shard.CastShadow = false
+			shard.CFrame = CFrame.new(splashPos + Vector3.new(math.cos(ang) * 0.4, 0.2, math.sin(ang) * 0.4)) * CFrame.Angles(math.rad(18), ang, math.rad(45))
+			shard.Parent = effectsFolder
+			local riseTw = TweenService:Create(shard, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+				CFrame = CFrame.new(splashPos + Vector3.new(math.cos(ang) * dist, peakY, math.sin(ang) * dist)) * CFrame.Angles(math.rad(12), ang + 1.1, math.rad(45)),
+			})
+			riseTw:Play()
+			task.delay(0.55, function()
+				if shard.Parent then
+					local fadeTw = TweenService:Create(shard, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+						Transparency = 1,
+						Size = Vector3.new(0.05, 0.08, 0.05),
+					})
+					fadeTw:Play()
+					fadeTw.Completed:Connect(function()
+						if shard.Parent then shard:Destroy() end
+					end)
+				end
 			end)
 		end
 	elseif isGold then
@@ -3735,43 +3807,57 @@ function EffectsController.onCatch(result: any)
 			spawnJumpingFish(result.fishId, result.mutation, splashPos, rarity, catchWeight)
 
 			if rarity == "Mythic" then
-				-- PINNACLE MYTHIC ERUPTION: cosmic arpeggio fanfare + chorus/reverb + prismatic sky-beams!
+				-- PINNACLE MYTHIC GLOW-GRADIENT ERUPTION: Triple-core cosmic aurora pillar + twin rising wisp helices + 4 prismatic shockwaves!
 				playSound("CatchMythic")
-				shakeCamera(1.05, 0.65)
-				flashScreen(Color3.fromRGB(92, 236, 255), 0.28, 0.85)
-				pulseRarityLighting("Mythic", Color3.fromRGB(72, 232, 255))
-				spawnRareBeam(splashPos, Color3.fromRGB(58, 232, 255), 7.0, 95, 1.7)
-				spawnRareBeam(splashPos, Color3.fromRGB(255, 214, 72), 3.6, 105, 1.45)
-				spawnShockwaveRing(splashPos + Vector3.new(0, 0.3, 0), Color3.fromRGB(58, 232, 255), 2.5, 22, 0.65)
-				task.delay(0.14, function()
-					spawnShockwaveRing(splashPos + Vector3.new(0, 0.45, 0), Color3.fromRGB(255, 214, 72), 2.0, 18, 0.60)
+				shakeCamera(1.12, 0.72)
+				flashScreen(Color3.fromRGB(92, 236, 255), 0.24, 0.92)
+				pulseRarityLighting("Mythic", Color3.fromRGB(82, 236, 255))
+				spawnRareBeam(splashPos, Color3.fromRGB(162, 82, 255), 11.5, 138, 2.15)
+				spawnRareBeam(splashPos, Color3.fromRGB(64, 240, 255), 6.8, 146, 1.95)
+				spawnRareBeam(splashPos, Color3.fromRGB(255, 248, 212), 3.0, 155, 1.75)
+				local mythicWispCol = ColorSequence.new({
+					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+					ColorSequenceKeypoint.new(0.28, Color3.fromRGB(72, 244, 255)),
+					ColorSequenceKeypoint.new(0.64, Color3.fromRGB(212, 92, 255)),
+					ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 224, 88)),
+				})
+				spawnCatchGlowWispHelix(splashPos, mythicWispCol, 28, 1.75, 0)
+				spawnCatchGlowWispHelix(splashPos, mythicWispCol, 28, 1.75, math.pi)
+				spawnShockwaveRing(splashPos + Vector3.new(0, 0.3, 0), Color3.fromRGB(72, 244, 255), 2.8, 30, 0.78)
+				task.delay(0.12, function()
+					spawnShockwaveRing(splashPos + Vector3.new(0, 0.45, 0), Color3.fromRGB(196, 98, 255), 2.4, 25, 0.72)
 				end)
-				task.delay(0.28, function()
-					spawnShockwaveRing(splashPos + Vector3.new(0, 0.6, 0), Color3.fromRGB(255, 96, 206), 1.8, 15, 0.55)
+				task.delay(0.24, function()
+					spawnShockwaveRing(splashPos + Vector3.new(0, 0.6, 0), Color3.fromRGB(255, 224, 86), 2.0, 20, 0.66)
 				end)
-				spawnBurstParticles(burstPos, ColorSequence.new({
-					ColorSequenceKeypoint.new(0, Color3.fromRGB(58, 232, 255)),
-					ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 220, 78)),
-					ColorSequenceKeypoint.new(0.7, Color3.fromRGB(255, 96, 206)),
-					ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255)),
-				}), 125, 0.72)
+				task.delay(0.36, function()
+					spawnShockwaveRing(splashPos + Vector3.new(0, 0.75, 0), Color3.fromRGB(255, 108, 218), 1.8, 16, 0.60)
+				end)
+				spawnBurstParticles(burstPos, mythicWispCol, 190, 0.86, true)
 
 			elseif rarity == "Legendary" then
-				-- LEGENDARY GOLDEN GEYSER: unique Legendary reveal chime + golden sky beam + warm bloom!
+				-- LEGENDARY SOLAR GLOW-GRADIENT ERUPTION: Dual-core golden pillar + rising solar wisp helix + 3 radiant shockwaves!
 				playSound("CatchLegendary")
-				shakeCamera(0.80, 0.48)
-				flashScreen(tier.color, 0.38, 0.72)
+				shakeCamera(0.88, 0.56)
+				flashScreen(tier.color, 0.32, 0.78)
 				pulseRarityLighting("Legendary", tier.color)
-				spawnRareBeam(splashPos, tier.color, 5.4, 75, 1.35)
-				spawnShockwaveRing(splashPos + Vector3.new(0, 0.25, 0), tier.color, 2.2, 17, 0.55)
-				task.delay(0.14, function()
-					spawnShockwaveRing(splashPos + Vector3.new(0, 0.4, 0), Color3.fromRGB(255, 248, 168), 1.6, 13, 0.50)
+				spawnRareBeam(splashPos, Color3.fromRGB(255, 186, 38), 8.2, 108, 1.80)
+				spawnRareBeam(splashPos, Color3.fromRGB(255, 250, 214), 3.2, 118, 1.55)
+				local legWispCol = ColorSequence.new({
+					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 240)),
+					ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 224, 74)),
+					ColorSequenceKeypoint.new(0.75, Color3.fromRGB(255, 148, 42)),
+					ColorSequenceKeypoint.new(1, Color3.fromRGB(234, 86, 28)),
+				})
+				spawnCatchGlowWispHelix(splashPos, legWispCol, 22, 1.45, 0)
+				spawnShockwaveRing(splashPos + Vector3.new(0, 0.25, 0), Color3.fromRGB(255, 208, 52), 2.4, 24, 0.65)
+				task.delay(0.12, function()
+					spawnShockwaveRing(splashPos + Vector3.new(0, 0.4, 0), Color3.fromRGB(255, 248, 174), 1.9, 19, 0.58)
 				end)
-				spawnBurstParticles(burstPos, ColorSequence.new({
-					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 198, 42)),
-					ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 246, 158)),
-					ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255)),
-				}), 85, 0.62)
+				task.delay(0.24, function()
+					spawnShockwaveRing(splashPos + Vector3.new(0, 0.55, 0), Color3.fromRGB(255, 152, 46), 1.6, 15, 0.52)
+				end)
+				spawnBurstParticles(burstPos, legWispCol, 135, 0.74, true)
 
 			elseif rarity == "Epic" then
 				-- EPIC CRIMSON SPIRAL: rich crystal arpeggio + beam + shockwaves!
@@ -4638,7 +4724,9 @@ function EffectsController.Init()
 	-- Event-Cached O(1) Tag Sets for Stylized Non-Voxel Rod FX & Live Held Flex Fish Articulation!
 	local prismNeonSet: { [BasePart]: number } = {}
 	local prismLightSet: { [PointLight]: boolean } = {}
-	local rodRibbonSet: { [Beam]: { phase: number, amp: number, isPrismatic: boolean } } = {}
+	local rodRibbonSet: { [Beam]: { phase: number, amp: number, w0: number, w1: number, isPrismatic: boolean } } = {}
+	local prismCrystalSet: { [BasePart]: { weld: Weld?, z: number, y: number, rad: number, phase: number, speed: number } } = {}
+	local highTierWispSet: { [Beam]: { amp: number, phase: number, w0: number, w1: number, isMythic: boolean } } = {}
 	local rodArcSet: { [Beam]: { idx: number, radius: number, isPrismatic: boolean, isBite: boolean, nextSnap: number } } = {}
 	local rodFlareSet: { [BillboardGui]: { baseSize: number, isPrismatic: boolean, phase: number } } = {}
 	local rodCoreSet: { [BasePart]: { baseDiam: number, isHalo: boolean, phase: number } } = {}
@@ -4681,7 +4769,33 @@ function EffectsController.Init()
 			rodRibbonSet[inst] = {
 				phase = tonumber(inst:GetAttribute("RibbonPhase")) or 0,
 				amp = tonumber(inst:GetAttribute("RibbonAmp")) or 0.38,
+				w0 = tonumber(inst:GetAttribute("BaseWidth0")) or inst.Width0,
+				w1 = tonumber(inst:GetAttribute("BaseWidth1")) or inst.Width1,
 				isPrismatic = inst:GetAttribute("IsPrismatic") == true,
+			}
+		end
+	end
+	local function trackPrismCrystal(inst: Instance)
+		if inst:IsA("BasePart") then
+			local w = inst:FindFirstChild("OrbitCrystalWeld")
+			prismCrystalSet[inst] = {
+				weld = if w and w:IsA("Weld") then w else nil,
+				z = tonumber(inst:GetAttribute("OrbitZ")) or -3.0,
+				y = tonumber(inst:GetAttribute("OrbitY")) or 0,
+				rad = tonumber(inst:GetAttribute("OrbitRad")) or 0.62,
+				phase = tonumber(inst:GetAttribute("OrbitPhase")) or 0,
+				speed = tonumber(inst:GetAttribute("OrbitSpeed")) or 2.0,
+			}
+		end
+	end
+	local function trackHighTierWisp(inst: Instance)
+		if inst:IsA("Beam") then
+			highTierWispSet[inst] = {
+				amp = tonumber(inst:GetAttribute("WispAmp")) or 0.9,
+				phase = tonumber(inst:GetAttribute("WispPhase")) or 0,
+				w0 = inst.Width0,
+				w1 = inst.Width1,
+				isMythic = inst:GetAttribute("IsMythic") == true,
 			}
 		end
 	end
@@ -4815,6 +4929,8 @@ function EffectsController.Init()
 	for _, inst in ipairs(CollectionService:GetTagged("PrismaticRodNeon")) do trackPrismNeon(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("PrismaticRodLight")) do trackPrismLight(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("RodEnergyRibbon")) do trackRodRibbon(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("PrismaticOrbitCrystal")) do trackPrismCrystal(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("HighTierFishWisp")) do trackHighTierWisp(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("RodPlasmaArc")) do trackRodArc(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("RodStarFlare")) do trackRodFlare(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("RodTipCore")) do trackRodCoreInner(inst) end
@@ -4891,6 +5007,14 @@ function EffectsController.Init()
 	CollectionService:GetInstanceRemovedSignal("RodBodyArc"):Connect(function(inst)
 		if inst:IsA("Beam") then rodBodyArcSet[inst] = nil end
 	end)
+	CollectionService:GetInstanceAddedSignal("PrismaticOrbitCrystal"):Connect(trackPrismCrystal)
+	CollectionService:GetInstanceRemovedSignal("PrismaticOrbitCrystal"):Connect(function(inst)
+		if inst:IsA("BasePart") then prismCrystalSet[inst] = nil end
+	end)
+	CollectionService:GetInstanceAddedSignal("HighTierFishWisp"):Connect(trackHighTierWisp)
+	CollectionService:GetInstanceRemovedSignal("HighTierFishWisp"):Connect(function(inst)
+		if inst:IsA("Beam") then highTierWispSet[inst] = nil end
+	end)
 
 	-- Proud Two-Hand Showcase Arm Pose whenever holding a Flex Fish Tool (leaves legs 100% free for walking!)
 	local flexHoldMotors: { [Model]: RigMotorMap } = {}
@@ -4962,7 +5086,7 @@ function EffectsController.Init()
 		local camPos = if cam then cam.CFrame.Position else nil
 		local tNow = os.clock()
 
-		-- 1. Stylized Curved Rod Shaft Energy Ribbons (silky wave flow + tension surge during bites; strictly workspace-guarded!)
+		-- 1. Stylized Curved Rod Shaft Glow-Gradient Ribbons (silky wave flow + dynamic width/intensity surge during bites!)
 		local localChar = localPlayer.Character
 		local localTension = if bobberIsBiting then (0.45 + bobberPullFrac * 0.95) else 0
 		for beam, info in pairs(rodRibbonSet) do
@@ -4972,11 +5096,47 @@ function EffectsController.Init()
 				local pPart = beam.Parent
 				if pPart and pPart:IsA("BasePart") and (not camPos or (camPos - pPart.Position).Magnitude <= 125) then
 					local isLocalRod = localChar ~= nil and beam:IsDescendantOf(localChar)
-					local boost = if isLocalRod then (1 + localTension * 0.75) else 1
-					local w = math.sin(tNow * (3.2 * boost) + info.phase) * (info.amp * boost)
-					local w2 = math.cos(tNow * (2.6 * boost) + info.phase) * (info.amp * 0.85 * boost)
+					local boost = if isLocalRod then (1 + localTension * 0.85) else 1
+					local w = math.sin(tNow * (3.0 * boost) + info.phase) * (info.amp * boost)
+					local w2 = math.cos(tNow * (2.5 * boost) + info.phase) * (info.amp * 0.88 * boost)
 					beam.CurveSize0 = w
 					beam.CurveSize1 = -w2
+					beam.Width0 = info.w0 * (1 + (boost - 1) * 0.55)
+					beam.Width1 = info.w1 * (1 + (boost - 1) * 0.55)
+				end
+			end
+		end
+
+		-- 1B. Floating Orbiting Faceted Diamond Crystals along PrismaticIndexRod (speeds up & widens subtly during bites!)
+		for shard, info in pairs(prismCrystalSet) do
+			if not shard.Parent then
+				prismCrystalSet[shard] = nil
+			elseif shard:IsDescendantOf(workspace) and info.weld and info.weld.Parent and (not camPos or (camPos - shard.Position).Magnitude <= 115) then
+				local isLocalRod = localChar ~= nil and shard:IsDescendantOf(localChar)
+				local surge = if isLocalRod and bobberIsBiting then (1 + localTension * 0.90) else 1
+				local ang = tNow * info.speed * surge + info.phase
+				local rad = info.rad * (if isLocalRod and bobberIsBiting then (1.06 + bobberPullFrac * 0.20) else 1.0)
+				local bobZ = math.sin(tNow * 2.4 + info.phase) * 0.16
+				info.weld.C0 = CFrame.new(math.cos(ang) * rad, info.y + math.sin(ang) * rad, info.z + bobZ)
+					* CFrame.Angles(tNow * 1.4 + info.phase, ang, math.rad(45))
+			end
+		end
+
+		-- 1C. Bioluminescent Flowing Glow-Gradient Wisps on Legendary & Mythic Fish (with Sunrise & Night Tide contrast boost!)
+		local isNightGlow = workspace:GetAttribute("IsNightTide") == true
+		local srBoost = tonumber(workspace:GetAttribute("SunriseBlend")) or 0
+		local skyGlowMult = if isNightGlow then 1.24 elseif srBoost > 0.1 then (1 + 0.18 * srBoost) else 1.0
+		for wisp, info in pairs(highTierWispSet) do
+			if not wisp.Parent then
+				highTierWispSet[wisp] = nil
+			elseif wisp:IsDescendantOf(workspace) then
+				local pPart = wisp.Parent
+				if pPart and pPart:IsA("BasePart") and (not camPos or (camPos - pPart.Position).Magnitude <= 145) then
+					local spd = if info.isMythic then 2.6 else 2.1
+					wisp.CurveSize0 = math.sin(tNow * spd + info.phase) * info.amp
+					wisp.CurveSize1 = -math.cos(tNow * (spd * 0.84) + info.phase) * info.amp * 0.92
+					wisp.Width0 = info.w0 * skyGlowMult
+					wisp.Width1 = info.w1 * skyGlowMult
 				end
 			end
 		end

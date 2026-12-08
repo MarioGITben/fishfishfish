@@ -15,8 +15,9 @@ local BoatBuilder = require(Shared.Util.BoatBuilder)
 
 local ShopPreviewBuilder = {}
 
--- Cached stripped display-only boat templates so opening the Boats Shop tab or 360° Showroom is instant!
+-- Cached stripped display-only templates so opening Shop or Inventory tabs is instant!
 local boatTemplateCache: { [string]: Model } = {}
+local genericTemplateCache: { [string]: Model } = {}
 local prewarmingBoats = false
 
 local function stripNonVisualsForPreview(model: Model)
@@ -288,30 +289,218 @@ local function buildDoubleCashModel(packId: string): Model
 	return m
 end
 
+local function buildStallModel(tierId: string): Model
+	local lvl = math.clamp(math.floor(tonumber(tierId) or 1), 1, 10)
+	local m = Instance.new("Model")
+	m.Name = "PreviewStall_Lv" .. tostring(lvl)
+	local wood = if lvl >= 9 then Color3.fromRGB(224, 232, 246) elseif lvl >= 6 then Color3.fromRGB(168, 124, 74) else Color3.fromRGB(154, 102, 54)
+	local dark = if lvl >= 9 then Color3.fromRGB(64, 96, 178) elseif lvl >= 6 then Color3.fromRGB(48, 86, 134) else Color3.fromRGB(96, 62, 34)
+	local roofA = if lvl >= 9 then Color3.fromRGB(72, 224, 248) elseif lvl >= 7 then Color3.fromRGB(142, 92, 232) elseif lvl >= 5 then Color3.fromRGB(46, 142, 212) elseif lvl >= 3 then Color3.fromRGB(224, 74, 74) else Color3.fromRGB(234, 92, 68)
+	local roofB = Color3.fromRGB(246, 244, 236)
+	local gold = Color3.fromRGB(248, 198, 62)
+
+	-- Base counter & crushed ice fish tray
+	part(m, "Base", Vector3.new(3.0, 0.28, 2.0), CFrame.new(0, -1.08, 0), dark)
+	part(m, "Counter", Vector3.new(2.7, 0.96, 1.45), CFrame.new(0, -0.46, 0.12), wood)
+	part(m, "IceTray", Vector3.new(2.35, 0.18, 1.05), CFrame.new(0, 0.08, 0.14), Color3.fromRGB(186, 238, 255))
+	part(m, "DisplayFishA", Vector3.new(0.68, 0.24, 0.30), CFrame.new(-0.55, 0.24, 0.14) * CFrame.Angles(0, math.rad(16), 0), Color3.fromRGB(255, 162, 48))
+	part(m, "DisplayFishB", Vector3.new(0.68, 0.24, 0.30), CFrame.new(0.52, 0.24, 0.14) * CFrame.Angles(0, math.rad(-14), 0), Color3.fromRGB(62, 214, 255))
+	-- Corner posts
+	for _, x in ipairs({ -1.25, 1.25 }) do
+		part(m, "PostF", Vector3.new(0.18, 2.15, 0.18), CFrame.new(x, 0.10, -0.58), dark)
+		part(m, "PostB", Vector3.new(0.18, 2.15, 0.18), CFrame.new(x, 0.10, 0.68), dark)
+	end
+	-- Striped awning / tiered canopy
+	for i = -2, 2 do
+		part(m, "Awning_" .. tostring(i), Vector3.new(0.58, 0.18, 1.95), CFrame.new(i * 0.58, 1.18, 0.04) * CFrame.Angles(math.rad(10), 0, 0), if i % 2 == 0 then roofA else roofB)
+	end
+	if lvl >= 5 then
+		part(m, "RoofCrest", Vector3.new(0.95, 0.72, 0.24), CFrame.new(0, 1.62, -0.35), gold, Enum.Material.Metal)
+	end
+	if lvl >= 7 then
+		part(m, "CelestialDome", Vector3.new(1.15, 0.95, 1.15), CFrame.new(0, 1.72, 0.10), Color3.fromRGB(82, 238, 255), Enum.Material.Neon, 0.30)
+		part(m, "DomeRing", Vector3.new(1.55, 0.12, 1.55), CFrame.new(0, 1.72, 0.10) * CFrame.Angles(math.rad(18), 0, math.rad(14)), gold, Enum.Material.Metal)
+	end
+	return m
+end
+
+local function buildHarborBucketModel(levelId: string): Model
+	local lvl = math.clamp(math.floor(tonumber(levelId) or 1), 1, 3)
+	local m = Instance.new("Model")
+	m.Name = "PreviewBucket_Lv" .. tostring(lvl)
+	local bodyCol = if lvl == 3 then Color3.fromRGB(238, 184, 58) elseif lvl == 2 then Color3.fromRGB(68, 148, 214) else Color3.fromRGB(168, 108, 56)
+	local bandCol = if lvl == 3 then Color3.fromRGB(255, 238, 142) elseif lvl == 2 then Color3.fromRGB(214, 224, 236) else Color3.fromRGB(118, 126, 138)
+	local rimMat = Enum.Material.Metal
+	part(m, "Body", Vector3.new(2.1, 2.2, 2.1), CFrame.new(0, -0.1, 0), bodyCol)
+	part(m, "BandBot", Vector3.new(2.24, 0.26, 2.24), CFrame.new(0, -0.72, 0), bandCol, rimMat)
+	part(m, "BandTop", Vector3.new(2.28, 0.26, 2.28), CFrame.new(0, 0.56, 0), bandCol, rimMat)
+	part(m, "Water", Vector3.new(1.86, 0.16, 1.86), CFrame.new(0, 0.96, 0), Color3.fromRGB(64, 218, 248), Enum.Material.Neon)
+	part(m, "HandleL", Vector3.new(0.18, 1.05, 0.18), CFrame.new(-1.12, 1.38, 0), bandCol, rimMat)
+	part(m, "HandleR", Vector3.new(0.18, 1.05, 0.18), CFrame.new(1.12, 1.38, 0), bandCol, rimMat)
+	part(m, "HandleTop", Vector3.new(2.42, 0.22, 0.24), CFrame.new(0, 1.90, 0), bandCol, rimMat)
+	return m
+end
+
+local function buildStorageChestModel(levelId: string): Model
+	local lvl = math.clamp(math.floor(tonumber(levelId) or 1), 0, 4)
+	local m = Instance.new("Model")
+	m.Name = "PreviewChest_Lv" .. tostring(lvl)
+	local wood = if lvl >= 4 then Color3.fromRGB(32, 74, 142) elseif lvl == 3 then Color3.fromRGB(116, 54, 34) elseif lvl == 2 then Color3.fromRGB(132, 84, 46) else Color3.fromRGB(158, 104, 58)
+	local trim = if lvl >= 3 then Color3.fromRGB(246, 198, 62) elseif lvl == 2 then Color3.fromRGB(186, 196, 210) else Color3.fromRGB(98, 68, 42)
+	local trimMat = if lvl >= 2 then Enum.Material.Metal else Enum.Material.SmoothPlastic
+	part(m, "Base", Vector3.new(2.8, 1.45, 1.95), CFrame.new(0, -0.38, 0), wood)
+	part(m, "Lid", Vector3.new(2.92, 0.62, 2.05), CFrame.new(0, 0.62, 0), wood)
+	part(m, "LidCrown", Vector3.new(2.55, 0.32, 1.55), CFrame.new(0, 1.04, 0), wood)
+	for _, x in ipairs({ -1.05, 1.05 }) do
+		part(m, "Strap_" .. tostring(x), Vector3.new(0.28, 2.15, 2.14), CFrame.new(x, 0.08, 0), trim, trimMat)
+	end
+	part(m, "LockPlate", Vector3.new(0.56, 0.64, 0.22), CFrame.new(0, 0.22, -1.06), trim, trimMat)
+	if lvl >= 4 then
+		part(m, "VaultGem", Vector3.new(0.32, 0.34, 0.28), CFrame.new(0, 0.22, -1.12), Color3.fromRGB(72, 244, 255), Enum.Material.Neon)
+	end
+	return m
+end
+
+local function buildAquariumModel(levelId: string): Model
+	local lvl = math.clamp(math.floor(tonumber(levelId) or 1), 1, 4)
+	local m = Instance.new("Model")
+	m.Name = "PreviewAquarium_Lv" .. tostring(lvl)
+	local frameCol = if lvl >= 4 then Color3.fromRGB(246, 198, 62) elseif lvl == 3 then Color3.fromRGB(58, 124, 198) else Color3.fromRGB(132, 92, 54)
+	local frameMat = if lvl >= 4 then Enum.Material.Metal else Enum.Material.SmoothPlastic
+	part(m, "Pedestal", Vector3.new(3.1, 0.65, 1.85), CFrame.new(0, -1.02, 0), frameCol, frameMat)
+	part(m, "TopRim", Vector3.new(3.1, 0.26, 1.85), CFrame.new(0, 1.08, 0), frameCol, frameMat)
+	part(m, "Water", Vector3.new(2.75, 1.72, 1.48), CFrame.new(0, 0.06, 0), Color3.fromRGB(54, 214, 248), Enum.Material.Neon, 0.56)
+	part(m, "CoralL", Vector3.new(0.45, 0.72, 0.42), CFrame.new(-0.82, -0.38, 0.12), Color3.fromRGB(255, 108, 166))
+	part(m, "CoralR", Vector3.new(0.42, 0.58, 0.42), CFrame.new(0.86, -0.44, -0.10), Color3.fromRGB(255, 198, 68))
+	part(m, "MiniFishBody", Vector3.new(0.76, 0.36, 0.26), CFrame.new(0.05, 0.22, -0.10), Color3.fromRGB(255, 152, 48))
+	part(m, "MiniFishTail", Vector3.new(0.28, 0.44, 0.14), CFrame.new(-0.46, 0.22, -0.10), Color3.fromRGB(255, 218, 72))
+	return m
+end
+
+local function buildPotionModel(potionId: string): Model
+	local isMega = (potionId == "MegaLuckPotion")
+	local m = Instance.new("Model")
+	m.Name = "PreviewPotion_" .. potionId
+	local liqCol = if isMega then Color3.fromRGB(218, 86, 255) else Color3.fromRGB(64, 236, 134)
+	local glowCol = if isMega then Color3.fromRGB(98, 242, 255) else Color3.fromRGB(168, 255, 198)
+	local gold = Color3.fromRGB(246, 198, 62)
+
+	-- Faceted potion flask + glowing liquid core + gold collar + cork stopper
+	part(m, "FlaskBody", Vector3.new(1.85, 1.65, 1.85), CFrame.new(0, -0.45, 0), Color3.fromRGB(224, 244, 255), Enum.Material.SmoothPlastic, 0.52)
+	part(m, "LiquidCore", Vector3.new(1.48, 1.24, 1.48), CFrame.new(0, -0.54, 0), liqCol, Enum.Material.Neon)
+	part(m, "FlaskNeck", Vector3.new(0.78, 0.68, 0.78), CFrame.new(0, 0.68, 0), Color3.fromRGB(224, 244, 255), Enum.Material.SmoothPlastic, 0.45)
+	part(m, "GoldCollar", Vector3.new(0.96, 0.22, 0.96), CFrame.new(0, 0.46, 0), gold, Enum.Material.Metal)
+	part(m, "Cork", Vector3.new(0.64, 0.48, 0.64), CFrame.new(0, 1.16, 0), Color3.fromRGB(178, 126, 72))
+	part(m, "StarAccent", Vector3.new(0.46, 0.46, 0.24), CFrame.new(0, -0.42, -0.94) * CFrame.Angles(0, 0, math.rad(45)), glowCol, Enum.Material.Neon)
+	if isMega then
+		part(m, "MegaRing", Vector3.new(2.25, 0.16, 2.25), CFrame.new(0, -0.42, 0) * CFrame.Angles(math.rad(18), 0, math.rad(-14)), gold, Enum.Material.Metal)
+	end
+	return m
+end
+
+local function buildTitleCrestModel(titleId: string): Model
+	local m = Instance.new("Model")
+	m.Name = "PreviewTitle_" .. titleId
+	local gold = Color3.fromRGB(248, 198, 62)
+
+	if titleId == "HarborArchivist" then
+		-- Gilded Open Archivist Tome w/ emerald ribbon
+		part(m, "CoverL", Vector3.new(1.35, 0.22, 1.95), CFrame.new(-0.62, -0.15, 0) * CFrame.Angles(0, 0, math.rad(-18)), Color3.fromRGB(128, 72, 34))
+		part(m, "CoverR", Vector3.new(1.35, 0.22, 1.95), CFrame.new(0.62, -0.15, 0) * CFrame.Angles(0, 0, math.rad(18)), Color3.fromRGB(128, 72, 34))
+		part(m, "PagesL", Vector3.new(1.18, 0.24, 1.72), CFrame.new(-0.56, 0.04, 0) * CFrame.Angles(0, 0, math.rad(-18)), Color3.fromRGB(248, 242, 224))
+		part(m, "PagesR", Vector3.new(1.18, 0.24, 1.72), CFrame.new(0.56, 0.04, 0) * CFrame.Angles(0, 0, math.rad(18)), Color3.fromRGB(248, 242, 224))
+		part(m, "Spine", Vector3.new(0.32, 0.34, 2.02), CFrame.new(0, -0.32, 0), gold, Enum.Material.Metal)
+		part(m, "Ribbon", Vector3.new(0.24, 0.12, 1.85), CFrame.new(0.24, 0.18, 0.15), Color3.fromRGB(78, 236, 182), Enum.Material.Neon)
+	elseif titleId == "SovereignOfTheTides" then
+		-- Golden Sovereign Crown w/ crimson velvet & solar gems
+		part(m, "Band", Vector3.new(2.25, 0.62, 2.25), CFrame.new(0, -0.45, 0), gold, Enum.Material.Metal)
+		part(m, "Velvet", Vector3.new(1.72, 0.78, 1.72), CFrame.new(0, 0.05, 0), Color3.fromRGB(168, 36, 48))
+		for idx, pos in ipairs({ Vector3.new(-0.95, 0.25, -0.95), Vector3.new(0.95, 0.25, -0.95), Vector3.new(-0.95, 0.25, 0.95), Vector3.new(0.95, 0.25, 0.95), Vector3.new(0, 0.42, -1.02) }) do
+			part(m, "CrownSpike_" .. tostring(idx), Vector3.new(0.34, 0.92, 0.34), CFrame.new(pos), Color3.fromRGB(255, 224, 78), Enum.Material.Neon)
+		end
+		part(m, "SolarGem", Vector3.new(0.46, 0.46, 0.22), CFrame.new(0, -0.42, -1.16) * CFrame.Angles(0, 0, math.rad(45)), Color3.fromRGB(255, 148, 44), Enum.Material.Neon)
+	elseif titleId == "OceanLegend" then
+		-- Cresting Aqua Wave & Sapphire Compass Medallion
+		part(m, "Disc", Vector3.new(2.2, 2.2, 0.34), CFrame.new(0, 0, 0), Color3.fromRGB(26, 78, 178))
+		part(m, "RimH", Vector3.new(2.45, 0.26, 0.42), CFrame.new(0, 0, 0), Color3.fromRGB(78, 236, 255), Enum.Material.Neon)
+		part(m, "RimV", Vector3.new(0.26, 2.45, 0.42), CFrame.new(0, 0, 0), Color3.fromRGB(78, 236, 255), Enum.Material.Neon)
+		part(m, "WaveA", Vector3.new(1.55, 0.52, 0.54), CFrame.new(0, -0.35, -0.12) * CFrame.Angles(0, 0, math.rad(14)), Color3.fromRGB(64, 218, 255), Enum.Material.Neon)
+		part(m, "WaveB", Vector3.new(1.15, 0.42, 0.56), CFrame.new(0.18, 0.28, -0.14) * CFrame.Angles(0, 0, math.rad(-22)), Color3.fromRGB(214, 252, 255), Enum.Material.Neon)
+	elseif titleId == "MythicChampion" then
+		-- Golden Poseidon Trident w/ glowing cyan & magenta mythic gems
+		part(m, "Shaft", Vector3.new(0.26, 2.65, 0.26), CFrame.new(0, -0.35, 0), gold, Enum.Material.Metal)
+		part(m, "Cross", Vector3.new(1.85, 0.28, 0.30), CFrame.new(0, 0.55, 0), gold, Enum.Material.Metal)
+		part(m, "ProngC", Vector3.new(0.28, 1.35, 0.28), CFrame.new(0, 1.15, 0), Color3.fromRGB(255, 226, 86), Enum.Material.Neon)
+		part(m, "ProngL", Vector3.new(0.22, 1.05, 0.22), CFrame.new(-0.82, 1.02, 0), Color3.fromRGB(84, 244, 255), Enum.Material.Neon)
+		part(m, "ProngR", Vector3.new(0.22, 1.05, 0.22), CFrame.new(0.82, 1.02, 0), Color3.fromRGB(255, 108, 226), Enum.Material.Neon)
+		part(m, "CenterGem", Vector3.new(0.42, 0.42, 0.42), CFrame.new(0, 0.55, 0) * CFrame.Angles(0, 0, math.rad(45)), Color3.fromRGB(255, 255, 255), Enum.Material.Neon)
+	elseif titleId == "PrismOfTheFirstSea" then
+		-- Faceted Rainbow Prism Crystal w/ floating golden star shards
+		part(m, "PrismCore", Vector3.new(1.18, 2.25, 1.18), CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(12), math.rad(45), math.rad(10)), Color3.fromRGB(92, 244, 255), Enum.Material.Neon)
+		part(m, "BandA", Vector3.new(1.62, 0.22, 1.62), CFrame.new(0, 0.28, 0) * CFrame.Angles(math.rad(18), 0, math.rad(-14)), Color3.fromRGB(255, 98, 214), Enum.Material.Neon)
+		part(m, "BandB", Vector3.new(1.62, 0.22, 1.62), CFrame.new(0, -0.28, 0) * CFrame.Angles(math.rad(-18), 0, math.rad(14)), Color3.fromRGB(255, 224, 78), Enum.Material.Neon)
+		part(m, "ShardL", Vector3.new(0.32, 0.62, 0.32), CFrame.new(-1.12, 0.42, 0) * CFrame.Angles(0, 0, math.rad(25)), Color3.fromRGB(182, 114, 255), Enum.Material.Neon)
+		part(m, "ShardR", Vector3.new(0.32, 0.62, 0.32), CFrame.new(1.12, -0.32, 0) * CFrame.Angles(0, 0, math.rad(-25)), Color3.fromRGB(255, 224, 78), Enum.Material.Neon)
+	else
+		-- AbyssalLaureate: Cosmic Star-Laurel Halo & Abyssal Nebula Orb
+		part(m, "Core", Vector3.new(1.32, 1.32, 1.32), CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(35), math.rad(45), 0), Color3.fromRGB(132, 92, 255), Enum.Material.Neon)
+		part(m, "RingA", Vector3.new(2.35, 0.18, 2.35), CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(28), 0, math.rad(22)), Color3.fromRGB(78, 242, 255), Enum.Material.Neon)
+		part(m, "RingB", Vector3.new(2.35, 0.18, 2.35), CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-28), 0, math.rad(-22)), Color3.fromRGB(218, 248, 255), Enum.Material.Neon)
+		part(m, "CrownStar", Vector3.new(0.46, 0.46, 0.46), CFrame.new(0, 1.25, 0) * CFrame.Angles(0, 0, math.rad(45)), gold, Enum.Material.Neon)
+	end
+	return m
+end
+
 export type PreviewSpec = {
-	kind: "Rod" | "Bag" | "Boat" | "Net" | "OfflineCap" | "VIP" | "AutoCollect" | "DoubleCash",
+	kind: "Rod" | "Bag" | "Boat" | "Net" | "OfflineCap" | "VIP" | "AutoCollect" | "DoubleCash" | "Stall" | "Bucket" | "Chest" | "Aquarium" | "Potion" | "Title",
 	id: string,
+	level: number?,
 }
+
+local function getOrBuildCached(cacheKey: string, buildFn: () -> Model): Model
+	local cached = genericTemplateCache[cacheKey]
+	if not cached then
+		cached = buildFn()
+		stripNonVisualsForPreview(cached)
+		genericTemplateCache[cacheKey] = cached
+	end
+	return cached:Clone()
+end
 
 function ShopPreviewBuilder.build(spec: PreviewSpec): (Model, Vector3, number)
 	if spec.kind == "Rod" then
-		local m = RodModelBuilder.buildShowcaseModel(spec.id, 3, false)
+		local lvl = math.clamp(math.floor(tonumber(spec.level) or 3), 1, 5)
+		local m = getOrBuildCached("Rod::" .. spec.id .. "@" .. tostring(lvl), function()
+			return RodModelBuilder.buildShowcaseModel(spec.id, lvl, false)
+		end)
 		return m, Vector3.new(0.86, 0.34, -0.38).Unit, 1.18
 	elseif spec.kind == "Boat" then
 		local m = getOrBuildBoatTemplate(spec.id):Clone()
 		return m, Vector3.new(0.76, 0.46, -0.62).Unit, 1.22
 	elseif spec.kind == "Bag" then
-		return buildBagModel(spec.id), Vector3.new(0.68, 0.44, -0.72).Unit, 1.20
+		return getOrBuildCached("Bag::" .. spec.id, function() return buildBagModel(spec.id) end), Vector3.new(0.68, 0.44, -0.72).Unit, 1.20
 	elseif spec.kind == "Net" then
-		return buildNetModel(spec.id), Vector3.new(0.46, 0.28, -0.84).Unit, 1.18
+		return getOrBuildCached("Net::" .. spec.id, function() return buildNetModel(spec.id) end), Vector3.new(0.46, 0.28, -0.84).Unit, 1.18
+	elseif spec.kind == "Stall" then
+		return getOrBuildCached("Stall::" .. spec.id, function() return buildStallModel(spec.id) end), Vector3.new(0.56, 0.38, -0.74).Unit, 1.22
+	elseif spec.kind == "Bucket" then
+		return getOrBuildCached("Bucket::" .. spec.id, function() return buildHarborBucketModel(spec.id) end), Vector3.new(0.64, 0.44, -0.70).Unit, 1.20
+	elseif spec.kind == "Chest" then
+		return getOrBuildCached("Chest::" .. spec.id, function() return buildStorageChestModel(spec.id) end), Vector3.new(0.62, 0.42, -0.72).Unit, 1.20
+	elseif spec.kind == "Aquarium" then
+		return getOrBuildCached("Aquarium::" .. spec.id, function() return buildAquariumModel(spec.id) end), Vector3.new(0.48, 0.34, -0.82).Unit, 1.20
+	elseif spec.kind == "Potion" then
+		return getOrBuildCached("Potion::" .. spec.id, function() return buildPotionModel(spec.id) end), Vector3.new(0.58, 0.36, -0.74).Unit, 1.20
+	elseif spec.kind == "Title" then
+		return getOrBuildCached("Title::" .. spec.id, function() return buildTitleCrestModel(spec.id) end), Vector3.new(0.46, 0.32, -0.84).Unit, 1.22
 	elseif spec.kind == "OfflineCap" then
-		return buildOfflineClockModel(), Vector3.new(0.58, 0.34, -0.74).Unit, 1.18
+		return getOrBuildCached("OfflineCap", buildOfflineClockModel), Vector3.new(0.58, 0.34, -0.74).Unit, 1.18
 	elseif spec.kind == "AutoCollect" then
-		return buildAutoCollectPassModel(spec.id), Vector3.new(0.62, 0.38, -0.74).Unit, 1.18
+		return getOrBuildCached("AutoCollect::" .. spec.id, function() return buildAutoCollectPassModel(spec.id) end), Vector3.new(0.62, 0.38, -0.74).Unit, 1.18
 	elseif spec.kind == "DoubleCash" then
-		return buildDoubleCashModel(spec.id), Vector3.new(0.60, 0.38, -0.72).Unit, 1.20
+		return getOrBuildCached("DoubleCash::" .. spec.id, function() return buildDoubleCashModel(spec.id) end), Vector3.new(0.60, 0.38, -0.72).Unit, 1.20
 	else
-		return buildVipCrownModel(), Vector3.new(0.58, 0.42, -0.72).Unit, 1.18
+		return getOrBuildCached("VIP", buildVipCrownModel), Vector3.new(0.58, 0.42, -0.72).Unit, 1.18
 	end
 end
 

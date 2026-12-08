@@ -642,40 +642,20 @@ local function attachAnimatedSternFlag(
 	m6d.Parent = visualRoot
 end
 
--- Articulated Twin-Mast Historical Schooner Gaff Sails + Gaff Topsails (sway, tack & lean dynamically via Motor6D!)
+-- Articulated Pirate Topsail Schooner Hybrid Rig (Matching BOTH Front & Side Blueprint Views!):
+-- • Foremast (SailBoomPivot_1): 3 Tiered Forward-Facing Square Sails (Course, Topsail, Topgallant) facing -Z!
+-- • Mainmast (SailBoomPivot_2): Classic Soaring Pirate Schooner Gaff Mainsail + Gaff Topsail sweeping aft!
 local function attachAnimatedSailBooms(visualRoot: BasePart, parent: Instance, scale: number?)
 	local sc = scale or 1.0
-	local C_OAK_SPAR = Color3.fromRGB(152, 104, 60)
-	local C_OAK_DARK = Color3.fromRGB(104, 68, 38)
-	local C_SAIL_CANVAS = Color3.fromRGB(242, 238, 226)
-	local C_SAIL_SEAM = Color3.fromRGB(214, 206, 188)
-	local C_TAR_ROPE = Color3.fromRGB(38, 36, 36)
+	local C_OAK_SPAR = Color3.fromRGB(112, 74, 44)
+	local C_OAK_DARK = Color3.fromRGB(58, 38, 26)
+	local C_BRASS = Color3.fromRGB(214, 168, 66)
+	local C_CRIMSON_TRIM = Color3.fromRGB(132, 28, 36)
+	local C_SAIL_CANVAS = Color3.fromRGB(234, 228, 214)
+	local C_SAIL_SEAM = Color3.fromRGB(194, 184, 164)
+	local C_TAR_ROPE = Color3.fromRGB(32, 30, 30)
 
-	-- Authentic Twin-Mast Schooner Gaff Rig: Fore Gaff + Fore Topsail, Main Gaff + Main Topsail (clears Quarterdeck!)
-	local specs = {
-		{
-			idx = 1,
-			name = "ForeGaff",
-			mastZ = -8.4,
-			boomY = 6.20,
-			boomLen = 9.6,
-			luffH = 10.6,
-			gaffLen = 7.4,
-			gaffPitchDeg = 26,
-			topSailH = 7.2,
-		},
-		{
-			idx = 2,
-			name = "MainGaff",
-			mastZ = 2.8,
-			boomY = 7.55,
-			boomLen = 13.0,
-			luffH = 12.2,
-			gaffLen = 9.6,
-			gaffPitchDeg = 27,
-			topSailH = 8.4,
-		},
-	}
+	local tanRake = math.tan(math.rad(3.5))
 
 	local function makeSailWedge(name: string, size: Vector3, cf: CFrame, col: Color3): WedgePart
 		local w = Instance.new("WedgePart")
@@ -696,12 +676,16 @@ local function attachAnimatedSailBooms(visualRoot: BasePart, parent: Instance, s
 		return w
 	end
 
-	for _, sp in ipairs(specs) do
-		-- Masthead rake shift at boom height (~3.5 deg aft rake from deckY=2.15)
-		local rakeOffsetZ = (sp.boomY - 2.15) * math.tan(math.rad(3.5))
-		local pivotC0 = CFrame.new(0, sp.boomY * sc, (sp.mastZ + rakeOffsetZ + 0.42) * sc)
+	------------------------------------------------------------------------
+	-- 1. FOREMAST (SailBoomPivot_1): 3 Tiered Forward-Facing Pirate Square Sails (Blueprint FRONT VIEW!)
+	------------------------------------------------------------------------
+	do
+		local foreBaseY = 6.60
+		local foreMastZ = -8.4
+		local rakeOffsetZ = (foreBaseY - 2.15) * tanRake
+		local pivotC0 = CFrame.new(0, foreBaseY * sc, (foreMastZ + rakeOffsetZ - 0.50) * sc)
 		local hub = makeBoatPart({
-			name = "SailBoomHub_" .. tostring(sp.idx),
+			name = "SailBoomHub_1",
 			size = Vector3.new(0.42, 0.42, 0.42) * sc,
 			cf = visualRoot.CFrame * pivotC0,
 			color = C_OAK_DARK,
@@ -711,87 +695,222 @@ local function attachAnimatedSailBooms(visualRoot: BasePart, parent: Instance, s
 		})
 
 		local rigParts: { BasePart } = {}
+		local foreTiers = {
+			{ tag = "Course",     yardY = 7.4,  sailH = 7.2, yardW = 14.2, belly = 1.20, trim = true },
+			{ tag = "Topsail",    yardY = 13.4, sailH = 5.4, yardW = 11.6, belly = 0.94, trim = false },
+			{ tag = "Topgallant", yardY = 17.6, sailH = 3.6, yardW = 8.4,  belly = 0.70, trim = false },
+		}
 
-		-- 1. Lower Oak Boom Spar + Gooseneck Collar
+		for _, tier in ipairs(foreTiers) do
+			local zRake = tier.yardY * tanRake
+			local topY = tier.yardY
+			local sailW = tier.yardW - 0.9
+			local botW = sailW * 0.92
+
+			table.insert(rigParts, makeBoatPart({
+				name = "ForeSquareRig_" .. tier.tag .. "_Yard",
+				size = Vector3.new(tier.yardW, 0.34, 0.34) * sc,
+				cf = hub.CFrame * CFrame.new(0, topY * sc, zRake * sc),
+				color = C_OAK_SPAR,
+				parent = parent,
+			}))
+			table.insert(rigParts, makeBoatPart({
+				name = "ForeSquareRig_" .. tier.tag .. "_Parrel",
+				size = Vector3.new(0.62, 0.48, 0.56) * sc,
+				cf = hub.CFrame * CFrame.new(0, topY * sc, (zRake + 0.14) * sc),
+				color = C_BRASS,
+				material = Enum.Material.Metal,
+				parent = parent,
+			}))
+			for _, side in ipairs({ -1, 1 }) do
+				table.insert(rigParts, makeBoatPart({
+					name = "ForeSquareRig_" .. tier.tag .. "_YardCap" .. (if side < 0 then "L" else "R"),
+					size = Vector3.new(0.32, 0.38, 0.38) * sc,
+					cf = hub.CFrame * CFrame.new(side * (tier.yardW * 0.5 + 0.04) * sc, topY * sc, zRake * sc),
+					color = C_OAK_DARK,
+					parent = parent,
+				}))
+			end
+
+			local stripH = tier.sailH / 3
+			local upperY = topY - stripH * 0.5
+			local midY = topY - stripH * 1.5
+			local lowerY = topY - stripH * 2.5
+			local upperPitch = math.atan2(tier.belly * 0.85, stripH)
+			local lowerPitch = math.atan2(tier.belly * 0.72, stripH)
+
+			table.insert(rigParts, makeBoatPart({
+				name = "ForeSquareRig_" .. tier.tag .. "_CanvasTop",
+				size = Vector3.new(sailW, stripH + 0.18, 0.22) * sc,
+				cf = hub.CFrame * CFrame.new(0, upperY * sc, (zRake - tier.belly * 0.45) * sc) * CFrame.Angles(-upperPitch, 0, 0),
+				color = C_SAIL_CANVAS,
+				parent = parent,
+			}))
+			table.insert(rigParts, makeBoatPart({
+				name = "ForeSquareRig_" .. tier.tag .. "_CanvasMid",
+				size = Vector3.new(sailW * 0.97, stripH + 0.22, 0.22) * sc,
+				cf = hub.CFrame * CFrame.new(0, midY * sc, (zRake - tier.belly) * sc),
+				color = C_SAIL_CANVAS,
+				parent = parent,
+			}))
+			table.insert(rigParts, makeBoatPart({
+				name = "ForeSquareRig_" .. tier.tag .. "_CanvasBot",
+				size = Vector3.new(botW, stripH + 0.16, 0.22) * sc,
+				cf = hub.CFrame * CFrame.new(0, lowerY * sc, (zRake - tier.belly * 0.55) * sc) * CFrame.Angles(lowerPitch, 0, 0),
+				color = C_SAIL_CANVAS,
+				parent = parent,
+			}))
+			table.insert(rigParts, makeBoatPart({
+				name = "ForeSquareRig_" .. tier.tag .. "_ReefSeam",
+				size = Vector3.new(sailW * 0.96, 0.16, 0.26) * sc,
+				cf = hub.CFrame * CFrame.new(0, (midY + stripH * 0.18) * sc, (zRake - tier.belly - 0.02) * sc),
+				color = C_SAIL_SEAM,
+				parent = parent,
+			}))
+			if tier.trim then
+				table.insert(rigParts, makeBoatPart({
+					name = "ForeSquareRig_" .. tier.tag .. "_PirateBand",
+					size = Vector3.new(botW * 0.98, 0.42, 0.26) * sc,
+					cf = hub.CFrame * CFrame.new(0, (lowerY - stripH * 0.26) * sc, (zRake - tier.belly * 0.34) * sc) * CFrame.Angles(lowerPitch, 0, 0),
+					color = C_CRIMSON_TRIM,
+					parent = parent,
+				}))
+				table.insert(rigParts, makeBoatPart({
+					name = "ForeSquareRig_" .. tier.tag .. "_GoldBorder",
+					size = Vector3.new(botW * 0.99, 0.16, 0.28) * sc,
+					cf = hub.CFrame * CFrame.new(0, (lowerY - stripH * 0.44) * sc, (zRake - tier.belly * 0.22) * sc) * CFrame.Angles(lowerPitch, 0, 0),
+					color = C_BRASS,
+					parent = parent,
+				}))
+			end
+			for _, side in ipairs({ -1, 1 }) do
+				local yardTip = Vector3.new(side * (tier.yardW * 0.46), topY, zRake) * sc
+				local clewPt = Vector3.new(side * (botW * 0.48), topY - tier.sailH, zRake - tier.belly * 0.18) * sc
+				table.insert(rigParts, makeBoatPart({
+					name = "ForeSquareRig_" .. tier.tag .. "_LeechRope" .. (if side < 0 then "L" else "R"),
+					size = Vector3.new(0.07, 0.07, (clewPt - yardTip).Magnitude),
+					cf = hub.CFrame * CFrame.lookAt((yardTip + clewPt) * 0.5, clewPt),
+					color = C_TAR_ROPE,
+					parent = parent,
+				}))
+			end
+		end
+
+		for _, part in ipairs(rigParts) do
+			local w = Instance.new("WeldConstraint")
+			w.Part0 = hub
+			w.Part1 = part
+			w.Parent = part
+		end
+		local m6d = Instance.new("Motor6D")
+		m6d.Name = "SailBoomPivot_1"
+		m6d.Part0 = visualRoot
+		m6d.Part1 = hub
+		m6d.C0 = pivotC0
+		m6d.C1 = CFrame.new()
+		m6d.Parent = visualRoot
+	end
+
+	------------------------------------------------------------------------
+	-- 2. MAINMAST (SailBoomPivot_2): Classic Soaring Pirate Schooner Gaff Mainsail + Gaff Topsail (Blueprint SIDE VIEW!)
+	------------------------------------------------------------------------
+	do
+		local mainBoomY = 7.65
+		local mainMastZ = 2.8
+		local boomLen = 13.4
+		local luffH = 12.4
+		local gaffLen = 9.8
+		local gaffRad = math.rad(28)
+		local topSailH = 8.6
+		local rakeOffsetZ = (mainBoomY - 2.15) * tanRake
+		local pivotC0 = CFrame.new(0, mainBoomY * sc, (mainMastZ + rakeOffsetZ + 0.44) * sc)
+
+		local hub = makeBoatPart({
+			name = "SailBoomHub_2",
+			size = Vector3.new(0.42, 0.42, 0.42) * sc,
+			cf = visualRoot.CFrame * pivotC0,
+			color = C_OAK_DARK,
+			transparency = 1,
+			castShadow = false,
+			parent = parent,
+		})
+
+		local rigParts: { BasePart } = {}
 		table.insert(rigParts, makeBoatPart({
-			name = sp.name .. "_Gooseneck",
-			size = Vector3.new(0.48, 0.44, 0.48) * sc,
+			name = "MainGaff_Gooseneck",
+			size = Vector3.new(0.50, 0.46, 0.50) * sc,
 			cf = hub.CFrame,
-			color = C_TAR_ROPE,
+			color = C_BRASS,
 			material = Enum.Material.Metal,
 			parent = parent,
 		}))
 		table.insert(rigParts, makeBoatPart({
-			name = sp.name .. "_Boom",
-			size = Vector3.new(0.32, 0.34, sp.boomLen) * sc,
-			cf = hub.CFrame * CFrame.new(0, 0, sp.boomLen * 0.5 * sc),
+			name = "MainGaff_Boom",
+			size = Vector3.new(0.34, 0.36, boomLen) * sc,
+			cf = hub.CFrame * CFrame.new(0, 0, boomLen * 0.5 * sc),
 			color = C_OAK_SPAR,
 			parent = parent,
 		}))
 
-		-- 2. Upper Angled Oak Gaff Spar (rising gracefully aft at gaffPitchDeg!)
-		local gaffRad = math.rad(sp.gaffPitchDeg)
-		local gaffRiseY = math.sin(gaffRad) * sp.gaffLen
-		local gaffRunZ = math.cos(gaffRad) * sp.gaffLen
-		local gaffStart = Vector3.new(0, sp.luffH, 0) * sc
-		local gaffEnd = Vector3.new(0, sp.luffH + gaffRiseY, gaffRunZ) * sc
+		local gaffRiseY = math.sin(gaffRad) * gaffLen
+		local gaffRunZ = math.cos(gaffRad) * gaffLen
+		local gaffStart = Vector3.new(0, luffH, 0) * sc
+		local gaffEnd = Vector3.new(0, luffH + gaffRiseY, gaffRunZ) * sc
 		table.insert(rigParts, makeBoatPart({
-			name = sp.name .. "_GaffSpar",
-			size = Vector3.new(0.26, 0.28, (gaffEnd - gaffStart).Magnitude) * sc / sc,
+			name = "MainGaff_GaffSpar",
+			size = Vector3.new(0.28, 0.30, (gaffEnd - gaffStart).Magnitude),
 			cf = hub.CFrame * CFrame.lookAt((gaffStart + gaffEnd) * 0.5, gaffEnd),
 			color = C_OAK_SPAR,
 			parent = parent,
 		}))
 
-		-- 3. Full Trapezoidal Gaff Sail Canvas (Lower rectangular body + Aft leech taper wedge + Upper gaff peak wedge!)
+		-- Sculpted 3D-bellied Pirate Gaff Mainsail Canvas (slight wind belly bulge + crisp crimson/gold pirate hem!)
 		local coreLen = gaffRunZ - 0.15
-		local aftTailLen = math.max(0.8, sp.boomLen - 0.35 - coreLen)
+		local aftTailLen = math.max(0.8, boomLen - 0.35 - coreLen)
 		table.insert(rigParts, makeBoatPart({
-			name = sp.name .. "_CanvasCore",
-			size = Vector3.new(0.18, sp.luffH - 0.20, coreLen) * sc,
-			cf = hub.CFrame * CFrame.new(0, (sp.luffH * 0.5 + 0.12) * sc, (coreLen * 0.5 + 0.10) * sc),
+			name = "MainGaff_CanvasCore",
+			size = Vector3.new(0.28, luffH - 0.20, coreLen) * sc,
+			cf = hub.CFrame * CFrame.new(0.14 * sc, (luffH * 0.5 + 0.12) * sc, (coreLen * 0.5 + 0.10) * sc) * CFrame.Angles(0, 0, math.rad(-2.5)),
 			color = C_SAIL_CANVAS,
 			parent = parent,
 		}))
-		-- Upper gaff peak triangle filling the exact angle between horizontal luffH and the angled Gaff Spar!
 		table.insert(rigParts, makeSailWedge(
-			sp.name .. "_CanvasGaffPeak",
-			Vector3.new(0.18, gaffRiseY, coreLen) * sc,
-			hub.CFrame * CFrame.new(0, (sp.luffH + gaffRiseY * 0.5) * sc, (coreLen * 0.5 + 0.10) * sc),
+			"MainGaff_CanvasGaffPeak",
+			Vector3.new(0.26, gaffRiseY, coreLen) * sc,
+			hub.CFrame * CFrame.new(0.10 * sc, (luffH + gaffRiseY * 0.5) * sc, (coreLen * 0.5 + 0.10) * sc),
 			C_SAIL_CANVAS
 		))
-		-- Aft sweeping leech wedge connecting gaff peak cleanly down to the outer boom end!
 		table.insert(rigParts, makeSailWedge(
-			sp.name .. "_CanvasAftLeech",
-			Vector3.new(0.18, sp.luffH + gaffRiseY - 0.25, aftTailLen) * sc,
-			hub.CFrame * CFrame.new(0, ((sp.luffH + gaffRiseY) * 0.5 + 0.08) * sc, (coreLen + aftTailLen * 0.5 + 0.08) * sc) * CFrame.Angles(0, math.pi, 0),
+			"MainGaff_CanvasAftLeech",
+			Vector3.new(0.26, luffH + gaffRiseY - 0.25, aftTailLen) * sc,
+			hub.CFrame * CFrame.new(0.10 * sc, ((luffH + gaffRiseY) * 0.5 + 0.08) * sc, (coreLen + aftTailLen * 0.5 + 0.08) * sc) * CFrame.Angles(0, math.pi, 0),
 			C_SAIL_CANVAS
 		))
-		-- Crisp horizontal sail reef bands & foot trim for authentic tall-ship cloth texture
 		for bIdx = 1, 2 do
-			local bandY = sp.luffH * (0.28 * bIdx)
+			local bandY = luffH * (0.28 * bIdx)
+			local spanZ = coreLen + aftTailLen * (1 - 0.28 * bIdx)
 			table.insert(rigParts, makeBoatPart({
-				name = sp.name .. "_ReefBand_" .. tostring(bIdx),
-				size = Vector3.new(0.22, 0.12, coreLen + aftTailLen * (1 - 0.28 * bIdx)) * sc,
-				cf = hub.CFrame * CFrame.new(0, bandY * sc, ((coreLen + aftTailLen * (1 - 0.28 * bIdx)) * 0.5 + 0.10) * sc),
+				name = "MainGaff_ReefBand_" .. tostring(bIdx),
+				size = Vector3.new(0.32, 0.14, spanZ) * sc,
+				cf = hub.CFrame * CFrame.new(0.14 * sc, bandY * sc, (spanZ * 0.5 + 0.10) * sc),
 				color = C_SAIL_SEAM,
 				parent = parent,
 			}))
 		end
 		table.insert(rigParts, makeBoatPart({
-			name = sp.name .. "_FootTrim",
-			size = Vector3.new(0.22, 0.16, sp.boomLen - 0.35) * sc,
-			cf = hub.CFrame * CFrame.new(0, 0.22 * sc, ((sp.boomLen - 0.35) * 0.5 + 0.10) * sc),
-			color = C_SAIL_SEAM,
+			name = "MainGaff_PirateFootBand",
+			size = Vector3.new(0.32, 0.34, boomLen - 0.35) * sc,
+			cf = hub.CFrame * CFrame.new(0.12 * sc, 0.34 * sc, ((boomLen - 0.35) * 0.5 + 0.10) * sc),
+			color = C_CRIMSON_TRIM,
 			parent = parent,
 		}))
 
-		-- 4. Towering Triangular Gaff Topsail seated flush atop the Gaff Spar rising cleanly to the Topmast!
-		local topSailBaseY = sp.luffH + gaffRiseY * 0.22
+		-- Towering Triangular Main Gaff Topsail rising cleanly to Main Topmast!
+		local topSailBaseY = luffH + gaffRiseY * 0.22
 		table.insert(rigParts, makeSailWedge(
-			sp.name .. "_TopsailCanvas",
-			Vector3.new(0.15, sp.topSailH, coreLen * 0.92) * sc,
-			hub.CFrame * CFrame.new(0, (topSailBaseY + sp.topSailH * 0.5) * sc, (coreLen * 0.46 + 0.10) * sc) * CFrame.Angles(0, math.pi, 0),
+			"MainGaff_TopsailCanvas",
+			Vector3.new(0.20, topSailH, coreLen * 0.92) * sc,
+			hub.CFrame * CFrame.new(0.08 * sc, (topSailBaseY + topSailH * 0.5) * sc, (coreLen * 0.46 + 0.10) * sc) * CFrame.Angles(0, math.pi, 0),
 			C_SAIL_CANVAS
 		))
 
@@ -801,9 +920,8 @@ local function attachAnimatedSailBooms(visualRoot: BasePart, parent: Instance, s
 			w.Part1 = part
 			w.Parent = part
 		end
-
 		local m6d = Instance.new("Motor6D")
-		m6d.Name = "SailBoomPivot_" .. tostring(sp.idx)
+		m6d.Name = "SailBoomPivot_2"
 		m6d.Part0 = visualRoot
 		m6d.Part1 = hub
 		m6d.C0 = pivotC0
@@ -812,13 +930,13 @@ local function attachAnimatedSailBooms(visualRoot: BasePart, parent: Instance, s
 	end
 end
 
--- Articulated Twin Sweeping Bow Jib Staysails (Inner Jib + Outer Flying Jib — dynamic wind luff & tack via Motor6D!)
+-- Articulated Twin 3D Sculpted Triangular Bow Jib Sails (Matching Blueprint "JIB RIG (3D TRIANGULAR SAIL)" inset!)
 local function attachAnimatedBowJibs(visualRoot: BasePart, parent: Instance, scale: number?)
 	local sc = scale or 1.0
-	local C_SAIL_CANVAS = Color3.fromRGB(242, 238, 226)
-	local C_SAIL_SEAM = Color3.fromRGB(214, 206, 188)
+	local C_SAIL_CANVAS = Color3.fromRGB(234, 228, 214)
+	local C_SAIL_SEAM = Color3.fromRGB(194, 184, 164)
+	local C_TAR_ROPE = Color3.fromRGB(32, 30, 30)
 
-	-- Pivot centered along the bowsprit-to-foremast centerline so both jibs hug their stays & flutter realistically!
 	local pivotC0 = CFrame.new(0, 12.2 * sc, -17.6 * sc)
 	local hub = makeBoatPart({
 		name = "JibRig_Hub",
@@ -830,33 +948,52 @@ local function attachAnimatedBowJibs(visualRoot: BasePart, parent: Instance, sca
 		parent = parent,
 	})
 
-	local function makeJibWedge(name: string, size: Vector3, offsetCF: CFrame): WedgePart
-		local w = Instance.new("WedgePart")
-		w.Name = name
-		w.Size = size * sc
-		w.CFrame = hub.CFrame * offsetCF
-		w.Color = C_SAIL_CANVAS
-		w.Material = Enum.Material.SmoothPlastic
-		w.TopSurface = Enum.SurfaceType.Smooth
-		w.BottomSurface = Enum.SurfaceType.Smooth
-		w.Anchored = false
-		w.Massless = true
-		w.CanCollide = false
-		w.CanTouch = false
-		w.CanQuery = false
-		w.CastShadow = true
-		w.Parent = parent
+	local function make3DJibSail(namePrefix: string, h: number, len: number, offsetCF: CFrame, bellyX: number)
+		-- 3D Layered Triangular Sail: core wedge + windward bellied flank wedges so it reads as a genuine 3D filled sail from ALL angles!
+		local layers = {
+			{ suffix = "Core",   dx = 0,          w = 0.24, col = C_SAIL_CANVAS, yaw = 0 },
+			{ suffix = "BellyA", dx = bellyX,     w = 0.16, col = C_SAIL_CANVAS, yaw = math.rad(4.5) },
+			{ suffix = "BellyB", dx = -bellyX*0.4,w = 0.14, col = C_SAIL_SEAM,   yaw = math.rad(-3.0) },
+		}
+		for _, ly in ipairs(layers) do
+			local w = Instance.new("WedgePart")
+			w.Name = namePrefix .. "_" .. ly.suffix
+			w.Size = Vector3.new(ly.w, h, len) * sc
+			w.CFrame = hub.CFrame * offsetCF * CFrame.new(ly.dx * sc, 0, 0) * CFrame.Angles(0, ly.yaw, 0)
+			w.Color = ly.col
+			w.Material = Enum.Material.SmoothPlastic
+			w.TopSurface = Enum.SurfaceType.Smooth
+			w.BottomSurface = Enum.SurfaceType.Smooth
+			w.Anchored = false
+			w.Massless = true
+			w.CanCollide = false
+			w.CanTouch = false
+			w.CanQuery = false
+			w.CastShadow = true
+			w.Parent = parent
+			local wc = Instance.new("WeldConstraint")
+			wc.Part0 = hub
+			wc.Part1 = w
+			wc.Parent = w
+		end
+		-- Taut luff stay rope along leading edge
+		local stay = makeBoatPart({
+			name = namePrefix .. "_LuffRope",
+			size = Vector3.new(0.10, 0.10, math.sqrt(h * h + len * len)) * sc,
+			cf = hub.CFrame * offsetCF * CFrame.Angles(math.atan2(h, len), 0, 0),
+			color = C_TAR_ROPE,
+			parent = parent,
+		})
 		local wc = Instance.new("WeldConstraint")
 		wc.Part0 = hub
-		wc.Part1 = w
-		wc.Parent = w
-		return w
+		wc.Part1 = stay
+		wc.Parent = stay
 	end
 
-	-- Inner Fore Staysail (hugging Forestay from bowsprit mid Z=-22.2 straight back to Foremast crosstree Z=-8.4!)
-	makeJibWedge("BowInnerJib_Canvas", Vector3.new(0.16, 13.4, 13.4), CFrame.new(0, -1.1 * sc, 2.3 * sc))
-	-- Outer Flying Jib (hugging Flying Jib Stay from bowsprit tip Z=-28.8 back to Fore Topmast Z=-11.2!)
-	makeJibWedge("BowFlyingJib_Canvas", Vector3.new(0.15, 16.4, 16.2), CFrame.new(0, 1.8 * sc, -2.6 * sc))
+	-- Inner Fore Staysail (3D Triangular Jib between bowsprit mid & Foremast!)
+	make3DJibSail("BowInnerJib", 13.0, 12.8, CFrame.new(0, -1.2 * sc, 2.2 * sc), 0.34)
+	-- Outer Flying Jib (3D Triangular Jib between bowsprit tip & Fore Topmast!)
+	make3DJibSail("BowFlyingJib", 16.0, 15.8, CFrame.new(0, 1.8 * sc, -2.6 * sc), 0.42)
 
 	local m6d = Instance.new("Motor6D")
 	m6d.Name = "JibRigPivot"
@@ -1021,41 +1158,68 @@ local function attachAnimatedSternRudder(visualRoot: BasePart, parent: Instance,
 	m6d.Parent = visualRoot
 end
 
--- Twin Deep Red Masthead Pennant Burgees (streaming dynamically from Fore & Main mast trucks via Motor6D!)
+-- Twin Tattered Black Pirate Jolly Roger Flags (Skull & Crossbones streaming from Fore & Main mastheads!)
 local function attachAnimatedMastFlags(visualRoot: BasePart, parent: Instance, scale: number?)
 	local sc = scale or 1.0
-	local C_FLAG_RED = Color3.fromRGB(156, 28, 34)
-	local C_FLAG_RED_TIP = Color3.fromRGB(128, 22, 28)
+	local C_PIRATE_BLACK = Color3.fromRGB(22, 24, 28)
+	local C_PIRATE_TATTER = Color3.fromRGB(34, 36, 42)
 
 	local specs = {
-		{ idx = 1, c0 = CFrame.new(0, 26.85 * sc, -6.92 * sc), len = 3.6, h = 0.68 },
-		{ idx = 2, c0 = CFrame.new(0, 30.15 * sc, 4.48 * sc), len = 4.2, h = 0.78 },
+		{ idx = 1, c0 = CFrame.new(0, 26.85 * sc, -6.92 * sc), len = 4.4, h = 1.45 },
+		{ idx = 2, c0 = CFrame.new(0, 30.15 * sc, 4.48 * sc), len = 5.0, h = 1.65 },
 	}
 	for _, sp in ipairs(specs) do
 		local pivot = makeBoatPart({
 			name = "MastFlagPivotPart_" .. tostring(sp.idx),
 			size = Vector3.new(0.14, sp.h, 0.14) * sc,
 			cf = visualRoot.CFrame * sp.c0,
-			color = C_FLAG_RED,
+			color = C_PIRATE_BLACK,
 			transparency = 1,
 			castShadow = false,
 			parent = parent,
 		})
 		local body = makeBoatPart({
-			name = "MastFlag_Body_" .. tostring(sp.idx),
-			size = Vector3.new(0.09, sp.h, sp.len * 0.62) * sc,
-			cf = pivot.CFrame * CFrame.new(0, 0, sp.len * 0.34 * sc),
-			color = C_FLAG_RED,
+			name = "PirateJollyRoger_" .. tostring(sp.idx),
+			size = Vector3.new(0.10, sp.h, sp.len * 0.68) * sc,
+			cf = pivot.CFrame * CFrame.new(0, 0, sp.len * 0.36 * sc),
+			color = C_PIRATE_BLACK,
 			parent = parent,
 		})
-		local tip = makeBoatPart({
-			name = "MastFlag_Tip_" .. tostring(sp.idx),
-			size = Vector3.new(0.08, sp.h * 0.56, sp.len * 0.44) * sc,
-			cf = pivot.CFrame * CFrame.new(0, 0.04 * sc, sp.len * 0.84 * sc) * CFrame.Angles(math.rad(-6), 0, 0),
-			color = C_FLAG_RED_TIP,
+		-- Crisp white Jolly Roger Skull & Crossbones emblem on BOTH sides of the black pirate flag!
+		for _, face in ipairs({ Enum.NormalId.Left, Enum.NormalId.Right }) do
+			local sg = Instance.new("SurfaceGui")
+			sg.Name = "JollyRogerGui_" .. face.Name
+			sg.Face = face
+			sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+			sg.PixelsPerStud = 48
+			sg.LightInfluence = 0.2
+			sg.Parent = body
+			local lbl = Instance.new("TextLabel")
+			lbl.Size = UDim2.fromScale(0.86, 0.86)
+			lbl.Position = UDim2.fromScale(0.07, 0.07)
+			lbl.BackgroundTransparency = 1
+			lbl.Text = "☠"
+			lbl.TextColor3 = Color3.fromRGB(246, 244, 236)
+			lbl.TextScaled = true
+			lbl.Font = Enum.Font.GothamBlack
+			lbl.Parent = sg
+		end
+		-- Twin notched swallowtail pirate flag tails!
+		local tailTop = makeBoatPart({
+			name = "PirateFlagTailTop_" .. tostring(sp.idx),
+			size = Vector3.new(0.09, sp.h * 0.36, sp.len * 0.36) * sc,
+			cf = pivot.CFrame * CFrame.new(0, sp.h * 0.28 * sc, sp.len * 0.84 * sc) * CFrame.Angles(math.rad(-6), 0, 0),
+			color = C_PIRATE_TATTER,
 			parent = parent,
 		})
-		for _, part in ipairs({ body, tip }) do
+		local tailBot = makeBoatPart({
+			name = "PirateFlagTailBot_" .. tostring(sp.idx),
+			size = Vector3.new(0.09, sp.h * 0.34, sp.len * 0.32) * sc,
+			cf = pivot.CFrame * CFrame.new(0, -sp.h * 0.28 * sc, sp.len * 0.82 * sc) * CFrame.Angles(math.rad(6), 0, 0),
+			color = C_PIRATE_TATTER,
+			parent = parent,
+		})
+		for _, part in ipairs({ body, tailTop, tailBot }) do
 			local w = Instance.new("WeldConstraint")
 			w.Part0 = pivot
 			w.Part1 = part
@@ -2771,21 +2935,22 @@ local function buildSolarYachtVoxels(originCF: CFrame, _info: any, parent: Insta
 	end
 end
 
--- Level 5 Flagship: Historical Twin-Mast Schooner ("The Royal Brigantine" Blueprint Remodel!)
--- Exact Blueprint 5-Color Palette: Natural Oak, White Base, Rigging Tar, Aged Brass & Deep Red Flags.
--- Features watertight multi-level timber decks, deck grates, broadside cannons, twin raked masts with ratlines,
--- ornate brass-trimmed transom + articulated rudder, and a recessed Quarterdeck Helm Driving Pit!
+-- Level 5 Flagship: Pirate Sailing Ship — Schooner Class (Full Blueprint Remodel!)
+-- Dark weathered pirate ebony-mahogany timber hull, gilded scrollwork rails, 12 framed broadside gunports + 4 deck cannons,
+-- 5-window arched Captain's Stern Gallery w/ triple wrought-iron lanterns, Driving Pit w/ turned balustrades & 8-spoke Helm,
+-- Hybrid Pirate Rig (Foremast forward square sails + Mainmast schooner gaff sail + 3D triangular jibs + twin Jolly Roger flags)!
 local function buildRoyalSchoonerVoxels(originCF: CFrame, _info: BoatsConfig.BoatInfo, model: Instance)
-	local C_OAK_LIGHT = Color3.fromRGB(174, 124, 76)
-	local C_OAK_MID = Color3.fromRGB(146, 98, 56)
-	local C_OAK_DARK = Color3.fromRGB(102, 66, 38)
-	local C_WHITE_BASE = Color3.fromRGB(234, 232, 224)
-	local C_TAR = Color3.fromRGB(36, 34, 34)
-	local C_BRASS = Color3.fromRGB(198, 154, 72)
-	local C_GLASS_DARK = Color3.fromRGB(32, 46, 62)
-	local C_CUSHION = Color3.fromRGB(134, 42, 42)
-	local C_ROPE = Color3.fromRGB(196, 174, 136)
-	local C_WARM_GLOW = Color3.fromRGB(255, 224, 152)
+	local C_OAK_LIGHT = Color3.fromRGB(132, 94, 58)    -- Weathered pirate deck planks
+	local C_OAK_MID = Color3.fromRGB(106, 72, 44)      -- Aged mahogany deck / spars
+	local C_OAK_DARK = Color3.fromRGB(54, 38, 30)      -- Deep pirate timber hull planks
+	local C_WHITE_BASE = Color3.fromRGB(32, 26, 24)    -- Pitch-tarred dark pirate under-hull
+	local C_TAR = Color3.fromRGB(24, 24, 26)           -- Wrought-iron & tarred rigging
+	local C_BRASS = Color3.fromRGB(214, 168, 66)       -- Gilded pirate scrollwork & brass trim
+	local C_IVORY_TRIM = Color3.fromRGB(224, 212, 188) -- Carved bone/ivory figurehead & stern moldings
+	local C_GLASS_DARK = Color3.fromRGB(24, 32, 44)
+	local C_CUSHION = Color3.fromRGB(132, 28, 36)      -- Deep pirate crimson leather cushions
+	local C_ROPE = Color3.fromRGB(192, 168, 128)
+	local C_WARM_GLOW = Color3.fromRGB(255, 214, 126)  -- Warm candlelight cabin & lantern glow
 
 	-- 1. 12-STATION CURVED NATURAL OAK & WHITE-BASE HULL + RIGGING TAR WALES + 12 AGED BRASS PORTHOLES!
 	local stations = {
@@ -2897,7 +3062,7 @@ local function buildRoyalSchoonerVoxels(originCF: CFrame, _info: BoatsConfig.Boa
 				parent = model,
 			})
 
-			-- 2. Upper Natural Oak curved timber hull flanks rising smoothly with bow & quarterdeck sheer
+			-- 2. Upper Dark Pirate Timber curved hull flanks rising smoothly with bow & quarterdeck sheer
 			local hullA = Vector3.new(side * a.hw, 1.32 + a.sheer * 0.34, a.z)
 			local hullB = Vector3.new(side * b.hw, 1.32 + b.sheer * 0.34, b.z)
 			local cfSide, lenSide = segmentCF(hullA, hullB, side * math.rad(-5))
@@ -2905,7 +3070,7 @@ local function buildRoyalSchoonerVoxels(originCF: CFrame, _info: BoatsConfig.Boa
 				name = "SchoonerHull_" .. tostring(i) .. "_" .. (if side < 0 then "L" else "R"),
 				size = Vector3.new(0.48, 2.52 + sheerMid * 0.62, lenSide + 0.18),
 				cf = cfSide,
-				color = C_OAK_LIGHT,
+				color = C_OAK_DARK,
 				parent = model,
 			})
 
@@ -2969,36 +3134,44 @@ local function buildRoyalSchoonerVoxels(originCF: CFrame, _info: BoatsConfig.Boa
 		end
 	end
 
-	-- Solid Raked Natural Oak & White-Base Bow Stem Post + Ornate Brass Figurehead Scroll
+	-- Solid Raked Pirate Bow Stem Post + Sculpted Carved Ivory & Gilt Pirate Figurehead!
 	makeBoatPart({ name = "SchoonerBowStemBase", size = Vector3.new(0.76, 1.24, 0.96), cf = originCF * CFrame.new(0, -0.32, -18.08) * CFrame.Angles(math.rad(-16), 0, 0), color = C_WHITE_BASE, parent = model })
 	makeBoatPart({ name = "SchoonerBowStem", size = Vector3.new(0.84, 3.35, 1.02), cf = originCF * CFrame.new(0, 1.85, -18.28) * CFrame.Angles(math.rad(-16), 0, 0), color = C_OAK_DARK, parent = model })
-	makeBoatPart({ name = "SchoonerBowScroll", size = Vector3.new(0.42, 0.72, 1.25), cf = originCF * CFrame.new(0, 3.05, -19.05) * CFrame.Angles(math.rad(14), 0, 0), color = C_BRASS, material = Enum.Material.Metal, parent = model })
+	makeBoatPart({ name = "PirateFigureheadCrest", size = Vector3.new(0.72, 1.15, 1.35), cf = originCF * CFrame.new(0, 2.85, -19.10) * CFrame.Angles(math.rad(16), 0, 0), color = C_IVORY_TRIM, parent = model })
+	makeBoatPart({ name = "SchoonerBowScroll", size = Vector3.new(0.84, 0.42, 1.48), cf = originCF * CFrame.new(0, 2.15, -18.95) * CFrame.Angles(math.rad(12), 0, 0), color = C_BRASS, material = Enum.Material.Metal, parent = model })
 
-	-- 2. ORNATE CARVED OAK & AGED BRASS STERN TRANSOM + WARM STERN GALLERY WINDOWS (Blueprint Rear View!)
+	-- 2. ORNATE 5-WINDOW PIRATE CAPTAIN'S STERN GALLERY + CARVED BALUSTRADE CROWN (Blueprint Rear View!)
 	makeBoatPart({ name = "SchoonerTransomBase", size = Vector3.new(8.05, 1.18, 0.56), cf = originCF * CFrame.new(0, -0.30, 17.05), color = C_WHITE_BASE, parent = model })
-	makeBoatPart({ name = "SchoonerTransom", size = Vector3.new(8.42, 3.25, 0.56), cf = originCF * CFrame.new(0, 1.88, 17.05), color = C_OAK_MID, parent = model })
-	makeBoatPart({ name = "SchoonerTransomArchTop", size = Vector3.new(8.68, 0.34, 0.68), cf = originCF * CFrame.new(0, 3.62, 17.06), color = C_BRASS, material = Enum.Material.Metal, parent = model })
-	makeBoatPart({ name = "SchoonerTransomTrimMid", size = Vector3.new(8.48, 0.18, 0.64), cf = originCF * CFrame.new(0, 1.48, 17.08), color = C_BRASS, material = Enum.Material.Metal, parent = model })
-	makeBoatPart({ name = "SchoonerSternRail", size = Vector3.new(8.35, 0.22, 0.26), cf = originCF * CFrame.new(0, 4.46, 17.02), color = C_OAK_DARK, parent = model })
-	for _, x in ipairs({ -3.8, -1.9, 0, 1.9, 3.8 }) do
-		makeBoatPart({ name = "SchoonerSternBaluster", size = Vector3.new(0.16, 0.88, 0.16), cf = originCF * CFrame.new(x, 4.02, 17.02), color = C_BRASS, material = Enum.Material.Metal, parent = model })
+	makeBoatPart({ name = "SchoonerTransom", size = Vector3.new(8.56, 3.38, 0.58), cf = originCF * CFrame.new(0, 1.92, 17.05), color = C_OAK_DARK, parent = model })
+	makeBoatPart({ name = "SchoonerTransomArchTop", size = Vector3.new(8.86, 0.36, 0.72), cf = originCF * CFrame.new(0, 3.68, 17.06), color = C_BRASS, material = Enum.Material.Metal, parent = model })
+	makeBoatPart({ name = "SchoonerTransomTrimMid", size = Vector3.new(8.62, 0.20, 0.66), cf = originCF * CFrame.new(0, 1.44, 17.08), color = C_BRASS, material = Enum.Material.Metal, parent = model })
+	makeBoatPart({ name = "SchoonerSternRail", size = Vector3.new(8.55, 0.24, 0.28), cf = originCF * CFrame.new(0, 4.54, 17.02), color = C_OAK_DARK, parent = model })
+	for _, x in ipairs({ -3.9, -2.6, -1.3, 0, 1.3, 2.6, 3.9 }) do
+		makeBoatPart({ name = "SchoonerSternBaluster", size = Vector3.new(0.16, 0.90, 0.16), cf = originCF * CFrame.new(x, 4.06, 17.02), color = C_IVORY_TRIM, parent = model })
 	end
-	-- 3 Ornate Recessed Warm Stern Gallery Windows (framed in Aged Brass!)
-	for wIdx, wx in ipairs({ -2.15, 0, 2.15 }) do
-		makeBoatPart({ name = "SternGalleryFrame_" .. tostring(wIdx), size = Vector3.new(1.52, 1.16, 0.18), cf = originCF * CFrame.new(wx, 2.48, 17.34), color = C_BRASS, material = Enum.Material.Metal, parent = model })
+	-- 5 Ornate Arched Pirate Captain's Cabin Stern Gallery Windows (all hooked into BoatLights toggle for warm candlelight glow!)
+	for wIdx, wx in ipairs({ -3.00, -1.50, 0, 1.50, 3.00 }) do
+		local winH = if wIdx == 3 then 1.32 elseif (wIdx == 2 or wIdx == 4) then 1.18 else 1.02
+		makeBoatPart({ name = "SternGalleryFrame_" .. tostring(wIdx), size = Vector3.new(1.18, winH + 0.24, 0.20), cf = originCF * CFrame.new(wx, 2.48, 17.34), color = C_BRASS, material = Enum.Material.Metal, parent = model })
 		local winGlow = makeBoatPart({
 			name = "SternGalleryWin_" .. tostring(wIdx),
-			size = Vector3.new(1.22, 0.86, 0.22),
+			size = Vector3.new(0.92, winH, 0.24),
 			cf = originCF * CFrame.new(wx, 2.48, 17.35),
 			color = C_WARM_GLOW,
 			material = Enum.Material.Neon,
 			castShadow = false,
 			parent = model,
 		})
-		registerBoatToggleGlow(winGlow, C_WARM_GLOW, Color3.fromRGB(48, 52, 62), 0)
+		registerBoatToggleGlow(winGlow, C_WARM_GLOW, Color3.fromRGB(38, 42, 52), 0)
+		-- Vertical window mullion bar
+		makeBoatPart({ name = "SternGalleryMullion_" .. tostring(wIdx), size = Vector3.new(0.08, winH, 0.26), cf = originCF * CFrame.new(wx, 2.48, 17.36), color = C_OAK_DARK, parent = model })
+	end
+	-- Twin Carved Pirate Quarter-Gallery Corner Brackets
+	for _, s in ipairs({ -1, 1 }) do
+		makeBoatPart({ name = "SternQuarterBracket_" .. (if s < 0 then "L" else "R"), size = Vector3.new(0.42, 2.25, 0.85), cf = originCF * CFrame.new(s * 4.35, 2.38, 16.95), color = C_BRASS, material = Enum.Material.Metal, parent = model })
 	end
 
-	-- 12 Flush Aged Brass Round Hull Portholes (6 per flank — interpolated flush along curved Natural Oak flanks!)
+	-- 12 Framed Pirate Broadside Gunports with Protruding Iron Cannon Muzzles (6 per flank — Blueprint Side View!)
 	local function sampleStationAtZ(zVal: number): (number, number)
 		for k = 1, #stations - 1 do
 			local sa = stations[k]
@@ -3016,23 +3189,31 @@ local function buildRoyalSchoonerVoxels(originCF: CFrame, _info: BoatsConfig.Boa
 	for pIdx, pz in ipairs(portZ) do
 		local hw, slopeYaw = sampleStationAtZ(pz)
 		for _, s in ipairs({ -1, 1 }) do
-			local portCF = originCF * CFrame.new(s * (hw + 0.16), 1.38, pz) * CFrame.Angles(0, s * slopeYaw, 0)
+			local portCF = originCF * CFrame.new(s * (hw + 0.14), 1.38, pz) * CFrame.Angles(0, s * slopeYaw, 0)
+			-- Recessed dark gunport housing framed in gilded pirate trim
 			makeBoatPart({
-				name = "SchoonerPortholeRing_" .. tostring(pIdx) .. "_" .. (if s < 0 then "L" else "R"),
-				size = Vector3.new(0.24, 0.88, 0.88),
+				name = "PirateGunportFrame_" .. tostring(pIdx) .. "_" .. (if s < 0 then "L" else "R"),
+				size = Vector3.new(0.20, 0.94, 0.96),
 				cf = portCF,
-				shape = Enum.PartType.Cylinder,
 				color = C_BRASS,
 				material = Enum.Material.Metal,
 				parent = model,
 			})
 			makeBoatPart({
-				name = "SchoonerPortholeGlass_" .. tostring(pIdx) .. "_" .. (if s < 0 then "L" else "R"),
-				size = Vector3.new(0.28, 0.58, 0.58),
+				name = "PirateGunportRecess_" .. tostring(pIdx) .. "_" .. (if s < 0 then "L" else "R"),
+				size = Vector3.new(0.24, 0.68, 0.70),
 				cf = portCF,
+				color = C_TAR,
+				parent = model,
+			})
+			-- Protruding iron cannon barrel muzzle peeking out each broadside port!
+			makeBoatPart({
+				name = "PiratePortCannon_" .. tostring(pIdx) .. "_" .. (if s < 0 then "L" else "R"),
+				size = Vector3.new(0.76, 0.34, 0.34),
+				cf = portCF * CFrame.new(s * 0.26, 0, 0),
 				shape = Enum.PartType.Cylinder,
-				color = C_GLASS_DARK,
-				material = Enum.Material.Glass,
+				color = C_TAR,
+				material = Enum.Material.Metal,
 				parent = model,
 			})
 		end
@@ -3143,8 +3324,13 @@ local function buildRoyalSchoonerVoxels(originCF: CFrame, _info: BoatsConfig.Boa
 	for _, s in ipairs({ -1, 1 }) do
 		makeBoatPart({ name = "DrivingPitWallSide_" .. (if s < 0 then "L" else "R"), size = Vector3.new(0.32, 1.42, 5.95), cf = originCF * CFrame.new(s * 2.42, pitFloorY + 0.78, 11.65), color = C_OAK_DARK, parent = model })
 		makeBoatPart({ name = "DrivingPitCapSide_" .. (if s < 0 then "L" else "R"), size = Vector3.new(0.42, 0.16, 6.08), cf = originCF * CFrame.new(s * 2.42, pitFloorY + 1.52, 11.65), color = C_OAK_LIGHT, parent = model })
+		-- Turned Pirate Balustrade Railings atop Driving Pit coaming walls (Blueprint "DRIVING PIT (COCKPIT)" inset!)
+		makeBoatPart({ name = "DrivingPitTopRail_" .. (if s < 0 then "L" else "R"), size = Vector3.new(0.24, 0.16, 6.02), cf = originCF * CFrame.new(s * 2.42, pitFloorY + 2.22, 11.65), color = C_OAK_LIGHT, parent = model })
+		for _, bz in ipairs({ 9.5, 10.6, 11.7, 12.8, 13.9 }) do
+			makeBoatPart({ name = "DrivingPitBaluster_" .. (if s < 0 then "L" else "R"), size = Vector3.new(0.16, 0.62, 0.16), cf = originCF * CFrame.new(s * 2.42, pitFloorY + 1.88, bz), color = C_OAK_MID, parent = model })
+		end
 		for _, cz in ipairs({ 8.72, 14.62 }) do
-			makeBoatPart({ name = "DrivingPitBrassPost", size = Vector3.new(0.28, 0.42, 0.28), cf = originCF * CFrame.new(s * 2.42, pitFloorY + 1.72, cz), color = C_BRASS, material = Enum.Material.Metal, parent = model })
+			makeBoatPart({ name = "DrivingPitBrassPost", size = Vector3.new(0.28, 0.76, 0.28), cf = originCF * CFrame.new(s * 2.42, pitFloorY + 1.90, cz), color = C_BRASS, material = Enum.Material.Metal, parent = model })
 		end
 	end
 
@@ -3216,8 +3402,9 @@ local function buildRoyalSchoonerVoxels(originCF: CFrame, _info: BoatsConfig.Boa
 		end
 	end
 	addSchoonerBrassLantern("SchoonerBowLantern", Vector3.new(0, 4.45, -18.55), 24, 1.35, true, true)
-	addSchoonerBrassLantern("SchoonerSternLanternL", Vector3.new(-3.8, 4.95, 17.02), 24, 1.30, false, false)
-	addSchoonerBrassLantern("SchoonerSternLanternR", Vector3.new(3.8, 4.95, 17.02), 24, 1.30, false, false)
+	addSchoonerBrassLantern("SchoonerSternLanternL", Vector3.new(-3.95, 5.05, 17.22), 24, 1.30, false, false)
+	addSchoonerBrassLantern("SchoonerSternLanternC", Vector3.new(0, 5.25, 17.34), 28, 1.45, false, true)
+	addSchoonerBrassLantern("SchoonerSternLanternR", Vector3.new(3.95, 5.05, 17.22), 24, 1.30, false, false)
 	addSchoonerBrassLantern("SchoonerDeckLantern", Vector3.new(0, 5.45, 2.25), 30, 1.40, false, true)
 	addSchoonerBrassLantern("SchoonerForemastLantern", Vector3.new(0, 18.2, -7.85), 30, 1.45, false, false)
 	addSchoonerBrassLantern("SchoonerMainmastLantern", Vector3.new(0, 20.4, 3.45), 34, 1.50, false, true)

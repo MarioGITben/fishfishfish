@@ -372,9 +372,7 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 
 			local giantTier = if roll.sizeTier then SizeTiers.ById[roll.sizeTier] else nil
 			local challenge = RodsConfig.getCatchChallenge(roll.rarity, liveData.equippedRod, liveLvl, current.isFirstCatch, giantTier)
-			local effectiveAutoInterval = if playerAutoFish
-				then RodsConfig.getAutoFishReelInterval(liveData.equippedRod, liveLvl)
-				else (challenge.autoTapInterval or RodsConfig.getAutoFishReelInterval(liveData.equippedRod, liveLvl))
+			local effectiveAutoInterval = RodsConfig.getAutoFishReelInterval(liveData.equippedRod, liveLvl)
 			current.phase = "Biting"
 			local biteNow = os.clock()
 			current.biteStartTime = biteNow
@@ -392,7 +390,7 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 			current.thrashPeriod = challenge.thrashPeriod
 			current.thrashDuration = challenge.thrashDuration
 			current.thrashMult = challenge.thrashMult
-			current.canAutoTap = (challenge.canAutoTap == true) or playerAutoFish
+			current.canAutoTap = playerAutoFish
 			current.autoTapInterval = effectiveAutoInterval
 			current.extraPearlChance = extraPearlChance
 
@@ -462,14 +460,17 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 		return -- invalid / forged token rejected silently
 	end
 
-	-- Separate rate-limit buckets for Manual vs Auto-Reel so simultaneous manual + auto taps NEVER collide or silently drop!
+	-- Separate rate-limit buckets for Manual vs Auto-Fish so simultaneous taps never collide!
+	-- Auto-Tap button is retired: server strictly requires Auto-Fish (settings.autoFish == true) for auto-reel ticks.
 	if isAuto then
 		local liveData = DataService.get(player)
 		local liveAutoFish = liveData ~= nil and type(liveData.settings) == "table" and liveData.settings.autoFish == true
-		if not current.canAutoTap and not liveAutoFish then
-			return -- server-authoritative guard: cannot spoof auto-reel unless Auto-Fishing or high-tier Auto-Tap is active
+		if not liveAutoFish then
+			return -- server-authoritative guard: cannot spoof auto-reel when Auto-Fish is OFF
 		end
-		if not RateLimiter.allow(player, "ReelAuto", FishingService.getAutoReelMinInterval(current.autoTapInterval)) then
+		local liveLvl = DataService.getRodLevel(liveData :: any, (liveData :: any).equippedRod)
+		local autoInterval = RodsConfig.getAutoFishReelInterval((liveData :: any).equippedRod, liveLvl)
+		if not RateLimiter.allow(player, "ReelAuto", FishingService.getAutoReelMinInterval(autoInterval)) then
 			return
 		end
 	else
@@ -519,7 +520,7 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 	local gain = (current.tapGainPct or 0.20) * (if streakActive then 1.20 elseif isAuto then 0.88 else 1.0)
 	current.progress = math.min(1.0, current.progress + gain)
 
-	if current.progress < 0.999 then
+	if current.progress < 0.985 then
 		-- Sync authoritative Tug-of-War progress back to client!
 		Net.get("ReelProgress"):FireClient(player, {
 			token = current.token,
@@ -564,10 +565,9 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 		return
 	end
 
-	-- Post-hook safety gate: if Auto-Fishing is ON and the player tightened their filter while a fish was mid-bite,
-	-- enforce the skip right here so filtered tiers (e.g. Common Brick Perch) can NEVER slip into the Bag!
+	-- Post-hook safety gate: ONLY applies when Auto-Fishing is strictly ON (manual catches are NEVER filter-skipped!)
 	local autoFishNow = type(data.settings) == "table" and data.settings.autoFish == true
-	if (autoFishNow or isAuto) and RodsConfig.canUseCatchFilter(data.equippedRod) then
+	if autoFishNow and RodsConfig.canUseCatchFilter(data.equippedRod) then
 		local normFilter = CatchFilter.normalize(data.catchFilter)
 		if CatchFilter.isActive(normFilter) then
 			local idxEntry = if type(data.index) == "table" then data.index[roll.fishId] else nil
@@ -585,6 +585,7 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 					minWeight = normFilter.minWeight,
 					reason = skipReason or "Rarity",
 					splashPos = splashPos,
+					endedBite = true,
 				})
 				return
 			end

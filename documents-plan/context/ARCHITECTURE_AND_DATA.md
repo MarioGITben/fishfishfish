@@ -31,7 +31,7 @@
   - Aquarium: `AquariumLevel`, `AquariumCount`, `AquariumCapacity`, `AquariumBonusPct`, `AquariumFishJson` (JSON, max 14 swimmers)
   - Storage Chest: `ChestLevel (0..4)`, `ChestCount`, `ChestCapacity`
   - Side-Space Showcase: `OwnerLevel`, `TopOwnedRodsJson` (JSON, top 3 owned `{ id, level }`), `TrophyFishId`
-- **Global (`workspace`)**: `InDemandFishId`, `InDemandEndsAt`, `IsNightTide`, `NightTideRemaining`.
+- **Global (`workspace`)**: `InDemandFishId`, `InDemandEndsAt`, `IsNightTide`, `NightTideRemaining`, `SunriseBlend`, `SunsetBlend`, `SkyPhase`, `WorldCycleEpochServerTime`.
 - **Player attributes**: `ActiveLuckBoost`, `HasNewTitle` (client).
 
 ---
@@ -72,7 +72,7 @@ Booted sequentially in `src/server/init.server.luau` (`Init()` all → `Start()`
 14. `QuestService` — Sequential 5-step starter tutorial + **11 level-reactive progressive story chapters** (`ClaimStoryQuest`, culminating in `"Next Quest: ???"`) + 3 repeatable Harbor Missions (`Catch10`, `Sell10`, `CatchRare`).
 15. `BountyService` — Rotating Rare+ Fish Bounty (manual/auto rods only; awards Coins + 1 Pearl).
 16. `IdleService` — Offline earnings strictly gated by Harbor Shop `OfflineCap` (`2h`–`4h`) + per-net fixed caps (`min(offlineCap, net.capHours)`) & `netLevels` scooping (`240s`/rod catch, `300s`/net haul), completely decoupled from the in-game Quartermaster Auto-Collect Pass.
-17. `WorldCycleService` — `7m` Day / `3m` Night Tide lighting cycle (`1.5×` net speed + 3 Night Glow fish).
+17. `WorldCycleService` — Authoritative `7m` Day (`5.2 → 18.6` Sunrise/Midday/Sunset) / `3m` Night Tide (`18.6 → 24/0 → 5.2`, `1.5×` net speed + 3 Night Glow fish) cycle delegating to shared `WorldCycleMath.luau`; publishes `WorldCycleEpochServerTime` so clients interpolate `Lighting.ClockTime` & sky visuals at 60–144 FPS with zero 1s stalls.
 18. `IndexRewardService` — 6 Fish Index milestones (Coins, Pearls, exclusive `PrismaticIndexRod`).
 19. `DailyRewardService` — 7-day calendar (24h cooldown / 48h grace) & drinkable Luck Potion activation.
 20. `FusionService` — Atomic 3-identical-fish fusion (`70%` avg weight floor, `18%` non-event mutation roll, max 2 stacked).
@@ -85,9 +85,9 @@ Booted sequentially in `src/server/init.server.luau` (`Init()` all → `Start()`
 - `src/server/Services/RollService.luau` — Pure roll math (`rollCatch`, `rollRarity` with shared `RarityConfig.LuckSlope = 0.30` & optional `rareBoost`, `rollMutation`, `rollPearlDrop`, `computeValue`, `computeMutationMultiplier`, `getMythicChance`).
 - `src/server/Util/RateLimiter.luau` — `RateLimiter.allow(player, key, cooldownSec)`.
 
-*Shared Utilities (`src/shared/Util/`, 11 Files)*:
-- Logic/Helpers: `CatchRates.luau` (mirrors `RollService` for UI % chances), `CatchFilter.luau` (unified Rarity + Min Weight `kg` + Mutated/Giant/New-Index/Active-Bounty safety auto-skip evaluator & HUD summarizer), `WaterCheck.luau` (6-layer open-water cast validator), `Format.luau` (`money`/`weight`/`duration`), `WeightedRandom.luau` (`pick`/`uniform`), `Pool.luau` (generic object pool).
-- 3D Asset Builders *(details in `WORLD_AND_ASSETS.md`)*: `VoxelFishEngine.luau`, `BrickFishBuilder.luau`, `MagicaVoxelKit.luau`, `RodModelBuilder.luau`, `BoatBuilder.luau`, `HarborPropBuilder.luau`.
+*Shared Utilities (`src/shared/Util/`, 13 Files)*:
+- Logic/Helpers: `CatchRates.luau` (mirrors `RollService` for UI % chances), `CatchFilter.luau` (unified Rarity + Min Weight `kg` + Mutated/Giant/New-Index/Active-Bounty safety auto-skip evaluator & HUD summarizer), `WaterCheck.luau` (6-layer open-water cast validator), `WorldCycleMath.luau` (shared continuous 24h Sunrise/Day/Sunset/Night cycle evaluator & skybox packs), `Format.luau` (`money`/`weight`/`duration`), `WeightedRandom.luau` (`pick`/`uniform`), `Pool.luau` (generic object pool).
+- 3D Asset Builders *(details in `WORLD_AND_ASSETS.md`)*: `VoxelFishEngine.luau`, `BrickFishBuilder.luau`, `MagicaVoxelKit.luau`, `RodModelBuilder.luau`, `BoatBuilder.luau`, `MarketStallBuilder.luau`, `HarborPropBuilder.luau`.
 
 ---
 
@@ -99,9 +99,9 @@ Booted sequentially in `src/server/init.server.luau` (`Init()` all → `Start()`
 
 ### Client Controllers (`src/client/Controllers/`)
 - **Core HUD & Prompts**: `LoadingScreenController`, `HudController` (Clean Dark Voxel 0px HUD w/ top-left Cash, Pearls & **passive non-clickable `2× Cash` countdown chip** [action button removed — `2× Cash` is sold exclusively at the plot Harbor Quartermaster!], merged top-right bar w/ `OfflineCapChip` + `⚡ Auto-Idle` + `TideChip` + Potion pill, floating right-side `Quests` tracker, `SideToastCard`, bottom EXP bar, tab-scoped Harbor Shop & Quartermaster, `wirePrompt` incl. `ChestPrompt`), `PcHotbarController`, `ContextActionController`, `CustomPromptController` (incl. `ChestPrompt` & Bag+Chest `StockMarketPrompt`), `FlexHotbarController`.
-- **Fishing & Movement**: `FishingController` (harder Tug-of-War bar w/ Rare+ **0.45s Thrash Telegraph & Thrash Surges**, live color-coded **Hold Chance % + Manual Hot Streak bonus**, `LineSnapped` feedback, Lv.1+ Player Auto-Fishing `[Z]` + Catch Filter pill + held-Rod `[1]` guard), `CatchPopupController`, `SprintController`, `BoatAndSharkController` (co-op boat HUD + left boost bar + top-left circular compass + **offshore `👻 COURIER` HUD button** [strictly visible when `chestLevel >= 1` & Boat Tier 3+] + **live-tracking Ghost Courier Skiff fade-in/approach/load/drift-away/fade-out animation** + **Stalker Great White Shark `Emerging → Tailgating ↔ Flanking (smooth banking reverse sidestep) → Circling → Diving`** predator state machine + Poseidon whirlpool VFX), `BoatMotionController`.
+- **Fishing & Movement**: `FishingController` (3-band zero-overlap Tug-of-War Reeling Bar w/ Rare+ **0.45s Thrash Telegraph & Thrash Surges**, live color-coded **Hold Chance % + Manual Hot Streak bonus**, smooth server progress reconciliation, post-hook `FilterSkipped` & `biteWindowEnd + 1.5s` stuck-state recovery, `LineSnapped` feedback, **unified Lv.1+ Player Auto-Fishing `[Z]` with live cadence pill [Auto-Tap button retired]** + Catch Filter pill + held-Rod `[1]` guard), `CatchPopupController`, `SprintController`, `BoatAndSharkController` (co-op boat HUD + left boost bar + top-left circular compass + **offshore `👻 COURIER` HUD button** [strictly visible when `chestLevel >= 1` & Boat Tier 3+] + **live-tracking Ghost Courier Skiff fade-in/approach/load/drift-away/fade-out animation** + **Stalker Great White Shark `Emerging → Tailgating ↔ Flanking (smooth banking reverse sidestep) → Circling → Diving`** predator state machine + Poseidon whirlpool VFX), `BoatMotionController`.
 - **Plot & World Visuals**: `PlotController` (all 8 plots' 3D Auto-Rods, unified Pier Net, Quartermaster NPC, Aquarium swimmers, Bucket, **purchasable 4-tier 3D MagicaVoxel Storage Chest** w/ delivery lid-pop burst, Market upgrades Lv.1–10, Cash pile, side-space showcase, pooled NPC shoppers w/ **`🛒 BIG BUYER!` approach cue & `🔥 BOUGHT OUT!` multi-coin fountain celebrations**), `PlotUpgradeController`, `DioramaMotionController`, `EffectsController`.
-- **Feature Panels**: `BagController` (multi-tab pixel-RPG Inventory + offshore **Ghost Courier** footer button / unlock hint), `ChestController` (Lv.0 Buy Pad card → Lv.1–4 Storage Chest modal w/ `Store Bag`, 1-tap `Stock Stall`, `Fill Bag`, `Auto-Stall` toggle & 3D fish list), `IndexController`, `AquariumController`, `AutoRodController`, `DailyRewardController`, `LeaderboardController`, `TeleportController`, `QuestController`.
+- **Feature Panels**: `BagController` (multi-tab pixel-RPG Inventory with **inline 3D `ViewportFrame` model previews & subtle hover-spin** on `Rods` [at live upgrade level], `Boats`, `Gear` [Bag, Stall, Bucket, Storage Chest, Aquarium, Trawl Net, Potions], `Titles` [all 6 3D prestige crests], and Inventory Hotbar Slot `[1]` via `ShopPreviewBuilder` — strictly zero showroom modal/360° controls in Inventory + offshore **Ghost Courier** footer button / unlock hint), `ChestController` (Lv.0 Buy Pad card → Lv.1–4 Storage Chest modal w/ `Store Bag`, 1-tap `Stock Stall`, `Fill Bag`, `Auto-Stall` toggle & 3D fish list), `IndexController`, `AquariumController`, `AutoRodController`, `DailyRewardController`, `LeaderboardController`, `TeleportController`, `QuestController`.
 
 ### UI Helpers (`src/client/UI/`) & `DisplayOrder` Stack
 

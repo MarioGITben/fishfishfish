@@ -229,40 +229,41 @@ local THEMES: { [string]: RodTheme } = {
 		outlineColor = Color3.fromRGB(28, 18, 10),
 	},
 
-	-- 6. Prismatic Index Rod (exact blueprint: Carbon Black quilted grip, Brushed Silver/Gunmetal seat w/ Teal Anodized collar, Iridescent Prismatic faceted blank!)
+	-- 6. Prismatic Index Rod (Reference Blueprint: Winged Golden Sunburst Pommel, Rainbow Crystal Shaft w/ Gold Collars, 4-Point Golden Starburst Tip!)
 	PrismaticIndexRod = {
 		id = "PrismaticIndexRod",
 		archetype = "PierSpinning",
 		guidesOnTop = true,
-		buttColor = Color3.fromRGB(36, 40, 48),
-		gripColorA = Color3.fromRGB(42, 46, 56),
-		gripColorB = Color3.fromRGB(64, 68, 80),
-		wrapColor = Color3.fromRGB(42, 168, 178),
-		wrapAccent = Color3.fromRGB(204, 214, 226),
-		seatColor = Color3.fromRGB(186, 196, 210),
+		buttColor = Color3.fromRGB(246, 198, 62),
+		buttMat = Enum.Material.Metal,
+		gripColorA = Color3.fromRGB(58, 36, 118),
+		gripColorB = Color3.fromRGB(82, 46, 152),
+		wrapColor = Color3.fromRGB(255, 212, 74),
+		wrapAccent = Color3.fromRGB(96, 240, 255),
+		seatColor = Color3.fromRGB(246, 198, 62),
 		seatMat = Enum.Material.Metal,
-		reelBody = Color3.fromRGB(62, 74, 88),
-		reelMetal = Color3.fromRGB(204, 214, 226),
-		reelLine = Color3.fromRGB(68, 228, 232),
+		reelBody = Color3.fromRGB(246, 198, 62),
+		reelMetal = Color3.fromRGB(255, 224, 108),
+		reelLine = Color3.fromRGB(118, 246, 255),
 		reelLineNeon = true,
-		blankLowerA = Color3.fromRGB(224, 238, 252),
-		blankLowerB = Color3.fromRGB(108, 232, 255),
-		blankUpperA = Color3.fromRGB(204, 152, 255),
-		blankUpperB = Color3.fromRGB(142, 248, 224),
+		blankLowerA = Color3.fromRGB(122, 64, 248),
+		blankLowerB = Color3.fromRGB(52, 238, 255),
+		blankUpperA = Color3.fromRGB(255, 212, 62),
+		blankUpperB = Color3.fromRGB(255, 78, 198),
 		prismaticBlank = true,
-		ferruleColor = Color3.fromRGB(196, 208, 222),
+		ferruleColor = Color3.fromRGB(248, 198, 62),
 		ferruleMat = Enum.Material.Metal,
-		guideFrame = Color3.fromRGB(204, 214, 226),
-		guideBind = Color3.fromRGB(42, 168, 178),
-		tipColor = Color3.fromRGB(210, 222, 236),
-		glowColor = Color3.fromRGB(122, 242, 255),
-		sparkleColorA = Color3.fromRGB(112, 240, 255),
-		sparkleColorB = Color3.fromRGB(216, 148, 255),
-		baseSparkles = 18,
-		trailColorA = Color3.fromRGB(112, 240, 255),
-		trailColorB = Color3.fromRGB(216, 148, 255),
-		tipLightRange = 13,
-		outlineColor = Color3.fromRGB(14, 18, 32),
+		guideFrame = Color3.fromRGB(248, 198, 62),
+		guideBind = Color3.fromRGB(224, 88, 255),
+		tipColor = Color3.fromRGB(255, 226, 92),
+		glowColor = Color3.fromRGB(255, 232, 112),
+		sparkleColorA = Color3.fromRGB(96, 244, 255),
+		sparkleColorB = Color3.fromRGB(255, 112, 224),
+		baseSparkles = 22,
+		trailColorA = Color3.fromRGB(255, 218, 72),
+		trailColorB = Color3.fromRGB(96, 244, 255),
+		tipLightRange = 0,
+		outlineColor = Color3.fromRGB(18, 14, 38),
 	},
 }
 
@@ -449,114 +450,248 @@ local function assembleRod(
 	------------------------------------------------------------------------
 	-- 1. BUTT CAP & REAR GRIP (z = +1.18 .. +0.15)
 	------------------------------------------------------------------------
-	if isBaitcaster then
-		-- Slotted offshore Gimbal Butt Cap (Coral Pink + Metallic Silver ring)
-		attachPart(root, makeVoxelPart("ButtGimbal", Vector3.new(0.42, 0.42, 0.24), theme.buttColor, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, buttZ), parent, anchored)
-		attachPart(root, makeVoxelPart("ButtGimbalSlot", Vector3.new(0.44, 0.14, 0.14), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0, 0, buttZ + 0.08), parent, anchored)
-		attachPart(root, makeVoxelPart("ButtCollar", Vector3.new(0.44, 0.44, 0.10), theme.wrapColor, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, buttZ - 0.16), parent, anchored)
-	elseif theme.buttMat == Enum.Material.Metal then
-		-- Weighted Brass/Gold pommel butt cap (CaptainRod / GoldenBrickRod)
-		attachPart(root, makeVoxelPart("ButtPommel", Vector3.new(0.46, 0.46, 0.26), theme.buttColor, Enum.Material.Metal, anchored, 0.14), CFrame.new(0, 0, buttZ), parent, anchored)
-		attachPart(root, makeVoxelPart("ButtTrim", Vector3.new(0.48, 0.48, 0.10), theme.wrapAccent, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, buttZ - 0.17), parent, anchored)
-	else
-		-- Classic rounded rubber/metal butt cap (Wooden Pier / Teal Spinner / Prismatic Index)
-		attachPart(root, makeVoxelPart("ButtCap", Vector3.new(0.42, 0.42, 0.22), theme.buttColor, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, buttZ), parent, anchored)
-		attachPart(root, makeVoxelPart("ButtRing", Vector3.new(0.44, 0.44, 0.09), theme.ferruleColor, theme.ferruleMat, anchored), CFrame.new(0, 0, buttZ - 0.15), parent, anchored)
-	end
-
-	if isSplit then
-		-- Teal Spinner Split-Grip: compact rear butt foam -> sleek exposed Slate Carbon stem -> contoured mid EVA grip!
-		attachPart(root, makeVoxelPart("SplitRearFoam", Vector3.new(0.38, 0.38, 0.34), theme.gripColorA, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, 0.88), parent, anchored)
-		attachPart(root, makeVoxelPart("SplitCarbonStem", Vector3.new(0.22, 0.22, 0.56), theme.wrapAccent, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, 0.44), parent, anchored)
-		attachPart(root, makeVoxelPart("SplitMidGrip", Vector3.new(0.38, 0.38, 0.42), theme.gripColorA, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, -0.02), parent, anchored)
-		attachPart(root, makeVoxelPart("SplitMintRing", Vector3.new(0.40, 0.40, 0.08), theme.wrapColor, Enum.Material.Neon, anchored), CFrame.new(0, 0, 0.19), parent, anchored)
-	else
-		-- Full contoured sculpted rear grip with alternating grain / masonry-brick bands!
-		for i = 0, 4 do
-			local z = 0.92 - i * 0.20
-			local w = 0.40 - i * 0.01
-			local col = if (i % 2 == 0) then theme.gripColorA else theme.gripColorB
-			attachPart(root, makeVoxelPart("GripSeg_" .. i, Vector3.new(w, w, 0.19), col, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, z), parent, anchored)
-		end
-		-- Signature decorative thread wrap band (Seafoam-Teal on Wooden Pier, Sea Foam White on Coral, Navy/Gold on Captain, Gold on Brick, Teal on Prismatic!)
-		attachPart(root, makeVoxelPart("DecorWrapA", Vector3.new(0.39, 0.39, 0.18), theme.wrapColor, if isPrismatic then Enum.Material.Neon else Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, -0.08), parent, anchored)
-		attachPart(root, makeVoxelPart("DecorWrapB", Vector3.new(0.41, 0.41, 0.07), theme.wrapAccent, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, -0.19), parent, anchored)
-	end
-
-	------------------------------------------------------------------------
-	-- 2. REEL SEAT, LOCKING COLLARS & FOREGRIP (z = -0.25 .. -1.05)
-	------------------------------------------------------------------------
-	local seatZ = -0.56
-	local seatMat = theme.seatMat or Enum.Material.Metal
-	attachPart(root, makeVoxelPart("SeatNutBack", Vector3.new(0.44, 0.44, 0.12), theme.seatColor, seatMat, anchored, 0.12), CFrame.new(0, 0, seatZ + 0.28), parent, anchored)
-	attachPart(root, makeVoxelPart("SeatBarrel", Vector3.new(0.36, 0.36, 0.46), theme.seatColor, seatMat, anchored, 0.10), CFrame.new(0, 0, seatZ), parent, anchored)
-	attachPart(root, makeVoxelPart("SeatNutFront", Vector3.new(0.44, 0.44, 0.12), theme.seatColor, seatMat, anchored, 0.12), CFrame.new(0, 0, seatZ - 0.28), parent, anchored)
-
-	-- Foregrip ahead of reel seat
-	attachPart(root, makeVoxelPart("ForegripA", Vector3.new(0.36, 0.36, 0.24), theme.gripColorA, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, -0.98), parent, anchored)
-	local foreCollar = attachPart(root, makeVoxelPart("ForegripCollar", Vector3.new(0.38, 0.38, 0.10), theme.ferruleColor, theme.ferruleMat, anchored, 0.12), CFrame.new(0, 0, -1.14), parent, anchored)
 	local auraBaseAtt: Attachment? = nil
 	local auraBaseAttB: Attachment? = nil
-	local wantsShaftRibbon = isPrismatic or isGold or (rodLevel >= 4) or (rodInfo.order >= 4 and rodLevel >= 3)
-	if wantsShaftRibbon then
-		-- Keep local +X perpendicular to the -Z rod shaft (+45 deg / -45 deg roll) so CurveSize0/1 weave a true 3D double-helix!
+	local wantsShaftRibbon = isPrismatic or isGold or (rodInfo.order >= 2) or (rodLevel >= 3)
+
+	if isPrismatic then
+		-- PRISMATIC ROD BLUEPRINT POMMEL & WINGED GOLDEN SUNBURST MEDALLION!
+		local C_GOLD = Color3.fromRGB(248, 198, 62)
+		local C_GOLD_BRIGHT = Color3.fromRGB(255, 228, 112)
+		local C_GOLD_DEEP = Color3.fromRGB(198, 142, 34)
+		local pommelCenterZ = 0.72
+
+		-- Sharp Golden Diamond Pommel Spike at base (+Z)
+		attachPart(root, makeVoxelPart("PrismPommelSpikeA", Vector3.new(0.28, 0.28, 0.34), C_GOLD, Enum.Material.Metal, anchored, 0.16), CFrame.new(0, 0, buttZ + 0.10) * CFrame.Angles(0, 0, math.rad(45)), parent, anchored)
+		attachPart(root, makeVoxelPart("PrismPommelSpikeTip", Vector3.new(0.14, 0.14, 0.28), C_GOLD_BRIGHT, Enum.Material.Neon, anchored), CFrame.new(0, 0, buttZ + 0.32) * CFrame.Angles(0, 0, math.rad(45)), parent, anchored)
+
+		-- Ornate Geared Golden Sunburst Medallion Housing framing a Faceted Prismatic Crystal Lens!
+		attachPart(root, makeVoxelPart("SunburstRingA", Vector3.new(0.76, 0.76, 0.26), C_GOLD, Enum.Material.Metal, anchored, 0.18), CFrame.new(0, 0, pommelCenterZ), parent, anchored)
+		attachPart(root, makeVoxelPart("SunburstRingB", Vector3.new(0.76, 0.76, 0.24), C_GOLD_DEEP, Enum.Material.Metal, anchored, 0.15), CFrame.new(0, 0, pommelCenterZ) * CFrame.Angles(0, 0, math.rad(45)), parent, anchored)
+		-- 4 sculpted sunburst cardinal crown teeth
+		for _, ang in ipairs({ 0, 90, 180, 270 }) do
+			local rad = math.rad(ang)
+			attachPart(
+				root,
+				makeVoxelPart("SunburstTooth_" .. tostring(ang), Vector3.new(0.16, 0.22, 0.18), C_GOLD_BRIGHT, Enum.Material.Metal, anchored, 0.18),
+				CFrame.new(math.cos(rad) * 0.44, math.sin(rad) * 0.44, pommelCenterZ) * CFrame.Angles(0, 0, rad),
+				parent,
+				anchored
+			)
+		end
+		-- Faceted glowing Prismatic Crystal Core Lens inside the Sunburst Medallion!
+		local coreLens = attachPart(
+			root,
+			makeVoxelPart("PrismCoreLens", Vector3.new(0.42, 0.42, 0.32), Color3.fromRGB(118, 246, 255), Enum.Material.Neon, anchored),
+			CFrame.new(0, 0, pommelCenterZ) * CFrame.Angles(0, 0, math.rad(45)),
+			parent,
+			anchored
+		)
+		CollectionService:AddTag(coreLens, "PrismaticRodNeon")
+		attachPart(
+			root,
+			makeVoxelPart("PrismCoreStar", Vector3.new(0.24, 0.24, 0.36), Color3.fromRGB(255, 255, 255), Enum.Material.Neon, anchored),
+			CFrame.new(0, 0, pommelCenterZ),
+			parent,
+			anchored
+		)
+
+		-- Twin Sweeping Crystalline Prismatic Wing-Fins flaring symmetrically Port & Starboard (-X / +X)!
+		local wingColors = {
+			Color3.fromRGB(255, 92, 214), -- Outer magenta feather crystal
+			Color3.fromRGB(92, 238, 255), -- Mid prism cyan crystal
+			Color3.fromRGB(168, 98, 255), -- Inner cosmic violet crystal
+		}
+		for _, side in ipairs({ -1, 1 }) do
+			local tag = if side < 0 then "L" else "R"
+			-- Golden wing root mount
+			attachPart(
+				root,
+				makeVoxelPart("WingMount_" .. tag, Vector3.new(0.24, 0.22, 0.30), C_GOLD, Enum.Material.Metal, anchored, 0.16),
+				CFrame.new(side * 0.46, 0, pommelCenterZ - 0.08) * CFrame.Angles(0, side * math.rad(-18), 0),
+				parent,
+				anchored
+			)
+			-- 3 fanned prismatic crystal wing blades sweeping upward/forward along -Z!
+			for wIdx = 1, 3 do
+				local bladeLen = 0.78 - (wIdx - 1) * 0.14
+				local outX = side * (0.64 + (wIdx - 1) * 0.14)
+				local shiftZ = pommelCenterZ - 0.14 - (wIdx - 1) * 0.18
+				local yawDeg = side * (36 - (wIdx - 1) * 9)
+				local wingBlade = attachPart(
+					root,
+					makeVoxelPart("PrismWing_" .. tag .. tostring(wIdx), Vector3.new(0.14, 0.22 - (wIdx - 1) * 0.03, bladeLen), wingColors[wIdx], Enum.Material.Neon, anchored),
+					CFrame.new(outX, (wIdx - 2) * 0.06, shiftZ) * CFrame.Angles(0, math.rad(yawDeg), math.rad(side * 12)),
+					parent,
+					anchored
+				)
+				CollectionService:AddTag(wingBlade, "PrismaticRodNeon")
+			end
+		end
+
+		-- Twin glowing soft-gradient Prismatic Halo Rings around the pommel base (via delicate Beam arcs, zero chunky rings!)
+		local haloHost = attachPart(
+			root,
+			makeVoxelPart("PrismBaseHaloAnchor", Vector3.new(0.2, 0.2, 0.2), C_GOLD, Enum.Material.SmoothPlastic, anchored),
+			CFrame.new(0, 0, pommelCenterZ + 0.10),
+			parent,
+			anchored
+		)
+		haloHost.Transparency = 1
+		local hRad = 0.78
+		local ha0 = Instance.new("Attachment")
+		ha0.Position = Vector3.new(-hRad, 0, 0)
+		ha0.CFrame = CFrame.new(-hRad, 0, 0) * CFrame.Angles(0, 0, math.rad(90))
+		ha0.Parent = haloHost
+		local ha1 = Instance.new("Attachment")
+		ha1.Position = Vector3.new(hRad, 0, 0)
+		ha1.CFrame = CFrame.new(hRad, 0, 0) * CFrame.Angles(0, 0, math.rad(-90))
+		ha1.Parent = haloHost
+		for hIdx = 1, 2 do
+			local sign = if hIdx == 1 then 1 else -1
+			local hb = Instance.new("Beam")
+			hb.Name = "PrismBaseHalo_" .. tostring(hIdx)
+			hb.Attachment0 = ha0
+			hb.Attachment1 = ha1
+			hb.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 92, 214)),
+				ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 232, 112)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(92, 240, 255)),
+			})
+			hb.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.55),
+				NumberSequenceKeypoint.new(0.5, 0.12),
+				NumberSequenceKeypoint.new(1, 0.55),
+			})
+			hb.Width0 = 0.12
+			hb.Width1 = 0.12
+			hb.Segments = 16
+			hb.CurveSize0 = sign * hRad * 1.32
+			hb.CurveSize1 = sign * hRad * 1.32
+			hb.LightEmission = 1
+			hb.LightInfluence = 0
+			hb.FaceCamera = true
+			hb.Parent = haloHost
+		end
+
+		-- Sleek indigo-gold crystal grip & gold collar leading into the rainbow shaft (z = +0.20 .. -1.14)
+		for i = 0, 3 do
+			local z = 0.18 - i * 0.28
+			local col = if (i % 2 == 0) then theme.gripColorA else theme.gripColorB
+			attachPart(root, makeVoxelPart("PrismGrip_" .. i, Vector3.new(0.36, 0.36, 0.25), col, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, z), parent, anchored)
+		end
+		attachPart(root, makeVoxelPart("PrismGuardCollarA", Vector3.new(0.46, 0.46, 0.12), C_GOLD, Enum.Material.Metal, anchored, 0.18), CFrame.new(0, 0, 0.34), parent, anchored)
+		local foreCollar = attachPart(root, makeVoxelPart("ForegripCollar", Vector3.new(0.42, 0.42, 0.14), C_GOLD, Enum.Material.Metal, anchored, 0.18), CFrame.new(0, 0, -1.12), parent, anchored)
+
 		local att = Instance.new("Attachment")
 		att.Name = "AuraBase"
-		att.CFrame = CFrame.new(0, 0.04, -0.05) * CFrame.Angles(0, 0, math.rad(45))
+		att.CFrame = CFrame.new(0, 0.04, 0.18) * CFrame.Angles(0, 0, math.rad(45))
 		att.Parent = foreCollar
 		auraBaseAtt = att
 
 		local attB = Instance.new("Attachment")
 		attB.Name = "AuraBaseB"
-		attB.CFrame = CFrame.new(0, 0.04, -0.05) * CFrame.Angles(0, 0, math.rad(-45))
+		attB.CFrame = CFrame.new(0, 0.04, 0.18) * CFrame.Angles(0, 0, math.rad(-45))
 		attB.Parent = foreCollar
 		auraBaseAttB = attB
-	end
-
-	------------------------------------------------------------------------
-	-- 3. HANDCRAFTED SPINNING OR TOP-MOUNTED BAITCASTER REEL!
-	------------------------------------------------------------------------
-	local lineMat = if theme.reelLineNeon then Enum.Material.Neon else Enum.Material.SmoothPlastic
-	if isBaitcaster then
-		-- Under-seat Trigger Finger Hook (classic offshore casting rod!)
-		attachPart(root, makeVoxelPart("CastingTrigger", Vector3.new(0.14, 0.34, 0.16), theme.seatColor, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, -0.28, seatZ + 0.06) * CFrame.Angles(math.rad(-22), 0, 0), parent, anchored)
-
-		-- TOP-MOUNTED Coral Pink & Strike Orange Heavy Baitcaster Reel (+Y above seat!)
-		local ry = 0.42
-		attachPart(root, makeVoxelPart("BaitcasterFoot", Vector3.new(0.24, 0.14, 0.44), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0, 0.22, seatZ), parent, anchored)
-		-- Left & right sculpted Coral side plates
-		attachPart(root, makeVoxelPart("ReelPlateL", Vector3.new(0.22, 0.56, 0.62), theme.reelBody, Enum.Material.SmoothPlastic, anchored), CFrame.new(-0.28, ry, seatZ), parent, anchored)
-		attachPart(root, makeVoxelPart("ReelPlateR", Vector3.new(0.22, 0.56, 0.62), theme.reelBody, Enum.Material.SmoothPlastic, anchored), CFrame.new(0.28, ry, seatZ), parent, anchored)
-		-- Orange top bridge & thumb bar
-		attachPart(root, makeVoxelPart("ReelBridge", Vector3.new(0.46, 0.14, 0.32), theme.wrapAccent, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, ry + 0.24, seatZ - 0.08), parent, anchored)
-		-- Exposed metallic spool & Sea Foam White braided line core
-		attachPart(root, makeVoxelPart("ReelSpoolCore", Vector3.new(0.36, 0.36, 0.36), theme.reelLine, lineMat, anchored), CFrame.new(0, ry, seatZ - 0.04), parent, anchored)
-		attachPart(root, makeVoxelPart("ReelSpoolFrame", Vector3.new(0.42, 0.12, 0.42), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0, ry - 0.20, seatZ - 0.04), parent, anchored)
-		-- Star drag wheel + TWIN-KNOB POWER CRANK HANDLE on +X!
-		attachPart(root, makeVoxelPart("StarDrag", Vector3.new(0.10, 0.30, 0.30), theme.wrapAccent, Enum.Material.Metal, anchored), CFrame.new(0.42, ry, seatZ + 0.04), parent, anchored)
-		attachPart(root, makeVoxelPart("PowerCrankBar", Vector3.new(0.10, 0.12, 0.86), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0.50, ry, seatZ + 0.04) * CFrame.Angles(math.rad(28), 0, 0), parent, anchored)
-		attachPart(root, makeVoxelPart("PowerKnobA", Vector3.new(0.22, 0.22, 0.24), Color3.fromRGB(46, 52, 62), Enum.Material.SmoothPlastic, anchored), CFrame.new(0.58, ry + 0.22, seatZ - 0.30), parent, anchored)
-		attachPart(root, makeVoxelPart("PowerKnobACap", Vector3.new(0.24, 0.14, 0.14), theme.wrapAccent, Enum.Material.SmoothPlastic, anchored), CFrame.new(0.62, ry + 0.22, seatZ - 0.30), parent, anchored)
-		attachPart(root, makeVoxelPart("PowerKnobB", Vector3.new(0.22, 0.22, 0.24), Color3.fromRGB(46, 52, 62), Enum.Material.SmoothPlastic, anchored), CFrame.new(0.58, ry - 0.22, seatZ + 0.38), parent, anchored)
-		attachPart(root, makeVoxelPart("PowerKnobBCap", Vector3.new(0.24, 0.14, 0.14), theme.wrapAccent, Enum.Material.SmoothPlastic, anchored), CFrame.new(0.62, ry - 0.22, seatZ + 0.38), parent, anchored)
 	else
-		-- UNDER-MOUNTED (-Y) Heavy-Duty Handcrafted Spinning Reel (Wooden Pier / Teal / Captain / Golden Brick / Prismatic)!
-		local ry = -0.68
-		local rz = seatZ - 0.04
-		-- Curved reel stem attaching cleanly beneath the seat
-		attachPart(root, makeVoxelPart("ReelStem", Vector3.new(0.14, 0.44, 0.18), theme.reelBody, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, -0.34, seatZ + 0.06) * CFrame.Angles(math.rad(16), 0, 0), parent, anchored)
-		-- Main sculpted gear housing & rear drag cap
-		attachPart(root, makeVoxelPart("ReelBody", Vector3.new(0.38, 0.42, 0.56), theme.reelBody, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, ry, rz + 0.16), parent, anchored)
-		attachPart(root, makeVoxelPart("ReelDragCap", Vector3.new(0.24, 0.24, 0.16), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0, ry - 0.04, rz + 0.48), parent, anchored)
-		-- Front flanged spool + wound Seafoam/Mint/Gold line core + bail arch!
-		attachPart(root, makeVoxelPart("SpoolFlangeBack", Vector3.new(0.46, 0.46, 0.10), theme.reelMetal, Enum.Material.Metal, anchored, 0.14), CFrame.new(0, ry + 0.04, rz - 0.14), parent, anchored)
-		attachPart(root, makeVoxelPart("SpoolLine", Vector3.new(0.38, 0.38, 0.28), theme.reelLine, lineMat, anchored), CFrame.new(0, ry + 0.04, rz - 0.30), parent, anchored)
-		attachPart(root, makeVoxelPart("SpoolFlangeFront", Vector3.new(0.44, 0.44, 0.10), theme.reelMetal, Enum.Material.Metal, anchored, 0.14), CFrame.new(0, ry + 0.04, rz - 0.46), parent, anchored)
-		attachPart(root, makeVoxelPart("BailWire", Vector3.new(0.50, 0.07, 0.34), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0, ry + 0.26, rz - 0.24), parent, anchored)
-		-- Offset crank arm + ergonomic paddle knob on +X side!
-		attachPart(root, makeVoxelPart("CrankHub", Vector3.new(0.16, 0.18, 0.18), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0.24, ry, rz + 0.16), parent, anchored)
-		attachPart(root, makeVoxelPart("CrankArm", Vector3.new(0.08, 0.42, 0.10), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0.34, ry - 0.16, rz + 0.22) * CFrame.Angles(math.rad(-22), 0, 0), parent, anchored)
-		attachPart(root, makeVoxelPart("CrankKnob", Vector3.new(0.22, 0.16, 0.18), theme.buttColor, Enum.Material.SmoothPlastic, anchored), CFrame.new(0.44, ry - 0.34, rz + 0.28), parent, anchored)
+		if isBaitcaster then
+			-- Slotted offshore Gimbal Butt Cap (Coral Pink + Metallic Silver ring)
+			attachPart(root, makeVoxelPart("ButtGimbal", Vector3.new(0.42, 0.42, 0.24), theme.buttColor, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, buttZ), parent, anchored)
+			attachPart(root, makeVoxelPart("ButtGimbalSlot", Vector3.new(0.44, 0.14, 0.14), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0, 0, buttZ + 0.08), parent, anchored)
+			attachPart(root, makeVoxelPart("ButtCollar", Vector3.new(0.44, 0.44, 0.10), theme.wrapColor, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, buttZ - 0.16), parent, anchored)
+		elseif theme.buttMat == Enum.Material.Metal then
+			-- Weighted Brass/Gold pommel butt cap (CaptainRod / GoldenBrickRod)
+			attachPart(root, makeVoxelPart("ButtPommel", Vector3.new(0.46, 0.46, 0.26), theme.buttColor, Enum.Material.Metal, anchored, 0.14), CFrame.new(0, 0, buttZ), parent, anchored)
+			attachPart(root, makeVoxelPart("ButtTrim", Vector3.new(0.48, 0.48, 0.10), theme.wrapAccent, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, buttZ - 0.17), parent, anchored)
+		else
+			-- Classic rounded rubber/metal butt cap (Wooden Pier / Teal Spinner)
+			attachPart(root, makeVoxelPart("ButtCap", Vector3.new(0.42, 0.42, 0.22), theme.buttColor, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, buttZ), parent, anchored)
+			attachPart(root, makeVoxelPart("ButtRing", Vector3.new(0.44, 0.44, 0.09), theme.ferruleColor, theme.ferruleMat, anchored), CFrame.new(0, 0, buttZ - 0.15), parent, anchored)
+		end
+
+		if isSplit then
+			-- Teal Spinner Split-Grip: compact rear butt foam -> sleek exposed Slate Carbon stem -> contoured mid EVA grip!
+			attachPart(root, makeVoxelPart("SplitRearFoam", Vector3.new(0.38, 0.38, 0.34), theme.gripColorA, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, 0.88), parent, anchored)
+			attachPart(root, makeVoxelPart("SplitCarbonStem", Vector3.new(0.22, 0.22, 0.56), theme.wrapAccent, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, 0.44), parent, anchored)
+			attachPart(root, makeVoxelPart("SplitMidGrip", Vector3.new(0.38, 0.38, 0.42), theme.gripColorA, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, -0.02), parent, anchored)
+			attachPart(root, makeVoxelPart("SplitMintRing", Vector3.new(0.40, 0.40, 0.08), theme.wrapColor, Enum.Material.Neon, anchored), CFrame.new(0, 0, 0.19), parent, anchored)
+		else
+			-- Full contoured sculpted rear grip with alternating grain / masonry-brick bands!
+			for i = 0, 4 do
+				local z = 0.92 - i * 0.20
+				local w = 0.40 - i * 0.01
+				local col = if (i % 2 == 0) then theme.gripColorA else theme.gripColorB
+				attachPart(root, makeVoxelPart("GripSeg_" .. i, Vector3.new(w, w, 0.19), col, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, z), parent, anchored)
+			end
+			-- Signature decorative thread wrap band
+			attachPart(root, makeVoxelPart("DecorWrapA", Vector3.new(0.39, 0.39, 0.18), theme.wrapColor, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, -0.08), parent, anchored)
+			attachPart(root, makeVoxelPart("DecorWrapB", Vector3.new(0.41, 0.41, 0.07), theme.wrapAccent, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, -0.19), parent, anchored)
+		end
+
+		------------------------------------------------------------------------
+		-- 2. REEL SEAT, LOCKING COLLARS & FOREGRIP (z = -0.25 .. -1.05)
+		------------------------------------------------------------------------
+		local seatZ = -0.56
+		local seatMat = theme.seatMat or Enum.Material.Metal
+		attachPart(root, makeVoxelPart("SeatNutBack", Vector3.new(0.44, 0.44, 0.12), theme.seatColor, seatMat, anchored, 0.12), CFrame.new(0, 0, seatZ + 0.28), parent, anchored)
+		attachPart(root, makeVoxelPart("SeatBarrel", Vector3.new(0.36, 0.36, 0.46), theme.seatColor, seatMat, anchored, 0.10), CFrame.new(0, 0, seatZ), parent, anchored)
+		attachPart(root, makeVoxelPart("SeatNutFront", Vector3.new(0.44, 0.44, 0.12), theme.seatColor, seatMat, anchored, 0.12), CFrame.new(0, 0, seatZ - 0.28), parent, anchored)
+
+		-- Foregrip ahead of reel seat
+		attachPart(root, makeVoxelPart("ForegripA", Vector3.new(0.36, 0.36, 0.24), theme.gripColorA, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, 0, -0.98), parent, anchored)
+		local foreCollar = attachPart(root, makeVoxelPart("ForegripCollar", Vector3.new(0.38, 0.38, 0.10), theme.ferruleColor, theme.ferruleMat, anchored, 0.12), CFrame.new(0, 0, -1.14), parent, anchored)
+		if wantsShaftRibbon then
+			local att = Instance.new("Attachment")
+			att.Name = "AuraBase"
+			att.CFrame = CFrame.new(0, 0.04, -0.05) * CFrame.Angles(0, 0, math.rad(45))
+			att.Parent = foreCollar
+			auraBaseAtt = att
+
+			local attB = Instance.new("Attachment")
+			attB.Name = "AuraBaseB"
+			attB.CFrame = CFrame.new(0, 0.04, -0.05) * CFrame.Angles(0, 0, math.rad(-45))
+			attB.Parent = foreCollar
+			auraBaseAttB = attB
+		end
+
+		------------------------------------------------------------------------
+		-- 3. HANDCRAFTED SPINNING OR TOP-MOUNTED BAITCASTER REEL!
+		------------------------------------------------------------------------
+		local lineMat = if theme.reelLineNeon then Enum.Material.Neon else Enum.Material.SmoothPlastic
+		if isBaitcaster then
+			-- Under-seat Trigger Finger Hook (classic offshore casting rod!)
+			attachPart(root, makeVoxelPart("CastingTrigger", Vector3.new(0.14, 0.34, 0.16), theme.seatColor, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, -0.28, seatZ + 0.06) * CFrame.Angles(math.rad(-22), 0, 0), parent, anchored)
+
+			-- TOP-MOUNTED Coral Pink & Strike Orange Heavy Baitcaster Reel (+Y above seat!)
+			local ry = 0.42
+			attachPart(root, makeVoxelPart("BaitcasterFoot", Vector3.new(0.24, 0.14, 0.44), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0, 0.22, seatZ), parent, anchored)
+			attachPart(root, makeVoxelPart("ReelPlateL", Vector3.new(0.22, 0.56, 0.62), theme.reelBody, Enum.Material.SmoothPlastic, anchored), CFrame.new(-0.28, ry, seatZ), parent, anchored)
+			attachPart(root, makeVoxelPart("ReelPlateR", Vector3.new(0.22, 0.56, 0.62), theme.reelBody, Enum.Material.SmoothPlastic, anchored), CFrame.new(0.28, ry, seatZ), parent, anchored)
+			attachPart(root, makeVoxelPart("ReelBridge", Vector3.new(0.46, 0.14, 0.32), theme.wrapAccent, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, ry + 0.24, seatZ - 0.08), parent, anchored)
+			attachPart(root, makeVoxelPart("ReelSpoolCore", Vector3.new(0.36, 0.36, 0.36), theme.reelLine, lineMat, anchored), CFrame.new(0, ry, seatZ - 0.04), parent, anchored)
+			attachPart(root, makeVoxelPart("ReelSpoolFrame", Vector3.new(0.42, 0.12, 0.42), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0, ry - 0.20, seatZ - 0.04), parent, anchored)
+			attachPart(root, makeVoxelPart("StarDrag", Vector3.new(0.10, 0.30, 0.30), theme.wrapAccent, Enum.Material.Metal, anchored), CFrame.new(0.42, ry, seatZ + 0.04), parent, anchored)
+			attachPart(root, makeVoxelPart("PowerCrankBar", Vector3.new(0.10, 0.12, 0.86), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0.50, ry, seatZ + 0.04) * CFrame.Angles(math.rad(28), 0, 0), parent, anchored)
+			attachPart(root, makeVoxelPart("PowerKnobA", Vector3.new(0.22, 0.22, 0.24), Color3.fromRGB(46, 52, 62), Enum.Material.SmoothPlastic, anchored), CFrame.new(0.58, ry + 0.22, seatZ - 0.30), parent, anchored)
+			attachPart(root, makeVoxelPart("PowerKnobACap", Vector3.new(0.24, 0.14, 0.14), theme.wrapAccent, Enum.Material.SmoothPlastic, anchored), CFrame.new(0.62, ry + 0.22, seatZ - 0.30), parent, anchored)
+			attachPart(root, makeVoxelPart("PowerKnobB", Vector3.new(0.22, 0.22, 0.24), Color3.fromRGB(46, 52, 62), Enum.Material.SmoothPlastic, anchored), CFrame.new(0.58, ry - 0.22, seatZ + 0.38), parent, anchored)
+			attachPart(root, makeVoxelPart("PowerKnobBCap", Vector3.new(0.24, 0.14, 0.14), theme.wrapAccent, Enum.Material.SmoothPlastic, anchored), CFrame.new(0.62, ry - 0.22, seatZ + 0.38), parent, anchored)
+		else
+			-- UNDER-MOUNTED (-Y) Heavy-Duty Handcrafted Spinning Reel (Wooden Pier / Teal / Captain / Golden Brick)!
+			local ry = -0.68
+			local rz = seatZ - 0.04
+			attachPart(root, makeVoxelPart("ReelStem", Vector3.new(0.14, 0.44, 0.18), theme.reelBody, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, -0.34, seatZ + 0.06) * CFrame.Angles(math.rad(16), 0, 0), parent, anchored)
+			attachPart(root, makeVoxelPart("ReelBody", Vector3.new(0.38, 0.42, 0.56), theme.reelBody, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, ry, rz + 0.16), parent, anchored)
+			attachPart(root, makeVoxelPart("ReelDragCap", Vector3.new(0.24, 0.24, 0.16), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0, ry - 0.04, rz + 0.48), parent, anchored)
+			attachPart(root, makeVoxelPart("SpoolFlangeBack", Vector3.new(0.46, 0.46, 0.10), theme.reelMetal, Enum.Material.Metal, anchored, 0.14), CFrame.new(0, ry + 0.04, rz - 0.14), parent, anchored)
+			attachPart(root, makeVoxelPart("SpoolLine", Vector3.new(0.38, 0.38, 0.28), theme.reelLine, lineMat, anchored), CFrame.new(0, ry + 0.04, rz - 0.30), parent, anchored)
+			attachPart(root, makeVoxelPart("SpoolFlangeFront", Vector3.new(0.44, 0.44, 0.10), theme.reelMetal, Enum.Material.Metal, anchored, 0.14), CFrame.new(0, ry + 0.04, rz - 0.46), parent, anchored)
+			attachPart(root, makeVoxelPart("BailWire", Vector3.new(0.50, 0.07, 0.34), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0, ry + 0.26, rz - 0.24), parent, anchored)
+			attachPart(root, makeVoxelPart("CrankHub", Vector3.new(0.16, 0.18, 0.18), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0.24, ry, rz + 0.16), parent, anchored)
+			attachPart(root, makeVoxelPart("CrankArm", Vector3.new(0.08, 0.42, 0.10), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0.34, ry - 0.16, rz + 0.22) * CFrame.Angles(math.rad(-22), 0, 0), parent, anchored)
+			attachPart(root, makeVoxelPart("CrankKnob", Vector3.new(0.22, 0.16, 0.18), theme.buttColor, Enum.Material.SmoothPlastic, anchored), CFrame.new(0.44, ry - 0.34, rz + 0.28), parent, anchored)
+		end
 	end
 
 	------------------------------------------------------------------------
@@ -575,16 +710,20 @@ local function assembleRod(
 	local glowGuides = (rodLevel >= 4)
 
 	local curCF = CFrame.new(0, 0, -1.18)
+	-- Full-spectrum rainbow crystal palette matching Prismatic Rod blueprint (Violet -> Blue -> Cyan -> Mint -> Gold -> Coral -> Magenta -> Amethyst)
 	local prismCycle = {
-		Color3.fromRGB(224, 238, 252), -- Ice Pearl
-		Color3.fromRGB(108, 232, 255), -- Prism Cyan
-		Color3.fromRGB(204, 152, 255), -- Prism Violet
-		Color3.fromRGB(142, 248, 224), -- Prism Mint
+		Color3.fromRGB(122, 64, 248),  -- Royal Violet
+		Color3.fromRGB(64, 146, 255),  -- Sapphire Blue
+		Color3.fromRGB(52, 238, 255),  -- Prism Cyan
+		Color3.fromRGB(68, 234, 174),  -- Emerald Mint
+		Color3.fromRGB(255, 212, 62),  -- Solar Gold
+		Color3.fromRGB(255, 118, 92),  -- Warm Coral
+		Color3.fromRGB(255, 78, 198),  -- Neon Magenta
+		Color3.fromRGB(168, 92, 255),  -- Cosmic Amethyst
 	}
 
 	local segBlankCFs: { CFrame } = {}
 	local segBlankParts: { BasePart } = {}
-	local bodyEp = RodModelBuilder.getEnergyPalette(rodInfo.id)
 
 	for sIdx = 1, 4 do
 		local sLen = segLens[sIdx]
@@ -603,7 +742,7 @@ local function assembleRod(
 			if isPrismatic then
 				local pIdx = ((sIdx - 1) * 2 + sub) % #prismCycle + 1
 				col = prismCycle[pIdx]
-				mat = if (pIdx == 2 or pIdx == 3) then Enum.Material.Neon else Enum.Material.SmoothPlastic
+				mat = if (pIdx % 2 == 1) then Enum.Material.Neon else Enum.Material.SmoothPlastic
 			elseif sIdx <= 2 then
 				col = if (sub == 0) then theme.blankLowerA else theme.blankLowerB
 			else
@@ -622,99 +761,82 @@ local function assembleRod(
 			if sub == 0 then
 				table.insert(segBlankParts, blankPart)
 			end
-			if isPrismatic and mat == Enum.Material.Neon then
-				CollectionService:AddTag(blankPart, "PrismaticRodNeon")
-			end
-			-- Unique Full-Body Anime Energy Glow Sleeve wrapping every blank segment (not just the tip!)
-			local wantsBodyJacket = (rodInfo.order >= 2) or (sIdx >= 3) or (rodLevel >= 2)
-			if wantsBodyJacket then
-				local segFrac = ((sIdx - 1) * 2 + sub + 0.5) / 8
-				local glowPad = if isPrismatic then 0.085 elseif isGold then 0.075 elseif rodInfo.order >= 3 then 0.062 else 0.048
-				local jacket = Instance.new("Part")
-				jacket.Name = string.format("BodyAuraJacket_%d_%d", sIdx, sub)
-				jacket.Size = Vector3.new(sW + glowPad, sW + glowPad, subLen * 0.96)
-				jacket.Color = if (sub == 0) then bodyEp.mid else bodyEp.midB
-				jacket.Material = Enum.Material.Neon
-				local baseT = if isPrismatic then 0.44 elseif isGold then 0.48 elseif rodInfo.order == 4 then 0.52 elseif rodInfo.order == 3 then 0.54 elseif rodInfo.order == 2 then 0.58 else 0.72
-				jacket.Transparency = baseT
-				jacket.TopSurface = Enum.SurfaceType.Smooth
-				jacket.BottomSurface = Enum.SurfaceType.Smooth
-				jacket.Anchored = anchored
-				jacket.CanCollide = false
-				jacket.CanQuery = false
-				jacket.CanTouch = false
-				jacket.Massless = not anchored
-				jacket.CastShadow = false
-				attachPart(root, jacket, subCenter, parent, anchored)
-				jacket:SetAttribute("SegmentFrac", segFrac)
-				jacket:SetAttribute("BaseTrans", baseT)
-				jacket:SetAttribute("RodId", rodInfo.id)
-				jacket:SetAttribute("IsPrismatic", isPrismatic)
-				CollectionService:AddTag(jacket, "RodBodyGlow")
-			end
-			-- Stylized flowing mid-blank energy wisps (TealSpinner+ or Lv.3+; restrained rate on anchored Showcase pedestals!)
+			-- Soft-gradient bokeh stardust stream rising softly off the upper blank (Reference #1 glow-gradient style!)
 			if sIdx == 3 and sub == 0 and (rodLevel >= 3 or rodInfo.order >= 2) then
 				local ep = RodModelBuilder.getEnergyPalette(rodInfo.id)
 				local wisp = Instance.new("ParticleEmitter")
-				wisp.Name = "RodEnergyWisps"
+				wisp.Name = "RodBokehStardust"
+				wisp.Texture = "rbxasset://textures/particles/sparkles_main.dds"
 				wisp.Color = ColorSequence.new({
 					ColorSequenceKeypoint.new(0, ep.core),
-					ColorSequenceKeypoint.new(0.32, ep.mid),
-					ColorSequenceKeypoint.new(0.72, ep.midB),
+					ColorSequenceKeypoint.new(0.28, ep.mid),
+					ColorSequenceKeypoint.new(0.68, ep.midB),
 					ColorSequenceKeypoint.new(1, ep.outer),
 				})
 				wisp.Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.08),
-					NumberSequenceKeypoint.new(0.25, if isPrismatic or rodLevel >= 5 then 0.24 else 0.17),
+					NumberSequenceKeypoint.new(0, 0.06),
+					NumberSequenceKeypoint.new(0.22, if isPrismatic then 0.28 elseif rodLevel >= 5 or isGold then 0.22 else 0.16),
+					NumberSequenceKeypoint.new(0.70, 0.10),
 					NumberSequenceKeypoint.new(1, 0),
 				})
 				wisp.Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.25),
-					NumberSequenceKeypoint.new(0.65, 0.45),
+					NumberSequenceKeypoint.new(0, 0.65),
+					NumberSequenceKeypoint.new(0.20, 0.06),
+					NumberSequenceKeypoint.new(0.70, 0.42),
 					NumberSequenceKeypoint.new(1, 1),
 				})
-				wisp.Squash = NumberSequence.new(0.45)
-				wisp.Lifetime = NumberRange.new(0.38, 0.72)
-				local baseRate = if isPrismatic then 10 elseif isGold then 8 elseif rodInfo.order >= 4 then 6 else 4
+				wisp.Lifetime = NumberRange.new(0.55, 1.05)
+				local baseRate = if isPrismatic then 18 elseif isGold then 14 elseif rodInfo.order >= 4 then 10 else 8
 				if rodLevel >= 4 then
 					baseRate += (rodLevel - 3) * 3
 				end
-				wisp.Rate = if anchored then math.max(2, math.floor(baseRate * 0.45)) else baseRate
-				wisp.Speed = NumberRange.new(0.4, 1.3)
-				wisp.Drag = 3.2
-				wisp.Acceleration = Vector3.new(0, 3.2, 0)
+				wisp.Rate = if anchored then math.max(3, math.floor(baseRate * 0.45)) else baseRate
+				wisp.Speed = NumberRange.new(0.35, 1.25)
+				wisp.Drag = 2.6
+				wisp.Acceleration = Vector3.new(0, 2.6, 0)
 				wisp.SpreadAngle = Vector2.new(180, 180)
-				wisp.LightEmission = 0.95
+				wisp.LightEmission = 1
+				wisp.LightInfluence = 0
 				wisp.Parent = blankPart
 			end
 		end
 
-		-- Ferrule joint collar at end of stages 1..3
+		-- Ferrule joint collar at end of stages 1..3 (stepped ornate gold rings on Prismatic Rod!)
 		local segEnd = segStart * CFrame.new(0, 0, -sLen)
 		if sIdx < 4 then
 			attachPart(
 				root,
-				makeVoxelPart("Ferrule_" .. sIdx, Vector3.new(sW + 0.055, sW + 0.055, 0.14), theme.ferruleColor, theme.ferruleMat, anchored, 0.12),
+				makeVoxelPart("Ferrule_" .. sIdx, Vector3.new(sW + 0.065, sW + 0.065, 0.16), theme.ferruleColor, theme.ferruleMat, anchored, 0.15),
 				segEnd,
 				parent,
 				anchored
 			)
+			if isPrismatic then
+				-- Blueprint gold side-tabs locking each crystal segment
+				attachPart(
+					root,
+					makeVoxelPart("PrismCollarTabs_" .. sIdx, Vector3.new(sW + 0.14, sW * 0.65, 0.09), Color3.fromRGB(255, 224, 96), Enum.Material.Metal, anchored, 0.18),
+					segEnd,
+					parent,
+					anchored
+				)
+			end
 		end
 
 		-- Stepped Line Guide near the upper portion of each blank stage!
 		local guideCF = segStart * CFrame.new(0, 0, -sLen * 0.78)
 		local ringScale = 1.15 - (sIdx - 1) * 0.22
-		buildLineGuide(root, parent, anchored, "Guide_" .. sIdx, guideCF, guideDirY, ringScale, theme, isBaitcaster, glowGuides)
+		buildLineGuide(root, parent, anchored, "Guide_" .. sIdx, guideCF, guideDirY, ringScale, theme, isBaitcaster, glowGuides or isPrismatic)
 
 		curCF = segEnd
 	end
 
 	------------------------------------------------------------------------
-	-- 5. REINFORCED TIP-TOP GUIDE (`Tip` + `RodTip` Attachment for Fishing Line!)
+	-- 5. REINFORCED TIP-TOP GUIDE (`Tip` + `RodTip` Attachment — ZERO CIRCLE BALLS!)
 	------------------------------------------------------------------------
 	local tipGlow = (rodLevel >= 3) or isGold or isPrismatic
 	local tipMat = if tipGlow then Enum.Material.Neon else (theme.ferruleMat or Enum.Material.Metal)
-	local tipCol = if rodLevel >= 3 then theme.glowColor else theme.tipColor
+	local tipCol = if isPrismatic then Color3.fromRGB(255, 232, 108) elseif rodLevel >= 3 then theme.glowColor else theme.tipColor
 
 	-- Metal sleeve capping the rod tip
 	attachPart(
@@ -726,92 +848,37 @@ local function assembleRod(
 	)
 
 	-- Required `Tip` Part + `RodTip` Attachment (used by EffectsController.getRodTipAttachment!)
-	local tipPart = makeVoxelPart("Tip", Vector3.new(0.20, 0.20, 0.20), tipCol, tipMat, anchored, 0.1)
-	attachPart(root, tipPart, curCF * CFrame.new(0, guideDirY * 0.07, -0.22), parent, anchored)
+	local tipPart = makeVoxelPart("Tip", Vector3.new(0.18, 0.18, 0.18), tipCol, tipMat, anchored, 0.1)
+	attachPart(root, tipPart, curCF * CFrame.new(0, if isPrismatic then 0 else guideDirY * 0.07, -0.22), parent, anchored)
+
+	-- Iconic 3D Sculpted 4-Point Golden Starburst Finial on PrismaticIndexRod (matches blueprint crown!)
 	if isPrismatic then
-		CollectionService:AddTag(tipPart, "PrismaticRodNeon")
+		local C_STAR_GOLD = Color3.fromRGB(255, 226, 78)
+		local C_STAR_CORE = Color3.fromRGB(255, 255, 232)
+		-- Tall slender main tip spear (-Z) + lower stem (+Z) + crisp left/right starburst arms (-X/+X) + vertical accents
+		attachPart(tipPart, makeVoxelPart("PrismStarPointFwd", Vector3.new(0.10, 0.10, 0.88), C_STAR_GOLD, Enum.Material.Neon, anchored), CFrame.new(0, 0, -0.36), parent, anchored)
+		attachPart(tipPart, makeVoxelPart("PrismStarPointTip", Vector3.new(0.05, 0.05, 0.44), C_STAR_CORE, Enum.Material.Neon, anchored), CFrame.new(0, 0, -0.82), parent, anchored)
+		attachPart(tipPart, makeVoxelPart("PrismStarArmH", Vector3.new(0.92, 0.10, 0.10), C_STAR_GOLD, Enum.Material.Neon, anchored), CFrame.new(0, 0, -0.10), parent, anchored)
+		attachPart(tipPart, makeVoxelPart("PrismStarArmV", Vector3.new(0.10, 0.72, 0.10), C_STAR_GOLD, Enum.Material.Neon, anchored), CFrame.new(0, 0, -0.10), parent, anchored)
+		attachPart(tipPart, makeVoxelPart("PrismStarCenter", Vector3.new(0.24, 0.24, 0.24), C_STAR_CORE, Enum.Material.Neon, anchored), CFrame.new(0, 0, -0.10) * CFrame.Angles(0, 0, math.rad(45)), parent, anchored)
 	end
 
 	local tipAtt = Instance.new("Attachment")
 	tipAtt.Name = "RodTip"
-	tipAtt.Position = Vector3.new(0, 0, -0.08)
+	tipAtt.Position = Vector3.new(0, 0, if isPrismatic then -0.96 else -0.08)
 	tipAtt.Parent = tipPart
 
 	------------------------------------------------------------------------
-	-- 6. STYLIZED NON-VOXEL ENERGY VFX SUITE (Layered White-Hot Core,
-	--    Curved Tapered Energy Ribbons, Crackling Plasma Arcs & 4-Point Star Flare!)
+	-- 6. FEATHERED GLOW-GRADIENT WISP & BOKEH STARDUST VFX SUITE
+	--    (Zero circular ball tips, zero harsh PointLight washout — pure additive gradient beauty!)
 	------------------------------------------------------------------------
 	local ep = RodModelBuilder.getEnergyPalette(rodInfo.id)
 
-	-- Soft luminous PointLight on high-tier rods (TealSpinner+ Lv.3, Captain+, Golden, Prismatic) OR any rod Lv.3+
-	local hasTipLight = (rodLevel >= 3) or (rodInfo.order >= 3)
-	if hasTipLight then
-		local pl = Instance.new("PointLight")
-		pl.Name = "RodTipGlow"
-		pl.Color = ep.mid
-		pl.Brightness = if isPrismatic then 2.1 elseif rodLevel >= 5 then 1.55 elseif isGold then 1.35 elseif rodInfo.order >= 4 then 1.05 else 0.78
-		pl.Range = (if isPrismatic then 18 else (theme.tipLightRange or 8)) + (rodLevel - 1) * 1.2
-		pl.Shadows = false
-		pl.Parent = tipPart
-		if isPrismatic then
-			CollectionService:AddTag(pl, "PrismaticRodLight")
-		end
-	end
-
-	-- A. Smooth Layered Non-Voxel Tip Plasma Orb (White-Hot Core Ball + Translucent Outer Energy Halo Ball!)
-	local hasTipOrb = (rodInfo.order >= 2) or (rodLevel >= 3)
-	if hasTipOrb then
-		local coreDiam = if isPrismatic then 0.30 elseif isGold then 0.27 elseif rodInfo.order >= 4 then 0.24 else 0.20
-		coreDiam += (rodLevel - 1) * 0.015
-		local coreBall = Instance.new("Part")
-		coreBall.Name = "TipEnergyCore"
-		coreBall.Shape = Enum.PartType.Ball
-		coreBall.Size = Vector3.new(coreDiam, coreDiam, coreDiam)
-		coreBall.Color = ep.core
-		coreBall.Material = Enum.Material.Neon
-		coreBall.Transparency = 0.05
-		coreBall.TopSurface = Enum.SurfaceType.Smooth
-		coreBall.BottomSurface = Enum.SurfaceType.Smooth
-		coreBall.Anchored = anchored
-		coreBall.CanCollide = false
-		coreBall.CanQuery = false
-		coreBall.CanTouch = false
-		coreBall.Massless = not anchored
-		coreBall.CastShadow = false
-		attachPart(tipPart, coreBall, CFrame.new(0, 0, -0.10), parent, anchored)
-		coreBall:SetAttribute("BaseDiam", coreDiam)
-		CollectionService:AddTag(coreBall, "RodTipCore")
-
-		local haloDiam = coreDiam * (if isPrismatic then 2.35 elseif isGold then 2.15 else 1.95)
-		local haloBall = Instance.new("Part")
-		haloBall.Name = "TipEnergyHalo"
-		haloBall.Shape = Enum.PartType.Ball
-		haloBall.Size = Vector3.new(haloDiam, haloDiam, haloDiam)
-		haloBall.Color = ep.mid
-		haloBall.Material = Enum.Material.Neon
-		haloBall.Transparency = if isPrismatic then 0.56 else 0.64
-		haloBall.TopSurface = Enum.SurfaceType.Smooth
-		haloBall.BottomSurface = Enum.SurfaceType.Smooth
-		haloBall.Anchored = anchored
-		haloBall.CanCollide = false
-		haloBall.CanQuery = false
-		haloBall.CanTouch = false
-		haloBall.Massless = not anchored
-		haloBall.CastShadow = false
-		attachPart(tipPart, haloBall, CFrame.new(0, 0, -0.10), parent, anchored)
-		haloBall:SetAttribute("BaseDiam", haloDiam)
-		haloBall:SetAttribute("IsPrismatic", isPrismatic)
-		CollectionService:AddTag(haloBall, "RodTipHalo")
-		if isPrismatic then
-			CollectionService:AddTag(haloBall, "PrismaticRodNeon")
-		end
-	end
-
-	-- B. Crisp Rotating 4-Point Stylized Star Flare at Rod Tip (Ref: top-right blue star & cosmic comet flare!)
-	local hasStarFlare = isPrismatic or isGold or (rodInfo.order >= 4) or (rodInfo.order >= 2 and rodLevel >= 3) or (rodLevel >= 5)
+	-- A. Clean Feathered 4-Point Gradient Star Glint at Rod Tip (NO circle ball behind it!)
+	local hasStarFlare = isPrismatic or isGold or (rodInfo.order >= 4) or (rodLevel >= 4)
 	if hasStarFlare then
-		local flareStuds = if isPrismatic then 2.65 elseif isGold then 2.25 elseif rodInfo.order >= 4 then 1.95 else 1.55
-		flareStuds += (rodLevel - 1) * 0.14
+		local flareStuds = if isPrismatic then 2.85 elseif isGold then 1.95 elseif rodInfo.order >= 4 then 1.65 else 1.35
+		flareStuds += (rodLevel - 1) * 0.10
 		local flareGui = Instance.new("BillboardGui")
 		flareGui.Name = "RodStarFlare"
 		flareGui.Size = UDim2.fromScale(flareStuds, flareStuds)
@@ -851,53 +918,38 @@ local function assembleRod(
 			g.Rotation = gradRot
 			g.Transparency = NumberSequence.new({
 				NumberSequenceKeypoint.new(0, 1),
-				NumberSequenceKeypoint.new(0.28, 0.35),
+				NumberSequenceKeypoint.new(0.24, 0.45),
 				NumberSequenceKeypoint.new(0.5, 0),
-				NumberSequenceKeypoint.new(0.72, 0.35),
+				NumberSequenceKeypoint.new(0.76, 0.45),
 				NumberSequenceKeypoint.new(1, 1),
 			})
 			g.Parent = bar
 		end
 
-		-- Outer vibrant colored aura rays (horizontal & vertical)
-		makeSpike("AuraH", 0.96, 0.13, 0, ep.mid, 0.25, 1, 0)
-		makeSpike("AuraV", 0.13, 0.96, 0, ep.midB, 0.25, 1, 90)
-		-- Diagonal accent rays (45 / -45 deg) for rich celestial star silhouette
+		local flareMainA = if isPrismatic then Color3.fromRGB(255, 224, 82) else ep.mid
+		local flareMainB = if isPrismatic then Color3.fromRGB(255, 128, 228) else ep.midB
+		makeSpike("AuraH", 0.94, 0.11, 0, flareMainA, 0.22, 1, 0)
+		makeSpike("AuraV", 0.11, 0.94, 0, flareMainB, 0.22, 1, 90)
 		if isPrismatic or isGold or rodLevel >= 4 then
-			makeSpike("DiagA", 0.62, 0.08, 45, ep.accent, 0.30, 2, 0)
-			makeSpike("DiagB", 0.62, 0.08, -45, ep.mid, 0.30, 2, 0)
+			makeSpike("DiagA", 0.56, 0.065, 45, ep.accent, 0.32, 2, 0)
+			makeSpike("DiagB", 0.56, 0.065, -45, ep.mid, 0.32, 2, 0)
 		end
-		-- Razor white-hot inner cross-flare
-		makeSpike("CoreH", 0.82, 0.055, 0, ep.core, 0.0, 3, 0)
-		makeSpike("CoreV", 0.055, 0.82, 0, ep.core, 0.0, 3, 90)
-		-- Hot white center star bead
-		local dot = Instance.new("Frame")
-		dot.Name = "CoreDot"
-		dot.Size = UDim2.fromScale(0.18, 0.18)
-		dot.Position = UDim2.fromScale(0.5, 0.5)
-		dot.AnchorPoint = Vector2.new(0.5, 0.5)
-		dot.BackgroundColor3 = ep.core
-		dot.BackgroundTransparency = 0.05
-		dot.BorderSizePixel = 0
-		dot.ZIndex = 4
-		dot.Parent = rootFrame
-		local dotCorner = Instance.new("UICorner")
-		dotCorner.CornerRadius = UDim.new(1, 0)
-		dotCorner.Parent = dot
+		makeSpike("CoreH", 0.78, 0.045, 0, ep.core, 0.0, 3, 0)
+		makeSpike("CoreV", 0.045, 0.78, 0, ep.core, 0.0, 3, 90)
 
 		CollectionService:AddTag(flareGui, "RodStarFlare")
 	end
 
-	-- C. Smooth Tapered 3D Double-Helix Energy Ribbons weaving tightly around the Rod Shaft!
+	-- B. Smooth Feathered Glow-Gradient Ribbons spiraling cleanly along the Rod Shaft!
 	if wantsShaftRibbon and auraBaseAtt then
 		local auraTipAtt = Instance.new("Attachment")
 		auraTipAtt.Name = "AuraTip"
-		auraTipAtt.CFrame = CFrame.new(0, 0, -0.04) * CFrame.Angles(0, 0, math.rad(45))
+		auraTipAtt.CFrame = CFrame.new(0, 0, -0.06) * CFrame.Angles(0, 0, math.rad(45))
 		auraTipAtt.Parent = tipPart
 
 		local auraTipAttB = Instance.new("Attachment")
 		auraTipAttB.Name = "AuraTipB"
-		auraTipAttB.CFrame = CFrame.new(0, 0, -0.04) * CFrame.Angles(0, 0, math.rad(-45))
+		auraTipAttB.CFrame = CFrame.new(0, 0, -0.06) * CFrame.Angles(0, 0, math.rad(-45))
 		auraTipAttB.Parent = tipPart
 
 		local function makeShaftRibbon(name: string, a0: Attachment, a1: Attachment, colSeq: ColorSequence, w0: number, w1: number, phaseOff: number, amp: number, speed: number)
@@ -907,19 +959,19 @@ local function assembleRod(
 			b.Attachment1 = a1
 			b.Texture = "rbxasset://textures/particles/sparkles_main.dds"
 			b.TextureMode = Enum.TextureMode.Wrap
-			b.TextureLength = 2.0
+			b.TextureLength = 2.4
 			b.TextureSpeed = speed
 			b.Color = colSeq
 			b.Transparency = NumberSequence.new({
 				NumberSequenceKeypoint.new(0, 1.0),
-				NumberSequenceKeypoint.new(0.14, 0.25),
-				NumberSequenceKeypoint.new(0.50, 0.12),
-				NumberSequenceKeypoint.new(0.86, 0.25),
+				NumberSequenceKeypoint.new(0.12, 0.16),
+				NumberSequenceKeypoint.new(0.50, 0.04),
+				NumberSequenceKeypoint.new(0.88, 0.16),
 				NumberSequenceKeypoint.new(1, 1.0),
 			})
 			b.Width0 = w0
 			b.Width1 = w1
-			b.Segments = 20
+			b.Segments = 24
 			b.CurveSize0 = amp
 			b.CurveSize1 = -amp
 			b.LightEmission = 1
@@ -927,24 +979,26 @@ local function assembleRod(
 			b.FaceCamera = true
 			b:SetAttribute("RibbonPhase", phaseOff)
 			b:SetAttribute("RibbonAmp", amp)
+			b:SetAttribute("BaseWidth0", w0)
+			b:SetAttribute("BaseWidth1", w1)
 			b:SetAttribute("IsPrismatic", isPrismatic)
 			b.Parent = tipPart
 			CollectionService:AddTag(b, "RodEnergyRibbon")
 			return b
 		end
 
-		-- Richly saturated multi-stop energy streams (vivid in both bright daytime AND Night Tide — zero milky washout!)
 		local mainCol = if isPrismatic
 			then ColorSequence.new({
-				ColorSequenceKeypoint.new(0, ep.outer),
-				ColorSequenceKeypoint.new(0.30, ep.mid),
-				ColorSequenceKeypoint.new(0.65, ep.midB),
-				ColorSequenceKeypoint.new(1, ep.accent),
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 224, 88)),
+				ColorSequenceKeypoint.new(0.28, Color3.fromRGB(255, 114, 186)),
+				ColorSequenceKeypoint.new(0.60, Color3.fromRGB(82, 242, 255)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 240, 148)),
 			})
 			else ColorSequence.new({
 				ColorSequenceKeypoint.new(0, ep.outer),
-				ColorSequenceKeypoint.new(0.45, ep.mid),
-				ColorSequenceKeypoint.new(1, ep.accent),
+				ColorSequenceKeypoint.new(0.32, ep.mid),
+				ColorSequenceKeypoint.new(0.68, ep.core),
+				ColorSequenceKeypoint.new(1, ep.midB),
 			})
 
 		makeShaftRibbon(
@@ -952,124 +1006,133 @@ local function assembleRod(
 			auraBaseAtt,
 			auraTipAtt,
 			mainCol,
-			if isPrismatic then 0.22 elseif isGold then 0.18 else 0.15,
-			if isPrismatic then 0.14 elseif isGold then 0.12 else 0.09,
+			if isPrismatic then 0.28 elseif isGold then 0.20 elseif rodInfo.order >= 3 then 0.16 else 0.13,
+			if isPrismatic then 0.16 elseif isGold then 0.12 else 0.08,
 			0,
-			if isPrismatic then 0.85 else 0.62,
-			2.6
+			if isPrismatic then 0.96 elseif isGold then 0.68 else 0.50,
+			2.4
 		)
 
-		-- Counter-phase orthogonal double-helix ribbon on Prismatic, GoldenBrickRod & Lv.5 MAX rods!
+		-- Counter-phase twin spiral ribbon on Prismatic, GoldenBrickRod & Lv.5 MAX rods!
 		if (isPrismatic or isGold or rodLevel >= 5) and auraBaseAttB then
-			local secondCol = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, ep.midB),
-				ColorSequenceKeypoint.new(0.5, ep.accent),
-				ColorSequenceKeypoint.new(1, ep.mid),
-			})
+			local secondCol = if isPrismatic
+				then ColorSequence.new({
+					ColorSequenceKeypoint.new(0, Color3.fromRGB(82, 242, 255)),
+					ColorSequenceKeypoint.new(0.42, Color3.fromRGB(196, 102, 255)),
+					ColorSequenceKeypoint.new(0.78, Color3.fromRGB(255, 220, 82)),
+					ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255)),
+				})
+				else ColorSequence.new({
+					ColorSequenceKeypoint.new(0, ep.midB),
+					ColorSequenceKeypoint.new(0.5, ep.core),
+					ColorSequenceKeypoint.new(1, ep.mid),
+				})
 			makeShaftRibbon(
 				if isPrismatic then "PrismaticBlankAuraB" else "RodShaftRibbonB",
 				auraBaseAttB,
 				auraTipAttB,
 				secondCol,
-				if isPrismatic then 0.18 else 0.14,
-				if isPrismatic then 0.12 else 0.09,
+				if isPrismatic then 0.24 else 0.15,
+				if isPrismatic then 0.14 else 0.09,
 				math.pi,
-				if isPrismatic then 0.80 else 0.56,
-				-2.2
+				if isPrismatic then 0.92 else 0.58,
+				-2.1
 			)
 		end
 	end
 
-	-- D. Crackling Plasma / Lightning Arcs dancing around the Rod Tip (Ref: storm bolt & crackling energy spheres!)
-	local arcCount = if isPrismatic then 3 elseif isGold or rodInfo.order >= 4 then 2 elseif rodLevel >= 5 then 2 else 0
-	if arcCount > 0 and not anchored then
-		local arcRadius = if isPrismatic then 0.96 elseif isGold then 0.80 else 0.68
-		for aIdx = 1, arcCount do
-			local ang0 = (aIdx - 1) * (math.pi * 2 / arcCount)
-			local ang1 = ang0 + math.rad(135)
-			local p0 = Instance.new("Attachment")
-			p0.Name = "PlasmaArcA_" .. tostring(aIdx)
-			p0.Position = Vector3.new(math.cos(ang0) * arcRadius, math.sin(ang0) * arcRadius, -0.06)
-			p0.Parent = tipPart
-
-			local p1 = Instance.new("Attachment")
-			p1.Name = "PlasmaArcB_" .. tostring(aIdx)
-			p1.Position = Vector3.new(math.cos(ang1) * arcRadius, math.sin(ang1) * arcRadius, -0.14)
-			p1.Parent = tipPart
-
-			local arc = Instance.new("Beam")
-			arc.Name = "TipPlasmaArc_" .. tostring(aIdx)
-			arc.Attachment0 = p0
-			arc.Attachment1 = p1
-			arc.Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, if aIdx % 2 == 1 then ep.mid else ep.midB),
-				ColorSequenceKeypoint.new(0.5, ep.core),
-				ColorSequenceKeypoint.new(1, if aIdx % 2 == 1 then ep.accent else ep.mid),
-			})
-			arc.Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 0.80),
-				NumberSequenceKeypoint.new(0.22, 0.0),
-				NumberSequenceKeypoint.new(0.78, 0.0),
-				NumberSequenceKeypoint.new(1, 0.80),
-			})
-			arc.Width0 = 0.095
-			arc.Width1 = 0.065
-			arc.Segments = 10
-			arc.CurveSize0 = 0.55
-			arc.CurveSize1 = -0.55
-			arc.LightEmission = 1
-			arc.LightInfluence = 0
-			arc.FaceCamera = true
-			arc:SetAttribute("ArcIndex", aIdx)
-			arc:SetAttribute("ArcRadius", arcRadius)
-			arc:SetAttribute("IsPrismatic", isPrismatic)
-			arc.Parent = tipPart
-			CollectionService:AddTag(arc, "RodPlasmaArc")
+	-- C. Floating Orbiting Faceted Prismatic Diamond Crystals along PrismaticIndexRod shaft (matches blueprint!)
+	if isPrismatic and #segBlankCFs >= 4 then
+		local crystalCols = {
+			Color3.fromRGB(92, 242, 255),
+			Color3.fromRGB(255, 102, 214),
+			Color3.fromRGB(255, 226, 86),
+			Color3.fromRGB(168, 106, 255),
+			Color3.fromRGB(88, 246, 198),
+			Color3.fromRGB(255, 138, 92),
+		}
+		local startZ = -1.35
+		local endZ = curCF.Position.Z
+		local crystalCount = if anchored then 4 else 6
+		for cIdx = 1, crystalCount do
+			local frac = cIdx / (crystalCount + 1)
+			local zPos = startZ + (endZ - startZ) * frac
+			local yPos = curCF.Position.Y * frac
+			local rad = 0.56 + (cIdx % 2) * 0.22
+			local ang = (cIdx - 1) * (math.pi * 2 / crystalCount)
+			local sz = 0.16 + (cIdx % 3) * 0.04
+			local shard = makeVoxelPart(
+				"PrismOrbitCrystal_" .. tostring(cIdx),
+				Vector3.new(sz, sz * 1.65, sz),
+				crystalCols[(cIdx - 1) % #crystalCols + 1],
+				Enum.Material.Neon,
+				anchored
+			)
+			shard.Transparency = 0.12
+			local relCF = CFrame.new(math.cos(ang) * rad, yPos + math.sin(ang) * rad, zPos) * CFrame.Angles(math.rad(25), ang, math.rad(45))
+			shard.CFrame = root.CFrame * relCF
+			shard.Parent = parent
+			if not anchored then
+				local w = Instance.new("Weld")
+				w.Name = "OrbitCrystalWeld"
+				w.Part0 = root
+				w.Part1 = shard
+				w.C0 = relCF
+				w.Parent = shard
+				shard:SetAttribute("OrbitZ", zPos)
+				shard:SetAttribute("OrbitY", yPos)
+				shard:SetAttribute("OrbitRad", rad)
+				shard:SetAttribute("OrbitPhase", ang)
+				shard:SetAttribute("OrbitSpeed", 1.85 + (cIdx % 3) * 0.32)
+				CollectionService:AddTag(shard, "PrismaticOrbitCrystal")
+			end
 		end
 	end
 
-	-- E. Rising Cosmic Aura Motes on PrismaticIndexRod (white-hot -> cyan -> magenta -> gold)
-	if isPrismatic then
-		local motes = Instance.new("ParticleEmitter")
-		motes.Name = "PrismaticAuraMotes"
-		motes.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, ep.core),
-			ColorSequenceKeypoint.new(0.28, ep.mid),
-			ColorSequenceKeypoint.new(0.62, ep.midB),
-			ColorSequenceKeypoint.new(1, ep.accent),
-		})
-		motes.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.12),
-			NumberSequenceKeypoint.new(0.3, 0.30),
-			NumberSequenceKeypoint.new(1, 0),
-		})
-		motes.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.10),
-			NumberSequenceKeypoint.new(0.7, 0.35),
-			NumberSequenceKeypoint.new(1, 1),
-		})
-		motes.Squash = NumberSequence.new(0.35)
-		motes.Lifetime = NumberRange.new(0.55, 1.05)
-		motes.Rate = if anchored then 6 else 14
-		motes.Speed = NumberRange.new(0.9, 2.2)
-		motes.Drag = 3.0
-		motes.Acceleration = Vector3.new(0, 3.8, 0)
-		motes.SpreadAngle = Vector2.new(180, 180)
-		motes.LightEmission = 1
-		motes.Parent = tipPart
-	end
-
-	-- F. Tier-signature & upgrade-scaled multi-stop tip energy sparks (TealSpinner+, Captain, Gold, Prismatic, or any rod Lv.3+)
+	-- D. Bioluminescent Flowing Wisp & Bokeh Stardust Field on Rod Tip (Reference #1 layered gradient bokeh!)
 	local sparkleRate = theme.baseSparkles or 0
 	if rodLevel >= 3 then
 		sparkleRate += (rodLevel - 2) * 4
 	end
 	if rodLevel >= 5 then
-		sparkleRate = math.max(sparkleRate + 4, 14)
+		sparkleRate = math.max(sparkleRate + 5, 16)
 	end
 	if sparkleRate > 0 then
+		-- Layer 1: Crisp Feathered Bokeh Stardust Glow (sparkles_main.dds — zero round smoke blob around the tip!)
+		local softHalo = Instance.new("ParticleEmitter")
+		softHalo.Name = "RodGradientGlowAura"
+		softHalo.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		softHalo.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, ep.core),
+			ColorSequenceKeypoint.new(0.32, ep.mid),
+			ColorSequenceKeypoint.new(0.72, ep.midB),
+			ColorSequenceKeypoint.new(1, ep.outer),
+		})
+		softHalo.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.14),
+			NumberSequenceKeypoint.new(0.30, if isPrismatic then 0.42 elseif isGold then 0.34 else 0.26),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		softHalo.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.55),
+			NumberSequenceKeypoint.new(0.24, 0.14),
+			NumberSequenceKeypoint.new(0.74, 0.55),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		softHalo.Lifetime = NumberRange.new(0.55, 0.95)
+		softHalo.Rate = if anchored then 4 else (if isPrismatic then 12 else 8)
+		softHalo.Speed = NumberRange.new(0.35, 1.15)
+		softHalo.Drag = 2.8
+		softHalo.Acceleration = Vector3.new(0, 1.4, 0)
+		softHalo.SpreadAngle = Vector2.new(180, 180)
+		softHalo.LightEmission = 1
+		softHalo.LightInfluence = 0
+		softHalo.Parent = tipPart
+
+		-- Layer 2: Crisp Drifting Bokeh Stardust & Twinkling Motes (Reference #1 composition!)
 		local sparkles = Instance.new("ParticleEmitter")
 		sparkles.Name = "RodMasterySparkles"
+		sparkles.Texture = "rbxasset://textures/particles/sparkles_main.dds"
 		sparkles.Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, ep.core),
 			ColorSequenceKeypoint.new(0.30, ep.mid),
@@ -1077,147 +1140,78 @@ local function assembleRod(
 			ColorSequenceKeypoint.new(1, ep.outer),
 		})
 		sparkles.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.10),
-			NumberSequenceKeypoint.new(0.22, if rodLevel >= 5 or isPrismatic then 0.34 else 0.24),
+			NumberSequenceKeypoint.new(0, 0.08),
+			NumberSequenceKeypoint.new(0.24, if rodLevel >= 5 or isPrismatic then 0.32 else 0.22),
+			NumberSequenceKeypoint.new(0.75, 0.12),
 			NumberSequenceKeypoint.new(1, 0),
 		})
 		sparkles.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.08),
-			NumberSequenceKeypoint.new(0.72, 0.42),
+			NumberSequenceKeypoint.new(0, 0.40),
+			NumberSequenceKeypoint.new(0.22, 0.04),
+			NumberSequenceKeypoint.new(0.74, 0.40),
 			NumberSequenceKeypoint.new(1, 1),
 		})
-		sparkles.Lifetime = NumberRange.new(0.42, 0.85)
-		sparkles.Rate = if anchored then math.max(3, math.floor(sparkleRate * 0.45)) else sparkleRate
-		sparkles.Speed = NumberRange.new(1.0, 2.8)
-		sparkles.Drag = 3.8
-		sparkles.Acceleration = Vector3.new(0, 2.4, 0)
+		sparkles.Lifetime = NumberRange.new(0.50, 0.95)
+		sparkles.Rate = if anchored then math.max(4, math.floor(sparkleRate * 0.45)) else sparkleRate
+		sparkles.Speed = NumberRange.new(0.8, 2.4)
+		sparkles.Drag = 3.4
+		sparkles.Acceleration = Vector3.new(0, 2.2, 0)
 		sparkles.SpreadAngle = Vector2.new(180, 180)
 		sparkles.LightEmission = 1
+		sparkles.LightInfluence = 0
 		sparkles.Parent = tipPart
 	end
 
-	-- G. Unique Per-Rod Full-Body Anime VFX Signatures (Shaft Lightning Arcs, Traveling Energy Rings & Elemental Body Aura!)
-	if not anchored then
-		-- G1. Crackling Full-Shaft Electric Lightning Arcs (TealSpinner = Tempest Storm Surge, PrismaticIndexRod = Cosmic Storm!)
-		if (rodInfo.id == "TealSpinner" or isPrismatic) and #segBlankParts >= 3 then
-			local arcPairs = {
-				{ p0 = segBlankParts[1], p1 = segBlankParts[3], amp = 0.55 },
-				{ p0 = segBlankParts[2], p1 = tipPart, amp = 0.62 },
-			}
-			for bIdx, pair in ipairs(arcPairs) do
-				local a0 = Instance.new("Attachment")
-				a0.Name = "BodyArcA_" .. tostring(bIdx)
-				a0.Position = Vector3.new(0, 0.08, 0)
-				a0.Parent = pair.p0
-				local a1 = Instance.new("Attachment")
-				a1.Name = "BodyArcB_" .. tostring(bIdx)
-				a1.Position = Vector3.new(0, -0.06, 0)
-				a1.Parent = pair.p1
+	-- E. Subtle Crackling Gradient Wisp Tendrils along high-tier rods (TealSpinner = Electric Blue Wisp like Ref #1, Prismatic = Rainbow Storm Wisp!)
+	if not anchored and (rodInfo.id == "TealSpinner" or isGold or isPrismatic or rodLevel >= 5) and #segBlankParts >= 3 then
+		local arcPairs = {
+			{ p0 = segBlankParts[1], p1 = segBlankParts[3], amp = 0.46 },
+			{ p0 = segBlankParts[2], p1 = tipPart, amp = 0.56 },
+		}
+		for bIdx, pair in ipairs(arcPairs) do
+			local a0 = Instance.new("Attachment")
+			a0.Name = "BodyArcA_" .. tostring(bIdx)
+			a0.Position = Vector3.new(0, 0.06, 0)
+			a0.Parent = pair.p0
+			local a1 = Instance.new("Attachment")
+			a1.Name = "BodyArcB_" .. tostring(bIdx)
+			a1.Position = Vector3.new(0, -0.04, 0)
+			a1.Parent = pair.p1
 
-				local bolt = Instance.new("Beam")
-				bolt.Name = "RodBodyLightning_" .. tostring(bIdx)
-				bolt.Attachment0 = a0
-				bolt.Attachment1 = a1
-				bolt.Color = ColorSequence.new({
-					ColorSequenceKeypoint.new(0, ep.mid),
-					ColorSequenceKeypoint.new(0.5, ep.core),
-					ColorSequenceKeypoint.new(1, ep.accent),
-				})
-				bolt.Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.85),
-					NumberSequenceKeypoint.new(0.18, 0.0),
-					NumberSequenceKeypoint.new(0.82, 0.0),
-					NumberSequenceKeypoint.new(1, 0.85),
-				})
-				bolt.Width0 = if isPrismatic then 0.13 else 0.10
-				bolt.Width1 = if isPrismatic then 0.09 else 0.07
-				bolt.Segments = 12
-				bolt.CurveSize0 = pair.amp
-				bolt.CurveSize1 = -pair.amp
-				bolt.LightEmission = 1
-				bolt.LightInfluence = 0
-				bolt.FaceCamera = true
-				bolt:SetAttribute("ArcAmp", pair.amp)
-				bolt:SetAttribute("IsPrismatic", isPrismatic)
-				bolt.Parent = pair.p0
-				CollectionService:AddTag(bolt, "RodBodyArc")
-			end
-		end
-
-		-- G2. Traveling Anime Energy Pulse Rings surging up the rod shaft (CaptainRod = Tidal Rings, GoldenBrickRod = Solar Shock-Rings, PrismaticIndexRod = Cosmic Rings!)
-		local ringCount = if isPrismatic then 3 elseif isGold then 3 elseif rodInfo.id == "CaptainRod" then 2 elseif rodInfo.id == "CoralStriker" then 2 else 0
-		if ringCount > 0 and #segBlankCFs >= 4 then
-			local startPos = segBlankCFs[1].Position
-			local endPos = curCF.Position
-			for rIdx = 1, ringCount do
-				local ring = Instance.new("Part")
-				ring.Name = "RodPulseRing_" .. tostring(rIdx)
-				ring.Shape = Enum.PartType.Cylinder
-				local baseRad = if isPrismatic then 0.52 elseif isGold then 0.46 elseif rodInfo.id == "CaptainRod" then 0.42 else 0.36
-				ring.Size = Vector3.new(0.08, baseRad, baseRad)
-				ring.Color = if (rIdx % 2 == 1) then ep.mid else ep.accent
-				ring.Material = Enum.Material.Neon
-				ring.Transparency = 0.42
-				ring.TopSurface = Enum.SurfaceType.Smooth
-				ring.BottomSurface = Enum.SurfaceType.Smooth
-				ring.Anchored = false
-				ring.CanCollide = false
-				ring.CanQuery = false
-				ring.CanTouch = false
-				ring.Massless = true
-				ring.CastShadow = false
-				ring.Parent = parent
-
-				local weld = Instance.new("Weld")
-				weld.Name = "PulseRingWeld"
-				weld.Part0 = root
-				weld.Part1 = ring
-				weld.C0 = CFrame.new(startPos) * CFrame.Angles(0, math.rad(90), 0)
-				weld.Parent = ring
-
-				ring:SetAttribute("StartPos", startPos)
-				ring:SetAttribute("EndPos", endPos)
-				ring:SetAttribute("BaseRad", baseRad)
-				ring:SetAttribute("RingPhase", (rIdx - 1) / ringCount)
-				ring:SetAttribute("RingSpeed", if isPrismatic then 0.95 elseif isGold then 0.82 elseif rodInfo.id == "CaptainRod" then 0.68 else 0.75)
-				ring:SetAttribute("IsPrismatic", isPrismatic)
-				CollectionService:AddTag(ring, "RodBodyPulseRing")
-			end
-		end
-
-		-- G3. CoralStriker Full-Shaft Blazing Ember Stream & StarterRod Gentle Coastal Breeze Motes!
-		if (rodInfo.id == "CoralStriker" or rodInfo.id == "StarterRod" or isGold or isPrismatic) and #segBlankParts >= 2 then
-			local bodyMotes = Instance.new("ParticleEmitter")
-			bodyMotes.Name = "RodBodySignatureParticles"
-			bodyMotes.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-			bodyMotes.Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, ep.core),
-				ColorSequenceKeypoint.new(0.45, ep.mid),
+			local bolt = Instance.new("Beam")
+			bolt.Name = "RodBodyLightning_" .. tostring(bIdx)
+			bolt.Attachment0 = a0
+			bolt.Attachment1 = a1
+			bolt.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, ep.outer),
+				ColorSequenceKeypoint.new(0.32, ep.mid),
+				ColorSequenceKeypoint.new(0.55, ep.core),
+				ColorSequenceKeypoint.new(0.82, ep.midB),
 				ColorSequenceKeypoint.new(1, ep.outer),
 			})
-			bodyMotes.Size = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 0.08),
-				NumberSequenceKeypoint.new(0.3, if isPrismatic or isGold then 0.28 elseif rodInfo.id == "CoralStriker" then 0.24 else 0.16),
-				NumberSequenceKeypoint.new(1, 0),
+			bolt.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1.0),
+				NumberSequenceKeypoint.new(0.18, 0.14),
+				NumberSequenceKeypoint.new(0.50, 0.02),
+				NumberSequenceKeypoint.new(0.82, 0.14),
+				NumberSequenceKeypoint.new(1, 1.0),
 			})
-			bodyMotes.Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 0.18),
-				NumberSequenceKeypoint.new(0.7, 0.45),
-				NumberSequenceKeypoint.new(1, 1),
-			})
-			bodyMotes.Lifetime = NumberRange.new(0.45, 0.90)
-			bodyMotes.Rate = if isPrismatic then 12 elseif isGold then 10 elseif rodInfo.id == "CoralStriker" then 9 else 4
-			bodyMotes.Speed = NumberRange.new(0.5, 1.4)
-			bodyMotes.Drag = 2.5
-			bodyMotes.Acceleration = Vector3.new(0, if rodInfo.id == "CoralStriker" or isGold then 2.8 else 1.4, 0)
-			bodyMotes.SpreadAngle = Vector2.new(180, 180)
-			bodyMotes.LightEmission = 1
-			bodyMotes.LightInfluence = 0
-			bodyMotes.Parent = segBlankParts[2]
+			bolt.Width0 = if isPrismatic then 0.11 else 0.085
+			bolt.Width1 = if isPrismatic then 0.075 else 0.055
+			bolt.Segments = 14
+			bolt.CurveSize0 = pair.amp
+			bolt.CurveSize1 = -pair.amp
+			bolt.LightEmission = 1
+			bolt.LightInfluence = 0
+			bolt.FaceCamera = true
+			bolt:SetAttribute("ArcAmp", pair.amp)
+			bolt:SetAttribute("IsPrismatic", isPrismatic)
+			bolt.Parent = pair.p0
+			CollectionService:AddTag(bolt, "RodBodyArc")
 		end
 	end
 
-	-- Clean matte MagicaVoxel rod body with sleek non-voxel energy VFX (zero black Highlight outlines!)
+	-- Clean matte MagicaVoxel rod body with sleek feathered glow-gradient VFX (zero circular ball tips, zero black Highlight outlines!)
 	local _ = includeHighlight
 	return tipPart
 end

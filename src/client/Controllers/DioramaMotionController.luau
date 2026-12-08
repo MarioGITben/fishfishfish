@@ -10,11 +10,16 @@
 -- 7. Gliding Coastal Seagulls circling high above the Harbor skyline + Subtle Coastal Wave Soundscape!
 
 local CollectionService = game:GetService("CollectionService")
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local RetentionConfig = require(Shared.Config.Retention)
+local WorldCycleMath = require(Shared.Util.WorldCycleMath)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 
 local DioramaMotionController = {}
@@ -153,19 +158,99 @@ local harborWaveSound: Sound? = nil
 local deepSwellSound: Sound? = nil
 
 local NIGHT_WAVE_TINT = Color3.fromRGB(118, 212, 255)
+local SUNRISE_WAVE_TINT = Color3.fromRGB(255, 224, 198)
 local SUNSET_WAVE_TINT = Color3.fromRGB(255, 224, 186)
 
-local function syncWaterTexColors(isNight: boolean, sunsetBlend: number)
+local lastClientSkyPhase: WorldCycleMath.SkyPhase? = nil
+
+local function syncWaterTexColors(isNight: boolean, sunsetBlend: number, sunriseBlend: number?)
+	local sr = sunriseBlend or 0
 	for _, entry in pairs(waterTextures) do
 		if entry.tex.Parent then
-			if isNight then
+			if isNight and sr < 0.05 and sunsetBlend < 0.05 then
 				entry.tex.Color3 = entry.dayColor:Lerp(NIGHT_WAVE_TINT, 0.55)
-			elseif sunsetBlend > 0.01 then
-				entry.tex.Color3 = entry.dayColor:Lerp(SUNSET_WAVE_TINT, 0.35 * sunsetBlend)
 			else
-				entry.tex.Color3 = entry.dayColor
+				local col = entry.dayColor
+				if isNight then
+					col = col:Lerp(NIGHT_WAVE_TINT, 0.40)
+				end
+				if sr > 0.01 then
+					col = col:Lerp(SUNRISE_WAVE_TINT, 0.38 * sr)
+				end
+				if sunsetBlend > 0.01 then
+					col = col:Lerp(SUNSET_WAVE_TINT, 0.35 * sunsetBlend)
+				end
+				entry.tex.Color3 = col
 			end
 		end
+	end
+end
+
+-- Drives Lighting.ClockTime, Sunrise/Day/Night Skybox, Atmosphere, SunRays & Clouds smoothly at 60-144 FPS!
+local function updateSmoothSkyAndLighting()
+	local forceElapsed = workspace:GetAttribute("_DebugForceElapsed")
+	local forceNight = workspace:GetAttribute("_DebugForceNightTide")
+	local elapsed: number
+	if type(forceElapsed) == "number" then
+		elapsed = forceElapsed
+	elseif forceNight == true then
+		elapsed = RetentionConfig.NightTide.dayDurationSeconds + 60
+	elseif forceNight == false then
+		elapsed = 120
+	else
+		local epochAttr = workspace:GetAttribute("WorldCycleEpochServerTime")
+		if type(epochAttr) ~= "number" then
+			return
+		end
+		elapsed = math.max(0, workspace:GetServerTimeNow() - epochAttr)
+	end
+
+	local st = WorldCycleMath.computeCycleState(elapsed)
+	Lighting.ClockTime = st.clockTime
+	Lighting.Ambient = st.ambient
+	Lighting.OutdoorAmbient = st.outdoorAmbient
+	Lighting.Brightness = st.brightness
+	Lighting.ExposureCompensation = st.exposure
+
+	local sky = Lighting:FindFirstChildOfClass("Sky")
+	if not sky then
+		sky = Instance.new("Sky")
+		sky.Name = "HarborSky"
+		sky.Parent = Lighting
+	end
+	if lastClientSkyPhase ~= st.skyPhase then
+		lastClientSkyPhase = st.skyPhase
+		local pack = WorldCycleMath.SKY_PACKS[st.skyPhase] or WorldCycleMath.SKY_PACKS.Day
+		sky.SkyboxBk = pack.Bk
+		sky.SkyboxDn = pack.Dn
+		sky.SkyboxFt = pack.Ft
+		sky.SkyboxLf = pack.Lf
+		sky.SkyboxRt = pack.Rt
+		sky.SkyboxUp = pack.Up
+		sky.SunTextureId = WorldCycleMath.SUN_TEXTURE_ID
+		sky.MoonTextureId = WorldCycleMath.MOON_TEXTURE_ID
+		sky.CelestialBodiesShown = pack.CelestialBodiesShown
+		sky.MoonAngularSize = pack.MoonAngularSize
+		sky.StarCount = pack.StarCount
+	end
+	sky.SunAngularSize = st.sunAngularSize
+
+	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
+	if atmo then
+		atmo.Color = st.atmoColor
+		atmo.Decay = st.atmoDecay
+		atmo.Glare = st.atmoGlare
+	end
+
+	local sunRays = Lighting:FindFirstChildOfClass("SunRaysEffect")
+	if sunRays then
+		sunRays.Intensity = st.sunRaysIntensity
+	end
+
+	local terrain = workspace:FindFirstChildOfClass("Terrain")
+	local clouds = if terrain then terrain:FindFirstChildOfClass("Clouds") else nil
+	if clouds then
+		clouds.Color = st.cloudColor
 	end
 end
 
@@ -751,12 +836,15 @@ function DioramaMotionController.Init()
 	local function refreshAtmosphereVisuals()
 		local isNight = workspace:GetAttribute("IsNightTide") == true
 		local sunsetBlend = tonumber(workspace:GetAttribute("SunsetBlend")) or 0
+		local sunriseBlend = tonumber(workspace:GetAttribute("SunriseBlend")) or 0
 		syncLanterns(isNight)
-		syncWaterTexColors(isNight, sunsetBlend)
+		syncWaterTexColors(isNight, sunsetBlend, sunriseBlend)
 	end
 	refreshAtmosphereVisuals()
+	updateSmoothSkyAndLighting()
 	workspace:GetAttributeChangedSignal("IsNightTide"):Connect(refreshAtmosphereVisuals)
 	workspace:GetAttributeChangedSignal("SunsetBlend"):Connect(refreshAtmosphereVisuals)
+	workspace:GetAttributeChangedSignal("SunriseBlend"):Connect(refreshAtmosphereVisuals)
 
 	spawnCoastalSeagulls()
 	spawnNocturnalSeabirds()
@@ -784,8 +872,9 @@ function DioramaMotionController.Init()
 	end)
 	workspace.ChildRemoved:Connect(unregisterBoatLightModel)
 
-	-- Smooth 60-144 FPS dual counter-scrolling ocean ripples + coastal wave ambience crossfade
+	-- Smooth 60-144 FPS Sun/Moon sky interpolation, dual counter-scrolling ocean ripples + coastal wave ambience crossfade
 	RunService.RenderStepped:Connect(function(dt)
+		updateSmoothSkyAndLighting()
 		local safeDt = math.min(dt, 0.05)
 		for inst, wt in pairs(waterTextures) do
 			if wt.tex.Parent then

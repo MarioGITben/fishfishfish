@@ -417,11 +417,12 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 					assert(tip:FindFirstChild("PrismaticBlankAura") ~= nil, "PrismaticIndexRod missing PrismaticBlankAura Beam")
 					assert(tip:FindFirstChild("PrismaticBlankAuraB") ~= nil, "PrismaticIndexRod missing twin PrismaticBlankAuraB Beam")
 					assert(tip:FindFirstChild("AuraTip") ~= nil, "PrismaticIndexRod missing dedicated AuraTip attachment")
-					assert(tip:FindFirstChild("PrismaticAuraMotes") ~= nil, "PrismaticIndexRod missing PrismaticAuraMotes")
 					assert(tip:FindFirstChild("RodStarFlare") ~= nil, "PrismaticIndexRod missing stylized RodStarFlare")
-					assert(tip:FindFirstChild("TipPlasmaArc_1") ~= nil, "PrismaticIndexRod missing crackling TipPlasmaArc_1")
-					assert(tool:FindFirstChild("TipEnergyCore") ~= nil and tool:FindFirstChild("TipEnergyHalo") ~= nil, "PrismaticIndexRod missing non-voxel TipEnergyCore/Halo")
-					assert(tool:FindFirstChild("PrismaticOrbitShard_1") == nil and tool:FindFirstChild("PrismaticTipHalo") == nil, "Old blocky Prismatic voxel shards/halo must be removed")
+					assert(tip:FindFirstChild("RodGradientGlowAura") ~= nil, "PrismaticIndexRod missing glow-gradient aura emitter")
+					assert(tool:FindFirstChild("SunburstRingA") ~= nil and tool:FindFirstChild("PrismWing_L1") ~= nil, "PrismaticIndexRod missing blueprint winged sunburst pommel")
+					assert(tool:FindFirstChild("PrismStarPointFwd") ~= nil, "PrismaticIndexRod missing 4-point golden starburst tip finial")
+					assert(tool:FindFirstChild("PrismOrbitCrystal_1") ~= nil, "PrismaticIndexRod missing floating orbiting diamond crystals")
+					assert(tool:FindFirstChild("TipEnergyCore") == nil and tool:FindFirstChild("TipEnergyHalo") == nil, "Circle tip balls must be removed")
 				end
 				local parts, studs = 0, 0
 				for _, d in ipairs(tool:GetDescendants()) do
@@ -431,7 +432,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 						if d.TopSurface == Enum.SurfaceType.Studs then studs += 1 end
 					end
 				end
-				assert(parts >= 25 and parts <= 115, rod.id .. " unexpected part count: " .. tostring(parts))
+				assert(parts >= 25 and parts <= 120, rod.id .. " unexpected part count: " .. tostring(parts))
 				assert(studs == 0, rod.id .. " leaked Studs surfaces: " .. tostring(studs))
 				tool:Destroy()
 			end
@@ -1406,14 +1407,15 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		local BoatBuilder = require(Shared.Util.BoatBuilder)
 		local WaterCheck = require(Shared.Util.WaterCheck)
 
-		-- 1. All 6 rods expose stylized EnergyPalette & build clean non-voxel Lv.5 VFX
+		-- 1. All 6 rods expose stylized EnergyPalette & build clean circle-free glow-gradient Lv.5 VFX
 		for _, rod in ipairs(RodsConfig.List) do
 			local ep = RodModelBuilder.getEnergyPalette(rod.id)
 			assert(ep ~= nil and ep.core ~= nil and ep.mid ~= nil and ep.outer ~= nil, rod.id .. " missing EnergyPalette")
 			local tool = RodModelBuilder.buildRodTool(rod.id, 5)
 			local tip = tool:FindFirstChild("Tip", true)
 			assert(tip ~= nil and tip:FindFirstChild("RodStarFlare") ~= nil, rod.id .. " Lv.5 missing stylized RodStarFlare")
-			assert(tool:FindFirstChild("TipEnergyCore") ~= nil and tool:FindFirstChild("TipEnergyHalo") ~= nil, rod.id .. " Lv.5 missing TipEnergyCore/Halo")
+			assert(tool:FindFirstChild("TipEnergyCore") == nil and tool:FindFirstChild("TipEnergyHalo") == nil, rod.id .. " Lv.5 must NOT have circle tip balls")
+			assert(tip:FindFirstChild("RodGradientGlowAura") ~= nil, rod.id .. " Lv.5 missing RodGradientGlowAura")
 			tool:Destroy()
 		end
 
@@ -1456,23 +1458,22 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		local CollectionService = game:GetService("CollectionService")
 		local ShopPreviewBuilder = require(Shared.Util.ShopPreviewBuilder)
 
-		-- 1. All 6 rods build unique full-body anime VFX tags (not tip-only!)
+		-- 1. All 6 rods build clean glow-gradient shaft ribbons & bokeh stardust (zero blocky jackets or circle tip balls!)
 		for _, rod in ipairs(RodsConfig.List) do
 			local tool = RodModelBuilder.buildRodTool(rod.id, 3)
-			local glowCount = 0
-			local ringCount = 0
+			local ribbonCount = 0
 			local arcCount = 0
+			local bokehFound = false
 			for _, d in ipairs(tool:GetDescendants()) do
-				if CollectionService:HasTag(d, "RodBodyGlow") then glowCount += 1 end
-				if CollectionService:HasTag(d, "RodBodyPulseRing") then ringCount += 1 end
+				if CollectionService:HasTag(d, "RodEnergyRibbon") then ribbonCount += 1 end
 				if CollectionService:HasTag(d, "RodBodyArc") then arcCount += 1 end
+				if d.Name == "RodBokehStardust" then bokehFound = true end
+				assert(d.Name ~= "TipEnergyCore" and d.Name ~= "TipEnergyHalo", rod.id .. " must not build circular tip balls")
 			end
-			assert(glowCount >= 4, rod.id .. " must have full-body RodBodyGlow segments, got " .. tostring(glowCount))
+			assert(ribbonCount >= 1, rod.id .. " Lv.3 must have glow-gradient RodEnergyRibbon")
+			assert(bokehFound == true, rod.id .. " Lv.3 must have RodBokehStardust")
 			if rod.id == "TealSpinner" or rod.id == "PrismaticIndexRod" then
-				assert(arcCount >= 2, rod.id .. " must have crackling RodBodyArc shaft lightning")
-			end
-			if rod.id == "CaptainRod" or rod.id == "GoldenBrickRod" or rod.id == "PrismaticIndexRod" then
-				assert(ringCount >= 2, rod.id .. " must have traveling RodBodyPulseRing shaft rings")
+				assert(arcCount >= 2, rod.id .. " must have crackling RodBodyArc gradient wisps")
 			end
 			tool:Destroy()
 		end
@@ -2257,6 +2258,99 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(lv10Big == true and lv10Buy >= 42 and lv10Buy <= 75, "Lv.10 Big Sale should sweep 42..75 fish, got " .. tostring(lv10Buy))
 		local lv1VipBuy = MarketService.computeCustomerBuyCount(1, 6, true, rngSale)
 		assert(lv1VipBuy == 1, "Lv.1 VIP Buyer must pick 1 top fish")
+	end)
+
+	test("Continuous Sunrise/Day/Night Sky Cycle, Prismatic Blueprint Rod, Legendary+ Glow Gradients & Lv.5 Forward Sails", function()
+		local WorldCycleMath = require(Shared.Util.WorldCycleMath)
+		local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
+		local BoatBuilder = require(Shared.Util.BoatBuilder)
+		local RodToolService = require(Services.RodToolService)
+
+		-- 1. Continuous 24h WorldCycleMath seam continuity (zero clock teleports at dusk 420s or dawn 600s!)
+		local duskBefore = WorldCycleMath.computeCycleState(419.99)
+		local duskAfter = WorldCycleMath.computeCycleState(420.01)
+		assert(math.abs(duskBefore.clockTime - duskAfter.clockTime) < 0.02, "Dusk transition must be continuous without clock jump")
+		local dawnBefore = WorldCycleMath.computeCycleState(599.99)
+		local dawnAfter = WorldCycleMath.computeCycleState(0.01)
+		assert(math.abs(dawnBefore.clockTime - dawnAfter.clockTime) < 0.02, "Dawn transition must be continuous without clock jump")
+
+		-- 2. Sunrise & Day share the coastal rocky mountains skybox (zero Spruit Sunrise surround) with CelestialBodiesShown = true!
+		local srState = WorldCycleMath.computeCycleState(18) -- ~5:46 AM peak sunrise
+		assert(srState.skyPhase == "Sunrise" and srState.sunriseBlend > 0.7, "Early day must trigger Sunrise sky phase & strong sunriseBlend")
+		assert(WorldCycleMath.SKY_PACKS.Sunrise.Bk == "rbxassetid://4524901329", "Sunrise skybox must use coastal rocky mountains (4524901329)")
+		assert(WorldCycleMath.SKY_PACKS.Day.Bk == "rbxassetid://4524901329", "Day skybox must use coastal rocky mountains (4524901329)")
+		for phaseName, pack in pairs(WorldCycleMath.SKY_PACKS) do
+			assert(pack.CelestialBodiesShown == true, phaseName .. " sky pack must keep CelestialBodiesShown=true for moving Sun & Moon")
+			assert(string.sub(pack.Bk, 1, 13) == "rbxassetid://", phaseName .. " skybox face must use valid rbxassetid")
+		end
+
+		-- 3. Legendary & Mythic Fish use feathered Glow-Gradient Aura + Bokeh Stardust + Flowing Wisp Beams (no harsh PointLight glare!)
+		for _, fishId in ipairs({ "SunburstMarlin", "GoldenReefShark", "HarborKingKoi", "CelestialWhale" }) do
+			local fm = BrickFishBuilder.build(fishId, nil)
+			local prim = fm.PrimaryPart
+			assert(prim ~= nil, fishId .. " missing PrimaryPart")
+			assert(prim:FindFirstChild("TierGlowGradient") ~= nil, fishId .. " missing TierGlowGradient aura")
+			assert(prim:FindFirstChild("TierBokehStardust") ~= nil, fishId .. " missing TierBokehStardust")
+			assert(prim:FindFirstChild("TierGlowWisp") ~= nil, fishId .. " missing TierGlowWisp beam")
+			assert(prim:FindFirstChildOfClass("PointLight") == nil, fishId .. " must NOT use harsh PointLight glare")
+			fm:Destroy()
+		end
+		local flexMythic = RodToolService.buildFlexFishTool({
+			uid = "mythic_glow_test",
+			fishId = "CelestialWhale",
+			rarity = "Mythic",
+			weight = 320.0,
+			value = 95000,
+			source = "Rod",
+		})
+		assert(flexMythic:FindFirstChild("HeldFishGlowTrail", true) ~= nil, "Held Mythic Flex Fish must attach HeldFishGlowTrail")
+		flexMythic:Destroy()
+
+		-- 4. Level 5 RoyalSchooner ("Pirate Schooner") builds Pirate Topsail Schooner hybrid rig, 5-window stern gallery, gunports & driving pit!
+		assert(BoatsConfig.ById.RoyalSchooner.displayName == "Pirate Schooner", "Level 5 boat displayName must be Pirate Schooner")
+		local schooner = BoatBuilder.build("RoyalSchooner", CFrame.new(0, 0.85, 0))
+		local foreYard = schooner:FindFirstChild("ForeSquareRig_Course_Yard", true)
+		local mainGaffBoom = schooner:FindFirstChild("MainGaff_Boom", true)
+		local bowJib = schooner:FindFirstChild("BowInnerJib_Core", true)
+		assert(foreYard ~= nil and foreYard:IsA("BasePart") and foreYard.Size.X > foreYard.Size.Z * 5, "ForeSquareRig_Course_Yard must span port-to-starboard (X) facing forward")
+		assert(mainGaffBoom ~= nil and mainGaffBoom:IsA("BasePart") and mainGaffBoom.Size.Z > mainGaffBoom.Size.X * 4, "MainGaff_Boom must run fore-and-aft (Z) on mainmast")
+		assert(bowJib ~= nil and bowJib:IsA("BasePart"), "Pirate Schooner must include 3D sculpted BowInnerJib_Core")
+		assert(schooner:FindFirstChild("PirateJollyRoger_1", true) ~= nil, "Pirate Schooner must fly Jolly Roger masthead flags")
+		assert(schooner:FindFirstChild("SternGalleryWin_5", true) ~= nil, "Pirate Schooner must include 5-window arched Captain's Cabin stern gallery")
+		assert(schooner:FindFirstChild("PirateGunportFrame_1_L", true) ~= nil, "Pirate Schooner must include framed broadside gunports")
+		assert(schooner:FindFirstChild("DrivingPitTopRail_L", true) ~= nil, "Pirate Schooner must include recessed Driving Pit balustrades")
+		assert(schooner:FindFirstChild("SailBoomPivot_1", true) ~= nil and schooner:FindFirstChild("SailBoomPivot_2", true) ~= nil, "Pirate Schooner must preserve SailBoomPivot_1/2 Motor6Ds")
+		assert(schooner:FindFirstChild("JibRigPivot", true) ~= nil, "Pirate Schooner must preserve JibRigPivot Motor6D")
+		schooner:Destroy()
+
+		-- 5. Rod tip glow uses crisp sparkles_main.dds (zero smoke_main.dds round cloud blob!)
+		local prismTool = RodModelBuilder.buildRodTool("PrismaticIndexRod", 5)
+		local glowEm = prismTool:FindFirstChild("RodGradientGlowAura", true)
+		assert(glowEm ~= nil and glowEm:IsA("ParticleEmitter") and string.find(glowEm.Texture, "sparkles_main", 1, true) ~= nil, "RodGradientGlowAura must use sparkles_main.dds, not smoke_main.dds")
+		prismTool:Destroy()
+
+		-- 6. ShopPreviewBuilder supports cached inline 3D models for Inventory Rods (leveled), Boats, Gear (Stall/Bucket/Chest/Aquarium/Potion) & all 6 Titles!
+		local ShopPreviewBuilder = require(Shared.Util.ShopPreviewBuilder)
+		local previewSpecs: { any } = {
+			{ kind = "Rod", id = "PrismaticIndexRod", level = 5 },
+			{ kind = "Boat", id = "RoyalSchooner" },
+			{ kind = "Stall", id = "7" },
+			{ kind = "Bucket", id = "3" },
+			{ kind = "Chest", id = "4" },
+			{ kind = "Aquarium", id = "4" },
+			{ kind = "Potion", id = "MegaLuckPotion" },
+			{ kind = "Title", id = "HarborArchivist" },
+			{ kind = "Title", id = "SovereignOfTheTides" },
+			{ kind = "Title", id = "OceanLegend" },
+			{ kind = "Title", id = "MythicChampion" },
+			{ kind = "Title", id = "PrismOfTheFirstSea" },
+			{ kind = "Title", id = "AbyssalLaureate" },
+		}
+		for _, spec in ipairs(previewSpecs) do
+			local m = ShopPreviewBuilder.build(spec)
+			assert(m ~= nil and #m:GetDescendants() > 0, "ShopPreviewBuilder failed for " .. tostring(spec.kind) .. "/" .. tostring(spec.id))
+			m:Destroy()
+		end
 	end)
 
 	return {

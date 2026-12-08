@@ -160,34 +160,74 @@ function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY:
 
 	-- 2-stage tapered MagicaVoxel upper blank + 2 stepped line guides!
 	local upperBaseCF = pivotCF * CFrame.new(0, 0.88, -2.75) * CFrame.Angles(math.rad(8), 0, 0)
-	local upperA = makePart({
-		name = "UpperShaftA",
-		size = Vector3.new(0.20, 0.20, 2.15),
-		cf = upperBaseCF * CFrame.new(0, 0, 1.02),
-		color = theme.blankUpperA,
-		mat = if isPrismatic then Enum.Material.Neon else Enum.Material.SmoothPlastic,
-		parent = tipPivot,
-	})
-	local upperB = makePart({
-		name = "UpperShaftB",
-		size = Vector3.new(0.14, 0.14, 2.15),
-		cf = upperBaseCF * CFrame.new(0, 0, -1.06),
-		color = theme.blankUpperB,
-		mat = if isPrismatic then Enum.Material.Neon else Enum.Material.SmoothPlastic,
-		parent = tipPivot,
-	})
 	if isPrismatic then
-		CollectionService:AddTag(upperA, "PrismaticRodNeon")
-		CollectionService:AddTag(upperB, "PrismaticRodNeon")
+		-- Blueprint Rainbow Crystal Upper Shaft + Gold Collars + Winged Guard Accents on planted Prismatic Auto-Rod!
+		local C_GOLD = Color3.fromRGB(248, 198, 62)
+		local pCols = {
+			Color3.fromRGB(122, 64, 248),
+			Color3.fromRGB(52, 238, 255),
+			Color3.fromRGB(255, 212, 62),
+			Color3.fromRGB(255, 78, 198),
+		}
+		for s = 1, 4 do
+			local zOff = 1.62 - (s - 1) * 1.08
+			local w = 0.21 - (s - 1) * 0.02
+			makePart({
+				name = "PrismUpperSeg_" .. s,
+				size = Vector3.new(w, w, 1.04),
+				cf = upperBaseCF * CFrame.new(0, 0, zOff),
+				color = pCols[s],
+				mat = if (s % 2 == 1) then Enum.Material.Neon else Enum.Material.SmoothPlastic,
+				parent = tipPivot,
+			})
+			if s < 4 then
+				makePart({
+					name = "PrismUpperCollar_" .. s,
+					size = Vector3.new(w + 0.08, w + 0.08, 0.14),
+					cf = upperBaseCF * CFrame.new(0, 0, zOff - 0.54),
+					color = C_GOLD,
+					mat = Enum.Material.Metal,
+					parent = tipPivot,
+				})
+			end
+		end
+		-- Twin crystalline wings flanking the lower reel seat
+		for _, side in ipairs({ -1, 1 }) do
+			makePart({
+				name = "AutoPrismWing_" .. (if side < 0 then "L" else "R"),
+				size = Vector3.new(0.16, 0.28, 0.72),
+				cf = baseCF * CFrame.new(side * 0.56, 2.02, -0.10) * CFrame.Angles(math.rad(20), side * math.rad(28), side * math.rad(-18)),
+				color = if side < 0 then Color3.fromRGB(255, 92, 214) else Color3.fromRGB(82, 242, 255),
+				mat = Enum.Material.Neon,
+				parent = model,
+			})
+		end
+	else
+		makePart({
+			name = "UpperShaftA",
+			size = Vector3.new(0.20, 0.20, 2.15),
+			cf = upperBaseCF * CFrame.new(0, 0, 1.02),
+			color = theme.blankUpperA,
+			mat = Enum.Material.SmoothPlastic,
+			parent = tipPivot,
+		})
+		makePart({
+			name = "UpperShaftB",
+			size = Vector3.new(0.14, 0.14, 2.15),
+			cf = upperBaseCF * CFrame.new(0, 0, -1.06),
+			color = theme.blankUpperB,
+			mat = Enum.Material.SmoothPlastic,
+			parent = tipPivot,
+		})
+		makePart({
+			name = "UpperFerrule",
+			size = Vector3.new(0.24, 0.24, 0.14),
+			cf = upperBaseCF,
+			color = theme.ferruleColor,
+			mat = theme.ferruleMat,
+			parent = tipPivot,
+		})
 	end
-	makePart({
-		name = "UpperFerrule",
-		size = Vector3.new(0.24, 0.24, 0.14),
-		cf = upperBaseCF,
-		color = theme.ferruleColor,
-		mat = theme.ferruleMat,
-		parent = tipPivot,
-	})
 	-- Stepped line guides along upper blank (glowing inner core at Lv.4+!)
 	local guideDir = if theme.guidesOnTop then 1 else -1
 	for gIdx, gz in ipairs({ 0.8, -1.1 }) do
@@ -196,8 +236,8 @@ function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY:
 			name = "GuideRing_" .. gIdx,
 			size = Vector3.new(0.22, 0.22, 0.08),
 			cf = upperBaseCF * CFrame.new(0, guideDir * 0.24, gz),
-			color = if lvl >= 4 then theme.glowColor else theme.guideFrame,
-			mat = if lvl >= 4 then Enum.Material.Neon else (theme.ferruleMat or Enum.Material.Metal),
+			color = if lvl >= 4 or isPrismatic then theme.glowColor else theme.guideFrame,
+			mat = if lvl >= 4 or isPrismatic then Enum.Material.Neon else (theme.ferruleMat or Enum.Material.Metal),
 			parent = tipPivot,
 		})
 	end
@@ -205,33 +245,38 @@ function HarborPropBuilder.buildSpringAutoRod(spotCFrame: CFrame, waterSurfaceY:
 	local tipGlow = (lvl >= 3) or (tierIdx >= 5)
 	local tipPart = makePart({
 		name = "RodTip",
-		size = Vector3.new(0.28, 0.28, 0.28),
+		size = Vector3.new(0.22, 0.22, 0.22),
 		cf = pivotCF * CFrame.new(0, 1.18, -4.85),
-		color = if tipGlow then theme.glowColor else theme.tipColor,
+		color = if isPrismatic then Color3.fromRGB(255, 232, 96) elseif tipGlow then theme.glowColor else theme.tipColor,
 		mat = if tipGlow then Enum.Material.Neon else Enum.Material.Metal,
 		parent = tipPivot,
 	})
 	if isPrismatic then
-		CollectionService:AddTag(tipPart, "PrismaticRodNeon")
-		local pl = Instance.new("PointLight")
-		pl.Name = "PrismaticAutoLight"
-		pl.Color = theme.glowColor
-		pl.Brightness = 1.6
-		pl.Range = 14
-		pl.Shadows = false
-		pl.Parent = tipPart
-		CollectionService:AddTag(pl, "PrismaticRodLight")
+		-- 4-Point Golden Starburst Tip Finial matching Prismatic Rod blueprint (zero PointLight glare!)
+		local starGold = Color3.fromRGB(255, 226, 78)
+		local starCore = Color3.fromRGB(255, 255, 236)
+		makePart({ name = "AutoStarFwd", size = Vector3.new(0.10, 0.10, 0.78), cf = tipPart.CFrame * CFrame.new(0, 0, -0.32), color = starGold, mat = Enum.Material.Neon, parent = tipPivot })
+		makePart({ name = "AutoStarArmH", size = Vector3.new(0.84, 0.10, 0.10), cf = tipPart.CFrame * CFrame.new(0, 0, -0.06), color = starGold, mat = Enum.Material.Neon, parent = tipPivot })
+		makePart({ name = "AutoStarArmV", size = Vector3.new(0.10, 0.64, 0.10), cf = tipPart.CFrame * CFrame.new(0, 0, -0.06), color = starGold, mat = Enum.Material.Neon, parent = tipPivot })
+		makePart({ name = "AutoStarCore", size = Vector3.new(0.22, 0.22, 0.22), cf = tipPart.CFrame * CFrame.new(0, 0, -0.06) * CFrame.Angles(0, 0, math.rad(45)), color = starCore, mat = Enum.Material.Neon, parent = tipPivot })
 	end
 
 	if tierIdx >= 5 or lvl >= 5 then
 		local sp = Instance.new("ParticleEmitter")
-		sp.Color = ColorSequence.new(theme.glowColor, theme.sparkleColorB or Color3.fromRGB(255, 250, 224))
-		sp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.24), NumberSequenceKeypoint.new(1, 0) })
-		sp.Lifetime = NumberRange.new(0.45, 0.85)
-		sp.Rate = if tierIdx >= 6 then 14 elseif lvl >= 5 then 10 else 7
-		sp.Speed = NumberRange.new(1.0, 2.2)
+		sp.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		sp.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+			ColorSequenceKeypoint.new(0.35, theme.glowColor),
+			ColorSequenceKeypoint.new(1, theme.sparkleColorB or Color3.fromRGB(255, 250, 224)),
+		})
+		sp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.08), NumberSequenceKeypoint.new(0.3, 0.26), NumberSequenceKeypoint.new(1, 0) })
+		sp.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(0.25, 0.05), NumberSequenceKeypoint.new(1, 1) })
+		sp.Lifetime = NumberRange.new(0.45, 0.90)
+		sp.Rate = if tierIdx >= 6 then 16 elseif lvl >= 5 then 11 else 8
+		sp.Speed = NumberRange.new(0.8, 2.0)
 		sp.SpreadAngle = Vector2.new(180, 180)
-		sp.LightEmission = 0.85
+		sp.LightEmission = 1
+		sp.LightInfluence = 0
 		sp.Parent = tipPart
 	end
 

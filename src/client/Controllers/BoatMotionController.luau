@@ -921,26 +921,35 @@ function BoatMotionController.Init()
 				entry.craneNet.C0 = entry.craneNetBase * CFrame.Angles(swayX, 0, swayZ)
 			end
 
-			-- Articulated Twin-Mast Historical Schooner Gaff Sails + Topsails (ocean breeze sway, dynamic turn tacking & gale boost billow!)
+			-- Articulated Pirate Topsail Schooner Hybrid Rig:
+			-- • Foremast (idx == 1): Forward-facing square yards centered at 0 deg yaw w/ turn bracing & forward gale pitch billow!
+			-- • Mainmast (idx == 2): Classic Pirate Schooner Gaff Mainsail w/ smooth breeze sway & windward tack!
 			if entry.sailBooms then
-				local boostLean = if entry.isBoosting then math.rad(8.5) else 0
 				local turnSignal = if math.abs(entry.helmTurnRate) > 0.04 then entry.helmTurnRate else angVelY
 				for _, sb in ipairs(entry.sailBooms) do
-					local windBase = math.rad(5.0 + speedFrac * 13.0) + boostLean
-					local breezeSway = math.sin(tNow * (1.30 + speedFrac * 1.65) + entry.phase + sb.idx * 0.65) * math.rad(4.6 + speedFrac * 3.8)
-						+ math.cos(tNow * (2.45 + speedFrac * 1.1) + entry.phase + sb.idx) * math.rad(1.4)
-					local turnTack = math.clamp(-turnSignal * 0.28, -math.rad(18), math.rad(18))
-					local galeBillowRoll = (if entry.isBoosting then math.rad(2.8) else math.rad(0.9 * speedFrac)) * math.sin(tNow * 2.2 + sb.idx)
-					sb.motor.C0 = sb.base * CFrame.Angles(0, windBase + breezeSway + turnTack, galeBillowRoll)
+					if sb.idx == 1 then
+						local braceYaw = math.clamp(-turnSignal * 0.16, -math.rad(10), math.rad(10))
+						local breezeBreath = math.sin(tNow * (1.35 + speedFrac * 1.4) + entry.phase) * math.rad(1.8 + speedFrac * 1.4)
+						local forwardBillowPitch = -math.rad(1.5 + speedFrac * 4.5 + (if entry.isBoosting then 4.2 else 0))
+							+ math.sin(tNow * 2.1) * math.rad(1.0 + (if entry.isBoosting then 1.4 else 0))
+						sb.motor.C0 = sb.base * CFrame.Angles(forwardBillowPitch, braceYaw + breezeBreath, 0)
+					else
+						local boostLean = if entry.isBoosting then math.rad(7.5) else 0
+						local windBase = math.rad(4.5 + speedFrac * 11.0) + boostLean
+						local breezeSway = math.sin(tNow * (1.30 + speedFrac * 1.55) + entry.phase + 0.8) * math.rad(4.2 + speedFrac * 3.4)
+						local turnTack = math.clamp(-turnSignal * 0.24, -math.rad(16), math.rad(16))
+						local galeRoll = (if entry.isBoosting then math.rad(2.4) else math.rad(0.8 * speedFrac)) * math.sin(tNow * 2.2)
+						sb.motor.C0 = sb.base * CFrame.Angles(0, windBase + breezeSway + turnTack, galeRoll)
+					end
 				end
 			end
 
-			-- Articulated Twin Bow Jib Staysails (gentle anchor wind-luffing -> taut windward lean while sailing & boosting!)
+			-- Articulated Twin 3D Sculpted Triangular Bow Jibs (taut windward lean & gentle luff while sailing/boosting!)
 			if entry.jibRig and entry.jibRigBase then
 				local turnSignal = if math.abs(entry.helmTurnRate) > 0.04 then entry.helmTurnRate else angVelY
-				local jibLuff = math.sin(tNow * (2.4 + speedFrac * 2.8) + entry.phase) * math.rad(3.8 * (1 - speedFrac * 0.45) + (if entry.isBoosting then 2.0 else 0))
-				local jibLean = math.rad(3.2 + speedFrac * 7.5 + (if entry.isBoosting then 4.5 else 0)) + math.clamp(-turnSignal * 0.16, -math.rad(10), math.rad(10))
-				entry.jibRig.C0 = entry.jibRigBase * CFrame.Angles(0, jibLean + jibLuff, math.rad(1.5) * speedFrac)
+				local jibLuff = math.sin(tNow * (2.2 + speedFrac * 2.4) + entry.phase) * math.rad(3.2 * (1 - speedFrac * 0.4) + (if entry.isBoosting then 1.8 else 0))
+				local jibLean = math.rad(2.8 + speedFrac * 6.5 + (if entry.isBoosting then 4.0 else 0)) + math.clamp(-turnSignal * 0.14, -math.rad(9), math.rad(9))
+				entry.jibRig.C0 = entry.jibRigBase * CFrame.Angles(0, jibLean + jibLuff, math.rad(1.2) * speedFrac)
 			end
 
 			-- Articulated 8-Spoke Helm Steering Wheel & Stern Rudder (mechanically coupled to left/right steering!)

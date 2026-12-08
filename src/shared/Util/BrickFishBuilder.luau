@@ -3,6 +3,8 @@
 -- Procedurally builds chunky Lego/brick-style fish models (5-15 parts, big eyes, bright colors, rarity glow)
 -- Used both in Studio asset generation and client catch-jump VFX pooling.
 
+local CollectionService = game:GetService("CollectionService")
+
 local Config = script.Parent.Parent.Config
 local FishConfig = require(Config.Fish)
 local RarityConfig = require(Config.Rarity)
@@ -67,6 +69,147 @@ local function makePart(name: string, size: Vector3, color: Color3, material: En
 	return part
 end
 
+-- Layered Bioluminescent Glow-Gradient Aura + Flowing Gradient Wisps + Bokeh Stardust for Legendary & Mythic fish!
+-- Uses pure feathered additive gradients (LightEmission = 1, LightInfluence = 0) instead of harsh PointLight washout.
+local function applyHighTierGlowGradient(model: Model, info: FishConfig.FishInfo)
+	if info.rarity ~= "Legendary" and info.rarity ~= "Mythic" then
+		return
+	end
+	local primary = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
+	if not primary then
+		return
+	end
+
+	-- Remove harsh legacy PointLight glare so voxel shading & additive glow gradients stay razor-crisp!
+	for _, ch in ipairs(primary:GetChildren()) do
+		if ch:IsA("PointLight") then
+			ch:Destroy()
+		end
+	end
+
+	local isMythic = (info.rarity == "Mythic")
+	local _, bboxSize = model:GetBoundingBox()
+	local maxDim = math.max(bboxSize.X, bboxSize.Y, bboxSize.Z, 2.2)
+	local s = math.clamp(maxDim / 3.4, 0.78, 2.8)
+
+	local gradColors = if isMythic
+		then ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+			ColorSequenceKeypoint.new(0.26, Color3.fromRGB(72, 244, 255)),
+			ColorSequenceKeypoint.new(0.62, Color3.fromRGB(184, 96, 255)),
+			ColorSequenceKeypoint.new(0.86, Color3.fromRGB(255, 224, 92)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(48, 86, 224)),
+		})
+		else ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 242)),
+			ColorSequenceKeypoint.new(0.30, Color3.fromRGB(255, 224, 78)),
+			ColorSequenceKeypoint.new(0.70, Color3.fromRGB(255, 148, 42)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(218, 72, 24)),
+		})
+
+	-- 1. Soft Feathered Radial Glow-Gradient Aura (hugs the fish body like bioluminescent luminescence!)
+	local aura = Instance.new("ParticleEmitter")
+	aura.Name = "TierGlowGradient"
+	aura.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	aura.Color = gradColors
+	aura.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.65 * s),
+		NumberSequenceKeypoint.new(0.35, (if isMythic then 2.35 else 1.85) * s),
+		NumberSequenceKeypoint.new(0.80, (if isMythic then 1.90 else 1.40) * s),
+		NumberSequenceKeypoint.new(1, 0.45 * s),
+	})
+	aura.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.28, if isMythic then 0.54 else 0.62),
+		NumberSequenceKeypoint.new(0.72, 0.84),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	aura.Lifetime = NumberRange.new(0.75, 1.35)
+	aura.Rate = if isMythic then 14 else 10
+	aura.Speed = NumberRange.new(0.2 * s, 0.7 * s)
+	aura.Drag = 2.8
+	aura.Acceleration = Vector3.new(0, 0.6 * s, 0)
+	aura.SpreadAngle = Vector2.new(180, 180)
+	aura.LockedToPart = true
+	aura.LightEmission = 1
+	aura.LightInfluence = 0
+	aura.Parent = primary
+
+	-- 2. Drifting Multi-Sized Bokeh Stardust Field (bright core dots + fine sparkling stardust!)
+	local bokeh = Instance.new("ParticleEmitter")
+	bokeh.Name = "TierBokehStardust"
+	bokeh.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	bokeh.Color = gradColors
+	bokeh.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.08 * s),
+		NumberSequenceKeypoint.new(0.24, (if isMythic then 0.42 else 0.34) * s),
+		NumberSequenceKeypoint.new(0.72, 0.16 * s),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	bokeh.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.35),
+		NumberSequenceKeypoint.new(0.20, 0.02),
+		NumberSequenceKeypoint.new(0.72, 0.38),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	bokeh.Lifetime = NumberRange.new(0.65, 1.25)
+	bokeh.Rate = if isMythic then 54 else 36
+	bokeh.Speed = NumberRange.new(0.9 * s, 2.6 * s)
+	bokeh.Drag = 2.4
+	bokeh.Acceleration = Vector3.new(0, 2.2 * s, 0)
+	bokeh.SpreadAngle = Vector2.new(180, 180)
+	bokeh.LightEmission = 1
+	bokeh.LightInfluence = 0
+	bokeh.Parent = primary
+
+	-- 3. Flowing Bioluminescent Glow-Gradient Wisp Beam(s) streaming off the fish (Reference #1!)
+	local wispCount = if isMythic then 2 else 1
+	for wIdx = 1, wispCount do
+		local a0 = Instance.new("Attachment")
+		a0.Name = "TierWispStart_" .. tostring(wIdx)
+		a0.Position = Vector3.new(0, bboxSize.Y * (if wIdx == 1 then 0.24 else -0.10), -bboxSize.Z * 0.28)
+		a0.CFrame = CFrame.new(a0.Position) * CFrame.Angles(0, 0, math.rad(if wIdx == 1 then 32 else -32))
+		a0.Parent = primary
+
+		local a1 = Instance.new("Attachment")
+		a1.Name = "TierWispEnd_" .. tostring(wIdx)
+		a1.Position = Vector3.new(0, bboxSize.Y * (if wIdx == 1 then 0.62 else 0.34), bboxSize.Z * 0.68)
+		a1.CFrame = CFrame.new(a1.Position) * CFrame.Angles(0, 0, math.rad(if wIdx == 1 then 32 else -32))
+		a1.Parent = primary
+
+		local wisp = Instance.new("Beam")
+		wisp.Name = if wIdx == 1 then "TierGlowWisp" else "TierGlowWispB"
+		wisp.Attachment0 = a0
+		wisp.Attachment1 = a1
+		wisp.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		wisp.TextureMode = Enum.TextureMode.Wrap
+		wisp.TextureLength = 2.2 * s
+		wisp.TextureSpeed = if wIdx == 1 then 2.2 else -1.9
+		wisp.Color = gradColors
+		wisp.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.14, 0.14),
+			NumberSequenceKeypoint.new(0.48, 0.02),
+			NumberSequenceKeypoint.new(0.86, 0.24),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		wisp.Width0 = (if isMythic then 0.56 else 0.42) * s
+		wisp.Width1 = (if isMythic then 0.22 else 0.16) * s
+		wisp.Segments = 20
+		local amp = (if isMythic then 1.05 else 0.80) * s
+		wisp.CurveSize0 = amp
+		wisp.CurveSize1 = -amp
+		wisp.LightEmission = 1
+		wisp.LightInfluence = 0
+		wisp.FaceCamera = true
+		wisp:SetAttribute("WispAmp", amp)
+		wisp:SetAttribute("WispPhase", (wIdx - 1) * math.pi)
+		wisp:SetAttribute("IsMythic", isMythic)
+		wisp.Parent = primary
+		CollectionService:AddTag(wisp, "HighTierFishWisp")
+	end
+end
+
 function BrickFishBuilder.build(fishId: string, mutationId: string?): Model
 	local info = FishConfig.ById[fishId] or FishConfig.List[1]
 	local rarity = RarityConfig.Tiers[info.rarity] or RarityConfig.Tiers.Common
@@ -80,6 +223,7 @@ function BrickFishBuilder.build(fishId: string, mutationId: string?): Model
 		if not cached then
 			local scale = if mutation and mutation.id == "Giant" then (mutation.scale or 2.0) else 1.0
 			cached = customFn(scale, if mutation then mutation.id else nil)
+			applyHighTierGlowGradient(cached, info)
 			voxelTemplateCache[cacheKey] = cached
 		end
 		return cached:Clone()
