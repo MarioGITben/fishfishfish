@@ -630,4 +630,218 @@ function MessinaVoxelBuilder.buildBoulder(originCF: CFrame, scale: number?, volc
 	})
 end
 
+-- Attached MagicaVoxel Townhouse with an Open Walk-Through Stone Archway at ground level!
+function MessinaVoxelBuilder.buildAttachedArchwayHouse(
+	originCF: CFrame,
+	archIdx: number,
+	twoStory: boolean,
+	parent: Instance?
+): Model
+	local a = TOWN_ARCHETYPES[((archIdx - 1) % #TOWN_ARCHETYPES) + 1]
+	local m = Instance.new("Model")
+	m.Name = "MV_MessinaArchwayHouse"
+	local W, D = 26, 22
+	local H1 = 14
+	local H2 = if twoStory then 13 else 8
+	local totalWallH = H1 + H2
+	local archW = 11.0
+	local pierW = (W - archW) * 0.5
+
+	-- Left & Right ground stone piers with 11x11 walk-through passage
+	mkPart("ArchPierL", Vector3.new(pierW, H1, D), originCF * CFrame.new(-(archW * 0.5 + pierW * 0.5), H1 * 0.5, 0), Color3.fromRGB(168, 154, 132), Enum.Material.SmoothPlastic, m, true)
+	mkPart("ArchPierR", Vector3.new(pierW, H1, D), originCF * CFrame.new((archW * 0.5 + pierW * 0.5), H1 * 0.5, 0), Color3.fromRGB(168, 154, 132), Enum.Material.SmoothPlastic, m, true)
+	mkPart("ArchHeader", Vector3.new(archW + 0.4, 3.2, D), originCF * CFrame.new(0, H1 - 1.6, 0), Color3.fromRGB(192, 176, 152), Enum.Material.SmoothPlastic, m, true)
+	mkPart("ArchKeyF", Vector3.new(2.8, 2.2, 0.8), originCF * CFrame.new(0, H1 - 2.6, D * 0.5 + 0.1), Color3.fromRGB(204, 194, 174), Enum.Material.SmoothPlastic, m, false, true)
+	mkPart("ArchKeyB", Vector3.new(2.8, 2.2, 0.8), originCF * CFrame.new(0, H1 - 2.6, -D * 0.5 - 0.1), Color3.fromRGB(204, 194, 174), Enum.Material.SmoothPlastic, m, false, true)
+	-- Hanging NightLantern inside the vaulted archway
+	local archLamp = mkPart("ArchLamp", Vector3.new(1.4, 1.4, 1.4), originCF * CFrame.new(0, H1 - 4.2, 0), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, m, false, true)
+	CollectionService:AddTag(archLamp, "NightLantern")
+
+	-- Upper floor volume matching MessinaVoxelBuilder townhouses
+	mkPart("TimberBelt", Vector3.new(W + 0.8, 1.2, D + 0.8), originCF * CFrame.new(0, H1 + 0.6, 0), Color3.fromRGB(118, 78, 46), Enum.Material.Wood, m, true)
+	mkPart("UpperBody", Vector3.new(W - 0.2, H2, D - 0.2), originCF * CFrame.new(0, H1 + 1.2 + H2 * 0.5, 0), a.wall, Enum.Material.SmoothPlastic, m, true)
+	for _, cx in ipairs({ -W * 0.5, W * 0.5 }) do
+		for _, cz in ipairs({ -D * 0.5, D * 0.5 }) do
+			mkPart("Quoin", Vector3.new(1.8, H2, 1.8), originCF * CFrame.new(cx, H1 + 1.2 + H2 * 0.5, cz), Color3.fromRGB(156, 140, 118), Enum.Material.SmoothPlastic, m, false, true)
+		end
+	end
+	for _, wx in ipairs({ -7.0, 7.0 }) do
+		local wy = H1 + 1.2 + H2 * 0.5
+		mkPart("WinF", Vector3.new(3.2, 3.8, 0.5), originCF * CFrame.new(wx, wy, D * 0.5 + 0.1), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, m, false, true)
+		mkPart("WinB", Vector3.new(3.2, 3.8, 0.5), originCF * CFrame.new(wx, wy, -D * 0.5 - 0.1), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, m, false, true)
+		mkPart("ShutFL", Vector3.new(1.0, 3.8, 0.4), originCF * CFrame.new(wx - 2.1, wy, D * 0.5 + 0.1), a.shutter, Enum.Material.Wood, m, false, true)
+		mkPart("ShutFR", Vector3.new(1.0, 3.8, 0.4), originCF * CFrame.new(wx + 2.1, wy, D * 0.5 + 0.1), a.shutter, Enum.Material.Wood, m, false, true)
+	end
+	local roofBaseY = H1 + 1.2 + H2 + 0.8
+	for step = 0, 4 do
+		local rw = W + 2.6 - step * 4.4
+		mkPart("Roof_" .. step, Vector3.new(rw, 1.8, D + 2.6), originCF * CFrame.new(0, roofBaseY + step * 1.7, 0), if step == 4 then a.roofRidge else a.roof, Enum.Material.SmoothPlastic, m, false)
+	end
+	mkPart("Chimney", Vector3.new(3.2, 6.0, 3.2), originCF * CFrame.new(6.2, roofBaseY + 5.8, -4.2), Color3.fromRGB(156, 140, 118), Enum.Material.SmoothPlastic, m, false, true)
+	m.PrimaryPart = m:FindFirstChild("ArchHeader") :: BasePart
+	m.Parent = parent
+	return m
+end
+
+-- 1. Sculpted Multi-Voxel Italian Cypress (fluted roots + 6 asymmetrical stepped spire tiers)
+function MessinaVoxelBuilder.buildDetailedCypress(originCF: CFrame, scale: number?, parent: Instance?): Model
+	local sc = scale or 1.25
+	local g = MagicaVoxelKit.createGrid(1.15 * sc)
+	local pal: MagicaVoxelKit.VoxelPalette = {
+		bark = { color = Color3.fromRGB(98, 68, 44) },
+		barkDark = { color = Color3.fromRGB(76, 52, 34) },
+		leafA = { color = Color3.fromRGB(42, 104, 48), castShadow = false },
+		leafB = { color = Color3.fromRGB(56, 128, 58), castShadow = false },
+		leafC = { color = Color3.fromRGB(72, 148, 68), castShadow = false },
+	}
+	g:fillBox(-1, 0, 0, 1, 0, 0, "barkDark")
+	g:fillBox(0, 0, -1, 0, 0, 1, "barkDark")
+	g:fillBox(0, 0, 0, 0, 4, 0, "bark")
+	g:fillBox(-2, 4, -2, 2, 7, 2, "leafA")
+	g:set(-2, 5, -2, "leafB"); g:set(2, 6, 2, "leafC")
+	g:fillBox(-2, 8, -1, 2, 10, 1, "leafB")
+	g:fillBox(-1, 8, -2, 1, 11, 2, "leafA")
+	g:fillBox(-1, 12, -1, 1, 15, 1, "leafB")
+	g:set(1, 13, 0, "leafC"); g:set(-1, 14, 1, "leafC")
+	g:fillBox(0, 16, 0, 0, 18, 0, "leafC")
+	g:set(0, 19, 0, "leafB")
+	return MagicaVoxelKit.compile(g, pal, {
+		name = "MV_DetailedCypress",
+		originCF = originCF,
+		parent = parent,
+		defaultCanCollide = false,
+		colliderBox = { size = Vector3.new(3.4 * sc, 14 * sc, 3.4 * sc), offset = Vector3.new(0, 7 * sc, 0) },
+	})
+end
+
+-- 2. Spreading Mediterranean Stone Pine (curved trunk + forked boughs + wide umbrella canopy)
+function MessinaVoxelBuilder.buildDetailedStonePine(originCF: CFrame, scale: number?, parent: Instance?): Model
+	local sc = scale or 1.2
+	local g = MagicaVoxelKit.createGrid(1.25 * sc)
+	local pal: MagicaVoxelKit.VoxelPalette = {
+		bark = { color = Color3.fromRGB(118, 82, 54) },
+		barkDark = { color = Color3.fromRGB(88, 60, 38) },
+		leafDark = { color = Color3.fromRGB(44, 96, 50), castShadow = false },
+		leafMid = { color = Color3.fromRGB(62, 122, 62), castShadow = false },
+		leafTop = { color = Color3.fromRGB(84, 146, 74), castShadow = false },
+	}
+	g:fillBox(-1, 0, -1, 1, 0, 1, "barkDark")
+	g:fillBox(0, 0, 0, 0, 5, 0, "bark")
+	g:fillBox(0, 6, 0, 1, 9, 0, "bark")
+	g:fillBox(-2, 9, 0, 2, 10, 0, "barkDark")
+	g:fillBox(0, 9, -2, 1, 10, 2, "barkDark")
+	-- Wide asymmetrical umbrella foliage crown
+	g:fillBox(-4, 11, -4, 4, 12, 4, "leafDark")
+	g:fillBox(-5, 12, -2, 5, 12, 2, "leafMid")
+	g:fillBox(-2, 12, -5, 2, 12, 5, "leafMid")
+	g:fillBox(-3, 13, -3, 3, 13, 3, "leafTop")
+	g:fillBox(-1, 14, -2, 2, 14, 1, "leafTop")
+	return MagicaVoxelKit.compile(g, pal, {
+		name = "MV_DetailedStonePine",
+		originCF = originCF,
+		parent = parent,
+		defaultCanCollide = false,
+		colliderBox = { size = Vector3.new(3.2 * sc, 12 * sc, 3.2 * sc), offset = Vector3.new(0, 6 * sc, 0) },
+	})
+end
+
+-- 3. Gnarled Ancient Sicilian Olive (twisted 3-limb pale-bark trunk + airy silver-sage leaf clouds)
+function MessinaVoxelBuilder.buildDetailedOlive(originCF: CFrame, scale: number?, parent: Instance?): Model
+	local sc = scale or 1.25
+	local g = MagicaVoxelKit.createGrid(1.15 * sc)
+	local pal: MagicaVoxelKit.VoxelPalette = {
+		bark = { color = Color3.fromRGB(122, 106, 88) },
+		barkDark = { color = Color3.fromRGB(94, 80, 66) },
+		sageA = { color = Color3.fromRGB(114, 146, 92), castShadow = false },
+		sageB = { color = Color3.fromRGB(138, 168, 112), castShadow = false },
+		sageC = { color = Color3.fromRGB(156, 184, 130), castShadow = false },
+	}
+	g:fillBox(-1, 0, 0, 1, 1, 1, "barkDark")
+	g:fillBox(0, 0, 0, 0, 4, 0, "bark")
+	g:fillBox(-2, 4, -1, 0, 6, 0, "bark")
+	g:fillBox(0, 4, 0, 2, 6, 1, "bark")
+	g:fillBox(-4, 6, -3, 0, 8, 1, "sageA")
+	g:fillBox(-1, 7, -2, 4, 9, 3, "sageB")
+	g:fillBox(-2, 9, -2, 2, 10, 2, "sageC")
+	g:set(-3, 9, 0, "sageC"); g:set(3, 10, 1, "sageC")
+	return MagicaVoxelKit.compile(g, pal, {
+		name = "MV_DetailedOlive",
+		originCF = originCF,
+		parent = parent,
+		defaultCanCollide = false,
+		colliderBox = { size = Vector3.new(3.6 * sc, 9 * sc, 3.6 * sc), offset = Vector3.new(0, 4.5 * sc, 0) },
+	})
+end
+
+-- 4. Arched Canary Coastal Palm (curved ring-bark trunk + 8 two-segment arching fronds + coconuts)
+function MessinaVoxelBuilder.buildDetailedPalm(originCF: CFrame, scale: number?, parent: Instance?): Model
+	local sc = scale or 1.25
+	local g = MagicaVoxelKit.createGrid(1.1 * sc)
+	local pal: MagicaVoxelKit.VoxelPalette = {
+		barkA = { color = Color3.fromRGB(134, 94, 58) },
+		barkB = { color = Color3.fromRGB(108, 74, 44) },
+		nut = { color = Color3.fromRGB(82, 52, 28), castShadow = false },
+		leafA = { color = Color3.fromRGB(72, 154, 62), castShadow = false },
+		leafB = { color = Color3.fromRGB(96, 178, 76), castShadow = false },
+	}
+	g:fillBox(-1, 0, -1, 1, 0, 1, "barkB")
+	for y = 0, 11 do
+		local ox = if y >= 9 then 3 elseif y >= 5 then 2 elseif y >= 2 then 1 else 0
+		g:set(ox, y, 0, if (y % 2 == 0) then "barkA" else "barkB")
+	end
+	local tx, ty = 3, 12
+	g:set(tx - 1, ty - 1, 0, "nut"); g:set(tx, ty - 1, 1, "nut")
+	local dirs = {
+		{ 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 },
+		{ 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 },
+	}
+	for idx, d in ipairs(dirs) do
+		local role = if (idx % 2 == 0) then "leafA" else "leafB"
+		for step = 1, 5 do
+			local dy = if step <= 2 then 1 elseif step == 3 then 0 else -(step - 3)
+			g:set(tx + d[1] * step, ty + dy, d[2] * step, role)
+		end
+	end
+	g:fillBox(tx - 1, ty + 1, -1, tx + 1, ty + 1, 1, "leafB")
+	return MagicaVoxelKit.compile(g, pal, {
+		name = "MV_DetailedPalm",
+		originCF = originCF,
+		parent = parent,
+		defaultCanCollide = false,
+		colliderBox = { size = Vector3.new(3.0 * sc, 12 * sc, 3.0 * sc), offset = Vector3.new(1.2 * sc, 6 * sc, 0) },
+	})
+end
+
+-- 5. Ornate Terracotta Planter w/ Multi-Voxel Sicilian Lemon OR Magenta Bougainvillea Crown
+function MessinaVoxelBuilder.buildCitrusOrBougainvilleaPlanter(originCF: CFrame, isBougainvillea: boolean, scale: number?, parent: Instance?): Model
+	local sc = scale or 1.0
+	local g = MagicaVoxelKit.createGrid(0.75 * sc)
+	local pal: MagicaVoxelKit.VoxelPalette = {
+		pot = { color = Color3.fromRGB(178, 92, 56) },
+		potRim = { color = Color3.fromRGB(198, 112, 72) },
+		soil = { color = Color3.fromRGB(78, 56, 38), castShadow = false },
+		wood = { color = Color3.fromRGB(102, 68, 42) },
+		leafA = { color = Color3.fromRGB(58, 138, 54), castShadow = false },
+		leafB = { color = Color3.fromRGB(78, 162, 68), castShadow = false },
+		bloom = {
+			color = if isBougainvillea then Color3.fromRGB(224, 58, 138) else Color3.fromRGB(250, 218, 52),
+			castShadow = false,
+		},
+	}
+	g:fillBox(-1, 0, -1, 1, 1, 1, "pot")
+	g:fillBox(-2, 2, -2, 2, 2, 2, "potRim")
+	g:fillBox(-1, 2, -1, 1, 2, 1, "soil")
+	g:fillBox(0, 3, 0, 0, 5, 0, "wood")
+	g:fillBox(-2, 6, -2, 2, 7, 2, "leafA")
+	g:fillBox(-1, 8, -1, 1, 8, 1, "leafB")
+	g:set(-2, 7, 1, "bloom"); g:set(2, 6, -1, "bloom"); g:set(0, 8, 1, "bloom"); g:set(-1, 6, -2, "bloom"); g:set(1, 7, 2, "bloom")
+	return MagicaVoxelKit.compile(g, pal, {
+		name = if isBougainvillea then "MV_BougainvilleaPlanter" else "MV_SicilianLemonPlanter",
+		originCF = originCF,
+		parent = parent,
+		defaultCanCollide = false,
+		colliderBox = { size = Vector3.new(2.8 * sc, 4.5 * sc, 2.8 * sc), offset = Vector3.new(0, 2.2 * sc, 0) },
+	})
+end
+
 return MessinaVoxelBuilder

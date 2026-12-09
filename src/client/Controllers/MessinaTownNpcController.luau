@@ -22,12 +22,14 @@ local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
 
 local MessinaTownNpcController = {}
 
-local MESSINA_CENTER = Vector3.new(3825, 7, -4310)
-local CULL_RADIUS = 450
+local MESSINA_CENTER = Vector3.new(3780, 9, -4380)
+local CULL_RADIUS = 680
+
+type TownNpcRole = "Vendor" | "Talker" | "Kid" | "Beggar" | "Walker" | "Dockworker"
 
 type TownNpcEntry = {
 	id: string,
-	role: "Vendor" | "Talker" | "Kid" | "Beggar",
+	role: TownNpcRole,
 	model: Model,
 	baseCF: CFrame,
 	phase: number,
@@ -36,6 +38,12 @@ type TownNpcEntry = {
 	bubbleLbl: TextLabel,
 	orbitRadius: number?,
 	orbitCenter: Vector3?,
+	route: { Vector3 }?,
+	routeSpeed: number?,
+	routeIdx: number?,
+	pauseUntil: number?,
+	posNow: Vector3?,
+	walkYaw: number?,
 	lineStartedAt: number,
 	currentLine: string,
 	rootJoint: Motor6D?,
@@ -58,7 +66,7 @@ local pairTurnState: { [string]: boolean } = {}
 local function buildR6TownNpc(
 	id: string,
 	displayName: string,
-	role: "Vendor" | "Talker" | "Kid" | "Beggar",
+	role: TownNpcRole,
 	pos: Vector3,
 	yawDeg: number,
 	shirtCol: Color3,
@@ -365,12 +373,221 @@ function MessinaTownNpcController.Init()
 			scale = 1.0,
 			lines = { "Spare a coin for an old sailor?", "May fair winds bless your voyage..." },
 		},
+		-- 10 Autonomous Street Strollers, Sailors & Shoppers (multi-waypoint city loops!)
+		{
+			id = "WalkerCorso1", name = "Signor Marco", role = "Walker" :: const,
+			pos = Vector3.new(3785, 7.2, -4360), yaw = 180,
+			shirt = Color3.fromRGB(224, 178, 96), pants = Color3.fromRGB(58, 66, 84), skin = Color3.fromRGB(232, 192, 158),
+			scale = 1.0, routeSpeed = 6.2,
+			route = {
+				Vector3.new(3785, 7.2, -4360),
+				Vector3.new(3785, 7.2, -4438),
+				Vector3.new(3785, 11.2, -4458),
+				Vector3.new(3785, 11.2, -4590),
+				Vector3.new(3764, 11.2, -4625),
+				Vector3.new(3785, 11.2, -4655),
+				Vector3.new(3785, 11.2, -4458),
+				Vector3.new(3785, 7.2, -4438),
+			},
+			lines = { "Borgo Alto has the finest view of the Strait!", "Fresh bread at the Panificio today!" },
+		},
+		{
+			id = "WalkerCorso2", name = "Elena Rossi", role = "Walker" :: const,
+			pos = Vector3.new(3785, 11.2, -4615), yaw = 0,
+			shirt = Color3.fromRGB(198, 96, 112), pants = Color3.fromRGB(238, 228, 208), skin = Color3.fromRGB(238, 198, 166),
+			scale = 0.96, routeSpeed = 5.8,
+			route = {
+				Vector3.new(3785, 11.2, -4615),
+				Vector3.new(3785, 11.2, -4725),
+				Vector3.new(3768, 11.2, -4670),
+				Vector3.new(3804, 11.2, -4560),
+				Vector3.new(3785, 11.2, -4560),
+			},
+			lines = { "Have you heard the Campanile bells?", "Gelato weather every afternoon in Messina!" },
+		},
+		{
+			id = "WalkerProm1", name = "Capitano Bruno", role = "Walker" :: const,
+			pos = Vector3.new(3620, 6.2, -4042), yaw = -90,
+			shirt = Color3.fromRGB(48, 86, 138), pants = Color3.fromRGB(42, 46, 56), skin = Color3.fromRGB(218, 178, 146),
+			scale = 1.02, routeSpeed = 6.5,
+			route = {
+				Vector3.new(3620, 6.2, -4042),
+				Vector3.new(3745, 6.2, -4042),
+				Vector3.new(3890, 6.2, -4042),
+				Vector3.new(3955, 6.2, -4080),
+				Vector3.new(3955, 6.2, -4240),
+				Vector3.new(3955, 6.2, -4042),
+				Vector3.new(3745, 6.2, -4042),
+			},
+			lines = { "Watch the swells past the Sea Gate!", "Our gozzo skiffs are moored safe by the seawall." },
+		},
+		{
+			id = "WalkerLake1", name = "Sofia Conti", role = "Walker" :: const,
+			pos = Vector3.new(3675, 7.2, -4310), yaw = 180,
+			shirt = Color3.fromRGB(112, 186, 148), pants = Color3.fromRGB(86, 74, 64), skin = Color3.fromRGB(240, 200, 168),
+			scale = 0.96, routeSpeed = 5.5,
+			route = {
+				Vector3.new(3675, 7.2, -4310),
+				Vector3.new(3565, 5.6, -4310),
+				Vector3.new(3552, 5.6, -4265),
+				Vector3.new(3565, 5.6, -4310),
+				Vector3.new(3622, 5.6, -4440),
+				Vector3.new(3622, 5.6, -4310),
+			},
+			lines = { "The lily pads by Peloro Lake are blooming!", "I love strolling through the hillside park to Piazza del Faro." },
+		},
+		{
+			id = "WalkerPlaza1", name = "Mercante Luca", role = "Walker" :: const,
+			pos = Vector3.new(3735, 7.2, -4235), yaw = -90,
+			shirt = Color3.fromRGB(218, 118, 64), pants = Color3.fromRGB(64, 58, 52), skin = Color3.fromRGB(228, 188, 152),
+			scale = 1.0, routeSpeed = 6.0,
+			route = {
+				Vector3.new(3735, 7.2, -4235),
+				Vector3.new(3865, 7.2, -4235),
+				Vector3.new(3865, 7.2, -4375),
+				Vector3.new(3735, 7.2, -4375),
+			},
+			lines = { "Checking all the stalls in Piazza del Faro!", "Best swordfish prices this side of Sicily!" },
+		},
+		{
+			id = "WalkerPlaza2", name = "Donna Chiara", role = "Walker" :: const,
+			pos = Vector3.new(3855, 7.2, -4365), yaw = 90,
+			shirt = Color3.fromRGB(148, 112, 198), pants = Color3.fromRGB(242, 236, 224), skin = Color3.fromRGB(238, 198, 166),
+			scale = 0.95, routeSpeed = 5.4,
+			route = {
+				Vector3.new(3855, 7.2, -4365),
+				Vector3.new(3745, 7.2, -4365),
+				Vector3.new(3745, 7.2, -4245),
+				Vector3.new(3855, 7.2, -4245),
+			},
+			lines = { "Fresh lemons from the piazza pots!", "Evening lanterns look magical at Night Tide." },
+		},
+		{
+			id = "WalkerBorgoW", name = "Matteo Bellini", role = "Walker" :: const,
+			pos = Vector3.new(3764, 11.2, -4490), yaw = 180,
+			shirt = Color3.fromRGB(88, 154, 178), pants = Color3.fromRGB(54, 58, 68), skin = Color3.fromRGB(228, 188, 152),
+			scale = 1.0, routeSpeed = 5.9,
+			route = {
+				Vector3.new(3764, 11.2, -4490),
+				Vector3.new(3764, 11.2, -4625),
+				Vector3.new(3732, 11.2, -4625),
+				Vector3.new(3764, 11.2, -4625),
+				Vector3.new(3764, 11.2, -4560),
+			},
+			lines = { "The stone archways keep Borgo Alto cool!", "Vineyards grow right past the west hillside park." },
+		},
+		{
+			id = "WalkerSailor1", name = "Sailor Pietro", role = "Walker" :: const,
+			pos = Vector3.new(3765, 6.2, -4042), yaw = 0,
+			shirt = Color3.fromRGB(244, 240, 228), pants = Color3.fromRGB(44, 68, 112), skin = Color3.fromRGB(218, 178, 146),
+			scale = 1.0, routeSpeed = 6.6,
+			route = {
+				Vector3.new(3765, 6.2, -4042),
+				Vector3.new(3765, 6.6, -4140),
+				Vector3.new(3765, 7.2, -4205),
+				Vector3.new(3880, 7.2, -4260),
+				Vector3.new(3950, 6.2, -4190),
+				Vector3.new(3950, 6.2, -4042),
+			},
+			lines = { "Just docked at Messina Town Quay!", "Careful — Charybdis surges every ten seconds!" },
+		},
+		{
+			id = "WalkerShopper1", name = "Nonna Rosa", role = "Walker" :: const,
+			pos = Vector3.new(3770, 11.2, -4482), yaw = 180,
+			shirt = Color3.fromRGB(178, 118, 96), pants = Color3.fromRGB(68, 56, 52), skin = Color3.fromRGB(228, 188, 152),
+			scale = 0.94, routeSpeed = 4.6,
+			route = {
+				Vector3.new(3770, 11.2, -4482),
+				Vector3.new(3770, 11.2, -4584),
+				Vector3.new(3802, 11.2, -4584),
+				Vector3.new(3802, 11.2, -4482),
+			},
+			lines = { "Picking up warm loaves from the Panificio!", "Good day, young captain!" },
+		},
+		{
+			id = "WalkerShopper2", name = "Lorenzo Jr.", role = "Walker" :: const,
+			pos = Vector3.new(3900, 6.2, -4220), yaw = 180,
+			shirt = Color3.fromRGB(96, 172, 112), pants = Color3.fromRGB(52, 62, 78), skin = Color3.fromRGB(238, 198, 166),
+			scale = 0.98, routeSpeed = 6.1,
+			route = {
+				Vector3.new(3900, 6.2, -4220),
+				Vector3.new(3955, 6.2, -4220),
+				Vector3.new(3955, 6.2, -4380),
+				Vector3.new(3955, 6.2, -4120),
+				Vector3.new(3895, 6.2, -4120),
+			},
+			lines = { "The Lighthouse Bastion overlooks the whole strait!", "See Castello Ruffo across the water?" },
+		},
+		-- 3 Crate-Carrying Dockworkers on MessinaTownDock & SicilyFishingPier!
+		{
+			id = "Dockworker1", name = "Dockhand Gianni", role = "Dockworker" :: const,
+			pos = Vector3.new(3745, 6.0, -3925), yaw = 180,
+			shirt = Color3.fromRGB(168, 118, 68), pants = Color3.fromRGB(54, 62, 74), skin = Color3.fromRGB(218, 178, 146),
+			scale = 1.0, routeSpeed = 5.4,
+			route = {
+				Vector3.new(3745, 6.0, -3918),
+				Vector3.new(3745, 6.0, -4022),
+				Vector3.new(3720, 6.2, -4042),
+				Vector3.new(3745, 6.0, -4022),
+			},
+			lines = { "Hauling fresh Messina catch to the pavilion!", "Keep the berth clear for incoming trawlers!" },
+		},
+		{
+			id = "Dockworker2", name = "Dockhand Salvo", role = "Dockworker" :: const,
+			pos = Vector3.new(3751, 6.0, -4010), yaw = 0,
+			shirt = Color3.fromRGB(78, 126, 168), pants = Color3.fromRGB(48, 54, 66), skin = Color3.fromRGB(228, 188, 152),
+			scale = 1.0, routeSpeed = 5.2,
+			route = {
+				Vector3.new(3751, 6.0, -4015),
+				Vector3.new(3751, 6.0, -3922),
+				Vector3.new(3739, 6.0, -3922),
+				Vector3.new(3739, 6.0, -4015),
+			},
+			lines = { "Ice crates ready for the boats!", "Waves are picking up out in the channel." },
+		},
+		{
+			id = "Dockworker3", name = "Dockhand Nino", role = "Dockworker" :: const,
+			pos = Vector3.new(3930, 6.0, -3995), yaw = 0,
+			shirt = Color3.fromRGB(198, 146, 74), pants = Color3.fromRGB(52, 58, 68), skin = Color3.fromRGB(218, 178, 146),
+			scale = 1.0, routeSpeed = 5.3,
+			route = {
+				Vector3.new(3930, 6.0, -4018),
+				Vector3.new(3930, 6.0, -3912),
+			},
+			lines = { "Deep blue water right off Sicily Pier!", "Cast your line off the pier head for Messina fish!" },
+		},
 	}
 
 	for _, sp in ipairs(specs) do
 		local entry = buildR6TownNpc(sp.id, sp.name, sp.role, sp.pos, sp.yaw, sp.shirt, sp.pants, sp.skin, sp.scale, sp.lines)
 		entry.orbitCenter = (sp :: any).orbitCenter
 		entry.orbitRadius = (sp :: any).orbitRadius
+		entry.route = (sp :: any).route
+		entry.routeSpeed = (sp :: any).routeSpeed
+		entry.routeIdx = 1
+		entry.pauseUntil = 0
+		entry.posNow = sp.pos
+		entry.walkYaw = math.rad(sp.yaw)
+		if sp.role == "Dockworker" then
+			local torso = entry.model:FindFirstChild("Torso") :: BasePart?
+			if torso then
+				local crate = Instance.new("Part")
+				crate.Name = "CarriedFishCrate"
+				crate.Size = Vector3.new(1.8, 1.3, 1.5)
+				crate.Color = Color3.fromRGB(156, 112, 68)
+				crate.Material = Enum.Material.SmoothPlastic
+				crate.CanCollide = false
+				crate.CanQuery = false
+				crate.CanTouch = false
+				crate.Massless = true
+				crate.CFrame = torso.CFrame * CFrame.new(0, 0.1, -1.35)
+				crate.Parent = entry.model
+				local w = Instance.new("WeldConstraint")
+				w.Part0 = torso
+				w.Part1 = crate
+				w.Parent = crate
+			end
+		end
 		entry.model.Parent = folder
 		table.insert(npcEntries, entry)
 
@@ -460,20 +677,46 @@ function MessinaTownNpcController.Init()
 		"🗺 Inspect War Map",
 		"🗺 War Map: \"Aeolian Treasure Island rotates 3 chests across 12 spots — brave Stromboli's cliffs to claim them!\""
 	)
+	wireWorldLorePrompt(
+		"MessinaCastleLorePlaque1",
+		"CastleLorePrompt1",
+		"Chronicle of the Two Labyrinths",
+		"📜 Read Sicilian Chronicle",
+		"📜 \"Beneath Capo Peloro's mossy cleft and Stromboli's southern basalt gate lie ancient twisting labyrinths guarding sealed vaults.\""
+	)
+	wireWorldLorePrompt(
+		"MessinaCastleLorePlaque2",
+		"CastleLorePrompt2",
+		"Admiral's Tide Ledger",
+		"📜 Read Tide Ledger",
+		"📜 \"Charybdis breathes every ten seconds — ride the calm Lull when crossing the outer ring, and brace your helm when storms raise the Strait!\""
+	)
 
-	-- One-Way Ancient Return Waystone inside the 21x21 Secret Mountain Maze
+	-- One-Way Ancient Return Waystones inside the Capo Peloro & Stromboli Secret Labyrinths
 	ProximityPromptService.PromptTriggered:Connect(function(prompt, triggerPlayer)
-		if triggerPlayer == Players.LocalPlayer and prompt.Name == "WaystoneReturnPrompt" then
-			local char = Players.LocalPlayer.Character
-			if char then
-				char:PivotTo(CFrame.new(3120, 9.5, -4374))
-				ToastQueue.push({
-					text = "✨ The Ancient Waystone returns you to the mountain entrance!",
-					color = Palette.Colors.HeaderSky,
-					duration = 3.5,
-					channel = "Center",
-				})
-			end
+		if triggerPlayer ~= Players.LocalPlayer then
+			return
+		end
+		local char = Players.LocalPlayer.Character
+		if not char then
+			return
+		end
+		if prompt.Name == "WaystoneReturnPrompt" then
+			char:PivotTo(CFrame.new(3120, 9.5, -4374))
+			ToastQueue.push({
+				text = "✨ The Ancient Waystone returns you to the mountain entrance!",
+				color = Palette.Colors.HeaderSky,
+				duration = 3.5,
+				channel = "Center",
+			})
+		elseif prompt.Name == "VolcanoWaystoneReturnPrompt" then
+			char:PivotTo(CFrame.new(5640, 11.0, -5004))
+			ToastQueue.push({
+				text = "🔥 The Volcano Waystone returns you to Stromboli's framed basalt portal!",
+				color = Palette.Colors.HarborBrass,
+				duration = 3.5,
+				channel = "Center",
+			})
 		end
 	end)
 
@@ -489,6 +732,7 @@ function MessinaTownNpcController.Init()
 		Sicily = "🔭 Capo Peloro Summit: From this peak you can see Messina Port City, Torre Faro, and the Charybdis whirlpools!",
 		Calabria = "🔭 Calabria Summit: Castello Ruffo stands guard below, watching every vessel crossing the Strait!",
 		Stromboli = "🔭 Stromboli Caldera: Smoke rises from the volcanic rim above Aeolian Treasure Island's 12 hidden vaults!",
+		CastleKeep = "🔭 Castello Ruffo Lookout: From the Admiral's Keep you command the full sweep of the Straits of Messina, the Sea Gate, and Stromboli's fiery cone!",
 	}
 	local function attachSpyglassPrompt(inst: Instance)
 		if inst:IsA("BasePart") and not inst:FindFirstChild("SummitSpyglassPrompt") then
@@ -517,8 +761,13 @@ function MessinaTownNpcController.Init()
 	end
 	CollectionService:GetInstanceAddedSignal("MessinaSummitViewpoint"):Connect(attachSpyglassPrompt)
 
-	-- Lightweight Distance-Culled R6 Animation + Proximity-Gated Turn-Taking Speech Bubbles
+	-- Lightweight Distance-Culled R6 Animation + Autonomous Waypoint Walking + Proximity-Gated Speech Bubbles
+	local lastNpcStep = os.clock()
 	RunService.Heartbeat:Connect(function()
+		local now = os.clock()
+		local dt = math.clamp(now - lastNpcStep, 0.004, 0.05)
+		lastNpcStep = now
+
 		local player = Players.LocalPlayer
 		local char = player and player.Character
 		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
@@ -530,7 +779,6 @@ function MessinaTownNpcController.Init()
 			return
 		end
 
-		local now = os.clock()
 		local playerPos = hrp.Position
 
 		-- Check if current active speaker moved out of range or finished their turn
@@ -615,7 +863,64 @@ function MessinaTownNpcController.Init()
 				end
 			end
 
-			if e.role == "Kid" and e.orbitCenter and e.orbitRadius then
+			if (e.role == "Walker" or e.role == "Dockworker") and e.route and #e.route >= 2 then
+				local route = e.route
+				local idx = e.routeIdx or 1
+				local curPos = e.posNow or e.baseCF.Position
+				local target = route[idx]
+				local isPaused = (e.pauseUntil or 0) > now or isSpeakingNow
+
+				if not isPaused then
+					local delta = target - curPos
+					local dist = delta.Magnitude
+					local spd = e.routeSpeed or 5.6
+					if dist <= spd * dt + 0.35 then
+						curPos = target
+						e.posNow = curPos
+						e.routeIdx = (idx % #route) + 1
+						-- Pause naturally at corners/stalls/piers before moving on!
+						if e.role == "Walker" and (idx % 2 == 1) then
+							e.pauseUntil = now + 1.8 + (e.phase % 2.2)
+						end
+					else
+						local dir = delta / dist
+						curPos = curPos + dir * (spd * dt)
+						e.posNow = curPos
+						local targetYaw = math.atan2(-dir.X, -dir.Z)
+						local curYaw = e.walkYaw or targetYaw
+						local diff = ((targetYaw - curYaw + math.pi) % (math.pi * 2)) - math.pi
+						e.walkYaw = curYaw + diff * math.min(1, dt * 8.0)
+					end
+				end
+
+				local yawNow = e.walkYaw or 0
+				e.model:PivotTo(CFrame.new(curPos.X, curPos.Y + 3.0, curPos.Z) * CFrame.Angles(0, yawNow, 0))
+				if isPaused then
+					if e.neck then e.neck.Transform = CFrame.Angles(0, math.sin(t * 1.4) * 0.28, 0) end
+					if e.rHip then e.rHip.Transform = CFrame.identity end
+					if e.lHip then e.lHip.Transform = CFrame.identity end
+					if e.role == "Dockworker" then
+						if e.rShoulder then e.rShoulder.Transform = CFrame.Angles(math.rad(68), 0, math.rad(-10)) end
+						if e.lShoulder then e.lShoulder.Transform = CFrame.Angles(math.rad(68), 0, math.rad(10)) end
+					else
+						if e.rShoulder then e.rShoulder.Transform = CFrame.Angles(math.rad(10), 0, 0) end
+						if e.lShoulder then e.lShoulder.Transform = CFrame.Angles(math.rad(10), 0, 0) end
+					end
+				else
+					local swing = math.sin(t * 7.2) * 0.62
+					if e.neck then e.neck.Transform = CFrame.Angles(0, math.sin(t * 0.9) * 0.08, 0) end
+					if e.rHip then e.rHip.Transform = CFrame.Angles(-swing, 0, 0) end
+					if e.lHip then e.lHip.Transform = CFrame.Angles(swing, 0, 0) end
+					if e.role == "Dockworker" then
+						-- Arms holding CarriedFishCrate steady while legs stride!
+						if e.rShoulder then e.rShoulder.Transform = CFrame.Angles(math.rad(72), 0, math.rad(-10)) end
+						if e.lShoulder then e.lShoulder.Transform = CFrame.Angles(math.rad(72), 0, math.rad(10)) end
+					else
+						if e.rShoulder then e.rShoulder.Transform = CFrame.Angles(swing * 0.8, 0, 0) end
+						if e.lShoulder then e.lShoulder.Transform = CFrame.Angles(-swing * 0.8, 0, 0) end
+					end
+				end
+			elseif e.role == "Kid" and e.orbitCenter and e.orbitRadius then
 				local dir = if e.id == "KidFountain1" then 1 else -1
 				local ang = t * 0.9 * dir + (if e.id == "KidFountain2" then 0.9 else 0)
 				local ox = e.orbitCenter.X + math.cos(ang) * e.orbitRadius

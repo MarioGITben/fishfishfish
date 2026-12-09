@@ -2890,21 +2890,11 @@ function PlotController.Init()
 			coastalCluster(CFrame.new(28, groundY, 24.5)).Parent = plazaFolder
 		end
 
-		-- Flush Visual Harbor Teleport Pads at public Harbor Stations (ONE central Harbor Plaza hub + Shallow Dock!)
+		-- Flush Visual Harbor Teleport Pad at central Harbor Plaza (East Dock stays clean for Captain Maris & Shipwright Booth!)
 		for _, st in ipairs(StationsConfig.List) do
-			if st.id ~= "MyPlot" then
+			if st.id == "HarborPlaza" then
 				local padPos = st.fallbackPos
-				if st.landmarkName then
-					local lm = workspace:FindFirstChild(st.landmarkName, true)
-					if lm then
-						local basePos = if lm:IsA("BasePart") then lm.Position elseif lm:IsA("Model") then lm:GetPivot().Position else nil
-						if basePos then
-							padPos = Vector3.new(basePos.X + st.frontOffset.X, groundY, basePos.Z + st.frontOffset.Z)
-						end
-					end
-				end
-				-- Align pad cleanly onto surface height
-				local padY = if st.id == "ShallowDock" then 3.55 else groundY + 0.04
+				local padY = groundY + 0.04
 				local builtPad = HarborPropBuilder.buildTeleportPad(CFrame.new(padPos.X, padY, padPos.Z), st.color, st.displayName)
 				builtPad.model.Parent = plazaFolder
 

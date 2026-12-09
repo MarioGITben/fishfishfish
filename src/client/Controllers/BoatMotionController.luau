@@ -1123,10 +1123,28 @@ function BoatMotionController.Init()
 
 			entry.helmYaw = nextYaw
 
-			-- Layer Charybdis Whirlpool current force (tangential swirl + inward pull + yaw tug)
+			-- Layer Charybdis Whirlpool + Open-Ocean & Messina Strait Wave Drift Current (land-safe!)
 			local wpForce = WhirlpoolMath.computeCurrentForce(curPos, entry.boatId, entry.isBoosting, workspace:GetServerTimeNow())
-			if wpForce.intensity > 0.01 then
-				desiredVel += wpForce.velocity
+			if wpForce.intensity > 0.01 or wpForce.velocity.Magnitude > 0.05 then
+				local driftV = wpForce.velocity
+				if driftV.Magnitude > 0.15 then
+					local driftProbe = curPos + driftV.Unit * math.clamp(driftV.Magnitude * 0.22, 2.0, 7.0)
+					if countBlockedWaterPoints(model, entry.hull, CFrame.new(driftProbe) * CFrame.Angles(0, entry.helmYaw, 0)) > 0 then
+						-- Slide along coast axis that remains open water so currents NEVER shove hulls onto islands!
+						local driftX = Vector3.new(curPos.X + (if driftV.X >= 0 then 3.0 else -3.0), WATER_Y, curPos.Z)
+						local driftZ = Vector3.new(curPos.X, WATER_Y, curPos.Z + (if driftV.Z >= 0 then 3.0 else -3.0))
+						local okX = math.abs(driftV.X) > 0.1 and countBlockedWaterPoints(model, entry.hull, CFrame.new(driftX) * CFrame.Angles(0, entry.helmYaw, 0)) == 0
+						local okZ = math.abs(driftV.Z) > 0.1 and countBlockedWaterPoints(model, entry.hull, CFrame.new(driftZ) * CFrame.Angles(0, entry.helmYaw, 0)) == 0
+						if okX and not okZ then
+							driftV = Vector3.new(driftV.X, 0, 0)
+						elseif okZ and not okX then
+							driftV = Vector3.new(0, 0, driftV.Z)
+						else
+							driftV = Vector3.zero
+						end
+					end
+				end
+				desiredVel += driftV
 				entry.helmYaw = wrapAngle(entry.helmYaw + wpForce.yawTorque * safeDt)
 			end
 			entry.wpIntensity = wpForce.intensity
@@ -1433,9 +1451,10 @@ function BoatMotionController.Init()
 				ridingSpeedFrac = speedFrac
 			end
 
-			-- Silky 60-144 FPS dual-harmonic idle ocean swell + Messina Straits current heave/roll + turn banking!
+			-- Silky 60-144 FPS dual-harmonic idle ocean swell + Real Open-Ocean & Messina Travelling Wave Heave/Pitch/Roll + turn banking!
 			local wpMotion = math.max(entry.wpIntensity or 0, tonumber(model:GetAttribute("WhirlpoolIntensity")) or 0)
-			local currentHeave = 1.0 + wpMotion * 1.45
+			local oceanWave = WhirlpoolMath.sampleOceanWave(entry.hull.Position, workspace:GetServerTimeNow())
+			local currentHeave = 1.0 + wpMotion * 1.15
 			local TILT_BY_BOAT: { [string]: number } = {
 				Rowboat = 1.0,
 				Motorboat = 0.78,
@@ -1445,12 +1464,22 @@ function BoatMotionController.Init()
 			}
 			local baseTiltScale = TILT_BY_BOAT[entry.boatId] or 0.8
 			local tiltScale = if entry.boatId == "RoyalSchooner" and speedMag > 2.0 then 0.48 else baseTiltScale
-			local waveBob = (math.sin(tNow * 1.95 + entry.phase) * (0.22 + speedFrac * 0.08)
-				+ math.sin(tNow * 3.15 + entry.phase * 1.7) * 0.06) * currentHeave * (0.65 + 0.35 * tiltScale)
-			local waveRoll = (math.sin(tNow * 1.35 + entry.phase) * math.rad(3.1)
-				+ math.cos(tNow * 2.25 + entry.phase) * math.rad(0.9)) * (1.0 + wpMotion * 1.6) * tiltScale
-			local wavePitch = (math.cos(tNow * 1.18 + entry.phase) * math.rad(2.1)
-				+ math.sin(tNow * 2.05 + entry.phase) * math.rad(0.6)) * (1.0 + wpMotion * 1.4) * tiltScale
+
+			-- Project analytical travelling wave surface slope into hull local Forward & Right axes!
+			local hullLook = entry.hull.CFrame.LookVector
+			local hullRight = entry.hull.CFrame.RightVector
+			local fwdSlope = oceanWave.slopeX * hullLook.X + oceanWave.slopeZ * hullLook.Z
+			local sideSlope = oceanWave.slopeX * hullRight.X + oceanWave.slopeZ * hullRight.Z
+			local realWaveHeave = math.clamp(oceanWave.height * (0.62 + 0.38 * tiltScale), -1.85, 2.05)
+			local realWavePitch = math.clamp(math.atan(fwdSlope * 3.2) * (0.75 + 0.55 * tiltScale), -math.rad(11.5), math.rad(11.5))
+			local realWaveRoll = math.clamp(-math.atan(sideSlope * 3.4) * (0.75 + 0.65 * tiltScale), -math.rad(12.5), math.rad(12.5))
+
+			local waveBob = (math.sin(tNow * 1.95 + entry.phase) * (0.20 + speedFrac * 0.06)
+				+ math.sin(tNow * 3.15 + entry.phase * 1.7) * 0.05) * currentHeave * (0.65 + 0.35 * tiltScale) + realWaveHeave
+			local waveRoll = (math.sin(tNow * 1.35 + entry.phase) * math.rad(2.6)
+				+ math.cos(tNow * 2.25 + entry.phase) * math.rad(0.8)) * (1.0 + wpMotion * 1.2) * tiltScale + realWaveRoll
+			local wavePitch = (math.cos(tNow * 1.18 + entry.phase) * math.rad(1.8)
+				+ math.sin(tNow * 2.05 + entry.phase) * math.rad(0.5)) * (1.0 + wpMotion * 1.1) * tiltScale + realWavePitch
 			local waveSway = math.sin(tNow * 0.95 + entry.phase) * (0.10 * (1 - speedFrac * 0.7)) * tiltScale
 
 			local targetRoll = math.clamp(-angVelY * 0.14, -math.rad(7.5), math.rad(7.5)) * math.max(0.25, speedFrac) + entry.wpHeel

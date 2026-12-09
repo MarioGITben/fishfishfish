@@ -33,25 +33,28 @@ local function getZoneBucket(zoneId: string, rarityId: string): { FishConfig.Fis
 end
 
 function CatchRates.getMythicChance(zoneId: string, luck: number): number
-	local rates = ZonesConfig.MythicRates
-	if zoneId == "MythicZone" then
-		local maxCap = DailyRewardsConfig.MaxPotionLuckCap or RodsConfig.MaxLuckCap
-		local clampedLuck = math.clamp(luck, 1.0, maxCap)
-		local boosted = rates.MythicZoneBaseChance * (1 + (clampedLuck - 1) * rates.MythicZoneLuckSlope)
-		return math.clamp(boosted, rates.MythicZoneBaseChance, rates.MythicZoneMaxChance)
-	elseif zoneId == "MessinaStraits" then
-		local maxCap = DailyRewardsConfig.MaxPotionLuckCap or RodsConfig.MaxLuckCap
-		local clampedLuck = math.clamp(luck, 1.0, maxCap)
-		local base = rates.MessinaBaseChance or 0.015
-		local maxC = rates.MessinaMaxChance or 0.045
-		local slope = rates.MessinaLuckSlope or 0.95
-		return math.clamp(base * (1 + (clampedLuck - 1) * slope), base, maxC)
-	elseif zoneId == "DeepOcean" then
-		return rates.DeepOceanMythicChance or 0.0005
-	elseif zoneId == "ShallowDock" then
+	if zoneId == "ShallowDock" then
 		return 0
 	end
-	return rates.OutsideMythicZoneChance
+	local rates = ZonesConfig.MythicRates
+	local maxCap = DailyRewardsConfig.MaxPotionLuckCap or RodsConfig.MaxLuckCap
+	local clampedLuck = math.clamp(luck, 1.0, maxCap)
+	if zoneId == "MythicZone" then
+		local base = rates.MythicZoneBaseChance or (1 / 100000)
+		local maxC = rates.MythicZoneMaxChance or 0.08
+		return math.clamp(base * clampedLuck, base, maxC)
+	elseif zoneId == "MessinaStraits" then
+		local base = rates.MessinaBaseChance or (1 / 250000)
+		local maxC = rates.MessinaMaxChance or 0.06
+		return math.clamp(base * clampedLuck, base, maxC)
+	elseif zoneId == "DeepOcean" then
+		local base = rates.DeepOceanMythicChance or (1 / 500000)
+		local maxC = rates.DeepOceanMaxChance or 0.04
+		return math.clamp(base * clampedLuck, base, maxC)
+	end
+	local base = rates.OutsideMythicZoneChance or (1 / 1000000)
+	local maxC = rates.OutsideMaxChance or 0.03
+	return math.clamp(base * clampedLuck, base, maxC)
 end
 
 -- Resolves the canonical home fishing zone for an Index tab / fish

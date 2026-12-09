@@ -20,6 +20,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RetentionConfig = require(Shared.Config.Retention)
 local WeatherConfig = require(Shared.Config.Weather)
+local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 local WorldCycleMath = require(Shared.Util.WorldCycleMath)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 
@@ -1629,6 +1630,165 @@ function DioramaMotionController.Init()
 				end
 			end
 			lastAppliedNightVis = if nightVis <= 0.005 then 0 else nightVis
+		end
+
+		-- 3. Global Open-Ocean & Messina 3D Rolling Wave Swells + Weather-Reactive Castello Banners + Per-Island Ambience!
+		-- Lazily initializes lightweight client-only 3D wave ridge pool (PerfTier-scaled: High=36, Perf=20, Low=10; 0 cost in Main Harbor!)
+		if camPos then
+			local wIdNow = tostring(workspace:GetAttribute("WeatherId") or "Clear")
+			local wHMult, _, wSMult = WhirlpoolMath.getWeatherWaveScale(wIdNow)
+			local srvT = workspace:GetServerTimeNow()
+
+			-- 3A. Travelling 3D Ocean Wave Swell Ridges & Whitecap Foam (all-island masked, zero land clipping!)
+			local hx = camPos.X - (-134)
+			local hz = camPos.Z
+			local camHarborDist = math.sqrt(hx * hx + hz * hz)
+			local waveFolder = workspace.CurrentCamera and workspace.CurrentCamera:FindFirstChild("OceanWaveCrests") :: Folder?
+			local desiredPool = if perfTier >= 2 then 10 elseif perfTier == 1 then 20 else 36
+
+			if camHarborDist > 260 then
+				if not waveFolder and workspace.CurrentCamera then
+					local nf = Instance.new("Folder")
+					nf.Name = "OceanWaveCrests"
+					nf.Parent = workspace.CurrentCamera
+					waveFolder = nf
+					-- Build max 36 reusable sculpted wave swell + whitecap foam pairs once (CanCollide/Query/Touch/Shadow = false!)
+					for idx = 1, 36 do
+						local sw = Instance.new("Part")
+						sw.Name = "Swell_" .. tostring(idx)
+						sw.Anchored = true
+						sw.CanCollide = false
+						sw.CanQuery = false
+						sw.CanTouch = false
+						sw.CastShadow = false
+						sw.Material = Enum.Material.SmoothPlastic
+						sw.TopSurface = Enum.SurfaceType.Smooth
+						sw.BottomSurface = Enum.SurfaceType.Smooth
+						sw.Color = Color3.fromRGB(36, 128, 178)
+						sw.Transparency = 0.34
+						sw.Size = Vector3.new(44 + (idx % 4) * 14, 1.8, 10 + (idx % 3) * 3)
+						sw.CFrame = CFrame.new(0, -100, 0)
+						sw.Parent = nf
+
+						local fm = Instance.new("Part")
+						fm.Name = "Foam_" .. tostring(idx)
+						fm.Anchored = true
+						fm.CanCollide = false
+						fm.CanQuery = false
+						fm.CanTouch = false
+						fm.CastShadow = false
+						fm.Material = Enum.Material.SmoothPlastic
+						fm.TopSurface = Enum.SurfaceType.Smooth
+						fm.BottomSurface = Enum.SurfaceType.Smooth
+						fm.Color = Color3.fromRGB(238, 248, 255)
+						fm.Transparency = 0.25
+						fm.Size = Vector3.new(34 + (idx % 4) * 10, 0.45, 3.6 + (idx % 2) * 1.4)
+						fm.CFrame = CFrame.new(0, -100, 0)
+						fm.Parent = nf
+					end
+				end
+
+				if waveFolder and runAnimNow then
+					-- Primary travelling swell axis aligned with WhirlpoolMath (-0.62, 0.7846)
+					local dirX, dirZ = -0.62, 0.7846
+					local perpX, perpZ = -dirZ, dirX
+					local waveYaw = math.atan2(-dirX, -dirZ)
+					local span = 460
+					local travel = (srvT * 26.0 * wSMult) % span
+					local children = waveFolder:GetChildren()
+					local maxIdx = math.min(36, math.floor(#children / 2))
+					for idx = 1, maxIdx do
+						local sw = waveFolder:FindFirstChild("Swell_" .. tostring(idx)) :: BasePart?
+						local fm = waveFolder:FindFirstChild("Foam_" .. tostring(idx)) :: BasePart?
+						if sw and fm then
+							if idx > desiredPool then
+								if sw.Position.Y > -50 then
+									sw.CFrame = CFrame.new(0, -100, 0)
+									fm.CFrame = CFrame.new(0, -100, 0)
+								end
+								continue
+							end
+							-- Deterministic staggered 2D wave grid around camera, wrapping smoothly along travel vector
+							local row = math.floor((idx - 1) / 6)
+							local col = (idx - 1) % 6
+							local uBase = ((row / 6) * span + travel) % span - span * 0.5
+							local vBase = ((col - 2.5) / 3.0) * 240 + ((row % 2) * 32 - 16)
+							local wx = camPos.X + dirX * uBase + perpX * vBase
+							local wz = camPos.Z + dirZ * uBase + perpZ * vBase
+
+							if WhirlpoolMath.isOverAnyIsland(wx, wz, 28) then
+								if sw.Position.Y > -50 then
+									sw.CFrame = CFrame.new(0, -100, 0)
+									fm.CFrame = CFrame.new(0, -100, 0)
+								end
+							else
+								local sample = WhirlpoolMath.sampleOceanWave(Vector3.new(wx, 0.32, wz), srvT, wIdNow)
+								local visMask = math.max(sample.openSeaMask, sample.messinaMask) * sample.pierCalmMask
+								if visMask < 0.05 or sample.crest01 < 0.36 then
+									if sw.Position.Y > -50 then
+										sw.CFrame = CFrame.new(0, -100, 0)
+										fm.CFrame = CFrame.new(0, -100, 0)
+									end
+								else
+									local crestAmt = math.clamp((sample.crest01 - 0.36) / 0.64, 0, 1) * visMask
+									local crestH = 0.25 + math.max(0, sample.height) * 0.82 + crestAmt * 0.45 * wHMult
+									local wy = 0.24 + crestH * 0.45
+									local pitch = math.rad(-7 * crestAmt)
+									local baseCF = CFrame.new(wx, wy, wz) * CFrame.Angles(0, waveYaw, 0) * CFrame.Angles(pitch, 0, 0)
+									sw.CFrame = baseCF
+									sw.Transparency = math.clamp(0.76 - crestAmt * 0.40, 0.28, 0.85)
+									sw.Color = if wIdNow == "Storm" then Color3.fromRGB(28, 86, 128) elseif wIdNow == "Rain" then Color3.fromRGB(32, 106, 152) else Color3.fromRGB(38, 134, 186)
+
+									local showFoam = (sample.crest01 > 0.58) or (wIdNow == "Storm" and sample.crest01 > 0.44)
+									if showFoam then
+										fm.CFrame = baseCF * CFrame.new(0, sw.Size.Y * 0.48 + 0.12, -1.6)
+										fm.Transparency = math.clamp(0.84 - crestAmt * 0.62, 0.14, 0.90)
+									elseif fm.Position.Y > -50 then
+										fm.CFrame = CFrame.new(0, -100, 0)
+									end
+								end
+							end
+						end
+					end
+				end
+			elseif waveFolder then
+				-- Inside sheltered Main Harbor -> park all 3D wave crests out of sight (0 draw cost!)
+				for _, ch in ipairs(waveFolder:GetChildren()) do
+					if ch:IsA("BasePart") and ch.Position.Y > -50 then
+						ch.CFrame = CFrame.new(0, -100, 0)
+					end
+				end
+			end
+
+			-- 3B. Weather-Reactive Castello Ruffo Banners + Messina Per-Island Ambience Emitters
+			if runAnimNow then
+				for _, b in ipairs(CollectionService:GetTagged("CastelloBanner")) do
+					if b:IsA("BasePart") and (camPos - b.Position).Magnitude <= 520 then
+						local baseCF = b:GetAttribute("_BaseCF") :: CFrame?
+						if not baseCF then
+							baseCF = b.CFrame
+							b:SetAttribute("_BaseCF", baseCF)
+						end
+						local ph = tonumber(b:GetAttribute("BannerPhase")) or 0
+						local fSpd = 3.2 * wSMult
+						local fAmp = math.rad(7.5 * wHMult)
+						local sway = math.sin(t * fSpd + ph) * fAmp + math.sin(t * fSpd * 1.9 + ph) * fAmp * 0.3
+						local halfW = b.Size.X * 0.5
+						b.CFrame = (baseCF :: CFrame) * CFrame.new(-halfW, 0, 0) * CFrame.Angles(0, sway, 0) * CFrame.new(halfW, 0, 0)
+					end
+				end
+				for _, tagName in ipairs({ "MessinaLakeAmbience", "MessinaVolcanoAmbience" }) do
+					for _, host in ipairs(CollectionService:GetTagged(tagName)) do
+						if host:IsA("BasePart") then
+							local em = host:FindFirstChildOfClass("ParticleEmitter")
+							if em then
+								local d = (camPos - host.Position).Magnitude
+								em.Enabled = (perfTier < 2) and (d <= 260)
+							end
+						end
+					end
+				end
+			end
 		end
 	end)
 end

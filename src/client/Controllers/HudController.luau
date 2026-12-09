@@ -2397,7 +2397,8 @@ local function rebuildMissionsPanel(state: any)
 			ChunkyUI.addStroke(row, 2.6, Palette.Colors.Success)
 		end
 
-		local rewardStr = Format.money(m.rewardMoney)
+		local curLvl = math.max(1, math.floor(tonumber(state.level) or 1))
+		local rewardStr = Format.money(QuestConfig.getScaledMissionMoney(m.rewardMoney, curLvl))
 			.. (if (m.rewardXp or 0) > 0 then (" | " .. tostring(m.rewardXp) .. "XP") else "")
 			.. (if m.rewardPearls > 0 then (" + " .. tostring(m.rewardPearls) .. "🦪") else "")
 		local roundTag = if dailyFinished
@@ -3447,12 +3448,13 @@ local function updateHud(state: any)
 				else
 					objRich = string.format('<font color="#FFE066"><b>Catch</b></font> %d/%d • %d/%d', prog, m.target, doneToday + 1, maxDaily)
 				end
+				local curLvlMiss = math.max(1, math.floor(tonumber(state.level) or 1))
 				table.insert(entries, {
 					id = "miss_" .. m.id,
 					objRich = objRich,
 					frac = math.clamp(frac, 0, 1),
 					ready = ready,
-					money = m.rewardMoney,
+					money = QuestConfig.getScaledMissionMoney(m.rewardMoney, curLvlMiss),
 					xp = m.rewardXp or 0,
 					pearls = m.rewardPearls,
 					rewardRichOverride = if dailyFinished then '<font color="#FFD44A"><b>Daily Done!</b></font>' else nil,

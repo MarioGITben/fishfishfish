@@ -431,7 +431,7 @@ end
 return {
 	List = List,
 	ById = ById,
-	MaxLuckCap = 3.8, -- Raised cleanly so upgraded end-game rods feel genuinely stronger (outside Mythic stays 0.05%)
+	MaxLuckCap = 500.0, -- High ceiling for future high-tier Rods & Boats (scales Mythic/Legendary multiplicatively!)
 	MaxUpgradeLevel = MAX_UPGRADE_LEVEL,
 	UpgradeTiers = UpgradeTiers,
 	getRodStats = getRodStats,

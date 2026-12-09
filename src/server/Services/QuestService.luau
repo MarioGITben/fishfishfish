@@ -254,7 +254,8 @@ function QuestService.claimMission(player: Player, missionId: any): (boolean, st
 	-- Reset progress for next round if < 3/3 today; lock at target once 3/3 Daily Complete!
 	data.missions[missionId] = if nextDone >= maxDaily then mCfg.target else 0
 
-	local totalMoney = mCfg.rewardMoney
+	local playerLevel = math.max(1, math.floor(tonumber(data.level) or 1))
+	local totalMoney = QuestConfig.getScaledMissionMoney(mCfg.rewardMoney, playerLevel)
 	local totalPearls = mCfg.rewardPearls
 	local earnedAllBonus = false
 	if nextDone >= maxDaily and not data.dailyAllMissionsBonusClaimed then
@@ -367,6 +368,14 @@ function QuestService.claimStoryQuest(player: Player): (boolean, string)
 		Net.get("PearlDropped"):FireClient(player, { amount = sq.rewardPearls, source = "StoryQuest" })
 		pearlTxt = " + " .. tostring(sq.rewardPearls) .. "🦪"
 	end
+	if type(sq.rewardPotionId) == "string" and (sq.rewardPotionCount or 0) > 0 then
+		if type(data.potions) ~= "table" then
+			data.potions = {}
+		end
+		local cnt = math.max(1, math.floor(sq.rewardPotionCount or 1))
+		data.potions[sq.rewardPotionId] = (tonumber(data.potions[sq.rewardPotionId]) or 0) + cnt
+		pearlTxt ..= " + " .. tostring(cnt) .. "🧪"
+	end
 	DataService.syncClient(player)
 	DataService.saveNow(player)
 
@@ -456,6 +465,14 @@ function QuestService.claimCompanyQuest(player: Player): (boolean, string)
 		Net.get("PearlDropped"):FireClient(player, { amount = cq.rewardPearls, source = "CompanyQuest" })
 		pearlTxt = " + " .. tostring(cq.rewardPearls) .. "🦪"
 	end
+	if type(cq.rewardPotionId) == "string" and (cq.rewardPotionCount or 0) > 0 then
+		if type(data.potions) ~= "table" then
+			data.potions = {}
+		end
+		local cnt = math.max(1, math.floor(cq.rewardPotionCount or 1))
+		data.potions[cq.rewardPotionId] = (tonumber(data.potions[cq.rewardPotionId]) or 0) + cnt
+		pearlTxt ..= " + " .. tostring(cnt) .. "🧪"
+	end
 	DataService.syncClient(player)
 	DataService.saveNow(player)
 
@@ -495,6 +512,10 @@ function QuestService.Init()
 			end
 			if caught.rarity == "Legendary" or caught.rarity == "Mythic" then
 				bumpStoryProgress(player, "Story_LegendaryCatch", 1)
+			end
+			local curWeather = tostring(workspace:GetAttribute("WeatherId") or "Clear")
+			if workspace:GetAttribute("IsNightTide") == true or curWeather ~= "Clear" then
+				bumpStoryProgress(player, "Story_WeatherHunter", 1)
 			end
 			local fInfo = FishConfig.ById[caught.fishId]
 			if fInfo then

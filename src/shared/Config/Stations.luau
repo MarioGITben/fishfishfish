@@ -38,23 +38,13 @@ local List: { StationInfo } = {
 		fallbackPos = Vector3.new(28, 7.0, 0),
 		lookAtPos = Vector3.new(50, 7.0, 0),
 	},
-	{
-		id = "ShallowDock",
-		displayName = "Shallow Fishing Dock",
-		icon = "🎣",
-		subtitle = "Public pier & open Harbor fishing waters",
-		color = Color3.fromRGB(52, 186, 246),
-		landmarkName = "ShallowDock",
-		frontOffset = Vector3.new(0, 3.0, 0),
-		fallbackPos = Vector3.new(95, 7.0, -6),
-		lookAtPos = Vector3.new(115, 7.0, -6),
-	},
 }
 
--- Backward-compatible aliases for nearby plaza landmarks now unified into HarborPlaza
+-- Backward-compatible aliases for nearby plaza/dock landmarks now unified into HarborPlaza
 local Aliases: { [string]: string } = {
 	HarborShop = "HarborPlaza",
 	LeaderboardPlaza = "HarborPlaza",
+	ShallowDock = "HarborPlaza",
 }
 
 local ById: { [string]: StationInfo } = {}

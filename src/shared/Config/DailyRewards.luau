@@ -132,5 +132,5 @@ return {
 	Days = Days,
 	ClaimCooldownSeconds = 86400, -- 24 hours between daily claims
 	StreakGraceSeconds = 172800, -- 48 hours before streak resets to Day 1
-	MaxPotionLuckCap = 4.5, -- Allows active Luck Potions to push effective Luck above base rod cap
+	MaxPotionLuckCap = 1000.0, -- High ceiling so Luck Potions + future high-tier Rods/Boats stack cleanly
 }

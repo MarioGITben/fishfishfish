@@ -127,7 +127,8 @@ print(string.format(
 Before shipping any new island, boat, rod, stall, NPC, or VFX feature:
 - [ ] **Graphic Tiers**: Tested on **High (`0`)**, **Performance (`1`)**, and **Low (`2`)** — weather, lighting, and core gameplay remain readable on all 3.
 - [ ] **First-Person & Max Zoom**: Tested zooming all the way into First-Person (`0.5`) and out to max cap (`46`/`62`/`86`) — no local VFX/titles clipping into eyes, no unloaded island edges snapping harshly.
-- [ ] **Part & Light Flags**: Decorative parts have `CanCollide = false`, `CanQuery = false`, `CanTouch = false`, `CastShadow = false`; no Z-fighting coplanar faces (`≥ 0.04` stud inset).
+- [ ] **Part & Light Flags**: Decorative parts have `CanCollide = false`, `CanQuery = false`, `CanTouch = false`, `CastShadow = false`; strict **Zero Z-Fighting Tolerance** (`≥ 0.06` stud separation on all terrain slabs, mountain ridges, and attached building party walls).
+- [ ] **Ocean Waves & Messina Budgets**: `OceanWaveCrests` pool scales `36 / 20 / 10` (`High / Performance / Low`) and parks when inside Main Harbor; `MessinaLakeAmbience`/`MessinaVolcanoAmbience` cull at `260` studs and disable on `Low`; Messina's ~28 autonomous R6 NPCs cull completely outside `MessinaStraitsZone`.
 - [ ] **Template Caching**: Repeated runtime spawns (boats, stalls, fish, NPCs) clone cached templates rather than rebuilding from scratch.
 - [ ] **Audio Groups & Roll-Off**: All new `Sound`s use `HarborSfxGroup` or `HarborMusicGroup`, verified free `rbxassetid://`, and linear distance roll-off.
 - [ ] **Zero Leaks & Zero Console Errors**: Checked `get_console_output` across Client & Server after spawn, respawn, and zone travel.

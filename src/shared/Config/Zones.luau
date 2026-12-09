@@ -65,22 +65,25 @@ local List: { ZoneInfo } = {
 	},
 }
 
--- Strict Mythic drop-rate configuration:
--- • ShallowDock: 0% (no Legendary or Mythic near harbor!)
--- • DeepOcean (Open Sea): 0.05% (1 in 2,000) + ×2.0 Legendary weight (×3.0 in Hotspots!)
--- • CoralBay: 0.05% (1 in 2,000)
--- • MythicZone: boosted 2.5% base up to 6.5% at max luck cap!
+-- 1-in-Million RNG Mythic drop-rate configuration (scales multiplicatively with Luck!):
+-- • ShallowDock: 0% (Legendary & Mythic are strictly offshore!)
+-- • CoralBay: 1 in 1,000,000 base -> scales smoothly up to 3% with future high-Luck Rods/Boats!
+-- • DeepOcean: 1 in 500,000 base (1 in 1M per species) -> scales up to 4% with Luck!
+-- • MessinaStraits: 1 in 250,000 base -> scales up to 6% with Luck!
+-- • MythicZone: 1 in 100,000 base -> scales up to 8% with Luck!
 local MythicRates = {
-	OutsideMythicZoneChance = 0.0005,   -- 0.05% (CoralBay)
-	DeepOceanMythicChance = 0.0005,     -- 0.05% (1 in 2,000 far out in Open Sea!)
-	MythicZoneBaseChance = 0.025,       -- 2.5%
-	MythicZoneMaxChance = 0.065,        -- 6.5%
-	MythicZoneLuckSlope = 1.15,
+	OutsideMythicZoneChance = 1 / 1000000, -- 1 in 1,000,000 base (CoralBay)
+	OutsideMaxChance = 0.03,               -- 3% cap at extreme future Luck
+	DeepOceanMythicChance = 1 / 500000,    -- 1 in 500,000 base (1 in 1M per species)
+	DeepOceanMaxChance = 0.04,             -- 4% cap
+	MythicZoneBaseChance = 1 / 100000,     -- 1 in 100,000 base
+	MythicZoneMaxChance = 0.08,            -- 8% cap
+	MythicZoneLuckSlope = 1.0,
 	MythicZoneFeaturedFishId = "PoseidonsTridentFish",
 	MythicZoneFeaturedWeight = 0.60,
-	MessinaBaseChance = 0.015,          -- 1.5% base for CharybdisLeviathan
-	MessinaMaxChance = 0.045,           -- 4.5% at max luck cap
-	MessinaLuckSlope = 0.95,
+	MessinaBaseChance = 1 / 250000,        -- 1 in 250,000 base (CharybdisLeviathan)
+	MessinaMaxChance = 0.06,               -- 6% cap
+	MessinaLuckSlope = 1.0,
 }
 
 export type IslandExclusion = {

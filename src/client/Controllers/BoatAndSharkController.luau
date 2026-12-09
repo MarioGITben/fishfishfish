@@ -2537,6 +2537,37 @@ function BoatAndSharkController.Init()
 		applyDrivingHudVisibility()
 	end)
 
+	-- R6 & R15 Water-Exit Dock/Boat Hop Assist: pressing Jump while swimming against a pier/boat ledge gives a crisp hop-out!
+	local lastWaterHopAt = 0
+	local hopRayParams = RaycastParams.new()
+	hopRayParams.FilterType = Enum.RaycastFilterType.Exclude
+	hopRayParams.IgnoreWater = true
+	UserInputService.JumpRequest:Connect(function()
+		local nowT = os.clock()
+		if (nowT - lastWaterHopAt) < 0.45 then
+			return
+		end
+		local char = localPlayer.Character
+		local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if not char or not hum or not hrp or hum:GetState() ~= Enum.HumanoidStateType.Swimming then
+			return
+		end
+		if hrp.Position.Y < -1.8 then
+			return
+		end
+		hopRayParams.FilterDescendantsInstances = { char }
+		local fwd = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
+		if fwd.Magnitude < 0.05 then
+			return
+		end
+		local hit = workspace:Raycast(hrp.Position + Vector3.new(0, 1.4, 0), fwd.Unit * 4.5, hopRayParams)
+		if hit and hit.Instance and hit.Instance:IsA("BasePart") and hit.Instance.CanCollide then
+			lastWaterHopAt = nowT
+			hrp.AssemblyLinearVelocity = Vector3.new(fwd.Unit.X * 12, 38, fwd.Unit.Z * 12)
+		end
+	end)
+
 	Net.get("AchievementUnlocked").OnClientEvent:Connect(function(payload)
 		if type(payload) == "table" then
 			EffectsController.playSound("MilestoneClaim")

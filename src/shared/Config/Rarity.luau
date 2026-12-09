@@ -63,7 +63,7 @@ local Tiers: { [string]: RarityInfo } = {
 	Legendary = {
 		id = "Legendary",
 		displayName = "Legendary",
-		weight = 13,
+		weight = 1.6,
 		tierIndex = 4,
 		color = Color3.fromRGB(255, 178, 36),
 		strokeColor = Color3.fromRGB(148, 76, 8),
@@ -88,7 +88,7 @@ local Tiers: { [string]: RarityInfo } = {
 return {
 	Order = Order,
 	Tiers = Tiers,
-	LuckSlope = 0.30, -- Shared by RollService & CatchRates (lowered from 0.45 so Rare/Epic stay rarer at high luck)
+	LuckSlope = 0.55, -- Shared by RollService & CatchRates (scales Rare/Epic/Legendary meaningfully with Luck)
 	RareOrBetter = {
 		Rare = true,
 		Epic = true,

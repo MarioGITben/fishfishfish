@@ -350,7 +350,7 @@ local function refreshInspector(state: any)
 	previewRarityPill.BackgroundColor3 = tileCol
 	previewRarityLbl.Text = string.upper(tier.displayName)
 
-	chanceMainLbl.Text = string.format("🎯 %s Odds", liveOddsStr)
+	chanceMainLbl.Text = string.format("🎯 %s", liveOddsStr)
 	ChunkyUI.clearMutationGradient(chanceMainLbl)
 	if oddsRainbow then
 		chanceMainLbl.TextColor3 = Color3.new(1, 1, 1)
@@ -366,9 +366,9 @@ local function refreshInspector(state: any)
 	end
 	if math.abs(effLuck - 1.0) > 0.01 then
 		local potNote = if potBonus > 0 then " +🧪" else ""
-		chanceBaseLbl.Text = string.format("Base: %s • Luck x%.2f%s%s", baseOddsStr, effLuck, potNote, homeNote)
+		chanceBaseLbl.Text = string.format("🍀 Luck x%.2f%s%s", effLuck, potNote, homeNote)
 	else
-		chanceBaseLbl.Text = string.format("Base: %s%s", baseOddsStr, if homeNote ~= "" then homeNote else " (Upgrade Rod for better odds!)")
+		chanceBaseLbl.Text = if homeNote ~= "" then ("🍀 Luck x1.00" .. homeNote) else "🍀 Luck x1.00 • Equip higher Luck Rods & Boats!"
 	end
 	local chanceStroke = chancePill:FindFirstChildOfClass("UIStroke")
 	if chanceStroke then
@@ -492,7 +492,7 @@ local function rebuildGrid(state: any, resetScroll: boolean?)
 
 	local effLuck, potBonus = computePlayerEffectiveLuck(state)
 	local potTag = if potBonus > 0 then string.format(" (+%.2f 🧪)", potBonus) else ""
-	luckStripLbl.Text = string.format("🍀 Live Luck: x%.2f%s  •  Select any fish for live 1-in-X Odds!", effLuck, potTag)
+	luckStripLbl.Text = string.format("🍀 Live Luck: x%.2f%s  •  Tap any fish to view rarity", effLuck, potTag)
 
 	local indexData = state.index or {}
 	local list = getFilteredFishList(activeZoneId, activeRarityId)
@@ -884,7 +884,7 @@ function IndexController.mount(menusGui: ScreenGui)
 	})
 	luckStripLbl = ChunkyUI.createLabel({
 		name = "LuckStripText",
-		text = "🍀 Live Luck: x1.00 • Select any fish for live 1-in-X Odds!",
+		text = "🍀 Live Luck: x1.00 • Tap any fish to view rarity",
 		size = UDim2.new(1, -10, 1, 0),
 		position = UDim2.new(0, 5, 0, 0),
 		textColor = Palette.Colors.SeafoamRim,
@@ -1110,7 +1110,7 @@ function IndexController.mount(menusGui: ScreenGui)
 
 	chanceMainLbl = ChunkyUI.createLabel({
 		name = "ChanceMain",
-		text = "🎯 1 in 5 Odds",
+		text = "🎯 1 in 5",
 		size = UDim2.new(1, -8, 0, 22),
 		position = UDim2.new(0, 4, 0, 2),
 		textColor = Palette.Colors.HarborBrass,

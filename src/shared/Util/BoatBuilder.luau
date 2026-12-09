@@ -4541,20 +4541,10 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 	motionJoint.C1 = CFrame.new()
 	motionJoint.Parent = hull
 
-	-- Re-weld walkable decks, stairs, guardrails & ALL seats to visualRoot so BOTH standing and seated players follow HullMotionJoint wave animation!
+	-- Re-weld ONLY seats to visualRoot so seated players follow wave heave,
+	-- while keeping all Walkable* floors/stairs/guardrails welded directly to HullBase (zero tilt -> zero moonwalking!)
 	for _, ch in ipairs(model:GetChildren()) do
-		if ch:IsA("BasePart") and (
-			ch:IsA("Seat")
-			or ch:IsA("VehicleSeat")
-			or ch.Name == "WalkableMainDeckCollider"
-			or ch.Name == "WalkableForecastleCollider"
-			or ch.Name == "WalkableForecastleStep"
-			or ch.Name == "WalkableFlybridgeFloor"
-			or ch.Name == "WalkableFlybridgeStairRamp"
-			or string.sub(ch.Name, 1, 15) == "WalkableQuarter"
-			or string.sub(ch.Name, 1, 13) == "WalkableCabin"
-			or string.sub(ch.Name, 1, 14) == "DeckGuardrail_"
-		) then
+		if ch:IsA("BasePart") and (ch:IsA("Seat") or ch:IsA("VehicleSeat")) then
 			for _, w in ipairs(ch:GetChildren()) do
 				if w:IsA("WeldConstraint") then
 					w.Part0 = visualRoot

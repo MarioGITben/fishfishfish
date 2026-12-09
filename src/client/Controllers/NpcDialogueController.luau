@@ -225,14 +225,31 @@ local function openDialogue(npcId: string)
 	EffectsController.playSound("SettingsOn")
 
 	local st = State.get()
-	local _, qText, claimKind = computeQuestStateForNpc(npcId, st)
+	local qSymbol, qText, claimKind = computeQuestStateForNpc(npcId, st)
 	activeClaimKind = claimKind
 
 	speakerNameLbl.Text = spec.name
 	speakerTitleLbl.Text = spec.title
-	local line = spec.greeting
-	if #spec.loreLines > 0 then
-		line ..= "\n\n" .. spec.loreLines[math.random(1, #spec.loreLines)]
+	local bubbleMsg = spec.greeting
+	local line: string
+	if claimKind ~= nil and qText then
+		line = "Splendid work, Captain! Your quest reward is ready — press the Claim button below!"
+		bubbleMsg = "Quest complete! Claim your reward!"
+	elseif qSymbol == "!" and qText then
+		local weatherTip = ""
+		local sqIdx = math.max(1, math.floor(tonumber(st and st.storyQuestIndex) or 1))
+		local activeSq = QuestConfig.StoryQuests[sqIdx]
+		if activeSq and activeSq.id == "Story_WeatherHunter" and activeSq.npcId == npcId then
+			local curW = tostring(workspace:GetAttribute("WeatherId") or "Clear")
+			local nightNote = if workspace:GetAttribute("IsNightTide") == true then " (Night Tide active!)" else ""
+			weatherTip = string.format("\n\nCurrent sky: %s%s", curW, nightNote)
+		end
+		line = spec.greeting .. "\n\n" .. qText .. weatherTip
+	else
+		line = spec.greeting
+		if #spec.loreLines > 0 then
+			line ..= "\n\n" .. spec.loreLines[math.random(1, #spec.loreLines)]
+		end
 	end
 	bodyLbl.Text = line
 	bodyLbl.MaxVisibleGraphemes = 0
@@ -246,7 +263,7 @@ local function openDialogue(npcId: string)
 	end
 	local bb, bbLbl = ensureStorySpeechBubble(npcId)
 	if bb and bbLbl then
-		bbLbl.Text = spec.greeting
+		bbLbl.Text = bubbleMsg
 		bbLbl.MaxVisibleGraphemes = 0
 		bb.Enabled = true
 		activeBubbleGui = bb
@@ -257,7 +274,7 @@ local function openDialogue(npcId: string)
 	isTyping = true
 	task.spawn(function()
 		local total = utf8.len(line) or #line
-		local bubbleTotal = utf8.len(spec.greeting) or #spec.greeting
+		local bubbleTotal = utf8.len(bubbleMsg) or #bubbleMsg
 		if bbLbl then
 			bbLbl.Text = "• • •"
 			bbLbl.MaxVisibleGraphemes = -1
@@ -265,7 +282,7 @@ local function openDialogue(npcId: string)
 			if typeToken ~= myTypeToken then
 				return
 			end
-			bbLbl.Text = spec.greeting
+			bbLbl.Text = bubbleMsg
 			bbLbl.MaxVisibleGraphemes = 0
 		end
 		for i = 1, total do
@@ -309,11 +326,11 @@ local function openDialogue(npcId: string)
 
 	if claimKind == "Story" then
 		actionBtn.Visible = true
-		actionBtn.Text = "✅ Claim Harbor Quest"
+		actionBtn.Text = "🎁 Claim Harbor Quest!"
 		actionBtn.BackgroundColor3 = Palette.Colors.Success
 	elseif claimKind == "Company" then
 		actionBtn.Visible = true
-		actionBtn.Text = "✅ Claim Company Contract"
+		actionBtn.Text = "🎁 Claim Company Contract!"
 		actionBtn.BackgroundColor3 = Palette.Colors.HeaderSky
 	else
 		actionBtn.Visible = false

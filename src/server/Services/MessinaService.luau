@@ -293,6 +293,12 @@ function MessinaService.handleClaimTreasure(player: Player, chestId: any)
 		data.companyQuestProgress = {}
 	end
 	data.companyQuestProgress.Company_AeolianRelic = 1
+	if meta.kind == "GrandVault" then
+		if type(data.storyQuestProgress) ~= "table" then
+			data.storyQuestProgress = {}
+		end
+		data.storyQuestProgress.Story_AncientVault = 1
+	end
 	DataService.syncClient(player)
 
 	local pearlSuffix = if pearls > 0 then string.format(" + %d Pearls!", pearls) else "!"

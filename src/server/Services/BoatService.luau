@@ -1227,6 +1227,17 @@ local function hookPlayerDeathReset(player: Player)
 end
 
 function BoatService.Init()
+	-- Ensure WaterSafetyFloor_* sits deep enough inside Terrain Water (Top = -5.00) so R6 & tall R15 avatars trigger native Swimming!
+	local hw = workspace:FindFirstChild("HarborWorld")
+	local oceanF = if hw then hw:FindFirstChild("Ocean") else nil
+	if oceanF then
+		for _, ch in ipairs(oceanF:GetChildren()) do
+			if ch:IsA("BasePart") and string.sub(ch.Name, 1, 16) == "WaterSafetyFloor" then
+				ch.Position = Vector3.new(ch.Position.X, -5.50, ch.Position.Z)
+			end
+		end
+	end
+
 	boatsFolder = workspace:FindFirstChild("PlayerBoats") :: Folder? or Instance.new("Folder")
 	boatsFolder.Name = "PlayerBoats"
 	boatsFolder.Parent = workspace

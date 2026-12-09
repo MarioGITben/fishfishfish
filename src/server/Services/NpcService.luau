@@ -17,6 +17,119 @@ local NpcService = {}
 
 local npcsFolder: Folder
 
+local function attachNpcPart(rig: Model, parentPart: BasePart, name: string, size: Vector3, relCF: CFrame, color: Color3, material: Enum.Material?, shape: Enum.PartType?): Part
+	local p = Instance.new("Part")
+	p.Name = "NpcGear_" .. name
+	p.Size = size
+	p.Color = color
+	p.Material = material or Enum.Material.SmoothPlastic
+	if shape then
+		p.Shape = shape
+	end
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Anchored = false
+	p.Massless = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.CFrame = parentPart.CFrame * relCF
+	p.Parent = rig
+	local w = Instance.new("WeldConstraint")
+	w.Part0 = parentPart
+	w.Part1 = p
+	w.Parent = p
+	return p
+end
+
+local function attachNpcSignatureGear(rig: Model, npcId: string)
+	local head = rig:FindFirstChild("Head")
+	local hand = rig:FindFirstChild("RightHand") or rig:FindFirstChild("Right Arm")
+	if not head or not head:IsA("BasePart") then
+		return
+	end
+	local C_GOLD = Color3.fromRGB(238, 192, 72)
+	local C_NAVY = Color3.fromRGB(28, 54, 96)
+	local C_WOOD = Color3.fromRGB(142, 92, 48)
+	if npcId == "HarbormasterBarnaby" then
+		attachNpcPart(rig, head, "CapBrim", Vector3.new(1.5, 0.14, 1.8), CFrame.new(0, 0.56, -0.18), C_NAVY)
+		attachNpcPart(rig, head, "CapCrown", Vector3.new(1.38, 0.42, 1.38), CFrame.new(0, 0.78, 0), C_NAVY)
+		attachNpcPart(rig, head, "CapBand", Vector3.new(1.42, 0.12, 1.42), CFrame.new(0, 0.64, 0), C_GOLD, Enum.Material.Metal)
+		if hand and hand:IsA("BasePart") then
+			attachNpcPart(rig, hand, "Ledger", Vector3.new(0.85, 0.18, 1.05), CFrame.new(0, -0.22, -0.35), Color3.fromRGB(112, 58, 36))
+		end
+	elseif npcId == "CaptainMaris" then
+		attachNpcPart(rig, head, "CapBrim", Vector3.new(1.6, 0.14, 1.85), CFrame.new(0, 0.56, -0.22), Color3.fromRGB(24, 34, 58))
+		attachNpcPart(rig, head, "CapCrown", Vector3.new(1.44, 0.46, 1.44), CFrame.new(0, 0.80, 0), Color3.fromRGB(24, 34, 58))
+		attachNpcPart(rig, head, "CapCrest", Vector3.new(0.32, 0.24, 0.12), CFrame.new(0, 0.78, -0.74), C_GOLD, Enum.Material.Metal)
+		if hand and hand:IsA("BasePart") then
+			attachNpcPart(rig, hand, "Spyglass", Vector3.new(0.24, 0.24, 1.25), CFrame.new(0, -0.15, -0.45), C_GOLD, Enum.Material.Metal)
+		end
+	elseif npcId == "OldAnglerSal" then
+		attachNpcPart(rig, head, "StrawBrim", Vector3.new(2.2, 0.14, 2.2), CFrame.new(0, 0.54, 0), Color3.fromRGB(218, 186, 108))
+		attachNpcPart(rig, head, "StrawCrown", Vector3.new(1.35, 0.44, 1.35), CFrame.new(0, 0.76, 0), Color3.fromRGB(204, 170, 92))
+		attachNpcPart(rig, head, "StrawBand", Vector3.new(1.38, 0.12, 1.38), CFrame.new(0, 0.62, 0), Color3.fromRGB(54, 108, 72))
+		attachNpcPart(rig, head, "Beard", Vector3.new(0.95, 0.48, 0.35), CFrame.new(0, -0.32, -0.45), Color3.fromRGB(232, 232, 236))
+		if hand and hand:IsA("BasePart") then
+			attachNpcPart(rig, hand, "BambooRod", Vector3.new(0.14, 0.14, 4.2), CFrame.new(0, 0.25, -1.6) * CFrame.Angles(math.rad(28), 0, 0), C_WOOD)
+		end
+	elseif npcId == "DirectorLorenzo" then
+		attachNpcPart(rig, head, "MercBrim", Vector3.new(1.75, 0.14, 1.75), CFrame.new(0, 0.56, 0), Color3.fromRGB(118, 34, 42))
+		attachNpcPart(rig, head, "MercCrown", Vector3.new(1.32, 0.48, 1.32), CFrame.new(0, 0.80, 0), Color3.fromRGB(118, 34, 42))
+		attachNpcPart(rig, head, "MercBand", Vector3.new(1.36, 0.12, 1.36), CFrame.new(0, 0.64, 0), C_GOLD, Enum.Material.Metal)
+	elseif npcId == "KeeperElena" then
+		attachNpcPart(rig, head, "KeeperCap", Vector3.new(1.42, 0.44, 1.42), CFrame.new(0, 0.72, 0), Color3.fromRGB(48, 132, 158))
+		attachNpcPart(rig, head, "KeeperBrim", Vector3.new(1.46, 0.12, 1.72), CFrame.new(0, 0.55, -0.18), Color3.fromRGB(36, 98, 124))
+		if hand and hand:IsA("BasePart") then
+			attachNpcPart(rig, hand, "LanternFrame", Vector3.new(0.45, 0.62, 0.45), CFrame.new(0, -0.45, -0.35), C_GOLD, Enum.Material.Metal)
+			attachNpcPart(rig, hand, "LanternGlow", Vector3.new(0.32, 0.40, 0.32), CFrame.new(0, -0.45, -0.35), Color3.fromRGB(255, 224, 128), Enum.Material.Neon)
+		end
+	elseif npcId == "ExplorerSofia" then
+		attachNpcPart(rig, head, "ExpBrim", Vector3.new(2.05, 0.14, 2.05), CFrame.new(0, 0.55, 0), Color3.fromRGB(158, 118, 76))
+		attachNpcPart(rig, head, "ExpCrown", Vector3.new(1.34, 0.46, 1.34), CFrame.new(0, 0.78, 0), Color3.fromRGB(138, 98, 60))
+		attachNpcPart(rig, head, "ExpBand", Vector3.new(1.38, 0.12, 1.38), CFrame.new(0, 0.64, 0), Color3.fromRGB(142, 92, 168))
+		if hand and hand:IsA("BasePart") then
+			attachNpcPart(rig, hand, "RelicCrystal", Vector3.new(0.44, 0.64, 0.44), CFrame.new(0, -0.15, -0.35) * CFrame.Angles(math.rad(18), 0, math.rad(15)), Color3.fromRGB(196, 118, 255), Enum.Material.Neon)
+		end
+	end
+end
+
+local function resolveGroundedNpcCFrame(rig: Model, spec: NpcsConfig.NpcSpec): CFrame
+	local origin = Vector3.new(spec.position.X, spec.position.Y + 8, spec.position.Z)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = { rig }
+	rp.IgnoreWater = true
+	local floorY = spec.position.Y
+	for _ = 1, 5 do
+		local hit = workspace:Raycast(origin, Vector3.new(0, -24, 0), rp)
+		if not hit then
+			break
+		end
+		if hit.Instance:IsA("BasePart") and hit.Instance.CanCollide and hit.Instance.Transparency < 0.95 then
+			floorY = hit.Position.Y
+			break
+		end
+		local nextList = table.clone(rp.FilterDescendantsInstances)
+		table.insert(nextList, hit.Instance)
+		rp.FilterDescendantsInstances = nextList
+		origin = hit.Position - Vector3.new(0, 0.05, 0)
+	end
+	local hum = rig:FindFirstChildOfClass("Humanoid")
+	local hrp = rig:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local hipH = if hum and hum.HipHeight > 0.2 then hum.HipHeight else 2.0
+	local halfH = if hrp then hrp.Size.Y * 0.5 else 1.0
+	local rootPos = Vector3.new(spec.position.X, floorY + hipH + halfH, spec.position.Z)
+	if spec.lookAt then
+		local tgt = Vector3.new(spec.lookAt.X, rootPos.Y, spec.lookAt.Z)
+		if (tgt - rootPos).Magnitude > 0.5 then
+			return CFrame.lookAt(rootPos, tgt)
+		end
+	end
+	return CFrame.new(rootPos) * CFrame.Angles(0, math.rad(spec.yawDeg), 0)
+end
+
 local function buildNpcRig(spec: NpcsConfig.NpcSpec): Model
 	local desc = Instance.new("HumanoidDescription")
 	desc.HeadColor = Color3.fromRGB(238, 198, 166)
@@ -73,8 +186,8 @@ local function buildNpcRig(spec: NpcsConfig.NpcSpec): Model
 		local bb = Instance.new("BillboardGui")
 		bb.Name = "NpcOverhead"
 		bb.Size = UDim2.fromOffset(190, 48)
-		bb.StudsOffset = Vector3.new(0, 4.2, 0)
-		bb.MaxDistance = 85
+		bb.StudsOffset = Vector3.new(0, 4.4, 0)
+		bb.MaxDistance = 120
 		bb.AlwaysOnTop = false
 		bb.Parent = hrp
 
@@ -128,8 +241,9 @@ local function buildNpcRig(spec: NpcsConfig.NpcSpec): Model
 		prompt.Parent = hrp
 	end
 
-	local cf = CFrame.new(spec.position + Vector3.new(0, 2.5, 0)) * CFrame.Angles(0, math.rad(spec.yawDeg), 0)
+	local cf = resolveGroundedNpcCFrame(rig, spec)
 	rig:PivotTo(cf)
+	attachNpcSignatureGear(rig, spec.id)
 	return rig
 end
 

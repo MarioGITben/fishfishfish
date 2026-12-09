@@ -15,6 +15,7 @@ local SoundService = game:GetService("SoundService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AudioConfig = require(Shared.Config.Audio)
 local WeatherConfig = require(Shared.Config.Weather)
+local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 
 local localPlayer = Players.LocalPlayer
 
@@ -29,15 +30,19 @@ local function getPerfTier(): number
 	return math.clamp(math.floor(tonumber(localPlayer:GetAttribute("PerfTier")) or (if localPlayer:GetAttribute("LowVfxMode") == true then 2 else 0)), 0, 2)
 end
 
-local function createCameraWeatherRig(): (Part, ParticleEmitter, ParticleEmitter, ParticleEmitter)
+local function createCameraWeatherRig(): (Part, Part, ParticleEmitter, ParticleEmitter, ParticleEmitter)
 	local existing = workspace:FindFirstChild("ClientWeatherRig")
 	if existing then
 		existing:Destroy()
 	end
+	local existingSplash = workspace:FindFirstChild("ClientRainSplashRig")
+	if existingSplash then
+		existingSplash:Destroy()
+	end
 
 	local rig = Instance.new("Part")
 	rig.Name = "ClientWeatherRig"
-	rig.Size = Vector3.new(44, 1, 44)
+	rig.Size = Vector3.new(32, 1, 32)
 	rig.Transparency = 1
 	rig.Anchored = true
 	rig.CanCollide = false
@@ -46,25 +51,37 @@ local function createCameraWeatherRig(): (Part, ParticleEmitter, ParticleEmitter
 	rig.CastShadow = false
 	rig.Parent = workspace
 
-	-- 1. Crisp slanted Rain streaks (clear-zone above camera; never blocks fishing bobbers!)
+	local splashRig = Instance.new("Part")
+	splashRig.Name = "ClientRainSplashRig"
+	splashRig.Size = Vector3.new(28, 0.5, 28)
+	splashRig.Transparency = 1
+	splashRig.Anchored = true
+	splashRig.CanCollide = false
+	splashRig.CanQuery = false
+	splashRig.CanTouch = false
+	splashRig.CastShadow = false
+	splashRig.Parent = workspace
+
+	-- 1. Crisp slanted Rain streaks (clearly visible against both bright sky & dark storm fog!)
 	local rain = Instance.new("ParticleEmitter")
 	rain.Name = "WeatherRain"
-	rain.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-	rain.Color = ColorSequence.new(Color3.fromRGB(196, 224, 255))
+	rain.Texture = "rbxasset://textures/whiteSquare.png"
+	rain.Color = ColorSequence.new(Color3.fromRGB(224, 240, 255))
 	rain.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.45),
-		NumberSequenceKeypoint.new(0.85, 0.55),
+		NumberSequenceKeypoint.new(0, 0.14),
+		NumberSequenceKeypoint.new(0.85, 0.24),
 		NumberSequenceKeypoint.new(1, 1),
 	})
-	rain.Size = NumberSequence.new(0.10)
-	rain.Squash = NumberSequence.new(1.8)
+	rain.Size = NumberSequence.new(0.28)
+	rain.Squash = NumberSequence.new(2.8)
 	rain.Orientation = Enum.ParticleOrientation.VelocityParallel
 	rain.EmissionDirection = Enum.NormalId.Bottom
-	rain.Speed = NumberRange.new(46, 62)
-	rain.Lifetime = NumberRange.new(0.55, 0.75)
-	rain.SpreadAngle = Vector2.new(8, 8)
+	rain.Speed = NumberRange.new(36, 48)
+	rain.Lifetime = NumberRange.new(0.60, 0.85)
+	rain.SpreadAngle = Vector2.new(5, 5)
+	rain.Acceleration = Vector3.new(2, -12, 0)
 	rain.Rate = 0
-	rain.LightEmission = 0.25
+	rain.LightEmission = 0.50
 	rain.Parent = rig
 
 	-- 2. Graceful horizontal Windy breeze streaks
@@ -74,8 +91,8 @@ local function createCameraWeatherRig(): (Part, ParticleEmitter, ParticleEmitter
 	wind.Color = ColorSequence.new(Color3.fromRGB(224, 242, 255))
 	wind.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 1),
-		NumberSequenceKeypoint.new(0.35, 0.84),
-		NumberSequenceKeypoint.new(0.75, 0.88),
+		NumberSequenceKeypoint.new(0.35, 0.80),
+		NumberSequenceKeypoint.new(0.75, 0.85),
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	wind.Size = NumberSequence.new({
@@ -90,34 +107,35 @@ local function createCameraWeatherRig(): (Part, ParticleEmitter, ParticleEmitter
 	wind.Lifetime = NumberRange.new(0.8, 1.3)
 	wind.SpreadAngle = Vector2.new(10, 10)
 	wind.Rate = 0
-	wind.LightEmission = 0.15
+	wind.LightEmission = 0.20
 	wind.Parent = rig
 
-	-- 3. Subtle sea-surface raindrop splash mist (High tier only)
+	-- 3. Crisp ground/water-level raindrop impact splashes
 	local splash = Instance.new("ParticleEmitter")
 	splash.Name = "WeatherRainSplash"
 	splash.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-	splash.Color = ColorSequence.new(Color3.fromRGB(218, 242, 255))
+	splash.Color = ColorSequence.new(Color3.fromRGB(224, 245, 255))
 	splash.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.45),
+		NumberSequenceKeypoint.new(0, 0.25),
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	splash.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.14),
-		NumberSequenceKeypoint.new(1, 0.34),
+		NumberSequenceKeypoint.new(0, 0.16),
+		NumberSequenceKeypoint.new(1, 0.42),
 	})
 	splash.EmissionDirection = Enum.NormalId.Top
-	splash.Speed = NumberRange.new(3, 6)
+	splash.Speed = NumberRange.new(4, 8)
 	splash.Lifetime = NumberRange.new(0.22, 0.36)
-	splash.SpreadAngle = Vector2.new(35, 35)
+	splash.SpreadAngle = Vector2.new(40, 40)
+	splash.LightEmission = 0.35
 	splash.Rate = 0
-	splash.Parent = rig
+	splash.Parent = splashRig
 
-	return rig, rain, wind, splash
+	return rig, splashRig, rain, wind, splash
 end
 
 function WeatherAndAudioController.Init()
-	local rig, rainEm, windEm, splashEm = createCameraWeatherRig()
+	local rig, splashRig, rainEm, windEm, splashEm = createCameraWeatherRig()
 
 	-- Dedicated Music SoundGroup (separate from HarborSfxGroup!)
 	local musicGroup = SoundService:FindFirstChild("HarborMusicGroup") :: SoundGroup?
@@ -254,13 +272,13 @@ function WeatherAndAudioController.Init()
 		if not origin then
 			return false
 		end
-		local excl: { Instance } = { rig }
+		local excl: { Instance } = { rig, splashRig }
 		if char then
 			table.insert(excl, char)
 		end
 		shelterParams.FilterDescendantsInstances = excl
 		local curOrigin = origin
-		local remaining = 28
+		local remaining = 20
 		for _ = 1, 5 do
 			local hit = workspace:Raycast(curOrigin, Vector3.new(0, remaining, 0), shelterParams)
 			if not hit then
@@ -268,7 +286,7 @@ function WeatherAndAudioController.Init()
 			end
 			local inst = hit.Instance
 			if inst:IsA("BasePart") then
-				if inst.CanCollide and inst.Transparency < 0.95 then
+				if inst.CanCollide and inst.Transparency < 0.95 and (inst.Size.X >= 3.0 or inst.Size.Z >= 3.0) then
 					return true
 				end
 				table.insert(excl, inst)
@@ -357,15 +375,22 @@ function WeatherAndAudioController.Init()
 
 		local cam = workspace.CurrentCamera
 		local camPos = if cam then cam.CFrame.Position else nil
+		local isFP = Lighting:GetAttribute("_FirstPersonView") == true
 		if camPos then
 			local lookFlat = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
-			local ahead = if lookFlat.Magnitude > 0.01 then lookFlat.Unit * 10 else Vector3.zero
-			rig.Position = Vector3.new(camPos.X + ahead.X, camPos.Y + 22, camPos.Z + ahead.Z)
+			local aheadDist = if isFP then 11 else 7
+			local ahead = if lookFlat.Magnitude > 0.01 then lookFlat.Unit * aheadDist else Vector3.zero
+			rig.Position = Vector3.new(camPos.X + ahead.X, camPos.Y + 16, camPos.Z + ahead.Z)
+			local charNow = if localPlayer then localPlayer.Character else nil
+			local hrpNow = if charNow then charNow:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+			local splashY = if hrpNow then math.max(1.2, hrpNow.Position.Y - 2.3) else math.max(1.2, camPos.Y - 6)
+			splashRig.Position = Vector3.new(camPos.X + ahead.X, splashY, camPos.Z + ahead.Z)
 		end
 
 		rainEm.Enabled = true
 		windEm.Enabled = true
 		splashEm.Enabled = true
+		rainEm.Acceleration = if wSpec.id == "Storm" then Vector3.new(14, -18, 5) else Vector3.new(2, -12, 0)
 		local wantRain = if isSheltered then 0 else (wSpec.rainRate[tier] or 0)
 		local wantWind = if isSheltered then 0 else (wSpec.windRate[tier] or 0)
 		local wantSplash = if isSheltered then 0 else (wSpec.splashRate[tier] or 0)
@@ -426,11 +451,21 @@ function WeatherAndAudioController.Init()
 		end
 		local deepFrac = math.clamp((distFromHarbor - 420) / 700, 0, 1)
 		local wpInt = tonumber(workspace:GetAttribute("_LocalMessinaCurrentIntensity")) or 0
+		local samplePos = if lpHrp then lpHrp.Position elseif camPos then camPos else Vector3.new(-134, 6, 0)
+		local oceanSample = WhirlpoolMath.sampleOceanWave(samplePos, workspace:GetServerTimeNow(), wSpec.id)
+		local seaOpen = oceanSample.openSeaMask
+		local seaMessina = oceanSample.messinaMask
+		local weatherHMult, _, weatherSMult = WhirlpoolMath.getWeatherWaveScale(wSpec.id)
+		local stormAudioBonus = if wSpec.id == "Storm" then 0.14 elseif wSpec.id == "Rain" then 0.08 elseif wSpec.id == "Windy" then 0.04 else 0
 
 		local shelterAudioMult = if isSheltered then 0.35 else 1.0
-		local targetWaveVol = if sfxMuted then 0 else (AudioConfig.Ambience.OceanWaves.baseVolume + (AudioConfig.Ambience.OceanWaves.deepVolume - AudioConfig.Ambience.OceanWaves.baseVolume) * deepFrac + wpInt * 0.10) * shelterAudioMult
+		local targetWaveVol = if sfxMuted then 0 else (
+			AudioConfig.Ambience.OceanWaves.baseVolume
+			+ (AudioConfig.Ambience.OceanWaves.deepVolume - AudioConfig.Ambience.OceanWaves.baseVolume) * math.max(deepFrac, seaOpen)
+			+ (seaOpen * 0.05 + seaMessina * 0.09 + wpInt * 0.08 + stormAudioBonus * math.max(0.25, seaOpen))
+		) * shelterAudioMult
 		local targetBirdVol = if sfxMuted or isNight or wSpec.id == "Rain" or wSpec.id == "Storm" then 0 else AudioConfig.Ambience.DayBirds.volume * (1 - deepFrac * 0.85) * shelterAudioMult
-		local targetWindVol = (if sfxMuted then 0 elseif wSpec.id == "Storm" then AudioConfig.Ambience.Wind.volume * 1.25 elseif wSpec.id == "Windy" then AudioConfig.Ambience.Wind.volume else (wpInt * 0.06)) * shelterAudioMult
+		local targetWindVol = (if sfxMuted then 0 elseif wSpec.id == "Storm" then AudioConfig.Ambience.Wind.volume * 1.25 elseif wSpec.id == "Windy" then AudioConfig.Ambience.Wind.volume else (wpInt * 0.06 + seaMessina * 0.04)) * shelterAudioMult
 		local targetRainVol = (if sfxMuted or wSpec.id ~= "Rain" then 0 else AudioConfig.Ambience.Rain.volume) * shelterAudioMult
 		local targetHeavyRainVol = (if sfxMuted or wSpec.id ~= "Storm" then 0 else AudioConfig.Ambience.HeavyRain.volume) * shelterAudioMult
 
@@ -441,16 +476,17 @@ function WeatherAndAudioController.Init()
 		rainSound.Volume += (targetRainVol - rainSound.Volume) * ambLerp
 		heavyRainSound.Volume += (targetHeavyRainVol - heavyRainSound.Volume) * ambLerp
 
-		-- Realistic Terrain Water Wave Response (Weather + Messina Currents + PerfTier!)
+		-- Realistic Terrain Water Wave Response (Calm Harbor -> Rolling Open Ocean -> Peak Messina Straits, scaling dynamically in Rain & Storm!)
 		local terrain = workspace:FindFirstChildOfClass("Terrain")
 		if terrain then
-			local perfWaveScale = if tier >= 2 then 0.25 elseif tier == 1 then 0.65 else 1.0
+			local perfWaveScale = if tier >= 2 then 0.30 elseif tier == 1 then 0.72 else 1.0
 			local perfReflScale = if tier >= 2 then 0.30 elseif tier == 1 then 0.70 else 1.0
-			local messinaWaveBoost = wpInt * 0.16
-			local messinaSpeedBoost = wpInt * 7.0
+			local openSeaBoost = seaOpen * (0.14 * weatherHMult)
+			local messinaWaveBoost = seaMessina * (0.20 * weatherHMult) + wpInt * 0.14
+			local speedBoost = (seaOpen * 5.0 + seaMessina * 6.5 + wpInt * 5.0) * weatherSMult
 
-			local targetWaveSize = math.clamp((wSpec.waveSize + messinaWaveBoost) * perfWaveScale, 0.03, 0.45)
-			local targetWaveSpeed = math.clamp(wSpec.waveSpeed + messinaSpeedBoost, 6.0, 24.0)
+			local targetWaveSize = math.clamp((wSpec.waveSize + openSeaBoost + messinaWaveBoost) * perfWaveScale, 0.04, 0.88)
+			local targetWaveSpeed = math.clamp(wSpec.waveSpeed + speedBoost, 6.0, 28.0)
 			local targetRefl = math.clamp(0.85 * wSpec.reflectanceMult * perfReflScale, 0.20, 0.90)
 			local targetColor = if wSpec.waterTintBlend > 0.01
 				then BASE_OCEAN_COLOR:Lerp(wSpec.waterTint, wSpec.waterTintBlend)

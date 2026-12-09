@@ -314,16 +314,18 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 
 	test("Mythic Zone boosted chances vs offshore-only DeepOcean / CoralBay / ShallowDock rules", function()
 		assert(RollService.getMythicChance("ShallowDock", 3.8) == 0, "ShallowDock must have 0% Mythic (offshore only)")
-		assert(math.abs(RollService.getMythicChance("CoralBay", 99.0) - 0.0005) < 1e-10, "CoralBay Mythic must be exact 0.05%")
-		assert(math.abs(RollService.getMythicChance("DeepOcean", 2.5) - 0.0005) < 1e-10, "DeepOcean Mythic must be exact 0.05%")
-		assert(math.abs(RollService.getMythicChance("MythicZone", 1.0) - 0.025) < 1e-6, "MythicZone base Mythic must be 2.5%")
-		assert(RollService.getMythicChance("MythicZone", 2.5) > 0.05, "MythicZone luck-boosted Mythic should exceed 5%")
+		assert(math.abs(RollService.getMythicChance("CoralBay", 1.0) - 1 / 1000000) < 1e-10, "CoralBay base Mythic must be 1 in 1,000,000")
+		assert(RollService.getMythicChance("CoralBay", 50.0) > RollService.getMythicChance("CoralBay", 1.0) * 40, "CoralBay Mythic must scale with Luck")
+		assert(math.abs(RollService.getMythicChance("DeepOcean", 1.0) - 1 / 500000) < 1e-10, "DeepOcean base Mythic must be 1 in 500,000")
+		assert(math.abs(RollService.getMythicChance("MessinaStraits", 1.0) - 1 / 250000) < 1e-10, "MessinaStraits base Mythic must be 1 in 250,000")
+		assert(math.abs(RollService.getMythicChance("MythicZone", 1.0) - 1 / 100000) < 1e-10, "MythicZone base Mythic must be 1 in 100,000")
+		assert(math.abs(RollService.getMythicChance("MythicZone", 50.0) - 50 / 100000) < 1e-8, "MythicZone 50x Luck must scale 50x")
 
 		local rng = Random.new(4242)
 		local mythicHits = 0
 		local poseidonHits = 0
-		for _ = 1, 4000 do
-			local r = RollService.rollCatch("MythicZone", 1.5, rng)
+		for _ = 1, 2000 do
+			local r = RollService.rollCatch("MythicZone", 500.0, rng)
 			if r.rarity == "Mythic" then
 				mythicHits += 1
 				if r.fishId == "PoseidonsTridentFish" then
@@ -331,8 +333,8 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 				end
 			end
 		end
-		assert(mythicHits >= 80 and mythicHits <= 260, "Expected ~150 Mythics in 4000 MythicZone rolls, got " .. tostring(mythicHits))
-		assert(poseidonHits > mythicHits * 0.4, "Expected Poseidon's Trident Fish to be featured Mythic in MythicZone")
+		assert(mythicHits >= 3 and mythicHits <= 35, "Expected ~10 Mythics at 500x Luck in 2000 rolls, got " .. tostring(mythicHits))
+		assert(poseidonHits >= 1, "Expected Poseidon's Trident Fish among MythicZone catches")
 	end)
 
 	test("Unified MagicaVoxel models (all 36/36 fish + Ocean Shark) & mutations build cleanly with zero Highlight outlines", function()

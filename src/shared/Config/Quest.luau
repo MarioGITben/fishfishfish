@@ -34,6 +34,8 @@ export type StoryQuest = {
 	rewardMoney: number,
 	rewardXp: number,
 	rewardPearls: number,
+	rewardPotionId: string?,
+	rewardPotionCount: number?,
 }
 
 -- Strict sequential 5-step starter tutorial:
@@ -155,7 +157,7 @@ local StoryQuests: { StoryQuest } = {
 		minLevel = 3,
 		title = "Chasing Shimmer",
 		shortTitle = "Catch 3 Rare+",
-		prompt = "Catch 3 Rare or better fish (visit Old Angler Sal on the West Boulevard for tips)!",
+		prompt = "Catch 3 Rare or better fish (visit Old Angler Sal on the Harbor Plaza Promenade for tips)!",
 		target = 3,
 		npcId = "OldAnglerSal",
 		rewardMoney = 650,
@@ -200,6 +202,8 @@ local StoryQuests: { StoryQuest } = {
 		rewardMoney = 8000,
 		rewardXp = 650,
 		rewardPearls = 4,
+		rewardPotionId = "LuckPotion",
+		rewardPotionCount = 1,
 	},
 	{
 		id = "Story_Index10",
@@ -207,8 +211,9 @@ local StoryQuests: { StoryQuest } = {
 		minLevel = 14,
 		title = "Master Naturalist",
 		shortTitle = "10 Index Fish",
-		prompt = "Discover 10 unique fish species in your Fish Index!",
+		prompt = "Discover 10 unique fish species in your Fish Index (report to Old Angler Sal)!",
 		target = 10,
+		npcId = "OldAnglerSal",
 		rewardMoney = 18000,
 		rewardXp = 950,
 		rewardPearls = 5,
@@ -219,11 +224,14 @@ local StoryQuests: { StoryQuest } = {
 		minLevel = 18,
 		title = "Deep-Sea Trophy",
 		shortTitle = "Catch Epic+",
-		prompt = "Reel in an Epic or better fish!",
+		prompt = "Reel in an Epic or better fish for Old Angler Sal!",
 		target = 1,
+		npcId = "OldAnglerSal",
 		rewardMoney = 35000,
 		rewardXp = 1400,
 		rewardPearls = 6,
+		rewardPotionId = "LuckPotion",
+		rewardPotionCount = 1,
 	},
 	{
 		id = "Story_StallLv6",
@@ -231,8 +239,9 @@ local StoryQuests: { StoryQuest } = {
 		minLevel = 20,
 		title = "Oceanic Bazaar",
 		shortTitle = "Stall Lv.6",
-		prompt = "Upgrade your Market Stall to the 2-Story Oceanic Bazaar (Lv.6)!",
+		prompt = "Upgrade your Market Stall to the 2-Story Oceanic Bazaar (Lv.6) for Barnaby!",
 		target = 6,
+		npcId = "HarbormasterBarnaby",
 		rewardMoney = 75000,
 		rewardXp = 2000,
 		rewardPearls = 8,
@@ -243,11 +252,14 @@ local StoryQuests: { StoryQuest } = {
 		minLevel = 25,
 		title = "Enter the Mythic Zone",
 		shortTitle = "Mythic Zone",
-		prompt = "Voyage to the Mythic Zone and catch 5 Mythic Zone fish!",
+		prompt = "Voyage with Captain Maris's charts to the Mythic Zone and catch 5 fish!",
 		target = 5,
+		npcId = "CaptainMaris",
 		rewardMoney = 160000,
 		rewardXp = 3200,
 		rewardPearls = 10,
+		rewardPotionId = "MegaLuckPotion",
+		rewardPotionCount = 1,
 	},
 	{
 		id = "Story_LegendaryCatch",
@@ -255,11 +267,14 @@ local StoryQuests: { StoryQuest } = {
 		minLevel = 30,
 		title = "Harbor Legend",
 		shortTitle = "Legendary+",
-		prompt = "Catch a Legendary or Mythic trophy fish!",
+		prompt = "Catch a Legendary or Mythic trophy fish for Old Angler Sal!",
 		target = 1,
+		npcId = "OldAnglerSal",
 		rewardMoney = 400000,
 		rewardXp = 5000,
 		rewardPearls = 15,
+		rewardPotionId = "MegaLuckPotion",
+		rewardPotionCount = 1,
 	},
 	{
 		id = "Story_MasterFleet",
@@ -267,11 +282,55 @@ local StoryQuests: { StoryQuest } = {
 		minLevel = 34,
 		title = "Fleet Admiral",
 		shortTitle = "Flagship Yacht",
-		prompt = "Own the Solar Flybridge Yacht or Grand Harbor Schooner!",
+		prompt = "Own the Solar Flybridge Yacht or Pirate Schooner (report to Captain Maris)!",
 		target = 1,
+		npcId = "CaptainMaris",
 		rewardMoney = 900000,
 		rewardXp = 8000,
 		rewardPearls = 20,
+	},
+	{
+		id = "Story_WeatherHunter",
+		chapter = 12,
+		minLevel = 14,
+		title = "Storm & Night Angler",
+		shortTitle = "Weather/Night 5",
+		prompt = "Catch 5 fish during Rain, Storm, Windy seas, or Night Tide for Old Angler Sal!",
+		target = 5,
+		npcId = "OldAnglerSal",
+		rewardMoney = 25000,
+		rewardXp = 1200,
+		rewardPearls = 5,
+		rewardPotionId = "LuckPotion",
+		rewardPotionCount = 1,
+	},
+	{
+		id = "Story_StorageChest",
+		chapter = 13,
+		minLevel = 16,
+		title = "Harbor Vault & Logistics",
+		shortTitle = "Storage Chest",
+		prompt = "Build a Harbor Storage Chest (Lv.1+) on your plot for Harbormaster Barnaby!",
+		target = 1,
+		npcId = "HarbormasterBarnaby",
+		rewardMoney = 35000,
+		rewardXp = 1600,
+		rewardPearls = 6,
+	},
+	{
+		id = "Story_AncientVault",
+		chapter = 14,
+		minLevel = 22,
+		title = "Secrets Beneath the Volcano",
+		shortTitle = "Aeolian Vault",
+		prompt = "Explore Aeolian Island's hidden tunnel & claim the Aeolian Grand Vault for Explorer Sofia!",
+		target = 1,
+		npcId = "ExplorerSofia",
+		rewardMoney = 150000,
+		rewardXp = 4000,
+		rewardPearls = 12,
+		rewardPotionId = "MegaLuckPotion",
+		rewardPotionCount = 2,
 	},
 }
 
@@ -333,6 +392,8 @@ local CompanyQuests: { StoryQuest } = {
 		rewardMoney = 22000,
 		rewardXp = 1300,
 		rewardPearls = 5,
+		rewardPotionId = "LuckPotion",
+		rewardPotionCount = 1,
 	},
 	{
 		id = "Company_BoilingRare",
@@ -359,6 +420,8 @@ local CompanyQuests: { StoryQuest } = {
 		rewardMoney = 95000,
 		rewardXp = 3600,
 		rewardPearls = 10,
+		rewardPotionId = "MegaLuckPotion",
+		rewardPotionCount = 1,
 	},
 }
 
@@ -421,6 +484,10 @@ local function getStoryProgress(quest: StoryQuest, data: any): (number, number, 
 		prog = math.max(prog, idxCount)
 	elseif quest.id == "Story_MasterFleet" then
 		if type(data.boats) == "table" and (data.boats.SolarYacht == true or data.boats.RoyalSchooner == true) then
+			prog = 1
+		end
+	elseif quest.id == "Story_StorageChest" then
+		if (tonumber(data.chestLevel) or 0) >= 1 then
 			prog = 1
 		end
 	end
@@ -515,6 +582,11 @@ local function getSecondsUntilDailyMissionReset(nowSec: number?): number
 	return math.max(1, 86400 - (t % 86400))
 end
 
+local function getScaledMissionMoney(baseMoney: number, playerLevel: number?): number
+	local lvl = math.max(1, math.floor(tonumber(playerLevel) or 1))
+	return math.max(1, math.floor(baseMoney * (1 + (lvl - 1) * 0.18) + 0.5))
+end
+
 return {
 	Steps = Steps,
 	CompletedStepIndex = #Steps + 1,
@@ -524,6 +596,7 @@ return {
 	DailyAllCompleteBonus = DAILY_ALL_COMPLETE_BONUS,
 	getDailyMissionDayKey = getDailyMissionDayKey,
 	getSecondsUntilDailyMissionReset = getSecondsUntilDailyMissionReset,
+	getScaledMissionMoney = getScaledMissionMoney,
 	StoryQuests = StoryQuests,
 	StoryById = StoryById,
 	AllStoryCompleteIndex = #StoryQuests + 1,
