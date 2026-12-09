@@ -149,8 +149,7 @@ end
 function TitleBadgeBuilder.build(titleId: string, parent: Instance, mode: BadgeMode?, baseZIndex: number?): Frame
 	local m = mode or "Overhead"
 	local z0 = baseZIndex or 10
-	local strokeScale = if m == "Overhead" then 1.6 elseif m == "Card" then 1.5 else 1.3
-	local textStrokeScale = if m == "Overhead" then 1.5 elseif m == "Card" then 1.4 else 1.2
+	local textStrokeScale = if m == "Overhead" then 2.1 elseif m == "Card" then 1.8 else 1.5
 
 	local theme = THEMES[titleId] or THEMES.OceanLegend
 
@@ -168,18 +167,9 @@ function TitleBadgeBuilder.build(titleId: string, parent: Instance, mode: BadgeM
 
 	local barY = if theme.crownTop then 0.58 else 0.50
 	local barH = if theme.crownTop then 0.56 else 0.60
-	local banner = mkBox("BannerPlate", UDim2.fromScale(0.88, barH), UDim2.fromScale(0.50, barY), theme.bgCol, z0 + 2, root, Vector2.new(0.5, 0.5), 0.22)
-	addCorner(banner, 5)
-	local outerSt = addStroke(banner, strokeScale * 1.25, theme.borderOuter, 0.05)
-
+	-- Borderless transparent container (no outer/inner box or border!)
+	local banner = mkBox("BannerPlate", UDim2.fromScale(0.88, barH), UDim2.fromScale(0.50, barY), theme.bgCol, z0 + 2, root, Vector2.new(0.5, 0.5), 1)
 	local inner = mkBox("InnerRim", UDim2.fromScale(0.96, 0.82), UDim2.fromScale(0.50, 0.50), theme.bgCol, z0 + 3, banner, Vector2.new(0.5, 0.5), 1)
-	addCorner(inner, 3)
-	local innerSt = addStroke(inner, math.max(1, strokeScale * 0.65), theme.borderInner, 0.15)
-
-	if theme.rainbow then
-		applyRainbowGrad(outerSt)
-		applyRainbowGrad(innerSt)
-	end
 
 	-- Optional top-center golden crown crest (SovereignOfTheTides / OceanLegend)
 	if theme.crownTop then
@@ -187,15 +177,11 @@ function TitleBadgeBuilder.build(titleId: string, parent: Instance, mode: BadgeM
 		addTextStroke(crown, textStrokeScale * 0.9)
 	end
 
-	-- Optional side diamond gems or sparkle/archivist motifs
+	-- Optional borderless floating side glyphs
 	if theme.diamondCol then
 		for idx, gx in ipairs({ 0.04, 0.96 }) do
-			local gem = mkBox("SideGem_" .. idx, UDim2.fromScale(0.05, 0.22), UDim2.fromScale(gx, barY), theme.diamondCol, z0 + 5, root, Vector2.new(0.5, 0.5), 0.05)
-			gem.Rotation = 45
-			addStroke(gem, math.max(1, strokeScale * 0.7), C_BLACK)
-			local asp = Instance.new("UIAspectRatioConstraint")
-			asp.AspectRatio = 1
-			asp.Parent = gem
+			local gem = mkLabel("SideGem_" .. idx, "◆", UDim2.fromScale(0.08, 0.56), UDim2.fromScale(gx, barY), theme.diamondCol, z0 + 5, root, Vector2.new(0.5, 0.5))
+			addTextStroke(gem, textStrokeScale * 0.85)
 		end
 	elseif theme.rainbow then
 		for idx, gx in ipairs({ 0.06, 0.94 }) do
@@ -210,6 +196,8 @@ function TitleBadgeBuilder.build(titleId: string, parent: Instance, mode: BadgeM
 	end
 
 	local textW = if theme.archivistIcons or theme.rainbow then 0.74 else 0.86
+	local textShadow = mkLabel("BannerTextShadow", theme.text, UDim2.fromScale(textW, 0.68), UDim2.new(0.50, 1, 0.50, 2), Color3.fromRGB(10, 10, 14), z0 + 5, inner, Vector2.new(0.5, 0.5), Enum.Font.GothamBold)
+	textShadow.TextTransparency = 0.52
 	local titleLbl = mkLabel("BannerText", theme.text, UDim2.fromScale(textW, 0.68), UDim2.fromScale(0.50, 0.50), theme.textCol, z0 + 6, inner, Vector2.new(0.5, 0.5), Enum.Font.GothamBold)
 	addTextStroke(titleLbl, textStrokeScale)
 	if theme.rainbow then

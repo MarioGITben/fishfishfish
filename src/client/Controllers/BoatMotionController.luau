@@ -12,6 +12,7 @@ local SoundService = game:GetService("SoundService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Net = require(Shared.Net)
 local BoatsConfig = require(Shared.Config.Boats)
 local WeatherConfig = require(Shared.Config.Weather)
 local ZonesConfig = require(Shared.Config.Zones)
@@ -86,7 +87,10 @@ function BoatMotionController.getLocalBoostStatus(): (boolean, number, boolean, 
 end
 
 type BoatAudioProfile = {
-	engineId: string,
+	hasEngine: boolean,
+	engineId: string?,
+	acousticId: string?,
+	sloshId: string?,
 	idlePitch: number,
 	idleVol: number,
 	idlePulseHz: number,
@@ -96,78 +100,111 @@ type BoatAudioProfile = {
 	baseVol: number,
 	volSpan: number,
 	lowPassGain: number?,
+	midGain: number?,
+	lowGain: number?,
+	wakeId: string,
 	wakeMult: number,
 	fxMult: number,
 }
 
+local function isEngineBoat(boatId: string): boolean
+	return boatId == "Motorboat" or boatId == "Trawler" or boatId == "SolarYacht"
+end
+
 local BOAT_AUDIO_PROFILES: { [string]: BoatAudioProfile } = {
 	Rowboat = {
-		engineId = "rbxassetid://9114455247",
-		idlePitch = 0.66,
+		hasEngine = false,
+		engineId = nil,
+		acousticId = "rbxassetid://9114848779", -- Hull water lap (zero engine!)
+		sloshId = "rbxassetid://9114455247", -- Rhythmic oar dip splash
+		idlePitch = 0.88,
 		idleVol = 0.025,
-		idlePulseHz = 1.2,
-		basePitch = 0.78,
-		pitchSpan = 0.28,
-		boostPitch = 0.10,
+		idlePulseHz = 0.8,
+		basePitch = 0.94,
+		pitchSpan = 0.22,
+		boostPitch = 0.0,
 		baseVol = 0.04,
-		volSpan = 0.11,
+		volSpan = 0.09,
 		lowPassGain = -6,
+		wakeId = "rbxasset://sounds/action_swim.mp3",
 		wakeMult = 0.65,
 		fxMult = 0.65,
 	},
 	Motorboat = {
-		engineId = "rbxasset://sounds/action_swim.mp3",
-		idlePitch = 0.38,
-		idleVol = 0.032,
-		idlePulseHz = 7.5,
-		basePitch = 0.56,
-		pitchSpan = 0.62,
-		boostPitch = 0.28,
-		baseVol = 0.05,
+		hasEngine = true,
+		engineId = "rbxassetid://9112787518", -- Crisp 4-stroke outboard motor loop
+		acousticId = nil,
+		sloshId = nil,
+		idlePitch = 0.62,
+		idleVol = 0.048,
+		idlePulseHz = 6.5,
+		basePitch = 0.68,
+		pitchSpan = 0.74,
+		boostPitch = 0.26,
+		baseVol = 0.075,
 		volSpan = 0.16,
-		lowPassGain = -8,
+		lowPassGain = -4,
+		midGain = 1,
+		lowGain = 3,
+		wakeId = "rbxasset://sounds/action_swim.mp3",
 		wakeMult = 1.0,
 		fxMult = 1.05,
 	},
 	Trawler = {
-		engineId = "rbxassetid://9126194638",
-		idlePitch = 0.25,
-		idleVol = 0.042,
-		idlePulseHz = 4.2,
-		basePitch = 0.34,
-		pitchSpan = 0.26,
-		boostPitch = 0.12,
-		baseVol = 0.06,
+		hasEngine = true,
+		engineId = "rbxassetid://9112750624", -- Heavy 40ft marine diesel rumble
+		acousticId = nil,
+		sloshId = nil,
+		idlePitch = 0.78,
+		idleVol = 0.060,
+		idlePulseHz = 3.8,
+		basePitch = 0.84,
+		pitchSpan = 0.40,
+		boostPitch = 0.18,
+		baseVol = 0.09,
 		volSpan = 0.16,
-		lowPassGain = -12,
+		lowPassGain = -10,
+		midGain = 0,
+		lowGain = 5,
+		wakeId = "rbxassetid://9112750448",
 		wakeMult = 1.20,
 		fxMult = 1.35,
 	},
 	SolarYacht = {
-		engineId = "rbxasset://sounds/action_swim.mp3",
-		idlePitch = 0.72,
-		idleVol = 0.016,
-		idlePulseHz = 1.8,
-		basePitch = 0.90,
-		pitchSpan = 0.48,
-		boostPitch = 0.24,
-		baseVol = 0.025,
-		volSpan = 0.09,
-		lowPassGain = -10,
+		hasEngine = true,
+		engineId = "rbxassetid://9117340096", -- Smooth luxury electric/hybrid turbine hum
+		acousticId = nil,
+		sloshId = nil,
+		idlePitch = 1.22,
+		idleVol = 0.032,
+		idlePulseHz = 1.6,
+		basePitch = 1.30,
+		pitchSpan = 0.58,
+		boostPitch = 0.34,
+		baseVol = 0.048,
+		volSpan = 0.11,
+		lowPassGain = -7,
+		midGain = 2,
+		lowGain = -2,
+		wakeId = "rbxassetid://9112750448",
 		wakeMult = 0.95,
 		fxMult = 1.40,
 	},
 	RoyalSchooner = {
-		engineId = "rbxassetid://9126015484",
-		idlePitch = 0.46,
-		idleVol = 0.028,
-		idlePulseHz = 0.9,
-		basePitch = 0.60,
-		pitchSpan = 0.34,
-		boostPitch = 0.16,
-		baseVol = 0.05,
-		volSpan = 0.15,
-		lowPassGain = -4,
+		hasEngine = false,
+		engineId = nil,
+		acousticId = "rbxassetid://9125742262", -- Billowing canvas sail wind (zero engine!)
+		sloshId = "rbxassetid://9114848779", -- Timber hull slosh & creak
+		idlePitch = 0.86,
+		idleVol = 0.022,
+		idlePulseHz = 0.65,
+		basePitch = 0.92,
+		pitchSpan = 0.32,
+		boostPitch = 0.22,
+		baseVol = 0.055,
+		volSpan = 0.16,
+		lowPassGain = -5,
+		wakeId = "rbxassetid://9112750448", -- Heavy bow wash
 		wakeMult = 1.35,
 		fxMult = 1.75,
 	},
@@ -215,9 +252,17 @@ type BoatAnimEntry = {
 	lastThrottle: number,
 	wakeSound: Sound?,
 	engineSound: Sound?,
+	acousticSound: Sound?,
+	sloshSound: Sound?,
 	whirlpoolSound: Sound?,
 	audioProfile: BoatAudioProfile,
 	isMotorized: boolean,
+	driverSeatedPrev: boolean,
+	ignitionTimer: number,
+	wasBoostingPrev: boolean,
+	lastOarDipSign: number,
+	anchoredWhileSeatedSec: number,
+	lastRecoveryPingAt: number,
 	boatId: string,
 	slotHash: number,
 	refsSettled: boolean,
@@ -247,11 +292,11 @@ type BoatAnimEntry = {
 
 local trackedBoats: { [Model]: BoatAnimEntry } = {}
 
--- Standing Deck Rider Stabilizer state (keeps standing players 100% steady & following boat wave bob + sailing motion!)
+-- Standing Deck Rider Stabilizer state (keeps standing players 100% planted on any moving/turning boat!)
 local riderBoat: Model? = nil
-local riderDeckPart: BasePart? = nil
-local riderLastDeckCF: CFrame? = nil
-local riderLocalPos: Vector3? = nil
+local riderLastHullCF: CFrame? = nil
+local riderHullLocalPos: Vector3? = nil
+local riderLastEffVel: Vector3 = Vector3.zero
 local riderRayParams: RaycastParams? = nil
 
 local function extractYaw(cf: CFrame): number
@@ -313,21 +358,26 @@ local function countBlockedWaterPoints(boatModel: Model, hull: BasePart, cf: CFr
 end
 
 local function refreshBoatRefs(entry: BoatAnimEntry, tNow: number?)
-	if entry.refsSettled then
+	local model = entry.model
+	local hull = entry.hull
+	-- Always verify critical driving/physics refs haven't gone stale across respawn or StreamingEnabled
+	local criticalMissing = (not entry.driverSeat or not entry.driverSeat.Parent)
+		or (not entry.linVel or not entry.linVel.Parent)
+		or (not entry.alignOri or not entry.alignOri.Parent)
+	if entry.refsSettled and not criticalMissing then
 		return
 	end
 	local now = tNow or os.clock()
-	if now < entry.nextRefScanAt then
+	if not criticalMissing and now < entry.nextRefScanAt then
 		return
 	end
-	local model = entry.model
-	local hull = entry.hull
 	local attrBoatId = model:GetAttribute("BoatId")
 	if type(attrBoatId) == "string" and attrBoatId ~= "" then
 		entry.boatId = attrBoatId
 		local bInfo = BoatsConfig.ById[attrBoatId]
 		entry.boostSpec = if bInfo then bInfo.boost else nil
-		entry.isMotorized = (entry.boostSpec ~= nil) or (attrBoatId ~= "Rowboat")
+		entry.isMotorized = isEngineBoat(attrBoatId)
+		entry.audioProfile = BOAT_AUDIO_PROFILES[attrBoatId] or BOAT_AUDIO_PROFILES.Motorboat
 	end
 	if not entry.driverSeat or not entry.driverSeat.Parent then
 		local ds = model:FindFirstChild("DriverSeat")
@@ -607,20 +657,25 @@ local function trackBoat(model: Instance)
 	local boatId = tostring(model:GetAttribute("BoatId") or "Rowboat")
 	local boatInfo = BoatsConfig.ById[boatId]
 	local boostSpec = if boatInfo then boatInfo.boost else nil
-	local isMotorized = (boostSpec ~= nil) or (boatId ~= "Rowboat")
+	local hasEngine = isEngineBoat(boatId)
+	local audioProfile = BOAT_AUDIO_PROFILES[boatId] or BOAT_AUDIO_PROFILES.Motorboat
+	local sfxGroup = SoundService:FindFirstChild("HarborSfxGroup") :: SoundGroup?
 
-	-- Local speed-scaled boat audio (volume & pitch driven on RenderStepped, respects settings.sfx!)
+	-- Local speed-scaled boat audio (volume & pitch driven on RenderStepped, routed through HarborSfxGroup!)
 	local wakeSound = hull:FindFirstChild("BoatWakeSound") :: Sound?
 	if not wakeSound then
 		local ws = Instance.new("Sound")
 		ws.Name = "BoatWakeSound"
-		ws.SoundId = "rbxasset://sounds/action_swim.mp3"
+		ws.SoundId = audioProfile.wakeId
 		ws.Looped = true
 		ws.Volume = 0
 		ws.PlaybackSpeed = 0.7
 		ws.RollOffMode = Enum.RollOffMode.Linear
 		ws.RollOffMinDistance = 12
-		ws.RollOffMaxDistance = 65
+		ws.RollOffMaxDistance = 75
+		if sfxGroup then
+			ws.SoundGroup = sfxGroup
+		end
 		ws.Parent = hull
 		pcall(function()
 			ws:Play()
@@ -628,34 +683,102 @@ local function trackBoat(model: Instance)
 		wakeSound = ws
 	end
 
-	local audioProfile = BOAT_AUDIO_PROFILES[boatId] or BOAT_AUDIO_PROFILES.Motorboat
-
+	-- Engine audio ONLY for motorized Lv.2 / Lv.3 / Lv.4 boats (Lv.1 Rowboat & Lv.5 RoyalSchooner never have an engine!)
 	local engineSound: Sound? = nil
-	local es = hull:FindFirstChild("BoatEngineHum") :: Sound?
-	if not es then
-		local hum = Instance.new("Sound")
-		hum.Name = "BoatEngineHum"
-		hum.SoundId = audioProfile.engineId
-		hum.Looped = true
-		hum.Volume = 0
-		hum.PlaybackSpeed = audioProfile.basePitch
-		hum.RollOffMode = Enum.RollOffMode.Linear
-		hum.RollOffMinDistance = 12
-		hum.RollOffMaxDistance = 65
-		if audioProfile.lowPassGain then
-			local eq = Instance.new("EqualizerSoundEffect")
-			eq.HighGain = audioProfile.lowPassGain
-			eq.MidGain = -2
-			eq.LowGain = 3
-			eq.Parent = hum
+	if hasEngine and audioProfile.engineId then
+		local es = hull:FindFirstChild("BoatEngineHum") :: Sound?
+		if not es then
+			local hum = Instance.new("Sound")
+			hum.Name = "BoatEngineHum"
+			hum.SoundId = audioProfile.engineId
+			hum.Looped = true
+			hum.Volume = 0
+			hum.PlaybackSpeed = audioProfile.idlePitch
+			hum.RollOffMode = Enum.RollOffMode.Linear
+			hum.RollOffMinDistance = 14
+			hum.RollOffMaxDistance = 75
+			if sfxGroup then
+				hum.SoundGroup = sfxGroup
+			end
+			if audioProfile.lowPassGain then
+				local eq = Instance.new("EqualizerSoundEffect")
+				eq.HighGain = audioProfile.lowPassGain
+				eq.MidGain = audioProfile.midGain or -2
+				eq.LowGain = audioProfile.lowGain or 3
+				eq.Parent = hum
+			end
+			hum.Parent = hull
+			pcall(function()
+				hum:Play()
+			end)
+			es = hum
 		end
-		hum.Parent = hull
-		pcall(function()
-			hum:Play()
-		end)
-		es = hum
+		engineSound = es
+	else
+		local strayEngine = hull:FindFirstChild("BoatEngineHum")
+		if strayEngine then
+			strayEngine:Destroy()
+		end
 	end
-	engineSound = es
+
+	-- Non-engine acoustic audio for Lv.1 Rowboat (hull lap + oar dip) and Lv.5 Pirate Schooner (billowing sails + hull slosh/creak)
+	local acousticSound: Sound? = nil
+	local sloshSound: Sound? = nil
+	if not hasEngine and audioProfile.acousticId then
+		local ac = hull:FindFirstChild("BoatAcousticSound") :: Sound?
+		if not ac then
+			local snd = Instance.new("Sound")
+			snd.Name = "BoatAcousticSound"
+			snd.SoundId = audioProfile.acousticId
+			snd.Looped = true
+			snd.Volume = 0
+			snd.PlaybackSpeed = audioProfile.idlePitch
+			snd.RollOffMode = Enum.RollOffMode.Linear
+			snd.RollOffMinDistance = 14
+			snd.RollOffMaxDistance = 85
+			if sfxGroup then
+				snd.SoundGroup = sfxGroup
+			end
+			if audioProfile.lowPassGain then
+				local eq = Instance.new("EqualizerSoundEffect")
+				eq.HighGain = audioProfile.lowPassGain
+				eq.MidGain = 0
+				eq.LowGain = 1
+				eq.Parent = snd
+			end
+			snd.Parent = hull
+			pcall(function()
+				snd:Play()
+			end)
+			ac = snd
+		end
+		acousticSound = ac
+	end
+	if not hasEngine and audioProfile.sloshId then
+		local sl = hull:FindFirstChild("BoatHullSloshSound") :: Sound?
+		if not sl then
+			local snd = Instance.new("Sound")
+			snd.Name = "BoatHullSloshSound"
+			snd.SoundId = audioProfile.sloshId
+			snd.Looped = (boatId ~= "Rowboat")
+			snd.Volume = if boatId == "Rowboat" then 0.24 else 0
+			snd.PlaybackSpeed = 0.92
+			snd.RollOffMode = Enum.RollOffMode.Linear
+			snd.RollOffMinDistance = 12
+			snd.RollOffMaxDistance = 75
+			if sfxGroup then
+				snd.SoundGroup = sfxGroup
+			end
+			snd.Parent = hull
+			if boatId ~= "Rowboat" then
+				pcall(function()
+					snd:Play()
+				end)
+			end
+			sl = snd
+		end
+		sloshSound = sl
+	end
 
 	local whirlpoolSound: Sound? = hull:FindFirstChild("CharybdisRoarSound") :: Sound?
 	if not whirlpoolSound then
@@ -668,6 +791,9 @@ local function trackBoat(model: Instance)
 		wpSnd.RollOffMode = Enum.RollOffMode.Linear
 		wpSnd.RollOffMinDistance = 16
 		wpSnd.RollOffMaxDistance = 90
+		if sfxGroup then
+			wpSnd.SoundGroup = sfxGroup
+		end
 		local eq = Instance.new("EqualizerSoundEffect")
 		eq.HighGain = -10
 		eq.MidGain = 0
@@ -708,15 +834,23 @@ local function trackBoat(model: Instance)
 		bowSpray = if bowSpray and bowSpray:IsA("ParticleEmitter") then bowSpray else nil,
 		bowSprayPort = if bowSprayPort and bowSprayPort:IsA("ParticleEmitter") then bowSprayPort else nil,
 		bowSprayStarboard = if bowSprayStarboard and bowSprayStarboard:IsA("ParticleEmitter") then bowSprayStarboard else nil,
-		idleRipple = if idleRipple and idleRipple:IsA("ParticleEmitter") then idleRipple else nil,
-		sternChurn = if sternChurn and sternChurn:IsA("ParticleEmitter") then sternChurn else nil,
+		idleRipple = if ripAtt and idleRipple and idleRipple:IsA("ParticleEmitter") then idleRipple else nil,
+		sternChurn = if stAtt and sternChurn and sternChurn:IsA("ParticleEmitter") then sternChurn else nil,
 		lastWaveSlapAt = 0,
 		lastThrottle = 0,
 		wakeSound = wakeSound,
 		engineSound = engineSound,
+		acousticSound = acousticSound,
+		sloshSound = sloshSound,
 		whirlpoolSound = whirlpoolSound,
 		audioProfile = audioProfile,
-		isMotorized = isMotorized,
+		isMotorized = hasEngine,
+		driverSeatedPrev = false,
+		ignitionTimer = 0,
+		wasBoostingPrev = false,
+		lastOarDipSign = 0,
+		anchoredWhileSeatedSec = 0,
+		lastRecoveryPingAt = 0,
 		boatId = boatId,
 		slotHash = plotId,
 		refsSettled = false,
@@ -786,12 +920,15 @@ function BoatMotionController.Init()
 			local mode = tostring(model:GetAttribute("BoatMode") or "Idle")
 			local seat = entry.driverSeat
 			local occ = if seat then seat.Occupant else nil
-			local isSeated = occ ~= nil and occ.Parent == localPlayer.Character
+			local lpChar = localPlayer.Character
+			local lpHum = if lpChar then lpChar:FindFirstChildOfClass("Humanoid") else nil
+			local isSeated = (occ ~= nil and lpChar ~= nil and occ.Parent == lpChar) or (lpHum ~= nil and seat ~= nil and lpHum.SeatPart == seat)
 			if ownerId ~= localPlayer.UserId or (mode ~= "Manual" and not isSeated) then
 				entry.helmSpeed = 0
 				entry.helmTurnRate = 0
 				entry.helmYaw = extractYaw(entry.hull.CFrame)
 				entry.isBoosting = false
+				entry.anchoredWhileSeatedSec = 0
 				continue
 			end
 			if entry.hull.Anchored then
@@ -799,15 +936,25 @@ function BoatMotionController.Init()
 				entry.helmTurnRate = 0
 				entry.helmYaw = extractYaw(entry.hull.CFrame)
 				entry.isBoosting = false
-				if isSeated and entry.boostSpec ~= nil then
-					foundLocalDriverBoat = true
-					localBoostCan = true
-					localBoostFuel = entry.boostFuel
-					localBoostActive = false
-					localBoostLabel = entry.boostSpec.label
+				if isSeated then
+					entry.anchoredWhileSeatedSec += safeDt
+					if entry.anchoredWhileSeatedSec >= 0.35 and (hbNow - entry.lastRecoveryPingAt) >= 1.5 then
+						entry.lastRecoveryPingAt = hbNow
+						Net.get("BoardBoat"):FireServer()
+					end
+					if entry.boostSpec ~= nil then
+						foundLocalDriverBoat = true
+						localBoostCan = true
+						localBoostFuel = entry.boostFuel
+						localBoostActive = false
+						localBoostLabel = entry.boostSpec.label
+					end
+				else
+					entry.anchoredWhileSeatedSec = 0
 				end
 				continue
 			end
+			entry.anchoredWhileSeatedSec = 0
 
 			local throttle, steer, usedTouchFallback = 0, 0, false
 			if isSeated then
@@ -1022,16 +1169,41 @@ function BoatMotionController.Init()
 	end)
 
 	-- Standing Deck Rider Stabilizer helper:
-	-- Keeps standing (unseated) avatars 100% steady on any boat deck — BOTH while idle bobbing on ocean waves
-	-- AND while cruising/turning at speed — with zero auto-sliding, zero 1-frame bob lag, and full walking/jumping freedom!
+	-- Keeps standing (unseated) avatars 100% planted on ANY boat surface (including moving/turning & friend boats)
+	-- with zero slipping backward, zero seam drops, and zero moonwalking!
 	local function clearRiderState()
 		riderBoat = nil
-		riderDeckPart = nil
-		riderLastDeckCF = nil
-		riderLocalPos = nil
+		riderLastHullCF = nil
+		riderHullLocalPos = nil
+		riderLastEffVel = Vector3.zero
 	end
 
-	local function stepStandingDeckRider(applyVel: boolean)
+	local function preStepStandingDeckRider()
+		if not riderBoat or not riderBoat.Parent then
+			return
+		end
+		local entry = trackedBoats[riderBoat]
+		if not entry or not entry.hull or not entry.hull.Parent then
+			return
+		end
+		local char = localPlayer.Character
+		local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if not hum or not hrp or hum.Health <= 0 or hum.SeatPart ~= nil then
+			return
+		end
+		local state = hum:GetState()
+		if state == Enum.HumanoidStateType.Jumping or state == Enum.HumanoidStateType.Swimming or state == Enum.HumanoidStateType.Climbing then
+			return
+		end
+		if riderLastEffVel.Magnitude >= 0.6 then
+			local moveVec = hum.MoveDirection * hum.WalkSpeed
+			hrp.AssemblyLinearVelocity = Vector3.new(riderLastEffVel.X + moveVec.X, hrp.AssemblyLinearVelocity.Y, riderLastEffVel.Z + moveVec.Z)
+		end
+	end
+
+	local function stepStandingDeckRider(dt: number)
+		local safeDt = math.clamp(dt, 0.008, 0.05)
 		local char = localPlayer.Character
 		if not char then
 			clearRiderState()
@@ -1044,14 +1216,22 @@ function BoatMotionController.Init()
 			return
 		end
 
-		-- Seated, jumping, climbing, or swimming -> release deck carry immediately!
+		-- Seated, climbing, or swimming -> release deck carry immediately!
 		local state = hum:GetState()
 		if hum.SeatPart ~= nil
-			or state == Enum.HumanoidStateType.Jumping
 			or state == Enum.HumanoidStateType.Swimming
 			or state == Enum.HumanoidStateType.Climbing
-			or hrp.AssemblyLinearVelocity.Y > 4.5
 		then
+			clearRiderState()
+			return
+		end
+
+		-- Jumping on a moving boat: impart boat horizontal velocity once on takeoff, then release carry cleanly
+		if state == Enum.HumanoidStateType.Jumping or hrp.AssemblyLinearVelocity.Y > 4.5 then
+			if riderBoat and riderLastEffVel.Magnitude >= 0.6 then
+				local vNow = hrp.AssemblyLinearVelocity
+				hrp.AssemblyLinearVelocity = Vector3.new(riderLastEffVel.X + vNow.X * 0.35, vNow.Y, riderLastEffVel.Z + vNow.Z * 0.35)
+			end
 			clearRiderState()
 			return
 		end
@@ -1068,71 +1248,112 @@ function BoatMotionController.Init()
 			riderRayParams = rp
 		end
 		(riderRayParams :: RaycastParams).FilterDescendantsInstances = { boatsFolder }
-		local rayLen = hum.HipHeight + hrp.Size.Y * 0.5 + 2.4
+		local rayLen = hum.HipHeight + hrp.Size.Y * 0.5 + 2.6
 		local hit = workspace:Raycast(hrp.Position, Vector3.new(0, -rayLen, 0), riderRayParams :: RaycastParams)
-		if not hit or not hit.Instance:IsA("BasePart") then
-			clearRiderState()
-			return
-		end
-		-- Strictly lock standing deck carry to Walkable* colliders (never HullBase or Seat parts, preventing moonwalk resets!)
-		local hitName = hit.Instance.Name
-		if hitName == "HullBase" or hit.Instance:IsA("Seat") or hit.Instance:IsA("VehicleSeat") or string.sub(hitName, 1, 8) ~= "Walkable" then
-			clearRiderState()
-			return
-		end
 
 		local hitModel: Model? = nil
-		local cur: Instance? = hit.Instance
-		while cur and cur ~= boatsFolder do
-			if cur:IsA("Model") and trackedBoats[cur] then
-				hitModel = cur
-				break
+		local hitFloorY: number? = nil
+		if hit and hit.Instance:IsA("BasePart") then
+			local hitName = hit.Instance.Name
+			if hitName ~= "HullBase" and not hit.Instance:IsA("Seat") and not hit.Instance:IsA("VehicleSeat") and string.sub(hitName, 1, 8) == "Walkable" then
+				local cur: Instance? = hit.Instance
+				while cur and cur ~= boatsFolder do
+					if cur:IsA("Model") and trackedBoats[cur] then
+						hitModel = cur
+						hitFloorY = hit.Position.Y
+						break
+					end
+					cur = cur.Parent
+				end
 			end
-			cur = cur.Parent
 		end
+
+		-- Sticky boat-bounds grace: if ray momentarily misses a deck seam on a moving/turning boat, keep carry locked while inside hull XZ bounds!
+		if not hitModel and riderBoat and riderBoat.Parent and trackedBoats[riderBoat] then
+			local prevEntry = trackedBoats[riderBoat]
+			if prevEntry and prevEntry.hull and prevEntry.hull.Parent then
+				local rel = prevEntry.hull.CFrame:PointToObjectSpace(hrp.Position)
+				local half = prevEntry.hull.Size * 0.5
+				if math.abs(rel.X) <= (half.X + 0.75) and math.abs(rel.Z) <= (half.Z + 0.75) and rel.Y >= 0.5 and rel.Y <= 40 then
+					hitModel = riderBoat
+				end
+			end
+		end
+
 		if not hitModel then
 			clearRiderState()
 			return
 		end
 
 		local entry = trackedBoats[hitModel]
-		local deckRef: BasePart = hit.Instance
-		local curDeckCF = deckRef.CFrame
+		local curHullCF = entry.hull.CFrame
 
-		if riderBoat ~= hitModel or riderDeckPart ~= deckRef or not riderLastDeckCF then
+		if riderBoat ~= hitModel or not riderLastHullCF then
 			riderBoat = hitModel
-			riderDeckPart = deckRef
-			riderLastDeckCF = curDeckCF
-			riderLocalPos = curDeckCF:PointToObjectSpace(hrp.Position)
+			riderLastHullCF = curHullCF
+			riderHullLocalPos = curHullCF:PointToObjectSpace(hrp.Position)
+			riderLastEffVel = Vector3.zero
 			return
 		end
 
-		local prevDeckCF = riderLastDeckCF :: CFrame
-		local prevYaw = extractYaw(prevDeckCF)
-		local curYaw = extractYaw(curDeckCF)
+		local prevHullCF = riderLastHullCF :: CFrame
+		local prevYaw = extractYaw(prevHullCF)
+		local curYaw = extractYaw(curHullCF)
 		local deltaYaw = wrapAngle(curYaw - prevYaw)
-		local charYaw = extractYaw(hrp.CFrame)
 		local isWalking = hum.MoveDirection.Magnitude > 0.04
 
 		local hullVel = entry.hull.AssemblyLinearVelocity
-		if not isWalking and riderLocalPos then
-			-- IDLE ON DECK: lock strictly to exact local spot on the animated deck (zero 1-frame lag, follows wave heave + boat motion!)
-			local lockedWorldPos = curDeckCF:PointToWorldSpace(riderLocalPos)
-			hrp.CFrame = CFrame.new(lockedWorldPos) * CFrame.Angles(0, charYaw + deltaYaw, 0)
-			if applyVel then
-				hrp.AssemblyLinearVelocity = Vector3.new(hullVel.X, 0, hullVel.Z)
+		local horizSpeed = math.sqrt(hullVel.X * hullVel.X + hullVel.Z * hullVel.Z)
+		local frameDisp = curHullCF.Position - prevHullCF.Position
+		local frameHorizSpeed = Vector3.new(frameDisp.X, 0, frameDisp.Z).Magnitude / safeDt
+		local effSpeed = math.max(horizSpeed, frameHorizSpeed)
+		local effVel = if horizSpeed >= 0.6
+			then Vector3.new(hullVel.X, 0, hullVel.Z)
+			else Vector3.new(frameDisp.X / safeDt, 0, frameDisp.Z / safeDt)
+		riderLastEffVel = effVel
+
+		local isBoatMovingOrTurning = effSpeed >= 0.6 or math.abs(deltaYaw) >= 0.001
+
+		if not isWalking and riderHullLocalPos then
+			if isBoatMovingOrTurning then
+				-- IDLE ON MOVING BOAT: lock strictly to exact local spot on hull (zero slipping across seams or high speeds!)
+				local lockedWorldPos = curHullCF:PointToWorldSpace(riderHullLocalPos)
+				local yPos = if hitFloorY then (hitFloorY + hum.HipHeight + hrp.Size.Y * 0.5) else lockedWorldPos.Y
+				hrp.CFrame = CFrame.new(lockedWorldPos.X, yPos, lockedWorldPos.Z) * CFrame.Angles(0, deltaYaw, 0) * hrp.CFrame.Rotation
+				hrp.AssemblyLinearVelocity = Vector3.new(effVel.X, 0, effVel.Z)
 				hrp.AssemblyAngularVelocity = Vector3.zero
+			else
+				riderHullLocalPos = curHullCF:PointToObjectSpace(hrp.Position)
 			end
 		else
-			-- WALKING ON DECK: carry player cleanly by rigid boat frame delta while allowing full WASD/thumbstick walking!
-			local deckDelta = curDeckCF * prevDeckCF:Inverse()
-			local carriedPos = deckDelta * hrp.Position
-			hrp.CFrame = CFrame.new(carriedPos) * CFrame.Angles(0, charYaw + deltaYaw, 0)
-			riderLocalPos = curDeckCF:PointToObjectSpace(hrp.Position)
+			-- WALKING ON DECK: never override Humanoid.AutoRotate yaw! On parked boats let native locomotion run free (zero moonwalking).
+			if isBoatMovingOrTurning then
+				local hullDelta = curHullCF * prevHullCF:Inverse()
+				local carriedPos = hullDelta * hrp.Position
+				hrp.CFrame = CFrame.new(carriedPos) * CFrame.Angles(0, deltaYaw, 0) * hrp.CFrame.Rotation
+				hrp.AssemblyLinearVelocity = Vector3.new(effVel.X + hum.MoveDirection.X * hum.WalkSpeed, hrp.AssemblyLinearVelocity.Y, effVel.Z + hum.MoveDirection.Z * hum.WalkSpeed)
+			end
+			riderHullLocalPos = curHullCF:PointToObjectSpace(hrp.Position)
 		end
 
-		riderLastDeckCF = curDeckCF
+		riderLastHullCF = curHullCF
 	end
+
+	local function resetOnRespawn()
+		clearRiderState()
+		mobileHelmActive = false
+		mobileBoostHeld = false
+		for _, entry in pairs(trackedBoats) do
+			entry.helmSpeed = 0
+			entry.helmTurnRate = 0
+			entry.isBoosting = false
+			entry.anchoredWhileSeatedSec = 0
+			if entry.hull and entry.hull.Parent then
+				entry.helmYaw = extractYaw(entry.hull.CFrame)
+			end
+		end
+	end
+	localPlayer.CharacterAdded:Connect(resetOnRespawn)
 
 	-- 2. 60-144 FPS Visual Motion Loop (with 3-tier PerfTier + Frustum + Parked-Boat LOD!)
 	local animFrameCounter = 0
@@ -1215,13 +1436,22 @@ function BoatMotionController.Init()
 			-- Silky 60-144 FPS dual-harmonic idle ocean swell + Messina Straits current heave/roll + turn banking!
 			local wpMotion = math.max(entry.wpIntensity or 0, tonumber(model:GetAttribute("WhirlpoolIntensity")) or 0)
 			local currentHeave = 1.0 + wpMotion * 1.45
+			local TILT_BY_BOAT: { [string]: number } = {
+				Rowboat = 1.0,
+				Motorboat = 0.78,
+				Trawler = 0.65,
+				SolarYacht = 0.45,
+				RoyalSchooner = 0.32,
+			}
+			local baseTiltScale = TILT_BY_BOAT[entry.boatId] or 0.8
+			local tiltScale = if entry.boatId == "RoyalSchooner" and speedMag > 2.0 then 0.48 else baseTiltScale
 			local waveBob = (math.sin(tNow * 1.95 + entry.phase) * (0.22 + speedFrac * 0.08)
-				+ math.sin(tNow * 3.15 + entry.phase * 1.7) * 0.06) * currentHeave
+				+ math.sin(tNow * 3.15 + entry.phase * 1.7) * 0.06) * currentHeave * (0.65 + 0.35 * tiltScale)
 			local waveRoll = (math.sin(tNow * 1.35 + entry.phase) * math.rad(3.1)
-				+ math.cos(tNow * 2.25 + entry.phase) * math.rad(0.9)) * (1.0 + wpMotion * 1.6)
+				+ math.cos(tNow * 2.25 + entry.phase) * math.rad(0.9)) * (1.0 + wpMotion * 1.6) * tiltScale
 			local wavePitch = (math.cos(tNow * 1.18 + entry.phase) * math.rad(2.1)
-				+ math.sin(tNow * 2.05 + entry.phase) * math.rad(0.6)) * (1.0 + wpMotion * 1.4)
-			local waveSway = math.sin(tNow * 0.95 + entry.phase) * (0.10 * (1 - speedFrac * 0.7))
+				+ math.sin(tNow * 2.05 + entry.phase) * math.rad(0.6)) * (1.0 + wpMotion * 1.4) * tiltScale
+			local waveSway = math.sin(tNow * 0.95 + entry.phase) * (0.10 * (1 - speedFrac * 0.7)) * tiltScale
 
 			local targetRoll = math.clamp(-angVelY * 0.14, -math.rad(7.5), math.rad(7.5)) * math.max(0.25, speedFrac) + entry.wpHeel
 			local boostPitchBonus = if entry.isBoosting then math.rad(2.2) else 0
@@ -1237,29 +1467,39 @@ function BoatMotionController.Init()
 					* CFrame.Angles(entry.visPitch + wavePitch, 0, entry.visRoll + waveRoll)
 			end
 
+			local driverSeatedNow = entry.driverSeat ~= nil and entry.driverSeat.Occupant ~= nil
+			local isActivelyRowing = driverSeatedNow and ((isLocalBoat and math.abs(entry.lastThrottle) > 0.05) or speedMag > 2.4)
+
 			-- Skip detailed rigging math on parked non-local boats!
 			if isLocalBoat or not isParked then
 				-- Articulated Rowboat Oars: dual stow-to-row mode!
-			-- Stows neatly lengthwise on the wooden benches when docked, smoothly swings out & rows when sailing!
-			if entry.oarL and entry.oarLBase and entry.oarR and entry.oarRBase then
-				local rowL = entry.oarLRow or entry.oarLBase
-				local rowR = entry.oarRRow or entry.oarRBase
-				local targetDeploy = if speedMag > 1.2 then 1 else 0
-				local deployRate = if targetDeploy > entry.oarDeploy then 4.8 else 3.2
-				entry.oarDeploy += (targetDeploy - entry.oarDeploy) * math.min(1, safeDt * deployRate)
+				-- Stays 100% motionless & stowed on benches when idle/unoccupied; swings out & rows ONLY when actively rowing!
+				if entry.oarL and entry.oarLBase and entry.oarR and entry.oarRBase then
+					local rowL = entry.oarLRow or entry.oarLBase
+					local rowR = entry.oarRRow or entry.oarRBase
+					if isActivelyRowing then
+						entry.oarDeploy = math.min(1, entry.oarDeploy + safeDt * 4.8)
+						local dir = if signedSpeed >= -0.5 then 1 else -1
+						entry.oarPhase += safeDt * (3.2 + speedFrac * 4.8) * dir
+					else
+						entry.oarDeploy = math.max(0, entry.oarDeploy - safeDt * 6.0)
+						if entry.oarDeploy < 0.015 then
+							entry.oarDeploy = 0
+						end
+					end
 
-				if speedMag > 1.2 then
-					local dir = if signedSpeed >= -0.5 then 1 else -1
-					entry.oarPhase += safeDt * (3.2 + speedFrac * 4.8) * dir
+					if entry.oarDeploy <= 0 then
+						entry.oarL.C0 = entry.oarLBase
+						entry.oarR.C0 = entry.oarRBase
+					else
+						local sweep = math.sin(entry.oarPhase) * math.rad(28) * entry.oarDeploy
+						local dip = math.cos(entry.oarPhase) * math.rad(14) * entry.oarDeploy
+						local activeL = rowL * CFrame.Angles(0, sweep, dip)
+						local activeR = rowR * CFrame.Angles(0, -sweep, -dip)
+						entry.oarL.C0 = entry.oarLBase:Lerp(activeL, entry.oarDeploy)
+						entry.oarR.C0 = entry.oarRBase:Lerp(activeR, entry.oarDeploy)
+					end
 				end
-
-				local sweep = math.sin(entry.oarPhase) * math.rad(28) * entry.oarDeploy
-				local dip = math.cos(entry.oarPhase) * math.rad(14) * entry.oarDeploy
-				local activeL = rowL * CFrame.Angles(0, sweep, dip)
-				local activeR = rowR * CFrame.Angles(0, -sweep, -dip)
-				entry.oarL.C0 = entry.oarLBase:Lerp(activeL, entry.oarDeploy)
-				entry.oarR.C0 = entry.oarRBase:Lerp(activeR, entry.oarDeploy)
-			end
 
 			-- Articulated Stern Pennant / Royal Ensign Flag (multi-harmonic breeze flutter -> brisk gale snap!)
 			if entry.sternFlag and entry.sternFlagBase then
@@ -1358,11 +1598,13 @@ function BoatMotionController.Init()
 				end
 			end
 
-			-- Articulated Motorboat / Trawler Propeller spin
+			-- Articulated Motorboat / Trawler / SolarYacht Propeller spin (still when unoccupied & parked!)
 			if entry.propeller and entry.propBase then
-				local rpm = 1.5 + speedFrac * 26.0 + (if entry.isBoosting then 16.0 else 0)
-				entry.propAngle = (entry.propAngle + safeDt * rpm) % (math.pi * 2)
-				entry.propeller.C0 = entry.propBase * CFrame.Angles(entry.propAngle, 0, 0)
+				if driverSeatedNow or speedMag >= 1.5 then
+					local rpm = 1.5 + speedFrac * 26.0 + (if entry.isBoosting then 16.0 else 0)
+					entry.propAngle = (entry.propAngle + safeDt * rpm) % (math.pi * 2)
+					entry.propeller.C0 = entry.propBase * CFrame.Angles(entry.propAngle, 0, 0)
+				end
 			end
 			end
 
@@ -1420,22 +1662,87 @@ function BoatMotionController.Init()
 					else 0
 			end
 			if entry.wakeSound and entry.wakeSound.Parent then
-				local targetVol = if sfxMuted or speedMag < 2.0 then 0 else (0.04 + speedFrac * 0.20) * prof.wakeMult * (if entry.isBoosting then 1.25 else 1.0)
+				local targetVol = if sfxMuted or speedMag < 2.0 then 0 else (0.04 + speedFrac * 0.20) * prof.wakeMult * (if entry.isBoosting then 1.28 else 1.0)
 				entry.wakeSound.Volume += (targetVol - entry.wakeSound.Volume) * math.min(1, safeDt * 6)
 				entry.wakeSound.PlaybackSpeed = 0.65 + speedFrac * 0.56 + (if entry.isBoosting then 0.22 else 0)
 			end
+			if driverSeatedNow and not entry.driverSeatedPrev and entry.isMotorized then
+				entry.ignitionTimer = 0.65
+			end
+			entry.driverSeatedPrev = driverSeatedNow
+			if entry.ignitionTimer > 0 then
+				entry.ignitionTimer = math.max(0, entry.ignitionTimer - safeDt)
+			end
+			if isLocalBoat and entry.isBoosting and not entry.wasBoostingPrev and not sfxMuted then
+				local cue = Instance.new("Sound")
+				cue.Name = "BoatBoostCue"
+				cue.SoundId = if entry.isMotorized then "rbxassetid://9126194638" else "rbxassetid://9126015484"
+				cue.Volume = if entry.isMotorized then 0.14 else 0.18
+				cue.PlaybackSpeed = if entry.isMotorized then 1.35 else 1.12
+				local sfxGroup = SoundService:FindFirstChild("HarborSfxGroup")
+				if sfxGroup and sfxGroup:IsA("SoundGroup") then
+					cue.SoundGroup = sfxGroup
+				end
+				cue.Parent = entry.hull
+				pcall(function() cue:Play() end)
+				task.delay(1.8, function()
+					if cue.Parent then cue:Destroy() end
+				end)
+			end
+			entry.wasBoostingPrev = entry.isBoosting
+
 			if entry.engineSound and entry.engineSound.Parent then
 				local throttleEffort = if isLocalBoat then math.abs(entry.lastThrottle) else speedFrac
-				if speedMag < 1.8 or throttleEffort < 0.05 then
-					local idlePulse = 0.78 + 0.22 * math.sin(tNow * prof.idlePulseHz * math.pi * 2)
+				if not driverSeatedNow and speedMag < 1.5 then
+					-- Unoccupied & parked: engine shut down cleanly!
+					entry.engineSound.Volume += (0 - entry.engineSound.Volume) * math.min(1, safeDt * 4)
+					entry.engineSound.PlaybackSpeed += (prof.idlePitch * 0.72 - entry.engineSound.PlaybackSpeed) * math.min(1, safeDt * 4)
+				elseif entry.ignitionTimer > 0 and speedMag < 2.2 then
+					local ignFrac = 1 - (entry.ignitionTimer / 0.65)
+					local revSweep = math.sin(ignFrac * math.pi) * 0.20
+					entry.engineSound.Volume += (prof.idleVol * 1.45 * (if sfxMuted then 0 else 1) - entry.engineSound.Volume) * math.min(1, safeDt * 10)
+					entry.engineSound.PlaybackSpeed = (prof.idlePitch * 0.85) + revSweep
+				elseif speedMag < 1.8 or throttleEffort < 0.05 then
+					local idlePulse = 0.84 + 0.16 * math.sin(tNow * prof.idlePulseHz * math.pi * 2)
 					local targetIdle = if sfxMuted then 0 else prof.idleVol * idlePulse
 					entry.engineSound.Volume += (targetIdle - entry.engineSound.Volume) * math.min(1, safeDt * 5)
 					entry.engineSound.PlaybackSpeed = prof.idlePitch
 				else
-					local oarPulse = if entry.boatId == "Rowboat" then (0.55 + 0.45 * math.max(0, math.sin(tNow * 6.5))) else 1.0
-					local targetEng = if sfxMuted then 0 else (prof.baseVol + speedFrac * prof.volSpan) * oarPulse * (if entry.isBoosting then 1.35 else 1.0)
+					local targetEng = if sfxMuted then 0 else (prof.baseVol + speedFrac * prof.volSpan) * (if entry.isBoosting then 1.35 else 1.0)
 					entry.engineSound.Volume += (targetEng - entry.engineSound.Volume) * math.min(1, safeDt * 6)
 					entry.engineSound.PlaybackSpeed = prof.basePitch + speedFrac * prof.pitchSpan + (if entry.isBoosting then prof.boostPitch else 0)
+				end
+			end
+
+			if entry.acousticSound and entry.acousticSound.Parent then
+				if speedMag < 1.5 then
+					local targetAcIdle = if sfxMuted then 0 else prof.idleVol
+					entry.acousticSound.Volume += (targetAcIdle - entry.acousticSound.Volume) * math.min(1, safeDt * 4)
+					entry.acousticSound.PlaybackSpeed = prof.idlePitch
+				else
+					local targetAc = if sfxMuted then 0 else (prof.baseVol + speedFrac * prof.volSpan) * (if entry.isBoosting then 1.40 else 1.0)
+					entry.acousticSound.Volume += (targetAc - entry.acousticSound.Volume) * math.min(1, safeDt * 5)
+					entry.acousticSound.PlaybackSpeed = prof.basePitch + speedFrac * prof.pitchSpan + (if entry.isBoosting then prof.boostPitch else 0)
+				end
+			end
+			if entry.sloshSound and entry.sloshSound.Parent then
+				if entry.boatId == "Rowboat" then
+					if isActivelyRowing then
+						local dipSin = math.sin(entry.oarPhase)
+						local curSign = if dipSin >= 0 then 1 else -1
+						if curSign ~= entry.lastOarDipSign and not sfxMuted then
+							entry.sloshSound.PlaybackSpeed = 1.10 + speedFrac * 0.28
+							entry.sloshSound.Volume = math.clamp(0.14 + speedFrac * 0.12, 0.10, 0.28)
+							pcall(function() entry.sloshSound:Play() end)
+						end
+						entry.lastOarDipSign = curSign
+					else
+						entry.lastOarDipSign = 0
+					end
+				else
+					local targetSlosh = if sfxMuted then 0 else (0.025 + speedFrac * 0.055)
+					entry.sloshSound.Volume += (targetSlosh - entry.sloshSound.Volume) * math.min(1, safeDt * 4)
+					entry.sloshSound.PlaybackSpeed = 0.85 + speedFrac * 0.25
 				end
 			end
 			if entry.whirlpoolSound and entry.whirlpoolSound.Parent then
@@ -1462,13 +1769,15 @@ function BoatMotionController.Init()
 			end
 		end
 
-		-- Sync standing avatar flush to newly-animated HullMotionJoint deck on the exact render frame (zero 1-frame bob lag!)
-		stepStandingDeckRider(false)
+		-- Standing avatar deck carry runs cleanly once per physics step on Heartbeat (zero double-CFrame / moonwalk conflicts!)
 	end)
 
-	-- 3. Physics-Frame Velocity Match for Standing Boat Riders
-	RunService.Heartbeat:Connect(function()
-		stepStandingDeckRider(true)
+	-- 3. Two-Phase Physics Carry for Standing Boat Riders (PreSimulation velocity match + PostSimulation hull lock)
+	RunService.Stepped:Connect(function()
+		preStepStandingDeckRider()
+	end)
+	RunService.Heartbeat:Connect(function(dt)
+		stepStandingDeckRider(dt)
 	end)
 end
 

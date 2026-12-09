@@ -166,6 +166,10 @@ local cachedAtmo: Atmosphere? = nil
 local cachedSunRays: SunRaysEffect? = nil
 local cachedBloom: BloomEffect? = nil
 local cachedClouds: Clouds? = nil
+local cachedWeatherDof: DepthOfFieldEffect? = nil
+local cachedWeatherCC: ColorCorrectionEffect? = nil
+local lastAtmoTick = os.clock()
+local currentCamMaxZoom = 46
 
 local function getPerfTier(): number
 	local lp = Players.LocalPlayer
@@ -192,11 +196,45 @@ local function ensureLightingRefs()
 		local t = workspace:FindFirstChildOfClass("Terrain")
 		cachedClouds = if t then t:FindFirstChildOfClass("Clouds") else nil
 	end
+	if not cachedWeatherDof or not cachedWeatherDof.Parent then
+		local existingDof = Lighting:FindFirstChild("HarborWeatherDOF")
+		if existingDof and existingDof:IsA("DepthOfFieldEffect") then
+			cachedWeatherDof = existingDof
+		else
+			local dof = Instance.new("DepthOfFieldEffect")
+			dof.Name = "HarborWeatherDOF"
+			dof.NearIntensity = 0
+			dof.FarIntensity = 0.08
+			dof.FocusDistance = 68
+			dof.InFocusRadius = 115
+			dof.Enabled = false
+			dof.Parent = Lighting
+			cachedWeatherDof = dof
+		end
+	end
+	if not cachedWeatherCC or not cachedWeatherCC.Parent then
+		local existingCC = Lighting:FindFirstChild("HarborWeatherCC")
+		if existingCC and existingCC:IsA("ColorCorrectionEffect") then
+			cachedWeatherCC = existingCC
+		else
+			local cc = Instance.new("ColorCorrectionEffect")
+			cc.Name = "HarborWeatherCC"
+			cc.TintColor = Color3.fromRGB(255, 252, 246)
+			cc.Saturation = 0.06
+			cc.Contrast = 0.05
+			cc.Brightness = 0.01
+			cc.Enabled = false
+			cc.Parent = Lighting
+			cachedWeatherCC = cc
+		end
+	end
 end
 
 local function applyPerfTierVisuals()
 	ensureLightingRefs()
 	local tier = getPerfTier()
+	local isUnderwater = Lighting:GetAttribute("_CameraUnderwater") == true
+	local isSheltered = Lighting:GetAttribute("_PlayerSheltered") == true
 	Lighting.GlobalShadows = (tier < 2)
 	if cachedSunRays then
 		cachedSunRays.Enabled = (tier == 0)
@@ -205,7 +243,13 @@ local function applyPerfTierVisuals()
 		cachedBloom.Enabled = (tier < 2)
 	end
 	if cachedClouds then
-		cachedClouds.Enabled = (tier == 0)
+		cachedClouds.Enabled = (tier <= 1)
+	end
+	if cachedWeatherDof then
+		cachedWeatherDof.Enabled = (tier == 0) and (not isUnderwater) and (not isSheltered)
+	end
+	if cachedWeatherCC then
+		cachedWeatherCC.Enabled = (tier == 0) and (not isUnderwater)
 	end
 end
 
@@ -238,8 +282,13 @@ local function syncWaterTexColors(isNight: boolean, sunsetBlend: number, sunrise
 	end
 end
 
--- Drives Lighting.ClockTime, Sunrise/Day/Night Skybox, Atmosphere, SunRays & Clouds smoothly at 60-144 FPS!
-local function updateSmoothSkyAndLighting()
+-- Drives Lighting.ClockTime, Sunrise/Day/Night Skybox, Atmosphere Fog, High-Graphics DOF/Mood Tint & Clouds smoothly at 60-144 FPS!
+local function updateSmoothSkyAndLighting(instantSnap: boolean?)
+	local nowT = os.clock()
+	local stepDt = math.clamp(nowT - lastAtmoTick, 0.01, 0.5)
+	lastAtmoTick = nowT
+	local alpha = if instantSnap then 1 else math.min(1, stepDt * 1.8)
+
 	local forceElapsed = workspace:GetAttribute("_DebugForceElapsed")
 	local forceNight = workspace:GetAttribute("_DebugForceNightTide")
 	local elapsed: number
@@ -260,6 +309,10 @@ local function updateSmoothSkyAndLighting()
 	local st = WorldCycleMath.computeCycleState(elapsed)
 	local wSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
 	local flash = tonumber(Lighting:GetAttribute("_WeatherLightningFlash")) or 0
+	local tier = getPerfTier()
+	local isUnderwater = Lighting:GetAttribute("_CameraUnderwater") == true
+	local isSheltered = Lighting:GetAttribute("_PlayerSheltered") == true
+	local isNight = (workspace:GetAttribute("IsNightTide") == true) or (forceNight == true)
 
 	Lighting.ClockTime = st.clockTime
 	Lighting.Ambient = if wSpec.ambientBlend > 0.01 then st.ambient:Lerp(wSpec.ambientTint, wSpec.ambientBlend) else st.ambient
@@ -292,20 +345,68 @@ local function updateSmoothSkyAndLighting()
 	end
 	sky.SunAngularSize = st.sunAngularSize
 
-	if cachedAtmo then
-		cachedAtmo.Color = if wSpec.ambientBlend > 0.01 then st.atmoColor:Lerp(wSpec.ambientTint, wSpec.ambientBlend * 0.65) else st.atmoColor
-		cachedAtmo.Decay = if wSpec.ambientBlend > 0.01 then st.atmoDecay:Lerp(wSpec.cloudTint, wSpec.ambientBlend * 0.55) else st.atmoDecay
-		cachedAtmo.Glare = st.atmoGlare * (1 - wSpec.ambientBlend * 0.85)
+	local camNow = workspace.CurrentCamera
+	local camY = if camNow then camNow.CFrame.Position.Y else 12
+	local altFrac = math.clamp((camY - 22) / 90, 0, 1)
+
+	if cachedAtmo and not isUnderwater then
+		local targetColor = if wSpec.ambientBlend > 0.01 then st.atmoColor:Lerp(wSpec.ambientTint, wSpec.ambientBlend * 0.65) else st.atmoColor
+		local targetDecay = if wSpec.ambientBlend > 0.01 then st.atmoDecay:Lerp(wSpec.cloudTint, wSpec.ambientBlend * 0.55) else st.atmoDecay
+		local targetGlare = st.atmoGlare * (1 - wSpec.ambientBlend * 0.85)
+
+		local fogTierMult = if tier >= 2 then 0.75 elseif tier == 1 then 0.90 else 1.0
+		local nightDens = if isNight then 0.05 else 0
+		local nightHaze = if isNight then 0.6 else 0
+		local nightOffset = if isNight then -0.02 else 0
+
+		local targetDensity = math.clamp((wSpec.atmoDensity + nightDens + altFrac * 0.07) * fogTierMult, 0.14, 0.68)
+		local targetHaze = math.clamp((wSpec.atmoHaze + nightHaze + altFrac * 1.1) * fogTierMult, 0.8, 7.5)
+		local targetOffset = math.clamp(wSpec.atmoOffset + nightOffset, 0.05, 0.35)
+
+		cachedAtmo.Color = cachedAtmo.Color:Lerp(targetColor, alpha)
+		cachedAtmo.Decay = cachedAtmo.Decay:Lerp(targetDecay, alpha)
+		cachedAtmo.Glare = cachedAtmo.Glare + (targetGlare - cachedAtmo.Glare) * alpha
+		cachedAtmo.Density = cachedAtmo.Density + (targetDensity - cachedAtmo.Density) * alpha
+		cachedAtmo.Haze = cachedAtmo.Haze + (targetHaze - cachedAtmo.Haze) * alpha
+		cachedAtmo.Offset = cachedAtmo.Offset + (targetOffset - cachedAtmo.Offset) * alpha
+	end
+
+	if cachedWeatherDof then
+		local wantDof = (tier == 0) and (not isUnderwater) and (not isSheltered)
+		cachedWeatherDof.Enabled = wantDof
+		if wantDof then
+			local targetFar = wSpec.dofFarIntensity
+			local targetFocus = math.max(24, wSpec.dofFocusDistance - altFrac * 10)
+			local targetRadius = math.max(36, wSpec.dofInFocusRadius - altFrac * 14)
+			cachedWeatherDof.NearIntensity = 0
+			cachedWeatherDof.FarIntensity = cachedWeatherDof.FarIntensity + (targetFar - cachedWeatherDof.FarIntensity) * alpha
+			cachedWeatherDof.FocusDistance = cachedWeatherDof.FocusDistance + (targetFocus - cachedWeatherDof.FocusDistance) * alpha
+			cachedWeatherDof.InFocusRadius = cachedWeatherDof.InFocusRadius + (targetRadius - cachedWeatherDof.InFocusRadius) * alpha
+		end
+	end
+
+	if cachedWeatherCC then
+		local wantCC = (tier == 0) and (not isUnderwater)
+		cachedWeatherCC.Enabled = wantCC
+		if wantCC then
+			cachedWeatherCC.TintColor = cachedWeatherCC.TintColor:Lerp(wSpec.ccTint, alpha)
+			cachedWeatherCC.Saturation = cachedWeatherCC.Saturation + (wSpec.ccSaturation - cachedWeatherCC.Saturation) * alpha
+			cachedWeatherCC.Contrast = cachedWeatherCC.Contrast + (wSpec.ccContrast - cachedWeatherCC.Contrast) * alpha
+			cachedWeatherCC.Brightness = cachedWeatherCC.Brightness + (wSpec.ccBrightness - cachedWeatherCC.Brightness) * alpha
+		end
 	end
 
 	if cachedSunRays then
+		cachedSunRays.Enabled = (tier == 0)
 		cachedSunRays.Intensity = st.sunRaysIntensity * (1 - wSpec.ambientBlend * 0.9)
 	end
 
 	if cachedClouds then
-		cachedClouds.Color = if wSpec.cloudTintBlend > 0.01 then st.cloudColor:Lerp(wSpec.cloudTint, wSpec.cloudTintBlend) else st.cloudColor
-		cachedClouds.Cover = wSpec.cloudCover
-		cachedClouds.Density = wSpec.cloudDensity
+		cachedClouds.Enabled = (tier <= 1)
+		local targetCloudCol = if wSpec.cloudTintBlend > 0.01 then st.cloudColor:Lerp(wSpec.cloudTint, wSpec.cloudTintBlend) else st.cloudColor
+		cachedClouds.Color = cachedClouds.Color:Lerp(targetCloudCol, alpha)
+		cachedClouds.Cover = cachedClouds.Cover + (wSpec.cloudCover - cachedClouds.Cover) * alpha
+		cachedClouds.Density = cachedClouds.Density + (wSpec.cloudDensity - cachedClouds.Density) * alpha
 	end
 end
 
@@ -975,11 +1076,21 @@ function DioramaMotionController.Init()
 		syncWaterTexColors(isNight, sunsetBlend, sunriseBlend)
 	end
 	refreshAtmosphereVisuals()
-	updateSmoothSkyAndLighting()
+	updateSmoothSkyAndLighting(true)
 	workspace:GetAttributeChangedSignal("IsNightTide"):Connect(refreshAtmosphereVisuals)
 	workspace:GetAttributeChangedSignal("WeatherId"):Connect(refreshAtmosphereVisuals)
 	workspace:GetAttributeChangedSignal("SunsetBlend"):Connect(refreshAtmosphereVisuals)
 	workspace:GetAttributeChangedSignal("SunriseBlend"):Connect(refreshAtmosphereVisuals)
+	Lighting:GetAttributeChangedSignal("_CameraUnderwater"):Connect(function()
+		applyPerfTierVisuals()
+		if Lighting:GetAttribute("_CameraUnderwater") ~= true then
+			updateSmoothSkyAndLighting(true)
+		end
+	end)
+	Lighting:GetAttributeChangedSignal("_PlayerSheltered"):Connect(function()
+		applyPerfTierVisuals()
+		updateSmoothSkyAndLighting(false)
+	end)
 
 	spawnCoastalSeagulls()
 	spawnNocturnalSeabirds()
@@ -1008,10 +1119,104 @@ function DioramaMotionController.Init()
 
 	-- Smooth Sun/Moon sky interpolation (throttled for ShadowMap!), distance-culled water fallback + coastal wave ambience
 	local lpLocal = Players.LocalPlayer
-	applyPerfTierVisuals()
+	local function onPerfTierChanged()
+		applyPerfTierVisuals()
+		refreshAtmosphereVisuals()
+		updateSmoothSkyAndLighting(true)
+	end
+	onPerfTierChanged()
 	if lpLocal then
-		lpLocal:GetAttributeChangedSignal("PerfTier"):Connect(applyPerfTierVisuals)
-		lpLocal:GetAttributeChangedSignal("LowVfxMode"):Connect(applyPerfTierVisuals)
+		lpLocal:GetAttributeChangedSignal("PerfTier"):Connect(onPerfTierChanged)
+		lpLocal:GetAttributeChangedSignal("LowVfxMode"):Connect(onPerfTierChanged)
+		lpLocal.CameraMinZoomDistance = 0.5
+		lpLocal.CameraMaxZoomDistance = 46
+	end
+
+	local inFirstPersonView = false
+	local function applyFirstPersonHeadVisibility(hide: boolean)
+		if not lpLocal then
+			return
+		end
+		local char = lpLocal.Character
+		local head = if char then char:FindFirstChild("Head") else nil
+		if not head then
+			return
+		end
+		for _, desc in ipairs(head:GetDescendants()) do
+			if desc:IsA("BillboardGui") and desc.Name == "HarborPlayerTitle" then
+				desc.Enabled = not hide
+			elseif desc:IsA("ParticleEmitter") and (desc.Name == "TitleAuraWisps" or desc.Name == "TitleSparkles") then
+				desc.Enabled = not hide
+				if hide then
+					desc:Clear()
+				end
+			elseif desc:IsA("Beam") and (desc.Name == "TitleShimmerRibbon" or desc.Name == "TitleShimmerRibbonB") then
+				desc.Enabled = not hide
+			end
+		end
+	end
+	if lpLocal then
+		local function bindHeadFirstPerson(char: Model)
+			local head = char:WaitForChild("Head", 6)
+			if not head then
+				return
+			end
+			applyFirstPersonHeadVisibility(inFirstPersonView)
+			head.DescendantAdded:Connect(function(desc)
+				if not inFirstPersonView then
+					return
+				end
+				if desc:IsA("BillboardGui") and desc.Name == "HarborPlayerTitle" then
+					desc.Enabled = false
+				elseif desc:IsA("ParticleEmitter") and (desc.Name == "TitleAuraWisps" or desc.Name == "TitleSparkles") then
+					desc.Enabled = false
+					desc:Clear()
+				elseif desc:IsA("Beam") and (desc.Name == "TitleShimmerRibbon" or desc.Name == "TitleShimmerRibbonB") then
+					desc.Enabled = false
+				end
+			end)
+		end
+		if lpLocal.Character then
+			task.spawn(bindHeadFirstPerson, lpLocal.Character)
+		end
+		lpLocal.CharacterAdded:Connect(bindHeadFirstPerson)
+	end
+
+	local function resolveTargetMaxZoom(): number
+		if not lpLocal then
+			return 46
+		end
+		local char = lpLocal.Character
+		if not char then
+			return 46
+		end
+		local onBoat = (char:GetAttribute("OnBoat") == true) or (char:GetAttribute("DrivingBoat") == true)
+		if not onBoat then
+			local hum = char:FindFirstChildOfClass("Humanoid")
+			if not (hum and hum.SeatPart) then
+				return 46
+			end
+		end
+		local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local boatsF = workspace:FindFirstChild("PlayerBoats")
+		if hrp and boatsF then
+			for _, b in ipairs(boatsF:GetChildren()) do
+				if b:IsA("Model") then
+					local hull = (b.PrimaryPart or b:FindFirstChild("HullBase")) :: BasePart?
+					if hull then
+						local rel = hull.CFrame:PointToObjectSpace(hrp.Position)
+						local half = hull.Size * 0.5
+						if math.abs(rel.X) <= (half.X + 4) and math.abs(rel.Z) <= (half.Z + 4) then
+							if hull.Size.Z >= 80 or string.find(string.lower(tostring(b:GetAttribute("BoatId") or "")), "schooner", 1, true) ~= nil then
+								return 86
+							end
+							return 62
+						end
+					end
+				end
+			end
+		end
+		return 62
 	end
 
 	local skyAccum = 0
@@ -1023,7 +1228,35 @@ function DioramaMotionController.Init()
 		skyAccum += dt
 		if skyAccum >= skyInterval then
 			skyAccum = 0
-			updateSmoothSkyAndLighting()
+			updateSmoothSkyAndLighting(false)
+		end
+
+		if lpLocal then
+			local targetZoom = resolveTargetMaxZoom()
+			if math.abs(currentCamMaxZoom - targetZoom) > 0.05 then
+				currentCamMaxZoom += (targetZoom - currentCamMaxZoom) * math.min(1, dt * 5)
+				lpLocal.CameraMaxZoomDistance = currentCamMaxZoom
+			elseif lpLocal.CameraMaxZoomDistance ~= targetZoom then
+				currentCamMaxZoom = targetZoom
+				lpLocal.CameraMaxZoomDistance = targetZoom
+			end
+			if lpLocal.CameraMinZoomDistance ~= 0.5 then
+				lpLocal.CameraMinZoomDistance = 0.5
+			end
+		end
+
+		local camFp = workspace.CurrentCamera
+		if camFp then
+			local focusDist = (camFp.CFrame.Position - camFp.Focus.Position).Magnitude
+			local lpCharFp = if lpLocal then lpLocal.Character else nil
+			local lpHeadFp = if lpCharFp then lpCharFp:FindFirstChild("Head") :: BasePart? else nil
+			local headDist = if lpHeadFp then (camFp.CFrame.Position - lpHeadFp.Position).Magnitude else 99
+			local fpNow = (focusDist < 1.25) or (headDist < 1.55)
+			if fpNow ~= inFirstPersonView then
+				inFirstPersonView = fpNow
+				Lighting:SetAttribute("_FirstPersonView", inFirstPersonView)
+				applyFirstPersonHeadVisibility(inFirstPersonView)
+			end
 		end
 
 		local safeDt = math.min(dt, 0.05)
@@ -1076,37 +1309,19 @@ function DioramaMotionController.Init()
 				end
 			end
 
-			-- Scenic Harbor Charter Boat Patrol Loop (6s dock pause -> smooth harbor bay loop -> return!)
+			-- Harbor Charter Boat stays permanently moored idle at its dock berth (zero bay patrol!)
 			for inst, ch in pairs(charterPatrols) do
 				if ch.model.Parent then
-					local origin = ch.baseCF.Position
-					local cycleDur = 38.0
-					local pauseDur = 6.0
-					local phase = t % cycleDur
-					local bob = math.sin(t * 1.7) * 0.24
-					local rollWave = math.sin(t * 1.25) * math.rad(1.8)
-					local pitchWave = math.cos(t * 1.1) * math.rad(1.2)
-					if phase < pauseDur then
-						if ch.wake and ch.wake.Enabled then ch.wake.Enabled = false end
+					if ch.wake and ch.wake.Enabled then
+						ch.wake.Enabled = false
+					end
+					if perfTier < 2 then
+						local bob = math.sin(t * 1.5) * 0.16
+						local rollWave = math.sin(t * 1.15) * math.rad(1.2)
+						local pitchWave = math.cos(t * 1.0) * math.rad(0.8)
 						ch.model:PivotTo(ch.baseCF * CFrame.new(0, bob, 0) * CFrame.Angles(pitchWave, 0, rollWave))
 					else
-						local u = (phase - pauseDur) / (cycleDur - pauseDur) -- 0..1 smooth loop
-						local ang = u * math.pi * 2
-						-- Smooth teardrop cruise east/north into open bay clear of all player berths & piers
-						local rx = 62 * (1 - math.cos(ang)) * 0.5 + 18 * math.sin(ang)
-						local rz = -68 * math.sin(ang)
-						local pos = Vector3.new(origin.X + rx, origin.Y + bob, origin.Z + rz)
-						local dAng = 0.02
-						local uNext = (u + dAng / (math.pi * 2)) % 1
-						local angN = uNext * math.pi * 2
-						local rxN = 62 * (1 - math.cos(angN)) * 0.5 + 18 * math.sin(angN)
-						local rzN = -68 * math.sin(angN)
-						local nextPos = Vector3.new(origin.X + rxN, origin.Y + bob, origin.Z + rzN)
-						local moveDir = nextPos - pos
-						local yaw = if moveDir.Magnitude > 0.01 then math.atan2(-moveDir.X, -moveDir.Z) else 0
-						local turnBank = math.clamp(math.sin(ang) * math.rad(3.2), -math.rad(4), math.rad(4))
-						if ch.wake and not ch.wake.Enabled and perfTier <= 1 then ch.wake.Enabled = true end
-						ch.model:PivotTo(CFrame.new(pos) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitchWave - math.rad(1.0), 0, rollWave + turnBank))
+						ch.model:PivotTo(ch.baseCF)
 					end
 				else
 					charterPatrols[inst] = nil

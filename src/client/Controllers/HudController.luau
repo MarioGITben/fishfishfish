@@ -193,6 +193,7 @@ local shakeToggleBtn: TextButton
 local autoFishSettingBtn: TextButton
 local autoStockSettingBtn: TextButton
 local lowVfxToggleBtn: TextButton
+local lowVfxDescLabel: TextLabel? = nil
 local steerSensBtn: TextButton
 
 -- Celebratory Animated Level-Up Banner Overlay (DisplayOrder = 33, non-blocking)
@@ -2752,28 +2753,77 @@ local function buildSettingsSidePanel()
 	})
 	autoStockSettingBtn.LayoutOrder = 6
 
+	local function applyGraphicSettingUI(mode: string)
+		if lowVfxToggleBtn then
+			if mode == "Max" then
+				lowVfxToggleBtn.Text = "🎨 GRAPHIC SETTINGS: LOW"
+				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.Success
+			elseif mode == "Medium" then
+				lowVfxToggleBtn.Text = "🎨 GRAPHIC SETTINGS: PERFORMANCE"
+				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.HeaderGold
+			else
+				lowVfxToggleBtn.Text = "🎨 GRAPHIC SETTINGS: HIGH"
+				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.HeaderSky
+			end
+		end
+		if lowVfxDescLabel then
+			if mode == "Max" then
+				lowVfxDescLabel.Text = "Max FPS + Essential Weather & Light Fog"
+			elseif mode == "Medium" then
+				lowVfxDescLabel.Text = "Balanced Clouds, Weather Fog & Smooth FPS"
+			else
+				lowVfxDescLabel.Text = "Full Fog, Distance Blur, Mood Lighting & Shadows"
+			end
+		end
+	end
+
 	lowVfxToggleBtn = ChunkyUI.createGlossyButton({
 		name = "LowVfxSettingToggle",
 		text = "🎨 GRAPHIC SETTINGS: HIGH",
 		size = UDim2.new(1, -6, 0, 38),
-		color = Palette.Colors.PanelDark,
+		color = Palette.Colors.HeaderSky,
 		font = Palette.Fonts.Body,
 		textSize = 15,
 		parent = settingsScroll,
 		zIndex = 27,
 		silentClick = true,
 		onClick = function()
+			local lp = Players.LocalPlayer
 			local s = State.get().settings or {}
-			local cur = if s.perfMode == "Medium" or s.perfMode == "Max" or s.perfMode == "High"
-				then s.perfMode
+			local attrMode = if lp then lp:GetAttribute("PerfMode") else nil
+			local cur = if attrMode == "Medium" or attrMode == "Max" or attrMode == "High"
+				then tostring(attrMode)
+				elseif s.perfMode == "Medium" or s.perfMode == "Max" or s.perfMode == "High" then s.perfMode
 				elseif s.lowVfx == true then "Max"
 				else "High"
 			local nextMode = if cur == "High" then "Medium" elseif cur == "Medium" then "Max" else "High"
+			local nextTier = if nextMode == "Max" then 2 elseif nextMode == "Medium" then 1 else 0
+			-- Optimistic instant update so visuals & button switch with 0ms lag
+			if lp then
+				lp:SetAttribute("PerfMode", nextMode)
+				lp:SetAttribute("PerfTier", nextTier)
+				lp:SetAttribute("LowVfxMode", nextTier >= 1)
+			end
+			applyGraphicSettingUI(nextMode)
 			EffectsController.playSound(if nextMode == "High" then "SettingsOff" else "SettingsOn")
 			Net.get("UpdateSettings"):FireServer({ perfMode = nextMode, lowVfx = (nextMode ~= "High") })
 		end,
 	})
 	lowVfxToggleBtn.LayoutOrder = 7
+
+	local descLbl = Instance.new("TextLabel")
+	descLbl.Name = "LowVfxSettingDesc"
+	descLbl.Size = UDim2.new(1, -10, 0, 18)
+	descLbl.BackgroundTransparency = 1
+	descLbl.FontFace = Palette.Fonts.Body
+	descLbl.TextSize = 11
+	descLbl.TextColor3 = Color3.fromRGB(196, 212, 232)
+	descLbl.TextXAlignment = Enum.TextXAlignment.Center
+	descLbl.Text = "Full Fog, Distance Blur, Mood Lighting & Shadows"
+	descLbl.ZIndex = 27
+	descLbl.LayoutOrder = 8
+	descLbl.Parent = settingsScroll
+	lowVfxDescLabel = descLbl
 
 	local STEER_SENS_LEVELS = {
 		{ mult = 0.65, label = "🧭 MOBILE STEER: LOW (0.65×)", color = Palette.Colors.HeaderSky },
@@ -2811,7 +2861,7 @@ local function buildSettingsSidePanel()
 			Net.get("UpdateSettings"):FireServer({ mobileSteerSens = nextSpec.mult })
 		end,
 	})
-	steerSensBtn.LayoutOrder = 8
+	steerSensBtn.LayoutOrder = 9
 	steerSensBtn.Visible = InputMode.isTouch()
 
 	local resetBtn = ChunkyUI.createGlossyButton({
@@ -2834,7 +2884,7 @@ local function buildSettingsSidePanel()
 			})
 		end,
 	})
-	resetBtn.LayoutOrder = 9
+	resetBtn.LayoutOrder = 10
 end
 
 local function claimOfflineModal()
@@ -3552,14 +3602,23 @@ local function updateHud(state: any)
 		end
 		if lowVfxToggleBtn then
 			if perfMode == "Max" then
-				lowVfxToggleBtn.Text = "🎨 GRAPHIC SETTINGS: MAX FPS"
+				lowVfxToggleBtn.Text = "🎨 GRAPHIC SETTINGS: LOW"
 				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.Success
 			elseif perfMode == "Medium" then
-				lowVfxToggleBtn.Text = "🎨 GRAPHIC SETTINGS: MEDIUM"
+				lowVfxToggleBtn.Text = "🎨 GRAPHIC SETTINGS: PERFORMANCE"
 				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.HeaderGold
 			else
 				lowVfxToggleBtn.Text = "🎨 GRAPHIC SETTINGS: HIGH"
-				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.PanelDark
+				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.HeaderSky
+			end
+		end
+		if lowVfxDescLabel then
+			if perfMode == "Max" then
+				lowVfxDescLabel.Text = "Max FPS + Essential Weather & Light Fog"
+			elseif perfMode == "Medium" then
+				lowVfxDescLabel.Text = "Balanced Clouds, Weather Fog & Smooth FPS"
+			else
+				lowVfxDescLabel.Text = "Full Fog, Distance Blur, Mood Lighting & Shadows"
 			end
 		end
 		if autoFishSettingBtn then

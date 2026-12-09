@@ -721,25 +721,13 @@ local function spawnAmbientSharks()
 			if underwaterMuffle then
 				underwaterMuffle.Enabled = isSubmerged
 			end
+			Lighting:SetAttribute("_CameraUnderwater", isSubmerged)
 			local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
-			if atmo then
-				if baseAtmoDensity == nil then
-					baseAtmoDensity = atmo.Density
-					baseAtmoHaze = atmo.Haze
-					baseAtmoColor = atmo.Color
-					baseAtmoDecay = atmo.Decay
-				end
-				if isSubmerged then
-					atmo.Density = 0.68
-					atmo.Haze = 6.5
-					atmo.Color = Color3.fromRGB(16, 68, 98)
-					atmo.Decay = Color3.fromRGB(8, 28, 48)
-				else
-					atmo.Density = baseAtmoDensity or 0.26
-					atmo.Haze = baseAtmoHaze or 1.4
-					atmo.Color = baseAtmoColor or Color3.fromRGB(190, 224, 248)
-					atmo.Decay = baseAtmoDecay or Color3.fromRGB(120, 170, 210)
-				end
+			if atmo and isSubmerged then
+				atmo.Density = 0.68
+				atmo.Haze = 6.5
+				atmo.Color = Color3.fromRGB(16, 68, 98)
+				atmo.Decay = Color3.fromRGB(8, 28, 48)
 			end
 		end
 
@@ -2538,6 +2526,14 @@ function BoatAndSharkController.Init()
 			currentBoatLightsOn = payload.lightsOn == true
 		end
 		Players.LocalPlayer:SetAttribute("_CompassDialVisible", true)
+		applyDrivingHudVisibility()
+	end)
+
+	localPlayer.CharacterAdded:Connect(function()
+		isSeatedInBoat = false
+		isBoatDriver = false
+		currentBoatHasBoost = false
+		localPlayer:SetAttribute("_CompassDialVisible", false)
 		applyDrivingHudVisibility()
 	end)
 

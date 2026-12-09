@@ -535,20 +535,31 @@ function NpcDialogueController.Init()
 		end
 		if lpHrp and lpHrp:IsA("BasePart") then
 			local now = os.clock()
+			if now - (lastAmbientByNpc._global or 0) < 10 then
+				return
+			end
+			local closestSpec: any = nil
+			local closestDist = 22
 			for _, spec in ipairs(NpcsConfig.List) do
-				if (lpHrp.Position - spec.position).Magnitude <= 34 and (now - (lastAmbientByNpc[spec.id] or 0)) >= 18 then
-					lastAmbientByNpc[spec.id] = now
-					local bb, bbLbl = ensureStorySpeechBubble(spec.id)
-					if bb and bbLbl then
-						bbLbl.Text = spec.greeting
-						bbLbl.MaxVisibleGraphemes = -1
-						bb.Enabled = true
-						task.delay(3.4, function()
-							if activeNpcId ~= spec.id and bb.Parent then
-								bb.Enabled = false
-							end
-						end)
-					end
+				local d = (lpHrp.Position - spec.position).Magnitude
+				if d <= closestDist and (now - (lastAmbientByNpc[spec.id] or 0)) >= 18 then
+					closestDist = d
+					closestSpec = spec
+				end
+			end
+			if closestSpec then
+				lastAmbientByNpc._global = now
+				lastAmbientByNpc[closestSpec.id] = now
+				local bb, bbLbl = ensureStorySpeechBubble(closestSpec.id)
+				if bb and bbLbl then
+					bbLbl.Text = closestSpec.greeting
+					bbLbl.MaxVisibleGraphemes = -1
+					bb.Enabled = true
+					task.delay(3.4, function()
+						if activeNpcId ~= closestSpec.id and bb.Parent then
+							bb.Enabled = false
+						end
+					end)
 				end
 			end
 		end

@@ -751,6 +751,24 @@ function FishingService.Start()
 			task.wait(0.15)
 			local nowT = os.clock()
 			for player, st in pairs(states) do
+				local char = player.Character
+				local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+				local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+				if char and hum and hrp then
+					if char:GetAttribute("DrivingBoat") == true or hum.SeatPart ~= nil then
+						clearState(player)
+						Net.get("FishEscaped"):FireClient(player, { reason = "DrivingBoat" })
+						continue
+					elseif WaterCheck.isStandingAboveBoatDeck(hrp.Position) then
+						clearState(player)
+						Net.get("FishEscaped"):FireClient(player, { reason = "BoatRoofBlocked" })
+						continue
+					elseif char:GetAttribute("OnBoat") == true and WaterCheck.hasBoatOverheadShelter(hrp.Position, char) then
+						clearState(player)
+						Net.get("FishEscaped"):FireClient(player, { reason = "CastBlocked" })
+						continue
+					end
+				end
 				if st.phase == "Biting" and st.lastProgressTick then
 					local dt = math.max(0, nowT - st.lastProgressTick)
 					local elapsedNow = math.max(0, nowT - (st.biteStartTime or nowT))

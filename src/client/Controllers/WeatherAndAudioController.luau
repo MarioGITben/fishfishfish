@@ -236,10 +236,76 @@ function WeatherAndAudioController.Init()
 	workspace:GetAttributeChangedSignal("WeatherId"):Connect(checkPlaylistTransition)
 	workspace:GetAttributeChangedSignal("IsNightTide"):Connect(checkPlaylistTransition)
 
-	-- Storm Thunder & Soft Lightning Pulse state
+	-- Storm Thunder & Soft Lightning Pulse + Shelter Detection state
 	local nextThunderAt = os.clock() + 14
 	local lightningFlash = 0
 	local thunderList = AudioConfig.Ambience.Thunder
+	local isSheltered = false
+	local shelterAccum = 0
+	local shelterParams = RaycastParams.new()
+	shelterParams.FilterType = Enum.RaycastFilterType.Exclude
+	shelterParams.IgnoreWater = true
+
+	local function checkPlayerSheltered(): boolean
+		local char = if localPlayer then localPlayer.Character else nil
+		local head = if char then char:FindFirstChild("Head") :: BasePart? else nil
+		local cam = workspace.CurrentCamera
+		local origin = if head then head.Position + Vector3.new(0, 0.8, 0) elseif cam then cam.CFrame.Position else nil
+		if not origin then
+			return false
+		end
+		local excl: { Instance } = { rig }
+		if char then
+			table.insert(excl, char)
+		end
+		shelterParams.FilterDescendantsInstances = excl
+		local curOrigin = origin
+		local remaining = 28
+		for _ = 1, 5 do
+			local hit = workspace:Raycast(curOrigin, Vector3.new(0, remaining, 0), shelterParams)
+			if not hit then
+				return false
+			end
+			local inst = hit.Instance
+			if inst:IsA("BasePart") then
+				if inst.CanCollide and inst.Transparency < 0.95 then
+					return true
+				end
+				table.insert(excl, inst)
+				shelterParams.FilterDescendantsInstances = excl
+				local used = hit.Position.Y - curOrigin.Y + 0.08
+				remaining -= used
+				if remaining <= 0.5 then
+					return false
+				end
+				curOrigin = hit.Position + Vector3.new(0, 0.08, 0)
+			else
+				return false
+			end
+		end
+		return false
+	end
+
+	local function syncWeatherParticleRates()
+		local tier = getPerfTier()
+		local wSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
+		rainEm.Enabled = true
+		windEm.Enabled = true
+		splashEm.Enabled = true
+		local wantRain = if isSheltered then 0 else (wSpec.rainRate[tier] or 0)
+		local wantWind = if isSheltered then 0 else (wSpec.windRate[tier] or 0)
+		local wantSplash = if isSheltered then 0 else (wSpec.splashRate[tier] or 0)
+		if rainEm.Rate ~= wantRain then rainEm.Rate = wantRain end
+		if windEm.Rate ~= wantWind then windEm.Rate = wantWind end
+		if splashEm.Rate ~= wantSplash then splashEm.Rate = wantSplash end
+	end
+
+	workspace:GetAttributeChangedSignal("WeatherId"):Connect(syncWeatherParticleRates)
+	if localPlayer then
+		localPlayer:GetAttributeChangedSignal("PerfTier"):Connect(syncWeatherParticleRates)
+		localPlayer:GetAttributeChangedSignal("LowVfxMode"):Connect(syncWeatherParticleRates)
+	end
+	syncWeatherParticleRates()
 
 	local function triggerStormLightning()
 		lightningFlash = 0.42
@@ -278,7 +344,17 @@ function WeatherAndAudioController.Init()
 		local tier = getPerfTier()
 		local wSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
 
-		-- 1. Keep WeatherCameraRig above camera
+		-- 1. Keep WeatherCameraRig above camera + Shelter check (~5 Hz)
+		shelterAccum += safeDt
+		if shelterAccum >= 0.20 then
+			shelterAccum = 0
+			local nextShelter = checkPlayerSheltered()
+			if nextShelter ~= isSheltered then
+				isSheltered = nextShelter
+				Lighting:SetAttribute("_PlayerSheltered", isSheltered)
+			end
+		end
+
 		local cam = workspace.CurrentCamera
 		local camPos = if cam then cam.CFrame.Position else nil
 		if camPos then
@@ -287,9 +363,12 @@ function WeatherAndAudioController.Init()
 			rig.Position = Vector3.new(camPos.X + ahead.X, camPos.Y + 22, camPos.Z + ahead.Z)
 		end
 
-		local wantRain = wSpec.rainRate[tier] or 0
-		local wantWind = wSpec.windRate[tier] or 0
-		local wantSplash = wSpec.splashRate[tier] or 0
+		rainEm.Enabled = true
+		windEm.Enabled = true
+		splashEm.Enabled = true
+		local wantRain = if isSheltered then 0 else (wSpec.rainRate[tier] or 0)
+		local wantWind = if isSheltered then 0 else (wSpec.windRate[tier] or 0)
+		local wantSplash = if isSheltered then 0 else (wSpec.splashRate[tier] or 0)
 		if rainEm.Rate ~= wantRain then rainEm.Rate = wantRain end
 		if windEm.Rate ~= wantWind then windEm.Rate = wantWind end
 		if splashEm.Rate ~= wantSplash then splashEm.Rate = wantSplash end
@@ -348,11 +427,12 @@ function WeatherAndAudioController.Init()
 		local deepFrac = math.clamp((distFromHarbor - 420) / 700, 0, 1)
 		local wpInt = tonumber(workspace:GetAttribute("_LocalMessinaCurrentIntensity")) or 0
 
-		local targetWaveVol = if sfxMuted then 0 else (AudioConfig.Ambience.OceanWaves.baseVolume + (AudioConfig.Ambience.OceanWaves.deepVolume - AudioConfig.Ambience.OceanWaves.baseVolume) * deepFrac + wpInt * 0.10)
-		local targetBirdVol = if sfxMuted or isNight or wSpec.id == "Rain" or wSpec.id == "Storm" then 0 else AudioConfig.Ambience.DayBirds.volume * (1 - deepFrac * 0.85)
-		local targetWindVol = if sfxMuted then 0 elseif wSpec.id == "Storm" then AudioConfig.Ambience.Wind.volume * 1.25 elseif wSpec.id == "Windy" then AudioConfig.Ambience.Wind.volume else (wpInt * 0.06)
-		local targetRainVol = if sfxMuted or wSpec.id ~= "Rain" then 0 else AudioConfig.Ambience.Rain.volume
-		local targetHeavyRainVol = if sfxMuted or wSpec.id ~= "Storm" then 0 else AudioConfig.Ambience.HeavyRain.volume
+		local shelterAudioMult = if isSheltered then 0.35 else 1.0
+		local targetWaveVol = if sfxMuted then 0 else (AudioConfig.Ambience.OceanWaves.baseVolume + (AudioConfig.Ambience.OceanWaves.deepVolume - AudioConfig.Ambience.OceanWaves.baseVolume) * deepFrac + wpInt * 0.10) * shelterAudioMult
+		local targetBirdVol = if sfxMuted or isNight or wSpec.id == "Rain" or wSpec.id == "Storm" then 0 else AudioConfig.Ambience.DayBirds.volume * (1 - deepFrac * 0.85) * shelterAudioMult
+		local targetWindVol = (if sfxMuted then 0 elseif wSpec.id == "Storm" then AudioConfig.Ambience.Wind.volume * 1.25 elseif wSpec.id == "Windy" then AudioConfig.Ambience.Wind.volume else (wpInt * 0.06)) * shelterAudioMult
+		local targetRainVol = (if sfxMuted or wSpec.id ~= "Rain" then 0 else AudioConfig.Ambience.Rain.volume) * shelterAudioMult
+		local targetHeavyRainVol = (if sfxMuted or wSpec.id ~= "Storm" then 0 else AudioConfig.Ambience.HeavyRain.volume) * shelterAudioMult
 
 		local ambLerp = math.min(1, stepDt * 2.2)
 		waveSound.Volume += (targetWaveVol - waveSound.Volume) * ambLerp

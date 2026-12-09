@@ -4422,7 +4422,7 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 		local poopFloor = makeBoatPart({
 			name = "WalkableQuarterdeckFloor",
 			size = Vector3.new(10.0, 0.42, 11.0) * boatScale,
-			cf = originCF * CFrame.new(0, qDeckTopY - 0.21, 12.9 * boatScale),
+			cf = originCF * CFrame.new(0, qDeckTopY - 0.21 * boatScale, 12.9 * boatScale),
 			color = Color3.fromRGB(200, 200, 200),
 			transparency = 1,
 			castShadow = false,
@@ -4500,15 +4500,15 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 		fgw.Parent = frontGuard
 
 		local schoonerSeats: { BasePart } = {
-			makeSeat("DriverSeat", originCF * CFrame.new(0, 7.98 * boatScale - 0.48, 13.75 * boatScale), C_YELLOW, model, hull, true),
-			makeSeat("PassengerSeat1", originCF * CFrame.new(-3.55 * boatScale, 7.98 * boatScale - 0.44, 13.0 * boatScale), C_DARK, model, hull),
-			makeSeat("PassengerSeat2", originCF * CFrame.new( 3.55 * boatScale, 7.98 * boatScale - 0.44, 13.0 * boatScale), C_DARK, model, hull),
-			makeSeat("PassengerSeat3", originCF * CFrame.new( 0, 7.98 * boatScale - 0.44, 16.85 * boatScale), C_DARK, model, hull),
-			makeSeat("PassengerSeat4", originCF * CFrame.new(-4.45 * boatScale, 3.03 * boatScale - 0.36, -1.9 * boatScale), C_DARK, model, hull),
-			makeSeat("PassengerSeat5", originCF * CFrame.new( 4.45 * boatScale, 3.03 * boatScale - 0.36, -1.9 * boatScale), C_DARK, model, hull),
-			makeSeat("PassengerSeat6", originCF * CFrame.new(-2.35 * boatScale, 3.42 * boatScale - 0.36, -12.8 * boatScale), C_DARK, model, hull),
-			makeSeat("PassengerSeat7", originCF * CFrame.new( 2.35 * boatScale, 3.42 * boatScale - 0.36, -12.8 * boatScale), C_DARK, model, hull),
-			makeSeat("PassengerSeat8", originCF * CFrame.new(0, 3.08 * boatScale - 0.38, 15.95 * boatScale), C_DARK, model, hull),
+			makeSeat("DriverSeat", originCF * CFrame.new(0, 7.91 * boatScale - 0.88, 13.60 * boatScale), C_YELLOW, model, hull, true),
+			makeSeat("PassengerSeat1", originCF * CFrame.new(-3.55 * boatScale, 7.89 * boatScale - 0.88, 13.0 * boatScale) * CFrame.Angles(0, math.rad(-90), 0), C_DARK, model, hull),
+			makeSeat("PassengerSeat2", originCF * CFrame.new( 3.55 * boatScale, 7.89 * boatScale - 0.88, 13.0 * boatScale) * CFrame.Angles(0, math.rad(90), 0), C_DARK, model, hull),
+			makeSeat("PassengerSeat3", originCF * CFrame.new( 0, 7.89 * boatScale - 0.88, 16.85 * boatScale), C_DARK, model, hull),
+			makeSeat("PassengerSeat4", originCF * CFrame.new(-4.45 * boatScale, 3.03 * boatScale - 0.88, -1.9 * boatScale) * CFrame.Angles(0, math.rad(-90), 0), C_DARK, model, hull),
+			makeSeat("PassengerSeat5", originCF * CFrame.new( 4.45 * boatScale, 3.03 * boatScale - 0.88, -1.9 * boatScale) * CFrame.Angles(0, math.rad(90), 0), C_DARK, model, hull),
+			makeSeat("PassengerSeat6", originCF * CFrame.new(-2.35 * boatScale, 3.42 * boatScale - 0.88, -12.8 * boatScale) * CFrame.Angles(0, math.rad(-90), 0), C_DARK, model, hull),
+			makeSeat("PassengerSeat7", originCF * CFrame.new( 2.35 * boatScale, 3.42 * boatScale - 0.88, -12.8 * boatScale) * CFrame.Angles(0, math.rad(90), 0), C_DARK, model, hull),
+			makeSeat("PassengerSeat8", originCF * CFrame.new(0, 3.08 * boatScale - 0.88, 15.95 * boatScale), C_DARK, model, hull),
 		}
 		for _, s in ipairs(schoonerSeats) do
 			s.Transparency = 1

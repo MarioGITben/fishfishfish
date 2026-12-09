@@ -471,12 +471,17 @@ local function unseatAll(rec: BoatRecord)
 			occ.Sit = false
 			if occ.Parent then
 				occ.Parent:SetAttribute("OnBoat", false)
+				occ.Parent:SetAttribute("DrivingBoat", false)
 				local p = Players:GetPlayerFromCharacter(occ.Parent)
 				if p then
 					boatByRider[p] = nil
 					syncRiderUI(p, nil, false)
 				end
 			end
+		end
+		local sw = seat:FindFirstChild("SeatWeld")
+		if sw then
+			sw:Destroy()
 		end
 	end
 end
@@ -741,9 +746,11 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 						prevChar:SetAttribute("OnBoat", false)
 						if seat == driverSeat then
 							prevChar:SetAttribute("DrivingBoat", false)
-							-- Safe deck dismount: keep avatar cleanly on top of WalkableMainDeckCollider (never clipped in bench or dropped into Shark Water!)
+							-- Safe deck dismount: keep avatar cleanly on top of upper helm deck (Quarterdeck/Flybridge) or MainDeckCollider!
 							local hrp = prevChar:FindFirstChild("HumanoidRootPart")
-							local deck = rec.model:FindFirstChild("WalkableMainDeckCollider")
+							local deck = rec.model:FindFirstChild("WalkableQuarterdeckFloor")
+								or rec.model:FindFirstChild("WalkableFlybridgeFloor")
+								or rec.model:FindFirstChild("WalkableMainDeckCollider")
 							if hrp and hrp:IsA("BasePart") and deck and deck:IsA("BasePart") then
 								task.defer(function()
 									if not prevChar.Parent or not hrp.Parent or not deck.Parent then
@@ -855,15 +862,18 @@ function BoatService.boardBoat(player: Player, targetRec: BoatRecord?)
 
 	local function seatPlayerSafely(seat: Seat | VehicleSeat)
 		local savedBoatCF = primary.CFrame
-		local wasAnchored = primary.Anchored
 		-- Temporarily anchor HullBase while creating SeatWeld so the physics solver ALWAYS snaps the character to the seat (0.00 stud boat drift!)
 		primary.Anchored = true
 		primary.AssemblyLinearVelocity = Vector3.zero
 		primary.AssemblyAngularVelocity = Vector3.zero
 
-		-- Detach from any prior seat before teleporting onto the target seat facing the boat's forward direction!
+		-- Detach from any prior seat and clear orphaned SeatWeld before teleporting onto the target seat!
 		if hum.Sit then
 			hum.Sit = false
+		end
+		local oldWeld = seat:FindFirstChild("SeatWeld")
+		if oldWeld then
+			oldWeld:Destroy()
 		end
 		char:PivotTo(seat.CFrame * CFrame.new(0, 2.0, 0))
 		hrp.AssemblyLinearVelocity = Vector3.zero
@@ -878,7 +888,21 @@ function BoatService.boardBoat(player: Player, targetRec: BoatRecord?)
 				end
 				primary.AssemblyLinearVelocity = Vector3.zero
 				primary.AssemblyAngularVelocity = Vector3.zero
-				primary.Anchored = wasAnchored
+				local driverSeated = rec.driverSeat ~= nil and rec.driverSeat.Occupant ~= nil
+				if rec.mode == "Manual" or rec.mode == "AutoSail" or driverSeated then
+					primary.Anchored = false
+					if rec.linVel then
+						rec.linVel.Enabled = true
+					end
+					if rec.alignOri then
+						rec.alignOri.Enabled = true
+					end
+					if rec.mode == "Manual" or driverSeated then
+						pcall(function()
+							primary:SetNetworkOwner(rec.owner)
+						end)
+					end
+				end
 			end
 		end)
 	end
@@ -886,6 +910,19 @@ function BoatService.boardBoat(player: Player, targetRec: BoatRecord?)
 	if player == rec.owner then
 		if rec.driverSeat.Occupant == nil then
 			seatPlayerSafely(rec.driverSeat)
+		elseif rec.driverSeat.Occupant == hum then
+			-- Recovery refresh if client watchdog detected stale anchor/ownership while seated
+			setBoatPhysicsMode(rec, "Manual")
+			primary.Anchored = false
+			if rec.linVel then
+				rec.linVel.Enabled = true
+			end
+			if rec.alignOri then
+				rec.alignOri.Enabled = true
+			end
+			pcall(function()
+				primary:SetNetworkOwner(rec.owner)
+			end)
 		end
 	else
 		for _, seat in ipairs(rec.allSeats) do
@@ -1130,10 +1167,36 @@ function BoatService.resetBoatToHome(player: Player)
 	rec.model:PivotTo(berthCF)
 	setBoatSpeedVisuals(rec, 0)
 	rec.location = "Home"
+	local boardPrompt = rec.model.PrimaryPart and rec.model.PrimaryPart:FindFirstChild("BoardBoatPrompt")
+	if boardPrompt and boardPrompt:IsA("ProximityPrompt") then
+		boardPrompt.Enabled = true
+	end
 end
 
 local function hookPlayerDeathReset(player: Player)
 	local function bindChar(char: Model)
+		if boatByRider[player] ~= nil then
+			boatByRider[player] = nil
+		end
+		char:SetAttribute("OnBoat", false)
+		char:SetAttribute("DrivingBoat", false)
+		char:SetAttribute("BoatMoving", false)
+		syncRiderUI(player, nil, false)
+		local existingRec = boatByOwner[player]
+		if existingRec and existingRec.model.Parent then
+			for _, s in ipairs(existingRec.allSeats) do
+				if s.Occupant == nil then
+					local sw = s:FindFirstChild("SeatWeld")
+					if sw then
+						sw:Destroy()
+					end
+				end
+			end
+			local bp = existingRec.model.PrimaryPart and existingRec.model.PrimaryPart:FindFirstChild("BoardBoatPrompt")
+			if bp and bp:IsA("ProximityPrompt") then
+				bp.Enabled = true
+			end
+		end
 		local hum = char:WaitForChild("Humanoid", 8) :: Humanoid?
 		if not hum then
 			return
@@ -1143,6 +1206,7 @@ local function hookPlayerDeathReset(player: Player)
 			DataService.setOnMessinaStraits(player, false)
 			CoralBayService.onReturnHome(player)
 			char:SetAttribute("OnBoat", false)
+			char:SetAttribute("DrivingBoat", false)
 			char:SetAttribute("BoatMoving", false)
 			local rec = boatByOwner[player]
 			if rec and rec.model.Parent then

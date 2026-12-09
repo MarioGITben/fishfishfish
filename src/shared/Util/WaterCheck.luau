@@ -26,6 +26,7 @@ WaterCheck.MAX_CAST_DIST = 28
 WaterCheck.MIN_FACING_DOT = 0.20 -- ~78 degree cone in front of player (prevents casting backwards on [F]/Mobile!)
 
 local PROBE_DISTANCES = { 9, 13, 17, 6, 21, 25 }
+local BOAT_PROBE_DISTANCES = { 9, 13, 17, 6, 21, 25, 29 }
 local PROBE_ANGLES = { 0, math.rad(16), math.rad(-16), math.rad(32), math.rad(-32) }
 
 local IGNORE_FOLDER_NAMES = {
@@ -36,7 +37,6 @@ local IGNORE_FOLDER_NAMES = {
 	"ClientEffects",
 	"ClientWaterCastRing",
 	"FishDisplay",
-	"PlayerBoats",
 }
 
 local function buildExcludeList(character: Model): { Instance }
@@ -84,9 +84,83 @@ local function isOpenWaterPart(inst: BasePart): boolean
 		or string.find(n, "sharksurface", 1, true) ~= nil
 end
 
+local function isPointInsideAnyBoatFootprint(x: number, z: number): boolean
+	local boatsF = workspace:FindFirstChild("PlayerBoats")
+	if not boatsF then
+		return false
+	end
+	local probePt = Vector3.new(x, 0, z)
+	for _, boat in ipairs(boatsF:GetChildren()) do
+		if boat:IsA("Model") then
+			local hull = (boat.PrimaryPart or boat:FindFirstChild("HullBase")) :: BasePart?
+			if hull then
+				local rel = hull.CFrame:PointToObjectSpace(Vector3.new(probePt.X, hull.Position.Y, probePt.Z))
+				local half = hull.Size * 0.5
+				if math.abs(rel.X) <= (half.X + 0.85) and math.abs(rel.Z) <= (half.Z + 0.85) then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+function WaterCheck.isStandingAboveBoatDeck(rootPos: Vector3): boolean
+	local boatsF = workspace:FindFirstChild("PlayerBoats")
+	if not boatsF then
+		return false
+	end
+	for _, boat in ipairs(boatsF:GetChildren()) do
+		if boat:IsA("Model") then
+			local hull = (boat.PrimaryPart or boat:FindFirstChild("HullBase")) :: BasePart?
+			if hull then
+				local rel = hull.CFrame:PointToObjectSpace(rootPos)
+				local half = hull.Size * 0.5
+				if math.abs(rel.X) <= (half.X + 1.5) and math.abs(rel.Z) <= (half.Z + 1.5) then
+					local highestDeckTop = hull.Position.Y + hull.Size.Y * 0.5 + 4.5
+					for _, colName in ipairs({ "WalkableMainDeckCollider", "WalkableForecastleCollider", "WalkableQuarterdeckFloor" }) do
+						local col = boat:FindFirstChild(colName, true)
+						if col and col:IsA("BasePart") then
+							local topY = col.Position.Y + col.Size.Y * 0.5
+							if topY > highestDeckTop then
+								highestDeckTop = topY
+							end
+						end
+					end
+					if rootPos.Y > (highestDeckTop + 6.0) then
+						return true
+					end
+				end
+			end
+		end
+	end
+	return false
+end
+
+function WaterCheck.hasBoatOverheadShelter(rootPos: Vector3, character: Model): boolean
+	local boatsF = workspace:FindFirstChild("PlayerBoats")
+	if not boatsF then
+		return false
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { boatsF }
+	params.IgnoreWater = true
+	local hit = workspace:Raycast(rootPos + Vector3.new(0, 2.0, 0), Vector3.new(0, 7.0, 0), params)
+	if hit and hit.Instance and hit.Instance:IsA("BasePart") then
+		if hit.Instance.CanCollide and hit.Instance.Transparency < 0.95 and not hit.Instance:IsDescendantOf(character) then
+			return true
+		end
+	end
+	return false
+end
+
 -- Top-down raycast: passes ONLY if the FIRST solid/water hit at (x, z) is genuine open water!
--- Any pier plank, plot deck, island sand, rock, plaza, or wall above the water rejects immediately.
+-- Any pier plank, boat hull/deck, plot deck, island sand, rock, plaza, or wall above the water rejects immediately.
 local function checkOpenWaterAt(x: number, z: number, exclude: { Instance }): (BasePart?, Vector3?)
+	if isPointInsideAnyBoatFootprint(x, z) then
+		return nil, nil
+	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = table.clone(exclude)
@@ -236,8 +310,11 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 		return { ok = false, reason = "NotAlive" }
 	end
 
-	-- 1. Cannot fish while wading in Shark Water or while Boat is actively moving!
+	-- 1. Cannot fish while wading in Shark Water, seated/driving, on a boat roof/mast, inside a cabin, or while Boat is moving!
 	local onBoat = (character:GetAttribute("OnBoat") == true)
+	if character:GetAttribute("DrivingBoat") == true or hum.SeatPart ~= nil then
+		return { ok = false, reason = "DrivingBoat" }
+	end
 	if character:GetAttribute("InSharkWater") == true and not onBoat then
 		return { ok = false, reason = "InSharkWater" }
 	end
@@ -246,6 +323,12 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 	end
 
 	local rootPos = hrp.Position
+	if WaterCheck.isStandingAboveBoatDeck(rootPos) then
+		return { ok = false, reason = "BoatRoofBlocked" }
+	end
+	if onBoat and WaterCheck.hasBoatOverheadShelter(rootPos, character) then
+		return { ok = false, reason = "CastBlocked" }
+	end
 	local flatForward = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
 	if flatForward.Magnitude < 0.01 then
 		flatForward = Vector3.new(0, 0, -1)
@@ -312,12 +395,13 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 
 		-- If player clicks farther out on the open sea (e.g. 40+ studs away), smoothly clamp cast along that exact aim ray
 		-- up to MAX_CAST_DIST (still strictly verifying open water + clear line of sight at the landing spot!).
+		local maxCastDist = if onBoat then 32 else WaterCheck.MAX_CAST_DIST
 		local dir = flatDelta.Unit
 		local testDists: { number }
-		if dist <= WaterCheck.MAX_CAST_DIST then
+		if dist <= maxCastDist then
 			testDists = { dist }
 		else
-			testDists = { WaterCheck.MAX_CAST_DIST, 22, 17, 12, 8 }
+			testDists = { maxCastDist, 24, 19, 14, 9 }
 		end
 
 		local sawBlockedAim = false
@@ -341,21 +425,18 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 		if sawBlockedAim then
 			return { ok = false, reason = "CastBlocked" }
 		end
-		return { ok = false, reason = if dist > WaterCheck.MAX_CAST_DIST then "TooFarFromWater" else "NotOpenWater" }
+		return { ok = false, reason = if dist > maxCastDist then "TooFarFromWater" else "NotOpenWater" }
 	end
 
 	-- 3B. Forward-facing probe (F key / Mobile CAST button / Live Target Ring)
-	-- On a boat, also probe sideways off the gunwales if bow faces a dock!
-	local angles = if onBoat
-		then { 0, math.rad(16), math.rad(-16), math.rad(80), math.rad(-80), math.rad(180) }
-		else PROBE_ANGLES
+	local probeDists = if onBoat then BOAT_PROBE_DISTANCES else PROBE_DISTANCES
 	local sawBlocked = false
-	for _, angle in ipairs(angles) do
+	for _, angle in ipairs(PROBE_ANGLES) do
 		local dir = rotateY(flatForward, angle).Unit
-		if not onBoat and flatForward:Dot(dir) < WaterCheck.MIN_FACING_DOT then
+		if flatForward:Dot(dir) < WaterCheck.MIN_FACING_DOT then
 			continue
 		end
-		for _, dist in ipairs(PROBE_DISTANCES) do
+		for _, dist in ipairs(probeDists) do
 			local cx = rootPos.X + dir.X * dist
 			local cz = rootPos.Z + dir.Z * dist
 			local areaPart, waterHit = checkWideOpenWaterAt(cx, cz, exclude)
@@ -394,6 +475,10 @@ end
 function WaterCheck.getReasonMessage(reason: string?): string
 	if reason == "InSharkWater" then
 		return "Get back on the dock — you can't fish inside Shark Water!"
+	elseif reason == "DrivingBoat" then
+		return "Stand up at the boat's railing to cast your rod!"
+	elseif reason == "BoatRoofBlocked" then
+		return "Step down to the deck railing to fish!"
 	elseif reason == "BoatMoving" then
 		return "Slow down and stop your boat to cast your rod!"
 	elseif reason == "TooFarFromWater" then
@@ -401,7 +486,7 @@ function WaterCheck.getReasonMessage(reason: string?): string
 	elseif reason == "FaceWater" then
 		return "Face the open water to cast your rod!"
 	elseif reason == "NotOpenWater" then
-		return "You can only cast directly into open water!"
+		return "Move to the edge and cast directly into open water!"
 	elseif reason == "CastBlocked" then
 		return "Something is blocking your cast! Move to a clear spot by the water."
 	end

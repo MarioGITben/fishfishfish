@@ -32,6 +32,7 @@ type TownNpcEntry = {
 	baseCF: CFrame,
 	phase: number,
 	lines: { string },
+	bubbleGui: BillboardGui,
 	bubbleLbl: TextLabel,
 	orbitRadius: number?,
 	orbitCenter: Vector3?,
@@ -49,6 +50,10 @@ local npcsFolder: Folder? = nil
 local npcEntries: { TownNpcEntry } = {}
 local matteoEntry: TownNpcEntry? = nil
 local matteoOverrideUntil = 0
+local activeSpeaker: TownNpcEntry? = nil
+local speakerExpiresAt = 0
+local nextTurnAt = 0
+local pairTurnState: { [string]: boolean } = {}
 
 local function buildR6TownNpc(
 	id: string,
@@ -131,6 +136,7 @@ local function buildR6TownNpc(
 	bb.StudsOffset = Vector3.new(0, 2.8, 0)
 	bb.MaxDistance = 58
 	bb.AlwaysOnTop = false
+	bb.Enabled = false
 	bb.Parent = bbParent
 
 	local bg = Instance.new("Frame")
@@ -192,6 +198,7 @@ local function buildR6TownNpc(
 		baseCF = baseCF,
 		phase = math.random() * math.pi * 2,
 		lines = lines,
+		bubbleGui = bb,
 		bubbleLbl = bubbleLbl,
 		lineStartedAt = os.clock(),
 		currentLine = lines[1] or "...",
@@ -422,10 +429,13 @@ function MessinaTownNpcController.Init()
 			else "Bless your kind heart, sailor! May the Strait spare your hull!"
 		if matteoEntry then
 			matteoOverrideUntil = os.clock() + 5.5
+			activeSpeaker = matteoEntry
+			speakerExpiresAt = matteoOverrideUntil
 			matteoEntry.currentLine = msg
 			matteoEntry.lineStartedAt = os.clock()
 			matteoEntry.bubbleLbl.Text = msg
 			matteoEntry.bubbleLbl.MaxVisibleGraphemes = 0
+			matteoEntry.bubbleGui.Enabled = true
 		end
 		ToastQueue.push({
 			text = string.format("🪙 Old Matteo: \"%s\" (+%d XP)", msg, xp),
@@ -467,48 +477,142 @@ function MessinaTownNpcController.Init()
 		end
 	end)
 
-	-- Lightweight Distance-Culled R6 Animation + Cycling Speech Bubbles
-	local lastBubbleTick = 0
+	-- Wire Mysterious Sealed Chest & Summit Spyglass Panorama Prompts
+	wireWorldLorePrompt(
+		"MessinaSealedChest",
+		"SealedChestPrompt",
+		"Mysterious Sealed Chest",
+		"🔒 Inspect Ancient Seal",
+		"🔒 Bound by ancient Capo Peloro runes — this legendary treasure unlocks in a future update!"
+	)
+	local SUMMIT_LORE: { [string]: string } = {
+		Sicily = "🔭 Capo Peloro Summit: From this peak you can see Messina Port City, Torre Faro, and the Charybdis whirlpools!",
+		Calabria = "🔭 Calabria Summit: Castello Ruffo stands guard below, watching every vessel crossing the Strait!",
+		Stromboli = "🔭 Stromboli Caldera: Smoke rises from the volcanic rim above Aeolian Treasure Island's 12 hidden vaults!",
+	}
+	local function attachSpyglassPrompt(inst: Instance)
+		if inst:IsA("BasePart") and not inst:FindFirstChild("SummitSpyglassPrompt") then
+			local sid = tostring(inst:GetAttribute("SummitId") or "Sicily")
+			local pr = Instance.new("ProximityPrompt")
+			pr.Name = "SummitSpyglassPrompt"
+			pr.ObjectText = "Brass Summit Spyglass"
+			pr.ActionText = "🔭 Inspect Strait Panorama"
+			pr.MaxActivationDistance = 12
+			pr.HoldDuration = 0
+			pr.RequiresLineOfSight = false
+			pr.Style = Enum.ProximityPromptStyle.Custom
+			pr.Parent = inst
+			pr.Triggered:Connect(function()
+				ToastQueue.push({
+					text = SUMMIT_LORE[sid] or SUMMIT_LORE.Sicily,
+					color = Palette.Colors.HarborBrass,
+					duration = 5.0,
+					channel = "Center",
+				})
+			end)
+		end
+	end
+	for _, sInst in ipairs(CollectionService:GetTagged("MessinaSummitViewpoint")) do
+		attachSpyglassPrompt(sInst)
+	end
+	CollectionService:GetInstanceAddedSignal("MessinaSummitViewpoint"):Connect(attachSpyglassPrompt)
+
+	-- Lightweight Distance-Culled R6 Animation + Proximity-Gated Turn-Taking Speech Bubbles
 	RunService.Heartbeat:Connect(function()
 		local player = Players.LocalPlayer
 		local char = player and player.Character
 		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 		if not hrp or (hrp.Position - MESSINA_CENTER).Magnitude > CULL_RADIUS then
+			for _, e in ipairs(npcEntries) do
+				e.bubbleGui.Enabled = false
+			end
+			activeSpeaker = nil
 			return
 		end
 
 		local now = os.clock()
-		local cycleBubbles = (now - lastBubbleTick) >= 4.2
-		if cycleBubbles then
-			lastBubbleTick = now
+		local playerPos = hrp.Position
+
+		-- Check if current active speaker moved out of range or finished their turn
+		if activeSpeaker then
+			local spPos = activeSpeaker.model:GetPivot().Position
+			if (playerPos - spPos).Magnitude > 26 or (now >= speakerExpiresAt and not (activeSpeaker == matteoEntry and now < matteoOverrideUntil)) then
+				activeSpeaker.bubbleGui.Enabled = false
+				activeSpeaker = nil
+				nextTurnAt = now + 0.55
+			end
 		end
 
-		for idx, e in ipairs(npcEntries) do
-			local t = now + e.phase
-			if cycleBubbles and #e.lines > 0 then
-				if e == matteoEntry and now < matteoOverrideUntil then
-					-- keep Matteo's thank-you message visible
-				else
-					local lineIdx = (math.floor(now / 4.2 + idx) % #e.lines) + 1
-					local nextText = e.lines[lineIdx]
-					if e.currentLine ~= nextText then
-						e.currentLine = nextText
-						e.lineStartedAt = now
+		-- Pick ONE closest nearby NPC to take the next turn speaking (never simultaneous!)
+		if not activeSpeaker and now >= nextTurnAt then
+			local closest: TownNpcEntry? = nil
+			local closestDist = 24
+			for _, e in ipairs(npcEntries) do
+				local d = (playerPos - e.model:GetPivot().Position).Magnitude
+				local maxR = if e.role == "Talker" then 25 else 20
+				if d <= maxR and d < closestDist then
+					closestDist = d
+					closest = e
+				end
+			end
+			if closest then
+				-- If closest is a Talking Pair (e.g. Talker1A / Talker1B), alternate A -> B!
+				local pairKey = closest.id:match("^(Talker%d+)[AB]$")
+				if pairKey then
+					local wantB = pairTurnState[pairKey] == true
+					pairTurnState[pairKey] = not wantB
+					local targetId = pairKey .. (if wantB then "B" else "A")
+					for _, e in ipairs(npcEntries) do
+						if e.id == targetId then
+							closest = e
+							break
+						end
 					end
+				end
+				activeSpeaker = closest
+				speakerExpiresAt = now + 3.4
+				if #closest.lines > 0 then
+					local idx = (math.floor(now / 3.4) % #closest.lines) + 1
+					closest.currentLine = closest.lines[idx]
+				end
+				closest.lineStartedAt = now
+				closest.bubbleLbl.Text = "• • •"
+				closest.bubbleLbl.MaxVisibleGraphemes = -1
+				closest.bubbleGui.Enabled = true
+			end
+		end
+
+		for _, e in ipairs(npcEntries) do
+			local t = now + e.phase
+			local isSpeakingNow = (e == activeSpeaker)
+			e.bubbleGui.Enabled = isSpeakingNow
+
+			if isSpeakingNow then
+				local elapsedLine = now - e.lineStartedAt
+				if elapsedLine < 0.22 then
+					e.bubbleLbl.Text = "• • •"
+					e.bubbleLbl.MaxVisibleGraphemes = -1
+				else
+					if e.bubbleLbl.Text ~= e.currentLine then
+						e.bubbleLbl.Text = e.currentLine
+					end
+					local vis = math.floor((elapsedLine - 0.22) * 42)
+					local totalChars = utf8.len(e.currentLine) or #e.currentLine
+					e.bubbleLbl.MaxVisibleGraphemes = if vis >= totalChars then -1 else math.max(1, vis)
 				end
 			end
 
-			local elapsedLine = now - e.lineStartedAt
-			if elapsedLine < 0.20 then
-				e.bubbleLbl.Text = "• • •"
-				e.bubbleLbl.MaxVisibleGraphemes = -1
-			else
-				if e.bubbleLbl.Text ~= e.currentLine then
-					e.bubbleLbl.Text = e.currentLine
+			-- Natural head glance toward player when a Vendor/Beggar/Stationary Kid speaks!
+			local glanceYaw = 0
+			if isSpeakingNow and e.role ~= "Talker" and not e.orbitCenter then
+				local npcPos = e.model:GetPivot().Position
+				local toPlayer = Vector3.new(playerPos.X - npcPos.X, 0, playerPos.Z - npcPos.Z)
+				if toPlayer.Magnitude > 0.5 then
+					local lookCF = CFrame.lookAt(Vector3.zero, toPlayer.Unit)
+					local localLook = e.baseCF:ToObjectSpace(CFrame.new(e.baseCF.Position) * lookCF.Rotation)
+					local _, ry, _ = localLook:ToEulerAnglesYXZ()
+					glanceYaw = math.clamp(ry, -math.rad(42), math.rad(42))
 				end
-				local vis = math.floor((elapsedLine - 0.20) * 42)
-				local totalChars = utf8.len(e.currentLine) or #e.currentLine
-				e.bubbleLbl.MaxVisibleGraphemes = if vis >= totalChars then -1 else math.max(1, vis)
 			end
 
 			if e.role == "Kid" and e.orbitCenter and e.orbitRadius then
@@ -524,18 +628,19 @@ function MessinaTownNpcController.Init()
 				if e.rHip then e.rHip.Transform = CFrame.Angles(-swing, 0, 0) end
 				if e.lHip then e.lHip.Transform = CFrame.Angles(swing, 0, 0) end
 			elseif e.role == "Beggar" then
+				if e.neck then e.neck.Transform = CFrame.Angles(0, glanceYaw, 0) end
 				if e.rootJoint then e.rootJoint.Transform = CFrame.Angles(math.rad(14), 0, math.sin(t * 1.4) * 0.04) end
 				if e.rHip then e.rHip.Transform = CFrame.Angles(math.rad(-75), math.rad(-14), 0) end
 				if e.lHip then e.lHip.Transform = CFrame.Angles(math.rad(-75), math.rad(14), 0) end
 				if e.rShoulder then e.rShoulder.Transform = CFrame.Angles(math.rad(38) + math.sin(t * 2.2) * 0.14, 0, math.rad(10)) end
 				if e.lShoulder then e.lShoulder.Transform = CFrame.Angles(math.rad(24), 0, math.rad(-10)) end
 			elseif e.role == "Vendor" then
-				if e.neck then e.neck.Transform = CFrame.Angles(0, math.sin(t * 1.2) * 0.22, 0) end
+				if e.neck then e.neck.Transform = CFrame.Angles(0, if isSpeakingNow then glanceYaw else math.sin(t * 1.2) * 0.22, 0) end
 				if e.rShoulder then e.rShoulder.Transform = CFrame.Angles(math.rad(25) + math.sin(t * 3.0) * 0.25, 0, math.rad(18)) end
 			else
 				-- Talkers & stationary Kids
 				local nod = math.sin(t * 2.4) * 0.12
-				if e.neck then e.neck.Transform = CFrame.Angles(nod, math.sin(t * 1.1) * 0.14, 0) end
+				if e.neck then e.neck.Transform = CFrame.Angles(nod, if isSpeakingNow and not e.orbitCenter and e.role ~= "Talker" then glanceYaw else math.sin(t * 1.1) * 0.14, 0) end
 				if e.rShoulder then e.rShoulder.Transform = CFrame.Angles(math.rad(18) + math.max(0, math.sin(t * 2.8)) * 0.35, 0, math.rad(8)) end
 				if e.lShoulder then e.lShoulder.Transform = CFrame.Angles(math.rad(12), 0, math.rad(-8)) end
 			end
