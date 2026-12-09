@@ -28,7 +28,6 @@ type SlotUI = {
 	btn: TextButton,
 	stroke: UIStroke,
 	activeGrad: UIGradient,
-	innerRimStroke: UIStroke,
 	numTag: TextLabel,
 	vp: ViewportFrame,
 	emptyDot: Frame,
@@ -38,6 +37,17 @@ type SlotUI = {
 	lastFishKey: string?,
 	lastStyleSig: string?,
 	isActiveHighlighted: boolean?,
+	baseBorderColor: Color3?,
+	mutSource: any?,
+}
+
+local SHORT_ROD_NAMES: { [string]: string } = {
+	StarterRod = "Wooden",
+	TealSpinner = "Teal",
+	CoralStriker = "Coral",
+	CaptainRod = "Harbor",
+	GoldenBrickRod = "Golden",
+	PrismaticIndexRod = "Prism",
 }
 
 local FlexHotbarController = {}
@@ -71,19 +81,45 @@ local function updateResponsiveScale()
 	end
 end
 
+local function applySlotBorder(s: SlotUI, isAct: boolean)
+	local G = Palette.HudGlass
+	if isAct then
+		s.stroke.Thickness = 2.6
+		s.stroke.Transparency = 0.0
+		if s.mutSource then
+			s.stroke.Color = Color3.new(1, 1, 1)
+			ChunkyUI.applyMutationGradient(s.stroke, s.mutSource, { rotation = 22, speed = 1.4 })
+		else
+			ChunkyUI.clearMutationGradient(s.stroke)
+			s.stroke.Color = G.HotbarActiveStroke
+		end
+	elseif s.mutSource then
+		s.stroke.Thickness = 1.8
+		s.stroke.Transparency = 0.08
+		s.stroke.Color = Color3.new(1, 1, 1)
+		ChunkyUI.applyMutationGradient(s.stroke, s.mutSource, { rotation = 22, speed = 1.4 })
+	elseif s.baseBorderColor then
+		ChunkyUI.clearMutationGradient(s.stroke)
+		s.stroke.Thickness = 1.8
+		s.stroke.Transparency = 0.12
+		s.stroke.Color = s.baseBorderColor
+	else
+		ChunkyUI.clearMutationGradient(s.stroke)
+		s.stroke.Thickness = 1.4
+		s.stroke.Transparency = 0.25
+		s.stroke.Color = G.HotbarSlotBorder
+	end
+end
+
 local function highlightActiveSlot()
 	local G = Palette.HudGlass
 	for i, s in ipairs(slots) do
 		local isAct = (i == activeSlotIndex)
-		if s.isActiveHighlighted ~= isAct then
-			s.isActiveHighlighted = isAct
-			s.stroke.Color = if isAct then G.HotbarActiveStroke else G.HotbarSlotBorder
-			s.stroke.Thickness = if isAct then 2.2 else 1.4
-			s.stroke.Transparency = if isAct then 0.0 else 0.18
-			s.btn.BackgroundColor3 = if isAct then Color3.fromRGB(255, 255, 255) else G.HotbarSlotBg
-			s.activeGrad.Enabled = isAct
-			s.numTag.TextColor3 = Color3.fromRGB(246, 250, 255)
-		end
+		s.isActiveHighlighted = isAct
+		applySlotBorder(s, isAct)
+		s.btn.BackgroundColor3 = if isAct then Color3.fromRGB(255, 255, 255) else G.HotbarSlotBg
+		s.activeGrad.Enabled = isAct
+		s.numTag.TextColor3 = Color3.fromRGB(246, 250, 255)
 	end
 end
 
@@ -139,24 +175,22 @@ local function refreshSlots(state: any)
 	if s1.lastStyleSig ~= rodKey then
 		s1.lastStyleSig = rodKey
 		if rodInfo.id == "PrismaticIndexRod" then
-			s1.innerRimStroke.Color = Color3.new(1, 1, 1)
-			s1.innerRimStroke.Thickness = 1.6
-			s1.innerRimStroke.Transparency = 0.12
-			ChunkyUI.applyMutationGradient(s1.innerRimStroke, "Rainbow", { rotation = 22, speed = 1.4 })
+			s1.mutSource = "Rainbow"
+			s1.baseBorderColor = nil
 		else
-			ChunkyUI.clearMutationGradient(s1.innerRimStroke)
-			s1.innerRimStroke.Color = Palette.HudGlass.HotbarActiveStroke
-			s1.innerRimStroke.Thickness = 1.2
-			s1.innerRimStroke.Transparency = 0.72
+			s1.mutSource = nil
+			s1.baseBorderColor = nil
 		end
+		applySlotBorder(s1, activeSlotIndex == 1)
 		s1.emptyDot.Visible = false
 		s1.vp.Visible = true
 		if s1.lastFishKey ~= rodKey then
 			s1.lastFishKey = rodKey
 			local rodModel = RodModelBuilder.buildShowcaseModel(rodInfo.id, rodLvl, false)
-			ChunkyUI.setViewportModel(s1.vp, rodModel, Vector3.new(0.86, 0.34, -0.38).Unit, 1.24)
+			rodModel:PivotTo(rodModel:GetPivot() * CFrame.Angles(math.rad(-32), 0, 0))
+			ChunkyUI.setViewportModel(s1.vp, rodModel, Vector3.new(0.84, 0.26, -0.48).Unit, 0.96)
 		end
-		local rodShort = rodInfo.displayName:match("^%S+") or "Rod"
+		local rodShort = SHORT_ROD_NAMES[rodInfo.id] or (rodInfo.displayName:match("^%S+") or "Rod")
 		if rodLvl >= RodsConfig.MaxUpgradeLevel then
 			s1.subLbl.Text = rodShort
 			s1.subLbl.TextColor3 = Palette.HudGlass.HotbarRodLabel
@@ -202,20 +236,17 @@ local function refreshSlots(state: any)
 			if slot.lastStyleSig ~= styleSig then
 				slot.lastStyleSig = styleSig
 				if mutId then
-					slot.innerRimStroke.Color = Color3.new(1, 1, 1)
-					slot.innerRimStroke.Thickness = 1.8
-					slot.innerRimStroke.Transparency = 0.08
-					ChunkyUI.applyMutationGradient(slot.innerRimStroke, mutSource, { rotation = 22, speed = 1.4 })
+					slot.mutSource = mutSource
+					slot.baseBorderColor = nil
 					slot.subLbl.TextColor3 = Color3.new(1, 1, 1)
 					ChunkyUI.applyMutationGradient(slot.subLbl, mutSource, { rotation = 10, speed = 1.45 })
 				else
-					ChunkyUI.clearMutationGradient(slot.innerRimStroke)
+					slot.mutSource = nil
+					slot.baseBorderColor = tier.color
 					ChunkyUI.clearMutationGradient(slot.subLbl)
-					slot.innerRimStroke.Color = tier.color
-					slot.innerRimStroke.Thickness = 1.4
-					slot.innerRimStroke.Transparency = 0.20
 					slot.subLbl.TextColor3 = tier.color
 				end
+				applySlotBorder(slot, activeSlotIndex == i)
 				slot.emptyDot.Visible = false
 				slot.vp.Visible = true
 				if slot.lastFishKey ~= fishKey then
@@ -239,11 +270,10 @@ local function refreshSlots(state: any)
 			slot.lastFishKey = nil
 			if slot.lastStyleSig ~= "EMPTY" then
 				slot.lastStyleSig = "EMPTY"
-				ChunkyUI.clearMutationGradient(slot.innerRimStroke)
+				slot.mutSource = nil
+				slot.baseBorderColor = nil
 				ChunkyUI.clearMutationGradient(slot.subLbl)
-				slot.innerRimStroke.Color = Palette.HudGlass.HotbarSlotBorder
-				slot.innerRimStroke.Thickness = 1.0
-				slot.innerRimStroke.Transparency = 0.80
+				applySlotBorder(slot, activeSlotIndex == i)
 				slot.vp.Visible = false
 				slot.emptyDot.Visible = true
 				slot.subLbl.Text = ""
@@ -427,34 +457,18 @@ function FlexHotbarController.Init()
 		local st = Instance.new("UIStroke")
 		st.Thickness = 1.4
 		st.Color = G.HotbarSlotBorder
-		st.Transparency = 0.18
+		st.Transparency = 0.25
+		st.LineJoinMode = Enum.LineJoinMode.Round
 		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		st.Parent = btn
-
-		local innerRim = Instance.new("Frame")
-		innerRim.Name = "InnerRim"
-		innerRim.Size = UDim2.new(1, -6, 1, -6)
-		innerRim.Position = UDim2.fromOffset(3, 3)
-		innerRim.BackgroundTransparency = 1
-		innerRim.ZIndex = 14
-		innerRim.Parent = btn
-		local irCorner = Instance.new("UICorner")
-		irCorner.CornerRadius = UDim.new(0, 4)
-		irCorner.Parent = innerRim
-		local innerStroke = Instance.new("UIStroke")
-		innerStroke.Thickness = 1.0
-		innerStroke.Color = G.HotbarSlotBorder
-		innerStroke.Transparency = 0.80
-		innerStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		innerStroke.Parent = innerRim
 
 		local numTag = ChunkyUI.createLabel({
 			name = "Num",
 			text = tostring(i),
 			size = UDim2.fromOffset(16, 16),
-			position = UDim2.new(0, 4, 0, 2),
+			position = UDim2.new(0, 5, 0, 3),
 			textColor = Color3.fromRGB(246, 250, 255),
-			textSize = 12,
+			textSize = 11,
 			font = Palette.Fonts.Body,
 			parent = btn,
 			zIndex = 16,
@@ -466,8 +480,8 @@ function FlexHotbarController.Init()
 		local lockBadge = ChunkyUI.attachHudIcon3D(
 			btn,
 			"LockPadlock",
-			UDim2.fromOffset(15, 15),
-			UDim2.new(1, -2, 0, 2),
+			UDim2.fromOffset(14, 14),
+			UDim2.new(1, -4, 0, 3),
 			Vector2.new(1, 0),
 			16
 		)
@@ -523,7 +537,6 @@ function FlexHotbarController.Init()
 			btn = btn,
 			stroke = st,
 			activeGrad = activeGrad,
-			innerRimStroke = innerStroke,
 			numTag = numTag,
 			vp = vp,
 			emptyDot = emptyDot,

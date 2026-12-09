@@ -23,8 +23,12 @@ export type SidePanelHandle = {
 	panel: Frame,
 	header: Frame,
 	titleLabel: TextLabel,
+	headerBadgeLabel: TextLabel?,
+	capacityFill: Frame?,
+	capacityText: TextLabel?,
 	counterLabel: TextLabel?,
 	searchBox: TextBox?,
+	leftRail: Frame?,
 	rightRail: Frame?,
 	body: Frame,
 	setVisible: (visible: boolean) -> (),
@@ -39,20 +43,27 @@ function SidePanel.create(props: {
 	headerColor: Color3,
 	parent: ScreenGui,
 	layout: ("Center" | "Right")?,
+	theme: ("Voxel" | "WoodBrass")?,
 	widthScale: number?,
 	heightScale: number?,
 	maxWidth: number?,
 	maxHeight: number?,
 	icon: string?,
+	icon3D: string?,
+	headerBadgeText: string?,
+	showCapacityBar: boolean?,
 	rightCounterText: string?,
 	searchPlaceholder: string?,
 	onSearchChanged: ((string) -> ())?,
+	leftRailWidth: number?,
 	rightRailWidth: number?,
 }): SidePanelHandle
 	local layoutMode = props.layout or "Center"
+	local useWoodBrass = (props.theme == "WoodBrass")
 	local designW = props.maxWidth or (if layoutMode == "Center" then 680 else 380)
 	local designH = props.maxHeight or (if layoutMode == "Center" then 520 else 520)
 	local rightRailW = props.rightRailWidth or 0
+	local leftRailW = props.leftRailWidth or 0
 
 	local backdrop = Instance.new("TextButton")
 	backdrop.Name = props.menuId .. "_Backdrop"
@@ -107,17 +118,57 @@ function SidePanel.create(props: {
 
 		animTarget = stage
 	else
-		panel = ChunkyUI.createPanel({
-			name = props.menuId .. "_SidePanel",
-			size = UDim2.fromOffset(designW, designH),
-			position = if layoutMode == "Center" then UDim2.fromScale(0.5, 0.5) else UDim2.new(1, -12, 0.5, 0),
-			anchorPoint = panelAnchor,
-			bgColor = Palette.Colors.DarkPanelBg,
-			bgTransparency = 0,
-			cornerDots = true,
-			parent = backdrop,
-			zIndex = 25,
-		})
+		if useWoodBrass then
+			local M = Palette.HarborModal
+			local p = Instance.new("Frame")
+			p.Name = props.menuId .. "_SidePanel"
+			p.Size = UDim2.fromOffset(designW, designH)
+			p.Position = if layoutMode == "Center" then UDim2.fromScale(0.5, 0.5) else UDim2.new(1, -12, 0.5, 0)
+			p.AnchorPoint = panelAnchor
+			p.BackgroundColor3 = M.FrameBg
+			p.BorderSizePixel = 0
+			p.ZIndex = 25
+			p.Parent = backdrop
+			local pc = Instance.new("UICorner")
+			pc.CornerRadius = M.RadiusFrame
+			pc.Parent = p
+			local ps = Instance.new("UIStroke")
+			ps.Thickness = 2.6
+			ps.Color = M.FrameBorder
+			ps.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			ps.Parent = p
+
+			local inner = Instance.new("Frame")
+			inner.Name = "WoodBrassInnerRim"
+			inner.Size = UDim2.new(1, -6, 1, -6)
+			inner.Position = UDim2.fromOffset(3, 3)
+			inner.BackgroundTransparency = 1
+			inner.ZIndex = 25
+			inner.Parent = p
+			local ic = Instance.new("UICorner")
+			ic.CornerRadius = UDim.new(0, 6)
+			ic.Parent = inner
+			local is = Instance.new("UIStroke")
+			is.Thickness = 1.5
+			is.Color = M.FrameInner
+			is.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			is.Parent = inner
+
+			ChunkyUI.addBrassCornerBrackets(p, 32)
+			panel = p
+		else
+			panel = ChunkyUI.createPanel({
+				name = props.menuId .. "_SidePanel",
+				size = UDim2.fromOffset(designW, designH),
+				position = if layoutMode == "Center" then UDim2.fromScale(0.5, 0.5) else UDim2.new(1, -12, 0.5, 0),
+				anchorPoint = panelAnchor,
+				bgColor = Palette.Colors.DarkPanelBg,
+				bgTransparency = 0,
+				cornerDots = true,
+				parent = backdrop,
+				zIndex = 25,
+			})
+		end
 
 		animTarget = panel
 	end
@@ -169,25 +220,67 @@ function SidePanel.create(props: {
 	end)
 	hookCamera()
 
-	local header, titleLabel, counterLabel, searchBox = ChunkyUI.createStripedHeader({
-		parent = panel,
-		title = props.title,
-		headerColor = props.headerColor,
-		height = 50,
-		zIndex = 26,
-		icon = props.icon,
-		rightCounterText = props.rightCounterText,
-		searchPlaceholder = props.searchPlaceholder,
-		onSearchChanged = props.onSearchChanged,
-		onClose = function()
-			UIState.closeMenu()
-		end,
-	})
+	local header: Frame
+	local titleLabel: TextLabel
+	local counterLabel: TextLabel? = nil
+	local searchBox: TextBox? = nil
+	local headerBadgeLabel: TextLabel? = nil
+	local capacityFill: Frame? = nil
+	local capacityText: TextLabel? = nil
 
+	if useWoodBrass then
+		header, titleLabel, counterLabel, searchBox, headerBadgeLabel, capacityFill, capacityText = ChunkyUI.createHarborModalHeader({
+			parent = panel,
+			title = props.title,
+			height = 54,
+			zIndex = 26,
+			icon3D = props.icon3D,
+			icon = props.icon,
+			headerBadgeText = props.headerBadgeText,
+			showCapacityBar = props.showCapacityBar,
+			rightCounterText = props.rightCounterText,
+			searchPlaceholder = props.searchPlaceholder,
+			onSearchChanged = props.onSearchChanged,
+			onClose = function()
+				UIState.closeMenu()
+			end,
+		})
+	else
+		header, titleLabel, counterLabel, searchBox = ChunkyUI.createStripedHeader({
+			parent = panel,
+			title = props.title,
+			headerColor = props.headerColor,
+			height = 50,
+			zIndex = 26,
+			icon = props.icon,
+			rightCounterText = props.rightCounterText,
+			searchPlaceholder = props.searchPlaceholder,
+			onSearchChanged = props.onSearchChanged,
+			onClose = function()
+				UIState.closeMenu()
+			end,
+		})
+	end
+
+	local headerH = if useWoodBrass then 54 else 50
+	local leftRail: Frame? = nil
+	if leftRailW > 0 then
+		local lr = Instance.new("Frame")
+		lr.Name = props.menuId .. "_LeftRail"
+		lr.Size = UDim2.new(0, leftRailW, 1, -(headerH + 14))
+		lr.Position = UDim2.new(0, 10, 0, headerH + 7)
+		lr.BackgroundTransparency = 1
+		lr.ZIndex = 26
+		lr.Parent = panel
+		leftRail = lr
+	end
+
+	local bodyX = if leftRailW > 0 then (14 + leftRailW) else 10
+	local bodyW = if leftRailW > 0 then -(24 + leftRailW) else -20
 	local body = Instance.new("Frame")
 	body.Name = "Body"
-	body.Size = UDim2.new(1, -18, 1, -64)
-	body.Position = UDim2.new(0, 9, 0, 57)
+	body.Size = UDim2.new(1, bodyW, 1, -(headerH + 14))
+	body.Position = UDim2.new(0, bodyX, 0, headerH + 7)
 	body.BackgroundTransparency = 1
 	body.ClipsDescendants = true
 	body.ZIndex = 26
@@ -280,8 +373,12 @@ function SidePanel.create(props: {
 		panel = panel,
 		header = header,
 		titleLabel = titleLabel,
+		headerBadgeLabel = headerBadgeLabel,
+		capacityFill = capacityFill,
+		capacityText = capacityText,
 		counterLabel = counterLabel,
 		searchBox = searchBox,
+		leftRail = leftRail,
 		rightRail = rightRail,
 		body = body,
 		setVisible = setVisible,

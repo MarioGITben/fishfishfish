@@ -8,6 +8,9 @@ export type StationInfo = {
 	displayName: string,
 	icon: string,
 	subtitle: string,
+	badgeText: string,
+	features: { string },
+	locationLabel: string,
 	color: Color3,
 	landmarkName: string?,
 	frontOffset: Vector3,
@@ -21,6 +24,13 @@ local List: { StationInfo } = {
 		displayName = "My Harbor Plot",
 		icon = "🏠",
 		subtitle = "Your Market Stall, Aquarium & Auto-Rods",
+		badgeText = "HOME BASE",
+		features = {
+			"🏪 Market Stall: Stock & Sell Fish",
+			"🐟 Aquarium: Displays Swimmers",
+			"🎣 Auto-Rods: Passive Fishing Ready",
+		},
+		locationLabel = "West Harbor Coast",
 		color = Color3.fromRGB(48, 196, 98),
 		landmarkName = nil, -- Resolved dynamically to player's own PlotSpawn
 		frontOffset = Vector3.new(0, 3.2, 0),
@@ -32,6 +42,13 @@ local List: { StationInfo } = {
 		displayName = "Harbor Plaza",
 		icon = "⚓",
 		subtitle = "Harbor Shop, Demand Board & Leaderboards",
+		badgeText = "TOWN SQUARE",
+		features = {
+			"🛒 Harbor Shop: Rods, Bags & Boats",
+			"📈 Demand Board: Hot Fish Bonuses",
+			"🏆 Leaderboards: Global & Server",
+		},
+		locationLabel = "Central Harbor Plaza",
 		color = Color3.fromRGB(246, 178, 38),
 		landmarkName = nil, -- Central courtyard hub pad directly between Shop & Leaderboards!
 		frontOffset = Vector3.new(0, 3.2, 0),

@@ -246,28 +246,27 @@ updateAutoTapChip = function()
 			end
 
 			if not isPC then
-				autoFishToggleBtn.Size = UDim2.fromOffset(104, 24)
+				autoFishToggleBtn.Size = UDim2.fromOffset(106, 26)
 				autoFishToggleBtn.TextSize = 10
 				autoFishToggleBtn.AnchorPoint = Vector2.new(0, 0)
 				autoFishToggleBtn.Position = UDim2.new(0, 10, 0, mobileTopY)
 			else
-				autoFishToggleBtn.Size = UDim2.fromOffset(232, 32)
+				autoFishToggleBtn.Size = UDim2.fromOffset(188, 30)
 				autoFishToggleBtn.TextSize = 11
-				if phase == "Biting" then
-					autoFishToggleBtn.AnchorPoint = Vector2.new(0.5, 1)
-					autoFishToggleBtn.Position = UDim2.new(0.5, 0, 1, -184)
-				elseif cooldownPill and cooldownPill.Visible then
-					autoFishToggleBtn.AnchorPoint = Vector2.new(0.5, 1)
-					autoFishToggleBtn.Position = UDim2.new(0.5, 0, 1, -134)
-				else
-					autoFishToggleBtn.AnchorPoint = Vector2.new(0.5, 1)
-					autoFishToggleBtn.Position = UDim2.new(0.5, 0, 1, -104)
-				end
+				local baseY = if phase == "Biting" then -182 elseif cooldownPill and cooldownPill.Visible then -132 else -100
+				autoFishToggleBtn.AnchorPoint = Vector2.new(1, 1)
+				autoFishToggleBtn.Position = UDim2.new(0.5, -4, 1, baseY)
+			end
+			local afStroke = autoFishToggleBtn:FindFirstChildOfClass("UIStroke")
+			if afStroke then
+				afStroke.Color = if autoFishEnabled and heldRodId ~= nil and autoFishStatus ~= "NO_ROD"
+					then Color3.fromRGB(92, 238, 148)
+					else Palette.HudGlass.Border
 			end
 		end
 	end
 
-	-- Clickable Standalone Auto-Catch Filter Pill (shown cleanly above Auto-Fish whenever holding a Rod & not mid-bite!)
+	-- Clickable Standalone Auto-Catch Filter Pill (side-by-side right of Auto-Fish on PC!)
 	if autoFishFilterBtn then
 		local showFilterInfo = (not snap.hudDimmed) and (not snap.hudHidden) and (hasRodInHand or isFishingNow or autoFishEnabled) and (phase ~= "Biting")
 		autoFishFilterBtn.Visible = showFilterInfo
@@ -283,26 +282,30 @@ updateAutoTapChip = function()
 						autoFishFilterBtn.Text = string.format("🎯 %s", summary)
 					end
 				elseif autoFishSkippedCount > 0 then
-					autoFishFilterBtn.Text = string.format("🎯 Filter: %s • %d skipped", summary, autoFishSkippedCount)
+					autoFishFilterBtn.Text = string.format("🎯 %s • %d", summary, autoFishSkippedCount)
 				else
 					autoFishFilterBtn.Text = string.format("🎯 Filter: %s", summary)
 				end
-				autoFishFilterBtn.BackgroundColor3 = Palette.Colors.HarborBrassDark
+				autoFishFilterBtn.BackgroundColor3 = Palette.HarborModal.CardGold
 			else
-				autoFishFilterBtn.Text = if isPC then "🎯 Auto-Catch Filter" else "🎯 Filter"
-				autoFishFilterBtn.BackgroundColor3 = Palette.Colors.PanelDark
+				autoFishFilterBtn.Text = if isPC then "🎯 Catch Filter" else "🎯 Filter"
+				autoFishFilterBtn.BackgroundColor3 = Palette.HudGlass.Bg
+			end
+			local cfStroke = autoFishFilterBtn:FindFirstChildOfClass("UIStroke")
+			if cfStroke then
+				cfStroke.Color = if isFilterActive then Palette.HarborModal.BrassGold else Palette.HudGlass.Border
 			end
 			if not isPC then
-				autoFishFilterBtn.Size = UDim2.fromOffset(118, 24)
+				autoFishFilterBtn.Size = UDim2.fromOffset(118, 26)
 				autoFishFilterBtn.TextSize = 10
 				autoFishFilterBtn.AnchorPoint = Vector2.new(0, 0)
-				autoFishFilterBtn.Position = UDim2.new(0, 118, 0, mobileTopY)
+				autoFishFilterBtn.Position = UDim2.new(0, 120, 0, mobileTopY)
 			else
-				autoFishFilterBtn.Size = UDim2.fromOffset(236, 26)
+				autoFishFilterBtn.Size = UDim2.fromOffset(158, 30)
 				autoFishFilterBtn.TextSize = 11
-				local baseY = if cooldownPill and cooldownPill.Visible then -170 else -140
-				autoFishFilterBtn.AnchorPoint = Vector2.new(0.5, 1)
-				autoFishFilterBtn.Position = UDim2.new(0.5, 0, 1, baseY)
+				local baseY = if cooldownPill and cooldownPill.Visible then -132 else -100
+				autoFishFilterBtn.AnchorPoint = Vector2.new(0, 1)
+				autoFishFilterBtn.Position = UDim2.new(0.5, 4, 1, baseY)
 			end
 		end
 	end
@@ -905,41 +908,42 @@ function FishingController.Init()
 	biteBarBtn.Visible = false
 	biteBarScale = biteBarBtn:FindFirstChildOfClass("UIScale") :: UIScale
 
-	-- Primary Lv.1+ Player Auto-Fishing Toggle Pill (centered cleanly above FlexHotbar & BiteTimingBar — Auto-Tap removed!)
-	autoFishToggleBtn = ChunkyUI.createGlossyButton({
-		name = "AutoFishToggle",
-		text = "🤖 AUTO-FISH: OFF",
-		size = UDim2.fromOffset(232, 32),
-		position = UDim2.new(0.5, 0, 1, -104),
-		anchorPoint = Vector2.new(0.5, 1),
-		color = Palette.Colors.PanelDark,
-		textSize = 11,
-		parent = biteBarGui,
-		zIndex = 16,
-		onClick = function()
-			setAutoFishEnabled(not autoFishEnabled)
-		end,
-	})
-	autoFishToggleBtn.Visible = false
+	local function makeFishingGlassPill(name: string, text: string, size: UDim2, onClick: () -> ()): TextButton
+		local btn = Instance.new("TextButton")
+		btn.Name = name
+		btn.Size = size
+		btn.BackgroundColor3 = Palette.HudGlass.Bg
+		btn.BackgroundTransparency = 0.16
+		btn.BorderSizePixel = 0
+		btn.AutoButtonColor = false
+		btn.FontFace = Palette.Fonts.Body
+		btn.Text = text
+		btn.TextColor3 = Palette.Colors.SailCream
+		btn.TextSize = 11
+		btn.TextTruncate = Enum.TextTruncate.AtEnd
+		btn.ZIndex = 16
+		btn.Visible = false
+		btn.Parent = biteBarGui
+		ChunkyUI.addCorner(btn, UDim.new(0, 8))
+		local st = ChunkyUI.addStroke(btn, 1.5, Palette.HudGlass.Border)
+		st.Transparency = 0.12
+		local sc = Instance.new("UIScale")
+		sc.Parent = btn
+		btn.Activated:Connect(onClick)
+		return btn
+	end
+
+	-- Primary Lv.1+ Player Auto-Fishing Glass Pill (side-by-side above FlexHotbar!)
+	autoFishToggleBtn = makeFishingGlassPill("AutoFishToggle", "🤖 AUTO-FISH: OFF", UDim2.fromOffset(188, 30), function()
+		setAutoFishEnabled(not autoFishEnabled)
+	end)
 	autoFishScale = autoFishToggleBtn:FindFirstChildOfClass("UIScale")
 
-	-- Clickable Standalone Auto-Catch Filter Pill (opens dedicated CatchFilter modal!)
-	autoFishFilterBtn = ChunkyUI.createGlossyButton({
-		name = "AutoFishFilterInfoChip",
-		text = "🎯 Auto-Catch Filter",
-		size = UDim2.fromOffset(236, 26),
-		position = UDim2.new(0.5, 0, 1, -140),
-		anchorPoint = Vector2.new(0.5, 1),
-		color = Palette.Colors.PanelDark,
-		textSize = 11,
-		parent = biteBarGui,
-		zIndex = 16,
-		onClick = function()
-			EffectsController.playSound("TabSwitch")
-			UIState.openMenu("CatchFilter")
-		end,
-	})
-	autoFishFilterBtn.Visible = false
+	-- Clickable Standalone Auto-Catch Filter Glass Pill
+	autoFishFilterBtn = makeFishingGlassPill("AutoFishFilterInfoChip", "🎯 Catch Filter", UDim2.fromOffset(158, 30), function()
+		EffectsController.playSound("TabSwitch")
+		UIState.openMenu("CatchFilter")
+	end)
 	autoFishFilterScale = autoFishFilterBtn:FindFirstChildOfClass("UIScale")
 
 	biteBarStroke = biteBarBtn:FindFirstChildOfClass("UIStroke")

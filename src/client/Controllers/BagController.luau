@@ -92,12 +92,40 @@ local HOTBAR_KEY_CODES = {
 local BagController = {}
 
 local panelHandle: SidePanel.SidePanelHandle
-local tabButtons: { [InvTab]: TextButton } = {}
+local leftNavTabs: { [InvTab]: { btn: TextButton, setActive: (boolean) -> () } } = {}
 local rarityPillButtons: { [string]: TextButton } = {}
 local activeTab: InvTab = "Fish"
 local activeRarityFilter = "All"
 local activeWeightFilter: BagWeightFilter = "All"
 local activeSortMode: SortMode = "Value"
+local inspectorPanel: Frame
+local inspectorVp: ViewportFrame
+local inspectorTitleLbl: TextLabel
+local inspectorBadgeLbl: TextLabel
+local inspectorCategoryLbl: TextLabel
+local inspectorSubBox: Frame
+local inspectorSubLbl: TextLabel
+local inspectorDeltaFrame: Frame
+local inspectorStatGrid: Frame
+local inspectorActionBtn: TextButton
+local inspectorActionFn: (() -> ())? = nil
+local subHeaderBar: Frame
+local subStatusPill: TextLabel
+local subSortBtn: TextButton
+local nonFishSortModes: { [InvTab]: number } = { Rods = 1, Boats = 1, Gear = 1, Titles = 1 }
+local inspectedRows: { { key: string, card: { frame: GuiObject, setSelected: (boolean) -> () }, data: any } } = {}
+local selectedInspectKey: string? = nil
+
+type InspectorMeta = {
+	badgeText: string?,
+	categoryText: string?,
+	deltaRows: { { label: string, current: string, nextVal: string? } }?,
+	statTiles: { { label: string, value: string, color: Color3? } }?,
+	ctaText: string?,
+	ctaColor: Color3?,
+	ctaClick: (() -> ())?,
+	itemBadge: string?,
+}
 local searchQuery = ""
 local selectedAutoSpot = 1
 local pendingCoachLockUid: string? = nil
@@ -431,6 +459,142 @@ local function attachInlineModelPreview(
 	end
 end
 
+local function applyInspectorSelection(key: string)
+	if not inspectorPanel then
+		return
+	end
+	local chosen: any = nil
+	for _, r in ipairs(inspectedRows) do
+		local isSel = (r.key == key)
+		r.card.setSelected(isSel)
+		if isSel then
+			chosen = r.data
+		end
+	end
+	if not chosen and #inspectedRows > 0 then
+		chosen = inspectedRows[1].data
+		inspectedRows[1].card.setSelected(true)
+		selectedInspectKey = inspectedRows[1].key
+	end
+	if not chosen then
+		return
+	end
+
+	local meta: InspectorMeta? = chosen.meta
+	inspectorTitleLbl.Text = chosen.title or "Item"
+
+	local badgeTxt = if meta and meta.badgeText then meta.badgeText else chosen.btnText
+	if badgeTxt and badgeTxt ~= "" then
+		inspectorBadgeLbl.Visible = true
+		inspectorBadgeLbl.Text = "  " .. badgeTxt .. "  "
+	else
+		inspectorBadgeLbl.Visible = false
+	end
+
+	local catTxt = if meta and meta.categoryText then meta.categoryText else (string.upper(tostring(activeTab)) .. " INSPECTOR")
+	inspectorCategoryLbl.Text = "  " .. catTxt .. "  "
+
+	-- Clear previous dynamic delta rows / stat tiles
+	for _, ch in ipairs(inspectorDeltaFrame:GetChildren()) do
+		if ch:IsA("Frame") then
+			ch:Destroy()
+		end
+	end
+	for _, ch in ipairs(inspectorStatGrid:GetChildren()) do
+		if ch:IsA("Frame") then
+			ch:Destroy()
+		end
+	end
+
+	if meta and meta.deltaRows and #meta.deltaRows > 0 then
+		inspectorDeltaFrame.Visible = true
+		inspectorStatGrid.Visible = false
+		inspectorSubBox.Visible = false
+		for idx, rowInfo in ipairs(meta.deltaRows) do
+			local rFrame = Instance.new("Frame")
+			rFrame.Name = "DeltaRow_" .. tostring(idx)
+			rFrame.Size = UDim2.new(1, 0, 0, 22)
+			rFrame.BackgroundColor3 = Palette.HarborModal.CardDark
+			rFrame.BorderSizePixel = 0
+			rFrame.LayoutOrder = idx
+			rFrame.ZIndex = 29
+			rFrame.Parent = inspectorDeltaFrame
+			ChunkyUI.addCorner(rFrame, UDim.new(0, 5))
+
+			ChunkyUI.createLabel({
+				name = "Lbl",
+				text = rowInfo.label,
+				size = UDim2.new(0.46, -6, 1, 0),
+				position = UDim2.fromOffset(8, 0),
+				textColor = Palette.HarborModal.MutedSlate,
+				textSize = 11,
+				font = Palette.Fonts.Body,
+				xAlign = Enum.TextXAlignment.Left,
+				parent = rFrame,
+				zIndex = 30,
+			})
+
+			local valStr = if rowInfo.nextVal and rowInfo.nextVal ~= ""
+				then (rowInfo.current .. " → " .. rowInfo.nextVal)
+				else rowInfo.current
+			ChunkyUI.createLabel({
+				name = "Val",
+				text = valStr,
+				size = UDim2.new(0.54, -8, 1, 0),
+				position = UDim2.new(0.46, 0, 0, 0),
+				textColor = if rowInfo.nextVal then Color3.fromRGB(108, 238, 146) else Color3.new(1, 1, 1),
+				textSize = 11,
+				font = Palette.Fonts.Body,
+				xAlign = Enum.TextXAlignment.Right,
+				parent = rFrame,
+				zIndex = 30,
+			})
+		end
+	elseif meta and meta.statTiles and #meta.statTiles > 0 then
+		inspectorDeltaFrame.Visible = false
+		inspectorStatGrid.Visible = true
+		inspectorSubBox.Visible = false
+		for idx, tileInfo in ipairs(meta.statTiles) do
+			ChunkyUI.createInspectorStatTile({
+				name = "StatTile_" .. tostring(idx),
+				label = tileInfo.label,
+				value = tileInfo.value,
+				valueColor = tileInfo.color,
+				parent = inspectorStatGrid,
+				zIndex = 29,
+				layoutOrder = idx,
+			})
+		end
+	else
+		inspectorDeltaFrame.Visible = false
+		inspectorStatGrid.Visible = false
+		inspectorSubBox.Visible = true
+		inspectorSubLbl.Text = chosen.subtitle or ""
+	end
+
+	local ctaTxt = if meta and meta.ctaText then meta.ctaText else chosen.btnText
+	local ctaCol = if meta and meta.ctaColor then meta.ctaColor else chosen.btnColor
+	local ctaCb = if meta and meta.ctaClick ~= nil then meta.ctaClick else chosen.onClick
+	if ctaTxt and ctaTxt ~= "" then
+		inspectorActionBtn.Visible = true
+		inspectorActionBtn.Text = ctaTxt
+		inspectorActionBtn.BackgroundColor3 = ctaCol or Palette.Colors.Success
+		inspectorActionFn = ctaCb
+		inspectorActionBtn.Active = (ctaCb ~= nil)
+	else
+		inspectorActionBtn.Visible = false
+		inspectorActionFn = nil
+	end
+
+	if chosen.previewSpec then
+		local model, viewDir, zoomMult = ShopPreviewBuilder.build(chosen.previewSpec)
+		if model then
+			local center, dist, baseDir = ChunkyUI.setViewportModel(inspectorVp, model, viewDir, (zoomMult or 1) * 1.12)
+			ChunkyUI.bindViewportDragSpin(inspectorVp, center, dist, baseDir)
+		end
+	end
+end
+
 local function makeActionRow(
 	order: number,
 	title: string,
@@ -440,51 +604,73 @@ local function makeActionRow(
 	accentColor: Color3?,
 	onClick: (() -> ())?,
 	previewSpec: ShopPreviewBuilder.PreviewSpec?,
-	previewAccent: Color3?
+	previewAccent: Color3?,
+	meta: InspectorMeta?
 )
 	local hasPreview = previewSpec ~= nil
-	local rowH = if hasPreview then 76 else 68
-	local leftPad = if hasPreview then 80 else 12
-	local rightPad = if btnText ~= "" then 124 else 14
+	local rowH = if hasPreview then 72 else 64
+	local leftPad = if hasPreview then 78 else 12
+	local rightPad = if btnText ~= "" then 106 else 14
+	local rowKey = activeTab .. "_" .. tostring(order) .. "_" .. title
 
-	local row = ChunkyUI.createPanel({
+	local card = ChunkyUI.createModalCard({
 		name = "InvRow_" .. tostring(order),
-		size = UDim2.new(1, -8, 0, rowH),
-		position = UDim2.new(0, 0, 0, 0),
-		bgColor = Palette.Colors.DarkCardBg,
-		cornerRadius = UDim.new(0, 11),
-		strokeColor = accentColor or Palette.Colors.OutlineDark,
-		strokeThickness = if accentColor then 2.4 else 2.2,
+		size = UDim2.new(1, -6, 0, rowH),
+		bgColor = Palette.HarborModal.CardBg,
+		borderColor = accentColor or Palette.HarborModal.CardBorder,
 		parent = listScroll,
 		zIndex = 27,
+		clickable = true,
+		onClick = function()
+			selectedInspectKey = rowKey
+			applyInspectorSelection(rowKey)
+		end,
 	})
+	local row = card.frame
 	row.LayoutOrder = order
 
+	table.insert(inspectedRows, {
+		key = rowKey,
+		card = card,
+		data = {
+			title = title,
+			subtitle = subtitle,
+			btnText = btnText,
+			btnColor = btnColor,
+			accentColor = accentColor,
+			onClick = onClick,
+			previewSpec = previewSpec,
+			previewAccent = previewAccent,
+			meta = meta,
+		},
+	})
+
 	if previewSpec then
-		attachInlineModelPreview(row, previewSpec, previewAccent or accentColor or Palette.Colors.HeaderSky, 62, false)
+		attachInlineModelPreview(row, previewSpec, previewAccent or accentColor or Palette.Colors.HeaderSky, 58, false)
 	end
 
 	local tLbl = ChunkyUI.createLabel({
 		name = "Title",
 		text = title,
 		size = UDim2.new(1, -(leftPad + rightPad), 0, 22),
-		position = UDim2.new(0, leftPad, 0, if hasPreview then 10 else 8),
+		position = UDim2.new(0, leftPad, 0, if hasPreview then 9 else 8),
 		textColor = Palette.Colors.SailCream,
-		textSize = 15,
+		textSize = 14,
+		font = Palette.Fonts.Body,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = row,
 		zIndex = 28,
-		stroke = true,
 	})
 	tLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
 	local sLbl = ChunkyUI.createLabel({
 		name = "Sub",
 		text = subtitle,
-		size = UDim2.new(1, -(leftPad + rightPad), 0, 34),
-		position = UDim2.new(0, leftPad, 0, if hasPreview then 34 else 31),
-		textColor = Palette.Colors.DarkMutedText,
+		size = UDim2.new(1, -(leftPad + rightPad), 0, 32),
+		position = UDim2.new(0, leftPad, 0, if hasPreview then 33 else 30),
+		textColor = Palette.HarborModal.MutedSlate,
 		textSize = 11,
+		font = Palette.Fonts.Body,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = row,
 		zIndex = 28,
@@ -495,14 +681,21 @@ local function makeActionRow(
 		ChunkyUI.createGlossyButton({
 			name = "ActBtn",
 			text = btnText,
-			size = UDim2.fromOffset(104, 42),
+			size = UDim2.fromOffset(88, 32),
 			position = UDim2.new(1, -10, 0.5, 0),
 			anchorPoint = Vector2.new(1, 0.5),
 			color = btnColor,
-			textSize = 13,
+			font = Palette.Fonts.Body,
+			textSize = 11,
 			parent = row,
 			zIndex = 28,
-			onClick = onClick,
+			onClick = function()
+				selectedInspectKey = rowKey
+				applyInspectorSelection(rowKey)
+				if onClick then
+					onClick()
+				end
+			end,
 		})
 	end
 end
@@ -662,14 +855,11 @@ local function refreshHotbarTray(state: any)
 	if not hotbarTray or #hotbarSlotsUI < 5 then
 		return
 	end
-	local showTray = (activeTab == "Fish" or activeTab == "Rods")
-	hotbarTray.Visible = showTray
-	if not showTray then
-		return
-	end
+	hotbarTray.Visible = true
 
 	local isRodsTab = (activeTab == "Rods")
-	hotbarTray.Position = if isRodsTab then UDim2.new(0, 0, 1, -76) else UDim2.new(0, 0, 1, -142)
+	local isFishTab = (activeTab == "Fish")
+	hotbarTray.Position = if isFishTab then UDim2.new(0, 0, 1, -142) else UDim2.new(0, 0, 1, -70)
 
 	-- Contextual header hint (unless an error toast is actively flashing)
 	if os.clock() >= hotbarErrorFlashUntil then
@@ -681,6 +871,15 @@ local function refreshHotbarTray(state: any)
 				hotbarHintLbl.Text = "Slot [1] is locked to your Fishing Rod • Equip any Rod above!"
 				hotbarHintLbl.TextColor3 = Palette.Colors.SeafoamRim
 			end
+		elseif activeTab == "Boats" then
+			hotbarHintLbl.Text = "Slot [1] Rod • Equip or recall any Boat above!"
+			hotbarHintLbl.TextColor3 = Palette.HarborModal.MutedSlate
+		elseif activeTab == "Gear" then
+			hotbarHintLbl.Text = "Slot [1] Rod • Gear passive effects active on plot & bag!"
+			hotbarHintLbl.TextColor3 = Palette.HarborModal.MutedSlate
+		elseif activeTab == "Titles" then
+			hotbarHintLbl.Text = "Slot [1] Rod • Equip or unequip titles to display overhead!"
+			hotbarHintLbl.TextColor3 = Palette.HarborModal.MutedSlate
 		elseif selectedUid then
 			local selOddsStr = ""
 			if type(state.bagContents) == "table" then
@@ -724,7 +923,7 @@ local function refreshHotbarTray(state: any)
 	if s1.lastFishKey ~= rodKey then
 		s1.lastFishKey = rodKey
 		local rodModel, viewDir, zoomMult = ShopPreviewBuilder.build({ kind = "Rod", id = rodInfo.id, level = rodLvl })
-		ChunkyUI.setViewportModel(s1.vp, rodModel, viewDir, zoomMult * 1.04)
+		ChunkyUI.setViewportModel(s1.vp, rodModel, viewDir, zoomMult * 0.98)
 	end
 	s1.lockOrClearLbl.Visible = true
 	s1.lockOrClearLbl.Text = "🔒"
@@ -1091,25 +1290,19 @@ function BagController.refresh(state: any)
 	end
 	lastBagSignature = computeBagSignature(state)
 
-	-- Clean Dark Voxel category tab styling
-	local tabAccentById: { [string]: Color3 } = {
-		Fish = Palette.Colors.HeaderSky,
-		Rods = Palette.Colors.DockWood,
-		Boats = Palette.Colors.Success,
-		Gear = Palette.Colors.HeaderPurple,
-		Titles = Palette.Colors.HeaderGold,
-	}
-	local hasNewTitle = Players.LocalPlayer:GetAttribute("HasNewTitle") == true
-	for tId, btn in pairs(tabButtons) do
-		ChunkyUI.styleTabButton(btn, tId == activeTab, tabAccentById[tId] or Palette.Colors.HeaderSky, "Bottom")
-		if tId == "Titles" then
-			ChunkyUI.setTabDot(btn, hasNewTitle and activeTab ~= "Titles", Palette.Colors.Success)
-		end
+	-- Wood-and-Brass Left Nav Rail styling
+	for tId, tab in pairs(leftNavTabs) do
+		tab.setActive(tId == activeTab)
 	end
 
 	local cap = math.max(1, tonumber(state.bagCapacity) or 5)
 	local bagCount = tonumber(state.bagCount) or 0
-	panelHandle.titleLabel.Text = string.format("Inventory  (%d / %d)", bagCount, cap)
+	if panelHandle.capacityText then
+		panelHandle.capacityText.Text = string.format("(%d / %d)", bagCount, cap)
+	end
+	if panelHandle.capacityFill then
+		panelHandle.capacityFill.Size = UDim2.new(math.clamp(bagCount / cap, 0, 1), 0, 1, 0)
+	end
 
 	local isFishTab = (activeTab == "Fish")
 	fishControlsRow.Visible = isFishTab
@@ -1119,19 +1312,25 @@ function BagController.refresh(state: any)
 	fishFooterHolder.Visible = isFishTab
 	fishGridScroll.Visible = isFishTab
 	listScroll.Visible = not isFishTab
+	if subHeaderBar then
+		subHeaderBar.Visible = not isFishTab
+	end
 
-	local isRodsTab = (activeTab == "Rods")
 	if isFishTab then
-		-- Dedicated standalone CatchFilter GUI frees 100% of Inventory vertical grid space!
-		local topOffset = 104
+		local topOffset = 66
 		fishGridScroll.Position = UDim2.new(0, 0, 0, topOffset)
 		fishGridScroll.Size = UDim2.new(1, 0, 1, -(topOffset + 132))
-	elseif isRodsTab then
-		listScroll.Position = UDim2.new(0, 0, 0, 42)
-		listScroll.Size = UDim2.new(1, 0, 1, -124)
+		if inspectorPanel then
+			inspectorPanel.Visible = false
+		end
 	else
-		listScroll.Position = UDim2.new(0, 0, 0, 42)
-		listScroll.Size = UDim2.new(1, 0, 1, -44)
+		listScroll.Position = UDim2.new(0, 0, 0, 36)
+		listScroll.Size = UDim2.new(0.58, -6, 1, -110)
+		if inspectorPanel then
+			inspectorPanel.Position = UDim2.new(0.58, 6, 0, 36)
+			inspectorPanel.Size = UDim2.new(0.42, -6, 1, -110)
+			inspectorPanel.Visible = true
+		end
 	end
 
 	local prevFishScroll = fishGridScroll.CanvasPosition
@@ -1139,6 +1338,7 @@ function BagController.refresh(state: any)
 	-- Zero-Reload Fish Cache: NEVER destroy fishGridScroll cards here! Only clear listScroll when rendering non-Fish tabs.
 	if not isFishTab then
 		stopInvHoverSpin()
+		table.clear(inspectedRows)
 		clearContainerChildren(listScroll)
 	end
 	local disabledCol = Color3.fromRGB(48, 54, 68)
@@ -1381,31 +1581,15 @@ function BagController.refresh(state: any)
 		local potBonus = if type(activeBoost) == "table" and (tonumber(activeBoost.expiresAt) or 0) > os.time()
 			then math.max(0, tonumber(activeBoost.bonus) or 0)
 			else 0
-		order += 1
-		local luckBanner = ChunkyUI.createPanel({
-			name = "TotalLuckBanner",
-			size = UDim2.new(1, -8, 0, 38),
-			position = UDim2.new(0, 0, 0, 0),
-			bgColor = Palette.Colors.DarkInnerBg,
-			cornerRadius = UDim.new(0, 10),
-			strokeColor = if potBonus > 0 then Palette.Colors.Success else Palette.Colors.HeaderSky,
-			strokeThickness = 2.0,
-			parent = listScroll,
-			zIndex = 27,
-		})
-		luckBanner.LayoutOrder = order
-		local potStr = if potBonus > 0 then string.format(" (+%.2f 🧪 Potion!)", potBonus) else ""
-		ChunkyUI.createLabel({
-			name = "LuckText",
-			text = string.format("🍀 Total Luck: x%.2f%s  •  Equip or permanently upgrade owned rods below!", eqStats.luck + potBonus, potStr),
-			size = UDim2.new(1, -16, 1, 0),
-			position = UDim2.new(0, 8, 0, 0),
-			textColor = if potBonus > 0 then Color3.fromRGB(142, 255, 178) else Palette.Colors.SeafoamRim,
-			textSize = 12,
-			parent = luckBanner,
-			zIndex = 28,
-			stroke = true,
-		})
+
+		local potStr = if potBonus > 0 then string.format(" (+%.2f 🧪)", potBonus) else ""
+		subStatusPill.Text = string.format("  🍀 Total Luck: x%.2f%s  ", eqStats.luck + potBonus, potStr)
+		subStatusPill.BackgroundColor3 = if potBonus > 0 then Color3.fromRGB(26, 86, 56) else Color3.fromRGB(24, 68, 52)
+		subStatusPill.TextColor3 = Color3.fromRGB(132, 246, 168)
+
+		local rodSortIdx = nonFishSortModes.Rods or 1
+		local rodSortLabels = { "Sort: Power ↓", "Sort: Luck ↓", "Sort: Level ↓" }
+		subSortBtn.Text = rodSortLabels[rodSortIdx] or rodSortLabels[1]
 
 		local ownedRods = {}
 		for _, rod in ipairs(RodsConfig.List) do
@@ -1419,173 +1603,105 @@ function BagController.refresh(state: any)
 			if aEq ~= bEq then
 				return aEq
 			end
-			return a.order < b.order
+			local aLvl = math.clamp(math.floor(tonumber(rodLevels[a.id]) or 1), 1, RodsConfig.MaxUpgradeLevel)
+			local bLvl = math.clamp(math.floor(tonumber(rodLevels[b.id]) or 1), 1, RodsConfig.MaxUpgradeLevel)
+			if rodSortIdx == 2 then
+				return RodsConfig.getRodStats(a.id, aLvl).luck > RodsConfig.getRodStats(b.id, bLvl).luck
+			elseif rodSortIdx == 3 then
+				if aLvl ~= bLvl then
+					return aLvl > bLvl
+				end
+			end
+			return a.order > b.order
 		end)
 
+		local playerLevel = math.max(1, math.floor(tonumber(state.level) or 1))
 		for _, rod in ipairs(ownedRods) do
 			order += 1
-			local eq = state.equippedRod == rod.id
+			local eq = (state.equippedRod == rod.id)
 			local rLvl = math.clamp(math.floor(tonumber(rodLevels[rod.id]) or 1), 1, RodsConfig.MaxUpgradeLevel)
 			local rStats = RodsConfig.getRodStats(rod.id, rLvl)
-			local rChallenge = RodsConfig.getCatchChallenge("Epic", rod.id, rLvl, false)
+			local curMythicCh = RodsConfig.getCatchChallenge("Mythic", rod.id, rLvl, false)
 			local upgCost = RodsConfig.getUpgradeCost(rod.id, rLvl)
-			local lvlBadge = if rLvl >= RodsConfig.MaxUpgradeLevel then " ★MAX" else string.format(" Lv.%d", rLvl)
-
-			local isRodSel = (selectedRodId == rod.id)
-			local row = ChunkyUI.createPanel({
-				name = "RodRow_" .. rod.id,
-				size = UDim2.new(1, -8, 0, 86),
-				position = UDim2.new(0, 0, 0, 0),
-				bgColor = if isRodSel then Palette.Colors.CardHoverBg else Palette.Colors.DarkCardBg,
-				cornerRadius = UDim.new(0, 11),
-				strokeColor = if eq then Palette.Colors.HarborBrass elseif isRodSel then Palette.Colors.SeafoamRim else Palette.Colors.OutlineDark,
-				strokeThickness = if eq or isRodSel then 2.6 else 2.2,
-				parent = listScroll,
-				zIndex = 27,
-			})
-			row.LayoutOrder = order
-
-			attachInlineModelPreview(
-				row,
-				{ kind = "Rod", id = rod.id, level = rLvl },
-				if eq then Palette.Colors.HarborBrass else (rod.color or Palette.Colors.HeaderSky),
-				68,
-				false
-			)
-
-			-- Tapping anywhere on the left info area selects this rod so you can also tap Slot [1] in the Hotbar tray to equip!
-			local selectArea = Instance.new("TextButton")
-			selectArea.Name = "SelectRodArea"
-			selectArea.Size = UDim2.new(1, -196, 1, 0)
-			selectArea.Position = UDim2.new(0, 0, 0, 0)
-			selectArea.BackgroundTransparency = 1
-			selectArea.Text = ""
-			selectArea.ZIndex = 31
-			selectArea.Parent = row
-			selectArea.Activated:Connect(function()
-				EffectsController.playSound("TabSwitch")
-				selectedRodId = if selectedRodId == rod.id then nil else rod.id
-				BagController.refresh(State.get())
-			end)
-
-			local titleLbl = ChunkyUI.createLabel({
-				name = "Title",
-				text = "🎣 " .. rod.displayName .. lvlBadge,
-				size = UDim2.new(1, -278, 0, 22),
-				position = UDim2.new(0, 86, 0, 8),
-				textColor = if rLvl >= RodsConfig.MaxUpgradeLevel then Palette.Colors.HarborBrass else Palette.Colors.SailCream,
-				textSize = 15,
-				xAlign = Enum.TextXAlignment.Left,
-				parent = row,
-				zIndex = 28,
-				stroke = true,
-			})
-			titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
-
-			local subTxt: string
-			local playerLevel = math.max(1, math.floor(tonumber(state.level) or 1))
 			local upgLockMsg = if upgCost then Progression.describeLock("RodUpgrade", upgCost.nextLevel, playerLevel) else nil
-			local autoLabel = string.format("🤖 Auto-Fish %.2fs", RodsConfig.getAutoFishReelInterval(rod.id, rLvl))
+			local autoSpd = RodsConfig.getAutoFishReelInterval(rod.id, rLvl)
+			local lvlTag = if rLvl >= RodsConfig.MaxUpgradeLevel then "★MAX" else string.format("LV.%d", rLvl)
+
+			local deltaRows: { { label: string, current: string, nextVal: string? } } = {}
+			local ctaText = "★ MAX LEVEL"
+			local ctaColor = Palette.HarborModal.BrassGold
+			local ctaClick: (() -> ())? = nil
+			local inspBadge = "★ MAX LEVEL"
+
 			if upgCost then
 				local nextStats = RodsConfig.getRodStats(rod.id, upgCost.nextLevel)
 				local nextChallenge = RodsConfig.getCatchChallenge("Mythic", rod.id, upgCost.nextLevel, false)
-				local curMythicCh = RodsConfig.getCatchChallenge("Mythic", rod.id, rLvl, false)
-				subTxt = string.format(
-					"Luck %.2f→%.2f • Power x%.2f→x%.2f • Mythic Hold %d%%→%d%% • %s%s",
-					rStats.luck,
-					nextStats.luck,
-					curMythicCh.tapPower,
-					nextChallenge.tapPower,
-					curMythicCh.holdChancePct,
-					nextChallenge.holdChancePct,
-					autoLabel,
-					if upgLockMsg then (" • 🔒 " .. upgLockMsg) else ""
-				)
-			else
-				local curMythicCh = RodsConfig.getCatchChallenge("Mythic", rod.id, rLvl, false)
-				subTxt = string.format(
-					"Luck x%.2f • Power x%.2f • Mythic Hold %d%% • %s",
-					rStats.luck,
-					curMythicCh.tapPower,
-					curMythicCh.holdChancePct,
-					autoLabel
-				)
-			end
-			local subLbl = ChunkyUI.createLabel({
-				name = "Sub",
-				text = subTxt,
-				size = UDim2.new(1, -278, 0, 42),
-				position = UDim2.new(0, 86, 0, 32),
-				textColor = Palette.Colors.DarkMutedText,
-				textSize = 11,
-				xAlign = Enum.TextXAlignment.Left,
-				parent = row,
-				zIndex = 28,
-			})
-			subLbl.TextWrapped = true
+				local nextAutoSpd = RodsConfig.getAutoFishReelInterval(rod.id, upgCost.nextLevel)
+				inspBadge = string.format("LV.%d → LV.%d", rLvl, upgCost.nextLevel)
+				table.insert(deltaRows, {
+					label = "↑ Luck",
+					current = string.format("%.2f", rStats.luck),
+					nextVal = string.format("%.2f", nextStats.luck),
+				})
+				table.insert(deltaRows, {
+					label = "↑ Power",
+					current = string.format("x%.2f", curMythicCh.tapPower),
+					nextVal = string.format("x%.2f", nextChallenge.tapPower),
+				})
+				table.insert(deltaRows, {
+					label = "↑ Mythic Hold",
+					current = string.format("%d%%", curMythicCh.holdChancePct),
+					nextVal = string.format("%d%%", nextChallenge.holdChancePct),
+				})
+				table.insert(deltaRows, {
+					label = "↑ Auto-Fish",
+					current = string.format("%.2fs", autoSpd),
+					nextVal = string.format("%.2fs", nextAutoSpd),
+				})
 
-			ChunkyUI.createGlossyButton({
-				name = "EquipHandBtn",
-				text = if eq then "IN HAND" else "EQUIP",
-				size = UDim2.fromOffset(78, 42),
-				position = UDim2.new(1, -106, 0.5, 0),
-				anchorPoint = Vector2.new(1, 0.5),
-				color = if eq then disabledCol else Palette.Colors.HeaderSky,
-				textSize = 12,
-				parent = row,
-				zIndex = 28,
-				onClick = if eq then nil else function()
+				if upgLockMsg then
+					ctaText = string.format("🔒 REQUIRES LV.%d", upgCost.requiredLevel)
+					ctaColor = disabledCol
+					ctaClick = function()
+						Net.get("BuyItem"):FireServer("RodUpgrade", rod.id)
+					end
+				else
+					local canAfford = (money >= upgCost.coins) and (pearls >= upgCost.pearls)
+					ctaText = "UPGRADE • " .. Format.money(upgCost.coins) .. (if upgCost.pearls > 0 then (" +" .. tostring(upgCost.pearls) .. "🦪") else "")
+					ctaColor = if canAfford then Palette.Colors.Success else disabledCol
+					ctaClick = function()
+						Net.get("BuyItem"):FireServer("RodUpgrade", rod.id)
+					end
+				end
+			else
+				table.insert(deltaRows, { label = "★ Luck", current = string.format("x%.2f", rStats.luck), nextVal = nil })
+				table.insert(deltaRows, { label = "★ Power", current = string.format("x%.2f", curMythicCh.tapPower), nextVal = nil })
+				table.insert(deltaRows, { label = "★ Mythic Hold", current = string.format("%d%%", curMythicCh.holdChancePct), nextVal = nil })
+				table.insert(deltaRows, { label = "★ Auto-Fish", current = string.format("%.2fs", autoSpd), nextVal = nil })
+			end
+
+			makeActionRow(
+				order,
+				string.format("%s (%s)", rod.displayName, lvlTag),
+				string.format("Luck x%.2f • Power x%.2f", rStats.luck, curMythicCh.tapPower),
+				if eq then "IN HAND" else "EQUIP",
+				if eq then Palette.HarborModal.BrassGold else Palette.Colors.HeaderSky,
+				if eq then Palette.HarborModal.BrassGold else nil,
+				if eq then nil else function()
 					selectedRodId = nil
 					Net.get("EquipRod"):FireServer(rod.id)
 				end,
-			})
-
-			if not upgCost then
-				ChunkyUI.createGlossyButton({
-					name = "UpgradeRodBtn",
-					text = "★ MAX",
-					size = UDim2.fromOffset(88, 42),
-					position = UDim2.new(1, -10, 0.5, 0),
-					anchorPoint = Vector2.new(1, 0.5),
-					color = Palette.Colors.HeaderGold,
-					textSize = 12,
-					parent = row,
-					zIndex = 28,
-					onClick = nil,
-				})
-			elseif upgLockMsg then
-				ChunkyUI.createGlossyButton({
-					name = "UpgradeRodBtn",
-					text = string.format("🔒 LV.%d", upgCost.requiredLevel),
-					size = UDim2.fromOffset(88, 42),
-					position = UDim2.new(1, -10, 0.5, 0),
-					anchorPoint = Vector2.new(1, 0.5),
-					color = disabledCol,
-					textSize = 11,
-					parent = row,
-					zIndex = 28,
-					onClick = function()
-						Net.get("BuyItem"):FireServer("RodUpgrade", rod.id)
-					end,
-				})
-			else
-				local canAfford = (money >= upgCost.coins) and (pearls >= upgCost.pearls)
-				local costTxt = "⚡ " .. Format.money(upgCost.coins) .. (if upgCost.pearls > 0 then ("\n+" .. tostring(upgCost.pearls) .. "🦪") else "")
-				ChunkyUI.createGlossyButton({
-					name = "UpgradeRodBtn",
-					text = costTxt,
-					size = UDim2.fromOffset(88, 42),
-					position = UDim2.new(1, -10, 0.5, 0),
-					anchorPoint = Vector2.new(1, 0.5),
-					color = if canAfford then Palette.Colors.Success else disabledCol,
-					textSize = 11,
-					parent = row,
-					zIndex = 28,
-					onClick = function()
-						Net.get("BuyItem"):FireServer("RodUpgrade", rod.id)
-					end,
-				})
-			end
+				{ kind = "Rod", id = rod.id, level = rLvl },
+				if eq then Palette.HarborModal.BrassGold else (rod.color or Palette.Colors.HeaderSky),
+				{
+					badgeText = inspBadge,
+					categoryText = "FISHING ROD",
+					deltaRows = deltaRows,
+					ctaText = ctaText,
+					ctaColor = ctaColor,
+					ctaClick = ctaClick,
+				}
+			)
 		end
 		if #ownedRods == 0 then
 			emptyLbl.Visible = true
@@ -1593,24 +1709,71 @@ function BagController.refresh(state: any)
 		end
 	elseif activeTab == "Boats" then
 		local order = 0
+		local eqBoatInfo = BoatsConfig.ById[state.equippedBoat or ""]
+		subStatusPill.Text = "  Active: " .. (if eqBoatInfo then eqBoatInfo.displayName else "None") .. "  "
+		subStatusPill.BackgroundColor3 = Color3.fromRGB(24, 58, 86)
+		subStatusPill.TextColor3 = Color3.fromRGB(116, 224, 255)
+
+		local boatSortIdx = nonFishSortModes.Boats or 1
+		local boatSortLabels = { "Sort: Cooler ↓", "Sort: Speed ↓" }
+		subSortBtn.Text = boatSortLabels[boatSortIdx] or boatSortLabels[1]
+
+		local ownedBoats = {}
 		for _, boat in ipairs(BoatsConfig.List) do
 			if state.boats and state.boats[boat.id] and matchesSearch(boat.displayName .. " " .. boat.description) then
-				order += 1
-				local eq = state.equippedBoat == boat.id
-				makeActionRow(
-					order,
-					"⛵ " .. boat.displayName,
-					string.format("+%d Cooler Slots • %s", boat.coolerBonus or 0, boat.description),
-					if eq then "DOCKED" else "EQUIP",
-					if eq then disabledCol else Palette.Colors.HeaderSky,
-					if eq then Palette.Colors.HarborBrass else nil,
-					if eq then nil else function()
-						Net.get("EquipBoat"):FireServer(boat.id)
-					end,
-					{ kind = "Boat", id = boat.id },
-					if eq then Palette.Colors.HarborBrass else (boat.accentColor or Palette.Colors.HeaderSky)
-				)
+				table.insert(ownedBoats, boat)
 			end
+		end
+		table.sort(ownedBoats, function(a, b)
+			if boatSortIdx == 2 then
+				return (a.speed or 0) > (b.speed or 0)
+			end
+			return (a.coolerBonus or 0) > (b.coolerBonus or 0)
+		end)
+
+		for _, boat in ipairs(ownedBoats) do
+			order += 1
+			local eq = (state.equippedBoat == boat.id)
+			local resistPct = math.floor((tonumber(boat.currentResistance) or 0) * 100 + 0.5)
+			local resistText = if resistPct >= 70 then "High Resist" elseif resistPct >= 40 then "Med Resist" else "Low Resist"
+			local lagoonVal = if (boat.lagoonBonus or 0) > 0
+				then string.format("+%d%%", math.floor(boat.lagoonBonus * 100 + 0.5))
+				else (tostring(boat.speed) .. " KTS")
+			local lagoonLbl = if (boat.lagoonBonus or 0) > 0 then "🌊 Lagoon" else "⛵ Speed"
+			local boostCat = if boat.boost then boat.boost.label else "OAR POWERED"
+
+			makeActionRow(
+				order,
+				boat.displayName,
+				string.format("+%d Cooler • %d Seats", boat.coolerBonus or 0, boat.seats or 1),
+				if eq then "DOCKED" else "EQUIP",
+				if eq then Palette.HarborModal.BrassGold else Palette.Colors.HeaderSky,
+				if eq then Palette.HarborModal.BrassGold else nil,
+				if eq then nil else function()
+					Net.get("EquipBoat"):FireServer(boat.id)
+				end,
+				{ kind = "Boat", id = boat.id },
+				if eq then Palette.HarborModal.BrassGold else (boat.accentColor or Palette.Colors.HeaderSky),
+				{
+					badgeText = if eq then "DOCKED AT PIER" else "OWNED BOAT",
+					categoryText = boostCat,
+					statTiles = {
+						{ label = "🧊 Cooler", value = "+" .. tostring(boat.coolerBonus or 0) .. " Slots", color = Color3.fromRGB(168, 226, 255) },
+						{ label = "👥 Seats", value = tostring(boat.seats or 1) .. (if (boat.seats or 1) == 1 then " Player" else " Players"), color = Color3.new(1, 1, 1) },
+						{ label = lagoonLbl, value = lagoonVal, color = Color3.fromRGB(116, 236, 168) },
+						{ label = "🌀 Whirlpool", value = resistText, color = Color3.fromRGB(246, 214, 128) },
+					},
+					ctaText = if eq then "RETURN TO DOCK" else "EQUIP BOAT",
+					ctaColor = if eq then Palette.Colors.Success else Palette.Colors.HeaderSky,
+					ctaClick = function()
+						if eq then
+							Net.get("ResetBoat"):FireServer()
+						else
+							Net.get("EquipBoat"):FireServer(boat.id)
+						end
+					end,
+				}
+			)
 		end
 		emptyLbl.Visible = (order == 0)
 		emptyLbl.Text = if searchQuery ~= ""
@@ -1620,18 +1783,35 @@ function BagController.refresh(state: any)
 		emptyLbl.Visible = false
 		local order = 0
 		local bagInfo = BagsConfig.ById[state.bag] or BagsConfig.List[1]
+		subStatusPill.Text = "  Active: " .. bagInfo.displayName .. "  "
+		subStatusPill.BackgroundColor3 = Color3.fromRGB(24, 58, 86)
+		subStatusPill.TextColor3 = Color3.fromRGB(116, 224, 255)
+		subSortBtn.Text = "Sort: Gear"
+
 		if matchesSearch(bagInfo.displayName .. " bag") then
 			order += 1
 			makeActionRow(
 				order,
-				"🎒 " .. bagInfo.displayName,
+				bagInfo.displayName,
 				string.format("Holds up to %d fish in your bag.", cap),
 				"ACTIVE",
 				disabledCol,
 				nil,
 				nil,
 				{ kind = "Bag", id = bagInfo.id },
-				bagInfo.color or Palette.Colors.DockWood
+				bagInfo.color or Palette.Colors.DockWood,
+				{
+					badgeText = "EQUIPPED BAG",
+					categoryText = "PORTABLE CARRY",
+					statTiles = {
+						{ label = "🎒 Capacity", value = tostring(bagCount) .. " / " .. tostring(cap) .. " Fish", color = Color3.fromRGB(168, 226, 255) },
+						{ label = "📍 Scope", value = "On Player", color = Color3.new(1, 1, 1) },
+						{ label = "⚡ Status", value = "Active", color = Color3.fromRGB(116, 236, 168) },
+						{ label = "🛒 Upgrade", value = "Harbor Shop", color = Color3.fromRGB(246, 214, 128) },
+					},
+					ctaText = "ACTIVE",
+					ctaColor = disabledCol,
+				}
 			)
 		end
 
@@ -1641,14 +1821,26 @@ function BagController.refresh(state: any)
 			order += 1
 			makeActionRow(
 				order,
-				string.format("🏪 Stall Lv.%d: %s", sLvl, stallInfo.label),
+				string.format("Stall Lv.%d: %s", sLvl, stallInfo.label),
 				string.format("Stacks %d/%d fish • Customers every %.1fs!", tonumber(state.stockCount) or 0, stallInfo.stockCapacity or 5, stallInfo.interval),
 				"LV." .. tostring(sLvl),
 				Palette.Colors.HeaderGold,
 				nil,
 				nil,
 				{ kind = "Stall", id = tostring(sLvl) },
-				Palette.Colors.HeaderGold
+				Palette.Colors.HeaderGold,
+				{
+					badgeText = "LEVEL " .. tostring(sLvl),
+					categoryText = "HARBOR MARKET STALL",
+					statTiles = {
+						{ label = "🐟 Stocked", value = string.format("%d / %d Fish", tonumber(state.stockCount) or 0, stallInfo.stockCapacity or 5), color = Color3.fromRGB(168, 226, 255) },
+						{ label = "⏱ Interval", value = string.format("%.1fs / Buyer", stallInfo.interval), color = Color3.fromRGB(116, 236, 168) },
+						{ label = "📍 Location", value = "Home Plot", color = Color3.new(1, 1, 1) },
+						{ label = "⭐ Tier", value = "Lv." .. tostring(sLvl), color = Color3.fromRGB(246, 214, 128) },
+					},
+					ctaText = "ACTIVE ON PLOT",
+					ctaColor = disabledCol,
+				}
 			)
 		end
 
@@ -1658,14 +1850,26 @@ function BagController.refresh(state: any)
 			order += 1
 			makeActionRow(
 				order,
-				"🪣 " .. bInfo.label,
+				bInfo.label,
 				string.format("Stores %d/%d passive fish from Auto Rods & Nets.", tonumber(state.bucketCount) or 0, bInfo.capacity),
 				"LV." .. tostring(bLvl),
 				Palette.Colors.HeaderSky,
 				nil,
 				nil,
 				{ kind = "Bucket", id = tostring(bLvl) },
-				Palette.Colors.HeaderSky
+				Palette.Colors.HeaderSky,
+				{
+					badgeText = "LEVEL " .. tostring(bLvl),
+					categoryText = "PASSIVE CATCH BUCKET",
+					statTiles = {
+						{ label = "🪣 Stored", value = string.format("%d / %d Fish", tonumber(state.bucketCount) or 0, bInfo.capacity), color = Color3.fromRGB(168, 226, 255) },
+						{ label = "🎣 Source", value = "Auto-Rods & Net", color = Color3.fromRGB(116, 236, 168) },
+						{ label = "📍 Location", value = "Home Plot", color = Color3.new(1, 1, 1) },
+						{ label = "⭐ Tier", value = "Lv." .. tostring(bLvl), color = Color3.fromRGB(246, 214, 128) },
+					},
+					ctaText = "ACTIVE ON PLOT",
+					ctaColor = disabledCol,
+				}
 			)
 		end
 
@@ -1677,14 +1881,29 @@ function BagController.refresh(state: any)
 				order += 1
 				makeActionRow(
 					order,
-					string.format("📦 %s (Lv.%d)", cInfo.label, chestLvl),
-					string.format("Stores %d/%d fish safely on your plot • Ghost Courier ready w/ Boat Lv.3+!", tonumber(state.chestCount) or 0, cInfo.capacity),
+					string.format("%s (Lv.%d)", cInfo.label, chestLvl),
+					string.format("Stores %d/%d fish safely on your plot • Ghost Courier ready!", tonumber(state.chestCount) or 0, cInfo.capacity),
 					"LV." .. tostring(chestLvl),
 					Palette.Colors.HarborBrass,
 					Palette.Colors.HarborBrass,
 					nil,
 					{ kind = "Chest", id = tostring(chestLvl) },
-					Palette.Colors.HarborBrass
+					Palette.Colors.HarborBrass,
+					{
+						badgeText = "LV." .. tostring(chestLvl) .. (if chestLvl < #HarborConfig.Chest.levels then (" → LV." .. tostring(chestLvl + 1)) else " MAX"),
+						categoryText = "PLOT STORAGE & COURIER",
+						statTiles = {
+							{ label = "📦 Storage", value = string.format("%d / %d Fish", tonumber(state.chestCount) or 0, cInfo.capacity), color = Color3.fromRGB(168, 226, 255) },
+							{ label = "👻 Courier", value = "Boat Lv.3+ Ready", color = Color3.fromRGB(116, 236, 168) },
+							{ label = "📍 Location", value = "Home Plot", color = Color3.new(1, 1, 1) },
+							{ label = "⭐ Tier", value = "Lv." .. tostring(chestLvl), color = Color3.fromRGB(246, 214, 128) },
+						},
+						ctaText = "OPEN CHEST",
+						ctaColor = Palette.Colors.Success,
+						ctaClick = function()
+							UIState.openMenu("Chest")
+						end,
+					}
 				)
 			end
 		end
@@ -1697,14 +1916,26 @@ function BagController.refresh(state: any)
 			local bonusPct = math.floor((tonumber(state.aquariumBonusPct) or 0) + 0.5)
 			makeActionRow(
 				order,
-				string.format("🐠 %s (Lv.%d)", aqInfo.label, aqLvl),
+				string.format("%s (Lv.%d)", aqInfo.label, aqLvl),
 				string.format("Displays %d/%d swimmers • +%d%% Market Sale Value Bonus!", tonumber(state.aquariumCount) or 0, aqInfo.capacity, bonusPct),
 				"LV." .. tostring(aqLvl),
 				Palette.Colors.SeafoamRim,
 				nil,
 				nil,
 				{ kind = "Aquarium", id = tostring(aqLvl) },
-				Palette.Colors.SeafoamRim
+				Palette.Colors.SeafoamRim,
+				{
+					badgeText = "LEVEL " .. tostring(aqLvl),
+					categoryText = "AQUARIUM SHOWCASE",
+					statTiles = {
+						{ label = "🐠 Swimmers", value = string.format("%d / %d Fish", tonumber(state.aquariumCount) or 0, aqInfo.capacity), color = Color3.fromRGB(168, 226, 255) },
+						{ label = "💰 Market Bonus", value = "+" .. tostring(bonusPct) .. "% Value", color = Color3.fromRGB(116, 236, 168) },
+						{ label = "📍 Location", value = "Home Plot", color = Color3.new(1, 1, 1) },
+						{ label = "⭐ Tier", value = "Lv." .. tostring(aqLvl), color = Color3.fromRGB(246, 214, 128) },
+					},
+					ctaText = "ACTIVE ON PLOT",
+					ctaColor = disabledCol,
+				}
 			)
 		end
 
@@ -1719,14 +1950,26 @@ function BagController.refresh(state: any)
 			order += 1
 			makeActionRow(
 				order,
-				string.format("🕸 Harbor Trawl Net & Offline (%dh Cap)", tonumber(state.offlineCapHours) or 2),
+				string.format("Harbor Trawl Net (%dh Cap)", tonumber(state.offlineCapHours) or 2),
 				netDesc,
-				if hasNet then ("SCOOP LV." .. tostring(netScoopLvl)) else "NONE",
+				if hasNet then ("LV." .. tostring(netScoopLvl)) else "NONE",
 				if hasNet then Palette.Colors.HeaderSky else disabledCol,
 				nil,
 				nil,
 				{ kind = "Net", id = if trawlCfg then trawlCfg.id else "HarborTrawlNet" },
-				if hasNet then Palette.Colors.HeaderSky else Palette.Colors.PixelBorder
+				if hasNet then Palette.Colors.HeaderSky else Palette.Colors.PixelBorder,
+				{
+					badgeText = if hasNet then ("SCOOP LV." .. tostring(netScoopLvl)) else "NOT OWNED",
+					categoryText = "OFFLINE FISHING NET",
+					statTiles = {
+						{ label = "🕸 Status", value = if hasNet then "Deployed" else "Not Owned", color = Color3.fromRGB(168, 226, 255) },
+						{ label = "⏱ Offline Cap", value = tostring(tonumber(state.offlineCapHours) or 2) .. " Hours", color = Color3.fromRGB(116, 236, 168) },
+						{ label = "📍 Location", value = "Home Pier", color = Color3.new(1, 1, 1) },
+						{ label = "⭐ Scoop", value = if hasNet then ("Lv." .. tostring(netScoopLvl)) else "—", color = Color3.fromRGB(246, 214, 128) },
+					},
+					ctaText = if hasNet then "ACTIVE ON PIER" else "VISIT HARBOR SHOP",
+					ctaColor = disabledCol,
+				}
 			)
 		end
 
@@ -1737,7 +1980,7 @@ function BagController.refresh(state: any)
 				order += 1
 				makeActionRow(
 					order,
-					string.format("%s %s (x%d)", pDef.icon, pDef.displayName, cnt),
+					string.format("%s (x%d)", pDef.displayName, cnt),
 					pDef.description,
 					if cnt > 0 then "DRINK" else "NONE",
 					if cnt > 0 then pDef.color else disabledCol,
@@ -1746,7 +1989,19 @@ function BagController.refresh(state: any)
 						Net.get("UsePotion"):FireServer(pDef.id)
 					end else nil,
 					{ kind = "Potion", id = pDef.id },
-					pDef.color
+					pDef.color,
+					{
+						badgeText = if cnt > 0 then ("OWNED x" .. tostring(cnt)) else "EMPTY",
+						categoryText = "LUCK CONSUMABLE",
+						statTiles = {
+							{ label = "🧪 Quantity", value = "x" .. tostring(cnt), color = Color3.fromRGB(168, 226, 255) },
+							{ label = "🍀 Effect", value = pDef.description, color = Color3.fromRGB(116, 236, 168) },
+							{ label = "📦 Source", value = "Daily Rewards", color = Color3.new(1, 1, 1) },
+							{ label = "⚡ Action", value = if cnt > 0 then "Ready" else "None Left", color = Color3.fromRGB(246, 214, 128) },
+						},
+						ctaText = if cnt > 0 then "DRINK POTION" else "NONE IN BAG",
+						ctaColor = if cnt > 0 then Palette.Colors.Success else disabledCol,
+					}
 				)
 			end
 		end
@@ -1760,147 +2015,92 @@ function BagController.refresh(state: any)
 		local rawTitleId = if type(state.equippedTitle) == "string" and state.equippedTitle ~= "" then state.equippedTitle else nil
 		local eqDef = if rawTitleId then TitlesConfig.ById[rawTitleId] else nil
 
-		order += 1
-		local banner = ChunkyUI.createPanel({
-			name = "EquippedTitleBanner",
-			size = UDim2.new(1, -8, 0, if eqDef then 64 else 46),
-			position = UDim2.new(0, 0, 0, 0),
-			bgColor = Palette.Colors.DarkInnerBg,
-			cornerRadius = UDim.new(0, 10),
-			strokeColor = if eqDef then eqDef.color else Palette.Colors.PixelBorder,
-			strokeThickness = 2.2,
-			parent = listScroll,
-			zIndex = 27,
-		})
-		banner.LayoutOrder = order
+		subStatusPill.Text = "  Equipped: " .. (if eqDef then eqDef.displayName else "None") .. "  "
+		subStatusPill.BackgroundColor3 = Color3.fromRGB(24, 58, 86)
+		subStatusPill.TextColor3 = Color3.fromRGB(116, 224, 255)
 
-		if eqDef then
-			local badgeBox = Instance.new("Frame")
-			badgeBox.Name = "EquippedBadgeHolder"
-			badgeBox.Size = UDim2.fromOffset(170, 56)
-			badgeBox.Position = UDim2.new(0, 10, 0.5, 0)
-			badgeBox.AnchorPoint = Vector2.new(0, 0.5)
-			badgeBox.BackgroundTransparency = 1
-			badgeBox.ZIndex = 28
-			badgeBox.Parent = banner
-			TitleBadgeBuilder.build(eqDef.id, badgeBox, "Banner", 30)
-		end
+		local titleSortIdx = nonFishSortModes.Titles or 1
+		local titleSortLabels = { "Sort: Unlocked", "Sort: Order" }
+		subSortBtn.Text = titleSortLabels[titleSortIdx] or titleSortLabels[1]
 
-		local bannerLbl = ChunkyUI.createLabel({
-			name = "EqTitleLbl",
-			text = if eqDef
-				then string.format("Equipped Overhead Title: %s", eqDef.displayName)
-				else "Overhead Title: None — Unlock a prestige title below!",
-			size = UDim2.new(1, if eqDef then -196 else -16, 1, 0),
-			position = UDim2.new(0, if eqDef then 188 else 8, 0, 0),
-			textColor = if eqDef then Color3.fromRGB(255, 255, 255) else Palette.Colors.DarkMutedText,
-			textSize = 14,
-			xAlign = if eqDef then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center,
-			parent = banner,
-			zIndex = 28,
-			stroke = true,
-		})
-		if eqDef then
-			local bGrad = Instance.new("UIGradient")
-			bGrad.Color = TitlesConfig.buildColorSequence(eqDef)
-			bGrad.Parent = bannerLbl
-		end
-
-		local shownTitles = 0
+		local sortedTitles = {}
 		for _, def in ipairs(TitlesConfig.List) do
 			if matchesSearch(def.displayName .. " " .. def.requirementText) then
-				shownTitles += 1
-				order += 1
-				local unlocked = TitlesConfig.isUnlocked(def.id, state)
-				local isEq = (eqDef ~= nil and eqDef.id == def.id)
-				local row = ChunkyUI.createPanel({
-					name = "TitleRow_" .. def.id,
-					size = UDim2.new(1, -8, 0, 92),
-					position = UDim2.new(0, 0, 0, 0),
-					bgColor = Palette.Colors.DarkCardBg,
-					cornerRadius = UDim.new(0, 11),
-					strokeColor = if isEq then Palette.Colors.HarborBrass elseif unlocked then def.accentColor else Palette.Colors.OutlineDark,
-					strokeThickness = if isEq then 2.6 else 2.0,
-					parent = listScroll,
-					zIndex = 27,
-				})
-				row.LayoutOrder = order
-
-				-- Live Pixel-Art Title Badge preview matching overhead display 1:1!
-				local badgeHolder = Instance.new("Frame")
-				badgeHolder.Name = "TitleBadgePreview"
-				badgeHolder.Size = UDim2.fromOffset(172, 68)
-				badgeHolder.Position = UDim2.new(0, 10, 0.5, 0)
-				badgeHolder.AnchorPoint = Vector2.new(0, 0.5)
-				badgeHolder.BackgroundTransparency = 1
-				badgeHolder.ZIndex = 28
-				badgeHolder.Parent = row
-				local badgeFrame = TitleBadgeBuilder.build(def.id, badgeHolder, "Card", 30)
-				if not unlocked then
-					for _, desc in ipairs(badgeFrame:GetDescendants()) do
-						if desc:IsA("GuiObject") and desc.BackgroundTransparency < 1 then
-							desc.BackgroundTransparency = math.min(0.85, desc.BackgroundTransparency + 0.35)
-						elseif desc:IsA("TextLabel") then
-							desc.TextTransparency = 0.45
-						end
-					end
-				end
-
-				local tLbl = ChunkyUI.createLabel({
-					name = "Title",
-					text = string.format("%s %s", def.icon, def.displayName),
-					size = UDim2.new(1, -308, 0, 24),
-					position = UDim2.new(0, 190, 0, 10),
-					textColor = if unlocked then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(185, 192, 206),
-					textSize = 14,
-					xAlign = Enum.TextXAlignment.Left,
-					parent = row,
-					zIndex = 28,
-					stroke = true,
-				})
-				tLbl.TextTruncate = Enum.TextTruncate.AtEnd
-				local rowGrad = Instance.new("UIGradient")
-				rowGrad.Color = TitlesConfig.buildColorSequence(def)
-				rowGrad.Transparency = NumberSequence.new(if unlocked then 0 else 0.35)
-				rowGrad.Parent = tLbl
-
-				local progTxt = TitlesConfig.getProgressText(def.id, state)
-				local sLbl = ChunkyUI.createLabel({
-					name = "Sub",
-					text = if unlocked then def.requirementText else progTxt,
-					size = UDim2.new(1, -308, 0, 44),
-					position = UDim2.new(0, 190, 0, 36),
-					textColor = if unlocked then Color3.fromRGB(168, 236, 186) else Palette.Colors.DarkMutedText,
-					textSize = 11,
-					xAlign = Enum.TextXAlignment.Left,
-					parent = row,
-					zIndex = 28,
-				})
-				sLbl.TextWrapped = true
-
-				local btnTxt = if isEq then "UNEQUIP" elseif unlocked then "EQUIP" else "LOCKED"
-				local btnCol = if isEq then Palette.Colors.HeaderGold elseif unlocked then Palette.Colors.Success else disabledCol
-				ChunkyUI.createGlossyButton({
-					name = "EquipTitleBtn",
-					text = btnTxt,
-					size = UDim2.fromOffset(104, 42),
-					position = UDim2.new(1, -10, 0.5, 0),
-					anchorPoint = Vector2.new(1, 0.5),
-					color = btnCol,
-					textSize = 12,
-					parent = row,
-					zIndex = 28,
-					onClick = if isEq then function()
-						Net.get("EquipTitle"):FireServer("")
-					end elseif unlocked then function()
-						Net.get("EquipTitle"):FireServer(def.id)
-					end else nil,
-				})
+				table.insert(sortedTitles, def)
 			end
+		end
+		table.sort(sortedTitles, function(a, b)
+			if titleSortIdx == 1 then
+				local aEq = (eqDef ~= nil and eqDef.id == a.id)
+				local bEq = (eqDef ~= nil and eqDef.id == b.id)
+				if aEq ~= bEq then
+					return aEq
+				end
+				local aUn = TitlesConfig.isUnlocked(a.id, state)
+				local bUn = TitlesConfig.isUnlocked(b.id, state)
+				if aUn ~= bUn then
+					return aUn
+				end
+			end
+			return a.order < b.order
+		end)
+
+		local shownTitles = 0
+		for _, def in ipairs(sortedTitles) do
+			shownTitles += 1
+			order += 1
+			local unlocked = TitlesConfig.isUnlocked(def.id, state)
+			local isEq = (eqDef ~= nil and eqDef.id == def.id)
+			local progTxt = TitlesConfig.getProgressText(def.id, state)
+			local btnTxt = if isEq then "UNEQUIP" elseif unlocked then "EQUIP" else "LOCKED"
+			local btnCol = if isEq then Palette.HarborModal.BrassGold elseif unlocked then Palette.Colors.HeaderSky else disabledCol
+			local cb: (() -> ())? = if isEq
+				then function()
+					Net.get("EquipTitle"):FireServer("")
+				end
+				elseif unlocked then function()
+					Net.get("EquipTitle"):FireServer(def.id)
+				end
+				else nil
+
+			makeActionRow(
+				order,
+				def.displayName,
+				if unlocked then def.requirementText else progTxt,
+				btnTxt,
+				btnCol,
+				if isEq then Palette.HarborModal.BrassGold elseif unlocked then def.accentColor else nil,
+				cb,
+				{ kind = "Title", id = def.id },
+				if unlocked then def.accentColor else Palette.Colors.SlateSilver,
+				{
+					badgeText = if isEq then "EQUIPPED OVERHEAD" elseif unlocked then "UNLOCKED" else "LOCKED",
+					categoryText = "PRESTIGE TITLE",
+					statTiles = {
+						{ label = "🏷 Type", value = "Overhead Title", color = Color3.fromRGB(168, 226, 255) },
+						{ label = "✨ VFX Style", value = tostring(def.vfxStyle), color = def.color },
+						{ label = "📖 Requirement", value = progTxt, color = Color3.new(1, 1, 1) },
+						{ label = "🏆 Status", value = if isEq then "Equipped" elseif unlocked then "Unlocked" else "Locked", color = if unlocked then Color3.fromRGB(116, 236, 168) else Palette.HarborModal.MutedSlate },
+					},
+					ctaText = if isEq then "UNEQUIP TITLE" elseif unlocked then "EQUIP TITLE" else "LOCKED",
+					ctaColor = if isEq then Palette.HarborModal.BrassGold elseif unlocked then Palette.Colors.HeaderSky else disabledCol,
+					ctaClick = cb,
+				}
+			)
 		end
 		if shownTitles == 0 then
 			emptyLbl.Visible = true
 			emptyLbl.Text = "No matching titles found."
+		end
+	end
+	if not isFishTab and inspectorPanel then
+		if #inspectedRows > 0 then
+			inspectorPanel.Visible = true
+			listScroll.Size = UDim2.new(0.58, -6, 1, -110)
+			applyInspectorSelection(selectedInspectKey or inspectedRows[1].key)
+		else
+			inspectorPanel.Visible = false
+			listScroll.Size = UDim2.new(1, 0, 1, -110)
 		end
 	end
 	refreshHotbarTray(state)
@@ -1911,9 +2111,11 @@ end
 function BagController.mount(menusGui: ScreenGui)
 	panelHandle = SidePanel.create({
 		menuId = "Bag",
-		title = "Inventory (0/5)",
-		headerColor = Palette.Colors.DockWood,
-		icon = "🎒",
+		title = "INVENTORY",
+		theme = "WoodBrass",
+		icon3D = "Bag",
+		showCapacityBar = true,
+		leftRailWidth = 76,
 		searchPlaceholder = "Search items...",
 		onSearchChanged = function(txt)
 			searchQuery = string.lower(string.gsub(txt, "^%s*(.-)%s*$", "%1"))
@@ -1923,64 +2125,55 @@ function BagController.mount(menusGui: ScreenGui)
 		end,
 		parent = menusGui,
 		layout = "Center",
-		widthScale = 0.84,
+		widthScale = 0.86,
 		heightScale = 0.88,
-		maxWidth = 810,
-		maxHeight = 576,
+		maxWidth = 860,
+		maxHeight = 560,
 	})
 
-	-- Row 1: Category Tab Bar (Fish | Rods | Boats | Gear | Titles)
-	local tabBar = Instance.new("Frame")
-	tabBar.Name = "InventoryTabs"
-	tabBar.Size = UDim2.new(1, 0, 0, 36)
-	tabBar.Position = UDim2.new(0, 0, 0, 0)
-	tabBar.BackgroundTransparency = 1
-	tabBar.ZIndex = 26
-	tabBar.Parent = panelHandle.body
+	-- Left Navigation Rail (FISH / RODS / BOATS / GEAR / TITLES)
+	if panelHandle.leftRail then
+		local railLayout = Instance.new("UIListLayout")
+		railLayout.FillDirection = Enum.FillDirection.Vertical
+		railLayout.Padding = UDim.new(0, 6)
+		railLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		railLayout.Parent = panelHandle.leftRail
 
-	local tabLayout = Instance.new("UIListLayout")
-	tabLayout.FillDirection = Enum.FillDirection.Horizontal
-	tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	tabLayout.Padding = UDim.new(0, 6)
-	tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	tabLayout.Parent = tabBar
-
-	local tabDefs: { { id: InvTab, label: string, color: Color3 } } = {
-		{ id = "Fish", label = "🐟 Fish", color = Palette.Colors.HeaderSky },
-		{ id = "Rods", label = "🎣 Rods", color = Palette.Colors.DockWood },
-		{ id = "Boats", label = "⛵ Boats", color = Palette.Colors.Success },
-		{ id = "Gear", label = "🎒 Gear", color = Palette.Colors.HeaderPurple },
-		{ id = "Titles", label = "🏅 Titles", color = Palette.Colors.HeaderGold },
-	}
-	for i, t in ipairs(tabDefs) do
-		local b = ChunkyUI.createGlossyButton({
-			name = "InvTab_" .. t.id,
-			text = t.label,
-			size = UDim2.new(0.2, -5, 0, 34),
-			color = t.color,
-			textSize = 13,
-			cornerRadius = UDim.new(0, 9),
-			parent = tabBar,
-			zIndex = 27,
-			onClick = function()
-				if activeTab ~= t.id then
-					EffectsController.playSound("TabSwitch")
-					selectedHotbarSlot = nil
-					selectedRodId = nil
-				end
-				activeTab = t.id
-				BagController.refresh(State.get())
-			end,
-		})
-		b.LayoutOrder = i
-		tabButtons[t.id] = b
+		local tabDefs: { { id: InvTab, label: string, icon3D: string } } = {
+			{ id = "Fish", label = "FISH", icon3D = "FishTab" },
+			{ id = "Rods", label = "RODS", icon3D = "RodTab" },
+			{ id = "Boats", label = "BOATS", icon3D = "BoatTab" },
+			{ id = "Gear", label = "GEAR", icon3D = "GearToolbox" },
+			{ id = "Titles", label = "TITLES", icon3D = "TitleCrown" },
+		}
+		for i, t in ipairs(tabDefs) do
+			local navTab = ChunkyUI.createLeftNavTab({
+				name = "InvTab_" .. t.id,
+				icon3D = t.icon3D,
+				label = t.label,
+				parent = panelHandle.leftRail,
+				zIndex = 28,
+				layoutOrder = i,
+				onClick = function()
+					if activeTab ~= t.id then
+						EffectsController.playSound("TabSwitch")
+						selectedHotbarSlot = nil
+						selectedRodId = nil
+						selectedInspectKey = nil
+					end
+					activeTab = t.id
+					BagController.refresh(State.get())
+				end,
+			})
+			leftNavTabs[t.id] = navTab
+		end
 	end
 
 	-- Row 2A (Fish Tab Only): Full-Width Rarity Filter Pills (zero crowding!)
 	fishControlsRow = Instance.new("Frame")
 	fishControlsRow.Name = "FishControlsRow"
 	fishControlsRow.Size = UDim2.new(1, 0, 0, 28)
-	fishControlsRow.Position = UDim2.new(0, 0, 0, 41)
+	fishControlsRow.Position = UDim2.new(0, 0, 0, 0)
 	fishControlsRow.BackgroundTransparency = 1
 	fishControlsRow.ZIndex = 26
 	fishControlsRow.Parent = panelHandle.body
@@ -2044,7 +2237,7 @@ function BagController.mount(menusGui: ScreenGui)
 	fishActionRow = Instance.new("Frame")
 	fishActionRow.Name = "FishActionRow"
 	fishActionRow.Size = UDim2.new(1, 0, 0, 28)
-	fishActionRow.Position = UDim2.new(0, 0, 0, 72)
+	fishActionRow.Position = UDim2.new(0, 0, 0, 32)
 	fishActionRow.BackgroundTransparency = 1
 	fishActionRow.ZIndex = 26
 	fishActionRow.Parent = panelHandle.body
@@ -2144,12 +2337,58 @@ function BagController.mount(menusGui: ScreenGui)
 		padY = 7,
 	})
 
+	-- Top Sub-Header Strip (Rods / Boats / Gear / Titles)
+	subHeaderBar = Instance.new("Frame")
+	subHeaderBar.Name = "SubHeaderBar"
+	subHeaderBar.Size = UDim2.new(1, 0, 0, 30)
+	subHeaderBar.Position = UDim2.new(0, 0, 0, 0)
+	subHeaderBar.BackgroundTransparency = 1
+	subHeaderBar.Visible = false
+	subHeaderBar.ZIndex = 26
+	subHeaderBar.Parent = panelHandle.body
+
+	subStatusPill = Instance.new("TextLabel")
+	subStatusPill.Name = "SubStatusPill"
+	subStatusPill.AutomaticSize = Enum.AutomaticSize.X
+	subStatusPill.Size = UDim2.fromOffset(0, 26)
+	subStatusPill.Position = UDim2.new(0, 0, 0.5, 0)
+	subStatusPill.AnchorPoint = Vector2.new(0, 0.5)
+	subStatusPill.BackgroundColor3 = Color3.fromRGB(24, 58, 86)
+	subStatusPill.FontFace = Palette.Fonts.Body
+	subStatusPill.TextSize = 12
+	subStatusPill.TextColor3 = Color3.fromRGB(116, 224, 255)
+	subStatusPill.Text = "  Active  "
+	subStatusPill.ZIndex = 27
+	subStatusPill.Parent = subHeaderBar
+	ChunkyUI.addCorner(subStatusPill, UDim.new(0, 6))
+	ChunkyUI.addStroke(subStatusPill, 1.4, Color3.fromRGB(56, 134, 188))
+
+	subSortBtn = ChunkyUI.createGlossyButton({
+		name = "SubSortBtn",
+		text = "Sort: Default",
+		size = UDim2.fromOffset(144, 26),
+		position = UDim2.new(1, 0, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
+		color = Palette.HarborModal.CardBg,
+		font = Palette.Fonts.Body,
+		textSize = 11,
+		cornerRadius = UDim.new(0, 6),
+		parent = subHeaderBar,
+		zIndex = 27,
+		onClick = function()
+			local cur = nonFishSortModes[activeTab] or 1
+			local maxModes = if activeTab == "Rods" then 3 elseif activeTab == "Boats" or activeTab == "Titles" then 2 else 1
+			nonFishSortModes[activeTab] = (cur % maxModes) + 1
+			BagController.refresh(State.get())
+		end,
+	})
+
 	-- Non-Fish Tabs List Container (Rods / Boats / Gear / Titles)
 	listScroll = Instance.new("ScrollingFrame")
 	listScroll.Name = "InventoryList"
 	ChunkyUI.styleScrollFrame(listScroll)
-	listScroll.Size = UDim2.new(1, 0, 1, -44)
-	listScroll.Position = UDim2.new(0, 0, 0, 42)
+	listScroll.Size = UDim2.new(0.58, -6, 1, -110)
+	listScroll.Position = UDim2.new(0, 0, 0, 36)
 	listScroll.BackgroundTransparency = 1
 	listScroll.BorderSizePixel = 0
 	listScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
@@ -2163,6 +2402,164 @@ function BagController.mount(menusGui: ScreenGui)
 	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	listLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	listLayout.Parent = listScroll
+
+	-- Right-Side Brass-Cornered 3D Showcase Inspector (Rods / Boats / Gear / Titles)
+	local inspCard = ChunkyUI.createModalCard({
+		name = "InventoryInspector",
+		size = UDim2.new(0.42, -6, 1, -110),
+		position = UDim2.new(0.58, 6, 0, 36),
+		bgColor = Color3.fromRGB(20, 32, 48),
+		borderColor = Palette.HarborModal.CardBorder,
+		parent = panelHandle.body,
+		zIndex = 27,
+	})
+	inspectorPanel = inspCard.frame :: Frame
+	inspectorPanel.Visible = false
+	ChunkyUI.addBrassCornerBrackets(inspectorPanel, 31)
+
+	-- Soft radial glow pedestal behind the 3D showcase model
+	local glowPad = Instance.new("Frame")
+	glowPad.Name = "ShowcaseGlowPad"
+	glowPad.Size = UDim2.fromOffset(180, 42)
+	glowPad.Position = UDim2.new(0.5, 0, 0, 126)
+	glowPad.AnchorPoint = Vector2.new(0.5, 0.5)
+	glowPad.BackgroundColor3 = Color3.fromRGB(58, 178, 228)
+	glowPad.BackgroundTransparency = 0.62
+	glowPad.BorderSizePixel = 0
+	glowPad.ZIndex = 27
+	glowPad.Parent = inspectorPanel
+	ChunkyUI.addCorner(glowPad, UDim.new(1, 0))
+	local gpGrad = Instance.new("UIGradient")
+	gpGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(0.6, 0.65),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	gpGrad.Parent = glowPad
+
+	inspectorVp = Instance.new("ViewportFrame")
+	inspectorVp.Name = "InspectorViewport"
+	inspectorVp.Size = UDim2.new(1, -16, 0, 138)
+	inspectorVp.Position = UDim2.fromOffset(8, 8)
+	inspectorVp.BackgroundTransparency = 1
+	inspectorVp.ZIndex = 28
+	inspectorVp.Parent = inspectorPanel
+
+	inspectorTitleLbl = ChunkyUI.createLabel({
+		name = "InspectorTitle",
+		text = "Item",
+		size = UDim2.new(1, -24, 0, 22),
+		position = UDim2.new(0, 12, 0, 146),
+		textColor = Color3.new(1, 1, 1),
+		textSize = 16,
+		font = Palette.Fonts.Body,
+		parent = inspectorPanel,
+		zIndex = 28,
+	})
+	inspectorTitleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+	inspectorBadgeLbl = Instance.new("TextLabel")
+	inspectorBadgeLbl.Name = "InspectorBadge"
+	inspectorBadgeLbl.AutomaticSize = Enum.AutomaticSize.X
+	inspectorBadgeLbl.Size = UDim2.fromOffset(0, 18)
+	inspectorBadgeLbl.Position = UDim2.new(0.5, 0, 0, 170)
+	inspectorBadgeLbl.AnchorPoint = Vector2.new(0.5, 0)
+	inspectorBadgeLbl.BackgroundColor3 = Color3.fromRGB(124, 92, 34)
+	inspectorBadgeLbl.FontFace = Palette.Fonts.Body
+	inspectorBadgeLbl.TextSize = 10
+	inspectorBadgeLbl.TextColor3 = Color3.fromRGB(255, 232, 158)
+	inspectorBadgeLbl.Text = "  ACTIVE  "
+	inspectorBadgeLbl.ZIndex = 28
+	inspectorBadgeLbl.Parent = inspectorPanel
+	ChunkyUI.addCorner(inspectorBadgeLbl, UDim.new(0, 5))
+	ChunkyUI.addStroke(inspectorBadgeLbl, 1, Palette.HarborModal.BrassGold)
+
+	inspectorCategoryLbl = Instance.new("TextLabel")
+	inspectorCategoryLbl.Name = "InspectorCategory"
+	inspectorCategoryLbl.AutomaticSize = Enum.AutomaticSize.X
+	inspectorCategoryLbl.Size = UDim2.fromOffset(0, 18)
+	inspectorCategoryLbl.Position = UDim2.new(0.5, 0, 0, 192)
+	inspectorCategoryLbl.AnchorPoint = Vector2.new(0.5, 0)
+	inspectorCategoryLbl.BackgroundColor3 = Color3.fromRGB(32, 66, 98)
+	inspectorCategoryLbl.FontFace = Palette.Fonts.Body
+	inspectorCategoryLbl.TextSize = 10
+	inspectorCategoryLbl.TextColor3 = Color3.fromRGB(174, 224, 255)
+	inspectorCategoryLbl.Text = "  GEAR INSPECTOR  "
+	inspectorCategoryLbl.ZIndex = 28
+	inspectorCategoryLbl.Parent = inspectorPanel
+	ChunkyUI.addCorner(inspectorCategoryLbl, UDim.new(0, 5))
+	ChunkyUI.addStroke(inspectorCategoryLbl, 1, Color3.fromRGB(64, 140, 214))
+
+	-- 4-Row Upgrade Delta Table (Rods)
+	inspectorDeltaFrame = Instance.new("Frame")
+	inspectorDeltaFrame.Name = "InspectorDeltaTable"
+	inspectorDeltaFrame.Size = UDim2.new(1, -24, 0, 98)
+	inspectorDeltaFrame.Position = UDim2.new(0, 12, 0, 216)
+	inspectorDeltaFrame.BackgroundTransparency = 1
+	inspectorDeltaFrame.Visible = false
+	inspectorDeltaFrame.ZIndex = 28
+	inspectorDeltaFrame.Parent = inspectorPanel
+	local dLay = Instance.new("UIListLayout")
+	dLay.FillDirection = Enum.FillDirection.Vertical
+	dLay.Padding = UDim.new(0, 3)
+	dLay.SortOrder = Enum.SortOrder.LayoutOrder
+	dLay.Parent = inspectorDeltaFrame
+
+	-- 2x2 Real-Stat Tile Grid (Boats / Gear / Titles)
+	inspectorStatGrid = Instance.new("Frame")
+	inspectorStatGrid.Name = "InspectorStatGrid"
+	inspectorStatGrid.Size = UDim2.new(1, -24, 0, 96)
+	inspectorStatGrid.Position = UDim2.new(0, 12, 0, 216)
+	inspectorStatGrid.BackgroundTransparency = 1
+	inspectorStatGrid.Visible = false
+	inspectorStatGrid.ZIndex = 28
+	inspectorStatGrid.Parent = inspectorPanel
+	local gLay = Instance.new("UIGridLayout")
+	gLay.CellSize = UDim2.new(0.5, -3, 0, 44)
+	gLay.CellPadding = UDim2.fromOffset(6, 6)
+	gLay.SortOrder = Enum.SortOrder.LayoutOrder
+	gLay.Parent = inspectorStatGrid
+
+	local subBox = ChunkyUI.createModalCard({
+		name = "InspectorDescBox",
+		size = UDim2.new(1, -24, 0, 88),
+		position = UDim2.new(0, 12, 0, 218),
+		bgColor = Color3.fromRGB(16, 26, 40),
+		borderColor = Palette.HarborModal.CardBorder,
+		parent = inspectorPanel,
+		zIndex = 28,
+	})
+	inspectorSubBox = subBox.frame :: Frame
+	inspectorSubLbl = ChunkyUI.createLabel({
+		name = "Sub",
+		text = "",
+		size = UDim2.new(1, -16, 1, -12),
+		position = UDim2.fromOffset(8, 6),
+		textColor = Palette.HarborModal.MutedSlate,
+		textSize = 12,
+		font = Palette.Fonts.Body,
+		parent = subBox.frame,
+		zIndex = 29,
+	})
+	inspectorSubLbl.TextWrapped = true
+
+	inspectorActionBtn = ChunkyUI.createGlossyButton({
+		name = "InspectorActionBtn",
+		text = "EQUIP",
+		size = UDim2.new(1, -24, 0, 38),
+		position = UDim2.new(0.5, 0, 1, -10),
+		anchorPoint = Vector2.new(0.5, 1),
+		color = Palette.Colors.Success,
+		font = Palette.Fonts.Body,
+		textSize = 13,
+		parent = inspectorPanel,
+		zIndex = 29,
+		onClick = function()
+			if inspectorActionFn then
+				inspectorActionFn()
+			end
+		end,
+	})
 
 	emptyLbl = ChunkyUI.createLabel({
 		name = "EmptyBag",
@@ -2180,14 +2577,15 @@ function BagController.mount(menusGui: ScreenGui)
 	hotbarTray = ChunkyUI.createPanel({
 		name = "InventoryHotbarTray",
 		size = UDim2.new(1, 0, 0, 68),
-		position = UDim2.new(0, 0, 1, -128),
-		bgColor = Palette.Colors.DarkPanelBg,
-		strokeColor = Palette.Colors.PixelBorder,
-		strokeThickness = 2.0,
+		position = UDim2.new(0, 0, 1, -70),
+		bgColor = Palette.HudGlass.BgDark,
+		strokeColor = Palette.HarborModal.CardBorder,
+		strokeThickness = 1.6,
 		cornerDots = true,
 		parent = panelHandle.body,
 		zIndex = 27,
 	})
+	ChunkyUI.addCorner(hotbarTray, UDim.new(0, 8))
 	hotbarTray.Visible = false
 
 	local hbHeader = Instance.new("Frame")
@@ -2256,31 +2654,18 @@ function BagController.mount(menusGui: ScreenGui)
 		btn.LayoutOrder = i
 		btn.ZIndex = 29
 		btn.Parent = hbRow
-		local st = ChunkyUI.addStroke(btn, 2.0, Palette.Colors.OutlineDark)
-
-		local innerRim = Instance.new("Frame")
-		innerRim.Name = "InnerRim"
-		innerRim.Size = UDim2.new(1, -4, 1, -4)
-		innerRim.Position = UDim2.fromOffset(2, 2)
-		innerRim.BackgroundTransparency = 1
-		innerRim.ZIndex = 29
-		innerRim.Parent = btn
-		local innerStroke = Instance.new("UIStroke")
-		innerStroke.Thickness = 1.4
-		innerStroke.Color = Palette.Colors.PixelBorder
-		innerStroke.Transparency = 0.55
-		innerStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		innerStroke.LineJoinMode = Enum.LineJoinMode.Miter
-		innerStroke.Parent = innerRim
+		ChunkyUI.addCorner(btn, UDim.new(0, 6))
+		local st = ChunkyUI.addStroke(btn, 1.6, Palette.HudGlass.HotbarSlotBorder)
+		local innerStroke = st
 
 		local numTag = ChunkyUI.createLabel({
 			name = "Num",
 			text = tostring(i),
 			size = UDim2.fromOffset(14, 14),
-			position = UDim2.new(0, 3, 0, 2),
+			position = UDim2.new(0, 4, 0, 2),
 			textColor = Palette.Colors.SailCream,
-			textSize = 9,
-			font = Palette.Fonts.Heading,
+			textSize = 10,
+			font = Palette.Fonts.Body,
 			parent = btn,
 			zIndex = 32,
 			stroke = true,

@@ -277,7 +277,7 @@ Refactor one monolith at a time — never all four in one PR:
 | **Phase 1** | `RodModelBuilder.luau` (1,370 lines) → `RodModels/` (6 files) | Low | Play Solo: spawn all 6 rods as Tools & Showcase models; run `HarborTests.spec.luau`. |
 | **Phase 2** | `BoatBuilder.luau` (4,881 lines) → `BoatKit.luau` + `BoatModels/` (5 files) | Medium | Play Solo: spawn all 5 boats; test `RoyalSchooner` bow walkability, sail boost, & `0` Z-fight pairs. |
 | **Phase 3** | `MarketStallBuilder.luau` (7,537 lines) → `StallKit.luau` + `StallModels/` (10 files) | High | Play Solo: cycle Stall Lv.1→10 on `Plot1` & `Plot5`; verify `DisplaySlot_1..12` & `< 650` parts. |
-| **Phase 4** | `HarborPropBuilder.luau` (2,595 lines) → `PropModels/` (station modules) | Medium | Play Solo: verify Plot stations, Auto-Rods, Aquarium, Chest, & Leaderboard Victory Stage. |
+| **Phase 4 (Done — Props)** | `HarborPropBuilder.luau` + `ShopPreviewBuilder.luau` → `PropModels/` (`PropKit`, `StorageChest`, `HarborBucket`, `AquariumTank`, `BagPack`, `StationDiorama`, `ChampionsPodium`) | Medium | Play Solo: verify Plot stations, Chest, Bucket, Aquarium, Bag, Station Dioramas & Leaderboard Victory Stage. |
 
 ---
 

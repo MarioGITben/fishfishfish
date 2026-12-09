@@ -66,11 +66,11 @@ return {
 	},
 
 	UI = {
-		CornerRadius = UDim.new(0, 0),
-		SmallCornerRadius = UDim.new(0, 0),
-		CardCornerRadius = UDim.new(0, 0),
-		StrokeThickness = 2.5,
-		ThickStroke = 3,
+		CornerRadius = UDim.new(0, 8),
+		SmallCornerRadius = UDim.new(0, 6),
+		CardCornerRadius = UDim.new(0, 8),
+		StrokeThickness = 1.8,
+		ThickStroke = 2.2,
 	},
 
 	-- Sleek Modern Maritime Dark-Navy Glass HUD Tokens (Reference Images 1 & 2)
@@ -109,5 +109,35 @@ return {
 		RadiusCard = UDim.new(0, 10),
 		RadiusSlot = UDim.new(0, 6),
 		RadiusKeycap = UDim.new(0, 4),
+	},
+
+	-- Harbor Wood-and-Brass Maritime Modal Tokens (Settings, Leaderboards, Station Travel, Inventory)
+	HarborModal = {
+		FrameBg = Color3.fromRGB(20, 36, 58),
+		FrameInner = Color3.fromRGB(36, 58, 86),
+		FrameBorder = Color3.fromRGB(14, 24, 38),
+		CardBg = Color3.fromRGB(28, 48, 74),
+		CardDark = Color3.fromRGB(16, 29, 48),
+		CardBorder = Color3.fromRGB(64, 98, 134),
+		CardBlue = Color3.fromRGB(26, 62, 102),
+		CardGold = Color3.fromRGB(66, 52, 24),
+		CardGreen = Color3.fromRGB(24, 68, 50),
+		MutedSlate = Color3.fromRGB(168, 186, 210),
+		SlatePanel = Color3.fromRGB(54, 68, 88),
+		PanelNavy = Color3.fromRGB(18, 30, 48),
+		BrassGold = Color3.fromRGB(228, 174, 54),
+		WoodTop = Color3.fromRGB(172, 118, 64),
+		WoodMid = Color3.fromRGB(144, 94, 48),
+		WoodSeam = Color3.fromRGB(98, 60, 28),
+		BrassLight = Color3.fromRGB(246, 204, 88),
+		BrassMid = Color3.fromRGB(214, 158, 46),
+		BrassDark = Color3.fromRGB(128, 82, 20),
+		ActiveTabBg = Color3.fromRGB(34, 174, 214),
+		ActiveTabBorder = Color3.fromRGB(114, 238, 255),
+		GoldSelect = Color3.fromRGB(248, 202, 72),
+		CyanSelect = Color3.fromRGB(78, 224, 248),
+		RadiusFrame = UDim.new(0, 8),
+		RadiusCard = UDim.new(0, 7),
+		RadiusPill = UDim.new(0, 6),
 	},
 }

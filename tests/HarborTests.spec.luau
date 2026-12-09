@@ -2047,7 +2047,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 
 		-- 3. All Bottom HUD + Modular HudIconModels/ 3D Icons build cleanly (0 Studs, SmoothPlastic, Anchored, non-collidable)
 		local ids = HudIconBuilder.getAllIds()
-		assert(#ids >= 20, "Expected 10 dock IDs + 10 modular HudIconModels/, got " .. tostring(#ids))
+		assert(#ids >= 35, "Expected 10 dock IDs + 25 modular HudIconModels/, got " .. tostring(#ids))
 		local requiredModular = {
 			"CashStack",
 			"PearlShell",
@@ -2059,6 +2059,21 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			"ShipWheel",
 			"BoatPropeller",
 			"LockPadlock",
+			"SoundSpeaker",
+			"MusicNote",
+			"ScreenShakeCompass",
+			"TutorialLifebuoy",
+			"AutoFishBobber",
+			"AutoIdleBolt",
+			"GraphicIsland",
+			"MoneyBag",
+			"CatchNet",
+			"LevelMedal",
+			"FishTab",
+			"RodTab",
+			"BoatTab",
+			"GearToolbox",
+			"TitleCrown",
 		}
 		local idSet: { [string]: boolean } = {}
 		for _, id in ipairs(ids) do
@@ -2079,6 +2094,45 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 				end
 			end
 			assert(pCount >= 5, "3D icon too sparse: " .. id)
+			m:Destroy()
+		end
+
+		-- 4. Modular PropModels/ (StorageChest, HarborBucket, AquariumTank, BagPack, StationDiorama, ChampionsPodium) + ShopPreviewBuilder
+		local ShopPreviewBuilder = require(Shared.Util.ShopPreviewBuilder)
+		local StationsConfig = require(Shared.Config.Stations)
+		assert(#StationsConfig.List == 2, "Expected 2 active fast-travel stations (MyPlot, HarborPlaza), got " .. tostring(#StationsConfig.List))
+		for _, st in ipairs(StationsConfig.List) do
+			assert(type(st.badgeText) == "string" and #st.features == 3 and type(st.locationLabel) == "string", "Station metadata missing: " .. st.id)
+		end
+		local propSpecs = {
+			{ kind = "Chest", id = "1" },
+			{ kind = "Chest", id = "4" },
+			{ kind = "Bucket", id = "3" },
+			{ kind = "Aquarium", id = "4" },
+			{ kind = "Bag", id = "StarterBag" },
+			{ kind = "Bag", id = "MythicBag" },
+			{ kind = "Station", id = "MyPlot" },
+			{ kind = "Station", id = "HarborPlaza" },
+			{ kind = "Podium", id = "TotalEarned" },
+			{ kind = "Rod", id = "PrismaticIndexRod", level = 3 },
+			{ kind = "Title", id = "HarborArchivist" },
+			{ kind = "Title", id = "SovereignOfTheTides" },
+			{ kind = "Title", id = "OceanLegend" },
+			{ kind = "Title", id = "MythicChampion" },
+			{ kind = "Title", id = "PrismOfTheFirstSea" },
+			{ kind = "Title", id = "AbyssalLaureate" },
+		}
+		for _, spec in ipairs(propSpecs) do
+			local m, dir, zoom = ShopPreviewBuilder.build(spec :: any)
+			assert(m and m:IsA("Model") and dir.Magnitude > 0.5 and zoom > 0.4, "PropModels preview failed: " .. spec.kind .. ":" .. spec.id)
+			local parts = 0
+			for _, d in ipairs(m:GetDescendants()) do
+				if d:IsA("BasePart") then
+					parts += 1
+					assert(d.TopSurface ~= Enum.SurfaceType.Studs, "PropModels part has Studs: " .. spec.kind)
+				end
+			end
+			assert(parts >= 6, "PropModels preview too sparse: " .. spec.kind .. ":" .. spec.id)
 			m:Destroy()
 		end
 	end)

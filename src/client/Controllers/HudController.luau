@@ -188,13 +188,17 @@ local sideQuestUserToggled = false
 -- Right-Side Settings Drawer
 local settingsPanel: SidePanel.SidePanelHandle
 local sfxToggleBtn: TextButton
+local sfxToggleSwitch: { btn: TextButton, setState: (boolean) -> () }? = nil
 local musicToggleBtn: TextButton
 local shakeToggleBtn: TextButton
+local shakeToggleSwitch: { btn: TextButton, setState: (boolean) -> () }? = nil
 local autoFishSettingBtn: TextButton
+local autoFishToggleSwitch: { btn: TextButton, setState: (boolean) -> () }? = nil
 local autoStockSettingBtn: TextButton
 local lowVfxToggleBtn: TextButton
 local lowVfxDescLabel: TextLabel? = nil
 local steerSensBtn: TextButton
+local steerSensCard: Frame? = nil
 
 -- Celebratory Animated Level-Up Banner Overlay (DisplayOrder = 33, non-blocking)
 local levelUpBanner: Frame
@@ -2609,14 +2613,15 @@ end
 local function buildSettingsSidePanel()
 	settingsPanel = SidePanel.create({
 		menuId = "Settings",
-		title = "Settings",
-		headerColor = Palette.Colors.SlateSilver,
-		icon = "⚙",
+		title = "SETTINGS",
+		theme = "WoodBrass",
+		icon3D = "Setup",
+		headerBadgeText = "Preferences • Auto-Saved",
 		parent = menusGui,
-		layout = "Right",
-		widthScale = 0.34,
-		maxWidth = 336,
-		maxHeight = 446,
+		layout = "Center",
+		widthScale = 0.72,
+		maxWidth = 740,
+		maxHeight = 472,
 	})
 
 	local settingsScroll = Instance.new("ScrollingFrame")
@@ -2630,23 +2635,150 @@ local function buildSettingsSidePanel()
 	settingsScroll.Parent = settingsPanel.body
 	ChunkyUI.styleScrollFrame(settingsScroll)
 
-	local settingsLayout = Instance.new("UIListLayout")
-	settingsLayout.FillDirection = Enum.FillDirection.Vertical
-	settingsLayout.Padding = UDim.new(0, 6)
-	settingsLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	settingsLayout.Parent = settingsScroll
+	local columnsRoot = Instance.new("Frame")
+	columnsRoot.Name = "ColumnsRoot"
+	columnsRoot.Size = UDim2.new(1, -6, 0, 0)
+	columnsRoot.AutomaticSize = Enum.AutomaticSize.Y
+	columnsRoot.BackgroundTransparency = 1
+	columnsRoot.ZIndex = 26
+	columnsRoot.Parent = settingsScroll
 
-	sfxToggleBtn = ChunkyUI.createGlossyButton({
+	local function createSectionColumn(name: string, headerText: string, posX: number): Frame
+		local col = Instance.new("Frame")
+		col.Name = name
+		col.Size = UDim2.new(0.49, 0, 0, 0)
+		col.Position = UDim2.new(posX, 0, 0, 0)
+		col.AutomaticSize = Enum.AutomaticSize.Y
+		col.BackgroundTransparency = 1
+		col.ZIndex = 26
+		col.Parent = columnsRoot
+
+		local colLayout = Instance.new("UIListLayout")
+		colLayout.FillDirection = Enum.FillDirection.Vertical
+		colLayout.Padding = UDim.new(0, 8)
+		colLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		colLayout.Parent = col
+
+		local secLbl = Instance.new("TextLabel")
+		secLbl.Name = "SectionHeader"
+		secLbl.Size = UDim2.new(1, 0, 0, 18)
+		secLbl.BackgroundTransparency = 1
+		secLbl.FontFace = Palette.Fonts.Body
+		secLbl.TextSize = 11
+		secLbl.TextColor3 = Palette.HarborModal.MutedSlate
+		secLbl.TextXAlignment = Enum.TextXAlignment.Left
+		secLbl.Text = headerText
+		secLbl.LayoutOrder = 0
+		secLbl.ZIndex = 27
+		secLbl.Parent = col
+		return col
+	end
+
+	local leftCol = createSectionColumn("AudioGameplayCol", "AUDIO & GAMEPLAY", 0)
+	local rightCol = createSectionColumn("AutomationGraphicsCol", "AUTOMATION & GRAPHICS", 0.51)
+
+	local function makeSettingCard(opts: {
+		name: string,
+		parent: Frame,
+		order: number,
+		height: number,
+		icon3D: string,
+		title: string,
+		subtitle: string,
+		bgColor: Color3?,
+		borderColor: Color3?,
+		badgeText: string?,
+	}): Frame
+		local card = ChunkyUI.createModalCard({
+			name = opts.name,
+			size = UDim2.new(1, 0, 0, opts.height),
+			bgColor = opts.bgColor or Palette.HarborModal.CardBg,
+			borderColor = opts.borderColor or Palette.HarborModal.CardBorder,
+			parent = opts.parent,
+			zIndex = 27,
+		})
+		card.frame.LayoutOrder = opts.order
+
+		local iconHolder = Instance.new("Frame")
+		iconHolder.Name = "IconHolder"
+		iconHolder.Size = UDim2.fromOffset(42, 42)
+		iconHolder.Position = UDim2.new(0, 10, 0, 14)
+		iconHolder.BackgroundTransparency = 1
+		iconHolder.ZIndex = 28
+		iconHolder.Parent = card.frame
+		ChunkyUI.attachHudIcon3D(iconHolder, opts.icon3D, UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), 28)
+
+		local titleLbl = Instance.new("TextLabel")
+		titleLbl.Name = "Title"
+		titleLbl.Size = UDim2.new(1, -182, 0, 20)
+		titleLbl.Position = UDim2.new(0, 60, 0, 13)
+		titleLbl.BackgroundTransparency = 1
+		titleLbl.FontFace = Palette.Fonts.Body
+		titleLbl.TextSize = 15
+		titleLbl.TextColor3 = Color3.new(1, 1, 1)
+		titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+		titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		titleLbl.Text = opts.title
+		titleLbl.ZIndex = 28
+		titleLbl.Parent = card.frame
+
+		if opts.badgeText then
+			local badge = Instance.new("TextLabel")
+			badge.Name = "PassBadge"
+			badge.Size = UDim2.fromOffset(42, 16)
+			badge.Position = UDim2.new(0, 142, 0, 15)
+			badge.BackgroundColor3 = Color3.fromRGB(162, 114, 24)
+			badge.FontFace = Palette.Fonts.Body
+			badge.TextSize = 10
+			badge.TextColor3 = Color3.fromRGB(255, 242, 184)
+			badge.Text = opts.badgeText
+			badge.ZIndex = 29
+			badge.Parent = card.frame
+			local bc = Instance.new("UICorner")
+			bc.CornerRadius = UDim.new(0, 4)
+			bc.Parent = badge
+			local bs = Instance.new("UIStroke")
+			bs.Color = Palette.HarborModal.BrassGold
+			bs.Thickness = 1
+			bs.Parent = badge
+		end
+
+		local subLbl = Instance.new("TextLabel")
+		subLbl.Name = "Subtitle"
+		subLbl.Size = UDim2.new(1, -182, 0, 28)
+		subLbl.Position = UDim2.new(0, 60, 0, 34)
+		subLbl.BackgroundTransparency = 1
+		subLbl.FontFace = Palette.Fonts.Body
+		subLbl.TextSize = 11
+		subLbl.TextColor3 = Palette.HarborModal.MutedSlate
+		subLbl.TextXAlignment = Enum.TextXAlignment.Left
+		subLbl.TextYAlignment = Enum.TextYAlignment.Top
+		subLbl.TextWrapped = true
+		subLbl.Text = opts.subtitle
+		subLbl.ZIndex = 28
+		subLbl.Parent = card.frame
+
+		return card.frame :: Frame
+	end
+
+	-- 1. Sound Effects
+	local sfxCard = makeSettingCard({
+		name = "SoundEffectsCard",
+		parent = leftCol,
+		order = 1,
+		height = 72,
+		icon3D = "SoundSpeaker",
+		title = "Sound Effects",
+		subtitle = "Rod casts, splashes & UI clicks",
+	})
+	sfxToggleSwitch = ChunkyUI.createToggleSwitch({
 		name = "SfxToggle",
-		text = "Sound Effects: ON",
-		size = UDim2.new(1, -6, 0, 38),
-		color = Palette.Colors.Success,
-		font = Palette.Fonts.Body,
-		textSize = 15,
-		parent = settingsScroll,
-		zIndex = 27,
-		silentClick = true,
-		onClick = function()
+		initialOn = true,
+		position = UDim2.new(1, -12, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
+		parent = sfxCard,
+		zIndex = 29,
+		onToggle = function()
 			local s = State.get().settings or { sfx = true }
 			local nextVal = not (s.sfx ~= false)
 			Net.get("UpdateSettings"):FireServer({ sfx = nextVal })
@@ -2655,17 +2787,29 @@ local function buildSettingsSidePanel()
 			end
 		end,
 	})
-	sfxToggleBtn.LayoutOrder = 1
+	sfxToggleBtn = sfxToggleSwitch.btn
 
+	-- 2. Music
+	local musicCard = makeSettingCard({
+		name = "MusicCard",
+		parent = leftCol,
+		order = 2,
+		height = 72,
+		icon3D = "MusicNote",
+		title = "Music",
+		subtitle = "Harbor ambient & sea shanties",
+	})
 	musicToggleBtn = ChunkyUI.createGlossyButton({
 		name = "MusicToggle",
-		text = "🎵 MUSIC: HIGH",
-		size = UDim2.new(1, -6, 0, 38),
+		text = "HIGH",
+		size = UDim2.fromOffset(92, 32),
+		position = UDim2.new(1, -12, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
 		color = Palette.Colors.Success,
 		font = Palette.Fonts.Body,
-		textSize = 15,
-		parent = settingsScroll,
-		zIndex = 27,
+		textSize = 12,
+		parent = musicCard,
+		zIndex = 29,
 		silentClick = true,
 		onClick = function()
 			local s = State.get().settings or {}
@@ -2686,55 +2830,118 @@ local function buildSettingsSidePanel()
 			Net.get("UpdateSettings"):FireServer({ music = (nextSpec.mult > 0), musicVolume = nextSpec.mult })
 		end,
 	})
-	musicToggleBtn.LayoutOrder = 2
 
-	shakeToggleBtn = ChunkyUI.createGlossyButton({
+	-- 3. Screen Shake
+	local shakeCard = makeSettingCard({
+		name = "ScreenShakeCard",
+		parent = leftCol,
+		order = 3,
+		height = 72,
+		icon3D = "ScreenShakeCompass",
+		title = "Screen Shake",
+		subtitle = "Camera impact on heavy catches",
+	})
+	shakeToggleSwitch = ChunkyUI.createToggleSwitch({
 		name = "ShakeToggle",
-		text = "Screen Shake: ON",
-		size = UDim2.new(1, -6, 0, 38),
-		color = Palette.Colors.Success,
-		font = Palette.Fonts.Body,
-		textSize = 15,
-		parent = settingsScroll,
-		zIndex = 27,
-		silentClick = true,
-		onClick = function()
+		initialOn = true,
+		position = UDim2.new(1, -12, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
+		parent = shakeCard,
+		zIndex = 29,
+		onToggle = function()
 			local s = State.get().settings or { shake = true }
 			local nextVal = not (s.shake ~= false)
 			EffectsController.playSound(if nextVal then "SettingsOn" else "SettingsOff")
 			Net.get("UpdateSettings"):FireServer({ shake = nextVal })
 		end,
 	})
-	shakeToggleBtn.LayoutOrder = 3
+	shakeToggleBtn = shakeToggleSwitch.btn
 
-	autoFishSettingBtn = ChunkyUI.createGlossyButton({
-		name = "AutoFishSettingToggle",
-		text = "🤖 Auto-Fish: OFF",
-		size = UDim2.new(1, -6, 0, 38),
-		color = Palette.Colors.PanelDark,
+	-- 4. Tutorial Hints (Blue Card)
+	local hintsCard = makeSettingCard({
+		name = "TutorialHintsCard",
+		parent = leftCol,
+		order = 4,
+		height = 72,
+		icon3D = "TutorialLifebuoy",
+		title = "Tutorial Hints",
+		subtitle = "Review fishing & harbor basics",
+		bgColor = Palette.HarborModal.CardBlue,
+		borderColor = Color3.fromRGB(64, 152, 232),
+	})
+	ChunkyUI.createGlossyButton({
+		name = "ResetTutorialsBtn",
+		text = "REPLAY HINTS",
+		size = UDim2.fromOffset(118, 34),
+		position = UDim2.new(1, -12, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
+		color = Palette.Colors.HeaderSky,
 		font = Palette.Fonts.Body,
-		textSize = 15,
-		parent = settingsScroll,
-		zIndex = 27,
+		textSize = 11,
+		parent = hintsCard,
+		zIndex = 29,
 		silentClick = true,
 		onClick = function()
+			EffectsController.playSound("SettingsOn")
+			Net.get("ResetHints"):FireServer()
+			ToastQueue.push({
+				text = "Tutorial hints re-enabled!",
+				color = Palette.Colors.HeaderSky,
+				duration = 2.2,
+			})
+		end,
+	})
+
+	-- 5. Auto-Fish (All Tiers)
+	local autoFishCard = makeSettingCard({
+		name = "AutoFishCard",
+		parent = rightCol,
+		order = 1,
+		height = 72,
+		icon3D = "AutoFishBobber",
+		title = "Auto-Fish (All Tiers)",
+		subtitle = "Automatically reel in hooked catches",
+	})
+	autoFishToggleSwitch = ChunkyUI.createToggleSwitch({
+		name = "AutoFishSettingToggle",
+		initialOn = false,
+		position = UDim2.new(1, -12, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
+		parent = autoFishCard,
+		zIndex = 29,
+		onToggle = function()
 			local s = State.get().settings or { autoFish = false }
 			local nextVal = not (s.autoFish == true)
 			EffectsController.playSound(if nextVal then "SettingsOn" else "SettingsOff")
 			Net.get("UpdateSettings"):FireServer({ autoFish = nextVal })
 		end,
 	})
-	autoFishSettingBtn.LayoutOrder = 4
+	autoFishSettingBtn = autoFishToggleSwitch.btn
 
+	-- 6. Auto-Idle Pass (Gold Card)
+	local autoIdleCard = makeSettingCard({
+		name = "AutoIdleCard",
+		parent = rightCol,
+		order = 2,
+		height = 72,
+		icon3D = "AutoIdleBolt",
+		title = "Auto-Idle",
+		subtitle = "Unlock Auto-Idle Pass for AFK fishing",
+		bgColor = Palette.HarborModal.CardGold,
+		borderColor = Palette.HarborModal.BrassGold,
+		badgeText = "PASS",
+	})
 	autoStockSettingBtn = ChunkyUI.createGlossyButton({
 		name = "AutoStockSettingToggle",
-		text = "🔒 Auto-Idle (Pass)",
-		size = UDim2.new(1, -6, 0, 38),
-		color = Palette.Colors.PanelDark,
+		text = "🔒 OFF (NO PASS)",
+		size = UDim2.fromOffset(124, 32),
+		position = UDim2.new(1, -12, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
+		color = Color3.fromRGB(78, 56, 36),
 		font = Palette.Fonts.Body,
-		textSize = 15,
-		parent = settingsScroll,
-		zIndex = 27,
+		textSize = 10,
+		parent = autoIdleCard,
+		zIndex = 29,
 		silentClick = true,
 		onClick = function()
 			local st = State.get()
@@ -2755,18 +2962,50 @@ local function buildSettingsSidePanel()
 			Net.get("UpdateSettings"):FireServer({ autoStock = nextVal })
 		end,
 	})
-	autoStockSettingBtn.LayoutOrder = 6
+
+	-- 7. Graphic Settings (Emerald Card + Nested Preset Box)
+	local gfxCard = ChunkyUI.createModalCard({
+		name = "GraphicSettingsCard",
+		size = UDim2.new(1, 0, 0, 152),
+		bgColor = Palette.HarborModal.CardGreen,
+		borderColor = Color3.fromRGB(64, 194, 108),
+		parent = rightCol,
+		zIndex = 27,
+	})
+	gfxCard.frame.LayoutOrder = 3
+
+	local gfxIconHolder = Instance.new("Frame")
+	gfxIconHolder.Name = "IconHolder"
+	gfxIconHolder.Size = UDim2.fromOffset(42, 42)
+	gfxIconHolder.Position = UDim2.new(0, 10, 0, 14)
+	gfxIconHolder.BackgroundTransparency = 1
+	gfxIconHolder.ZIndex = 28
+	gfxIconHolder.Parent = gfxCard.frame
+	ChunkyUI.attachHudIcon3D(gfxIconHolder, "GraphicIsland", UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), 28)
+
+	local gfxTitle = Instance.new("TextLabel")
+	gfxTitle.Name = "Title"
+	gfxTitle.Size = UDim2.new(1, -170, 0, 24)
+	gfxTitle.Position = UDim2.new(0, 60, 0, 22)
+	gfxTitle.BackgroundTransparency = 1
+	gfxTitle.FontFace = Palette.Fonts.Body
+	gfxTitle.TextSize = 15
+	gfxTitle.TextColor3 = Color3.new(1, 1, 1)
+	gfxTitle.TextXAlignment = Enum.TextXAlignment.Left
+	gfxTitle.Text = "Graphic Settings"
+	gfxTitle.ZIndex = 28
+	gfxTitle.Parent = gfxCard.frame
 
 	local function applyGraphicSettingUI(mode: string)
 		if lowVfxToggleBtn then
 			if mode == "Max" then
-				lowVfxToggleBtn.Text = "🎨 GRAPHIC SETTINGS: LOW"
+				lowVfxToggleBtn.Text = "LOW"
 				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.Success
 			elseif mode == "Medium" then
-				lowVfxToggleBtn.Text = "🎨 GRAPHIC SETTINGS: PERFORMANCE"
+				lowVfxToggleBtn.Text = "PERF"
 				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.HeaderGold
 			else
-				lowVfxToggleBtn.Text = "🎨 GRAPHIC SETTINGS: HIGH"
+				lowVfxToggleBtn.Text = "HIGH"
 				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.HeaderSky
 			end
 		end
@@ -2783,13 +3022,15 @@ local function buildSettingsSidePanel()
 
 	lowVfxToggleBtn = ChunkyUI.createGlossyButton({
 		name = "LowVfxSettingToggle",
-		text = "🎨 GRAPHIC SETTINGS: HIGH",
-		size = UDim2.new(1, -6, 0, 38),
+		text = "HIGH",
+		size = UDim2.fromOffset(92, 32),
+		position = UDim2.new(1, -12, 0, 18),
+		anchorPoint = Vector2.new(1, 0),
 		color = Palette.Colors.HeaderSky,
 		font = Palette.Fonts.Body,
-		textSize = 15,
-		parent = settingsScroll,
-		zIndex = 27,
+		textSize = 12,
+		parent = gfxCard.frame,
+		zIndex = 29,
 		silentClick = true,
 		onClick = function()
 			local lp = Players.LocalPlayer
@@ -2802,7 +3043,6 @@ local function buildSettingsSidePanel()
 				else "High"
 			local nextMode = if cur == "High" then "Medium" elseif cur == "Medium" then "Max" else "High"
 			local nextTier = if nextMode == "Max" then 2 elseif nextMode == "Medium" then 1 else 0
-			-- Optimistic instant update so visuals & button switch with 0ms lag
 			if lp then
 				lp:SetAttribute("PerfMode", nextMode)
 				lp:SetAttribute("PerfTier", nextTier)
@@ -2813,37 +3053,78 @@ local function buildSettingsSidePanel()
 			Net.get("UpdateSettings"):FireServer({ perfMode = nextMode, lowVfx = (nextMode ~= "High") })
 		end,
 	})
-	lowVfxToggleBtn.LayoutOrder = 7
+
+	local presetBox = Instance.new("Frame")
+	presetBox.Name = "ActivePresetBox"
+	presetBox.Size = UDim2.new(1, -24, 0, 68)
+	presetBox.Position = UDim2.new(0, 12, 0, 70)
+	presetBox.BackgroundColor3 = Color3.fromRGB(22, 62, 46)
+	presetBox.ZIndex = 28
+	presetBox.Parent = gfxCard.frame
+	local pCorner = Instance.new("UICorner")
+	pCorner.CornerRadius = UDim.new(0, 8)
+	pCorner.Parent = presetBox
+	local pStroke = Instance.new("UIStroke")
+	pStroke.Color = Color3.fromRGB(54, 158, 98)
+	pStroke.Thickness = 1.5
+	pStroke.Parent = presetBox
+
+	local presetHdr = Instance.new("TextLabel")
+	presetHdr.Name = "PresetHeader"
+	presetHdr.Size = UDim2.new(1, -16, 0, 18)
+	presetHdr.Position = UDim2.new(0, 8, 0, 10)
+	presetHdr.BackgroundTransparency = 1
+	presetHdr.FontFace = Palette.Fonts.Body
+	presetHdr.TextSize = 12
+	presetHdr.TextColor3 = Color3.new(1, 1, 1)
+	presetHdr.Text = "Active Preset:"
+	presetHdr.ZIndex = 29
+	presetHdr.Parent = presetBox
 
 	local descLbl = Instance.new("TextLabel")
 	descLbl.Name = "LowVfxSettingDesc"
-	descLbl.Size = UDim2.new(1, -10, 0, 18)
+	descLbl.Size = UDim2.new(1, -16, 0, 32)
+	descLbl.Position = UDim2.new(0, 8, 0, 28)
 	descLbl.BackgroundTransparency = 1
 	descLbl.FontFace = Palette.Fonts.Body
 	descLbl.TextSize = 11
-	descLbl.TextColor3 = Color3.fromRGB(196, 212, 232)
-	descLbl.TextXAlignment = Enum.TextXAlignment.Center
+	descLbl.TextColor3 = Color3.fromRGB(196, 232, 208)
+	descLbl.TextWrapped = true
 	descLbl.Text = "Full Fog, Distance Blur, Mood Lighting & Shadows"
-	descLbl.ZIndex = 27
-	descLbl.LayoutOrder = 8
-	descLbl.Parent = settingsScroll
+	descLbl.ZIndex = 29
+	descLbl.Parent = presetBox
 	lowVfxDescLabel = descLbl
 
+	-- 8. Mobile Steer Sensitivity (Touch-only)
+	local steerCard = makeSettingCard({
+		name = "MobileSteerCard",
+		parent = rightCol,
+		order = 4,
+		height = 68,
+		icon3D = "ScreenShakeCompass",
+		title = "Mobile Steer",
+		subtitle = "Touch steering wheel sensitivity",
+	})
+	steerSensCard = steerCard
+	steerCard.Visible = InputMode.isTouch()
+
 	local STEER_SENS_LEVELS = {
-		{ mult = 0.65, label = "🧭 MOBILE STEER: LOW (0.65×)", color = Palette.Colors.HeaderSky },
-		{ mult = 1.00, label = "🧭 MOBILE STEER: NORMAL (1.0×)", color = Palette.Colors.Success },
-		{ mult = 1.35, label = "🧭 MOBILE STEER: HIGH (1.35×)", color = Palette.Colors.HeaderGold },
-		{ mult = 1.70, label = "🧭 MOBILE STEER: ULTRA (1.70×)", color = Palette.Colors.CatchGold },
+		{ mult = 0.65, label = "LOW (0.65×)", color = Palette.Colors.HeaderSky },
+		{ mult = 1.00, label = "NORM (1.0×)", color = Palette.Colors.Success },
+		{ mult = 1.35, label = "HIGH (1.35×)", color = Palette.Colors.HeaderGold },
+		{ mult = 1.70, label = "ULTRA (1.7×)", color = Palette.Colors.CatchGold },
 	}
 	steerSensBtn = ChunkyUI.createGlossyButton({
 		name = "MobileSteerSensToggle",
-		text = "🧭 MOBILE STEER: NORMAL (1.0×)",
-		size = UDim2.new(1, -6, 0, 38),
+		text = "NORM (1.0×)",
+		size = UDim2.fromOffset(110, 32),
+		position = UDim2.new(1, -12, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
 		color = Palette.Colors.Success,
 		font = Palette.Fonts.Body,
-		textSize = 15,
-		parent = settingsScroll,
-		zIndex = 27,
+		textSize = 11,
+		parent = steerCard,
+		zIndex = 29,
 		silentClick = true,
 		onClick = function()
 			local s = State.get().settings or {}
@@ -2865,30 +3146,6 @@ local function buildSettingsSidePanel()
 			Net.get("UpdateSettings"):FireServer({ mobileSteerSens = nextSpec.mult })
 		end,
 	})
-	steerSensBtn.LayoutOrder = 9
-	steerSensBtn.Visible = InputMode.isTouch()
-
-	local resetBtn = ChunkyUI.createGlossyButton({
-		name = "ResetTutorialsBtn",
-		text = "Replay Tutorial Hints",
-		size = UDim2.new(1, -6, 0, 38),
-		color = Palette.Colors.HeaderSky,
-		font = Palette.Fonts.Body,
-		textSize = 15,
-		parent = settingsScroll,
-		zIndex = 27,
-		silentClick = true,
-		onClick = function()
-			EffectsController.playSound("SettingsOn")
-			Net.get("ResetHints"):FireServer()
-			ToastQueue.push({
-				text = "Tutorial hints re-enabled!",
-				color = Palette.Colors.HeaderSky,
-				duration = 2.2,
-			})
-		end,
-	})
-	resetBtn.LayoutOrder = 10
 end
 
 local function claimOfflineModal()
@@ -3548,26 +3805,32 @@ local function updateHud(state: any)
 		EffectsController.setMusicMuted(not musicOn)
 		EffectsController.setMusicVolume(musicVol)
 		EffectsController.setShakeEnabled(shakeOn)
-		if sfxToggleBtn then
-			sfxToggleBtn.Text = if sfxOn then "SOUND EFFECTS: ON" else "SOUND EFFECTS: OFF"
-			sfxToggleBtn.BackgroundColor3 = if sfxOn then Palette.Colors.Success else Palette.Colors.PanelDark
+		if sfxToggleSwitch then
+			sfxToggleSwitch.setState(sfxOn)
 		end
 		if musicToggleBtn then
-			local matchedLabel = if musicOn then "🎵 MUSIC: HIGH" else "🔇 MUSIC: OFF"
+			local shortLabel = if musicOn then "HIGH" else "OFF"
 			local bestDiff = 99
 			for _, lv in ipairs(AudioConfig.MUSIC_VOLUME_LEVELS) do
 				local d = math.abs(musicVol - lv.mult)
 				if d < bestDiff then
 					bestDiff = d
-					matchedLabel = lv.label
+					if lv.mult <= 0 then
+						shortLabel = "OFF"
+					elseif lv.mult <= 0.35 then
+						shortLabel = "LOW"
+					elseif lv.mult <= 0.7 then
+						shortLabel = "MED"
+					else
+						shortLabel = "HIGH"
+					end
 				end
 			end
-			musicToggleBtn.Text = matchedLabel
-			musicToggleBtn.BackgroundColor3 = if musicOn then Palette.Colors.Success else Palette.Colors.PanelDark
+			musicToggleBtn.Text = shortLabel
+			musicToggleBtn.BackgroundColor3 = if musicOn then Palette.Colors.Success else Palette.HarborModal.SlatePanel
 		end
-		if shakeToggleBtn then
-			shakeToggleBtn.Text = if shakeOn then "SCREEN SHAKE: ON" else "SCREEN SHAKE: OFF"
-			shakeToggleBtn.BackgroundColor3 = if shakeOn then Palette.Colors.Success else Palette.Colors.PanelDark
+		if shakeToggleSwitch then
+			shakeToggleSwitch.setState(shakeOn)
 		end
 		local perfMode = if s.perfMode == "Max" or s.perfMode == "Medium" or s.perfMode == "High"
 			then s.perfMode
@@ -3585,13 +3848,13 @@ local function updateHud(state: any)
 		end
 		if steerSensBtn then
 			local sensVal = if type(s.mobileSteerSens) == "number" then math.clamp(s.mobileSteerSens, 0.5, 1.8) else 1.0
-			local matchedText = "🧭 MOBILE STEER: NORMAL (1.0×)"
+			local matchedText = "NORM (1.0×)"
 			local matchedColor = Palette.Colors.Success
 			local presets = {
-				{ mult = 0.65, label = "🧭 MOBILE STEER: LOW (0.65×)", color = Palette.Colors.HeaderSky },
-				{ mult = 1.00, label = "🧭 MOBILE STEER: NORMAL (1.0×)", color = Palette.Colors.Success },
-				{ mult = 1.35, label = "🧭 MOBILE STEER: HIGH (1.35×)", color = Palette.Colors.HeaderGold },
-				{ mult = 1.70, label = "🧭 MOBILE STEER: ULTRA (1.70×)", color = Palette.Colors.CatchGold },
+				{ mult = 0.65, label = "LOW (0.65×)", color = Palette.Colors.HeaderSky },
+				{ mult = 1.00, label = "NORM (1.0×)", color = Palette.Colors.Success },
+				{ mult = 1.35, label = "HIGH (1.35×)", color = Palette.Colors.HeaderGold },
+				{ mult = 1.70, label = "ULTRA (1.7×)", color = Palette.Colors.CatchGold },
 			}
 			local bestD = 99
 			for _, pr in ipairs(presets) do
@@ -3607,13 +3870,13 @@ local function updateHud(state: any)
 		end
 		if lowVfxToggleBtn then
 			if perfMode == "Max" then
-				lowVfxToggleBtn.Text = "🎨 GRAPHIC SETTINGS: LOW"
+				lowVfxToggleBtn.Text = "LOW"
 				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.Success
 			elseif perfMode == "Medium" then
-				lowVfxToggleBtn.Text = "🎨 GRAPHIC SETTINGS: PERFORMANCE"
+				lowVfxToggleBtn.Text = "PERF"
 				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.HeaderGold
 			else
-				lowVfxToggleBtn.Text = "🎨 GRAPHIC SETTINGS: HIGH"
+				lowVfxToggleBtn.Text = "HIGH"
 				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.HeaderSky
 			end
 		end
@@ -3626,10 +3889,9 @@ local function updateHud(state: any)
 				lowVfxDescLabel.Text = "Full Fog, Distance Blur, Mood Lighting & Shadows"
 			end
 		end
-		if autoFishSettingBtn then
+		if autoFishToggleSwitch then
 			local autoFishOn = s.autoFish == true
-			autoFishSettingBtn.Text = if autoFishOn then "🤖 AUTO-FISH (ALL TIERS): ON" else "🤖 AUTO-FISH (ALL TIERS): OFF"
-			autoFishSettingBtn.BackgroundColor3 = if autoFishOn then Palette.Colors.Success else Palette.Colors.PanelDark
+			autoFishToggleSwitch.setState(autoFishOn)
 		end
 		local curLvl = math.max(1, math.floor(tonumber(state.level) or 1))
 		local acUnlocked = Progression.isUnlocked("Automation", "AutoCollectCash", curLvl)
@@ -3637,13 +3899,13 @@ local function updateHud(state: any)
 		local stockOn = s.autoStock ~= false
 		if autoStockSettingBtn then
 			if acActiveNow then
-				autoStockSettingBtn.Text = if stockOn then "⚡ AUTO-IDLE (PASS): ON" else "⏸ AUTO-IDLE (PASS): PAUSED"
-				autoStockSettingBtn.BackgroundColor3 = if stockOn then Palette.Colors.Success else Palette.Colors.PanelDark
+				autoStockSettingBtn.Text = if stockOn then "✓ PASS: ON" else "⏸ PAUSED"
+				autoStockSettingBtn.BackgroundColor3 = if stockOn then Palette.Colors.Success else Palette.HarborModal.SlatePanel
 			elseif acUnlocked then
-				autoStockSettingBtn.Text = "⚡ AUTO-IDLE: OFF (NO PASS)"
-				autoStockSettingBtn.BackgroundColor3 = Color3.fromRGB(86, 56, 46)
+				autoStockSettingBtn.Text = "🔒 OFF (NO PASS)"
+				autoStockSettingBtn.BackgroundColor3 = Color3.fromRGB(78, 56, 36)
 			else
-				autoStockSettingBtn.Text = string.format("🔒 AUTO-IDLE (LV.%d)", Progression.getRequiredLevel("Automation", "AutoCollectCash"))
+				autoStockSettingBtn.Text = string.format("🔒 LV.%d", Progression.getRequiredLevel("Automation", "AutoCollectCash"))
 				autoStockSettingBtn.BackgroundColor3 = Color3.fromRGB(58, 64, 78)
 			end
 		end
@@ -4949,8 +5211,8 @@ function HudController.Init()
 			end
 		end
 		local isPC = InputMode.isPC()
-		if steerSensBtn then
-			steerSensBtn.Visible = InputMode.isTouch()
+		if steerSensCard then
+			steerSensCard.Visible = InputMode.isTouch()
 		end
 		-- Default mobile Quests tracker to sleek 1-line collapsed pill (and auto-collapse on small phones while driving!)
 		local cam = workspace.CurrentCamera
