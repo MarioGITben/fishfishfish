@@ -17,6 +17,20 @@ export type HudIconId =
 	| "Ranks"
 	| "Guide"
 	| "Setup"
+	| "CashStack"
+	| "PearlShell"
+	| "AutoRobot"
+	| "DailyClock"
+	| "TravelMap"
+	| "GuideBook"
+	| "CourierParcel"
+	| "ShipWheel"
+	| "BoatPropeller"
+	| "LockPadlock"
+
+type ModularIconDef = {
+	build: () -> (Model, Vector3, number),
+}
 
 type CachedIcon = {
 	model: Model,
@@ -25,6 +39,30 @@ type CachedIcon = {
 }
 
 local templateCache: { [string]: CachedIcon } = {}
+
+-- Hybrid Auto-Discovery (MODULAR_MODELS_ARCHITECTURE.md Section 2):
+-- Any ModuleScript placed under src/shared/Util/HudIconModels/ is automatically registered
+-- and takes priority over legacy inline builders!
+local CUSTOM_MODULES: { [string]: ModularIconDef } = {}
+local modelsFolder = script.Parent and script.Parent:FindFirstChild("HudIconModels")
+if modelsFolder then
+	for _, child in ipairs(modelsFolder:GetChildren()) do
+		if child:IsA("ModuleScript") then
+			local ok, mod = pcall(require, child)
+			if ok and type(mod) == "table" and type((mod :: any).build) == "function" then
+				CUSTOM_MODULES[child.Name] = mod :: ModularIconDef
+			end
+		end
+	end
+end
+
+-- Seamlessly route legacy dock icon IDs to their upgraded modular 3D models in HudIconModels/
+local ICON_ALIASES: { [string]: string } = {
+	Auto = "AutoRobot",
+	Daily = "DailyClock",
+	Travel = "TravelMap",
+	Guide = "GuideBook",
+}
 
 local function part(
 	parent: Instance,
@@ -278,13 +316,20 @@ local BUILDERS: { [string]: () -> (Model, Vector3, number) } = {
 }
 
 function HudIconBuilder.build(iconId: string): (Model, Vector3, number)
-	local cached = templateCache[iconId]
+	local resolvedId = ICON_ALIASES[iconId] or iconId
+	local cached = templateCache[resolvedId]
 	if cached then
 		return cached.model:Clone(), cached.viewDir, cached.zoomMult
 	end
-	local fn = BUILDERS[iconId] or buildQuestsIcon
-	local m, dir, zoom = fn()
-	templateCache[iconId] = {
+	local customMod = CUSTOM_MODULES[resolvedId]
+	local m: Model, dir: Vector3, zoom: number
+	if customMod then
+		m, dir, zoom = customMod.build()
+	else
+		local fn = BUILDERS[resolvedId] or BUILDERS[iconId] or buildQuestsIcon
+		m, dir, zoom = fn()
+	end
+	templateCache[resolvedId] = {
 		model = m,
 		viewDir = dir,
 		zoomMult = zoom,
@@ -293,7 +338,24 @@ function HudIconBuilder.build(iconId: string): (Model, Vector3, number)
 end
 
 function HudIconBuilder.getAllIds(): { string }
-	return { "Bag", "Index", "Quests", "Daily", "Auto", "Plot", "Travel", "Ranks", "Guide", "Setup" }
+	local seen: { [string]: boolean } = {}
+	local list: { string } = {}
+	for _, id in ipairs({ "Bag", "Index", "Quests", "Daily", "Auto", "Plot", "Travel", "Ranks", "Guide", "Setup" }) do
+		seen[id] = true
+		table.insert(list, id)
+	end
+	local extra: { string } = {}
+	for modName in pairs(CUSTOM_MODULES) do
+		if not seen[modName] then
+			seen[modName] = true
+			table.insert(extra, modName)
+		end
+	end
+	table.sort(extra)
+	for _, modName in ipairs(extra) do
+		table.insert(list, modName)
+	end
+	return list
 end
 
 return HudIconBuilder

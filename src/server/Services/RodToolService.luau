@@ -240,10 +240,10 @@ function RodToolService.buildFlexFishTool(fish: DataService.CaughtFish): Tool
 			trail.TextureLength = 3.0
 			trail.Color = if isMythic
 				then ColorSequence.new({
-					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-					ColorSequenceKeypoint.new(0.28, Color3.fromRGB(72, 244, 255)),
-					ColorSequenceKeypoint.new(0.68, Color3.fromRGB(192, 98, 255)),
-					ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 224, 92)),
+					ColorSequenceKeypoint.new(0, Color3.fromRGB(250, 238, 255)),
+					ColorSequenceKeypoint.new(0.32, Color3.fromRGB(218, 142, 255)),
+					ColorSequenceKeypoint.new(0.68, Color3.fromRGB(168, 82, 255)),
+					ColorSequenceKeypoint.new(1, Color3.fromRGB(108, 40, 214)),
 				})
 				else ColorSequence.new({
 					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 238)),

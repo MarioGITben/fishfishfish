@@ -269,11 +269,12 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		rodData.autoRodRods[1] = "GoldenBrickRod"
 		local pLuck, pMut = IdleService.resolvePlantedAutoRodStats(rodData, 1)
 		assert(pLuck > 3.0 and pMut > 1.5, "Offline Auto-Rod must honor planted rod & Lv.5 upgrade stats")
-		-- Epic (Red) & Mythic (Violet) global rarity colors + 4/4 Mythic Master milestone
+		-- Epic (Red) & Mythic (Violet, no rainbow override) global rarity colors + 4/4 Mythic Master milestone
 		local epicCol = RarityConfig.Tiers.Epic.color
 		local mythicCol = RarityConfig.Tiers.Mythic.color
 		assert(epicCol.R > 0.8 and epicCol.B < 0.35, "Epic color must be crimson red")
 		assert(mythicCol.B > 0.85 and mythicCol.R > 0.5 and mythicCol.G < 0.45, "Mythic color must be cosmic violet")
+		assert(RarityConfig.Tiers.Mythic.rainbow ~= true, "Mythic tier must render violet, not rainbow override")
 		local IndexRewardService = require(Services.IndexRewardService)
 		local mythicMs = nil
 		for _, ms in ipairs(RetentionConfig.IndexMilestones) do
@@ -2044,9 +2045,28 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(tipLight ~= nil and tipLight:IsA("PointLight") and tipLight.Shadows == false, "RodTipGlow must have Shadows=false")
 		rodTool:Destroy()
 
-		-- 3. All 10 Bottom HUD 3D Modeled Icons build cleanly (0 Studs, SmoothPlastic, Anchored, non-collidable)
+		-- 3. All Bottom HUD + Modular HudIconModels/ 3D Icons build cleanly (0 Studs, SmoothPlastic, Anchored, non-collidable)
 		local ids = HudIconBuilder.getAllIds()
-		assert(#ids == 10, "Expected 10 3D HUD icons")
+		assert(#ids >= 20, "Expected 10 dock IDs + 10 modular HudIconModels/, got " .. tostring(#ids))
+		local requiredModular = {
+			"CashStack",
+			"PearlShell",
+			"AutoRobot",
+			"DailyClock",
+			"TravelMap",
+			"GuideBook",
+			"CourierParcel",
+			"ShipWheel",
+			"BoatPropeller",
+			"LockPadlock",
+		}
+		local idSet: { [string]: boolean } = {}
+		for _, id in ipairs(ids) do
+			idSet[id] = true
+		end
+		for _, reqId in ipairs(requiredModular) do
+			assert(idSet[reqId] == true, "Missing auto-discovered modular HUD icon: " .. reqId)
+		end
 		for _, id in ipairs(ids) do
 			local m, dir, zoom = HudIconBuilder.build(id)
 			assert(m:IsA("Model") and dir.Magnitude > 0.9 and zoom > 0.5, "Invalid 3D icon for " .. id)

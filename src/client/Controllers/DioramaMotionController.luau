@@ -158,6 +158,10 @@ local nocturnalSeabirds: { NocturnalSeabirdEntry } = {}
 local boatLightRigs: { [Model]: BoatLightRig } = {}
 local nightLanternLights: { [PointLight]: BasePart } = {}
 local plotEmitters: { [ParticleEmitter]: BasePart | Attachment } = {}
+local waterfallRibbons: { { part: BasePart, baseCF: CFrame, spanLen: number, phase: number } } = {}
+local waterfallMists: { { part: BasePart, basePos: Vector3, phase: number } } = {}
+local alpineHawks: { { model: Model, idx: number, orbitY: number, radius: number, phase: number } } = {}
+local meadowFlutters: { { model: Model, basePos: Vector3, phase: number } } = {}
 local nightFlockAlpha = 0
 local lastAppliedDayVis = -1
 local lastAppliedNightVis = -1
@@ -797,31 +801,64 @@ local function setupCoastalSoundscape()
 	deepSwellSound = ds
 end
 
+local lanternsDarkNow = false
+
+local function shouldWindowStayUnlitAtNight(inst: BasePart): boolean
+	-- Deterministic ~20% unlit window variation at Night Tide so towns feel naturally lived-in!
+	local p = inst.Position
+	local h = math.floor(math.abs(p.X * 13 + p.Y * 7 + p.Z * 17)) % 10
+	return h == 2 or h == 7
+end
+
+local function applyLanternPartState(inst: BasePart, isDark: boolean)
+	local litCol = inst:GetAttribute("_LitColor")
+	if typeof(litCol) ~= "Color3" then
+		litCol = inst:GetAttribute("DayColor")
+		if typeof(litCol) ~= "Color3" then
+			litCol = inst.Color
+		end
+		inst:SetAttribute("_LitColor", litCol)
+	end
+	local nm = inst.Name:lower()
+	local isWindow = nm:find("win") ~= nil or nm:find("glass") ~= nil or nm:find("skylight") ~= nil
+	if isDark then
+		if isWindow and shouldWindowStayUnlitAtNight(inst) then
+			inst.Material = Enum.Material.SmoothPlastic
+			inst.Color = Color3.fromRGB(64, 82, 102)
+		else
+			inst.Material = Enum.Material.Neon
+			-- Soft warm golden-amber (never overexposed bright white-yellow!)
+			inst.Color = (litCol :: Color3):Lerp(Color3.fromRGB(238, 186, 98), 0.35)
+		end
+	else
+		inst.Material = Enum.Material.SmoothPlastic
+		inst.Color = if isWindow then Color3.fromRGB(92, 124, 152) else Color3.fromRGB(224, 218, 202)
+	end
+end
+
 local function syncLanterns(isNight: boolean)
+	lanternsDarkNow = isNight
 	local twInfo = TweenInfo.new(1.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	for _, inst in ipairs(CollectionService:GetTagged("NightLanternLight")) do
 		if inst:IsA("PointLight") then
-			local dayB = tonumber(inst:GetAttribute("DayBrightness")) or 0.35
-			local nightB = tonumber(inst:GetAttribute("NightBrightness")) or 2.4
-			TweenService:Create(inst, twInfo, { Brightness = if isNight then nightB else dayB }):Play()
+			local nightB = tonumber(inst:GetAttribute("NightBrightness")) or 0.85
+			if isNight then
+				inst.Enabled = true
+				TweenService:Create(inst, twInfo, { Brightness = nightB }):Play()
+			else
+				inst.Brightness = 0
+				inst.Enabled = false
+			end
 		end
 	end
 	for _, inst in ipairs(CollectionService:GetTagged("NightLantern")) do
 		if inst:IsA("BasePart") then
-			local dayCol = inst:GetAttribute("DayColor")
-			local baseCol = if typeof(dayCol) == "Color3" then dayCol else inst.Color
-			if isNight then
-				inst.Material = Enum.Material.Neon
-				inst.Color = baseCol:Lerp(Color3.fromRGB(255, 244, 186), 0.05)
-			else
-				inst.Material = Enum.Material.Neon
-				inst.Color = baseCol
-			end
+			applyLanternPartState(inst, isNight)
 		end
 	end
 	for _, entry in pairs(lighthouseBeams) do
 		if entry.part.Parent then
-			TweenService:Create(entry.part, twInfo, { Transparency = if isNight then 0.58 else 0.84 }):Play()
+			TweenService:Create(entry.part, twInfo, { Transparency = if isNight then 0.58 else 1.0 }):Play()
 		end
 	end
 end
@@ -1022,11 +1059,71 @@ function DioramaMotionController.Init()
 		trackNightLight(inst)
 		syncLanternsNow()
 	end)
+	CollectionService:GetInstanceAddedSignal("NightLantern"):Connect(function(inst)
+		if inst:IsA("BasePart") then
+			applyLanternPartState(inst, lanternsDarkNow)
+		end
+	end)
 	CollectionService:GetInstanceRemovedSignal("NightLanternLight"):Connect(function(inst)
 		if inst:IsA("PointLight") then
 			nightLanternLights[inst] = nil
 		end
 	end)
+
+	-- Monte Peloro Waterfall Flow Ribbons, Mist Puffs & Circling Alpine Hawks (PerfTier-scaled)
+	local function regRibbon(inst: Instance)
+		if inst:IsA("BasePart") then
+			table.insert(waterfallRibbons, {
+				part = inst,
+				baseCF = inst.CFrame,
+				spanLen = tonumber(inst:GetAttribute("SpanLen")) or 24,
+				phase = tonumber(inst:GetAttribute("Phase")) or 0,
+			})
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("WaterfallFlowRibbon")) do regRibbon(inst) end
+	CollectionService:GetInstanceAddedSignal("WaterfallFlowRibbon"):Connect(regRibbon)
+
+	local function regMist(inst: Instance)
+		if inst:IsA("BasePart") then
+			table.insert(waterfallMists, {
+				part = inst,
+				basePos = inst.Position,
+				phase = tonumber(inst:GetAttribute("Phase")) or 0,
+			})
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("WaterfallMistPuff")) do regMist(inst) end
+	CollectionService:GetInstanceAddedSignal("WaterfallMistPuff"):Connect(regMist)
+
+	local function regHawk(inst: Instance)
+		if inst:IsA("Model") then
+			table.insert(alpineHawks, {
+				model = inst,
+				idx = tonumber(inst:GetAttribute("HawkIndex")) or 1,
+				orbitY = tonumber(inst:GetAttribute("OrbitY")) or 382,
+				radius = tonumber(inst:GetAttribute("OrbitRadius")) or 90,
+				phase = tonumber(inst:GetAttribute("Phase")) or 0,
+			})
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("AlpineHawk")) do regHawk(inst) end
+	CollectionService:GetInstanceAddedSignal("AlpineHawk"):Connect(regHawk)
+
+	local function regFlutter(inst: Instance)
+		if inst:IsA("Model") then
+			local bp = inst:GetAttribute("BasePos")
+			if typeof(bp) == "Vector3" then
+				table.insert(meadowFlutters, {
+					model = inst,
+					basePos = bp,
+					phase = tonumber(inst:GetAttribute("Phase")) or 0,
+				})
+			end
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("MeadowFlutter")) do regFlutter(inst) end
+	CollectionService:GetInstanceAddedSignal("MeadowFlutter"):Connect(regFlutter)
 
 	local function isAquariumEmitter(em: ParticleEmitter): boolean
 		local p = em.Parent
@@ -1407,6 +1504,60 @@ function DioramaMotionController.Init()
 					stallFloaters[inst] = nil
 				end
 			end
+
+			-- Monte Peloro Waterfall Flow & Circling Alpine Hawks
+			local wfCenter = Vector3.new(2865, 45, -4220)
+			if not camPos or (camPos - wfCenter).Magnitude <= 420 then
+				for _, r in ipairs(waterfallRibbons) do
+					if r.part.Parent then
+						local cycle = ((t * 0.55 + r.phase) % 1) - 0.5
+						r.part.CFrame = r.baseCF * CFrame.new(0, -cycle * (r.spanLen * 0.35), 0)
+						r.part.Transparency = 0.18 + math.abs(cycle) * 0.45
+					end
+				end
+			end
+			for _, m in ipairs(waterfallMists) do
+				if m.part.Parent then
+					if perfTier == 0 and (not camPos or (camPos - m.basePos).Magnitude <= 360) then
+						local lift = math.sin(t * 1.3 + m.phase)
+						m.part.Position = m.basePos + Vector3.new(0, lift * 1.4, 0)
+						m.part.Transparency = math.clamp(0.56 - lift * 0.14, 0.38, 0.76)
+					else
+						m.part.Transparency = 1
+					end
+				end
+			end
+			if perfTier == 0 then
+				for _, mf in ipairs(meadowFlutters) do
+					if mf.model.Parent and (not camPos or (camPos - mf.basePos).Magnitude <= 220) then
+						local a = t * 1.4 + mf.phase
+						local ox = math.cos(a) * 4.5
+						local oz = math.sin(a * 1.3) * 4.5
+						local oy = math.sin(t * 3.2 + mf.phase) * 0.9
+						local pos = mf.basePos + Vector3.new(ox, oy, oz)
+						mf.model:PivotTo(CFrame.new(pos) * CFrame.Angles(0, -a, 0))
+					end
+				end
+			end
+			local maxHawks = if perfTier == 0 then 3 else 2
+			local sumOrigin = Vector3.new(3120, 0, -4560)
+			for _, hk in ipairs(alpineHawks) do
+				if hk.model.Parent and hk.idx <= maxHawks then
+					local ang = t * 0.18 + hk.phase
+					local hx = sumOrigin.X + math.cos(ang) * hk.radius
+					local hz = sumOrigin.Z + math.sin(ang) * hk.radius
+					local hy = hk.orbitY + math.sin(t * 0.9 + hk.phase) * 3.5
+					local tangent = Vector3.new(-math.sin(ang), 0, math.cos(ang))
+					hk.model:PivotTo(CFrame.lookAt(Vector3.new(hx, hy, hz), Vector3.new(hx, hy, hz) + tangent) * CFrame.Angles(0, 0, math.rad(10)))
+				end
+			end
+		elseif runAnimNow then
+			-- Low Graphics: keep waterfall mist hidden
+			for _, m in ipairs(waterfallMists) do
+				if m.part.Parent then
+					m.part.Transparency = 1
+				end
+			end
 		end
 
 		-- Periodic 0.35s Zero-GetDescendants Distance LOD (keeps GPU load steady on full 8-plot servers!)
@@ -1416,7 +1567,7 @@ function DioramaMotionController.Init()
 			local lightMaxDist = if perfTier >= 2 then 60 elseif perfTier == 1 then 110 else 175
 			for light, p in pairs(nightLanternLights) do
 				if light.Parent and p.Parent then
-					light.Enabled = (camPos - p.Position).Magnitude <= lightMaxDist
+					light.Enabled = lanternsDarkNow and ((camPos - p.Position).Magnitude <= lightMaxDist)
 				else
 					nightLanternLights[light] = nil
 				end

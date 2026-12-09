@@ -94,10 +94,10 @@ local function applyHighTierGlowGradient(model: Model, info: FishConfig.FishInfo
 
 	local gradColors = if isMythic
 		then ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(72, 244, 255)),
-			ColorSequenceKeypoint.new(0.45, Color3.fromRGB(184, 96, 255)),
-			ColorSequenceKeypoint.new(0.80, Color3.fromRGB(255, 210, 86)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(48, 86, 224)),
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(234, 174, 255)),
+			ColorSequenceKeypoint.new(0.45, Color3.fromRGB(168, 82, 255)),
+			ColorSequenceKeypoint.new(0.80, Color3.fromRGB(132, 52, 232)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(86, 28, 178)),
 		})
 		else ColorSequence.new({
 			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 214, 72)),

@@ -556,6 +556,85 @@ function MessinaTownNpcController.Init()
 			},
 			lines = { "Deep blue water right off Sicily Pier!", "Cast your line off the pier head for Messina fish!" },
 		},
+		-- +4 Borgo Alto Piazza del Belvedere Vendors & West Courtyard Strollers (32 total!)
+		{
+			id = "VendorBelv1", name = "Grocer Matteo", role = "Vendor" :: const,
+			pos = Vector3.new(3856, 11.2, -4485), yaw = 180,
+			shirt = Color3.fromRGB(224, 152, 62), pants = Color3.fromRGB(68, 56, 48), skin = Color3.fromRGB(232, 190, 156),
+			scale = 1.0,
+			lines = { "Fresh Piazza del Belvedere lemons & figs!", "Enjoy the sea breeze by the Wishing Well!" },
+			prompt = "Browse Belvedere Produce",
+			tip = "🍋 Grocer Matteo: Climb up to the East Seawall balconies for a spyglass view of Stromboli!",
+		},
+		{
+			id = "VendorBelv2", name = "Artisan Clara", role = "Vendor" :: const,
+			pos = Vector3.new(3902, 11.2, -4485), yaw = 180,
+			shirt = Color3.fromRGB(78, 158, 184), pants = Color3.fromRGB(238, 228, 208), skin = Color3.fromRGB(238, 198, 166),
+			scale = 0.96,
+			lines = { "Hand-glazed Sicilian majolica ceramics!", "Every tile mural in Borgo Alto tells a story." },
+			prompt = "Browse Majolica Ceramics",
+			tip = "🏺 Artisan Clara: Our East Belvedere garden fountain stays cool even at midday!",
+		},
+		{
+			id = "WalkerWest1", name = "Signora Lucia", role = "Walker" :: const,
+			pos = Vector3.new(3722, 11.2, -4515), yaw = 180,
+			shirt = Color3.fromRGB(186, 112, 146), pants = Color3.fromRGB(242, 236, 224), skin = Color3.fromRGB(238, 198, 166),
+			scale = 0.96, routeSpeed = 5.2,
+			route = {
+				Vector3.new(3722, 11.2, -4515),
+				Vector3.new(3722, 11.2, -4600),
+				Vector3.new(3722, 11.2, -4668),
+				Vector3.new(3745, 11.2, -4668),
+				Vector3.new(3722, 11.2, -4600),
+			},
+			lines = { "The lavender in the West Pocket Park smells divine!", "Walk through the stone arches into Piazza dell'Ulivo." },
+		},
+		{
+			id = "WalkerEast1", name = "Capitano Enzo", role = "Walker" :: const,
+			pos = Vector3.new(3878, 11.2, -4525), yaw = 0,
+			shirt = Color3.fromRGB(56, 98, 148), pants = Color3.fromRGB(44, 48, 58), skin = Color3.fromRGB(218, 178, 146),
+			scale = 1.02, routeSpeed = 5.8,
+			route = {
+				Vector3.new(3878, 11.2, -4525),
+				Vector3.new(3878, 11.2, -4476),
+				Vector3.new(3948, 11.2, -4510),
+				Vector3.new(3922, 11.2, -4600),
+				Vector3.new(3948, 11.2, -4675),
+				Vector3.new(3878, 11.2, -4600),
+			},
+			lines = { "Spot Castello Ruffo from the East Balconies!", "Piazza del Belvedere is always lively!" },
+		},
+		-- +3 Western Foothills Rural R6 NPCs (Olive Miller, Shepherd, Watchtower Lookout -> 35 total!)
+		{
+			id = "WestOliveMiller", name = "Miller Matteo", role = "Vendor" :: const,
+			pos = Vector3.new(2480, 6.8, -4113), yaw = 0,
+			shirt = Color3.fromRGB(218, 178, 92), pants = Color3.fromRGB(78, 62, 48), skin = Color3.fromRGB(224, 182, 148),
+			scale = 1.0,
+			lines = { "Cold-pressed Monte Peloro olive oil!", "Follow the cobblestone path west to Torre di Guardia." },
+			prompt = "Chat with Miller Matteo",
+			tip = "🫒 Miller Matteo: The ancient Roman aqueduct arches carry cool spring water from the mountain!",
+		},
+		{
+			id = "WestShepherd", name = "Pastore Lorenzo", role = "Walker" :: const,
+			pos = Vector3.new(2576, 5.6, -4102), yaw = 90,
+			shirt = Color3.fromRGB(134, 108, 76), pants = Color3.fromRGB(64, 54, 44), skin = Color3.fromRGB(218, 176, 142),
+			scale = 1.0, routeSpeed = 3.8,
+			route = {
+				Vector3.new(2576, 5.6, -4102),
+				Vector3.new(2602, 5.6, -4102),
+				Vector3.new(2596, 5.6, -4124),
+			},
+			lines = { "Easy now, little flock — fresh spring water by the trough!", "Heard there's a hidden smuggler's cove past the northern olive groves." },
+		},
+		{
+			id = "WestLookout", name = "Vedetta Marco", role = "Lookout" :: const,
+			pos = Vector3.new(2245, 34.9, -4075), yaw = 180,
+			shirt = Color3.fromRGB(68, 96, 134), pants = Color3.fromRGB(48, 52, 62), skin = Color3.fromRGB(228, 188, 154),
+			scale = 1.0,
+			lines = { "All clear along the western cliffs!", "Boats can tie up right below at the SW Pocket Cove jetty." },
+			prompt = "Ask Lookout Marco",
+			tip = "🔭 Vedetta Marco: Watch for circling Alpine Hawks up around the 363m summit of Monte Peloro!",
+		},
 	}
 
 	for _, sp in ipairs(specs) do
@@ -691,6 +770,13 @@ function MessinaTownNpcController.Init()
 		"📜 Read Tide Ledger",
 		"📜 \"Charybdis breathes every ten seconds — ride the calm Lull when crossing the outer ring, and brace your helm when storms raise the Strait!\""
 	)
+	wireWorldLorePrompt(
+		"MontePeloroHermitPlaque",
+		"HermitLorePrompt",
+		"Hermit's Mountain Shrine",
+		"🔔 Read Shrine Inscription",
+		"🔔 \"Halfway to the clouds, the mountain remembers those who listen to the waterfall and climb with patience.\""
+	)
 
 	-- One-Way Ancient Return Waystones inside the Capo Peloro & Stromboli Secret Labyrinths
 	ProximityPromptService.PromptTriggered:Connect(function(prompt, triggerPlayer)
@@ -733,6 +819,7 @@ function MessinaTownNpcController.Init()
 		Calabria = "🔭 Calabria Summit: Castello Ruffo stands guard below, watching every vessel crossing the Strait!",
 		Stromboli = "🔭 Stromboli Caldera: Smoke rises from the volcanic rim above Aeolian Treasure Island's 12 hidden vaults!",
 		CastleKeep = "🔭 Castello Ruffo Lookout: From the Admiral's Keep you command the full sweep of the Straits of Messina, the Sea Gate, and Stromboli's fiery cone!",
+		EastBelvedere = "🔭 East Belvedere Overlook: Across the sparkling strait stand Calabria Cliffs, Castello Ruffo, and the distant smoke of Stromboli Volcano!",
 	}
 	local function attachSpyglassPrompt(inst: Instance)
 		if inst:IsA("BasePart") and not inst:FindFirstChild("SummitSpyglassPrompt") then

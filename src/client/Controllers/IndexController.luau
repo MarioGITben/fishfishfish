@@ -559,7 +559,7 @@ local function rebuildGrid(state: any, resetScroll: boolean?)
 		ChunkyUI.addCardAura(tile, tileCol, {
 			sunburst = true,
 			slash = discovered and isHighTier,
-			rainbow = discovered and isMythic,
+			rainbow = false,
 			isSilhouette = not discovered,
 			rarity = fish.rarity,
 			spinSpeed = if isMythic then 34 elseif isHighTier then 26 else 20,

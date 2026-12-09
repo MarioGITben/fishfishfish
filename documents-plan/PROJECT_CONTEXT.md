@@ -21,7 +21,7 @@
 - **Game**: *Run a Fishing Harbor* (Roblox Studio PlaceId `70466078919256`, UniverseId `10780718902`).
 - **Language**: Strict Luau (`--!strict`) synced live via **Rojo 7.7.1**.
 - **Rojo Tree (`default.project.json`)**:
-  - `src/shared` → `ReplicatedStorage.Shared` (`Config/`, `Util/`, `Util/FishModels/`, `Net.luau`)
+  - `src/shared` → `ReplicatedStorage.Shared` (`Config/`, `Util/`, `Util/FishModels/`, `Util/HudIconModels/`, `Net.luau`)
   - `src/server` → `ServerScriptService.Server` (`init.server.luau`, `Services/`, `Util/RateLimiter.luau`)
   - `src/client` → `StarterPlayer.StarterPlayerScripts.Client` (`init.client.luau`, `State.luau`, `Controllers/`, `UI/`)
   - `tests/HarborTests.spec.luau` → `ServerStorage.Tests` (via `test.project.json`)

@@ -245,7 +245,7 @@ local function getOrCreateFishCard(fish: any): AqCardEntry
 		ChunkyUI.addCardAura(vpFrame, tier.color, {
 			sunburst = true,
 			rarity = fish.rarity,
-			rainbow = (fish.rarity == "Mythic"),
+			rainbow = false,
 			zIndex = 28,
 		})
 	end

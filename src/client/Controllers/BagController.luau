@@ -887,7 +887,7 @@ local function createCachedFishCard(item: any): FishCardEntry
 	ChunkyUI.addCardAura(card, tier.color, {
 		sunburst = true,
 		slash = isHighTier,
-		rainbow = isMythic,
+		rainbow = false,
 		rarity = item.rarity,
 		spinSpeed = if isMythic then 34 elseif isHighTier then 26 else 20,
 		zIndex = 27,

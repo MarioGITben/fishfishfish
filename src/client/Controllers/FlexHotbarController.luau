@@ -27,12 +27,13 @@ local UIState = require(script.Parent.Parent.UI.UIState)
 type SlotUI = {
 	btn: TextButton,
 	stroke: UIStroke,
+	activeGrad: UIGradient,
 	innerRimStroke: UIStroke,
 	numTag: TextLabel,
 	vp: ViewportFrame,
-	iconLbl: TextLabel,
+	emptyDot: Frame,
 	subLbl: TextLabel,
-	lockLbl: TextLabel,
+	lockBadge: ViewportFrame,
 	fishUid: string?,
 	lastFishKey: string?,
 	lastStyleSig: string?,
@@ -63,21 +64,25 @@ local function updateResponsiveScale()
 	local vpW = if cam then cam.ViewportSize.X else 1280
 	local vpH = if cam then cam.ViewportSize.Y else 720
 	if InputMode.isPC() then
-		barScale.Scale = math.clamp(vpW / 880, 0.72, 1.0)
+		barScale.Scale = math.clamp(vpW / 920, 0.70, 1.0)
 	else
-		-- Sleek compact mobile scale tucked tightly right above the 16px mobile XP bar!
+		-- Sleek compact mobile scale tucked tightly right above the slim mobile XP bar!
 		barScale.Scale = math.clamp(math.min(vpW / 1020, vpH / 520), 0.58, 0.78)
 	end
 end
 
 local function highlightActiveSlot()
+	local G = Palette.HudGlass
 	for i, s in ipairs(slots) do
 		local isAct = (i == activeSlotIndex)
 		if s.isActiveHighlighted ~= isAct then
 			s.isActiveHighlighted = isAct
-			s.stroke.Color = if isAct then Palette.Colors.HarborBrass else Palette.Colors.OutlineDark
-			s.stroke.Thickness = if isAct then 3.0 else 2.2
-			s.numTag.TextColor3 = if isAct then Palette.Colors.HarborBrass else Palette.Colors.SailCream
+			s.stroke.Color = if isAct then G.HotbarActiveStroke else G.HotbarSlotBorder
+			s.stroke.Thickness = if isAct then 2.2 else 1.4
+			s.stroke.Transparency = if isAct then 0.0 else 0.18
+			s.btn.BackgroundColor3 = if isAct then Color3.fromRGB(255, 255, 255) else G.HotbarSlotBg
+			s.activeGrad.Enabled = isAct
+			s.numTag.TextColor3 = Color3.fromRGB(246, 250, 255)
 		end
 	end
 end
@@ -133,25 +138,18 @@ local function refreshSlots(state: any)
 	local rodKey = "Rod::" .. rodInfo.id .. "::" .. tostring(rodLvl)
 	if s1.lastStyleSig ~= rodKey then
 		s1.lastStyleSig = rodKey
-		s1.btn.BackgroundColor3 = Palette.Colors.DarkCardBg
 		if rodInfo.id == "PrismaticIndexRod" then
 			s1.innerRimStroke.Color = Color3.new(1, 1, 1)
-			s1.innerRimStroke.Thickness = 2.0
-			s1.innerRimStroke.Transparency = 0.05
+			s1.innerRimStroke.Thickness = 1.6
+			s1.innerRimStroke.Transparency = 0.12
 			ChunkyUI.applyMutationGradient(s1.innerRimStroke, "Rainbow", { rotation = 22, speed = 1.4 })
 		else
 			ChunkyUI.clearMutationGradient(s1.innerRimStroke)
-			if rodInfo.id == "GoldenBrickRod" or rodLvl >= RodsConfig.MaxUpgradeLevel then
-				s1.innerRimStroke.Color = Palette.Colors.HeaderGold
-				s1.innerRimStroke.Thickness = 1.8
-				s1.innerRimStroke.Transparency = 0.10
-			else
-				s1.innerRimStroke.Color = rodInfo.color or Palette.Colors.PixelBorder
-				s1.innerRimStroke.Thickness = 1.5
-				s1.innerRimStroke.Transparency = 0.18
-			end
+			s1.innerRimStroke.Color = Palette.HudGlass.HotbarActiveStroke
+			s1.innerRimStroke.Thickness = 1.2
+			s1.innerRimStroke.Transparency = 0.72
 		end
-		s1.iconLbl.Visible = false
+		s1.emptyDot.Visible = false
 		s1.vp.Visible = true
 		if s1.lastFishKey ~= rodKey then
 			s1.lastFishKey = rodKey
@@ -160,16 +158,17 @@ local function refreshSlots(state: any)
 		end
 		local rodShort = rodInfo.displayName:match("^%S+") or "Rod"
 		if rodLvl >= RodsConfig.MaxUpgradeLevel then
-			s1.subLbl.Text = rodShort .. " ★MAX"
-			s1.subLbl.TextColor3 = Palette.Colors.HarborBrass
+			s1.subLbl.Text = rodShort
+			s1.subLbl.TextColor3 = Palette.HudGlass.HotbarRodLabel
 		elseif rodLvl > 1 then
 			s1.subLbl.Text = string.format("%s Lv.%d", rodShort, rodLvl)
-			s1.subLbl.TextColor3 = Palette.Colors.SeafoamRim
+			s1.subLbl.TextColor3 = Palette.HudGlass.HotbarRodLabel
 		else
 			s1.subLbl.Text = rodShort
-			s1.subLbl.TextColor3 = rodInfo.accentColor
+			s1.subLbl.TextColor3 = Palette.HudGlass.HotbarRodLabel
 		end
-		s1.lockLbl.Visible = false
+		-- Permanent LockPadlock badge on Slot 1 (Reference Image 2: rod stays pinned to Slot 1!)
+		s1.lockBadge.Visible = true
 	end
 
 	-- Slots 2..5: Player-assigned persistent Minecraft-style Hotbar slots (state.hotbarSlots["2".."5"] -> fish.uid)
@@ -202,11 +201,10 @@ local function refreshSlots(state: any)
 			slot.fishUid = fish.uid
 			if slot.lastStyleSig ~= styleSig then
 				slot.lastStyleSig = styleSig
-				slot.btn.BackgroundColor3 = Palette.Colors.DarkCardBg
 				if mutId then
 					slot.innerRimStroke.Color = Color3.new(1, 1, 1)
-					slot.innerRimStroke.Thickness = 2.0
-					slot.innerRimStroke.Transparency = 0.05
+					slot.innerRimStroke.Thickness = 1.8
+					slot.innerRimStroke.Transparency = 0.08
 					ChunkyUI.applyMutationGradient(slot.innerRimStroke, mutSource, { rotation = 22, speed = 1.4 })
 					slot.subLbl.TextColor3 = Color3.new(1, 1, 1)
 					ChunkyUI.applyMutationGradient(slot.subLbl, mutSource, { rotation = 10, speed = 1.45 })
@@ -215,10 +213,10 @@ local function refreshSlots(state: any)
 					ChunkyUI.clearMutationGradient(slot.subLbl)
 					slot.innerRimStroke.Color = tier.color
 					slot.innerRimStroke.Thickness = 1.4
-					slot.innerRimStroke.Transparency = 0.22
+					slot.innerRimStroke.Transparency = 0.20
 					slot.subLbl.TextColor3 = tier.color
 				end
-				slot.iconLbl.Visible = false
+				slot.emptyDot.Visible = false
 				slot.vp.Visible = true
 				if slot.lastFishKey ~= fishKey then
 					slot.lastFishKey = fishKey
@@ -230,8 +228,8 @@ local function refreshSlots(state: any)
 				slot.subLbl.Text = weightTxt
 			end
 			local isLocked = (fish.locked == true)
-			if slot.lockLbl.Visible ~= isLocked then
-				slot.lockLbl.Visible = isLocked
+			if slot.lockBadge.Visible ~= isLocked then
+				slot.lockBadge.Visible = isLocked
 			end
 			if i == activeSlotIndex then
 				activeStillPresent = true
@@ -241,18 +239,15 @@ local function refreshSlots(state: any)
 			slot.lastFishKey = nil
 			if slot.lastStyleSig ~= "EMPTY" then
 				slot.lastStyleSig = "EMPTY"
-				slot.btn.BackgroundColor3 = Palette.Colors.DarkInnerBg
 				ChunkyUI.clearMutationGradient(slot.innerRimStroke)
 				ChunkyUI.clearMutationGradient(slot.subLbl)
-				slot.innerRimStroke.Color = Palette.Colors.PixelBorder
-				slot.innerRimStroke.Thickness = 1.4
-				slot.innerRimStroke.Transparency = 0.55
+				slot.innerRimStroke.Color = Palette.HudGlass.HotbarSlotBorder
+				slot.innerRimStroke.Thickness = 1.0
+				slot.innerRimStroke.Transparency = 0.80
 				slot.vp.Visible = false
-				slot.iconLbl.Visible = true
-				slot.iconLbl.Text = "·"
-				slot.iconLbl.TextColor3 = Palette.Colors.PixelBorder
+				slot.emptyDot.Visible = true
 				slot.subLbl.Text = ""
-				slot.lockLbl.Visible = false
+				slot.lockBadge.Visible = false
 			end
 		end
 	end
@@ -277,11 +272,11 @@ local function refreshLayout()
 	local snap = UIState.get()
 	local driving = isDrivingBoat()
 	local drivingHidden = Players.LocalPlayer:GetAttribute("_DrivingHudHidden") == true
-	local shouldShow = (not snap.hudDimmed) and (not snap.isFishing) and (not driving) and (not drivingHidden)
+	local shouldShow = (not snap.hudDimmed) and (not snap.hudHidden) and (not snap.isFishing) and (not driving) and (not drivingHidden)
 	updateResponsiveScale()
 	if driving ~= lastHiddenByDrive then
 		lastHiddenByDrive = driving
-		local targetY = if InputMode.isPC() then -34 else -20
+		local targetY = if InputMode.isPC() then -24 else -18
 		if driving then
 			TweenService:Create(barFrame, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
 				Position = UDim2.new(0.5, 0, 1, 96),
@@ -303,13 +298,14 @@ local function refreshLayout()
 	else
 		barFrame.Visible = shouldShow
 		if shouldShow then
-			barFrame.Position = UDim2.new(0.5, 0, 1, if InputMode.isPC() then -34 else -20)
+			barFrame.Position = UDim2.new(0.5, 0, 1, if InputMode.isPC() then -24 else -18)
 		end
 	end
 end
 
 function FlexHotbarController.Init()
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+	local G = Palette.HudGlass
 
 	hotbarGui = Instance.new("ScreenGui")
 	hotbarGui.Name = "HarborFlexHotbarGui"
@@ -318,17 +314,71 @@ function FlexHotbarController.Init()
 	hotbarGui.DisplayOrder = 12
 	hotbarGui.Parent = playerGui
 
-	-- Crisp 0px Double-Bordered Voxel Hotbar Tray (312 x 64)
-	barFrame = ChunkyUI.createPanel({
-		name = "FlexHotbar",
-		size = UDim2.fromOffset(312, 64),
-		position = UDim2.new(0.5, 0, 1, -34),
-		anchorPoint = Vector2.new(0.5, 1),
-		bgColor = Palette.Colors.DarkPanelBg,
-		cornerDots = true,
-		parent = hotbarGui,
-		zIndex = 12,
+	-- Beveled Metallic-Slate Riveted 5-Slot Hotbar Tray (Reference Image 2: 308 x 66)
+	barFrame = Instance.new("Frame")
+	barFrame.Name = "FlexHotbar"
+	barFrame.Size = UDim2.fromOffset(308, 66)
+	barFrame.Position = UDim2.new(0.5, 0, 1, -24)
+	barFrame.AnchorPoint = Vector2.new(0.5, 1)
+	barFrame.BackgroundColor3 = G.HotbarFrame
+	barFrame.BackgroundTransparency = 0.04
+	barFrame.BorderSizePixel = 0
+	barFrame.ZIndex = 12
+	barFrame.Parent = hotbarGui
+
+	local barCorner = Instance.new("UICorner")
+	barCorner.CornerRadius = UDim.new(0, 8)
+	barCorner.Parent = barFrame
+
+	local barGrad = Instance.new("UIGradient")
+	barGrad.Rotation = 90
+	barGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(168, 192, 218)),
 	})
+	barGrad.Parent = barFrame
+
+	local barOuterStroke = Instance.new("UIStroke")
+	barOuterStroke.Thickness = 2.0
+	barOuterStroke.Color = G.BorderDark
+	barOuterStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	barOuterStroke.Parent = barFrame
+
+	local barBevel = Instance.new("Frame")
+	barBevel.Name = "BevelRim"
+	barBevel.Size = UDim2.new(1, -4, 1, -4)
+	barBevel.Position = UDim2.fromOffset(2, 2)
+	barBevel.BackgroundTransparency = 1
+	barBevel.ZIndex = 12
+	barBevel.Parent = barFrame
+	local bvCorner = Instance.new("UICorner")
+	bvCorner.CornerRadius = UDim.new(0, 6)
+	bvCorner.Parent = barBevel
+	local bvStroke = Instance.new("UIStroke")
+	bvStroke.Thickness = 1.4
+	bvStroke.Color = G.HotbarFrameInner
+	bvStroke.Transparency = 0.22
+	bvStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	bvStroke.Parent = barBevel
+
+	-- 4 subtle metallic corner rivets matching Reference Image 2
+	for rIdx, rCfg in ipairs({
+		{ pos = UDim2.fromOffset(4, 4), anc = Vector2.new(0, 0) },
+		{ pos = UDim2.new(1, -4, 0, 4), anc = Vector2.new(1, 0) },
+		{ pos = UDim2.new(0, 4, 1, -4), anc = Vector2.new(0, 1) },
+		{ pos = UDim2.new(1, -4, 1, -4), anc = Vector2.new(1, 1) },
+	}) do
+		local rivet = Instance.new("Frame")
+		rivet.Name = "CornerRivet_" .. tostring(rIdx)
+		rivet.Size = UDim2.fromOffset(3, 3)
+		rivet.Position = rCfg.pos
+		rivet.AnchorPoint = rCfg.anc
+		rivet.BackgroundColor3 = G.HotbarRivet
+		rivet.BackgroundTransparency = 0.22
+		rivet.BorderSizePixel = 0
+		rivet.ZIndex = 13
+		rivet.Parent = barFrame
+	end
 
 	barScale = Instance.new("UIScale")
 	barScale.Scale = 1
@@ -351,15 +401,35 @@ function FlexHotbarController.Init()
 	for i = 1, 5 do
 		local btn = Instance.new("TextButton")
 		btn.Name = "FlexSlot_" .. tostring(i)
-		btn.Size = UDim2.fromOffset(54, 52)
-		btn.BackgroundColor3 = Palette.Colors.DarkInnerBg
+		btn.Size = UDim2.fromOffset(54, 54)
+		btn.BackgroundColor3 = G.HotbarSlotBg
 		btn.BorderSizePixel = 0
 		btn.Text = ""
 		btn.AutoButtonColor = false
 		btn.LayoutOrder = i
 		btn.ZIndex = 13
 		btn.Parent = slotRow
-		local st = ChunkyUI.addStroke(btn, 2.2, Palette.Colors.OutlineDark)
+
+		local slotCorner = Instance.new("UICorner")
+		slotCorner.CornerRadius = G.RadiusSlot
+		slotCorner.Parent = btn
+
+		local activeGrad = Instance.new("UIGradient")
+		activeGrad.Name = "ActiveBlueGlow"
+		activeGrad.Rotation = 90
+		activeGrad.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, G.HotbarActiveTop),
+			ColorSequenceKeypoint.new(1, G.HotbarActiveBot),
+		})
+		activeGrad.Enabled = false
+		activeGrad.Parent = btn
+
+		local st = Instance.new("UIStroke")
+		st.Thickness = 1.4
+		st.Color = G.HotbarSlotBorder
+		st.Transparency = 0.18
+		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		st.Parent = btn
 
 		local innerRim = Instance.new("Frame")
 		innerRim.Name = "InnerRim"
@@ -368,52 +438,57 @@ function FlexHotbarController.Init()
 		innerRim.BackgroundTransparency = 1
 		innerRim.ZIndex = 14
 		innerRim.Parent = btn
+		local irCorner = Instance.new("UICorner")
+		irCorner.CornerRadius = UDim.new(0, 4)
+		irCorner.Parent = innerRim
 		local innerStroke = Instance.new("UIStroke")
-		innerStroke.Thickness = 1.4
-		innerStroke.Color = Palette.Colors.PixelBorder
-		innerStroke.Transparency = 0.55
+		innerStroke.Thickness = 1.0
+		innerStroke.Color = G.HotbarSlotBorder
+		innerStroke.Transparency = 0.80
 		innerStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		innerStroke.LineJoinMode = Enum.LineJoinMode.Miter
 		innerStroke.Parent = innerRim
 
 		local numTag = ChunkyUI.createLabel({
 			name = "Num",
 			text = tostring(i),
-			size = UDim2.fromOffset(15, 14),
-			position = UDim2.new(0, 3, 0, 2),
-			textColor = Palette.Colors.SailCream,
-			textSize = 9,
-			font = Palette.Fonts.Heading,
+			size = UDim2.fromOffset(16, 16),
+			position = UDim2.new(0, 4, 0, 2),
+			textColor = Color3.fromRGB(246, 250, 255),
+			textSize = 12,
+			font = Palette.Fonts.Body,
 			parent = btn,
 			zIndex = 16,
 			stroke = true,
 		})
 		numTag.TextXAlignment = Enum.TextXAlignment.Left
 
-		local lockLbl = ChunkyUI.createLabel({
-			name = "Lock",
-			text = "🔒",
-			size = UDim2.fromOffset(14, 14),
-			position = UDim2.new(1, -2, 0, 2),
-			anchorPoint = Vector2.new(1, 0),
-			textColor = Palette.Colors.HarborBrass,
-			textSize = 10,
-			parent = btn,
-			zIndex = 16,
-		})
-		lockLbl.Visible = false
+		-- Modular 3D LockPadlock badge in top-right (visible permanently on Slot 1 & on locked fish!)
+		local lockBadge = ChunkyUI.attachHudIcon3D(
+			btn,
+			"LockPadlock",
+			UDim2.fromOffset(15, 15),
+			UDim2.new(1, -2, 0, 2),
+			Vector2.new(1, 0),
+			16
+		)
+		lockBadge.Name = "LockBadge3D"
+		lockBadge.Visible = (i == 1)
 
-		local iconLbl = ChunkyUI.createLabel({
-			name = "Icon",
-			text = if i == 1 then "🎣" else "·",
-			size = UDim2.new(1, 0, 0, 28),
-			position = UDim2.new(0, 0, 0, 5),
-			textColor = Palette.Colors.SailCream,
-			textSize = 20,
-			parent = btn,
-			zIndex = 14,
-			stroke = true,
-		})
+		-- Subtle centered circular dot in empty slots 2..5 (Reference Image 2!)
+		local emptyDot = Instance.new("Frame")
+		emptyDot.Name = "EmptySlotDot"
+		emptyDot.Size = UDim2.fromOffset(6, 6)
+		emptyDot.Position = UDim2.fromScale(0.5, 0.5)
+		emptyDot.AnchorPoint = Vector2.new(0.5, 0.5)
+		emptyDot.BackgroundColor3 = G.HotbarDot
+		emptyDot.BackgroundTransparency = 0.15
+		emptyDot.BorderSizePixel = 0
+		emptyDot.Visible = (i > 1)
+		emptyDot.ZIndex = 14
+		emptyDot.Parent = btn
+		local dotCorner = Instance.new("UICorner")
+		dotCorner.CornerRadius = UDim.new(1, 0)
+		dotCorner.Parent = emptyDot
 
 		local vp = Instance.new("ViewportFrame")
 		vp.Name = "FishVp"
@@ -430,8 +505,9 @@ function FlexHotbarController.Init()
 			text = "",
 			size = UDim2.new(1, -4, 0, 14),
 			position = UDim2.new(0, 2, 1, -15),
-			textColor = Palette.Colors.SailCream,
-			textSize = 9,
+			textColor = G.HotbarRodLabel,
+			textSize = 10,
+			font = Palette.Fonts.Body,
 			parent = btn,
 			zIndex = 15,
 			stroke = true,
@@ -446,12 +522,13 @@ function FlexHotbarController.Init()
 		table.insert(slots, {
 			btn = btn,
 			stroke = st,
+			activeGrad = activeGrad,
 			innerRimStroke = innerStroke,
 			numTag = numTag,
 			vp = vp,
-			iconLbl = iconLbl,
+			emptyDot = emptyDot,
 			subLbl = subLbl,
-			lockLbl = lockLbl,
+			lockBadge = lockBadge,
 			fishUid = nil,
 			lastFishKey = nil,
 		})

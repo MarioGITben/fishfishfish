@@ -172,14 +172,14 @@ function MessinaVoxelBuilder.buildTownhouse(
 		end
 		for _, wx in ipairs({ -7.5, 7.5 }) do
 			local wy = if twoStory then 2 + H1 + 6.5 else 9.0
-			mkPart("WinF", Vector3.new(3.4, 4.0, 0.5), originCF * CFrame.new(wx, wy, D * 0.5 + 0.1), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, m, false, true)
-			mkPart("WinB", Vector3.new(3.4, 4.0, 0.5), originCF * CFrame.new(wx, wy, -D * 0.5 - 0.1), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, m, false, true)
+			CollectionService:AddTag(mkPart("WinF", Vector3.new(3.4, 4.0, 0.5), originCF * CFrame.new(wx, wy, D * 0.5 + 0.1), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, m, false, true), "NightLantern")
+			CollectionService:AddTag(mkPart("WinB", Vector3.new(3.4, 4.0, 0.5), originCF * CFrame.new(wx, wy, -D * 0.5 - 0.1), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, m, false, true), "NightLantern")
 			mkPart("ShutFL", Vector3.new(1.1, 4.0, 0.4), originCF * CFrame.new(wx - 2.3, wy, D * 0.5 + 0.1), a.shutter, Enum.Material.Wood, m, false, true)
 			mkPart("ShutFR", Vector3.new(1.1, 4.0, 0.4), originCF * CFrame.new(wx + 2.3, wy, D * 0.5 + 0.1), a.shutter, Enum.Material.Wood, m, false, true)
 		end
 		for _, wz in ipairs({ -5.0, 5.0 }) do
-			mkPart("WinL", Vector3.new(0.5, 4.0, 3.4), originCF * CFrame.new(-W * 0.5 - 0.1, 9.0, wz), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, m, false, true)
-			mkPart("WinR", Vector3.new(0.5, 4.0, 3.4), originCF * CFrame.new(W * 0.5 + 0.1, 9.0, wz), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, m, false, true)
+			CollectionService:AddTag(mkPart("WinL", Vector3.new(0.5, 4.0, 3.4), originCF * CFrame.new(-W * 0.5 - 0.1, 9.0, wz), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, m, false, true), "NightLantern")
+			CollectionService:AddTag(mkPart("WinR", Vector3.new(0.5, 4.0, 3.4), originCF * CFrame.new(W * 0.5 + 0.1, 9.0, wz), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, m, false, true), "NightLantern")
 		end
 
 		-- Striped awning + Pitched Roof + Chimney
@@ -207,10 +207,13 @@ function MessinaVoxelBuilder.buildTownhouse(
 		local lamp = mkPart("CeilingLamp", Vector3.new(1.8, 1.2, 1.8), originCF * CFrame.new(0, 2 + H1 - 1.5, 0), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, m, false, true)
 		local pl = Instance.new("PointLight")
 		pl.Color = Color3.fromRGB(255, 212, 138)
-		pl.Range = 24
-		pl.Brightness = 1.2
+		pl.Range = 13
+		pl.Brightness = 0
+		pl.Enabled = false
+		pl:SetAttribute("NightBrightness", 0.62)
 		pl.Parent = lamp
 		CollectionService:AddTag(lamp, "NightLantern")
+		CollectionService:AddTag(pl, "NightLanternLight")
 
 		m.PrimaryPart = m:FindFirstChild("Plinth") :: BasePart
 		m.Parent = parent
@@ -320,12 +323,12 @@ function MessinaVoxelBuilder.buildCompanyHQ(originCF: CFrame, parent: Instance?)
 
 	for _, wy in ipairs({ 25.0, 32.5 }) do
 		for _, wx in ipairs({ -22, -13, -4, 4, 13, 22 }) do
-			mkPart("WinF", Vector3.new(3.8, 4.4, 0.5), originCF * CFrame.new(wx, wy, D * 0.5 + 0.1), Color3.fromRGB(255, 226, 148), Enum.Material.Neon, m, false, true)
-			mkPart("WinB", Vector3.new(3.8, 4.4, 0.5), originCF * CFrame.new(wx, wy, -D * 0.5 - 0.1), Color3.fromRGB(255, 226, 148), Enum.Material.Neon, m, false, true)
+			CollectionService:AddTag(mkPart("WinF", Vector3.new(3.8, 4.4, 0.5), originCF * CFrame.new(wx, wy, D * 0.5 + 0.1), Color3.fromRGB(255, 226, 148), Enum.Material.Neon, m, false, true), "NightLantern")
+			CollectionService:AddTag(mkPart("WinB", Vector3.new(3.8, 4.4, 0.5), originCF * CFrame.new(wx, wy, -D * 0.5 - 0.1), Color3.fromRGB(255, 226, 148), Enum.Material.Neon, m, false, true), "NightLantern")
 		end
 		for _, wz in ipairs({ -10, 0, 10 }) do
-			mkPart("WinL", Vector3.new(0.5, 4.4, 3.8), originCF * CFrame.new(-W * 0.5 - 0.1, wy, wz), Color3.fromRGB(255, 226, 148), Enum.Material.Neon, m, false, true)
-			mkPart("WinR", Vector3.new(0.5, 4.4, 3.8), originCF * CFrame.new(W * 0.5 + 0.1, wy, wz), Color3.fromRGB(255, 226, 148), Enum.Material.Neon, m, false, true)
+			CollectionService:AddTag(mkPart("WinL", Vector3.new(0.5, 4.4, 3.8), originCF * CFrame.new(-W * 0.5 - 0.1, wy, wz), Color3.fromRGB(255, 226, 148), Enum.Material.Neon, m, false, true), "NightLantern")
+			CollectionService:AddTag(mkPart("WinR", Vector3.new(0.5, 4.4, 3.8), originCF * CFrame.new(W * 0.5 + 0.1, wy, wz), Color3.fromRGB(255, 226, 148), Enum.Material.Neon, m, false, true), "NightLantern")
 		end
 	end
 
@@ -351,10 +354,13 @@ function MessinaVoxelBuilder.buildCompanyHQ(originCF: CFrame, parent: Instance?)
 	local chand = mkPart("Chandelier", Vector3.new(5.5, 1.4, 5.5), originCF * CFrame.new(0, 16.4, 0), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, m, false, true)
 	local cpl = Instance.new("PointLight")
 	cpl.Color = Color3.fromRGB(255, 214, 142)
-	cpl.Range = 36
-	cpl.Brightness = 1.4
+	cpl.Range = 18
+	cpl.Brightness = 0
+	cpl.Enabled = false
+	cpl:SetAttribute("NightBrightness", 0.72)
 	cpl.Parent = chand
 	CollectionService:AddTag(chand, "NightLantern")
+	CollectionService:AddTag(cpl, "NightLanternLight")
 
 	m.PrimaryPart = m:FindFirstChild("TerraceBase") :: BasePart
 	m.Parent = parent
@@ -667,8 +673,8 @@ function MessinaVoxelBuilder.buildAttachedArchwayHouse(
 	end
 	for _, wx in ipairs({ -7.0, 7.0 }) do
 		local wy = H1 + 1.2 + H2 * 0.5
-		mkPart("WinF", Vector3.new(3.2, 3.8, 0.5), originCF * CFrame.new(wx, wy, D * 0.5 + 0.1), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, m, false, true)
-		mkPart("WinB", Vector3.new(3.2, 3.8, 0.5), originCF * CFrame.new(wx, wy, -D * 0.5 - 0.1), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, m, false, true)
+		CollectionService:AddTag(mkPart("WinF", Vector3.new(3.2, 3.8, 0.5), originCF * CFrame.new(wx, wy, D * 0.5 + 0.1), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, m, false, true), "NightLantern")
+		CollectionService:AddTag(mkPart("WinB", Vector3.new(3.2, 3.8, 0.5), originCF * CFrame.new(wx, wy, -D * 0.5 - 0.1), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, m, false, true), "NightLantern")
 		mkPart("ShutFL", Vector3.new(1.0, 3.8, 0.4), originCF * CFrame.new(wx - 2.1, wy, D * 0.5 + 0.1), a.shutter, Enum.Material.Wood, m, false, true)
 		mkPart("ShutFR", Vector3.new(1.0, 3.8, 0.4), originCF * CFrame.new(wx + 2.1, wy, D * 0.5 + 0.1), a.shutter, Enum.Material.Wood, m, false, true)
 	end

@@ -1148,11 +1148,11 @@ end
 
 local function computeAuraAccentColor(rarityColor: Color3, rarityName: string?): Color3
 	if rarityName == "Mythic" then
-		return Color3.fromRGB(78, 232, 255) -- Bioluminescent cyan nebula paired with cosmic violet!
+		return Color3.fromRGB(218, 146, 255) -- Radiant cosmic violet-lavender glow!
 	elseif rarityName == "Legendary" then
 		return Color3.fromRGB(255, 240, 152) -- Warm sunlit gold crest highlight
 	elseif rarityName == "Epic" then
-		return Color3.fromRGB(255, 138, 68) -- Fiery crimson-amber ember highlight
+		return Color3.fromRGB(255, 98, 88) -- Fiery crimson-scarlet highlight
 	elseif rarityName == "Rare" then
 		return Color3.fromRGB(118, 224, 255) -- Cool ocean sky highlight
 	end
@@ -1982,6 +1982,363 @@ function ChunkyUI.applyMutationGradient(
 	})
 	ensureAuraVfxLoop()
 	return grad
+end
+
+-- ============================================================================
+-- Sleek Modern Maritime Dark-Navy Glass HUD Builders (Reference Images 1 & 2)
+-- ============================================================================
+
+function ChunkyUI.attachHudIcon3D(
+	parent: Instance,
+	iconId: string,
+	size: UDim2,
+	position: UDim2,
+	anchorPoint: Vector2?,
+	zIndex: number?
+): (ViewportFrame, Camera?, CFrame?, CFrame?)
+	local vp = Instance.new("ViewportFrame")
+	vp.Name = "HudIcon3D_" .. iconId
+	vp.Size = size
+	vp.Position = position
+	vp.AnchorPoint = anchorPoint or Vector2.new(0, 0.5)
+	vp.BackgroundTransparency = 1
+	vp.BorderSizePixel = 0
+	vp.ZIndex = zIndex or 12
+	vp.Parent = parent
+
+	local model, viewDir, zoomMult = HudIconBuilder.build(iconId)
+	local center, dist, baseDir = ChunkyUI.setViewportModel(vp, model, viewDir, zoomMult)
+	local cam = vp.CurrentCamera
+	if cam and center and dist and baseDir then
+		local restCF = CFrame.lookAt(center + baseDir * dist, center)
+		local spunDir = (CFrame.Angles(0, math.rad(28), 0):VectorToWorldSpace(baseDir)).Unit
+		local hoverCF = CFrame.lookAt(center + spunDir * (dist * 0.94), center)
+		return vp, cam, restCF, hoverCF
+	end
+	return vp, nil, nil, nil
+end
+
+function ChunkyUI.createGlassPill(props: {
+	name: string,
+	size: UDim2,
+	position: UDim2?,
+	anchorPoint: Vector2?,
+	bgColor: Color3?,
+	bgTransparency: number?,
+	borderColor: Color3?,
+	borderThickness: number?,
+	cornerRadius: UDim?,
+	parent: Instance,
+	zIndex: number?,
+}): (Frame, UIStroke)
+	local G = Palette.HudGlass
+	local frame = Instance.new("Frame")
+	frame.Name = props.name
+	frame.Size = props.size
+	frame.Position = props.position or UDim2.new(0, 0, 0, 0)
+	frame.AnchorPoint = props.anchorPoint or Vector2.new(0, 0)
+	frame.BackgroundColor3 = props.bgColor or G.Bg
+	frame.BackgroundTransparency = if props.bgTransparency ~= nil then props.bgTransparency else G.BgTransparency
+	frame.BorderSizePixel = 0
+	frame.ZIndex = props.zIndex or 10
+	frame.Parent = props.parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = props.cornerRadius or G.RadiusPill
+	corner.Parent = frame
+
+	local grad = Instance.new("UIGradient")
+	grad.Rotation = 90
+	grad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(178, 198, 222)),
+	})
+	grad.Parent = frame
+
+	local st = Instance.new("UIStroke")
+	st.Thickness = props.borderThickness or 1.6
+	st.Color = props.borderColor or G.Border
+	st.Transparency = 0.12
+	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	st.Parent = frame
+
+	return frame, st
+end
+
+function ChunkyUI.createGlassButton(props: {
+	name: string,
+	text: string,
+	size: UDim2,
+	position: UDim2?,
+	anchorPoint: Vector2?,
+	bgColor: Color3?,
+	bgTransparency: number?,
+	borderColor: Color3?,
+	textColor: Color3?,
+	textSize: number?,
+	cornerRadius: UDim?,
+	richText: boolean?,
+	parent: Instance,
+	zIndex: number?,
+	silentClick: boolean?,
+	onClick: (() -> ())?,
+}): (TextButton, UIStroke)
+	local G = Palette.HudGlass
+	local btn = Instance.new("TextButton")
+	btn.Name = props.name
+	btn.Size = props.size
+	btn.Position = props.position or UDim2.new(0, 0, 0, 0)
+	btn.AnchorPoint = props.anchorPoint or Vector2.new(0, 0)
+	btn.BackgroundColor3 = props.bgColor or G.Bg
+	btn.BackgroundTransparency = if props.bgTransparency ~= nil then props.bgTransparency else G.BgTransparency
+	btn.BorderSizePixel = 0
+	btn.AutoButtonColor = false
+	btn.FontFace = Palette.Fonts.Body
+	btn.Text = props.text
+	btn.RichText = props.richText == true
+	btn.TextColor3 = props.textColor or Palette.Colors.SailCream
+	btn.TextScaled = false
+	btn.TextSize = props.textSize or 13
+	btn.TextTruncate = Enum.TextTruncate.AtEnd
+	btn.ZIndex = props.zIndex or 10
+	btn.Parent = props.parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = props.cornerRadius or G.RadiusPill
+	corner.Parent = btn
+
+	local grad = Instance.new("UIGradient")
+	grad.Rotation = 90
+	grad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(182, 202, 224)),
+	})
+	grad.Parent = btn
+
+	local st = Instance.new("UIStroke")
+	st.Thickness = 1.6
+	st.Color = props.borderColor or G.Border
+	st.Transparency = 0.14
+	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	st.Parent = btn
+
+	ChunkyUI.addTextStroke(btn, 1.3, Color3.fromRGB(8, 16, 28))
+
+	local uiScale = Instance.new("UIScale")
+	uiScale.Scale = 1
+	uiScale.Parent = btn
+
+	local baseBorder = st.Color
+	btn.MouseEnter:Connect(function()
+		baseBorder = st.Color
+		st.Color = G.BorderLight
+		st.Transparency = 0
+		playUiHover()
+	end)
+	btn.MouseButton1Down:Connect(function()
+		TweenService:Create(uiScale, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 0.95 }):Play()
+	end)
+	btn.MouseButton1Up:Connect(function()
+		TweenService:Create(uiScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
+	end)
+	btn.MouseLeave:Connect(function()
+		TweenService:Create(uiScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
+		st.Color = baseBorder
+		st.Transparency = 0.14
+	end)
+
+	if props.onClick then
+		local cb = props.onClick
+		local silentClick = props.silentClick == true
+		btn.Activated:Connect(function()
+			if not silentClick then
+				playUiClick()
+			end
+			cb()
+		end)
+	end
+
+	return btn, st
+end
+
+-- Sleek Rounded Maritime Glass Bottom-Dock Tile (Reference Image 1: dark translucent glass, white keycap badge, 3D icon & crisp label)
+function ChunkyUI.createGlassDockTile(props: {
+	name: string,
+	icon: string?,
+	icon3D: string?,
+	label: string,
+	keyHint: string?,
+	accentColor: Color3?,
+	size: UDim2?,
+	parent: Instance,
+	zIndex: number?,
+	onClick: () -> (),
+}): (TextButton, TextLabel, TextLabel)
+	local G = Palette.HudGlass
+	local z = props.zIndex or 12
+	local btn = Instance.new("TextButton")
+	btn.Name = props.name
+	btn.Size = props.size or UDim2.fromOffset(52, 54)
+	btn.BackgroundColor3 = G.Bg
+	btn.BackgroundTransparency = 0.14
+	btn.BorderSizePixel = 0
+	btn.AutoButtonColor = false
+	btn.Text = ""
+	btn.ZIndex = z
+	btn.Parent = props.parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = G.RadiusPill
+	corner.Parent = btn
+
+	local grad = Instance.new("UIGradient")
+	grad.Rotation = 90
+	grad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(168, 192, 220)),
+	})
+	grad.Parent = btn
+
+	local baseBorderCol = G.Border
+	local st = Instance.new("UIStroke")
+	st.Thickness = 1.6
+	st.Color = baseBorderCol
+	st.Transparency = 0.12
+	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	st.Parent = btn
+
+	local iconCam: Camera? = nil
+	local iconRestCF: CFrame? = nil
+	local iconHoverCF: CFrame? = nil
+
+	if type(props.icon3D) == "string" and props.icon3D ~= "" then
+		local _, cam, restCF, hoverCF = ChunkyUI.attachHudIcon3D(
+			btn,
+			props.icon3D,
+			UDim2.new(1, -10, 1, -20),
+			UDim2.new(0.5, 0, 0, 4),
+			Vector2.new(0.5, 0),
+			z + 2
+		)
+		iconCam = cam
+		iconRestCF = restCF
+		iconHoverCF = hoverCF
+	else
+		ChunkyUI.createLabel({
+			name = "Icon",
+			text = props.icon or "",
+			size = UDim2.new(1, 0, 0, 28),
+			position = UDim2.new(0, 0, 0, 4),
+			textColor = Palette.Colors.SailCream,
+			textSize = 20,
+			font = Palette.Fonts.Body,
+			parent = btn,
+			zIndex = z + 2,
+			stroke = true,
+		})
+	end
+
+	local titleLbl = ChunkyUI.createLabel({
+		name = "Label",
+		text = props.label,
+		size = UDim2.new(1, -4, 0, 14),
+		position = UDim2.new(0, 2, 1, -16),
+		textColor = Color3.fromRGB(224, 238, 252),
+		textSize = 10,
+		font = Palette.Fonts.Body,
+		parent = btn,
+		zIndex = z + 2,
+		stroke = true,
+	})
+	titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+	if props.keyHint and props.keyHint ~= "" then
+		local kTag = Instance.new("TextLabel")
+		kTag.Name = "KeyTag"
+		kTag.Text = props.keyHint
+		kTag.Size = UDim2.fromOffset(16, 15)
+		kTag.Position = UDim2.new(0, -3, 0, -4)
+		kTag.BackgroundColor3 = G.KeycapBg
+		kTag.BackgroundTransparency = 0
+		kTag.BorderSizePixel = 0
+		kTag.FontFace = Palette.Fonts.Body
+		kTag.TextSize = 10
+		kTag.TextColor3 = G.KeycapText
+		kTag.ZIndex = z + 4
+		kTag.Parent = btn
+		local kc = Instance.new("UICorner")
+		kc.CornerRadius = G.RadiusKeycap
+		kc.Parent = kTag
+		local ks = Instance.new("UIStroke")
+		ks.Thickness = 1.2
+		ks.Color = Color3.fromRGB(16, 28, 44)
+		ks.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		ks.Parent = kTag
+	end
+
+	local badge = Instance.new("TextLabel")
+	badge.Name = "Badge"
+	badge.Text = "!"
+	badge.Size = UDim2.fromOffset(22, 16)
+	badge.Position = UDim2.new(1, 4, 0, -5)
+	badge.AnchorPoint = Vector2.new(1, 0)
+	badge.BackgroundColor3 = Palette.Colors.CloseRed
+	badge.BackgroundTransparency = 0
+	badge.BorderSizePixel = 0
+	badge.FontFace = Palette.Fonts.Body
+	badge.TextSize = 10
+	badge.TextColor3 = Color3.fromRGB(255, 255, 255)
+	badge.Visible = false
+	badge.ZIndex = z + 5
+	badge.Parent = btn
+	local bc = Instance.new("UICorner")
+	bc.CornerRadius = UDim.new(0, 6)
+	bc.Parent = badge
+	local bs = Instance.new("UIStroke")
+	bs.Thickness = 1.4
+	bs.Color = Color3.fromRGB(10, 18, 30)
+	bs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	bs.Parent = badge
+
+	local uiScale = Instance.new("UIScale")
+	uiScale.Scale = 1
+	uiScale.Parent = btn
+
+	local hoverBorderCol = props.accentColor or G.BorderLight
+	btn.MouseEnter:Connect(function()
+		st.Color = hoverBorderCol
+		st.Transparency = 0
+		btn.BackgroundTransparency = 0.06
+		playUiHover()
+		if iconCam and iconCam.Parent and iconHoverCF then
+			TweenService:Create(iconCam, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+				CFrame = iconHoverCF,
+			}):Play()
+		end
+	end)
+	btn.MouseButton1Down:Connect(function()
+		TweenService:Create(uiScale, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 0.93 }):Play()
+	end)
+	btn.MouseButton1Up:Connect(function()
+		TweenService:Create(uiScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
+	end)
+	btn.MouseLeave:Connect(function()
+		TweenService:Create(uiScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
+		st.Color = baseBorderCol
+		st.Transparency = 0.12
+		btn.BackgroundTransparency = 0.14
+		if iconCam and iconCam.Parent and iconRestCF then
+			TweenService:Create(iconCam, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				CFrame = iconRestCF,
+			}):Play()
+		end
+	end)
+	btn.Activated:Connect(function()
+		playUiClick()
+		props.onClick()
+	end)
+
+	return btn, titleLbl, badge
 end
 
 return ChunkyUI

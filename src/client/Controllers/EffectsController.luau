@@ -2659,9 +2659,9 @@ local function spawnJumpingFish(fishId: string, mutation: string?, startPos: Vec
 
 	if isEpicPlus then
 		local haloB = if rarity == "Mythic"
-			then Color3.fromRGB(58, 232, 255)
+			then Color3.fromRGB(218, 146, 255)
 			elseif rarity == "Legendary" then Color3.fromRGB(255, 244, 150)
-			else Color3.fromRGB(238, 150, 255)
+			else Color3.fromRGB(255, 108, 92)
 		local haloCount = if rarity == "Mythic" then 4 elseif rarity == "Legendary" then 3 else 1
 		spawnOrbitHalos(function()
 			return currentFocusPos
@@ -2888,9 +2888,9 @@ local CHAT_RARITY_HEX: { [string]: { tag: string, accent: string, label: string 
 	Common    = { tag = "#B8C6D6", accent = "#DCE6F2", label = "CATCH" },
 	Uncommon  = { tag = "#4BE87A", accent = "#98F5B6", label = "UNCOMMON" },
 	Rare      = { tag = "#3DB8FF", accent = "#8AD8FF", label = "RARE CATCH" },
-	Epic      = { tag = "#C864FF", accent = "#E4A8FF", label = "EPIC CATCH" },
+	Epic      = { tag = "#EE3E48", accent = "#FF8E94", label = "EPIC CATCH" },
 	Legendary = { tag = "#FFD044", accent = "#FFE98A", label = "★ LEGENDARY ★" },
-	Mythic    = { tag = "#44F2FF", accent = "#FF78E8", label = "✦ MYTHIC ✦" },
+	Mythic    = { tag = "#B05CFF", accent = "#DDA6FF", label = "✦ MYTHIC ✦" },
 }
 
 -- Pure, unit-tested RichText chat formatter: colors every system announcement dynamically by type & rarity!
@@ -2918,7 +2918,7 @@ function EffectsController.formatColoredChatAnnouncement(kind: string, data: any
 
 		if rarity == "Mythic" then
 			return string.format(
-				'<font color="%s"><b>[%s]</b></font> <font color="#FFFFFF"><b>%s</b></font> <font color="#D8EEFF">caught %s</font> <font color="#FF78E8"><b>%s%s</b></font> <font color="#FFE066">(%s%s)</font><font color="#44F2FF">!</font>',
+				'<font color="%s"><b>[%s]</b></font> <font color="#FFFFFF"><b>%s</b></font> <font color="#E6D8FF">caught %s</font> <font color="#DDA6FF"><b>%s%s</b></font> <font color="#FFE066">(%s%s)</font><font color="#B05CFF">!</font>',
 				tagHex,
 				tagText,
 				playerStr,
@@ -3862,31 +3862,31 @@ function EffectsController.onCatch(result: any)
 			spawnJumpingFish(result.fishId, result.mutation, splashPos, rarity, catchWeight)
 
 			if rarity == "Mythic" then
-				-- PINNACLE MYTHIC GLOW-GRADIENT ERUPTION: Triple-core cosmic aurora pillar + twin rising wisp helices + 4 prismatic shockwaves!
+				-- PINNACLE MYTHIC COSMIC VIOLET ERUPTION: Triple-core violet pillar + twin rising wisp helices + 4 violet shockwaves!
 				playSound("CatchMythic")
 				shakeCamera(1.12, 0.72)
-				flashScreen(Color3.fromRGB(92, 236, 255), 0.24, 0.92)
-				pulseRarityLighting("Mythic", Color3.fromRGB(82, 236, 255))
-				spawnRareBeam(splashPos, Color3.fromRGB(162, 82, 255), 11.5, 138, 2.15)
-				spawnRareBeam(splashPos, Color3.fromRGB(64, 240, 255), 6.8, 146, 1.95)
-				spawnRareBeam(splashPos, Color3.fromRGB(255, 248, 212), 3.0, 155, 1.75)
+				flashScreen(Color3.fromRGB(168, 82, 255), 0.24, 0.92)
+				pulseRarityLighting("Mythic", Color3.fromRGB(168, 82, 255))
+				spawnRareBeam(splashPos, Color3.fromRGB(168, 82, 255), 11.5, 138, 2.15)
+				spawnRareBeam(splashPos, Color3.fromRGB(218, 146, 255), 6.8, 146, 1.95)
+				spawnRareBeam(splashPos, Color3.fromRGB(246, 232, 255), 3.0, 155, 1.75)
 				local mythicWispCol = ColorSequence.new({
-					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-					ColorSequenceKeypoint.new(0.28, Color3.fromRGB(72, 244, 255)),
-					ColorSequenceKeypoint.new(0.64, Color3.fromRGB(212, 92, 255)),
-					ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 224, 88)),
+					ColorSequenceKeypoint.new(0, Color3.fromRGB(252, 240, 255)),
+					ColorSequenceKeypoint.new(0.32, Color3.fromRGB(218, 142, 255)),
+					ColorSequenceKeypoint.new(0.68, Color3.fromRGB(168, 82, 255)),
+					ColorSequenceKeypoint.new(1, Color3.fromRGB(112, 42, 214)),
 				})
 				spawnCatchGlowWispHelix(splashPos, mythicWispCol, 28, 1.75, 0)
 				spawnCatchGlowWispHelix(splashPos, mythicWispCol, 28, 1.75, math.pi)
-				spawnShockwaveRing(splashPos + Vector3.new(0, 0.3, 0), Color3.fromRGB(72, 244, 255), 2.8, 30, 0.78)
+				spawnShockwaveRing(splashPos + Vector3.new(0, 0.3, 0), Color3.fromRGB(168, 82, 255), 2.8, 30, 0.78)
 				task.delay(0.12, function()
-					spawnShockwaveRing(splashPos + Vector3.new(0, 0.45, 0), Color3.fromRGB(196, 98, 255), 2.4, 25, 0.72)
+					spawnShockwaveRing(splashPos + Vector3.new(0, 0.45, 0), Color3.fromRGB(218, 146, 255), 2.4, 25, 0.72)
 				end)
 				task.delay(0.24, function()
-					spawnShockwaveRing(splashPos + Vector3.new(0, 0.6, 0), Color3.fromRGB(255, 224, 86), 2.0, 20, 0.66)
+					spawnShockwaveRing(splashPos + Vector3.new(0, 0.6, 0), Color3.fromRGB(134, 58, 234), 2.0, 20, 0.66)
 				end)
 				task.delay(0.36, function()
-					spawnShockwaveRing(splashPos + Vector3.new(0, 0.75, 0), Color3.fromRGB(255, 108, 218), 1.8, 16, 0.60)
+					spawnShockwaveRing(splashPos + Vector3.new(0, 0.75, 0), Color3.fromRGB(240, 194, 255), 1.8, 16, 0.60)
 				end)
 				spawnBurstParticles(burstPos, mythicWispCol, 190, 0.86, true)
 
@@ -3923,12 +3923,12 @@ function EffectsController.onCatch(result: any)
 				spawnRareBeam(splashPos, tier.color, 3.8, 52, 1.05)
 				spawnShockwaveRing(splashPos + Vector3.new(0, 0.25, 0), tier.color, 1.8, 13.5, 0.48)
 				task.delay(0.12, function()
-					spawnShockwaveRing(splashPos + Vector3.new(0, 0.35, 0), Color3.fromRGB(232, 164, 255), 1.4, 10.5, 0.44)
+					spawnShockwaveRing(splashPos + Vector3.new(0, 0.35, 0), Color3.fromRGB(255, 110, 96), 1.4, 10.5, 0.44)
 				end)
 				spawnBurstParticles(burstPos, ColorSequence.new({
 					ColorSequenceKeypoint.new(0, tier.color),
-					ColorSequenceKeypoint.new(0.55, Color3.fromRGB(240, 146, 255)),
-					ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255)),
+					ColorSequenceKeypoint.new(0.55, Color3.fromRGB(255, 118, 98)),
+					ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 240, 232)),
 				}), 55, 0.52)
 
 			elseif rarity == "Rare" then
@@ -3967,7 +3967,7 @@ function EffectsController.onCatch(result: any)
 		if RarityConfig.RareOrBetter[rarity] then
 			local vortexDur = if rarity == "Mythic" then 0.28 elseif rarity == "Legendary" then 0.22 elseif rarity == "Epic" then 0.18 else 0.12
 			local vortexScale = (if rarity == "Mythic" then 1.5 elseif rarity == "Legendary" then 1.25 elseif rarity == "Epic" then 1.05 else 0.85) * (if isGiantCatch then 1.35 else 1.0)
-			local vortexB = if rarity == "Mythic" then Color3.fromRGB(255, 220, 78) else Color3.fromRGB(255, 255, 255)
+			local vortexB = if rarity == "Mythic" then Color3.fromRGB(224, 156, 255) else Color3.fromRGB(255, 255, 255)
 			spawnWaterVortex(splashPos, tier.color, vortexB, vortexDur, vortexScale)
 			task.delay(vortexDur, launchFishAndTierFx)
 		else
@@ -4451,7 +4451,7 @@ function EffectsController.Init()
 				ring.Shape = Enum.PartType.Cylinder
 				ring.Size = Vector3.new(0.28, 2.5, 2.5)
 				ring.CFrame = CFrame.new(splashPos + Vector3.new(0, 0.35 + (r - 1) * 0.4, 0)) * CFrame.Angles(0, 0, math.rad(90))
-				ring.Color = if rarity == "Mythic" and r == 2 then Color3.fromRGB(116, 242, 255) else tier.color
+				ring.Color = if rarity == "Mythic" and r == 2 then Color3.fromRGB(224, 156, 255) else tier.color
 				ring.Material = Enum.Material.Neon
 				ring.Transparency = 0.15
 				ring.Anchored = true

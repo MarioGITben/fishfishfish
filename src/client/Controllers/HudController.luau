@@ -362,7 +362,9 @@ local function renderLevelDisplay(_isClimbing: boolean, _isWrapFlash: boolean)
 	end
 	local lvl = math.clamp(math.floor(displayedLevel), 1, Progression.MaxLevel)
 	if levelBadgeLabel then
-		levelBadgeLabel.Text = if lvl >= Progression.MaxLevel then string.format("★ LV.%d MAX", lvl) else string.format("⭐ LV.%d", lvl)
+		levelBadgeLabel.Text = if lvl >= Progression.MaxLevel
+		then string.format('LV. %d <font color="#F6C84A">MAX</font>', lvl)
+		else string.format("LV. %d", lvl)
 	end
 	if lvl >= Progression.MaxLevel then
 		levelLabel.Text = "100%"
@@ -480,10 +482,11 @@ local function refreshPassTimerChip(state: any)
 	local idleOn = (not s) or (s.autoStock ~= false)
 
 	local isPC = InputMode.isPC()
+	local G = Palette.HudGlass
 	if offlineCapChipBtn then
 		offlineCapChipBtn.Visible = isPC
 		offlineCapChipBtn.Text = string.format("⏱ Off %dh", offCap)
-		offlineCapChipBtn.BackgroundColor3 = if offCap >= 4 then Color3.fromRGB(48, 86, 118) else Color3.fromRGB(44, 54, 74)
+		offlineCapChipBtn.BackgroundColor3 = G.Bg
 	end
 
 	if not autoIdleChipBtn then
@@ -492,12 +495,12 @@ local function refreshPassTimerChip(state: any)
 	autoIdleChipBtn.Visible = isPC
 	if not unlocked then
 		autoIdleChipBtn.Text = string.format("🔒 Auto-Idle (Lv.%d)", Progression.getRequiredLevel("Automation", "AutoCollectCash"))
-		autoIdleChipBtn.BackgroundColor3 = Color3.fromRGB(50, 56, 70)
-		autoIdleChipBtn.Size = UDim2.fromOffset(148, 38)
+		autoIdleChipBtn.BackgroundColor3 = G.BgDark
+		autoIdleChipBtn.Size = UDim2.fromOffset(146, 34)
 	elseif acRem <= 0 then
-		autoIdleChipBtn.Text = "⚡ Auto-Idle: OFF"
-		autoIdleChipBtn.BackgroundColor3 = Color3.fromRGB(108, 62, 42)
-		autoIdleChipBtn.Size = UDim2.fromOffset(138, 38)
+		autoIdleChipBtn.Text = '⚡ Auto-Idle: <font color="#FF7272">OFF</font>'
+		autoIdleChipBtn.BackgroundColor3 = G.Bg
+		autoIdleChipBtn.Size = UDim2.fromOffset(132, 34)
 	else
 		local hrs = math.floor(acRem / 3600)
 		local mins = math.floor((acRem % 3600) / 60)
@@ -506,21 +509,21 @@ local function refreshPassTimerChip(state: any)
 		local nearMax = acRem >= (maxSec - minBuf)
 		local lowTime = acRem <= 900
 		if not idleOn then
-			autoIdleChipBtn.Text = "⏸ Auto-Idle • " .. tStr
-			autoIdleChipBtn.BackgroundColor3 = Color3.fromRGB(64, 74, 96)
-			autoIdleChipBtn.Size = UDim2.fromOffset(162, 38)
+			autoIdleChipBtn.Text = '⏸ Auto-Idle: <font color="#A8B8CC">PAUSED</font> • ' .. tStr
+			autoIdleChipBtn.BackgroundColor3 = G.Bg
+			autoIdleChipBtn.Size = UDim2.fromOffset(172, 34)
 		elseif nearMax then
-			autoIdleChipBtn.Text = "⚡ Auto-Idle MAX " .. tStr
-			autoIdleChipBtn.BackgroundColor3 = Palette.Colors.Success
-			autoIdleChipBtn.Size = UDim2.fromOffset(174, 38)
+			autoIdleChipBtn.Text = '⚡ Auto-Idle: <font color="#66F5A2">MAX</font> • ' .. tStr
+			autoIdleChipBtn.BackgroundColor3 = Color3.fromRGB(18, 56, 44)
+			autoIdleChipBtn.Size = UDim2.fromOffset(172, 34)
 		elseif lowTime then
-			autoIdleChipBtn.Text = "⚡ Auto-Idle " .. tStr .. "!"
-			autoIdleChipBtn.BackgroundColor3 = Color3.fromRGB(214, 134, 36)
-			autoIdleChipBtn.Size = UDim2.fromOffset(166, 38)
+			autoIdleChipBtn.Text = '⚡ Auto-Idle: <font color="#FFBA52">' .. tStr .. '!</font>'
+			autoIdleChipBtn.BackgroundColor3 = Color3.fromRGB(58, 38, 18)
+			autoIdleChipBtn.Size = UDim2.fromOffset(160, 34)
 		else
-			autoIdleChipBtn.Text = "⚡ Auto-Idle: ON • " .. tStr
-			autoIdleChipBtn.BackgroundColor3 = Color3.fromRGB(34, 132, 86)
-			autoIdleChipBtn.Size = UDim2.fromOffset(176, 38)
+			autoIdleChipBtn.Text = '⚡ Auto-Idle: <font color="#66F5A2">ON</font> • ' .. tStr
+			autoIdleChipBtn.BackgroundColor3 = Color3.fromRGB(16, 48, 42)
+			autoIdleChipBtn.Size = UDim2.fromOffset(168, 34)
 		end
 	end
 end
@@ -3171,7 +3174,7 @@ local function updateHud(state: any)
 	local showPearls = pearls > 0 or (tonumber(state.autoRods) or 0) >= 1 or (state.boats and state.boats.Rowboat == true)
 	if pearlsPill then
 		pearlsPill.Visible = showPearls
-		pearlsLabel.Text = "🦪 " .. tostring(pearls)
+		pearlsLabel.Text = tostring(pearls)
 	end
 
 	-- Mobile Bag Bar + one-shot pulse when >= 80% full
@@ -3302,18 +3305,18 @@ local function updateHud(state: any)
 		sideQuestDivider.Visible = not sideQuestCollapsed
 		if sideQuestCollapsed then
 			-- Sleek 1-line compact Main Quest pill (default on Mobile!) with tap-to-expand Daily Quests
-			sideQuestToggleBtn.Text = getCompactMainQuestLabel(state)
-			sideQuestToggleBtn.TextSize = 14
+			sideQuestToggleBtn.Text = "  " .. getCompactMainQuestLabel(state)
+			sideQuestToggleBtn.TextSize = 13
 			sideQuestToggleBtn.TextColor3 = if claimReadyCount > 0 then Color3.fromRGB(168, 255, 192) else Color3.fromRGB(255, 240, 178)
-			sideQuestFrame.Size = UDim2.fromOffset(224, 30)
-			sideQuestFrame.BackgroundTransparency = 0.24
+			sideQuestFrame.Size = UDim2.fromOffset(238, 34)
+			sideQuestFrame.BackgroundTransparency = 0.16
 			return
 		end
-		sideQuestToggleBtn.Text = if InputMode.isPC() then "Quests" else "Quests ▲"
-		sideQuestToggleBtn.TextSize = if InputMode.isPC() then 22 else 18
-		sideQuestToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-		sideQuestFrame.Size = UDim2.fromOffset(266, 294)
-		sideQuestFrame.BackgroundTransparency = 0.42
+		sideQuestToggleBtn.Text = "  QUESTS"
+		sideQuestToggleBtn.TextSize = 15
+		sideQuestToggleBtn.TextColor3 = Palette.HudGlass.QuestHeaderText
+		sideQuestFrame.Size = UDim2.fromOffset(248, 286)
+		sideQuestFrame.BackgroundTransparency = 0.18
 
 		type EntrySpec = {
 			id: string,
@@ -3815,12 +3818,17 @@ function HudController.Init()
 	topRightLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	topRightLayout.Parent = topRightBar
 
-	moneyPill = ChunkyUI.createPanel({
+	local G = Palette.HudGlass
+
+	moneyPill = ChunkyUI.createGlassPill({
 		name = "MoneyPill",
-		size = UDim2.fromOffset(136, 38),
+		size = UDim2.fromOffset(132, 36),
 		position = UDim2.new(0, 0, 0, 0),
-		bgColor = Palette.Colors.DarkPanelBg,
-		rimColor = Palette.Colors.Success,
+		bgColor = G.CashBg,
+		bgTransparency = 0.14,
+		borderColor = G.CashBorder,
+		borderThickness = 1.6,
+		cornerRadius = G.RadiusPill,
 		parent = topLeftBar,
 		zIndex = 10,
 	})
@@ -3829,59 +3837,83 @@ function HudController.Init()
 	moneyPillScale.Scale = 1
 	moneyPillScale.Parent = moneyPill
 
+	ChunkyUI.attachHudIcon3D(moneyPill, "CashStack", UDim2.fromOffset(26, 26), UDim2.new(0, 6, 0.5, 0), Vector2.new(0, 0.5), 12)
+
 	moneyLabel = ChunkyUI.createLabel({
 		name = "MoneyText",
 		text = "$100",
-		size = UDim2.new(1, -10, 1, 0),
-		position = UDim2.new(0, 5, 0, 0),
-		textColor = Palette.Colors.Success,
-		textSize = 14,
-		font = Palette.Fonts.Banner,
+		size = UDim2.new(1, -38, 1, 0),
+		position = UDim2.new(0, 34, 0, 0),
+		textColor = G.CashText,
+		textSize = 15,
+		font = Palette.Fonts.Body,
+		xAlign = Enum.TextXAlignment.Left,
 		parent = moneyPill,
 		zIndex = 12,
 		stroke = true,
 	})
 
-	-- FULL-WIDTH BOTTOM HUD EXP BAR (sits cleanly beneath the bottom dock on PC & Mobile!)
-	levelPill = ChunkyUI.createPanel({
-		name = "BottomXpBar",
-		size = UDim2.new(1, -16, 0, 26),
-		position = UDim2.new(0.5, 0, 1, -4),
-		anchorPoint = Vector2.new(0.5, 1),
-		bgColor = Palette.Colors.DarkPanelBg,
-		rimColor = Palette.Colors.HarborBrass,
-		strokeThickness = 2.4,
-		parent = hudRoot,
-		zIndex = 14,
-	})
+	-- SLEEK FULL-WIDTH BOTTOM HUD EXP BAR (Reference Image 1: ultra-slim amber-gold progress bar across bottom edge!)
+	levelPill = Instance.new("Frame")
+	levelPill.Name = "BottomXpBar"
+	levelPill.Size = UDim2.new(1, -12, 0, 18)
+	levelPill.Position = UDim2.new(0.5, 0, 1, -2)
+	levelPill.AnchorPoint = Vector2.new(0.5, 1)
+	levelPill.BackgroundColor3 = G.BgDark
+	levelPill.BackgroundTransparency = 0.14
+	levelPill.BorderSizePixel = 0
+	levelPill.ZIndex = 14
+	levelPill.Parent = hudRoot
+	local lpCorner = Instance.new("UICorner")
+	lpCorner.CornerRadius = UDim.new(0, 5)
+	lpCorner.Parent = levelPill
+	local lpStroke = Instance.new("UIStroke")
+	lpStroke.Thickness = 1.4
+	lpStroke.Color = Color3.fromRGB(58, 86, 118)
+	lpStroke.Transparency = 0.25
+	lpStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	lpStroke.Parent = levelPill
+
 	levelPillScale = Instance.new("UIScale")
 	levelPillScale.Scale = 1
 	levelPillScale.Parent = levelPill
 
 	local xpTrack = Instance.new("Frame")
 	xpTrack.Name = "XpTrack"
-	xpTrack.Size = UDim2.new(1, -8, 1, -8)
-	xpTrack.Position = UDim2.fromOffset(4, 4)
-	xpTrack.BackgroundColor3 = Palette.Colors.DarkInnerBg
+	xpTrack.Size = UDim2.new(1, -86, 0, 8)
+	xpTrack.Position = UDim2.new(0, 80, 0.5, 0)
+	xpTrack.AnchorPoint = Vector2.new(0, 0.5)
+	xpTrack.BackgroundColor3 = Color3.fromRGB(16, 26, 40)
 	xpTrack.BorderSizePixel = 0
 	xpTrack.ClipsDescendants = true
 	xpTrack.ZIndex = 15
 	xpTrack.Parent = levelPill
-	ChunkyUI.addStroke(xpTrack, 1.4, Palette.Colors.OutlineDark)
+	local xpTrackCorner = Instance.new("UICorner")
+	xpTrackCorner.CornerRadius = UDim.new(1, 0)
+	xpTrackCorner.Parent = xpTrack
+	local xpTrackStroke = Instance.new("UIStroke")
+	xpTrackStroke.Thickness = 1.2
+	xpTrackStroke.Color = Color3.fromRGB(48, 72, 98)
+	xpTrackStroke.Transparency = 0.25
+	xpTrackStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	xpTrackStroke.Parent = xpTrack
 
 	levelXpFill = Instance.new("Frame")
 	levelXpFill.Name = "XpFill"
 	levelXpFill.Size = UDim2.fromScale(0, 1)
-	levelXpFill.BackgroundColor3 = Palette.Colors.HarborBrass
+	levelXpFill.BackgroundColor3 = Color3.fromRGB(246, 186, 52)
 	levelXpFill.BorderSizePixel = 0
 	levelXpFill.ZIndex = 16
 	levelXpFill.Parent = xpTrack
+	local xpFillCorner = Instance.new("UICorner")
+	xpFillCorner.CornerRadius = UDim.new(1, 0)
+	xpFillCorner.Parent = levelXpFill
 
 	local xpGrad = Instance.new("UIGradient")
 	xpGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(232, 148, 28)),
-		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(255, 212, 62)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 246, 152)),
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(238, 128, 32)),
+		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(255, 198, 56)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 232, 118)),
 	})
 	xpGrad.Parent = levelXpFill
 
@@ -3894,27 +3926,26 @@ function HudController.Init()
 	xpFlashBar.ZIndex = 17
 	xpFlashBar.Parent = xpTrack
 
-	ChunkyUI.addPixelProgressSegments(xpTrack, 20, 18)
-
 	levelBadgeLabel = ChunkyUI.createLabel({
 		name = "LevelBadge",
-		text = "⭐ LV.1",
-		size = UDim2.fromOffset(108, 22),
-		position = UDim2.new(0, 10, 0.5, 0),
+		text = "LV. 1",
+		size = UDim2.fromOffset(74, 18),
+		position = UDim2.new(0, 6, 0.5, 0),
 		anchorPoint = Vector2.new(0, 0.5),
-		textColor = Palette.Colors.HarborBrass,
+		textColor = Color3.fromRGB(224, 236, 248),
 		textSize = 11,
-		font = Palette.Fonts.Banner,
+		font = Palette.Fonts.Body,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = levelPill,
 		zIndex = 20,
 		stroke = true,
 	})
+	levelBadgeLabel.RichText = true
 
 	levelLabel = ChunkyUI.createLabel({
 		name = "LevelText",
 		text = "0%",
-		size = UDim2.new(1, -240, 1, 0),
+		size = UDim2.fromOffset(100, 18),
 		position = UDim2.fromScale(0.5, 0.5),
 		anchorPoint = Vector2.new(0.5, 0.5),
 		textColor = Palette.Colors.SailCream,
@@ -3999,37 +4030,47 @@ function HudController.Init()
 	})
 	levelUpSubLbl.TextWrapped = true
 
-	pearlsPill = ChunkyUI.createPanel({
+	pearlsPill = ChunkyUI.createGlassPill({
 		name = "PearlsPill",
-		size = UDim2.fromOffset(86, 38),
+		size = UDim2.fromOffset(88, 36),
 		position = UDim2.new(0, 0, 0, 0),
-		bgColor = Palette.Colors.DarkPanelBg,
-		rimColor = Palette.Colors.HeaderPurple,
+		bgColor = G.PearlBg,
+		bgTransparency = 0.14,
+		borderColor = G.PearlBorder,
+		borderThickness = 1.6,
+		cornerRadius = G.RadiusPill,
 		parent = topLeftBar,
 		zIndex = 10,
 	})
 	pearlsPill.LayoutOrder = 2
 	pearlsPill.Visible = false
 
+	ChunkyUI.attachHudIcon3D(pearlsPill, "PearlShell", UDim2.fromOffset(25, 25), UDim2.new(0, 6, 0.5, 0), Vector2.new(0, 0.5), 12)
+
 	pearlsLabel = ChunkyUI.createLabel({
 		name = "PearlsText",
-		text = "🦪 0",
-		size = UDim2.fromScale(1, 1),
-		textColor = Color3.fromRGB(224, 174, 255),
-		textSize = 13,
-		font = Palette.Fonts.Banner,
+		text = "0",
+		size = UDim2.new(1, -36, 1, 0),
+		position = UDim2.new(0, 34, 0, 0),
+		textColor = G.PearlText,
+		textSize = 15,
+		font = Palette.Fonts.Body,
+		xAlign = Enum.TextXAlignment.Left,
 		parent = pearlsPill,
 		zIndex = 12,
 		stroke = true,
 	})
 
 	-- Passive non-clickable 2× Cash countdown chip (strictly display-only while active; buy exclusively at plot Harbor Quartermaster!)
-	doubleCashPill = ChunkyUI.createPanel({
+	doubleCashPill = ChunkyUI.createGlassPill({
 		name = "DoubleCashPill",
-		size = UDim2.fromOffset(116, 38),
+		size = UDim2.fromOffset(112, 36),
 		position = UDim2.new(0, 0, 0, 0),
-		bgColor = Palette.Colors.DarkPanelBg,
-		rimColor = Palette.Colors.HeaderGold,
+		bgColor = G.PearlBg,
+		bgTransparency = 0.14,
+		borderColor = G.PearlBorder,
+		borderThickness = 1.6,
+		cornerRadius = G.RadiusPill,
 		parent = topLeftBar,
 		zIndex = 10,
 	})
@@ -4040,20 +4081,21 @@ function HudController.Init()
 		name = "DoubleCashText",
 		text = "💰 2× 30:00",
 		size = UDim2.fromScale(1, 1),
-		textColor = Palette.Colors.HeaderGold,
-		textSize = 12,
-		font = Palette.Fonts.Banner,
+		textColor = G.PearlText,
+		textSize = 13,
+		font = Palette.Fonts.Body,
 		parent = doubleCashPill,
 		zIndex = 12,
 		stroke = true,
 	})
 
-	weatherChipBtn = ChunkyUI.createGlossyButton({
+	weatherChipBtn = ChunkyUI.createGlassButton({
 		name = "WeatherChip",
 		text = "☀ Clear",
-		size = UDim2.fromOffset(92, 38),
-		color = Palette.Colors.HeaderSky,
-		textSize = 12,
+		size = UDim2.fromOffset(82, 34),
+		bgColor = G.Bg,
+		borderColor = G.Border,
+		textSize = 13,
 		parent = topRightBar,
 		zIndex = 10,
 		onClick = function()
@@ -4068,12 +4110,13 @@ function HudController.Init()
 	})
 	weatherChipBtn.LayoutOrder = 2
 
-	tideChipBtn = ChunkyUI.createGlossyButton({
+	tideChipBtn = ChunkyUI.createGlassButton({
 		name = "TideChip",
-		text = "☀ 7:00",
-		size = UDim2.fromOffset(98, 38),
-		color = Palette.Colors.HeaderSky,
-		textSize = 12,
+		text = "⏱ 7:00",
+		size = UDim2.fromOffset(78, 34),
+		bgColor = G.Bg,
+		borderColor = G.Border,
+		textSize = 13,
 		parent = topRightBar,
 		zIndex = 10,
 		onClick = function()
@@ -4086,16 +4129,17 @@ function HudController.Init()
 			})
 		end,
 	})
-	tideChipBtn.LayoutOrder = 3
+	tideChipBtn.LayoutOrder = 4
 
 	-- Merged Top-Right ⚡ Auto-Idle Button (Pass Timer + Toggleable ON/PAUSED ONLY while Auto-Collect Pass is active!)
-	autoIdleChipBtn = ChunkyUI.createGlossyButton({
+	autoIdleChipBtn = ChunkyUI.createGlassButton({
 		name = "AutoIdleBtn",
 		text = "🔒 Auto-Idle (Lv.12)",
-		size = UDim2.fromOffset(148, 38),
-		color = Color3.fromRGB(50, 56, 70),
-		textSize = 11,
-		font = Palette.Fonts.Body,
+		size = UDim2.fromOffset(132, 34),
+		bgColor = G.Bg,
+		borderColor = G.Border,
+		textSize = 12,
+		richText = true,
 		parent = topRightBar,
 		zIndex = 10,
 		onClick = function()
@@ -4140,16 +4184,16 @@ function HudController.Init()
 			})
 		end,
 	})
-	autoIdleChipBtn.LayoutOrder = 2
+	autoIdleChipBtn.LayoutOrder = 3
 
 	-- Tiny Top-Right Offline Cap Indicator Chip (Harbor Shop Offline Earnings Cap: 2h / 3h / 4h!)
-	offlineCapChipBtn = ChunkyUI.createGlossyButton({
+	offlineCapChipBtn = ChunkyUI.createGlassButton({
 		name = "OfflineCapChip",
 		text = "⏱ Off 2h",
-		size = UDim2.fromOffset(80, 38),
-		color = Color3.fromRGB(44, 54, 74),
-		textSize = 11,
-		font = Palette.Fonts.Body,
+		size = UDim2.fromOffset(78, 34),
+		bgColor = G.Bg,
+		borderColor = G.Border,
+		textSize = 12,
 		parent = topRightBar,
 		zIndex = 10,
 		onClick = function()
@@ -4172,12 +4216,15 @@ function HudController.Init()
 	offlineCapChipBtn.LayoutOrder = 1
 
 	-- Live Active Luck Potion Countdown Pill (auto-shown left of OfflineCapChip while a Luck Potion is active!)
-	potionPill = ChunkyUI.createPanel({
+	potionPill = ChunkyUI.createGlassPill({
 		name = "PotionPill",
-		size = UDim2.fromOffset(138, 38),
+		size = UDim2.fromOffset(122, 34),
 		position = UDim2.new(0, 0, 0, 0),
-		bgColor = Palette.Colors.DarkPanelBg,
-		rimColor = Palette.Colors.Success,
+		bgColor = G.CashBg,
+		bgTransparency = 0.14,
+		borderColor = G.CashBorder,
+		borderThickness = 1.6,
+		cornerRadius = G.RadiusPill,
 		parent = topRightBar,
 		zIndex = 10,
 	})
@@ -4190,8 +4237,8 @@ function HudController.Init()
 		size = UDim2.new(1, -8, 1, 0),
 		position = UDim2.new(0, 4, 0, 0),
 		textColor = Color3.fromRGB(152, 255, 184),
-		textSize = 11,
-		font = Palette.Fonts.Banner,
+		textSize = 12,
+		font = Palette.Fonts.Body,
 		parent = potionPill,
 		zIndex = 12,
 		stroke = true,
@@ -4445,25 +4492,35 @@ function HudController.Init()
 		end
 	end)
 
-	-- FLOATING RIGHT-SIDE "Quests" HUD TRACKER (minimal translucent scrim, right-aligned text, thin cyan/green bar & colored rewards!)
+	-- FROSTED MARITIME GLASS RIGHT-SIDE "QUESTS" CARD (Reference Image 1)
 	sideQuestFrame = Instance.new("Frame")
 	sideQuestFrame.Name = "SideQuestTracker"
-	sideQuestFrame.Size = UDim2.fromOffset(266, 166)
-	sideQuestFrame.Position = UDim2.new(1, -10, 0, 108)
+	sideQuestFrame.Size = UDim2.fromOffset(248, 286)
+	sideQuestFrame.Position = UDim2.new(1, -10, 0, 102)
 	sideQuestFrame.AnchorPoint = Vector2.new(1, 0)
-	sideQuestFrame.BackgroundColor3 = Color3.fromRGB(10, 16, 28)
-	sideQuestFrame.BackgroundTransparency = 0.42
+	sideQuestFrame.BackgroundColor3 = G.QuestBg
+	sideQuestFrame.BackgroundTransparency = 0.18
 	sideQuestFrame.BorderSizePixel = 0
+	sideQuestFrame.ClipsDescendants = false
 	sideQuestFrame.ZIndex = 10
 	sideQuestFrame.Parent = hudRoot
 
-	-- Soft horizontal right-edge scrim fade so text reads clearly over bright water without any heavy opaque box!
+	local sqCorner = Instance.new("UICorner")
+	sqCorner.CornerRadius = G.RadiusCard
+	sqCorner.Parent = sideQuestFrame
+
+	local sqStroke = Instance.new("UIStroke")
+	sqStroke.Thickness = 1.6
+	sqStroke.Color = G.QuestBorder
+	sqStroke.Transparency = 0.16
+	sqStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	sqStroke.Parent = sideQuestFrame
+
 	local scrimGrad = Instance.new("UIGradient")
-	scrimGrad.Rotation = 0
-	scrimGrad.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0.0, 1.0),
-		NumberSequenceKeypoint.new(0.22, 0.58),
-		NumberSequenceKeypoint.new(1.0, 0.20),
+	scrimGrad.Rotation = 90
+	scrimGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(1.0, Color3.fromRGB(168, 194, 222)),
 	})
 	scrimGrad.Parent = sideQuestFrame
 
@@ -4473,21 +4530,36 @@ function HudController.Init()
 
 	sideQuestToggleBtn = Instance.new("TextButton")
 	sideQuestToggleBtn.Name = "QuestsHeaderBtn"
-	sideQuestToggleBtn.Size = UDim2.new(1, -10, 0, 26)
-	sideQuestToggleBtn.Position = UDim2.new(0, 0, 0, 2)
+	sideQuestToggleBtn.Size = UDim2.new(1, 0, 0, 32)
+	sideQuestToggleBtn.Position = UDim2.new(0, 0, 0, 0)
 	sideQuestToggleBtn.BackgroundTransparency = 1
 	sideQuestToggleBtn.BorderSizePixel = 0
-	sideQuestToggleBtn.Text = "Quests"
-	sideQuestToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	sideQuestToggleBtn.TextSize = 22
+	sideQuestToggleBtn.Text = "  QUESTS"
+	sideQuestToggleBtn.TextColor3 = G.QuestHeaderText
+	sideQuestToggleBtn.TextSize = 15
 	sideQuestToggleBtn.FontFace = Palette.Fonts.Body
-	sideQuestToggleBtn.TextXAlignment = Enum.TextXAlignment.Right
+	sideQuestToggleBtn.TextXAlignment = Enum.TextXAlignment.Left
 	sideQuestToggleBtn.ZIndex = 12
 	sideQuestToggleBtn.Parent = sideQuestFrame
-	ChunkyUI.addTextStroke(sideQuestToggleBtn, 2.2, Color3.fromRGB(8, 12, 22))
+	ChunkyUI.addTextStroke(sideQuestToggleBtn, 1.4, Color3.fromRGB(8, 14, 26))
+
+	local sqChevron = Instance.new("TextLabel")
+	sqChevron.Name = "CollapseChevron"
+	sqChevron.Size = UDim2.fromOffset(24, 24)
+	sqChevron.Position = UDim2.new(1, -8, 0.5, 0)
+	sqChevron.AnchorPoint = Vector2.new(1, 0.5)
+	sqChevron.BackgroundTransparency = 1
+	sqChevron.Text = "▲"
+	sqChevron.FontFace = Palette.Fonts.Body
+	sqChevron.TextSize = 11
+	sqChevron.TextColor3 = Color3.fromRGB(178, 212, 240)
+	sqChevron.ZIndex = 13
+	sqChevron.Parent = sideQuestToggleBtn
+
 	sideQuestToggleBtn.Activated:Connect(function()
 		sideQuestUserToggled = true
 		sideQuestCollapsed = not sideQuestCollapsed
+		sqChevron.Text = if sideQuestCollapsed then "▼" else "▲"
 		EffectsController.playSound("TabSwitch")
 		updateHud(State.get())
 	end)
@@ -4501,7 +4573,7 @@ function HudController.Init()
 		anchorPoint = Vector2.new(0, 0),
 		textColor = Color3.fromRGB(255, 255, 255),
 		textSize = 11,
-		font = Palette.Fonts.Heading,
+		font = Palette.Fonts.Body,
 		parent = sideQuestFrame,
 		zIndex = 16,
 		stroke = true,
@@ -4509,36 +4581,32 @@ function HudController.Init()
 	sideQuestClaimBadge.BackgroundTransparency = 0
 	sideQuestClaimBadge.BackgroundColor3 = Palette.Colors.Success
 	sideQuestClaimBadge.Visible = false
-	ChunkyUI.addStroke(sideQuestClaimBadge, 1.8, Palette.Colors.OutlineDark)
+	local sqBadgeCorner = Instance.new("UICorner")
+	sqBadgeCorner.CornerRadius = UDim.new(0, 6)
+	sqBadgeCorner.Parent = sideQuestClaimBadge
+	ChunkyUI.addStroke(sideQuestClaimBadge, 1.4, Palette.Colors.OutlineDark)
 
 	sideQuestDivider = Instance.new("Frame")
 	sideQuestDivider.Name = "QuestsDivider"
-	sideQuestDivider.Size = UDim2.new(1, -8, 0, 2)
-	sideQuestDivider.Position = UDim2.new(0, 0, 0, 30)
-	sideQuestDivider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	sideQuestDivider.BackgroundTransparency = 0.08
+	sideQuestDivider.Size = UDim2.new(1, -18, 0, 1)
+	sideQuestDivider.Position = UDim2.new(0, 9, 0, 32)
+	sideQuestDivider.BackgroundColor3 = Color3.fromRGB(98, 162, 212)
+	sideQuestDivider.BackgroundTransparency = 0.45
 	sideQuestDivider.BorderSizePixel = 0
 	sideQuestDivider.ZIndex = 12
 	sideQuestDivider.Parent = sideQuestFrame
-	local divGrad = Instance.new("UIGradient")
-	divGrad.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0.0, 1.0),
-		NumberSequenceKeypoint.new(0.25, 0.25),
-		NumberSequenceKeypoint.new(1.0, 0.0),
-	})
-	divGrad.Parent = sideQuestDivider
 
 	sideQuestList = Instance.new("Frame")
 	sideQuestList.Name = "QuestsList"
-	sideQuestList.Size = UDim2.new(1, -8, 1, -36)
-	sideQuestList.Position = UDim2.new(0, 0, 0, 36)
+	sideQuestList.Size = UDim2.new(1, -18, 1, -40)
+	sideQuestList.Position = UDim2.new(0, 9, 0, 37)
 	sideQuestList.BackgroundTransparency = 1
 	sideQuestList.ZIndex = 11
 	sideQuestList.Parent = sideQuestFrame
 
 	local sqLayout = Instance.new("UIListLayout")
 	sqLayout.FillDirection = Enum.FillDirection.Vertical
-	sqLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	sqLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
 	sqLayout.Padding = UDim.new(0, 4)
 	sqLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	sqLayout.Parent = sideQuestList
@@ -4546,20 +4614,20 @@ function HudController.Init()
 	local function makeSectionHdr(name: string, text: string, col: Color3, layOrder: number)
 		local hdr = Instance.new("TextLabel")
 		hdr.Name = name
-		hdr.Size = UDim2.new(1, -4, 0, 16)
+		hdr.Size = UDim2.new(1, 0, 0, 15)
 		hdr.BackgroundTransparency = 1
 		hdr.Text = text
 		hdr.TextColor3 = col
 		hdr.TextSize = 11
-		hdr.FontFace = Palette.Fonts.Heading
-		hdr.TextXAlignment = Enum.TextXAlignment.Right
+		hdr.FontFace = Palette.Fonts.Body
+		hdr.TextXAlignment = Enum.TextXAlignment.Left
 		hdr.LayoutOrder = layOrder
 		hdr.ZIndex = 13
 		hdr.Parent = sideQuestList
-		ChunkyUI.addTextStroke(hdr, 1.6, Color3.fromRGB(8, 12, 22))
+		ChunkyUI.addTextStroke(hdr, 1.2, Color3.fromRGB(8, 12, 22))
 	end
-	makeSectionHdr("MainQuestHeader", "MAIN QUEST", Palette.Colors.HarborBrass, 1)
-	makeSectionHdr("DailyQuestHeader", "DAILY QUEST", Palette.Colors.HeaderSky, 3)
+	makeSectionHdr("MainQuestHeader", "MAIN QUEST", G.QuestMainGold, 1)
+	makeSectionHdr("DailyQuestHeader", "DAILY QUESTS", G.QuestDailyCyan, 3)
 
 	-- Row 1 = Main Quest (LayoutOrder 2); Rows 2..4 = All 3 Daily Quests (LayoutOrders 4, 5, 6)!
 	local rowOrders = { 2, 4, 5, 6 }
@@ -4582,53 +4650,60 @@ function HudController.Init()
 
 		local objLbl = Instance.new("TextLabel")
 		objLbl.Name = "Objective"
-		objLbl.Size = UDim2.new(1, -4, 0, 19)
+		objLbl.Size = UDim2.new(1, 0, 0, 18)
 		objLbl.Position = UDim2.new(0, 0, 0, 0)
 		objLbl.BackgroundTransparency = 1
 		objLbl.RichText = true
 		objLbl.Text = ""
-		objLbl.TextColor3 = Color3.fromRGB(246, 250, 255)
-		objLbl.TextSize = 13
+		objLbl.TextColor3 = Color3.fromRGB(242, 248, 255)
+		objLbl.TextSize = 12
 		objLbl.FontFace = Palette.Fonts.Body
-		objLbl.TextXAlignment = Enum.TextXAlignment.Right
+		objLbl.TextXAlignment = Enum.TextXAlignment.Left
+		objLbl.TextTruncate = Enum.TextTruncate.AtEnd
 		objLbl.ZIndex = 13
 		objLbl.Parent = rowBtn
-		ChunkyUI.addTextStroke(objLbl, 1.8, Color3.fromRGB(8, 12, 22))
+		ChunkyUI.addTextStroke(objLbl, 1.3, Color3.fromRGB(8, 12, 22))
 
 		local barTrack = Instance.new("Frame")
 		barTrack.Name = "BarTrack"
-		barTrack.Size = UDim2.new(0.86, 0, 0, 5)
-		barTrack.Position = UDim2.new(1, -4, 0, 21)
-		barTrack.AnchorPoint = Vector2.new(1, 0)
-		barTrack.BackgroundColor3 = Color3.fromRGB(16, 24, 38)
-		barTrack.BackgroundTransparency = 0.22
+		barTrack.Size = UDim2.new(1, 0, 0, 6)
+		barTrack.Position = UDim2.new(0, 0, 0, 21)
+		barTrack.AnchorPoint = Vector2.new(0, 0)
+		barTrack.BackgroundColor3 = Color3.fromRGB(16, 26, 42)
+		barTrack.BackgroundTransparency = 0.14
 		barTrack.BorderSizePixel = 0
 		barTrack.ClipsDescendants = true
 		barTrack.ZIndex = 12
 		barTrack.Parent = rowBtn
+		local btCorner = Instance.new("UICorner")
+		btCorner.CornerRadius = UDim.new(1, 0)
+		btCorner.Parent = barTrack
 
 		local barFill = Instance.new("Frame")
 		barFill.Name = "BarFill"
 		barFill.Size = UDim2.fromScale(0.05, 1)
-		barFill.BackgroundColor3 = Color3.fromRGB(58, 214, 255)
+		barFill.BackgroundColor3 = if i == 1 then G.QuestMainGold else G.QuestDailyCyan
 		barFill.BorderSizePixel = 0
 		barFill.ZIndex = 13
 		barFill.Parent = barTrack
+		local bfCorner = Instance.new("UICorner")
+		bfCorner.CornerRadius = UDim.new(1, 0)
+		bfCorner.Parent = barFill
 
 		local rewLbl = Instance.new("TextLabel")
 		rewLbl.Name = "Reward"
-		rewLbl.Size = UDim2.new(1, -4, 0, 17)
-		rewLbl.Position = UDim2.new(0, 0, 0, 27)
+		rewLbl.Size = UDim2.new(1, 0, 0, 15)
+		rewLbl.Position = UDim2.new(0, 0, 0, 29)
 		rewLbl.BackgroundTransparency = 1
 		rewLbl.RichText = true
 		rewLbl.Text = ""
-		rewLbl.TextColor3 = Color3.fromRGB(255, 228, 102)
-		rewLbl.TextSize = 12
+		rewLbl.TextColor3 = Color3.fromRGB(246, 216, 114)
+		rewLbl.TextSize = 11
 		rewLbl.FontFace = Palette.Fonts.Body
 		rewLbl.TextXAlignment = Enum.TextXAlignment.Right
 		rewLbl.ZIndex = 13
 		rewLbl.Parent = rowBtn
-		ChunkyUI.addTextStroke(rewLbl, 1.6, Color3.fromRGB(8, 12, 22))
+		ChunkyUI.addTextStroke(rewLbl, 1.2, Color3.fromRGB(8, 12, 22))
 
 		local rowEntry: SideQuestRow = {
 			btn = rowBtn,
@@ -4689,11 +4764,11 @@ function HudController.Init()
 
 	local globalHudToggleBtn = Instance.new("TextButton")
 	globalHudToggleBtn.Name = "GlobalHudToggleBtn"
-	globalHudToggleBtn.Size = UDim2.fromOffset(30, 28)
+	globalHudToggleBtn.Size = UDim2.fromOffset(34, 34)
 	globalHudToggleBtn.Position = UDim2.new(1, -10, 0, 56)
 	globalHudToggleBtn.AnchorPoint = Vector2.new(1, 0)
-	globalHudToggleBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
-	globalHudToggleBtn.BackgroundTransparency = 0.16
+	globalHudToggleBtn.BackgroundColor3 = G.Bg
+	globalHudToggleBtn.BackgroundTransparency = G.BgTransparency
 	globalHudToggleBtn.BorderSizePixel = 0
 	globalHudToggleBtn.Text = "👁"
 	globalHudToggleBtn.FontFace = Palette.Fonts.Body
@@ -4702,11 +4777,14 @@ function HudController.Init()
 	globalHudToggleBtn.AutoButtonColor = false
 	globalHudToggleBtn.ZIndex = 46
 	globalHudToggleBtn.Parent = hudToggleGui
+	local eyeCorner = Instance.new("UICorner")
+	eyeCorner.CornerRadius = UDim.new(1, 0)
+	eyeCorner.Parent = globalHudToggleBtn
 	local globalHudToggleStroke = Instance.new("UIStroke")
-	globalHudToggleStroke.Thickness = 2.0
-	globalHudToggleStroke.Color = Palette.Colors.OutlineDark
+	globalHudToggleStroke.Thickness = 1.6
+	globalHudToggleStroke.Color = G.Border
+	globalHudToggleStroke.Transparency = 0.14
 	globalHudToggleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	globalHudToggleStroke.LineJoinMode = Enum.LineJoinMode.Miter
 	globalHudToggleStroke.Parent = globalHudToggleBtn
 
 	local globalHideHintShown = false
@@ -4716,16 +4794,16 @@ function HudController.Init()
 		globalHudToggleBtn.Visible = not snap.hudDimmed
 		if hidden then
 			globalHudToggleBtn.BackgroundColor3 = Color3.fromRGB(16, 24, 38)
-			globalHudToggleBtn.BackgroundTransparency = 0.62
-			globalHudToggleBtn.TextTransparency = 0.32
-			globalHudToggleStroke.Color = Color3.fromRGB(96, 198, 255)
-			globalHudToggleStroke.Transparency = 0.36
+			globalHudToggleBtn.BackgroundTransparency = 0.56
+			globalHudToggleBtn.TextTransparency = 0.30
+			globalHudToggleStroke.Color = G.BorderLight
+			globalHudToggleStroke.Transparency = 0.25
 		else
-			globalHudToggleBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
-			globalHudToggleBtn.BackgroundTransparency = 0.14
+			globalHudToggleBtn.BackgroundColor3 = G.Bg
+			globalHudToggleBtn.BackgroundTransparency = G.BgTransparency
 			globalHudToggleBtn.TextTransparency = 0.0
-			globalHudToggleStroke.Color = Palette.Colors.OutlineDark
-			globalHudToggleStroke.Transparency = 0.0
+			globalHudToggleStroke.Color = G.Border
+			globalHudToggleStroke.Transparency = 0.14
 		end
 	end
 
@@ -4808,21 +4886,21 @@ function HudController.Init()
 			sideY = math.clamp(math.floor(topLeftInset.Y) + 4, 46, 68)
 		end
 		topLeftBar.Position = UDim2.new(0, 10, 0, sideY)
-		local eyeW = if isPC then 34 else 28
-		local eyeH = math.max(24, math.floor(38 * topScale + 0.5))
+		local eyeH = math.max(26, math.floor(34 * topScale + 0.5))
+		local eyeW = eyeH
 		globalHudToggleBtn.Size = UDim2.fromOffset(eyeW, eyeH)
-		globalHudToggleBtn.TextSize = if isPC then 16 else 14
+		globalHudToggleBtn.TextSize = if isPC then 15 else 13
 		globalHudToggleBtn.Position = UDim2.new(1, -10, 0, sideY)
 		-- Shift topRightBar cleanly left of the `👁` pill so Tide clock & `👁` sit flush side-by-side with zero overlap!
 		topRightBar.Position = UDim2.new(1, -(10 + eyeW + 6), 0, sideY)
 		nextGoalBtn.Position = UDim2.new(0.5, 0, 0, 6)
 		nextGoalBtn.AnchorPoint = Vector2.new(0.5, 0)
 
-		-- Ultra-slim 16px bottom XP bar on Mobile (26px on PC) so phones gain maximum playable ocean space!
+		-- Sleek ultra-slim bottom XP bar matching Image 1 (18px PC / 14px Mobile)!
 		if levelPill then
-			local xpH = if isPC then 26 else 16
-			levelPill.Size = UDim2.new(1, -16, 0, xpH)
-			levelPill.Position = UDim2.new(0.5, 0, 1, if isPC then -4 else -2)
+			local xpH = if isPC then 18 else 14
+			levelPill.Size = UDim2.new(1, -12, 0, xpH)
+			levelPill.Position = UDim2.new(0.5, 0, 1, -2)
 			if levelBadgeLabel then
 				levelBadgeLabel.TextSize = if isPC then 11 else 9
 			end
@@ -4835,7 +4913,7 @@ function HudController.Init()
 			sideQuestScale.Scale = if isPC
 				then math.clamp(math.min(vpW / 920, vpH / 520), 0.60, 1.0)
 				else math.clamp(math.min(vpW / 1040, vpH / 560), 0.58, 0.74)
-			sideQuestFrame.Position = UDim2.new(1, -10, 0, sideY + math.floor(42 * topScale) + 4)
+			sideQuestFrame.Position = UDim2.new(1, -10, 0, sideY + math.floor(38 * topScale) + 6)
 		end
 		if menuBtn and menuBtnScale then
 			menuBtn.Size = if isPC then UDim2.fromOffset(48, 44) else UDim2.fromOffset(40, 38)
@@ -5120,12 +5198,19 @@ function HudController.Init()
 		local isNight = workspace:GetAttribute("IsNightTide") == true
 		local rem = math.max(0, tonumber(workspace:GetAttribute("NightTideRemaining")) or 0)
 		local clockStr = string.format("%d:%02d", math.floor(rem / 60), rem % 60)
+		local tideStroke = tideChipBtn:FindFirstChildOfClass("UIStroke")
 		if isNight then
-			tideChipBtn.BackgroundColor3 = Palette.Colors.HeaderPurple
+			tideChipBtn.BackgroundColor3 = Color3.fromRGB(28, 22, 54)
 			tideChipBtn.Text = "🌙 " .. clockStr
+			if tideStroke then
+				tideStroke.Color = Color3.fromRGB(168, 118, 255)
+			end
 		else
-			tideChipBtn.BackgroundColor3 = Palette.Colors.HeaderSky
-			tideChipBtn.Text = "☀ " .. clockStr
+			tideChipBtn.BackgroundColor3 = Palette.HudGlass.Bg
+			tideChipBtn.Text = "⏱ " .. clockStr
+			if tideStroke then
+				tideStroke.Color = Palette.HudGlass.Border
+			end
 		end
 	end
 	updateTideChip()
@@ -5138,7 +5223,11 @@ function HudController.Init()
 		end
 		local wSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
 		weatherChipBtn.Text = string.format("%s %s", wSpec.icon, wSpec.label)
-		weatherChipBtn.BackgroundColor3 = wSpec.badgeColor
+		weatherChipBtn.BackgroundColor3 = Palette.HudGlass.Bg
+		local wStroke = weatherChipBtn:FindFirstChildOfClass("UIStroke")
+		if wStroke then
+			wStroke.Color = if wSpec.id == "Clear" then Palette.HudGlass.Border else wSpec.badgeColor
+		end
 	end
 	updateWeatherChip()
 	workspace:GetAttributeChangedSignal("WeatherId"):Connect(updateWeatherChip)

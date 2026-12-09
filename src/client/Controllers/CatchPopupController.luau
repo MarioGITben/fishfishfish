@@ -146,7 +146,7 @@ function CatchPopupController.show(result: any)
 		bannerLabel.TextColor3 = Palette.Colors.Highlight
 	elseif rarity == "Mythic" then
 		bannerLabel.Text = "🔱 MYTHIC CATCH! 🔱"
-		bannerLabel.TextColor3 = Color3.fromRGB(92, 240, 255)
+		bannerLabel.TextColor3 = Color3.fromRGB(198, 132, 255)
 	elseif rarity == "Legendary" then
 		bannerLabel.Text = "★ LEGENDARY CATCH! ★"
 		bannerLabel.TextColor3 = tier.color
