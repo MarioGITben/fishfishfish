@@ -154,10 +154,10 @@ local MessinaStraits = {
 	Center = Vector3.new(4300, 0, -4300),
 	BasinHalfX = 2600,
 	BasinHalfZ = 2600,
-	RingInnerRadius = 2210,
-	RingCenterRadius = 2450,
-	RingOuterRadius = 2690,
-	RingSafeRadius = 2820,
+	RingInnerRadius = 2050,
+	RingCenterRadius = 2620,
+	RingOuterRadius = 3320,
+	RingSafeRadius = 3750,
 	RingMinSafeResistance = 0.62,
 	TrenchCenter = Vector3.new(4060, 0.32, -4120),
 	AeolianIslandCenter = Vector3.new(5580, 0, -5460),
@@ -180,22 +180,22 @@ local MessinaStraits = {
 	TreasureSpotCount = 12,
 	-- Tidal Surge/Lull rhythm
 	TidalPeriodSeconds = 10.0,
-	-- 12 Colossal Charybdis Whirlpools forming a 360° encircling maelstrom ring around Messina (R = 1,180, overlap > 60m)
+	-- 12 Colossal Charybdis Whirlpools forming a wide 360° encircling maelstrom ring around Messina
 	Whirlpools = (function(): { WhirlpoolVortexSpec }
 		local list: { WhirlpoolVortexSpec } = {}
 		local cx, cz = 4300, -4300
-		local ringR = 2450
+		local ringR = 2620
 		for i = 0, 11 do
 			local ang = math.rad(i * 30)
 			table.insert(list, {
 				id = "CharybdisRing_" .. tostring(i + 1),
 				x = math.floor(cx + math.cos(ang) * ringR + 0.5),
 				z = math.floor(cz + math.sin(ang) * ringR + 0.5),
-				outerRadius = 340,
-				eyeRadius = 90,
-				swirlSpeed = 52,
-				pullSpeed = 38,
-				yawTorque = 2.05,
+				outerRadius = 460,
+				eyeRadius = 105,
+				swirlSpeed = 68,
+				pullSpeed = 50,
+				yawTorque = 2.55,
 				clockwise = (i % 2 == 0),
 				minSafeResistance = 0.62, -- Trawler (0.72)+ can cross; Rowboat/Motorboat get spun & ejected
 			})

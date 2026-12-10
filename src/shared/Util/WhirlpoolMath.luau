@@ -285,20 +285,21 @@ function WhirlpoolMath.computeCurrentForce(
 		end
 	end
 
-	-- 2. Continuous 360° Outer Maelstrom Ring Band (prevents weak boats from ever slipping between vortices!)
+	-- 2. Continuous 360° Outer Maelstrom Ring Band + Wide Approaching Messina Outer Swell
 	local mCfg = ZonesConfig.MessinaStraits
 	local mc = mCfg.Center
 	local rdx = pos.X - mc.X
 	local rdz = pos.Z - mc.Z
 	local rDist = math.sqrt(rdx * rdx + rdz * rdz)
-	local rInner = mCfg.RingInnerRadius or 940
-	local rCenter = mCfg.RingCenterRadius or 1180
-	local rOuter = mCfg.RingOuterRadius or 1420
+	local rInner = mCfg.RingInnerRadius or 2050
+	local rCenter = mCfg.RingCenterRadius or 2620
+	local rOuter = mCfg.RingOuterRadius or 3320
+	local rSafe = mCfg.RingSafeRadius or 3750
 	local halfBand = math.max(1, (rOuter - rInner) * 0.5)
 
 	if rDist >= rInner and rDist <= rOuter then
-		local bandFalloff = math.clamp(1.0 - (math.abs(rDist - rCenter) / halfBand), 0, 1)
-		maxIntensity = math.max(maxIntensity, bandFalloff * 0.85)
+		local bandFalloff = math.clamp(1.0 - (math.abs(rDist - rCenter) / halfBand), 0.12, 1)
+		maxIntensity = math.max(maxIntensity, bandFalloff * 0.90)
 		-- Find nearest vortex in the ring so the current pulls boats INWARD toward the nearest whirlpool instead of outward!
 		local nearestV: VortexSpec? = dominant
 		local bestVDist = math.huge
@@ -320,13 +321,24 @@ function WhirlpoolMath.computeCurrentForce(
 		local tangent = Vector3.new(-dirOut.Z * sign, 0, dirOut.X * sign)
 		local ringEff = bandFalloff * resistanceFactor * envMult
 		-- Pulls boats strongly into the swirling eddy + tangentially along the maelstrom!
-		totalVel += (tangent * 42 + dirIn * 26) * ringEff
-		totalYaw += sign * 1.38 * ringEff
+		totalVel += (tangent * 62 + dirIn * 38) * ringEff
+		totalYaw += sign * 1.85 * ringEff
 
 		if bandFalloff > 0.45 and effectiveRes < (mCfg.RingMinSafeResistance or 0.62) then
 			dominant = dominant or nearestV
 			insideEye = true
 		end
+	elseif rDist > rOuter and rDist <= rSafe then
+		-- Wide Approaching Messina Current Band: smoothly ramps sweeping cross-current as boats approach the strait!
+		local approachT = 1.0 - math.clamp((rDist - rOuter) / math.max(1, rSafe - rOuter), 0, 1)
+		local approachFalloff = approachT * 0.72
+		maxIntensity = math.max(maxIntensity, approachFalloff * 0.85)
+		local dirOut = if rDist > 0.01 then Vector3.new(rdx / rDist, 0, rdz / rDist) else Vector3.new(-0.707, 0, 0.707)
+		local dirIn = -dirOut
+		local tangent = Vector3.new(-dirOut.Z, 0, dirOut.X)
+		local appEff = approachFalloff * resistanceFactor * envMult
+		totalVel += (tangent * 52 + dirIn * 28) * appEff
+		totalYaw += 1.25 * appEff
 	end
 
 	-- 3. Global Open-Ocean Wave Swells & Messina Strait Directional Tidal Drift Current

@@ -25,6 +25,7 @@ local WeatherConfig = require(Shared.Config.Weather)
 local ZonesConfig = require(Shared.Config.Zones)
 local Progression = require(Shared.Config.Progression)
 local Format = require(Shared.Util.Format)
+local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 local BoatBuilder = require(Shared.Util.BoatBuilder)
 local HarborPropBuilder = require(Shared.Util.HarborPropBuilder)
 local VoxelFishEngine = require(Shared.Util.VoxelFishEngine)
@@ -64,9 +65,8 @@ local boostPctLbl: TextLabel
 local pcSpeedoPill: Frame
 local pcSpeedoStroke: UIStroke
 local pcSpeedoLbl: TextLabel
-local boatAnchorPill: TextButton
-local boatAnchorNameLbl: TextLabel
-local boatAnchorScale: UIScale
+local compassRibbonStroke: UIStroke? = nil
+local wasInMessinaApproach = false
 local wasBoostFull = true
 local boatLightToggleBtn: TextButton
 local boatLightStroke: UIStroke
@@ -1241,6 +1241,13 @@ function BoatAndSharkController.Init()
 	local rBgCorner = Instance.new("UICorner")
 	rBgCorner.CornerRadius = UDim.new(0, 6)
 	rBgCorner.Parent = ribbonBg
+	local rBgStroke = Instance.new("UIStroke")
+	rBgStroke.Thickness = 1.4
+	rBgStroke.Color = G.Border
+	rBgStroke.Transparency = 0.45
+	rBgStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	rBgStroke.Parent = ribbonBg
+	compassRibbonStroke = rBgStroke
 	local rBgGrad = Instance.new("UIGradient")
 	rBgGrad.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0.00, 1.00),
@@ -1403,9 +1410,6 @@ function BoatAndSharkController.Init()
 		if boostCluster then
 			local boostAnchorY = if vpH < 450 then 0.62 else 0.58
 			boostCluster.Position = UDim2.new(1, -14, boostAnchorY, 0)
-		end
-		if boatAnchorScale then
-			boatAnchorScale.Scale = math.clamp(vpW / 960, 0.72, 1.0)
 		end
 	end
 	local function hookCompassCam()
@@ -1603,84 +1607,6 @@ function BoatAndSharkController.Init()
 	pbStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	pbStroke.Parent = propBadge
 	ChunkyUI.attachHudIcon3D(propBadge, "BoatPropeller", UDim2.fromOffset(22, 22), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), 37)
-
-	-- 2B-3. Bottom-Center Boat Status & Anchor Pill (Reference Image 1: flanked cleanly by Left & Right PC Wings!)
-	boatAnchorPill = ChunkyUI.createGlassButton({
-		name = "BoatAnchorPill",
-		text = "",
-		size = UDim2.fromOffset(286, 40),
-		position = UDim2.new(0.5, 0, 1, -28),
-		anchorPoint = Vector2.new(0.5, 1),
-		bgColor = G.Bg,
-		bgTransparency = 0.14,
-		borderColor = G.Border,
-		cornerRadius = G.RadiusCard,
-		parent = overlayGui,
-		zIndex = 35,
-		onClick = function()
-			-- Clicking the Anchor pill cleanly hops out of the helm seat so the player can fish on deck immediately!
-			local char = localPlayer.Character
-			local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
-			if hum and hum.SeatPart then
-				hum.Sit = false
-				hum.Jump = true
-			end
-		end,
-	})
-	boatAnchorPill.Visible = false
-
-	boatAnchorScale = Instance.new("UIScale")
-	boatAnchorScale.Scale = 1
-	boatAnchorScale.Parent = boatAnchorPill
-
-	ChunkyUI.attachHudIcon3D(boatAnchorPill, "ShipWheel", UDim2.fromOffset(26, 26), UDim2.new(0, 10, 0.5, 0), Vector2.new(0, 0.5), 37)
-
-	boatAnchorNameLbl = ChunkyUI.createLabel({
-		name = "BoatNameText",
-		text = "Solar Flybridge Yacht •",
-		size = UDim2.new(1, -138, 1, 0),
-		position = UDim2.new(0, 40, 0, 0),
-		textColor = Color3.fromRGB(238, 246, 255),
-		textSize = 13,
-		font = Palette.Fonts.Body,
-		xAlign = Enum.TextXAlignment.Left,
-		parent = boatAnchorPill,
-		zIndex = 37,
-		stroke = true,
-	})
-	boatAnchorNameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-
-	local spaceKeycap = Instance.new("TextLabel")
-	spaceKeycap.Name = "SpaceKeycap"
-	spaceKeycap.Size = UDim2.fromOffset(44, 18)
-	spaceKeycap.Position = UDim2.new(1, -56, 0.5, 0)
-	spaceKeycap.AnchorPoint = Vector2.new(1, 0.5)
-	spaceKeycap.BackgroundColor3 = G.KeycapBg
-	spaceKeycap.BorderSizePixel = 0
-	spaceKeycap.Text = "SPACE"
-	spaceKeycap.FontFace = Palette.Fonts.Body
-	spaceKeycap.TextSize = 10
-	spaceKeycap.TextColor3 = G.KeycapText
-	spaceKeycap.ZIndex = 37
-	spaceKeycap.Parent = boatAnchorPill
-	local skCorner = Instance.new("UICorner")
-	skCorner.CornerRadius = G.RadiusKeycap
-	skCorner.Parent = spaceKeycap
-
-	ChunkyUI.createLabel({
-		name = "AnchorText",
-		text = "Anchor",
-		size = UDim2.fromOffset(48, 20),
-		position = UDim2.new(1, -6, 0.5, 0),
-		anchorPoint = Vector2.new(1, 0.5),
-		textColor = Color3.fromRGB(214, 232, 248),
-		textSize = 12,
-		font = Palette.Fonts.Body,
-		xAlign = Enum.TextXAlignment.Left,
-		parent = boatAnchorPill,
-		zIndex = 37,
-		stroke = true,
-	})
 
 	-- 2D. Model-Specific Toggleable Boat Lights Button (💡 + [K] hotkey on PC — Right-Side Stack!)
 	boatLightToggleBtn = Instance.new("TextButton")
@@ -2155,6 +2081,23 @@ function BoatAndSharkController.Init()
 			stroke = true,
 		})
 
+		local sensPopover = Instance.new("Frame")
+		sensPopover.Name = "MobileSteerSensPopover"
+		sensPopover.Size = UDim2.fromOffset(172, 42)
+		sensPopover.Position = UDim2.new(1, -2, 0, -24)
+		sensPopover.AnchorPoint = Vector2.new(1, 0)
+		sensPopover.BackgroundColor3 = Palette.HarborModal.FrameBg
+		sensPopover.BorderSizePixel = 0
+		sensPopover.Visible = false
+		sensPopover.ZIndex = 40
+		sensPopover.Parent = helmContainer
+		ChunkyUI.applyPixelChrome(sensPopover, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = Palette.HarborModal.FrameBg,
+			borderColor = Palette.HarborModal.BrassGold,
+		})
+
 		local sensBtn = Instance.new("TextButton")
 		sensBtn.Name = "MobileSteerSensBtn"
 		sensBtn.Size = UDim2.fromOffset(64, 20)
@@ -2181,23 +2124,41 @@ function BoatAndSharkController.Init()
 			local s = math.clamp(tonumber(localPlayer:GetAttribute("MobileSteerSens")) or 1.0, 0.5, 1.8)
 			sensBtn.Text = string.format("SENS %.1f×", s)
 		end
+		local miniSlider = ChunkyUI.createPixelSlider({
+			name = "HelmMiniSensSlider",
+			min = 0.5,
+			max = 1.8,
+			initialValue = math.clamp(tonumber(localPlayer:GetAttribute("MobileSteerSens")) or 1.0, 0.5, 1.8),
+			defaultValue = 1.0,
+			step = 0.05,
+			size = UDim2.new(1, -14, 0, 26),
+			position = UDim2.fromScale(0.5, 0.5),
+			anchorPoint = Vector2.new(0.5, 0.5),
+			fillColor = Palette.HarborModal.BrassGold,
+			formatValue = function(v: number): string
+				return string.format("%.1f×", v)
+			end,
+			parent = sensPopover,
+			zIndex = 41,
+			onChanged = function(v: number)
+				localPlayer:SetAttribute("MobileSteerSens", v)
+				refreshSensBtnText()
+			end,
+			onRelease = function(v: number)
+				localPlayer:SetAttribute("MobileSteerSens", v)
+				refreshSensBtnText()
+				Net.get("UpdateSettings"):FireServer({ mobileSteerSens = v })
+				EffectsController.playSound("SettingsOn")
+			end,
+		})
 		refreshSensBtnText()
-		local SENS_STEPS = { 0.7, 1.0, 1.3, 1.6 }
-		sensBtn.Activated:Connect(function()
-			local cur = tonumber(localPlayer:GetAttribute("MobileSteerSens")) or 1.0
-			local nextVal = SENS_STEPS[1]
-			for idx, v in ipairs(SENS_STEPS) do
-				if cur < v - 0.05 then
-					nextVal = v
-					break
-				end
-				if idx == #SENS_STEPS then
-					nextVal = SENS_STEPS[1]
-				end
-			end
-			localPlayer:SetAttribute("MobileSteerSens", nextVal)
-			Net.get("UpdateSettings"):FireServer({ mobileSteerSens = nextVal })
+		localPlayer:GetAttributeChangedSignal("MobileSteerSens"):Connect(function()
+			local v = math.clamp(tonumber(localPlayer:GetAttribute("MobileSteerSens")) or 1.0, 0.5, 1.8)
+			miniSlider.setValue(v)
 			refreshSensBtnText()
+		end)
+		sensBtn.Activated:Connect(function()
+			sensPopover.Visible = not sensPopover.Visible
 			EffectsController.playSound("TabSwitch")
 		end)
 
@@ -2707,13 +2668,6 @@ function BoatAndSharkController.Init()
 		if showPcTelemetry then
 			local speedYOff = if showBoost then math.floor(86 * bScale) + 6 else 0
 			pcSpeedoPill.Position = UDim2.new(1, -14, boostAnchorY, speedYOff)
-		end
-
-		boatAnchorPill.Visible = isSeatedInBoat and (not hideAll) and (not UIState.get().hudDimmed) and (not isTouch)
-		if boatAnchorPill.Visible then
-			local bCfg = BoatsConfig.ById[currentBoatId]
-			local displayBoat = if bCfg then bCfg.displayName else currentBoatName
-			boatAnchorNameLbl.Text = displayBoat .. "  •"
 		end
 
 		-- Responsive mobile driving cluster scaling (zero overlap on compact 667x375 / 844x390 phones!)
@@ -3509,9 +3463,85 @@ function BoatAndSharkController.Init()
 		end
 
 		local liveSpd = math.floor(BoatMotionController.getLocalBoatSpeed() + 0.5)
+		local _, _, liveBoostActive = BoatMotionController.getLocalBoostStatus()
+		workspace:SetAttribute("_LocalBoatSpeedKnots", if isSeatedInBoat then liveSpd else 0)
+		workspace:SetAttribute("_LocalBoatBoostActive", isSeatedInBoat and liveBoostActive)
+
 		local boatsFSpd = workspace:FindFirstChild("PlayerBoats")
 		local myBSpd = if boatsFSpd then boatsFSpd:FindFirstChild("Boat_" .. tostring(localPlayer.UserId)) else nil
 		local wpIntSpd = if myBSpd then tonumber(myBSpd:GetAttribute("WhirlpoolIntensity")) or 0 else 0
+
+		-- Messina Outer-Current Compass Pulse + Client-Side Water-Flow Foam Streaks (PerfTier 0-1)
+		local charCur = localPlayer.Character
+		local hrpCur = if charCur then charCur:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if hrpCur then
+			local mCur = WhirlpoolMath.computeCurrentForce(hrpCur.Position, currentBoatId, liveBoostActive, workspace:GetServerTimeNow())
+			local mCenterXZ = ZonesConfig.MessinaStraits.Center
+			local mRadial = Vector3.new(hrpCur.Position.X - mCenterXZ.X, 0, hrpCur.Position.Z - mCenterXZ.Z).Magnitude
+			local inApproach = isSeatedInBoat and mRadial <= (ZonesConfig.MessinaStraits.RingSafeRadius or 3750) and mRadial >= (ZonesConfig.MessinaStraits.RingInnerRadius or 2050) and mCur.intensity >= 0.08
+			if inApproach and not wasInMessinaApproach and compassRibbonStroke then
+				compassRibbonStroke.Color = Color3.fromRGB(222, 164, 255)
+				compassRibbonStroke.Transparency = 0.05
+				TweenService:Create(compassRibbonStroke, TweenInfo.new(1.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					Color = Palette.HudGlass.Border,
+					Transparency = 0.45,
+				}):Play()
+			end
+			wasInMessinaApproach = inApproach
+
+			local perfTier = math.clamp(math.floor(tonumber(localPlayer:GetAttribute("PerfTier")) or 0), 0, 2)
+			local streakFolder = workspace.CurrentCamera and workspace.CurrentCamera:FindFirstChild("MessinaCurrentStreaks") :: Folder?
+			if perfTier < 2 and isSeatedInBoat and mCur.velocity.Magnitude >= 4 and mCur.intensity >= 0.08 then
+				if not streakFolder and workspace.CurrentCamera then
+					local sf = Instance.new("Folder")
+					sf.Name = "MessinaCurrentStreaks"
+					sf.Parent = workspace.CurrentCamera
+					streakFolder = sf
+					for i = 1, 14 do
+						local st = Instance.new("Part")
+						st.Name = "Streak_" .. tostring(i)
+						st.Anchored = true
+						st.CanCollide = false
+						st.CanQuery = false
+						st.CanTouch = false
+						st.CastShadow = false
+						st.Material = Enum.Material.SmoothPlastic
+						st.Color = Color3.fromRGB(220, 246, 255)
+						st.Size = Vector3.new(0.42, 0.08, 4.6)
+						st.Transparency = 0.45
+						st:SetAttribute("Phase", (i - 1) / 14)
+						st:SetAttribute("Side", ((i % 7) - 3) * 14)
+						st:SetAttribute("Fwd", ((i % 3) - 1) * 16)
+						st.Parent = sf
+					end
+				end
+				if streakFolder then
+					local dir = Vector3.new(mCur.velocity.X, 0, mCur.velocity.Z)
+					local unitDir = if dir.Magnitude > 0.1 then dir.Unit else Vector3.new(0, 0, -1)
+					local rightDir = Vector3.new(-unitDir.Z, 0, unitDir.X)
+					local tNow = os.clock()
+					local flowSpd = math.clamp(dir.Magnitude * 0.45, 4, 26)
+					for _, ch in ipairs(streakFolder:GetChildren()) do
+						if ch:IsA("BasePart") then
+							local ph = ((tonumber(ch:GetAttribute("Phase")) or 0) + tNow * (flowSpd / 52)) % 1
+							local side = tonumber(ch:GetAttribute("Side")) or 0
+							local fwd = tonumber(ch:GetAttribute("Fwd")) or 0
+							local along = (ph - 0.5) * 68 + fwd
+							local wPos = Vector3.new(hrpCur.Position.X, 0.40, hrpCur.Position.Z) + unitDir * along + rightDir * side
+							ch.CFrame = CFrame.lookAt(wPos, wPos + unitDir)
+							local env = math.sin(ph * math.pi)
+							ch.Transparency = math.clamp(0.92 - env * 0.58 * math.clamp(mCur.intensity * 1.4, 0.25, 1), 0.28, 0.96)
+						end
+					end
+				end
+			elseif streakFolder then
+				for _, ch in ipairs(streakFolder:GetChildren()) do
+					if ch:IsA("BasePart") then
+						ch.Transparency = 1
+					end
+				end
+			end
+		end
 
 		if pcSpeedoPill and pcSpeedoPill.Visible then
 			pcSpeedoLbl.Text = string.format("%d KTS", liveSpd)

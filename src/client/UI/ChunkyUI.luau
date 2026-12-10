@@ -3842,4 +3842,199 @@ function ChunkyUI.createToastRibbon(props: {
 	}
 end
 
+export type PixelSliderHandle = {
+	frame: Frame,
+	setValue: (val: number) -> (),
+	getValue: () -> number,
+}
+
+function ChunkyUI.createPixelSlider(props: {
+	name: string?,
+	min: number,
+	max: number,
+	initialValue: number,
+	defaultValue: number?,
+	step: number?,
+	size: UDim2,
+	position: UDim2?,
+	anchorPoint: Vector2?,
+	fillColor: Color3?,
+	formatValue: ((number) -> string)?,
+	parent: Instance,
+	zIndex: number?,
+	onChanged: ((number) -> ())?,
+	onRelease: ((number) -> ())?,
+}): PixelSliderHandle
+	local z = props.zIndex or 29
+	local minV = props.min
+	local maxV = math.max(minV + 0.001, props.max)
+	local step = props.step or 0
+	local fmt = props.formatValue or function(v: number): string
+		return string.format("%.0f%%", v * 100)
+	end
+	local fillCol = props.fillColor or Palette.Colors.HeaderSky
+
+	local function snapVal(raw: number): number
+		local clamped = math.clamp(raw, minV, maxV)
+		if step > 0 then
+			clamped = math.floor((clamped - minV) / step + 0.5) * step + minV
+			clamped = math.clamp(clamped, minV, maxV)
+		end
+		return math.floor(clamped * 100 + 0.5) / 100
+	end
+
+	local curVal = snapVal(props.initialValue)
+	local isDragging = false
+	local lastTapAt = 0
+
+	local root = Instance.new("Frame")
+	root.Name = props.name or "PixelSlider"
+	root.Size = props.size
+	root.Position = props.position or UDim2.new(0, 0, 0, 0)
+	root.AnchorPoint = props.anchorPoint or Vector2.new(0, 0)
+	root.BackgroundTransparency = 1
+	root.ZIndex = z
+	root.Parent = props.parent
+
+	local valLbl = Instance.new("TextLabel")
+	valLbl.Name = "ValueReadout"
+	valLbl.Size = UDim2.fromOffset(44, 22)
+	valLbl.Position = UDim2.new(1, 0, 0.5, 0)
+	valLbl.AnchorPoint = Vector2.new(1, 0.5)
+	valLbl.BackgroundColor3 = Palette.HarborModal.CardDark
+	valLbl.BorderSizePixel = 0
+	valLbl.FontFace = Palette.Fonts.Body
+	valLbl.TextSize = 11
+	valLbl.TextColor3 = Color3.new(1, 1, 1)
+	valLbl.Text = fmt(curVal)
+	valLbl.ZIndex = z + 1
+	valLbl.Parent = root
+	local vStroke = Instance.new("UIStroke")
+	vStroke.Thickness = 1.5
+	vStroke.Color = Palette.HarborModal.CardBorder
+	vStroke.LineJoinMode = Enum.LineJoinMode.Miter
+	vStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	vStroke.Parent = valLbl
+
+	local trackHit = Instance.new("TextButton")
+	trackHit.Name = "TrackHitbox"
+	trackHit.Size = UDim2.new(1, -52, 0, 26)
+	trackHit.Position = UDim2.new(0, 0, 0.5, 0)
+	trackHit.AnchorPoint = Vector2.new(0, 0.5)
+	trackHit.BackgroundTransparency = 1
+	trackHit.Text = ""
+	trackHit.AutoButtonColor = false
+	trackHit.ZIndex = z + 2
+	trackHit.Parent = root
+
+	local track = Instance.new("Frame")
+	track.Name = "Track"
+	track.Size = UDim2.new(1, 0, 0, 10)
+	track.Position = UDim2.fromScale(0, 0.5)
+	track.AnchorPoint = Vector2.new(0, 0.5)
+	track.BackgroundColor3 = Palette.HarborModal.CardDark
+	track.BorderSizePixel = 0
+	track.ZIndex = z + 1
+	track.Parent = trackHit
+	local tStroke = Instance.new("UIStroke")
+	tStroke.Thickness = 1.5
+	tStroke.Color = Palette.HarborModal.CardBorder
+	tStroke.LineJoinMode = Enum.LineJoinMode.Miter
+	tStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	tStroke.Parent = track
+
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.Size = UDim2.fromScale(0.5, 1)
+	fill.BackgroundColor3 = fillCol
+	fill.BorderSizePixel = 0
+	fill.ZIndex = z + 2
+	fill.Parent = track
+
+	local thumb = Instance.new("Frame")
+	thumb.Name = "Thumb"
+	thumb.Size = UDim2.fromOffset(12, 20)
+	thumb.Position = UDim2.fromScale(0.5, 0.5)
+	thumb.AnchorPoint = Vector2.new(0.5, 0.5)
+	thumb.BackgroundColor3 = Palette.HarborModal.BrassGold
+	thumb.BorderSizePixel = 0
+	thumb.ZIndex = z + 3
+	thumb.Parent = track
+	local thStroke = Instance.new("UIStroke")
+	thStroke.Thickness = 1.5
+	thStroke.Color = Palette.Colors.OutlineDark
+	thStroke.LineJoinMode = Enum.LineJoinMode.Miter
+	thStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	thStroke.Parent = thumb
+
+	local function render()
+		local frac = math.clamp((curVal - minV) / (maxV - minV), 0, 1)
+		fill.Size = UDim2.fromScale(frac, 1)
+		thumb.Position = UDim2.fromScale(frac, 0.5)
+		valLbl.Text = fmt(curVal)
+	end
+	render()
+
+	local function applyScreenX(screenX: number)
+		local absX = track.AbsolutePosition.X
+		local absW = math.max(1, track.AbsoluteSize.X)
+		local frac = math.clamp((screenX - absX) / absW, 0, 1)
+		local nextV = snapVal(minV + frac * (maxV - minV))
+		if nextV ~= curVal then
+			curVal = nextV
+			render()
+			if props.onChanged then
+				props.onChanged(curVal)
+			end
+		end
+	end
+
+	trackHit.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			local now = os.clock()
+			if props.defaultValue ~= nil and (now - lastTapAt) <= 0.32 then
+				lastTapAt = 0
+				isDragging = false
+				curVal = snapVal(props.defaultValue)
+				render()
+				if props.onChanged then props.onChanged(curVal) end
+				if props.onRelease then props.onRelease(curVal) end
+				return
+			end
+			lastTapAt = now
+			isDragging = true
+			applyScreenX(input.Position.X)
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if not isDragging then return end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			applyScreenX(input.Position.X)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if not isDragging then return end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			isDragging = false
+			if props.onRelease then
+				props.onRelease(curVal)
+			end
+		end
+	end)
+
+	return {
+		frame = root,
+		setValue = function(v: number)
+			if isDragging then return end
+			curVal = snapVal(v)
+			render()
+		end,
+		getValue = function(): number
+			return curVal
+		end,
+	}
+end
+
 return ChunkyUI

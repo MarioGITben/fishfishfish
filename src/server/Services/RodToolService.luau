@@ -102,6 +102,19 @@ local function setBackHolsterVisible(holster: Model, visible: boolean)
 	end
 end
 
+-- Pure, unit-testable back-holster CFrame resolver (Tip-Up Hero Diagonal: grip at lower-left back,
+-- glowing shaft & tip angled cleanly UP & RIGHT above the shoulder with >= 0.96 stud back clearance!)
+function RodToolService.computeBackHolsterCFrame(rodId: string): CFrame
+	local rInfo = RodsConfig.ById[rodId]
+	local rodLen = if rInfo and type(rInfo.length) == "number" then rInfo.length else 6.0
+	local zClear = 0.96 + (if rodLen >= 7.8 then 0.06 else 0)
+	local yGrip = -0.42 - math.clamp((rodLen - 5.8) * 0.08, 0, 0.24)
+	-- Local -Z (shaft & tip) rotated +98° around X points UP & slightly BACK (+Z), then -38° around Z angles toward right shoulder (+X, +Y)!
+	return CFrame.new(-0.34, yGrip, zClear)
+		* CFrame.Angles(0, 0, math.rad(-38))
+		* CFrame.Angles(math.rad(98), math.rad(8), 0)
+end
+
 function RodToolService.syncBackHolsterRod(player: Player)
 	local character = player.Character
 	if not character then
@@ -146,11 +159,8 @@ function RodToolService.syncBackHolsterRod(player: Player)
 			built:Destroy()
 			return
 		end
-		-- Diagonal sword-style back mount: grip rises behind right shoulder (+X, +Y), tip angles past left hip (-X, -Y)
-		-- Note: rod blank extends along local -Z from Handle, so pitching -90° + rolling/yawing angles it diagonally!
-		local backOffset = CFrame.new(0.18, 0.32, 0.60)
-			* CFrame.Angles(0, 0, math.rad(-36))
-			* CFrame.Angles(math.rad(-82), math.rad(10), 0)
+		-- Tip-Up Hero Diagonal mount: ornate reel at lower-left back, tip angling diagonally UP above right shoulder!
+		local backOffset = RodToolService.computeBackHolsterCFrame(rodId)
 		built:PivotTo(torso.CFrame * backOffset)
 		built.Parent = character
 

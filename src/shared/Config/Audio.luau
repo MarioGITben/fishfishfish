@@ -12,7 +12,7 @@ export type MusicTrack = {
 
 local AudioConfig = {}
 
-AudioConfig.CROSSFADE_SECONDS = 3.0
+AudioConfig.CROSSFADE_SECONDS = 4.0
 
 -- Volume steps cycled in Settings -> Music (0 = OFF, 0.35 = LOW, 0.65 = MED, 1.0 = HIGH)
 AudioConfig.MUSIC_VOLUME_LEVELS = {
@@ -38,11 +38,12 @@ AudioConfig.Playlists = {
 } :: { [string]: { MusicTrack } }
 
 AudioConfig.Ambience = {
-	OceanWaves = { id = "rbxassetid://9112871350", baseVolume = 0.08, deepVolume = 0.12, playbackSpeed = 0.92 },
-	DayBirds = { id = "rbxassetid://9112832297", volume = 0.07, playbackSpeed = 1.0 },
-	Wind = { id = "rbxassetid://9125742262", volume = 0.11, playbackSpeed = 0.95 },
+	OceanWaves = { id = "rbxassetid://9112871350", baseVolume = 0.09, deepVolume = 0.14, playbackSpeed = 0.92 },
+	DayBirds = { id = "rbxassetid://9112832297", volume = 0.065, playbackSpeed = 1.0 },
+	Wind = { id = "rbxassetid://9125742262", volume = 0.12, playbackSpeed = 0.95 },
 	Rain = { id = "rbxassetid://9112856553", volume = 0.16, playbackSpeed = 1.0 },
-	HeavyRain = { id = "rbxassetid://9112853286", volume = 0.20, playbackSpeed = 1.0 },
+	HeavyRain = { id = "rbxassetid://9112853286", volume = 0.21, playbackSpeed = 1.0 },
+	HullWake = { id = "rbxassetid://9112871350", maxVolume = 0.15, playbackSpeed = 1.32 },
 	Thunder = {
 		"rbxassetid://9120015808",
 		"rbxassetid://9113169432",

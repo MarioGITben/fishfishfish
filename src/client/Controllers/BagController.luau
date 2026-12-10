@@ -100,6 +100,7 @@ local activeWeightFilter: BagWeightFilter = "All"
 local activeSortMode: SortMode = "Value"
 local inspectorPanel: Frame
 local inspectorVp: ViewportFrame
+local inspectorTitleHost: Frame
 local inspectorTitleLbl: TextLabel
 local inspectorBadgeLbl: TextLabel
 local inspectorCategoryLbl: TextLabel
@@ -125,6 +126,9 @@ type InspectorMeta = {
 	ctaColor: Color3?,
 	ctaClick: (() -> ())?,
 	itemBadge: string?,
+	customTitleId: string?,
+	customTitleLocked: boolean?,
+	customTitleAccent: Color3?,
 }
 local searchQuery = ""
 local selectedAutoSpot = 1
@@ -459,7 +463,7 @@ local function attachInlineModelPreview(
 	end
 end
 
-local function applyInspectorSelection(key: string)
+local function applyInspectorSelection(key: string, fromClick: boolean?)
 	if not inspectorPanel then
 		return
 	end
@@ -586,11 +590,87 @@ local function applyInspectorSelection(key: string)
 		inspectorActionFn = nil
 	end
 
-	if chosen.previewSpec then
-		local model, viewDir, zoomMult = ShopPreviewBuilder.build(chosen.previewSpec)
-		if model then
-			local center, dist, baseDir = ChunkyUI.setViewportModel(inspectorVp, model, viewDir, (zoomMult or 1) * 1.12)
-			ChunkyUI.bindViewportDragSpin(inspectorVp, center, dist, baseDir)
+	if meta and meta.customTitleId then
+		if inspectorVp then
+			inspectorVp.Visible = false
+		end
+		if inspectorTitleHost then
+			inspectorTitleHost.Visible = true
+			for _, ch in ipairs(inspectorTitleHost:GetChildren()) do
+				if ch:IsA("GuiObject") then
+					ch:Destroy()
+				end
+			end
+			local accentCol = meta.customTitleAccent or Palette.HarborModal.BrassGold
+			local stage = Instance.new("Frame")
+			stage.Name = "TitleStage"
+			stage.Size = UDim2.new(1, -16, 0, 74)
+			stage.Position = UDim2.new(0.5, 0, 0, 12)
+			stage.AnchorPoint = Vector2.new(0.5, 0)
+			stage.BackgroundColor3 = Color3.fromRGB(16, 26, 42)
+			stage.BorderSizePixel = 0
+			stage.ZIndex = 29
+			stage.Parent = inspectorTitleHost
+			ChunkyUI.addCorner(stage, UDim.new(0, 8))
+			ChunkyUI.addStroke(stage, 1.5, accentCol)
+
+			local bannerHost = Instance.new("Frame")
+			bannerHost.Name = "BannerHost"
+			bannerHost.Size = UDim2.new(0.92, 0, 0.78, 0)
+			bannerHost.Position = UDim2.fromScale(0.5, 0.5)
+			bannerHost.AnchorPoint = Vector2.new(0.5, 0.5)
+			bannerHost.BackgroundTransparency = 1
+			bannerHost.ZIndex = 30
+			bannerHost.Parent = stage
+			TitleBadgeBuilder.build(meta.customTitleId, bannerHost, "Banner", 31)
+
+			if meta.customTitleLocked then
+				local lockPill = Instance.new("TextLabel")
+				lockPill.Name = "LockTag"
+				lockPill.Size = UDim2.fromOffset(64, 18)
+				lockPill.Position = UDim2.new(1, -6, 0, 6)
+				lockPill.AnchorPoint = Vector2.new(1, 0)
+				lockPill.BackgroundColor3 = Color3.fromRGB(28, 34, 46)
+				lockPill.FontFace = Palette.Fonts.Body
+				lockPill.TextSize = 10
+				lockPill.TextColor3 = Color3.fromRGB(220, 228, 240)
+				lockPill.Text = "🔒 LOCKED"
+				lockPill.ZIndex = 34
+				lockPill.Parent = stage
+				ChunkyUI.addCorner(lockPill, UDim.new(0, 4))
+			end
+
+			local lp = Players.LocalPlayer
+			local dispName = if lp then lp.DisplayName else "Captain"
+			ChunkyUI.createLabel({
+				name = "DisplayNamePreview",
+				text = dispName .. "  (Overhead Preview)",
+				size = UDim2.new(1, -12, 0, 22),
+				position = UDim2.new(0.5, 0, 0, 92),
+				anchorPoint = Vector2.new(0.5, 0),
+				textColor = if meta.customTitleLocked then Palette.HarborModal.MutedSlate else Color3.fromRGB(238, 244, 255),
+				textSize = 12,
+				font = Palette.Fonts.Body,
+				parent = inspectorTitleHost,
+				zIndex = 29,
+			})
+			if fromClick then
+				EffectsController.playSound(if meta.customTitleLocked then "UiClick" else "RewardSparkle")
+			end
+		end
+	else
+		if inspectorTitleHost then
+			inspectorTitleHost.Visible = false
+		end
+		if inspectorVp then
+			inspectorVp.Visible = true
+		end
+		if chosen.previewSpec then
+			local model, viewDir, zoomMult = ShopPreviewBuilder.build(chosen.previewSpec)
+			if model then
+				local center, dist, baseDir = ChunkyUI.setViewportModel(inspectorVp, model, viewDir, (zoomMult or 1) * 1.12)
+				ChunkyUI.bindViewportDragSpin(inspectorVp, center, dist, baseDir)
+			end
 		end
 	end
 end
@@ -607,9 +687,10 @@ local function makeActionRow(
 	previewAccent: Color3?,
 	meta: InspectorMeta?
 )
-	local hasPreview = previewSpec ~= nil
+	local hasTitlePreview = meta ~= nil and meta.customTitleId ~= nil
+	local hasPreview = (previewSpec ~= nil) or hasTitlePreview
 	local rowH = if hasPreview then 72 else 64
-	local leftPad = if hasPreview then 78 else 12
+	local leftPad = if hasTitlePreview then 146 elseif previewSpec ~= nil then 78 else 12
 	local rightPad = if btnText ~= "" then 106 else 14
 	local rowKey = activeTab .. "_" .. tostring(order) .. "_" .. title
 
@@ -623,7 +704,7 @@ local function makeActionRow(
 		clickable = true,
 		onClick = function()
 			selectedInspectKey = rowKey
-			applyInspectorSelection(rowKey)
+			applyInspectorSelection(rowKey, true)
 		end,
 	})
 	local row = card.frame
@@ -645,7 +726,39 @@ local function makeActionRow(
 		},
 	})
 
-	if previewSpec then
+	if hasTitlePreview and meta and meta.customTitleId then
+		local titleBox = Instance.new("Frame")
+		titleBox.Name = "TitleBadgePreviewBox"
+		titleBox.Size = UDim2.fromOffset(128, 48)
+		titleBox.Position = UDim2.new(0, 8, 0.5, 0)
+		titleBox.AnchorPoint = Vector2.new(0, 0.5)
+		titleBox.BackgroundColor3 = Palette.Colors.DarkInnerBg
+		titleBox.BorderSizePixel = 0
+		titleBox.ClipsDescendants = true
+		titleBox.ZIndex = 28
+		titleBox.Parent = row
+		ChunkyUI.addCorner(titleBox, UDim.new(0, 8))
+		ChunkyUI.addStroke(titleBox, 1.5, previewAccent or accentColor or Palette.HarborModal.CardBorder)
+		local badgeStage = Instance.new("Frame")
+		badgeStage.Name = "Stage"
+		badgeStage.Size = UDim2.new(0.92, 0, 0.84, 0)
+		badgeStage.Position = UDim2.fromScale(0.5, 0.5)
+		badgeStage.AnchorPoint = Vector2.new(0.5, 0.5)
+		badgeStage.BackgroundTransparency = 1
+		badgeStage.ZIndex = 29
+		badgeStage.Parent = titleBox
+		TitleBadgeBuilder.build(meta.customTitleId, badgeStage, "Card", 31)
+		if meta.customTitleLocked then
+			local dim = Instance.new("Frame")
+			dim.Name = "LockedDim"
+			dim.Size = UDim2.fromScale(1, 1)
+			dim.BackgroundColor3 = Color3.fromRGB(10, 14, 22)
+			dim.BackgroundTransparency = 0.42
+			dim.BorderSizePixel = 0
+			dim.ZIndex = 34
+			dim.Parent = titleBox
+		end
+	elseif previewSpec then
 		attachInlineModelPreview(row, previewSpec, previewAccent or accentColor or Palette.Colors.HeaderSky, 58, false)
 	end
 
@@ -2074,11 +2187,14 @@ function BagController.refresh(state: any)
 				btnCol,
 				if isEq then Palette.HarborModal.BrassGold elseif unlocked then def.accentColor else nil,
 				cb,
-				{ kind = "Title", id = def.id },
+				nil,
 				if unlocked then def.accentColor else Palette.Colors.SlateSilver,
 				{
 					badgeText = if isEq then "EQUIPPED OVERHEAD" elseif unlocked then "UNLOCKED" else "LOCKED",
 					categoryText = "PRESTIGE TITLE",
+					customTitleId = def.id,
+					customTitleLocked = not unlocked,
+					customTitleAccent = if unlocked then def.accentColor else Palette.Colors.SlateSilver,
 					statTiles = {
 						{ label = "🏷 Type", value = "Overhead Title", color = Color3.fromRGB(168, 226, 255) },
 						{ label = "✨ VFX Style", value = tostring(def.vfxStyle), color = def.color },
@@ -2447,6 +2563,15 @@ function BagController.mount(menusGui: ScreenGui)
 	inspectorVp.BackgroundTransparency = 1
 	inspectorVp.ZIndex = 28
 	inspectorVp.Parent = inspectorPanel
+
+	inspectorTitleHost = Instance.new("Frame")
+	inspectorTitleHost.Name = "InspectorTitleHost"
+	inspectorTitleHost.Size = UDim2.new(1, -16, 0, 128)
+	inspectorTitleHost.Position = UDim2.fromOffset(8, 12)
+	inspectorTitleHost.BackgroundTransparency = 1
+	inspectorTitleHost.Visible = false
+	inspectorTitleHost.ZIndex = 28
+	inspectorTitleHost.Parent = inspectorPanel
 
 	inspectorTitleLbl = ChunkyUI.createLabel({
 		name = "InspectorTitle",

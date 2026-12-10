@@ -260,6 +260,17 @@ function WeatherAndAudioController.Init()
 	local windSound = makeLoopSound("CoastalWind", AudioConfig.Ambience.Wind.id, AudioConfig.Ambience.Wind.playbackSpeed, nil)
 	local rainSound = makeLoopSound("HarborRain", AudioConfig.Ambience.Rain.id, AudioConfig.Ambience.Rain.playbackSpeed, nil)
 	local heavyRainSound = makeLoopSound("StormRain", AudioConfig.Ambience.HeavyRain.id, AudioConfig.Ambience.HeavyRain.playbackSpeed, nil)
+	local hullWakeSound = makeLoopSound("BoatHullWake", AudioConfig.Ambience.HullWake.id, AudioConfig.Ambience.HullWake.playbackSpeed, nil)
+
+	-- Shelter EQ warmth on rain layers (muffles crisp highs when stepping under a roof/awning!)
+	local rainShelterEq = Instance.new("EqualizerSoundEffect")
+	rainShelterEq.Name = "ShelterWarmthEQ"
+	rainShelterEq.HighGain = 0
+	rainShelterEq.MidGain = 0
+	rainShelterEq.LowGain = 0
+	rainShelterEq.Parent = rainSound
+	local heavyRainShelterEq = rainShelterEq:Clone()
+	heavyRainShelterEq.Parent = heavyRainSound
 
 	-- Dual-channel Music Player for seamless 3.0s crossfades across Day / Night / Storm
 	local musicChannels = {
@@ -390,46 +401,67 @@ function WeatherAndAudioController.Init()
 		return false
 	end
 
-	local function syncWeatherParticleRates()
+	local curRainRate = 0
+	local curWindRate = 0
+	local curSplashRate = 0
+	local curRippleRate = 0
+
+	local function syncWeatherParticleRates(stepDt: number?)
 		local tier = getPerfTier()
 		local wSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
 		local totalRain = wSpec.rainRate[tier] or 0
-		local isRaining = totalRain > 0
 		local activeTiles = if tier >= 2 then 4 else 9
-		local perTileRate = if isRaining then math.max(1, math.floor(totalRain / activeTiles + 0.5)) else 0
+		local targetPerTile = if totalRain > 0 then math.max(1, math.floor(totalRain / activeTiles + 0.5)) else 0
+		local targetWind = if isSheltered then 0 else (wSpec.windRate[tier] or 0)
+		local totalSplash = wSpec.splashRate[tier] or 0
+		local targetSplash = if totalRain > 0 and tier < 2 and totalSplash > 0 then math.max(1, math.floor(totalSplash / 4 + 0.5)) else 0
+		local targetRipple = if targetSplash > 0 and tier == 0 then math.max(1, math.floor(targetSplash * 0.65)) else 0
+
+		local lerpAmt = if stepDt then (1 - math.exp(-stepDt * 0.55)) else 1
+		curRainRate += (targetPerTile - curRainRate) * lerpAmt
+		curWindRate += (targetWind - curWindRate) * lerpAmt
+		curSplashRate += (targetSplash - curSplashRate) * lerpAmt
+		curRippleRate += (targetRipple - curRippleRate) * lerpAmt
+
+		if curRainRate < 0.15 and targetPerTile == 0 then curRainRate = 0 end
+		if curWindRate < 0.15 and targetWind == 0 then curWindRate = 0 end
+		if curSplashRate < 0.15 and targetSplash == 0 then curSplashRate = 0 end
+		if curRippleRate < 0.15 and targetRipple == 0 then curRippleRate = 0 end
+
 		local rainAccel = if wSpec.id == "Storm" then Vector3.new(34, -24, 16) else Vector3.new(14, -26, 7)
+		local rRounded = math.floor(curRainRate + 0.5)
+		local wRounded = math.floor(curWindRate + 0.5)
+		local sRounded = math.floor(curSplashRate + 0.5)
+		local ripRounded = math.floor(curRippleRate + 0.5)
 
 		for _, rt in ipairs(rainTiles) do
-			local tileOn = isRaining and (tier < 2 or rt.isQuad2x2) and (not (isSheltered and rt.isCenter))
+			local tileOn = (rRounded > 0) and (tier < 2 or rt.isQuad2x2) and (not (isSheltered and rt.isCenter))
 			rt.rainEm.Enabled = tileOn
 			rt.rainEm.Acceleration = rainAccel
-			local wantR = if tileOn then perTileRate else 0
+			local wantR = if tileOn then rRounded else 0
 			if rt.rainEm.Rate ~= wantR then rt.rainEm.Rate = wantR end
 		end
 
-		local wantWind = if isSheltered then 0 else (wSpec.windRate[tier] or 0)
-		windEm.Enabled = wantWind > 0
-		if windEm.Rate ~= wantWind then windEm.Rate = wantWind end
+		windEm.Enabled = wRounded > 0
+		if windEm.Rate ~= wRounded then windEm.Rate = wRounded end
 
-		local totalSplash = wSpec.splashRate[tier] or 0
-		local splashOn = isRaining and tier < 2 and totalSplash > 0
-		local perSplash = if splashOn then math.max(1, math.floor(totalSplash / 4 + 0.5)) else 0
 		for _, st in ipairs(splashTiles) do
-			local tileSpOn = splashOn and (not isSheltered)
+			local tileSpOn = (sRounded > 0) and (not isSheltered)
 			st.splashEm.Enabled = tileSpOn
-			if st.splashEm.Rate ~= perSplash then st.splashEm.Rate = if tileSpOn then perSplash else 0 end
-			local wantRip = if tileSpOn and tier == 0 and st.overWater then math.max(1, math.floor(perSplash * 0.65)) else 0
+			local wantS = if tileSpOn then sRounded else 0
+			if st.splashEm.Rate ~= wantS then st.splashEm.Rate = wantS end
+			local wantRip = if tileSpOn and tier == 0 and st.overWater then ripRounded else 0
 			st.rippleEm.Enabled = wantRip > 0
 			if st.rippleEm.Rate ~= wantRip then st.rippleEm.Rate = wantRip end
 		end
 	end
 
-	workspace:GetAttributeChangedSignal("WeatherId"):Connect(syncWeatherParticleRates)
+	workspace:GetAttributeChangedSignal("WeatherId"):Connect(function() syncWeatherParticleRates(0.05) end)
 	if localPlayer then
-		localPlayer:GetAttributeChangedSignal("PerfTier"):Connect(syncWeatherParticleRates)
-		localPlayer:GetAttributeChangedSignal("LowVfxMode"):Connect(syncWeatherParticleRates)
+		localPlayer:GetAttributeChangedSignal("PerfTier"):Connect(function() syncWeatherParticleRates(nil) end)
+		localPlayer:GetAttributeChangedSignal("LowVfxMode"):Connect(function() syncWeatherParticleRates(nil) end)
 	end
-	syncWeatherParticleRates()
+	syncWeatherParticleRates(nil)
 
 	local function triggerStormLightning()
 		lightningFlash = 0.42
@@ -459,6 +491,7 @@ function WeatherAndAudioController.Init()
 	local curWaveSize = 0.30
 	local curWaveSpeed = 13.5
 	local curWaveRefl = 0.85
+	local curWaterTrans = 0.42
 	local curWaterCol = BASE_OCEAN_COLOR
 	local audioAccum = 0
 	local lastGridX = math.huge
@@ -484,7 +517,7 @@ function WeatherAndAudioController.Init()
 			if nextShelter ~= isSheltered then
 				isSheltered = nextShelter
 				Lighting:SetAttribute("_PlayerSheltered", isSheltered)
-				syncWeatherParticleRates()
+				syncWeatherParticleRates(safeDt)
 			end
 		end
 
@@ -539,7 +572,7 @@ function WeatherAndAudioController.Init()
 			end
 		end
 
-		syncWeatherParticleRates()
+		syncWeatherParticleRates(safeDt)
 
 		-- Storm lightning decay
 		if wSpec.id == "Storm" then
@@ -583,6 +616,8 @@ function WeatherAndAudioController.Init()
 
 		-- Coastal & Weather Ambience
 		local sfxMuted = SoundService:GetAttribute("_HarborSfxMuted") == true
+		local rawSfxVol = SoundService:GetAttribute("_HarborSfxVolume")
+		local userSfxMult = if sfxMuted then 0 elseif type(rawSfxVol) == "number" then math.clamp(rawSfxVol, 0, 1) else 1.0
 		local isNight = workspace:GetAttribute("IsNightTide") == true
 		local distFromHarbor = 0
 		local lpChar = localPlayer and localPlayer.Character
@@ -601,7 +636,7 @@ function WeatherAndAudioController.Init()
 		local weatherHMult, _, weatherSMult = WhirlpoolMath.getWeatherWaveScale(wSpec.id)
 		local stormAudioBonus = if wSpec.id == "Storm" then 0.14 elseif wSpec.id == "Rain" then 0.08 elseif wSpec.id == "Windy" then 0.04 else 0
 
-		local shelterAudioMult = if isSheltered then 0.35 else 1.0
+		local shelterAudioMult = (if isSheltered then 0.35 else 1.0) * userSfxMult
 		local targetWaveVol = if sfxMuted then 0 else (
 			AudioConfig.Ambience.OceanWaves.baseVolume
 			+ (AudioConfig.Ambience.OceanWaves.deepVolume - AudioConfig.Ambience.OceanWaves.baseVolume) * math.max(deepFrac, seaOpen)
@@ -612,12 +647,35 @@ function WeatherAndAudioController.Init()
 		local targetRainVol = (if sfxMuted or wSpec.id ~= "Rain" then 0 else AudioConfig.Ambience.Rain.volume) * shelterAudioMult
 		local targetHeavyRainVol = (if sfxMuted or wSpec.id ~= "Storm" then 0 else AudioConfig.Ambience.HeavyRain.volume) * shelterAudioMult
 
-		local ambLerp = math.min(1, stepDt * 2.2)
+		local ambLerp = 1 - math.exp(-stepDt * 0.65)
 		waveSound.Volume += (targetWaveVol - waveSound.Volume) * ambLerp
 		birdSound.Volume += (targetBirdVol - birdSound.Volume) * ambLerp
 		windSound.Volume += (targetWindVol - windSound.Volume) * ambLerp
 		rainSound.Volume += (targetRainVol - rainSound.Volume) * ambLerp
 		heavyRainSound.Volume += (targetHeavyRainVol - heavyRainSound.Volume) * ambLerp
+
+		-- Dynamic Messina current roar pitch + wind gust intensity
+		local targetWavePitch = AudioConfig.Ambience.OceanWaves.playbackSpeed - math.clamp(wpInt, 0, 1) * 0.14
+		waveSound.PlaybackSpeed += (targetWavePitch - waveSound.PlaybackSpeed) * ambLerp
+		local targetWindPitch = AudioConfig.Ambience.Wind.playbackSpeed + (if wSpec.id == "Storm" then 0.16 else 0) + math.clamp(wpInt, 0, 1) * 0.08
+		windSound.PlaybackSpeed += (targetWindPitch - windSound.PlaybackSpeed) * ambLerp
+
+		-- Speed-scaled Boat Hull Water-Rush & Boost Audio
+		local boatKnots = tonumber(workspace:GetAttribute("_LocalBoatSpeedKnots")) or 0
+		local boostActive = workspace:GetAttribute("_LocalBoatBoostActive") == true
+		local speedFrac = math.clamp((boatKnots - 4) / 38, 0, 1)
+		local targetHullVol = if sfxMuted or speedFrac <= 0.02 then 0 else (AudioConfig.Ambience.HullWake.maxVolume * (0.28 + 0.72 * speedFrac) * (if boostActive then 1.28 else 1.0)) * shelterAudioMult
+		local targetHullPitch = AudioConfig.Ambience.HullWake.playbackSpeed + speedFrac * 0.34 + (if boostActive then 0.14 else 0)
+		hullWakeSound.Volume += (targetHullVol - hullWakeSound.Volume) * math.min(1, stepDt * 5.0)
+		hullWakeSound.PlaybackSpeed += (targetHullPitch - hullWakeSound.PlaybackSpeed) * math.min(1, stepDt * 5.0)
+
+		-- Shelter EQ warmth (soften crisp high frequencies when under a roof/awning)
+		local targetHighGain = if isSheltered then -9.5 else 0
+		local targetMidGain = if isSheltered then -2.0 else 0
+		rainShelterEq.HighGain += (targetHighGain - rainShelterEq.HighGain) * ambLerp
+		rainShelterEq.MidGain += (targetMidGain - rainShelterEq.MidGain) * ambLerp
+		heavyRainShelterEq.HighGain = rainShelterEq.HighGain
+		heavyRainShelterEq.MidGain = rainShelterEq.MidGain
 
 		-- Realistic Terrain Water Wave Response (Calm Harbor -> Rolling Open Ocean -> Peak Messina Straits, scaling dynamically in Rain & Storm!)
 		local terrain = workspace:FindFirstChildOfClass("Terrain")
@@ -633,21 +691,23 @@ function WeatherAndAudioController.Init()
 			local targetWaveSize = math.clamp((wSpec.waveSize + openSeaBoost + messinaWaveBoost + tidalBreath) * perfWaveScale, 0.12, 0.95)
 			local targetWaveSpeed = math.clamp(wSpec.waveSpeed + speedBoost, 8.0, 30.0)
 			local targetRefl = math.clamp(0.88 * wSpec.reflectanceMult * perfReflScale, 0.25, 0.92)
+			local targetTrans = if wSpec.id == "Storm" then 0.32 elseif wSpec.id == "Rain" then 0.38 else 0.42
 			local targetColor = if wSpec.waterTintBlend > 0.01
 				then BASE_OCEAN_COLOR:Lerp(wSpec.waterTint, wSpec.waterTintBlend)
 				else BASE_OCEAN_COLOR
 
-			local wLerp = math.min(1, stepDt * 2.2)
+			local wLerp = 1 - math.exp(-stepDt * 0.45)
 			curWaveSize += (targetWaveSize - curWaveSize) * wLerp
 			curWaveSpeed += (targetWaveSpeed - curWaveSpeed) * wLerp
 			curWaveRefl += (targetRefl - curWaveRefl) * wLerp
+			curWaterTrans += (targetTrans - curWaterTrans) * wLerp
 			curWaterCol = curWaterCol:Lerp(targetColor, wLerp)
 
 			terrain.WaterWaveSize = curWaveSize
 			terrain.WaterWaveSpeed = curWaveSpeed
 			terrain.WaterReflectance = curWaveRefl
 			terrain.WaterColor = curWaterCol
-			terrain.WaterTransparency = if wSpec.id == "Storm" then 0.32 elseif wSpec.id == "Rain" then 0.38 else 0.42
+			terrain.WaterTransparency = curWaterTrans
 		end
 	end)
 end

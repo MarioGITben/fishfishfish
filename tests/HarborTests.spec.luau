@@ -2734,7 +2734,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 
 		-- 6. DataService v9 schema migration
 		local rec = DataService.reconcile({ schemaVersion = 8, money = 5000 })
-		assert(rec.schemaVersion == 9 and rec.lastMessinaTreasureClaim == 0 and type(rec.lastMessinaRelicClaims) == "table")
+		assert(rec.schemaVersion == 10 and rec.lastMessinaTreasureClaim == 0 and type(rec.lastMessinaRelicClaims) == "table")
 	end)
 
 	test("Pixel Title Badges, Legendary/Mythic Strong Glow & Smooth Rod VFX + GoldenBrickRod Remodel", function()
@@ -3055,6 +3055,110 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			end
 			m:Destroy()
 		end
+	end)
+
+	test("Station/Quest Dioramas, Expanded Messina Currents & TitleBadge Card/Banner Modes", function()
+		local PropModels = Shared.Util:WaitForChild("PropModels")
+		local StationDiorama = require(PropModels:WaitForChild("StationDiorama"))
+		local QuestDiorama = require(PropModels:WaitForChild("QuestDiorama"))
+
+		local function verifyDiorama(m: Model, label: string)
+			local count = 0
+			for _, d in ipairs(m:GetDescendants()) do
+				if d:IsA("BasePart") then
+					count += 1
+					assert(d.TopSurface == Enum.SurfaceType.Smooth and d.BottomSurface == Enum.SurfaceType.Smooth, label .. " must have 0 Studs")
+					assert(not d.CanCollide and not d.CanQuery and not d.CanTouch and not d.CastShadow, label .. " decorative part flags must be false")
+				end
+			end
+			assert(count >= 10, label .. " expected >= 10 parts, got " .. tostring(count))
+			m:Destroy()
+		end
+
+		for _, sid in ipairs({ "MyPlot", "HarborPlaza" }) do
+			local m = StationDiorama.build(sid)
+			verifyDiorama(m, "StationDiorama." .. sid)
+		end
+		for _, qid in ipairs({ "MessinaCompany", "CoralBayChapter", "DailyPier", "BountyHabitat" }) do
+			local m = QuestDiorama.build(qid)
+			verifyDiorama(m, "QuestDiorama." .. qid)
+		end
+
+		local ZonesConfig = require(Shared.Config.Zones)
+		local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
+		assert(ZonesConfig.MessinaStraits.RingOuterRadius >= 3200, "Messina RingOuterRadius must be expanded")
+		assert(ZonesConfig.MessinaStraits.RingSafeRadius >= 3600, "Messina RingSafeRadius must be expanded")
+
+		local mc = ZonesConfig.MessinaStraits.Center
+		local appCur = WhirlpoolMath.computeCurrentForce(Vector3.new(mc.X - 3500, 0.32, mc.Z), "Rowboat", false, 2.5)
+		local ringCur = WhirlpoolMath.computeCurrentForce(Vector3.new(mc.X - 2620, 0.32, mc.Z), "Rowboat", false, 2.5)
+		assert(appCur.velocity.Magnitude > 5 and appCur.intensity > 0.08, "Expanded outer Messina approach current must be active at R=3500")
+		assert(ringCur.velocity.Magnitude > appCur.velocity.Magnitude, "Messina ring current must be stronger than outer approach swell")
+
+		local sg = Instance.new("ScreenGui")
+		for _, def in ipairs(TitlesConfig.List) do
+			local card = TitleBadgeBuilder.build(def.id, sg, "Card")
+			local banner = TitleBadgeBuilder.build(def.id, sg, "Banner")
+			assert(card ~= nil and banner ~= nil, "TitleBadgeBuilder Card/Banner failed for " .. def.id)
+		end
+		sg:Destroy()
+	end)
+
+	test("Volcano & Mountain MazeConfig, MazeService Puzzles/Quiz, DataService v10 & MazeProps", function()
+		local MazeConfig = require(Shared.Config.MazeConfig)
+		local MazeService = require(Services.MazeService)
+		local MazeProps = require(Shared.Util.PropModels.MazeProps)
+
+		-- 1. Corner vault placement (never center!)
+		assert(MazeConfig.Volcano.vaultCell.col <= 2 and MazeConfig.Volcano.vaultCell.row <= 2, "Volcano Vault must be outer NW corner")
+		assert(MazeConfig.Mountain.vaultCell.col >= 10 and MazeConfig.Mountain.vaultCell.row <= 2, "Mountain Vault must be outer NE corner")
+		assert(#MazeConfig.Volcano.TriviaPool == 10, "Expected 10 Volcano trivia questions")
+
+		-- 2. Dynamic Market Stall level question
+		local dynQ = MazeConfig.buildDynamicStallQuestion(6)
+		assert(dynQ.correct == "Level 6" and #dynQ.wrong == 3, "Dynamic Stall question invalid")
+
+		-- 3. Disentanglement presets start tangled (>0 crossings)
+		for _, p in ipairs(MazeConfig.Volcano.DisentanglePresets) do
+			assert(MazeConfig.countEdgeCrossings(p.nodes, p.edges) > 0, p.id .. " must start tangled")
+		end
+
+		-- 4. Tic-Tac-Toe & Mirror pure validators
+		assert(MazeService.evaluateTttBoard({ 1, 1, 1, 0, 2, 0, 2, 0, 0 }) == 1, "TTT X win failed")
+		assert(MazeService.computeMirrorBeamHitsSensor({ 45, 135, 45 }) == true, "Mirror alignment true failed")
+		assert(MazeService.computeMirrorBeamHitsSensor({ 0, 45, 90 }) == false, "Mirror alignment false failed")
+
+		-- 5. Worthiness 3-Q randomization + 4 unique choices
+		local qSet = MazeService.prepareQuizSet(MazeConfig.Volcano.TriviaPool, 3, 4, true, Random.new(42))
+		assert(#qSet == 3 and #qSet[1].choices == 4 and qSet[1].correctIdx >= 1 and qSet[1].correctIdx <= 4, "prepareQuizSet failed")
+
+		-- 6. DataService v10 migration & MazeProps 0-Stud check
+		local v10 = DataService.reconcile({ schemaVersion = 9, customerLevel = 5 })
+		assert(v10.schemaVersion == 10 and v10.volcanoMazeClears == 0 and type(v10.mazeFirstClearClaimed) == "table")
+		local ghost = MazeProps.buildSkullGhostModel()
+		for _, d in ipairs(ghost:GetDescendants()) do
+			if d:IsA("BasePart") then
+				assert(d.TopSurface == Enum.SurfaceType.Smooth and not d.CanCollide, "MazeProps SkullGhost must be 0-Stud non-colliding")
+			end
+		end
+		ghost:Destroy()
+	end)
+
+	test("Tip-Up BackRod CFrame Clearance & DataService sfxVolume Migration", function()
+		local RodToolService = require(Services.RodToolService)
+		local RodsConfig = require(Shared.Config.Rods)
+		for _, rod in ipairs(RodsConfig.List) do
+			local cf = RodToolService.computeBackHolsterCFrame(rod.id)
+			assert(cf.Position.Z >= 0.95, rod.id .. " back clearance Z must be >= 0.95, got " .. tostring(cf.Position.Z))
+			-- Tip-Up Hero Diagonal: local -Z (shaft & tip) must point UP (+Y > 0.5)
+			local tipDir = cf:VectorToWorldSpace(Vector3.new(0, 0, -1))
+			assert(tipDir.Y > 0.5, rod.id .. " Tip-Up Hero Diagonal must point UP (+Y), got " .. tostring(tipDir.Y))
+		end
+
+		local mutedSfx = DataService.reconcile({ schemaVersion = 10, settings = { sfx = false } })
+		assert(mutedSfx.settings.sfxVolume == 0, "Legacy sfx=false must migrate to sfxVolume=0")
+		local customSfx = DataService.reconcile({ schemaVersion = 10, settings = { sfxVolume = 0.65 } })
+		assert(math.abs((customSfx.settings.sfxVolume or 0) - 0.65) < 0.001, "sfxVolume must preserve 0.65")
 	end)
 
 	return {

@@ -52,6 +52,7 @@ export type BountyData = {
 
 export type PlayerSettings = {
 	sfx: boolean,
+	sfxVolume: number?,
 	music: boolean,
 	musicVolume: number?,
 	shake: boolean,
@@ -103,6 +104,12 @@ export type PlayerData = {
 	lastTreasureClaim: number,
 	lastMessinaTreasureClaim: number,
 	lastMessinaRelicClaims: { [string]: number },
+	lastVolcanoMazeClaim: number,
+	lastMountainMazeClaim: number,
+	volcanoMazeClears: number,
+	mountainMazeClears: number,
+	mazeFirstClearClaimed: { [string]: boolean },
+	mazeRelics: { [string]: boolean },
 	settings: PlayerSettings,
 	autoRods: number,
 	autoRodTier: number,
@@ -148,7 +155,7 @@ export type PlayerData = {
 }
 
 local STORE_NAME = "RunAFishingHarbor_v1"
-local CURRENT_SCHEMA_VERSION = 9
+local CURRENT_SCHEMA_VERSION = 10
 local SESSION_LOCK_TIMEOUT = 180
 local AUTOSAVE_INTERVAL = 60
 local MIN_SAVE_INTERVAL = 6.2 -- Respects Roblox's 6s per-key DataStore write cooldown
@@ -225,6 +232,7 @@ function DataService.createDefaultData(): PlayerData
 		lastMessinaRelicClaims = {},
 		settings = {
 			sfx = true,
+			sfxVolume = 1.0,
 			music = true,
 			musicVolume = 1.0,
 			shake = true,
@@ -288,6 +296,12 @@ function DataService.createDefaultData(): PlayerData
 		autoCollectExpiresAt = 0,
 		doubleCashExpiresAt = 0,
 		lastOnline = os.time(),
+		lastVolcanoMazeClaim = 0,
+		lastMountainMazeClaim = 0,
+		volcanoMazeClears = 0,
+		mountainMazeClears = 0,
+		mazeFirstClearClaimed = {},
+		mazeRelics = {},
 		stats = {
 			totalCatches = 0,
 			totalEarned = 0,
@@ -442,6 +456,8 @@ function DataService.reconcile(saved: any): PlayerData
 					or key == "potions"
 					or key == "catchFilter"
 					or key == "hotbarSlots"
+					or key == "mazeFirstClearClaimed"
+					or key == "mazeRelics"
 				then
 					merged[key] = deepCopy(value)
 				else
@@ -711,6 +727,7 @@ function DataService.reconcile(saved: any): PlayerData
 	merged.doubleCashExpiresAt = math.max(0, math.floor(tonumber(merged.doubleCashExpiresAt) or 0))
 
 	-- Sanitize player comfort/assist settings (preserving saved values, defaulting missing toggles cleanly!)
+	local savedSettings = if type(saved.settings) == "table" then saved.settings else nil
 	local rawSettings = if type(merged.settings) == "table" then merged.settings else {}
 	local rawPerf = rawSettings.perfMode
 	local perfMode: "High" | "Medium" | "Max" = if rawPerf == "Max" or rawPerf == "Medium" or rawPerf == "High"
@@ -719,6 +736,11 @@ function DataService.reconcile(saved: any): PlayerData
 		else "High"
 	merged.settings = {
 		sfx = rawSettings.sfx ~= false,
+		sfxVolume = if savedSettings and savedSettings.sfx == false and savedSettings.sfxVolume == nil
+			then 0
+			elseif type(rawSettings.sfxVolume) == "number" then math.clamp(rawSettings.sfxVolume, 0, 1)
+			elseif rawSettings.sfx == false then 0
+			else 1.0,
 		music = rawSettings.music ~= false,
 		musicVolume = if type(rawSettings.musicVolume) == "number"
 			then math.clamp(rawSettings.musicVolume, 0, 1)
@@ -1683,6 +1705,16 @@ function DataService.Init()
 		end
 		if type(patch.sfx) == "boolean" then
 			data.settings.sfx = patch.sfx
+			if not patch.sfx and type(patch.sfxVolume) ~= "number" then
+				data.settings.sfxVolume = 0
+			elseif patch.sfx and (tonumber(data.settings.sfxVolume) or 0) <= 0.01 and type(patch.sfxVolume) ~= "number" then
+				data.settings.sfxVolume = 1.0
+			end
+		end
+		if type(patch.sfxVolume) == "number" then
+			local sv = math.clamp(patch.sfxVolume, 0, 1)
+			data.settings.sfxVolume = sv
+			data.settings.sfx = sv > 0.005
 		end
 		if type(patch.music) == "boolean" then
 			data.settings.music = patch.music

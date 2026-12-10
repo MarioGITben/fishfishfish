@@ -45,6 +45,8 @@ type TownNpcEntry = {
 	pauseUntil: number?,
 	posNow: Vector3?,
 	walkYaw: number?,
+	stridePhase: number?,
+	strideBlend: number?,
 	lineStartedAt: number,
 	currentLine: string,
 	rootJoint: Motor6D?,
@@ -440,25 +442,25 @@ function MessinaTownNpcController.Init()
 		},
 		{
 			id = "WalkerPlaza1", name = "Mercante Luca", role = "Walker" :: const,
-			pos = Vector3.new(3735, 7.2, -4235), yaw = -90,
+			pos = Vector3.new(3800, 7.2, -4274), yaw = -90,
 			shirt = Color3.fromRGB(218, 118, 64), pants = Color3.fromRGB(64, 58, 52), skin = Color3.fromRGB(228, 188, 152),
-			scale = 1.0, routeSpeed = 6.0,
+			scale = 1.0, routeSpeed = 5.6,
 			route = {
-				Vector3.new(3735, 7.2, -4235),
-				Vector3.new(3865, 7.2, -4235),
-				Vector3.new(3865, 7.2, -4375),
-				Vector3.new(3735, 7.2, -4375),
+				Vector3.new(3800, 7.2, -4274),
+				Vector3.new(3850, 7.2, -4274),
+				Vector3.new(3850, 7.2, -4344),
+				Vector3.new(3800, 7.2, -4344),
 			},
 			lines = { "Checking all the stalls in Piazza del Faro!", "Best swordfish prices this side of Sicily!" },
 		},
 		{
 			id = "WalkerPlaza2", name = "Donna Chiara", role = "Walker" :: const,
-			pos = Vector3.new(3855, 7.2, -4365), yaw = 90,
+			pos = Vector3.new(3855, 7.2, -4352), yaw = 90,
 			shirt = Color3.fromRGB(148, 112, 198), pants = Color3.fromRGB(242, 236, 224), skin = Color3.fromRGB(238, 198, 166),
 			scale = 0.95, routeSpeed = 5.4,
 			route = {
-				Vector3.new(3855, 7.2, -4365),
-				Vector3.new(3745, 7.2, -4365),
+				Vector3.new(3855, 7.2, -4352),
+				Vector3.new(3745, 7.2, -4352),
 				Vector3.new(3745, 7.2, -4245),
 				Vector3.new(3855, 7.2, -4245),
 			},
@@ -790,7 +792,7 @@ function MessinaTownNpcController.Init()
 			return
 		end
 		if prompt.Name == "WaystoneReturnPrompt" then
-			char:PivotTo(CFrame.new(3120, 9.5, -4374))
+			Net.get("MazeWaystoneReturn"):FireServer("Mountain")
 			ToastQueue.push({
 				text = "✨ The Ancient Waystone returns you to the mountain entrance!",
 				color = Palette.Colors.HeaderSky,
@@ -798,7 +800,7 @@ function MessinaTownNpcController.Init()
 				channel = "Center",
 			})
 		elseif prompt.Name == "VolcanoWaystoneReturnPrompt" then
-			char:PivotTo(CFrame.new(5640, 11.0, -5004))
+			Net.get("MazeWaystoneReturn"):FireServer("Volcano")
 			ToastQueue.push({
 				text = "🔥 The Volcano Waystone returns you to Stromboli's framed basalt portal!",
 				color = Palette.Colors.HarborBrass,
@@ -958,11 +960,11 @@ function MessinaTownNpcController.Init()
 				local curPos = e.posNow or e.baseCF.Position
 				local target = route[idx]
 				local isPaused = (e.pauseUntil or 0) > now or isSpeakingNow
+				local spd = e.routeSpeed or 5.6
 
 				if not isPaused then
 					local delta = target - curPos
 					local dist = delta.Magnitude
-					local spd = e.routeSpeed or 5.6
 					if dist <= spd * dt + 0.35 then
 						curPos = target
 						e.posNow = curPos
@@ -973,40 +975,50 @@ function MessinaTownNpcController.Init()
 						end
 					else
 						local dir = delta / dist
-						curPos = curPos + dir * (spd * dt)
+						local stepDist = spd * dt
+						curPos = curPos + dir * stepDist
 						e.posNow = curPos
+						e.stridePhase = (e.stridePhase or e.phase) + stepDist * 1.15
 						local targetYaw = math.atan2(-dir.X, -dir.Z)
 						local curYaw = e.walkYaw or targetYaw
 						local diff = ((targetYaw - curYaw + math.pi) % (math.pi * 2)) - math.pi
-						e.walkYaw = curYaw + diff * math.min(1, dt * 8.0)
+						e.walkYaw = curYaw + diff * math.min(1, dt * 7.0)
 					end
 				end
 
+				local targetBlend = if isPaused then 0 else 1
+				local sBlend = (e.strideBlend or 0) + (targetBlend - (e.strideBlend or 0)) * math.min(1, dt * 10.0)
+				e.strideBlend = sBlend
+				local sPhase = e.stridePhase or e.phase
+				local walkBob = math.abs(math.sin(sPhase)) * 0.12 * sBlend
 				local yawNow = e.walkYaw or 0
-				e.model:PivotTo(CFrame.new(curPos.X, curPos.Y + 3.0, curPos.Z) * CFrame.Angles(0, yawNow, 0))
+				e.model:PivotTo(CFrame.new(curPos.X, curPos.Y + 3.0 + walkBob, curPos.Z) * CFrame.Angles(0, yawNow, 0))
+
+				-- R6 Motor6D C0 is rotated ±90° around Y, so local Z rotation swings legs/arms forward & backward!
+				local swing = math.sin(sPhase) * 0.62 * sBlend
+				if e.rootJoint then
+					e.rootJoint.Transform = CFrame.Angles(0, math.sin(sPhase) * 0.04 * sBlend, 0)
+				end
+				if e.rHip then e.rHip.Transform = CFrame.Angles(0, 0, swing) end
+				if e.lHip then e.lHip.Transform = CFrame.Angles(0, 0, swing) end
 				if isPaused then
 					if e.neck then e.neck.Transform = CFrame.Angles(0, math.sin(t * 1.4) * 0.28, 0) end
-					if e.rHip then e.rHip.Transform = CFrame.identity end
-					if e.lHip then e.lHip.Transform = CFrame.identity end
 					if e.role == "Dockworker" then
-						if e.rShoulder then e.rShoulder.Transform = CFrame.Angles(math.rad(68), 0, math.rad(-10)) end
-						if e.lShoulder then e.lShoulder.Transform = CFrame.Angles(math.rad(68), 0, math.rad(10)) end
+						if e.rShoulder then e.rShoulder.Transform = CFrame.Angles(0, 0, math.rad(68)) end
+						if e.lShoulder then e.lShoulder.Transform = CFrame.Angles(0, 0, math.rad(-68)) end
 					else
-						if e.rShoulder then e.rShoulder.Transform = CFrame.Angles(math.rad(10), 0, 0) end
-						if e.lShoulder then e.lShoulder.Transform = CFrame.Angles(math.rad(10), 0, 0) end
+						if e.rShoulder then e.rShoulder.Transform = CFrame.Angles(0, 0, -swing * 0.65) end
+						if e.lShoulder then e.lShoulder.Transform = CFrame.Angles(0, 0, -swing * 0.65) end
 					end
 				else
-					local swing = math.sin(t * 7.2) * 0.62
 					if e.neck then e.neck.Transform = CFrame.Angles(0, math.sin(t * 0.9) * 0.08, 0) end
-					if e.rHip then e.rHip.Transform = CFrame.Angles(-swing, 0, 0) end
-					if e.lHip then e.lHip.Transform = CFrame.Angles(swing, 0, 0) end
 					if e.role == "Dockworker" then
-						-- Arms holding CarriedFishCrate steady while legs stride!
-						if e.rShoulder then e.rShoulder.Transform = CFrame.Angles(math.rad(72), 0, math.rad(-10)) end
-						if e.lShoulder then e.lShoulder.Transform = CFrame.Angles(math.rad(72), 0, math.rad(10)) end
+						-- Arms holding CarriedFishCrate steady while legs stride naturally!
+						if e.rShoulder then e.rShoulder.Transform = CFrame.Angles(0, 0, math.rad(72)) end
+						if e.lShoulder then e.lShoulder.Transform = CFrame.Angles(0, 0, math.rad(-72)) end
 					else
-						if e.rShoulder then e.rShoulder.Transform = CFrame.Angles(swing * 0.8, 0, 0) end
-						if e.lShoulder then e.lShoulder.Transform = CFrame.Angles(-swing * 0.8, 0, 0) end
+						if e.rShoulder then e.rShoulder.Transform = CFrame.Angles(0, 0, -swing * 0.68) end
+						if e.lShoulder then e.lShoulder.Transform = CFrame.Angles(0, 0, -swing * 0.68) end
 					end
 				end
 			elseif e.role == "Kid" and e.orbitCenter and e.orbitRadius then
@@ -1016,11 +1028,11 @@ function MessinaTownNpcController.Init()
 				local oz = e.orbitCenter.Z + math.sin(ang) * e.orbitRadius
 				local yaw = math.atan2(-math.sin(ang) * dir, math.cos(ang) * dir)
 				e.model:PivotTo(CFrame.new(ox, e.baseCF.Y + math.abs(math.sin(t * 7)) * 0.35, oz) * CFrame.Angles(0, yaw, 0))
-				local swing = math.sin(t * 7) * 0.75
-				if e.rShoulder then e.rShoulder.Transform = CFrame.Angles(swing, 0, 0) end
-				if e.lShoulder then e.lShoulder.Transform = CFrame.Angles(-swing, 0, 0) end
-				if e.rHip then e.rHip.Transform = CFrame.Angles(-swing, 0, 0) end
-				if e.lHip then e.lHip.Transform = CFrame.Angles(swing, 0, 0) end
+				local swing = math.sin(t * 7) * 0.72
+				if e.rShoulder then e.rShoulder.Transform = CFrame.Angles(0, 0, -swing * 0.75) end
+				if e.lShoulder then e.lShoulder.Transform = CFrame.Angles(0, 0, -swing * 0.75) end
+				if e.rHip then e.rHip.Transform = CFrame.Angles(0, 0, swing) end
+				if e.lHip then e.lHip.Transform = CFrame.Angles(0, 0, swing) end
 			elseif e.role == "Beggar" then
 				if e.neck then e.neck.Transform = CFrame.Angles(0, glanceYaw, 0) end
 				if e.rootJoint then e.rootJoint.Transform = CFrame.Angles(math.rad(14), 0, math.sin(t * 1.4) * 0.04) end

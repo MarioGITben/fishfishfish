@@ -181,9 +181,10 @@ local sideMainRot = {
 
 -- Right-Side Settings Drawer
 local settingsPanel: SidePanel.SidePanelHandle
-local sfxToggleBtn: TextButton
-local sfxToggleSwitch: { btn: TextButton, setState: (boolean) -> () }? = nil
-local musicToggleBtn: TextButton
+local sfxSlider: ChunkyUI.PixelSliderHandle? = nil
+local musicSlider: ChunkyUI.PixelSliderHandle? = nil
+local lastNonZeroSfx = 1.0
+local lastNonZeroMusic = 1.0
 local shakeToggleBtn: TextButton
 local shakeToggleSwitch: { btn: TextButton, setState: (boolean) -> () }? = nil
 local showBackRodSwitch: { btn: TextButton, setState: (boolean) -> () }? = nil
@@ -192,7 +193,7 @@ local autoFishToggleSwitch: { btn: TextButton, setState: (boolean) -> () }? = ni
 local autoStockSettingBtn: TextButton
 local lowVfxToggleBtn: TextButton
 local lowVfxDescLabel: TextLabel? = nil
-local steerSensBtn: TextButton
+local steerSensSlider: ChunkyUI.PixelSliderHandle? = nil
 local steerSensCard: Frame? = nil
 
 -- Celebratory Animated Level-Up Banner Overlay (DisplayOrder = 33, non-blocking)
@@ -2049,75 +2050,113 @@ local function buildSettingsSidePanel()
 		return card.frame :: Frame
 	end
 
-	-- 1. Sound Effects
+	-- 1. Sound Effects (Pixel Slider + Quick-Mute Tap on Speaker Icon)
 	local sfxCard = makeSettingCard({
 		name = "SoundEffectsCard",
 		parent = leftCol,
 		order = 1,
-		height = 72,
+		height = 76,
 		icon3D = "SoundSpeaker",
 		title = "Sound Effects",
-		subtitle = "Rod casts, splashes & UI clicks",
+		subtitle = "Casts, splashes & ambience",
 	})
-	sfxToggleSwitch = ChunkyUI.createToggleSwitch({
-		name = "SfxToggle",
-		initialOn = true,
-		position = UDim2.new(1, -12, 0.5, 0),
+	local sfxMuteHit = Instance.new("TextButton")
+	sfxMuteHit.Name = "QuickMuteSfx"
+	sfxMuteHit.Size = UDim2.fromOffset(44, 44)
+	sfxMuteHit.Position = UDim2.new(0, 10, 0, 14)
+	sfxMuteHit.BackgroundTransparency = 1
+	sfxMuteHit.Text = ""
+	sfxMuteHit.ZIndex = 31
+	sfxMuteHit.Parent = sfxCard
+	sfxSlider = ChunkyUI.createPixelSlider({
+		name = "SfxSlider",
+		min = 0,
+		max = 1,
+		initialValue = 1.0,
+		defaultValue = 1.0,
+		step = 0.05,
+		size = UDim2.fromOffset(146, 28),
+		position = UDim2.new(1, -10, 0.5, 0),
 		anchorPoint = Vector2.new(1, 0.5),
+		fillColor = Palette.Colors.Success,
 		parent = sfxCard,
 		zIndex = 29,
-		onToggle = function()
-			local s = State.get().settings or { sfx = true }
-			local nextVal = not (s.sfx ~= false)
-			Net.get("UpdateSettings"):FireServer({ sfx = nextVal })
-			if nextVal then
+		onChanged = function(v: number)
+			if v > 0.05 then lastNonZeroSfx = v end
+			EffectsController.setSfxVolume(v)
+		end,
+		onRelease = function(v: number)
+			if v > 0.05 then
+				lastNonZeroSfx = v
 				EffectsController.playSound("SettingsOn")
 			end
+			Net.get("UpdateSettings"):FireServer({ sfx = (v > 0.005), sfxVolume = v })
 		end,
 	})
-	sfxToggleBtn = sfxToggleSwitch.btn
+	sfxMuteHit.Activated:Connect(function()
+		if not sfxSlider then return end
+		local cur = sfxSlider.getValue()
+		local nextV = if cur > 0.01 then 0 else math.max(0.35, lastNonZeroSfx)
+		if cur > 0.05 then lastNonZeroSfx = cur end
+		sfxSlider.setValue(nextV)
+		EffectsController.setSfxVolume(nextV)
+		if nextV > 0.005 then EffectsController.playSound("SettingsOn") end
+		Net.get("UpdateSettings"):FireServer({ sfx = (nextV > 0.005), sfxVolume = nextV })
+	end)
 
-	-- 2. Music
+	-- 2. Music (Pixel Slider + Quick-Mute Tap on Music Note Icon)
 	local musicCard = makeSettingCard({
 		name = "MusicCard",
 		parent = leftCol,
 		order = 2,
-		height = 72,
+		height = 76,
 		icon3D = "MusicNote",
 		title = "Music",
-		subtitle = "Harbor ambient & sea shanties",
+		subtitle = "Harbor ambient & shanties",
 	})
-	musicToggleBtn = ChunkyUI.createGlossyButton({
-		name = "MusicToggle",
-		text = "HIGH",
-		size = UDim2.fromOffset(92, 32),
-		position = UDim2.new(1, -12, 0.5, 0),
+	local musicMuteHit = Instance.new("TextButton")
+	musicMuteHit.Name = "QuickMuteMusic"
+	musicMuteHit.Size = UDim2.fromOffset(44, 44)
+	musicMuteHit.Position = UDim2.new(0, 10, 0, 14)
+	musicMuteHit.BackgroundTransparency = 1
+	musicMuteHit.Text = ""
+	musicMuteHit.ZIndex = 31
+	musicMuteHit.Parent = musicCard
+	musicSlider = ChunkyUI.createPixelSlider({
+		name = "MusicSlider",
+		min = 0,
+		max = 1,
+		initialValue = 1.0,
+		defaultValue = 1.0,
+		step = 0.05,
+		size = UDim2.fromOffset(146, 28),
+		position = UDim2.new(1, -10, 0.5, 0),
 		anchorPoint = Vector2.new(1, 0.5),
-		color = Palette.Colors.Success,
-		font = Palette.Fonts.Body,
-		textSize = 12,
+		fillColor = Palette.Colors.HeaderSky,
 		parent = musicCard,
 		zIndex = 29,
-		silentClick = true,
-		onClick = function()
-			local s = State.get().settings or {}
-			local curVol = if type(s.musicVolume) == "number" then s.musicVolume elseif s.music == false then 0 else 1.0
-			local levels = AudioConfig.MUSIC_VOLUME_LEVELS
-			local curIdx = 1
-			local bestDiff = 99
-			for idx, lv in ipairs(levels) do
-				local diff = math.abs(curVol - lv.mult)
-				if diff < bestDiff then
-					bestDiff = diff
-					curIdx = idx
-				end
-			end
-			local nextIdx = (curIdx % #levels) + 1
-			local nextSpec = levels[nextIdx]
-			EffectsController.playSound(if nextSpec.mult > 0 then "SettingsOn" else "SettingsOff")
-			Net.get("UpdateSettings"):FireServer({ music = (nextSpec.mult > 0), musicVolume = nextSpec.mult })
+		onChanged = function(v: number)
+			if v > 0.05 then lastNonZeroMusic = v end
+			EffectsController.setMusicMuted(v <= 0.005)
+			EffectsController.setMusicVolume(v)
+		end,
+		onRelease = function(v: number)
+			if v > 0.05 then lastNonZeroMusic = v end
+			EffectsController.playSound(if v > 0.005 then "SettingsOn" else "SettingsOff")
+			Net.get("UpdateSettings"):FireServer({ music = (v > 0.005), musicVolume = v })
 		end,
 	})
+	musicMuteHit.Activated:Connect(function()
+		if not musicSlider then return end
+		local cur = musicSlider.getValue()
+		local nextV = if cur > 0.01 then 0 else math.max(0.35, lastNonZeroMusic)
+		if cur > 0.05 then lastNonZeroMusic = cur end
+		musicSlider.setValue(nextV)
+		EffectsController.setMusicMuted(nextV <= 0.005)
+		EffectsController.setMusicVolume(nextV)
+		EffectsController.playSound(if nextV > 0.005 then "SettingsOn" else "SettingsOff")
+		Net.get("UpdateSettings"):FireServer({ music = (nextV > 0.005), musicVolume = nextV })
+	end)
 
 	-- 3. Screen Shake
 	local shakeCard = makeSettingCard({
@@ -2423,55 +2462,46 @@ local function buildSettingsSidePanel()
 	descLbl.Parent = presetBox
 	lowVfxDescLabel = descLbl
 
-	-- 8. Mobile Steer Sensitivity (Touch-only)
+	-- 8. Steering Wheel Sensitivity Slider (Touch-only)
 	local steerCard = makeSettingCard({
 		name = "MobileSteerCard",
 		parent = rightCol,
 		order = 4,
-		height = 68,
+		height = 72,
 		icon3D = "ScreenShakeCompass",
-		title = "Mobile Steer",
-		subtitle = "Touch steering wheel sensitivity",
+		title = "Steering Wheel",
+		subtitle = "Helm turn sensitivity",
 	})
 	steerSensCard = steerCard
 	steerCard.Visible = InputMode.isTouch()
 
-	local STEER_SENS_LEVELS = {
-		{ mult = 0.65, label = "LOW (0.65Ã—)", color = Palette.Colors.HeaderSky },
-		{ mult = 1.00, label = "NORM (1.0Ã—)", color = Palette.Colors.Success },
-		{ mult = 1.35, label = "HIGH (1.35Ã—)", color = Palette.Colors.HeaderGold },
-		{ mult = 1.70, label = "ULTRA (1.7Ã—)", color = Palette.Colors.CatchGold },
-	}
-	steerSensBtn = ChunkyUI.createGlossyButton({
-		name = "MobileSteerSensToggle",
-		text = "NORM (1.0Ã—)",
-		size = UDim2.fromOffset(110, 32),
-		position = UDim2.new(1, -12, 0.5, 0),
+	steerSensSlider = ChunkyUI.createPixelSlider({
+		name = "MobileSteerSensSlider",
+		min = 0.5,
+		max = 1.8,
+		initialValue = 1.0,
+		defaultValue = 1.0,
+		step = 0.05,
+		size = UDim2.fromOffset(146, 28),
+		position = UDim2.new(1, -10, 0.5, 0),
 		anchorPoint = Vector2.new(1, 0.5),
-		color = Palette.Colors.Success,
-		font = Palette.Fonts.Body,
-		textSize = 11,
+		fillColor = Palette.HarborModal.BrassGold,
+		formatValue = function(v: number): string
+			return string.format("%.1f×", v)
+		end,
 		parent = steerCard,
 		zIndex = 29,
-		silentClick = true,
-		onClick = function()
-			local s = State.get().settings or {}
-			local curSens = if type(s.mobileSteerSens) == "number" then s.mobileSteerSens else 1.0
-			local curIdx = 2
-			local bestDiff = 99
-			for idx, lv in ipairs(STEER_SENS_LEVELS) do
-				local d = math.abs(curSens - lv.mult)
-				if d < bestDiff then
-					bestDiff = d
-					curIdx = idx
-				end
+		onChanged = function(v: number)
+			if Players.LocalPlayer then
+				Players.LocalPlayer:SetAttribute("MobileSteerSens", v)
 			end
-			local nextSpec = STEER_SENS_LEVELS[(curIdx % #STEER_SENS_LEVELS) + 1]
+		end,
+		onRelease = function(v: number)
 			EffectsController.playSound("SettingsOn")
 			if Players.LocalPlayer then
-				Players.LocalPlayer:SetAttribute("MobileSteerSens", nextSpec.mult)
+				Players.LocalPlayer:SetAttribute("MobileSteerSens", v)
 			end
-			Net.get("UpdateSettings"):FireServer({ mobileSteerSens = nextSpec.mult })
+			Net.get("UpdateSettings"):FireServer({ mobileSteerSens = v })
 		end,
 	})
 end
@@ -3210,37 +3240,22 @@ local function updateHud(state: any)
 	-- Comfort settings sync
 	local s = state.settings
 	if type(s) == "table" then
-		local sfxOn = s.sfx ~= false
+		local sfxVol = if type(s.sfxVolume) == "number" then math.clamp(s.sfxVolume, 0, 1) elseif s.sfx == false then 0 else 1.0
+		if s.sfx == false and type(s.sfxVolume) ~= "number" then sfxVol = 0 end
 		local musicVol = if type(s.musicVolume) == "number" then math.clamp(s.musicVolume, 0, 1) elseif s.music == false then 0 else 1.0
-		local musicOn = (s.music ~= false) and (musicVol > 0.01)
+		local musicOn = (s.music ~= false) and (musicVol > 0.005)
 		local shakeOn = s.shake ~= false
-		EffectsController.setMuted(not sfxOn)
+		EffectsController.setSfxVolume(sfxVol)
 		EffectsController.setMusicMuted(not musicOn)
 		EffectsController.setMusicVolume(musicVol)
 		EffectsController.setShakeEnabled(shakeOn)
-		if sfxToggleSwitch then
-			sfxToggleSwitch.setState(sfxOn)
+		if sfxVol > 0.05 then lastNonZeroSfx = sfxVol end
+		if musicVol > 0.05 then lastNonZeroMusic = musicVol end
+		if sfxSlider then
+			sfxSlider.setValue(sfxVol)
 		end
-		if musicToggleBtn then
-			local shortLabel = if musicOn then "HIGH" else "OFF"
-			local bestDiff = 99
-			for _, lv in ipairs(AudioConfig.MUSIC_VOLUME_LEVELS) do
-				local d = math.abs(musicVol - lv.mult)
-				if d < bestDiff then
-					bestDiff = d
-					if lv.mult <= 0 then
-						shortLabel = "OFF"
-					elseif lv.mult <= 0.35 then
-						shortLabel = "LOW"
-					elseif lv.mult <= 0.7 then
-						shortLabel = "MED"
-					else
-						shortLabel = "HIGH"
-					end
-				end
-			end
-			musicToggleBtn.Text = shortLabel
-			musicToggleBtn.BackgroundColor3 = if musicOn then Palette.Colors.Success else Palette.HarborModal.SlatePanel
+		if musicSlider then
+			musicSlider.setValue(musicVol)
 		end
 		if shakeToggleSwitch then
 			shakeToggleSwitch.setState(shakeOn)
@@ -3262,27 +3277,9 @@ local function updateHud(state: any)
 			local sensVal = if type(s.mobileSteerSens) == "number" then math.clamp(s.mobileSteerSens, 0.5, 1.8) else 1.0
 			lp:SetAttribute("MobileSteerSens", sensVal)
 		end
-		if steerSensBtn then
+		if steerSensSlider then
 			local sensVal = if type(s.mobileSteerSens) == "number" then math.clamp(s.mobileSteerSens, 0.5, 1.8) else 1.0
-			local matchedText = "NORM (1.0Ã—)"
-			local matchedColor = Palette.Colors.Success
-			local presets = {
-				{ mult = 0.65, label = "LOW (0.65Ã—)", color = Palette.Colors.HeaderSky },
-				{ mult = 1.00, label = "NORM (1.0Ã—)", color = Palette.Colors.Success },
-				{ mult = 1.35, label = "HIGH (1.35Ã—)", color = Palette.Colors.HeaderGold },
-				{ mult = 1.70, label = "ULTRA (1.7Ã—)", color = Palette.Colors.CatchGold },
-			}
-			local bestD = 99
-			for _, pr in ipairs(presets) do
-				local d = math.abs(sensVal - pr.mult)
-				if d < bestD then
-					bestD = d
-					matchedText = pr.label
-					matchedColor = pr.color
-				end
-			end
-			steerSensBtn.Text = matchedText
-			steerSensBtn.BackgroundColor3 = matchedColor
+			steerSensSlider.setValue(sensVal)
 		end
 		if lowVfxToggleBtn then
 			if perfMode == "Max" then

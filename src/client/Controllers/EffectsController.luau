@@ -60,7 +60,8 @@ local SFX: { [string]: SfxDef } = {
 	RodSheathe = { id = "rbxasset://sounds/action_footsteps_plastic.mp3", pitch = 1.38, volume = 0.24, jitter = 0.04, minGap = 0.14 },
 
 	-- 2. Water, Splashes, Aquarium & Poseidon's Whirlpool
-	Splash = { id = "rbxassetid://9117822127", pitch = 1.05, volume = 0.54, jitter = 0.08, waterOnly = true, minGap = 0.08, rollOffMax = 110 },
+	Splash = { id = "rbxassetid://9117822127", pitch = 1.05, volume = 0.56, jitter = 0.08, waterOnly = true, minGap = 0.08, rollOffMax = 110, tailDelay = 0.07, tailKey = "BiteSplash" },
+	CastSplash = { id = "rbxassetid://9117822127", pitch = 1.18, volume = 0.50, jitter = 0.08, waterOnly = true, minGap = 0.08, rollOffMax = 100 },
 	BiteSplash = { id = "rbxassetid://9114455247", pitch = 1.16, volume = 0.44, jitter = 0.07, waterOnly = true, minGap = 0.08, rollOffMax = 90 },
 	AquariumSplash = { id = "rbxassetid://9114455247", pitch = 1.42, volume = 0.36, jitter = 0.06, waterOnly = true, minGap = 0.10, rollOffMax = 65 },
 	AutoRodPlop = { id = "rbxassetid://9114455247", pitch = 1.52, volume = 0.24, jitter = 0.08, waterOnly = true, minGap = 0.14, rollOffMax = 55 },
@@ -78,7 +79,7 @@ local SFX: { [string]: SfxDef } = {
 	ReelTapAuto = { id = "rbxassetid://89595070232351", pitch = 1.24, volume = 0.20, jitter = 0.02, minGap = 0.08 },
 	DragStrain = { id = "rbxassetid://114475771299615", pitch = 1.48, volume = 0.28, jitter = 0.08, minGap = 0.14 },
 	LineSnap = { id = "rbxassetid://117249211367175", pitch = 1.32, volume = 0.58, jitter = 0.04, minGap = 0.15 },
-	Escape = { id = "rbxassetid://76139149036816", pitch = 0.78, volume = 0.44, jitter = 0.03, minGap = 0.15 },
+	Escape = { id = "rbxassetid://76139149036816", pitch = 0.78, volume = 0.46, jitter = 0.03, tailDelay = 0.07, tailKey = "LineSnap", minGap = 0.15 },
 
 	-- 4. Distinct Per-Rarity Catch Signatures + Giant Bass Impact
 	Catch = { id = "rbxassetid://7381723941", pitch = 1.04, volume = 0.52, jitter = 0.05, minGap = 0.08 },
@@ -96,15 +97,16 @@ local SFX: { [string]: SfxDef } = {
 	GiantImpact = { id = "rbxassetid://9125513296", pitch = 0.78, volume = 0.72, jitter = 0.03, lowPass = true, reverb = true, minGap = 0.20 },
 
 	-- 5. Economy, Shop, Quartermaster, Fusion, Level-Up & World
-	Coin = { id = "rbxassetid://131323304", pitch = 1.08, volume = 0.56, jitter = 0.04, minGap = 0.07 },
-	CashRegister = { id = "rbxassetid://134810204798705", pitch = 1.02, volume = 0.66, jitter = 0.02, minGap = 0.14 },
-	ShopBuy = { id = "rbxassetid://120169096150455", pitch = 1.04, volume = 0.62, jitter = 0.02, minGap = 0.12 },
-	PearlDrop = { id = "rbxassetid://106443875576213", pitch = 1.12, volume = 0.60, jitter = 0.03, reverb = true, minGap = 0.10 },
-	Upgrade = { id = "rbxassetid://100237334792227", pitch = 1.06, volume = 0.62, jitter = 0.02, reverb = true, minGap = 0.10 },
-	UpgradeTop = { id = "rbxassetid://4612374495", pitch = 1.24, volume = 0.54, jitter = 0.02, reverb = true, minGap = 0.10 },
-	LevelUp = { id = "rbxassetid://72113358333237", pitch = 1.00, volume = 0.80, jitter = 0.01, reverb = true, minGap = 0.30 },
-	MilestoneClaim = { id = "rbxassetid://100237334792227", pitch = 1.14, volume = 0.68, jitter = 0.02, reverb = true, tailDelay = 0.14, tailKey = "PearlDrop", minGap = 0.15 },
-	DailyClaim = { id = "rbxassetid://8630860073", pitch = 1.18, volume = 0.64, jitter = 0.02, reverb = true, tailDelay = 0.12, tailKey = "PearlDrop", minGap = 0.15 },
+	Coin = { id = "rbxassetid://131323304", pitch = 1.12, volume = 0.58, jitter = 0.05, minGap = 0.06 },
+	CashRegister = { id = "rbxassetid://134810204798705", pitch = 1.04, volume = 0.68, jitter = 0.02, reverb = true, tailDelay = 0.08, tailKey = "Coin", minGap = 0.14 },
+	ShopBuy = { id = "rbxassetid://120169096150455", pitch = 1.05, volume = 0.64, jitter = 0.02, tailDelay = 0.09, tailKey = "Stock", minGap = 0.12 },
+	PearlDrop = { id = "rbxassetid://106443875576213", pitch = 1.14, volume = 0.62, jitter = 0.03, reverb = true, minGap = 0.10 },
+	Upgrade = { id = "rbxassetid://100237334792227", pitch = 1.06, volume = 0.64, jitter = 0.02, reverb = true, tailDelay = 0.10, tailKey = "UpgradeTop", minGap = 0.10 },
+	UpgradeTop = { id = "rbxassetid://4612374495", pitch = 1.24, volume = 0.56, jitter = 0.02, reverb = true, minGap = 0.10 },
+	LevelUp = { id = "rbxassetid://72113358333237", pitch = 1.00, volume = 0.80, jitter = 0.01, reverb = true, tailDelay = 0.18, tailKey = "PearlDrop", minGap = 0.30 },
+	RewardSparkle = { id = "rbxassetid://106443875576213", pitch = 1.26, volume = 0.42, jitter = 0.05, reverb = true, minGap = 0.08 },
+	MilestoneClaim = { id = "rbxassetid://135848425992250", pitch = 1.12, volume = 0.66, jitter = 0.02, reverb = true, tailDelay = 0.14, tailKey = "PearlDrop", minGap = 0.15 },
+	DailyClaim = { id = "rbxassetid://8630860073", pitch = 1.16, volume = 0.64, jitter = 0.02, reverb = true, tailDelay = 0.11, tailKey = "PearlDrop", minGap = 0.15 },
 	FusionMutated = { id = "rbxassetid://71491555548135", pitch = 1.10, volume = 0.78, jitter = 0.02, reverb = true, chorus = true, minGap = 0.25 },
 	FusionNormal = { id = "rbxassetid://8630860073", pitch = 0.96, volume = 0.62, jitter = 0.03, reverb = true, minGap = 0.20 },
 	TeleportWhoosh = { id = "rbxassetid://9126015484", pitch = 1.22, volume = 0.54, jitter = 0.03, reverb = true, tailDelay = 0.10, tailKey = "PearlDrop", minGap = 0.25 },
@@ -4211,6 +4213,23 @@ function EffectsController.onEscape(wasInWater: boolean?, reason: string?, splas
 	end
 end
 
+function EffectsController.playCashCascade(amount: number)
+	if amount >= 25000 then
+		playSound("CashRegister")
+		task.delay(0.10, function() playSound("Coin", { pitchOverride = 1.18 }) end)
+		task.delay(0.19, function() playSound("Coin", { pitchOverride = 1.32 }) end)
+		task.delay(0.28, function() playSound("PearlDrop", { pitchOverride = 1.22 }) end)
+	elseif amount >= 1000 then
+		playSound("CashRegister")
+		task.delay(0.10, function() playSound("Coin", { pitchOverride = 1.16 }) end)
+		task.delay(0.19, function() playSound("Coin", { pitchOverride = 1.28 }) end)
+	elseif amount >= 150 then
+		playSound("CashRegister")
+	else
+		playSound("Coin", { pitchMult = 1 + coinComboCount * 0.045 })
+	end
+end
+
 function EffectsController.onSell(earned: number)
 	local now = os.clock()
 	if (now - lastCoinComboAt) <= 0.9 then
@@ -4219,11 +4238,7 @@ function EffectsController.onSell(earned: number)
 		coinComboCount = 0
 	end
 	lastCoinComboAt = now
-	if earned >= 150 then
-		playSound("CashRegister")
-	else
-		playSound("Coin", { pitchMult = 1 + coinComboCount * 0.045 })
-	end
+	EffectsController.playCashCascade(earned)
 	local char = localPlayer.Character
 	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 	if hrp then
@@ -4327,6 +4342,22 @@ end
 function EffectsController.setMuted(muted: boolean)
 	isMuted = muted
 	SoundService:SetAttribute("_HarborSfxMuted", muted)
+	local grp = SoundService:FindFirstChild("HarborSfxGroup")
+	if grp and grp:IsA("SoundGroup") then
+		local curVol = tonumber(SoundService:GetAttribute("_HarborSfxVolume")) or 1.0
+		grp.Volume = if muted then 0 else math.clamp(curVol, 0, 1)
+	end
+end
+
+function EffectsController.setSfxVolume(vol: number)
+	local clamped = math.clamp(vol, 0, 1)
+	isMuted = clamped <= 0.005
+	SoundService:SetAttribute("_HarborSfxVolume", clamped)
+	SoundService:SetAttribute("_HarborSfxMuted", isMuted)
+	local grp = SoundService:FindFirstChild("HarborSfxGroup")
+	if grp and grp:IsA("SoundGroup") then
+		grp.Volume = clamped
+	end
 end
 
 function EffectsController.setMusicMuted(muted: boolean)
@@ -5023,8 +5054,12 @@ function EffectsController.Init()
 					local hrp = ch:FindFirstChild("HumanoidRootPart") :: BasePart?
 					if joint and joint:IsA("Motor6D") and hrp and (not camPos or (camPos - hrp.Position).Magnitude <= 90) then
 						local hum = ch:FindFirstChildOfClass("Humanoid")
-						local moving = hum ~= nil and (not hum.Sit) and hum.MoveDirection.Magnitude > 0.1
-						if moving then
+						local isSeated = hum ~= nil and hum.Sit == true
+						local moving = hum ~= nil and (not isSeated) and hum.MoveDirection.Magnitude > 0.1
+						if isSeated then
+							local seatPush = (joint.C0 - joint.C0.Position):VectorToObjectSpace(Vector3.new(0, 0, 0.18))
+							joint.Transform = CFrame.new(seatPush)
+						elseif moving then
 							local swayX = math.sin(tNow * 10.5) * 3.2
 							local swayZ = math.cos(tNow * 5.25) * 2.4
 							joint.Transform = CFrame.Angles(math.rad(swayX), 0, math.rad(swayZ))

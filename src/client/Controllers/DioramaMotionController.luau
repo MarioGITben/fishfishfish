@@ -293,6 +293,7 @@ local function updateSmoothSkyAndLighting(instantSnap: boolean?)
 	local stepDt = math.clamp(nowT - lastAtmoTick, 0.01, 0.5)
 	lastAtmoTick = nowT
 	local alpha = if instantSnap then 1 else math.min(1, stepDt * 1.8)
+	local weatherAlpha = if instantSnap then 1 else (1 - math.exp(-stepDt * 0.45))
 
 	local forceElapsed = workspace:GetAttribute("_DebugForceElapsed")
 	local forceNight = workspace:GetAttribute("_DebugForceNightTide")
@@ -317,13 +318,35 @@ local function updateSmoothSkyAndLighting(instantSnap: boolean?)
 	local tier = getPerfTier()
 	local isUnderwater = Lighting:GetAttribute("_CameraUnderwater") == true
 	local isSheltered = Lighting:GetAttribute("_PlayerSheltered") == true
+	local activeMaze = tostring(Lighting:GetAttribute("_ActiveMazeZone") or "")
 	local isNight = (workspace:GetAttribute("IsNightTide") == true) or (forceNight == true)
 
 	Lighting.ClockTime = st.clockTime
-	Lighting.Ambient = if wSpec.ambientBlend > 0.01 then st.ambient:Lerp(wSpec.ambientTint, wSpec.ambientBlend) else st.ambient
-	Lighting.OutdoorAmbient = if wSpec.ambientBlend > 0.01 then st.outdoorAmbient:Lerp(wSpec.ambientTint, wSpec.ambientBlend * 0.8) else st.outdoorAmbient
-	Lighting.Brightness = st.brightness * wSpec.brightnessMult + flash * 1.4
-	Lighting.ExposureCompensation = st.exposure + wSpec.exposureDelta + flash
+	local targetAmbient = if wSpec.ambientBlend > 0.01 then st.ambient:Lerp(wSpec.ambientTint, wSpec.ambientBlend) else st.ambient
+	local targetOutdoor = if wSpec.ambientBlend > 0.01 then st.outdoorAmbient:Lerp(wSpec.ambientTint, wSpec.ambientBlend * 0.8) else st.outdoorAmbient
+	local targetBright = st.brightness * wSpec.brightnessMult
+	local targetExposure = st.exposure + wSpec.exposureDelta
+	if activeMaze == "Volcano" then
+		targetAmbient = targetAmbient:Lerp(Color3.fromRGB(156, 84, 54), 0.78)
+		targetOutdoor = targetOutdoor:Lerp(Color3.fromRGB(128, 66, 44), 0.78)
+		targetBright = math.min(targetBright, 1.45)
+		targetExposure = math.min(targetExposure, -0.05)
+	elseif activeMaze == "Mountain" then
+		targetAmbient = targetAmbient:Lerp(Color3.fromRGB(78, 108, 132), 0.68)
+		targetOutdoor = targetOutdoor:Lerp(Color3.fromRGB(84, 118, 142), 0.68)
+		targetBright = math.min(targetBright, 1.55)
+	end
+	-- Compensate for disabled GlobalShadows on Low Graphics (PerfTier == 2) so sunlit surfaces stay rich, never bleached!
+	if tier >= 2 and activeMaze == "" then
+		targetBright *= 0.68
+		targetExposure -= 0.24
+		targetAmbient = targetAmbient:Lerp(Color3.fromRGB(48, 52, 60), 0.22)
+		targetOutdoor = targetOutdoor:Lerp(Color3.fromRGB(64, 72, 82), 0.24)
+	end
+	Lighting.Ambient = Lighting.Ambient:Lerp(targetAmbient, weatherAlpha)
+	Lighting.OutdoorAmbient = Lighting.OutdoorAmbient:Lerp(targetOutdoor, weatherAlpha)
+	Lighting.Brightness = Lighting.Brightness + (targetBright - Lighting.Brightness) * weatherAlpha + flash * 1.4
+	Lighting.ExposureCompensation = Lighting.ExposureCompensation + (targetExposure - Lighting.ExposureCompensation) * weatherAlpha + flash
 
 	ensureLightingRefs()
 	local sky = cachedSky
@@ -368,12 +391,12 @@ local function updateSmoothSkyAndLighting(instantSnap: boolean?)
 		local targetHaze = math.clamp((wSpec.atmoHaze + nightHaze + altFrac * 1.1) * fogTierMult, 0.8, 7.5)
 		local targetOffset = math.clamp(wSpec.atmoOffset + nightOffset, 0.05, 0.35)
 
-		cachedAtmo.Color = cachedAtmo.Color:Lerp(targetColor, alpha)
-		cachedAtmo.Decay = cachedAtmo.Decay:Lerp(targetDecay, alpha)
-		cachedAtmo.Glare = cachedAtmo.Glare + (targetGlare - cachedAtmo.Glare) * alpha
-		cachedAtmo.Density = cachedAtmo.Density + (targetDensity - cachedAtmo.Density) * alpha
-		cachedAtmo.Haze = cachedAtmo.Haze + (targetHaze - cachedAtmo.Haze) * alpha
-		cachedAtmo.Offset = cachedAtmo.Offset + (targetOffset - cachedAtmo.Offset) * alpha
+		cachedAtmo.Color = cachedAtmo.Color:Lerp(targetColor, weatherAlpha)
+		cachedAtmo.Decay = cachedAtmo.Decay:Lerp(targetDecay, weatherAlpha)
+		cachedAtmo.Glare = cachedAtmo.Glare + (targetGlare - cachedAtmo.Glare) * weatherAlpha
+		cachedAtmo.Density = cachedAtmo.Density + (targetDensity - cachedAtmo.Density) * weatherAlpha
+		cachedAtmo.Haze = cachedAtmo.Haze + (targetHaze - cachedAtmo.Haze) * weatherAlpha
+		cachedAtmo.Offset = cachedAtmo.Offset + (targetOffset - cachedAtmo.Offset) * weatherAlpha
 	end
 
 	if cachedWeatherDof then
@@ -384,9 +407,9 @@ local function updateSmoothSkyAndLighting(instantSnap: boolean?)
 			local targetFocus = math.max(24, wSpec.dofFocusDistance - altFrac * 10)
 			local targetRadius = math.max(36, wSpec.dofInFocusRadius - altFrac * 14)
 			cachedWeatherDof.NearIntensity = 0
-			cachedWeatherDof.FarIntensity = cachedWeatherDof.FarIntensity + (targetFar - cachedWeatherDof.FarIntensity) * alpha
-			cachedWeatherDof.FocusDistance = cachedWeatherDof.FocusDistance + (targetFocus - cachedWeatherDof.FocusDistance) * alpha
-			cachedWeatherDof.InFocusRadius = cachedWeatherDof.InFocusRadius + (targetRadius - cachedWeatherDof.InFocusRadius) * alpha
+			cachedWeatherDof.FarIntensity = cachedWeatherDof.FarIntensity + (targetFar - cachedWeatherDof.FarIntensity) * weatherAlpha
+			cachedWeatherDof.FocusDistance = cachedWeatherDof.FocusDistance + (targetFocus - cachedWeatherDof.FocusDistance) * weatherAlpha
+			cachedWeatherDof.InFocusRadius = cachedWeatherDof.InFocusRadius + (targetRadius - cachedWeatherDof.InFocusRadius) * weatherAlpha
 		end
 	end
 
@@ -394,24 +417,25 @@ local function updateSmoothSkyAndLighting(instantSnap: boolean?)
 		local wantCC = (tier == 0) and (not isUnderwater)
 		cachedWeatherCC.Enabled = wantCC
 		if wantCC then
-			cachedWeatherCC.TintColor = cachedWeatherCC.TintColor:Lerp(wSpec.ccTint, alpha)
-			cachedWeatherCC.Saturation = cachedWeatherCC.Saturation + (wSpec.ccSaturation - cachedWeatherCC.Saturation) * alpha
-			cachedWeatherCC.Contrast = cachedWeatherCC.Contrast + (wSpec.ccContrast - cachedWeatherCC.Contrast) * alpha
-			cachedWeatherCC.Brightness = cachedWeatherCC.Brightness + (wSpec.ccBrightness - cachedWeatherCC.Brightness) * alpha
+			cachedWeatherCC.TintColor = cachedWeatherCC.TintColor:Lerp(wSpec.ccTint, weatherAlpha)
+			cachedWeatherCC.Saturation = cachedWeatherCC.Saturation + (wSpec.ccSaturation - cachedWeatherCC.Saturation) * weatherAlpha
+			cachedWeatherCC.Contrast = cachedWeatherCC.Contrast + (wSpec.ccContrast - cachedWeatherCC.Contrast) * weatherAlpha
+			cachedWeatherCC.Brightness = cachedWeatherCC.Brightness + (wSpec.ccBrightness - cachedWeatherCC.Brightness) * weatherAlpha
 		end
 	end
 
 	if cachedSunRays then
 		cachedSunRays.Enabled = (tier == 0)
-		cachedSunRays.Intensity = st.sunRaysIntensity * (1 - wSpec.ambientBlend * 0.9)
+		local targetRays = st.sunRaysIntensity * (1 - wSpec.ambientBlend * 0.9)
+		cachedSunRays.Intensity = cachedSunRays.Intensity + (targetRays - cachedSunRays.Intensity) * weatherAlpha
 	end
 
 	if cachedClouds then
 		cachedClouds.Enabled = (tier <= 1)
 		local targetCloudCol = if wSpec.cloudTintBlend > 0.01 then st.cloudColor:Lerp(wSpec.cloudTint, wSpec.cloudTintBlend) else st.cloudColor
-		cachedClouds.Color = cachedClouds.Color:Lerp(targetCloudCol, alpha)
-		cachedClouds.Cover = cachedClouds.Cover + (wSpec.cloudCover - cachedClouds.Cover) * alpha
-		cachedClouds.Density = cachedClouds.Density + (wSpec.cloudDensity - cachedClouds.Density) * alpha
+		cachedClouds.Color = cachedClouds.Color:Lerp(targetCloudCol, weatherAlpha)
+		cachedClouds.Cover = cachedClouds.Cover + (wSpec.cloudCover - cachedClouds.Cover) * weatherAlpha
+		cachedClouds.Density = cachedClouds.Density + (wSpec.cloudDensity - cachedClouds.Density) * weatherAlpha
 	end
 end
 
@@ -832,22 +856,35 @@ local function applyLanternPartState(inst: BasePart, isDark: boolean)
 		end
 	else
 		inst.Material = Enum.Material.SmoothPlastic
-		inst.Color = if isWindow then Color3.fromRGB(92, 124, 152) else Color3.fromRGB(224, 218, 202)
+		inst.Color = if isWindow then Color3.fromRGB(92, 124, 152) else Color3.fromRGB(124, 134, 146)
 	end
 end
 
 local function syncLanterns(isNight: boolean)
 	lanternsDarkNow = isNight
-	local twInfo = TweenInfo.new(1.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-	for _, inst in ipairs(CollectionService:GetTagged("NightLanternLight")) do
-		if inst:IsA("PointLight") then
-			local nightB = tonumber(inst:GetAttribute("NightBrightness")) or 0.85
+	for _, tagged in ipairs(CollectionService:GetTagged("NightLanternLight")) do
+		if tagged:IsA("PointLight") and tagged.Parent and tagged.Parent:IsA("BasePart") and not nightLanternLights[tagged] then
+			if tagged:GetAttribute("NightBrightness") == nil and tagged.Brightness > 0.05 then
+				tagged:SetAttribute("NightBrightness", tagged.Brightness)
+			end
+			nightLanternLights[tagged] = tagged.Parent
+		end
+	end
+	for light, parentPart in pairs(nightLanternLights) do
+		if light.Parent and parentPart.Parent then
+			local nightB = tonumber(light:GetAttribute("NightBrightness"))
+			if not nightB or nightB <= 0 then
+				nightB = if light.Brightness > 0.05 then light.Brightness else 0.85
+				light:SetAttribute("NightBrightness", nightB)
+			end
 			if isNight then
-				inst.Enabled = true
-				TweenService:Create(inst, twInfo, { Brightness = nightB }):Play()
+				local stagger = ((math.abs(parentPart.Position.X) + math.abs(parentPart.Position.Z)) % 12) * 0.10
+				local twInfo = TweenInfo.new(1.5 + stagger, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+				light.Enabled = true
+				TweenService:Create(light, twInfo, { Brightness = nightB }):Play()
 			else
-				inst.Brightness = 0
-				inst.Enabled = false
+				light.Brightness = 0
+				light.Enabled = false
 			end
 		end
 	end
@@ -856,9 +893,10 @@ local function syncLanterns(isNight: boolean)
 			applyLanternPartState(inst, isNight)
 		end
 	end
+	local twBeam = TweenInfo.new(1.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	for _, entry in pairs(lighthouseBeams) do
 		if entry.part.Parent then
-			TweenService:Create(entry.part, twInfo, { Transparency = if isNight then 0.58 else 1.0 }):Play()
+			TweenService:Create(entry.part, twBeam, { Transparency = if isNight then 0.58 else 1.0 }):Play()
 		end
 	end
 end
@@ -1045,15 +1083,74 @@ function DioramaMotionController.Init()
 
 	local function trackNightLight(inst: Instance)
 		if inst:IsA("PointLight") and inst.Parent and inst.Parent:IsA("BasePart") then
+			if inst:GetAttribute("NightBrightness") == nil and inst.Brightness > 0.05 then
+				inst:SetAttribute("NightBrightness", inst.Brightness)
+			end
 			nightLanternLights[inst] = inst.Parent
+		end
+	end
+	local function registerWorldLanternCandidate(inst: Instance)
+		if inst:IsA("BasePart") then
+			local n = inst.Name
+			if n == "LanternCore" or n == "BoothLantern" or n == "LanternL" or n == "LanternR" or n == "MV_LanternLight" or CollectionService:HasTag(inst, "NightLantern") then
+				if not CollectionService:HasTag(inst, "NightLantern") then
+					CollectionService:AddTag(inst, "NightLantern")
+				end
+				applyLanternPartState(inst, lanternsDarkNow)
+				local pl = inst:FindFirstChildOfClass("PointLight")
+				if pl then
+					if not CollectionService:HasTag(pl, "NightLanternLight") then
+						CollectionService:AddTag(pl, "NightLanternLight")
+					end
+					trackNightLight(pl)
+					if not lanternsDarkNow then
+						pl.Brightness = 0
+						pl.Enabled = false
+					end
+				end
+			end
+		elseif inst:IsA("PointLight") and inst.Parent and inst.Parent:IsA("BasePart") then
+			local pn = inst.Parent.Name
+			if CollectionService:HasTag(inst.Parent, "NightLantern") or pn == "MV_LanternLight" or pn == "LanternCore" or pn == "BoothLantern" then
+				trackNightLight(inst)
+				if not lanternsDarkNow then
+					inst.Brightness = 0
+					inst.Enabled = false
+				end
+			end
 		end
 	end
 	for _, inst in ipairs(CollectionService:GetTagged("NightLanternLight")) do
 		trackNightLight(inst)
 	end
-	local function syncLanternsNow()
+	local hookedZones: { [Instance]: boolean } = {}
+	local function hookWorldZoneLanterns(zRoot: Instance)
+		if hookedZones[zRoot] then return end
+		hookedZones[zRoot] = true
+		for _, d in ipairs(zRoot:GetDescendants()) do
+			registerWorldLanternCandidate(d)
+		end
+		zRoot.DescendantAdded:Connect(registerWorldLanternCandidate)
+	end
+	for _, zoneName in ipairs({ "HarborWorld", "CoralBayIsland", "MessinaStraitsZone" }) do
+		local zRoot = workspace:FindFirstChild(zoneName)
+		if zRoot then
+			hookWorldZoneLanterns(zRoot)
+		end
+	end
+	workspace.ChildAdded:Connect(function(ch)
+		if ch.Name == "HarborWorld" or ch.Name == "CoralBayIsland" or ch.Name == "MessinaStraitsZone" then
+			hookWorldZoneLanterns(ch)
+		end
+	end)
+	local function shouldLanternsBeLit(): boolean
 		local wSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
-		syncLanterns((workspace:GetAttribute("IsNightTide") == true) or wSpec.forceLanternsOn)
+		local clk = Lighting.ClockTime
+		local isDuskOrNight = (workspace:GetAttribute("IsNightTide") == true) or (clk < 6.1) or (clk >= 17.6)
+		return isDuskOrNight or wSpec.forceLanternsOn or (wSpec.id == "Rain") or (wSpec.id == "Storm")
+	end
+	local function syncLanternsNow()
+		syncLanterns(shouldLanternsBeLit())
 	end
 	CollectionService:GetInstanceAddedSignal("NightLanternLight"):Connect(function(inst)
 		trackNightLight(inst)
@@ -1170,11 +1267,20 @@ function DioramaMotionController.Init()
 		local sunsetBlend = tonumber(workspace:GetAttribute("SunsetBlend")) or 0
 		local sunriseBlend = tonumber(workspace:GetAttribute("SunriseBlend")) or 0
 		local wSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
-		syncLanterns(isNight or wSpec.forceLanternsOn)
+		syncLanterns(shouldLanternsBeLit())
 		syncWaterTexColors(isNight, sunsetBlend, sunriseBlend)
 	end
-	refreshAtmosphereVisuals()
 	updateSmoothSkyAndLighting(true)
+	refreshAtmosphereVisuals()
+	task.spawn(function()
+		while true do
+			task.wait(2.0)
+			local wantLit = shouldLanternsBeLit()
+			if wantLit ~= lanternsDarkNow then
+				syncLanterns(wantLit)
+			end
+		end
+	end)
 	workspace:GetAttributeChangedSignal("IsNightTide"):Connect(refreshAtmosphereVisuals)
 	workspace:GetAttributeChangedSignal("WeatherId"):Connect(refreshAtmosphereVisuals)
 	workspace:GetAttributeChangedSignal("SunsetBlend"):Connect(refreshAtmosphereVisuals)
@@ -1405,6 +1511,8 @@ function DioramaMotionController.Init()
 	local hbFrame = 0
 	local smoothCrestDensity = 0
 	local smoothWaveHMult = 0.68
+	local smoothShoreFoamMult = 1.0
+	local smoothCloudSpeedMult = 1.0
 	local harborCenter = Vector3.new(-134, 4, 0)
 	RunService.Heartbeat:Connect(function(dt)
 		hbFrame += 1
@@ -1419,11 +1527,14 @@ function DioramaMotionController.Init()
 		local runAnimNow = (hbFrame % animStep == 0)
 
 		local wIdCur = tostring(workspace:GetAttribute("WeatherId") or "Clear")
-		local tgtHMult, _, tgtSMult = WhirlpoolMath.getWeatherWaveScale(wIdCur)
+		local wSpecCur = WeatherConfig.getSpec(wIdCur)
+		local tgtHMult, _, _ = WhirlpoolMath.getWeatherWaveScale(wIdCur)
 		local tgtCrest = WhirlpoolMath.getWeatherCrestDensity(wIdCur)
-		local wLerp = math.min(1, dt * 0.45)
+		local wLerp = 1 - math.exp(-dt * 0.45)
 		smoothWaveHMult += (tgtHMult - smoothWaveHMult) * wLerp
 		smoothCrestDensity += (tgtCrest - smoothCrestDensity) * wLerp
+		smoothShoreFoamMult += (wSpecCur.shoreFoamMult - smoothShoreFoamMult) * wLerp
+		smoothCloudSpeedMult += (wSpecCur.cloudSpeedMult - smoothCloudSpeedMult) * wLerp
 		local pierBobScale = math.clamp(smoothWaveHMult * 0.78, 0.45, 1.55)
 
 		if animHarbor and runAnimNow then
@@ -1466,14 +1577,13 @@ function DioramaMotionController.Init()
 				end
 			end
 
-			-- Gentle Harbor Shoreline Foam wave lapping (modulated by current weather!)
-			local wSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
-			local foamAmp = 0.30 * wSpec.shoreFoamMult
+			-- Gentle Harbor Shoreline Foam wave lapping (smoothly modulated by current weather!)
+			local foamAmp = 0.30 * smoothShoreFoamMult
 			for inst, sf in pairs(shoreFoams) do
 				if sf.part.Parent then
-					local wave = math.sin(t * (1.45 * math.min(1.4, wSpec.shoreFoamMult)) + sf.phase)
+					local wave = math.sin(t * (1.45 * math.min(1.4, smoothShoreFoamMult)) + sf.phase)
 					sf.part.Position = sf.basePos + Vector3.new(0, 0, wave * foamAmp * sf.dirZ)
-					sf.part.Transparency = math.clamp(0.62 - wave * 0.09 * wSpec.shoreFoamMult, 0.35, 0.80)
+					sf.part.Transparency = math.clamp(0.62 - wave * 0.09 * smoothShoreFoamMult, 0.35, 0.80)
 				else
 					shoreFoams[inst] = nil
 				end
@@ -1481,8 +1591,7 @@ function DioramaMotionController.Init()
 		end
 
 		if perfTier < 2 and (hbFrame % 4 == 0) then
-			local wSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
-			local cloudDt = dt * 4 * wSpec.cloudSpeedMult
+			local cloudDt = dt * 4 * smoothCloudSpeedMult
 			for inst, cl in pairs(clouds) do
 				if cl.model.Parent then
 					cl.offset = (cl.offset + cl.speed * cloudDt) % cl.spanX

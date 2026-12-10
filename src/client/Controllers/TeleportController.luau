@@ -211,6 +211,9 @@ function TeleportController.mount(menusGui: ScreenGui)
 		thumbVp.Name = "ThumbViewport"
 		thumbVp.Size = UDim2.fromScale(1, 1)
 		thumbVp.BackgroundTransparency = 1
+		thumbVp.Ambient = Color3.fromRGB(168, 178, 194)
+		thumbVp.LightColor = Color3.fromRGB(255, 240, 210)
+		thumbVp.LightDirection = Vector3.new(-0.55, -0.82, 0.45)
 		thumbVp.ZIndex = 29
 		thumbVp.Parent = thumbFrame
 		local diorama = ShopPreviewBuilder.build({ kind = "Station", id = st.id })
@@ -350,9 +353,28 @@ function TeleportController.mount(menusGui: ScreenGui)
 	vp.Size = UDim2.new(1, -16, 0, 176)
 	vp.Position = UDim2.fromOffset(8, 8)
 	vp.BackgroundTransparency = 1
+	vp.Ambient = Color3.fromRGB(168, 178, 194)
+	vp.LightColor = Color3.fromRGB(255, 240, 210)
+	vp.LightDirection = Vector3.new(-0.55, -0.82, 0.45)
 	vp.ZIndex = 28
 	vp.Parent = previewCard.frame
 	previewVp = vp
+
+	local orbitHint = Instance.new("TextLabel")
+	orbitHint.Name = "OrbitHint360"
+	orbitHint.Size = UDim2.fromOffset(62, 20)
+	orbitHint.Position = UDim2.new(1, -14, 0, 14)
+	orbitHint.AnchorPoint = Vector2.new(1, 0)
+	orbitHint.BackgroundColor3 = Color3.fromRGB(18, 28, 42)
+	orbitHint.BackgroundTransparency = 0.22
+	orbitHint.FontFace = Palette.Fonts.Body
+	orbitHint.TextSize = 10
+	orbitHint.TextColor3 = Color3.fromRGB(255, 224, 148)
+	orbitHint.Text = "↔ 360°"
+	orbitHint.ZIndex = 30
+	orbitHint.Parent = previewCard.frame
+	ChunkyUI.addCorner(orbitHint, UDim.new(0, 6))
+	ChunkyUI.addStroke(orbitHint, 1, Palette.HarborModal.BrassGold)
 
 	previewTitleLbl = ChunkyUI.createLabel({
 		name = "PreviewTitle",

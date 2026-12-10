@@ -62,6 +62,13 @@ local REMOTE_NAMES = {
 	"RequestLeaderboard",
 	"TeleportStation",
 	"TipMessinaBeggar",
+	"MazeInteract",
+	"MazeSubmitPuzzle",
+	"MazeSubmitQuiz",
+	"MazeTicTacToeMove",
+	"MazeClaimVault",
+	"MazeWaystoneReturn",
+	"MazeMountaineerChoice",
 
 	-- Server -> Client
 	"CastAccepted",
@@ -99,6 +106,14 @@ local REMOTE_NAMES = {
 	"LeaderboardSync",
 	"ReelProgress",
 	"ChestDelivered",
+	"MazeStateSync",
+	"MazeOpenPuzzle",
+	"MazePuzzleFeedback",
+	"MazeDeathVfx",
+	"MazeTrapTriggered",
+	"MazeConduitSurge",
+	"MazeNpcEvent",
+	"MazeShiftWarning",
 }
 
 local Net = {}
