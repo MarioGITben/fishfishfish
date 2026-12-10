@@ -19,7 +19,7 @@ Follow `documents-plan/MODULAR_MODELS_ARCHITECTURE.md` and `documents-plan/OPTIM
 | Boat | `src/shared/Util/BoatModels/<BoatId>.luau` | `BoatBuilder.luau` | `< 550` parts |
 | Market Stall | `src/shared/Util/StallModels/Tier<NN>_<Name>.luau` | `MarketStallBuilder.luau` | `< 480` (1F) / `< 650`–`900` (2–3F) |
 | Harbor Prop | `src/shared/Util/PropModels/<PropName>.luau` | `HarborPropBuilder.luau` | Budget-checked |
-| 3D HUD Icon | `src/shared/Util/HudIconModels/<IconId>.luau` | `HudIconBuilder.luau` | `5–35` parts (cached once) |
+| 3D HUD Icon | `src/shared/Util/HudIconModels/<IconId>.luau` | `HudIconBuilder.luau` | `8–48` parts (cached once) |
 
 ## 2. Hybrid Auto-Discovery Hook (Facades)
 
@@ -48,7 +48,7 @@ end
    - **Rods**: Preserve `Handle` (`Massless = true`) + `Tip` with child `Attachment` named `RodTip`.
    - **Boats**: Bow faces `-Z`; `HullBase` (`PrimaryPart`) coupled to `BoatVisualRoot` via `Motor6D` `HullMotionJoint`; rigging thickness `>= 0.14` unscaled; `skipBowRail = true` on raised forecastles.
    - **Stalls**: Local to `MarketCounter.CFrame`, `FLOOR_Y = -1.55`, keep `DisplaySlot_1..12` clear.
-   - **HUD Icons**: Export `build(): (Model, Vector3, number)` returning `(model, viewDir.Unit, zoomMult)` with `Anchored = true`, `CanCollide = false`, `CastShadow = false`, `0` Studs, `>= 5` parts.
+   - **HUD Icons**: New/upgraded icons must use `IconVoxelKit.sprite` + `IconVoxelKit.finish` (exporting `build(): (Model, Vector3, number)`) with `Anchored = true`, `CanCollide = false`, `CastShadow = false`, `0` Studs, `8–48` parts.
 
 ## 4. Verification
 1. Add/update unit assertions in `tests/HarborTests.spec.luau`.

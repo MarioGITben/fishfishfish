@@ -129,14 +129,13 @@ function SidePanel.create(props: {
 			p.BorderSizePixel = 0
 			p.ZIndex = 25
 			p.Parent = backdrop
-			local pc = Instance.new("UICorner")
-			pc.CornerRadius = M.RadiusFrame
-			pc.Parent = p
-			local ps = Instance.new("UIStroke")
-			ps.Thickness = 2.6
-			ps.Color = M.FrameBorder
-			ps.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-			ps.Parent = p
+			ChunkyUI.applyPixelChrome(p, {
+				steps = 2,
+				pixelSize = Palette.UI.PixelStepLarge,
+				bgColor = M.FrameBg,
+				borderColor = M.FrameBorder,
+				topInnerHighlight = true,
+			})
 
 			local inner = Instance.new("Frame")
 			inner.Name = "WoodBrassInnerRim"
@@ -145,13 +144,11 @@ function SidePanel.create(props: {
 			inner.BackgroundTransparency = 1
 			inner.ZIndex = 25
 			inner.Parent = p
-			local ic = Instance.new("UICorner")
-			ic.CornerRadius = UDim.new(0, 6)
-			ic.Parent = inner
 			local is = Instance.new("UIStroke")
 			is.Thickness = 1.5
 			is.Color = M.FrameInner
 			is.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			is.LineJoinMode = Enum.LineJoinMode.Miter
 			is.Parent = inner
 
 			ChunkyUI.addBrassCornerBrackets(p, 32)

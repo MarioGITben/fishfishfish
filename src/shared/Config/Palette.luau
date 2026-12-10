@@ -66,9 +66,11 @@ return {
 	},
 
 	UI = {
-		CornerRadius = UDim.new(0, 8),
-		SmallCornerRadius = UDim.new(0, 6),
-		CardCornerRadius = UDim.new(0, 8),
+		PixelStep = 2,
+		PixelStepLarge = 3,
+		CornerRadius = UDim.new(0, 0),
+		SmallCornerRadius = UDim.new(0, 0),
+		CardCornerRadius = UDim.new(0, 0),
 		StrokeThickness = 1.8,
 		ThickStroke = 2.2,
 	},

@@ -279,6 +279,9 @@ type BoatAnimEntry = {
 	-- Visual smoothing state
 	visRoll: number,
 	visPitch: number,
+	visWaveHeave: number?,
+	visWavePitch: number?,
+	visWaveRoll: number?,
 	wpIntensity: number,
 	wpHeel: number,
 	oarPhase: number,
@@ -1451,36 +1454,61 @@ function BoatMotionController.Init()
 				ridingSpeedFrac = speedFrac
 			end
 
-			-- Silky 60-144 FPS dual-harmonic idle ocean swell + Real Open-Ocean & Messina Travelling Wave Heave/Pitch/Roll + turn banking!
+			-- 3-Point Bow/Stern/Beam World-Space Ocean Wave Buoyancy + Organic Cross-Swell + Calm Harbor Masking!
 			local wpMotion = math.max(entry.wpIntensity or 0, tonumber(model:GetAttribute("WhirlpoolIntensity")) or 0)
-			local oceanWave = WhirlpoolMath.sampleOceanWave(entry.hull.Position, workspace:GetServerTimeNow())
+			local srvNow = workspace:GetServerTimeNow()
+			local hullPos = entry.hull.Position
+			local hullLook = entry.hull.CFrame.LookVector
+			local hullRight = entry.hull.CFrame.RightVector
+			local hullSize = entry.hull.Size
+			local halfLen = math.max(3.5, hullSize.Z * 0.44)
+			local halfWid = math.max(1.8, hullSize.X * 0.42)
+
+			local wCenter = WhirlpoolMath.sampleOceanWave(hullPos, srvNow)
+			local wBow = WhirlpoolMath.sampleOceanWave(hullPos + hullLook * halfLen, srvNow)
+			local wStern = WhirlpoolMath.sampleOceanWave(hullPos - hullLook * halfLen, srvNow)
+			local wPort = WhirlpoolMath.sampleOceanWave(hullPos - hullRight * halfWid, srvNow)
+			local wStbd = WhirlpoolMath.sampleOceanWave(hullPos + hullRight * halfWid, srvNow)
+
 			local currentHeave = 1.0 + wpMotion * 1.15
 			local TILT_BY_BOAT: { [string]: number } = {
 				Rowboat = 1.0,
 				Motorboat = 0.78,
 				Trawler = 0.65,
 				SolarYacht = 0.45,
-				RoyalSchooner = 0.32,
+				RoyalSchooner = 0.34,
 			}
 			local baseTiltScale = TILT_BY_BOAT[entry.boatId] or 0.8
 			local tiltScale = if entry.boatId == "RoyalSchooner" and speedMag > 2.0 then 0.48 else baseTiltScale
+			local calmMask = math.clamp(math.max(wCenter.openSeaMask, wCenter.messinaMask) * wCenter.pierCalmMask, 0.10, 1.0)
+			local crossSwell = math.sin(srvNow * 1.45 + hullPos.X * 0.042 - hullPos.Z * 0.036) * 0.14 * calmMask * tiltScale
 
-			-- Project analytical travelling wave surface slope into hull local Forward & Right axes!
-			local hullLook = entry.hull.CFrame.LookVector
-			local hullRight = entry.hull.CFrame.RightVector
-			local fwdSlope = oceanWave.slopeX * hullLook.X + oceanWave.slopeZ * hullLook.Z
-			local sideSlope = oceanWave.slopeX * hullRight.X + oceanWave.slopeZ * hullRight.Z
-			local realWaveHeave = math.clamp(oceanWave.height * (0.62 + 0.38 * tiltScale), -1.85, 2.05)
-			local realWavePitch = math.clamp(math.atan(fwdSlope * 3.2) * (0.75 + 0.55 * tiltScale), -math.rad(11.5), math.rad(11.5))
-			local realWaveRoll = math.clamp(-math.atan(sideSlope * 3.4) * (0.75 + 0.65 * tiltScale), -math.rad(12.5), math.rad(12.5))
+			local physHeave = ((wBow.height + wStern.height + wCenter.height) / 3) * (0.60 + 0.40 * tiltScale) + crossSwell
+			local physPitch = math.clamp(math.atan2(wBow.height - wStern.height, halfLen * 2) * (0.85 + 0.45 * tiltScale), -math.rad(12), math.rad(12))
+			local physRoll = math.clamp(math.atan2(wPort.height - wStbd.height, halfWid * 2) * (0.85 + 0.55 * tiltScale), -math.rad(13), math.rad(13))
 
-			local waveBob = (math.sin(tNow * 1.95 + entry.phase) * (0.20 + speedFrac * 0.06)
-				+ math.sin(tNow * 3.15 + entry.phase * 1.7) * 0.05) * currentHeave * (0.65 + 0.35 * tiltScale) + realWaveHeave
-			local waveRoll = (math.sin(tNow * 1.35 + entry.phase) * math.rad(2.6)
-				+ math.cos(tNow * 2.25 + entry.phase) * math.rad(0.8)) * (1.0 + wpMotion * 1.2) * tiltScale + realWaveRoll
-			local wavePitch = (math.cos(tNow * 1.18 + entry.phase) * math.rad(1.8)
-				+ math.sin(tNow * 2.05 + entry.phase) * math.rad(0.5)) * (1.0 + wpMotion * 1.1) * tiltScale + realWavePitch
-			local waveSway = math.sin(tNow * 0.95 + entry.phase) * (0.10 * (1 - speedFrac * 0.7)) * tiltScale
+			local waveDamp = if tiltScale >= 0.7 then 7.2 else 4.4
+			local wAlpha = math.min(1, safeDt * waveDamp)
+			local curWHeave = (entry.visWaveHeave or physHeave) + (physHeave - (entry.visWaveHeave or physHeave)) * wAlpha
+			local curWPitch = (entry.visWavePitch or physPitch) + (physPitch - (entry.visWavePitch or physPitch)) * wAlpha
+			local curWRoll = (entry.visWaveRoll or physRoll) + (physRoll - (entry.visWaveRoll or physRoll)) * wAlpha
+			entry.visWaveHeave = curWHeave
+			entry.visWavePitch = curWPitch
+			entry.visWaveRoll = curWRoll
+
+			local harborIdleBob = (math.sin(tNow * 1.85 + entry.phase) * (0.14 + speedFrac * 0.05)) * currentHeave * (0.55 + 0.45 * tiltScale)
+			local waveBob = math.clamp(harborIdleBob + curWHeave, -1.85, 2.05)
+			local waveRoll = (math.sin(tNow * 1.30 + entry.phase) * math.rad(1.4)) * (1.0 + wpMotion * 1.1) * tiltScale + curWRoll
+			local wavePitch = (math.cos(tNow * 1.12 + entry.phase) * math.rad(1.0)) * (1.0 + wpMotion * 1.0) * tiltScale + curWPitch
+			local waveSway = math.sin(tNow * 0.92 + entry.phase) * (0.08 * (1 - speedFrac * 0.7)) * tiltScale
+
+			-- Crest-slap bow spray when cutting through open-ocean wave crests at speed
+			if speedFrac > 0.25 and wBow.crest01 > 0.62 and (tNow - (entry.lastWaveSlapAt or 0)) > 0.65 then
+				entry.lastWaveSlapAt = tNow
+				if entry.bowSpray and perfTier < 2 then
+					entry.bowSpray:Emit(if perfTier == 1 then 2 else 4)
+				end
+			end
 
 			local targetRoll = math.clamp(-angVelY * 0.14, -math.rad(7.5), math.rad(7.5)) * math.max(0.25, speedFrac) + entry.wpHeel
 			local boostPitchBonus = if entry.isBoosting then math.rad(2.2) else 0

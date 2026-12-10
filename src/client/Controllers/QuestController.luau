@@ -291,6 +291,18 @@ function QuestController.showQuartermasterGuide()
 	})
 end
 
+function QuestController.showCustomGuide(targetName: string, toastMessage: string, color: Color3?)
+	local col = color or Palette.Colors.Success
+	manualGuideTarget = targetName
+	setArrowTarget(targetName, col)
+	ToastQueue.push({
+		text = toastMessage,
+		color = col,
+		duration = 2.6,
+		mergeKey = "MissionGuide",
+	})
+end
+
 function QuestController.clearManualGuide()
 	if manualGuideTarget then
 		manualGuideTarget = nil

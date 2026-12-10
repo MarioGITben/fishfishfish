@@ -18,6 +18,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
 
+local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
 
 local MessinaTownNpcController = {}
@@ -153,16 +154,17 @@ local function buildR6TownNpc(
 	bg.BackgroundTransparency = 0.16
 	bg.BorderSizePixel = 0
 	bg.Parent = bb
-	local cr = Instance.new("UICorner")
-	cr.CornerRadius = UDim.new(0, 8)
-	cr.Parent = bg
-	local st = Instance.new("UIStroke")
-	st.Thickness = 1.6
-	st.Color = if role == "Vendor"
+	local bubbleAccent = if role == "Vendor"
 		then Color3.fromRGB(246, 198, 68)
 		elseif role == "Beggar" then Color3.fromRGB(168, 218, 148)
 		else Color3.fromRGB(118, 198, 238)
-	st.Parent = bg
+	local st = ChunkyUI.applyPixelChrome(bg, {
+		steps = 1,
+		pixelSize = 2,
+		bgColor = Color3.fromRGB(22, 26, 36),
+		bgTransparency = 0.14,
+		borderColor = bubbleAccent,
+	})
 
 	local tail = Instance.new("TextLabel")
 	tail.Name = "BubbleTail"

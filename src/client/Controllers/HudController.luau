@@ -154,13 +154,39 @@ type ShopBannerEntry = {
 local shopRowCache: { [string]: ShopRowEntry } = {}
 local shopBannerCache: { [string]: ShopBannerEntry } = {}
 
--- Center Missions & Market Modal (5-Step Tutorial + 11 Progressive Harbor Chapters + 3 Repeatable Missions + Bounty + In-Demand!)
+-- Center Missions & Quests Modal (Wood-and-Brass: Questlines + Chapter Drill-Down, Dailies, Bounties & Hot Demand)
+type MissionTabId = "Questlines" | "Dailies" | "Bounties"
 local missionsPanel: SidePanel.SidePanelHandle
-local missionsScroll: ScrollingFrame
-local demandDetailLabel: TextLabel? = nil
-local bountyDetailLabel: TextLabel? = nil
-local lastMissionsSignature = ""
 local claimDebounceAt: { [string]: number } = {}
+local mState: { [string]: any } = {
+	missionsScroll = nil,
+	demandDetailLabel = nil,
+	bountyDetailLabel = nil,
+	lastMissionsSignature = "",
+	activeMissionTab = "Questlines",
+	selectedQuestlineId = nil,
+	missionSearchQuery = "",
+	missionTabHandles = {},
+	missionTabDots = {},
+	missionBreadcrumbBar = nil,
+	missionBreadcrumbLbl = nil,
+	missionBreadcrumbProgLbl = nil,
+	missionBreadcrumbFill = nil,
+	missionInspHeaderLbl = nil,
+	missionInspVp = nil,
+	missionInspTitleLbl = nil,
+	missionInspBadgeLbl = nil,
+	missionInspDescLbl = nil,
+	missionInspProgTrack = nil,
+	missionInspProgFill = nil,
+	missionInspProgLbl = nil,
+	missionInspRewardsRow = nil,
+	missionInspActionBtn = nil,
+	missionInspActionFn = nil,
+	missionLeftHeaderLbl = nil,
+	missionRows = {},
+	selectedMissionKey = nil,
+}
 
 -- Minimal Floating Right-Side "Quests" HUD Tracker (right-aligned text, thin progress bar, color-coded rewards, 1-tap claim!)
 type SideQuestRow = {
@@ -1984,621 +2010,1120 @@ local function computeMissionsSignature(state: any): string
 end
 
 -- Rebuild dynamic Missions Panel: 5-Step Tutorial + 11 Progressive Harbor Chapters (or "Next Quest: ???") + 3 Repeatable Missions + Bounty + In-Demand!
-local function rebuildMissionsPanel(state: any)
-	if not missionsScroll then
+local function applyMissionInspector(key: string)
+	local chosen: any = nil
+	for _, r in ipairs(mState.missionRows) do
+		local isSel = (r.key == key)
+		r.card.setSelected(isSel)
+		if isSel then
+			chosen = r.data
+		end
+	end
+	if not chosen and #mState.missionRows > 0 then
+		chosen = mState.missionRows[1].data
+		mState.missionRows[1].card.setSelected(true)
+		mState.selectedMissionKey = mState.missionRows[1].key
+	end
+	if not chosen then
 		return
 	end
-	lastMissionsSignature = computeMissionsSignature(state)
-	local prevCanvasPos = missionsScroll.CanvasPosition
-	UiArrowTutorial.unregisterTarget("MissionClaimBtn")
-	for _, ch in ipairs(missionsScroll:GetChildren()) do
-		if ch:IsA("Frame") or ch:IsA("TextLabel") then
+
+	mState.missionInspHeaderLbl.Text = chosen.inspHeader or "DETAILS"
+	mState.missionInspTitleLbl.Text = chosen.title or "Mission"
+	mState.missionInspBadgeLbl.Text = "  " .. (chosen.badgeText or "ACTIVE") .. "  "
+	mState.missionInspBadgeLbl.BackgroundColor3 = chosen.badgeBg or Color3.fromRGB(124, 92, 34)
+	mState.missionInspDescLbl.Text = chosen.desc or ""
+
+	if chosen.progCur ~= nil and chosen.progTgt ~= nil then
+		mState.missionInspProgTrack.Visible = true
+		local frac = math.clamp(chosen.progCur / math.max(1, chosen.progTgt), 0, 1)
+		mState.missionInspProgFill.Size = UDim2.fromScale(frac, 1)
+		mState.missionInspProgFill.BackgroundColor3 = if frac >= 1 then Palette.Colors.Success else Palette.Colors.HeaderSky
+		mState.missionInspProgLbl.Text = string.format("%d / %d", math.floor(chosen.progCur), math.floor(chosen.progTgt))
+	else
+		mState.missionInspProgTrack.Visible = false
+	end
+
+	for _, ch in ipairs(mState.missionInspRewardsRow:GetChildren()) do
+		if ch:IsA("Frame") then
 			ch:Destroy()
 		end
 	end
-
-	local order = 0
-	local function addSectionHeader(txt: string, col: Color3)
-		order += 1
-		local h = ChunkyUI.createLabel({
-			name = "Sec_" .. tostring(order),
-			text = txt,
-			size = UDim2.new(1, -8, 0, 22),
-			textColor = col,
-			textSize = 14,
-			xAlign = Enum.TextXAlignment.Left,
-			parent = missionsScroll,
-			zIndex = 27,
-			stroke = true,
-		})
-		h.LayoutOrder = order
-	end
-
-	-- 1. 5-STEP STARTER TUTORIAL CHECKLIST OR PROGRESSIVE HARBOR STORY QUESTS (CHAPTERS 1..11 -> "Next Quest: ???")
-	local curStepIdx = tonumber(state.questStep) or 1
-	local curProg = tonumber(state.questProgress) or 0
-	local registeredClaimArrow = false
-
-	if curStepIdx <= #QuestConfig.Steps then
-		addSectionHeader(string.format("⭐ HARBOR TUTORIAL (STEP %d / %d — COMPLETE IN ORDER!)", curStepIdx, #QuestConfig.Steps), Palette.Colors.Highlight)
-		for i, step in ipairs(QuestConfig.Steps) do
-			order += 1
-			local isDone = i < curStepIdx
-			local isActive = i == curStepIdx
-			local row = ChunkyUI.createPanel({
-				name = "TutStep_" .. tostring(i),
-				size = UDim2.new(1, -6, 0, if isActive then 66 else 44),
-				position = UDim2.new(0, 0, 0, 0),
-				bgColor = if isActive then Color3.fromRGB(48, 56, 78) elseif isDone then Color3.fromRGB(28, 48, 36) else Palette.Colors.DarkInnerBg,
-				parent = missionsScroll,
-				zIndex = 27,
-			})
-			row.LayoutOrder = order
-			if isActive then
-				ChunkyUI.addStroke(row, 2.8, Palette.Colors.Highlight)
-			end
-
-			local statusGlyph = if isDone then "✅" elseif isActive then "▶" else "🔒"
-			local titleTxt = string.format("%s Step %d: %s", statusGlyph, i, step.title)
-			local rewardTxt = "+" .. Format.money(step.rewardMoney)
-				.. (if (step.rewardXp or 0) > 0 then (" | " .. tostring(step.rewardXp) .. "XP") else "")
-				.. (if step.rewardPearls and step.rewardPearls > 0 then (" +" .. tostring(step.rewardPearls) .. "🦪") else "")
-
-			ChunkyUI.createLabel({
-				name = "StepTitle",
-				text = titleTxt,
-				size = UDim2.new(1, -104, 0, 22),
-				position = UDim2.new(0, 10, 0, 6),
-				textColor = if isDone then Color3.fromRGB(142, 240, 158) elseif isActive then Color3.fromRGB(255, 255, 255) else Palette.Colors.DarkMutedText,
-				textSize = 14,
-				xAlign = Enum.TextXAlignment.Left,
-				parent = row,
+	local rewards = chosen.rewards or {}
+	if #rewards > 0 then
+		mState.missionInspRewardsRow.Visible = true
+		for idx, rw in ipairs(rewards) do
+			local tile = ChunkyUI.createInspectorStatTile({
+				name = "RewardTile_" .. tostring(idx),
+				label = rw.label,
+				value = rw.value,
+				valueColor = rw.color,
+				parent = mState.missionInspRewardsRow,
 				zIndex = 29,
-				stroke = isActive,
+				layoutOrder = idx,
 			})
-
-			ChunkyUI.createLabel({
-				name = "StepReward",
-				text = if isDone then "DONE" else rewardTxt,
-				size = UDim2.fromOffset(92, 22),
-				position = UDim2.new(1, -10, 0, 6),
-				anchorPoint = Vector2.new(1, 0),
-				textColor = if isDone then Palette.Colors.Success else Palette.Colors.Highlight,
-				textSize = 13,
-				xAlign = Enum.TextXAlignment.Right,
-				parent = row,
-				zIndex = 29,
-				stroke = true,
-			})
-
-			if isActive then
-				local pVal = math.min(curProg, step.target)
-				ChunkyUI.createLabel({
-					name = "StepPrompt",
-					text = string.format("%s (%d/%d)", step.prompt, pVal, step.target),
-					size = UDim2.new(1, -20, 0, 18),
-					position = UDim2.new(0, 10, 0, 28),
-					textColor = Palette.Colors.DarkMutedText,
-					textSize = 12,
-					xAlign = Enum.TextXAlignment.Left,
-					parent = row,
-					zIndex = 29,
-				})
-				local track = Instance.new("Frame")
-				track.Size = UDim2.new(1, -20, 0, 10)
-				track.Position = UDim2.new(0, 10, 1, -14)
-				track.BackgroundColor3 = Palette.Colors.DarkInnerBg
-				track.BorderSizePixel = 0
-				track.ZIndex = 29
-				track.Parent = row
-				ChunkyUI.addCorner(track, UDim.new(1, 0))
-				local fill = Instance.new("Frame")
-				fill.Size = UDim2.fromScale(math.clamp(pVal / math.max(1, step.target), 0, 1), 1)
-				fill.BackgroundColor3 = Palette.Colors.Success
-				fill.BorderSizePixel = 0
-				fill.ZIndex = 30
-				fill.Parent = track
-				ChunkyUI.addCorner(fill, UDim.new(1, 0))
-			end
+			tile.frame.Size = UDim2.new(1 / #rewards, -4, 1, 0)
 		end
 	else
-		local totalCh = #QuestConfig.StoryQuests
-		local sqIdx = math.max(1, math.floor(tonumber(state.storyQuestIndex) or 1))
-		local activeSq = QuestConfig.StoryQuests[sqIdx]
-
-		if activeSq then
-			local curLvl = math.max(1, math.floor(tonumber(state.level) or 1))
-			local sqProg, sqTarget, sqReady, sqLevelLocked = QuestConfig.getStoryProgress(activeSq, state)
-			addSectionHeader(string.format("📜 HARBOR QUEST (CHAPTER %d / %d)", activeSq.chapter, totalCh), Palette.Colors.Highlight)
-
-			order += 1
-			local row = ChunkyUI.createPanel({
-				name = "StoryQuestCard_" .. activeSq.id,
-				size = UDim2.new(1, -6, 0, 78),
-				position = UDim2.new(0, 0, 0, 0),
-				bgColor = if sqReady then Color3.fromRGB(30, 64, 42) elseif sqLevelLocked then Color3.fromRGB(46, 40, 62) else Color3.fromRGB(44, 54, 76),
-				parent = missionsScroll,
-				zIndex = 27,
-			})
-			row.LayoutOrder = order
-			ChunkyUI.addStroke(row, 2.8, if sqReady then Palette.Colors.Success elseif sqLevelLocked then Palette.Colors.HeaderPurple else Palette.Colors.Highlight)
-
-			local rewStr = Format.money(activeSq.rewardMoney)
-				.. " | " .. tostring(activeSq.rewardXp) .. "XP"
-				.. (if activeSq.rewardPearls > 0 then (" +" .. tostring(activeSq.rewardPearls) .. "🦪") else "")
-
-			ChunkyUI.createLabel({
-				name = "SQTitle",
-				text = string.format("%s Ch.%d: %s — %s", if sqLevelLocked then "🔒" else "📜", activeSq.chapter, activeSq.title, rewStr),
-				size = UDim2.new(1, -134, 0, 22),
-				position = UDim2.new(0, 12, 0, 6),
-				textColor = Color3.fromRGB(255, 255, 255),
-				textSize = 14,
-				xAlign = Enum.TextXAlignment.Left,
-				parent = row,
-				zIndex = 29,
-				stroke = true,
-			})
-
-			local subText = if sqLevelLocked
-				then string.format("Reach Player Level %d to unlock! (Lv.%d / Lv.%d) — %s", activeSq.minLevel, curLvl, activeSq.minLevel, activeSq.prompt)
-				else string.format("%s (%d/%d)", activeSq.prompt, sqProg, sqTarget)
-			ChunkyUI.createLabel({
-				name = "SQSub",
-				text = subText,
-				size = UDim2.new(1, -134, 0, 28),
-				position = UDim2.new(0, 12, 0, 28),
-				textColor = if sqLevelLocked then Color3.fromRGB(224, 198, 255) else Palette.Colors.DarkMutedText,
-				textSize = 12,
-				xAlign = Enum.TextXAlignment.Left,
-				parent = row,
-				zIndex = 29,
-			}).TextWrapped = true
-
-			local barFrac = if sqLevelLocked
-				then math.clamp(curLvl / math.max(1, activeSq.minLevel), 0, 1)
-				else math.clamp(sqProg / math.max(1, sqTarget), 0, 1)
-			local track = Instance.new("Frame")
-			track.Size = UDim2.new(1, -136, 0, 10)
-			track.Position = UDim2.new(0, 12, 1, -14)
-			track.BackgroundColor3 = Palette.Colors.DarkInnerBg
-			track.BorderSizePixel = 0
-			track.ZIndex = 29
-			track.Parent = row
-			ChunkyUI.addCorner(track, UDim.new(1, 0))
-			local fill = Instance.new("Frame")
-			fill.Size = UDim2.fromScale(barFrac, 1)
-			fill.BackgroundColor3 = if sqReady then Palette.Colors.Success elseif sqLevelLocked then Palette.Colors.HeaderPurple else Palette.Colors.Highlight
-			fill.BorderSizePixel = 0
-			fill.ZIndex = 30
-			fill.Parent = track
-			ChunkyUI.addCorner(fill, UDim.new(1, 0))
-
-			local claimBtn: TextButton
-			claimBtn = ChunkyUI.createGlossyButton({
-				name = "ClaimStoryQuestBtn",
-				text = if sqReady then "CLAIM!" elseif sqLevelLocked then ("LV." .. tostring(activeSq.minLevel)) else string.format("%d/%d", sqProg, sqTarget),
-				size = UDim2.fromOffset(108, 44),
-				position = UDim2.new(1, -10, 0.5, 0),
-				anchorPoint = Vector2.new(1, 0.5),
-				color = if sqReady then Palette.Colors.Success elseif sqLevelLocked then Color3.fromRGB(92, 68, 124) else Color3.fromRGB(72, 80, 96),
-				textSize = 14,
-				parent = row,
-				zIndex = 31,
-				onClick = function()
-					if sqLevelLocked then
-						ToastQueue.push({
-							text = string.format("🔒 Reach Lv.%d to unlock %s!", activeSq.minLevel, activeSq.title),
-							color = Palette.Colors.HeaderPurple,
-							duration = 2.2,
-							mergeKey = "StoryQuestLock",
-						})
-						return
-					end
-					if not sqReady then
-						ToastQueue.push({
-							text = string.format("📜 %s (%d/%d) — keep going!", activeSq.title, sqProg, sqTarget),
-							color = Palette.Colors.HeaderSky,
-							duration = 2.0,
-							mergeKey = "StoryQuestHint",
-						})
-						return
-					end
-					local now = os.clock()
-					if (now - (claimDebounceAt["StoryQuest"] or 0)) < 0.45 then
-						return
-					end
-					claimDebounceAt["StoryQuest"] = now
-					claimBtn.Text = "CLAIMING..."
-					EffectsController.playSound("MilestoneClaim")
-					Net.get("ClaimStoryQuest"):FireServer()
-				end,
-			})
-			if sqReady and not registeredClaimArrow then
-				registeredClaimArrow = true
-				UiArrowTutorial.registerTarget("MissionClaimBtn", claimBtn, "Left", "CLAIM!")
-			end
-		else
-			-- ALL 11 CHAPTERS COMPLETE -> Mystery "Next Quest: ???" Card!
-			addSectionHeader(string.format("🏆 ALL %d HARBOR CHAPTERS COMPLETE!", totalCh), Palette.Colors.Success)
-			order += 1
-			local mysteryCard = ChunkyUI.createPanel({
-				name = "NextQuestMysteryCard",
-				size = UDim2.new(1, -6, 0, 68),
-				position = UDim2.new(0, 0, 0, 0),
-				bgColor = Color3.fromRGB(36, 30, 56),
-				parent = missionsScroll,
-				zIndex = 27,
-			})
-			mysteryCard.LayoutOrder = order
-			ChunkyUI.addStroke(mysteryCard, 2.6, Color3.fromRGB(234, 194, 82))
-
-			ChunkyUI.createLabel({
-				name = "MysteryTitle",
-				text = "✨ Next Quest: ???",
-				size = UDim2.new(1, -24, 0, 26),
-				position = UDim2.new(0, 12, 0, 8),
-				textColor = Color3.fromRGB(255, 224, 112),
-				textSize = 17,
-				xAlign = Enum.TextXAlignment.Left,
-				parent = mysteryCard,
-				zIndex = 29,
-				stroke = true,
-			})
-			ChunkyUI.createLabel({
-				name = "MysterySub",
-				text = "You conquered every current Harbor Chapter! Stay tuned for the next mystery sea chapter — repeatable missions below stay active!",
-				size = UDim2.new(1, -24, 0, 28),
-				position = UDim2.new(0, 12, 0, 34),
-				textColor = Color3.fromRGB(214, 206, 240),
-				textSize = 12,
-				xAlign = Enum.TextXAlignment.Left,
-				parent = mysteryCard,
-				zIndex = 29,
-			}).TextWrapped = true
-		end
-
-		-- MESSINA MARITIME TRADING COMPANY QUEST TRACK (Unlocks at Lv. 12+)
-		local totalCq = #QuestConfig.CompanyQuests
-		local cqIdx = math.max(1, math.floor(tonumber(state.companyQuestIndex) or 1))
-		local activeCq = QuestConfig.CompanyQuests[cqIdx]
-		if activeCq then
-			local curLvl = math.max(1, math.floor(tonumber(state.level) or 1))
-			local cqProg, cqTarget, cqReady, cqLocked = QuestConfig.getCompanyProgress(activeCq, state)
-			addSectionHeader(string.format("⚓ MESSINA TRADING CO. (CONTRACT %d / %d)", activeCq.chapter, totalCq), Palette.Colors.HeaderSky)
-			order += 1
-			local cRow = ChunkyUI.createPanel({
-				name = "CompanyQuestCard_" .. activeCq.id,
-				size = UDim2.new(1, -6, 0, 78),
-				position = UDim2.new(0, 0, 0, 0),
-				bgColor = if cqReady then Color3.fromRGB(26, 68, 72) elseif cqLocked then Color3.fromRGB(40, 44, 58) else Color3.fromRGB(34, 54, 78),
-				parent = missionsScroll,
-				zIndex = 27,
-			})
-			cRow.LayoutOrder = order
-			ChunkyUI.addStroke(cRow, 2.8, if cqReady then Palette.Colors.Success elseif cqLocked then Palette.Colors.HeaderPurple else Palette.Colors.HeaderSky)
-
-			local cRew = Format.money(activeCq.rewardMoney)
-				.. " | " .. tostring(activeCq.rewardXp) .. "XP"
-				.. (if activeCq.rewardPearls > 0 then (" +" .. tostring(activeCq.rewardPearls) .. "🦪") else "")
-			ChunkyUI.createLabel({
-				name = "CQTitle",
-				text = string.format("%s Co.%d: %s — %s", if cqLocked then "🔒" else "⚓", activeCq.chapter, activeCq.title, cRew),
-				size = UDim2.new(1, -134, 0, 22),
-				position = UDim2.new(0, 12, 0, 6),
-				textColor = Color3.fromRGB(255, 255, 255),
-				textSize = 14,
-				xAlign = Enum.TextXAlignment.Left,
-				parent = cRow,
-				zIndex = 29,
-				stroke = true,
-			})
-			local cSub = if cqLocked
-				then string.format("Reach Lv.%d to unlock Messina Company Contracts! (%d/%d)", activeCq.minLevel, curLvl, activeCq.minLevel)
-				else string.format("%s (%d/%d)", activeCq.prompt, cqProg, cqTarget)
-			ChunkyUI.createLabel({
-				name = "CQSub",
-				text = cSub,
-				size = UDim2.new(1, -134, 0, 28),
-				position = UDim2.new(0, 12, 0, 28),
-				textColor = if cqLocked then Color3.fromRGB(210, 200, 255) else Palette.Colors.DarkMutedText,
-				textSize = 12,
-				xAlign = Enum.TextXAlignment.Left,
-				parent = cRow,
-				zIndex = 29,
-			}).TextWrapped = true
-
-			local cClaimBtn = ChunkyUI.createGlossyButton({
-				name = "ClaimCompanyQuestBtn",
-				text = if cqReady then "CLAIM!" elseif cqLocked then ("LV." .. tostring(activeCq.minLevel)) else string.format("%d/%d", cqProg, cqTarget),
-				size = UDim2.fromOffset(108, 44),
-				position = UDim2.new(1, -10, 0.5, 0),
-				anchorPoint = Vector2.new(1, 0.5),
-				color = if cqReady then Palette.Colors.Success elseif cqLocked then Color3.fromRGB(82, 74, 114) else Color3.fromRGB(62, 84, 106),
-				textSize = 14,
-				parent = cRow,
-				zIndex = 31,
-				onClick = function()
-					if cqLocked then
-						ToastQueue.push({ text = string.format("🔒 Reach Lv.%d to unlock Messina Trading Co.!", activeCq.minLevel), color = Palette.Colors.HeaderPurple, duration = 2.2 })
-						return
-					end
-					if not cqReady then
-						ToastQueue.push({ text = string.format("⚓ %s (%d/%d)", activeCq.prompt, cqProg, cqTarget), color = Palette.Colors.HeaderSky, duration = 2.2 })
-						return
-					end
-					EffectsController.playSound("MilestoneClaim")
-					Net.get("ClaimCompanyQuest"):FireServer()
-				end,
-			})
-			local _ = cClaimBtn
-		end
+		mState.missionInspRewardsRow.Visible = false
 	end
 
-	-- 2. DAILY REPEATABLE HARBOR MISSIONS (3× Completions per Mission per Day + 9/9 Daily Mastery Bonus!)
+	if chosen.ctaText and chosen.ctaText ~= "" then
+		mState.missionInspActionBtn.Visible = true
+		mState.missionInspActionBtn.Text = chosen.ctaText
+		mState.missionInspActionBtn.BackgroundColor3 = chosen.ctaColor or Palette.Colors.Success
+		mState.missionInspActionFn = chosen.ctaClick
+		mState.missionInspActionBtn.Active = (chosen.ctaClick ~= nil)
+	else
+		mState.missionInspActionBtn.Visible = false
+		mState.missionInspActionFn = nil
+	end
+
+	if chosen.previewSpec then
+		local model, viewDir, zoomMult = ShopPreviewBuilder.build(chosen.previewSpec)
+		if model then
+			local center, dist, baseDir = ChunkyUI.setViewportModel(mState.missionInspVp, model, viewDir, (zoomMult or 1) * 1.12)
+			ChunkyUI.bindViewportDragSpin(mState.missionInspVp, center, dist, baseDir)
+		end
+	end
+end
+
+local function rebuildMissionsPanel(state: any)
+	if not mState.missionsScroll or not missionsPanel then
+		return
+	end
+	mState.lastMissionsSignature = computeMissionsSignature(state)
+	local prevCanvasPos = mState.missionsScroll.CanvasPosition
+	UiArrowTutorial.unregisterTarget("MissionClaimBtn")
+	for _, ch in ipairs(mState.missionsScroll:GetChildren()) do
+		if ch:IsA("Frame") or ch:IsA("TextLabel") or ch:IsA("TextButton") then
+			ch:Destroy()
+		end
+	end
+	table.clear(mState.missionRows)
+
+	for tabId, tabHandle in pairs(mState.missionTabHandles) do
+		tabHandle.setActive(tabId == mState.activeMissionTab)
+	end
+
+	local curStepIdx = tonumber(state.questStep) or 1
+	local curProg = tonumber(state.questProgress) or 0
+	local curLvl = math.max(1, math.floor(tonumber(state.level) or 1))
+	local registeredClaimArrow = false
+
+	-- Check claimable badges for left rail dots
+	local sqIdx = math.max(1, math.floor(tonumber(state.storyQuestIndex) or 1))
+	local activeSq = QuestConfig.StoryQuests[sqIdx]
+	local cqIdx = math.max(1, math.floor(tonumber(state.companyQuestIndex) or 1))
+	local activeCq = QuestConfig.CompanyQuests[cqIdx]
+	local sqReadyGlobal = false
+	if activeSq and curStepIdx > #QuestConfig.Steps then
+		local _, _, rdy = QuestConfig.getStoryProgress(activeSq, state)
+		sqReadyGlobal = rdy
+	end
+	local cqReadyGlobal = false
+	if activeCq and curStepIdx > #QuestConfig.Steps then
+		local _, _, rdy = QuestConfig.getCompanyProgress(activeCq, state)
+		cqReadyGlobal = rdy
+	end
+	if mState.missionTabDots.Questlines then
+		mState.missionTabDots.Questlines.Visible = sqReadyGlobal or cqReadyGlobal
+	end
+
 	local maxDaily = QuestConfig.MaxDailyRepeats
+	local mMap = if type(state.missions) == "table" then state.missions else {}
+	local cMap = if type(state.missionCompletions) == "table" then state.missionCompletions else {}
+	local anyDailyReady = false
+	for _, m in ipairs(QuestConfig.RepeatableMissions) do
+		local doneToday = math.clamp(math.floor(tonumber(cMap[m.id]) or 0), 0, maxDaily)
+		local prog = math.min(m.target, tonumber(mMap[m.id]) or 0)
+		if doneToday < maxDaily and prog >= m.target then
+			anyDailyReady = true
+			break
+		end
+	end
+	if mState.missionTabDots.Dailies then
+		mState.missionTabDots.Dailies.Visible = anyDailyReady
+	end
+
 	local resetSec = QuestConfig.getSecondsUntilDailyMissionReset()
 	local rHrs = math.floor(resetSec / 3600)
 	local rMins = math.floor((resetSec % 3600) / 60)
-	addSectionHeader(string.format("🎯 DAILY HARBOR MISSIONS (3×/DAY • Resets in %dh %02dm)", rHrs, rMins), Palette.Colors.HeaderSky)
 
-	local mMap = if type(state.missions) == "table" then state.missions else {}
-	local cMap = if type(state.missionCompletions) == "table" then state.missionCompletions else {}
-	local totalDailyDone = 0
-	local totalDailyCap = #QuestConfig.RepeatableMissions * maxDaily
-	for _, m in ipairs(QuestConfig.RepeatableMissions) do
-		totalDailyDone += math.clamp(math.floor(tonumber(cMap[m.id]) or 0), 0, maxDaily)
+	local function trackGuideTarget(targetName: string, toastMsg: string, col: Color3?)
+		UIState.closeMenu()
+		QuestController.showCustomGuide(targetName, toastMsg, col or Palette.Colors.Success)
 	end
-	local allDailyDone = (totalDailyDone >= totalDailyCap)
 
-	-- Daily 9/9 All-Missions Mastery Bonus Banner
-	order += 1
-	local bonusCfg = QuestConfig.DailyAllCompleteBonus
-	local masteryCard = ChunkyUI.createPanel({
-		name = "DailyMasteryBonusCard",
-		size = UDim2.new(1, -6, 0, 38),
-		position = UDim2.new(0, 0, 0, 0),
-		bgColor = if allDailyDone then Color3.fromRGB(48, 42, 18) else Palette.Colors.DarkInnerBg,
-		rimColor = if allDailyDone then Palette.Colors.HeaderGold else Palette.Colors.HarborBrass,
-		strokeThickness = 2.0,
-		parent = missionsScroll,
-		zIndex = 27,
+	local function addSelectableMissionCard(opts: {
+		key: string,
+		order: number,
+		height: number,
+		bgColor: Color3?,
+		borderColor: Color3?,
+		iconSpec: ShopPreviewBuilder.PreviewSpec?,
+		icon3D: string?,
+		pillText: string?,
+		pillColor: Color3?,
+		title: string,
+		sub: string,
+		progCur: number?,
+		progTgt: number?,
+		btnText: string?,
+		btnColor: Color3?,
+		btnClick: (() -> ())?,
+		registerTutorial: boolean?,
+		inspData: any,
 	})
-	masteryCard.LayoutOrder = order
-	ChunkyUI.createLabel({
-		name = "MasteryText",
-		text = if allDailyDone
-			then string.format("🏆 ALL %d/%d DAILY MISSIONS COMPLETE! (+%s + %d🦪 Bonus Claimed!)", totalDailyCap, totalDailyCap, Format.money(bonusCfg.money), bonusCfg.pearls)
-			else string.format("🏆 Daily Mastery Bonus (%d/%d): Finish all 3×3 missions for +%s + %d🦪!", totalDailyDone, totalDailyCap, Format.money(bonusCfg.money), bonusCfg.pearls),
-		size = UDim2.new(1, -18, 1, -6),
-		position = UDim2.new(0, 9, 0, 3),
-		textColor = if allDailyDone then Color3.fromRGB(255, 240, 148) else Palette.Colors.SailCream,
-		textSize = 11,
-		font = Palette.Fonts.Heading,
-		parent = masteryCard,
-		zIndex = 28,
-		stroke = true,
-	}).TextWrapped = true
-
-	for _, m in ipairs(QuestConfig.RepeatableMissions) do
-		order += 1
-		local doneToday = math.clamp(math.floor(tonumber(cMap[m.id]) or 0), 0, maxDaily)
-		local dailyFinished = doneToday >= maxDaily
-		local prog = if dailyFinished then m.target else math.min(m.target, tonumber(mMap[m.id]) or 0)
-		local ready = (not dailyFinished) and (prog >= m.target)
-		local row = ChunkyUI.createPanel({
-			name = "Mission_" .. m.id,
-			size = UDim2.new(1, -6, 0, 66),
-			position = UDim2.new(0, 0, 0, 0),
-			bgColor = if dailyFinished
-				then Color3.fromRGB(40, 38, 22)
-				elseif ready then Color3.fromRGB(32, 62, 42)
-				else Palette.Colors.DarkCardBg,
-			parent = missionsScroll,
+		local card = ChunkyUI.createModalCard({
+			name = "MissionRow_" .. opts.key,
+			size = UDim2.new(1, -4, 0, opts.height),
+			bgColor = opts.bgColor or Palette.HarborModal.CardBg,
+			borderColor = opts.borderColor or Palette.HarborModal.CardBorder,
+			parent = mState.missionsScroll,
 			zIndex = 27,
+			clickable = true,
+			onClick = function()
+				mState.selectedMissionKey = opts.key
+				applyMissionInspector(opts.key)
+			end,
 		})
-		row.LayoutOrder = order
-		if dailyFinished then
-			ChunkyUI.addStroke(row, 2.2, Palette.Colors.HeaderGold)
-		elseif ready then
-			ChunkyUI.addStroke(row, 2.6, Palette.Colors.Success)
+		card.frame.LayoutOrder = opts.order
+		table.insert(mState.missionRows, { key = opts.key, card = card, data = opts.inspData })
+
+		local leftPad = 12
+		if opts.iconSpec then
+			local th = Instance.new("Frame")
+			th.Name = "Thumb"
+			th.Size = UDim2.fromOffset(54, 54)
+			th.Position = UDim2.new(0, 10, 0.5, 0)
+			th.AnchorPoint = Vector2.new(0, 0.5)
+			th.BackgroundColor3 = Palette.HarborModal.CardDark
+			th.ZIndex = 28
+			th.Parent = card.frame
+			ChunkyUI.addCorner(th, UDim.new(0, 7))
+			ChunkyUI.addStroke(th, 1.2, opts.borderColor or Palette.HarborModal.CardBorder)
+			local vp = Instance.new("ViewportFrame")
+			vp.Size = UDim2.fromScale(1, 1)
+			vp.BackgroundTransparency = 1
+			vp.ZIndex = 29
+			vp.Parent = th
+			local m, d, z = ShopPreviewBuilder.build(opts.iconSpec)
+			if m then
+				ChunkyUI.setViewportModel(vp, m, d, z)
+			end
+			leftPad = 72
+		elseif opts.icon3D then
+			local th = Instance.new("Frame")
+			th.Name = "Icon3D"
+			th.Size = UDim2.fromOffset(44, 44)
+			th.Position = UDim2.new(0, 10, 0.5, 0)
+			th.AnchorPoint = Vector2.new(0, 0.5)
+			th.BackgroundColor3 = Palette.HarborModal.CardDark
+			th.ZIndex = 28
+			th.Parent = card.frame
+			ChunkyUI.addCorner(th, UDim.new(0, 7))
+			ChunkyUI.attachHudIcon3D(th, opts.icon3D, UDim2.fromScale(0.86, 0.86), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), 29)
+			leftPad = 62
 		end
 
-		local curLvl = math.max(1, math.floor(tonumber(state.level) or 1))
-		local rewardStr = Format.money(QuestConfig.getScaledMissionMoney(m.rewardMoney, curLvl))
-			.. (if (m.rewardXp or 0) > 0 then (" | " .. tostring(m.rewardXp) .. "XP") else "")
-			.. (if m.rewardPearls > 0 then (" + " .. tostring(m.rewardPearls) .. "🦪") else "")
-		local roundTag = if dailyFinished
-			then string.format("✓ %d/%d DONE", maxDaily, maxDaily)
-			else string.format("Round %d/%d", doneToday + 1, maxDaily)
-		ChunkyUI.createLabel({
-			name = "MTitle",
-			text = string.format("%s [%s] — %s", m.title, roundTag, rewardStr),
-			size = UDim2.new(1, -132, 0, 22),
-			position = UDim2.new(0, 12, 0, 6),
-			textColor = if dailyFinished then Color3.fromRGB(255, 232, 138) else Color3.fromRGB(255, 255, 255),
+		local rightPad = if opts.btnText and opts.btnText ~= "" then 106 else 14
+		local titleY = 8
+		if opts.pillText then
+			local pill = Instance.new("TextLabel")
+			pill.Name = "Pill"
+			pill.AutomaticSize = Enum.AutomaticSize.X
+			pill.Size = UDim2.fromOffset(0, 16)
+			pill.Position = UDim2.new(0, leftPad, 0, 8)
+			pill.BackgroundColor3 = opts.pillColor or Color3.fromRGB(124, 92, 34)
+			pill.FontFace = Palette.Fonts.Body
+			pill.TextSize = 9
+			pill.TextColor3 = Color3.new(1, 1, 1)
+			pill.Text = "  " .. opts.pillText .. "  "
+			pill.ZIndex = 28
+			pill.Parent = card.frame
+			ChunkyUI.addCorner(pill, UDim.new(0, 4))
+			titleY = 26
+		end
+
+		local tLbl = ChunkyUI.createLabel({
+			name = "Title",
+			text = opts.title,
+			size = UDim2.new(1, -(leftPad + rightPad), 0, 20),
+			position = UDim2.new(0, leftPad, 0, titleY),
+			textColor = Color3.new(1, 1, 1),
 			textSize = 13,
+			font = Palette.Fonts.Body,
 			xAlign = Enum.TextXAlignment.Left,
-			parent = row,
-			zIndex = 29,
-			stroke = true,
-		}).TextTruncate = Enum.TextTruncate.AtEnd
-
-		ChunkyUI.createLabel({
-			name = "MSub",
-			text = if dailyFinished
-				then string.format("Completed all %d/%d rounds today! Resets in %dh %02dm.", maxDaily, maxDaily, rHrs, rMins)
-				else string.format("%s (%d/%d)", m.prompt, prog, m.target),
-			size = UDim2.new(1, -132, 0, 18),
-			position = UDim2.new(0, 12, 0, 28),
-			textColor = if dailyFinished then Color3.fromRGB(224, 212, 168) else Palette.Colors.DarkMutedText,
-			textSize = 12,
-			xAlign = Enum.TextXAlignment.Left,
-			parent = row,
-			zIndex = 29,
+			parent = card.frame,
+			zIndex = 28,
 		})
+		tLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
-		local track = Instance.new("Frame")
-		track.Size = UDim2.new(1, -134, 0, 10)
-		track.Position = UDim2.new(0, 12, 1, -14)
-		track.BackgroundColor3 = Palette.Colors.DarkInnerBg
-		track.BorderSizePixel = 0
-		track.ZIndex = 29
-		track.Parent = row
-		ChunkyUI.addCorner(track, UDim.new(1, 0))
-		local fill = Instance.new("Frame")
-		fill.Size = UDim2.fromScale(math.clamp(prog / math.max(1, m.target), 0, 1), 1)
-		fill.BackgroundColor3 = if dailyFinished
-			then Palette.Colors.HeaderGold
-			elseif ready then Palette.Colors.Success
-			else Palette.Colors.HeaderSky
-		fill.BorderSizePixel = 0
-		fill.ZIndex = 30
-		fill.Parent = track
-		ChunkyUI.addCorner(fill, UDim.new(1, 0))
+		local sLbl = ChunkyUI.createLabel({
+			name = "Sub",
+			text = opts.sub,
+			size = UDim2.new(1, -(leftPad + rightPad), 0, 16),
+			position = UDim2.new(0, leftPad, 0, titleY + 20),
+			textColor = Palette.HarborModal.MutedSlate,
+			textSize = 11,
+			font = Palette.Fonts.Body,
+			xAlign = Enum.TextXAlignment.Left,
+			parent = card.frame,
+			zIndex = 28,
+		})
+		sLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
-		local btn: TextButton
-		btn = ChunkyUI.createGlossyButton({
-			name = "ClaimMissionBtn",
-			text = if dailyFinished then "✓ DONE" elseif ready then "CLAIM!" else string.format("%d/%d", prog, m.target),
-			size = UDim2.fromOffset(104, 42),
-			position = UDim2.new(1, -10, 0.5, 0),
-			anchorPoint = Vector2.new(1, 0.5),
-			color = if dailyFinished
-				then Color3.fromRGB(118, 96, 36)
-				elseif ready then Palette.Colors.Success
-				else Color3.fromRGB(72, 80, 96),
-			textSize = 14,
-			parent = row,
-			zIndex = 31,
-			onClick = function()
-				if dailyFinished then
-					ToastQueue.push({
-						text = string.format("✓ %s is finished for today (%d/%d)! Resets in %dh %02dm.", m.title, maxDaily, maxDaily, rHrs, rMins),
-						color = Palette.Colors.HeaderGold,
-						duration = 2.2,
-						mergeKey = "MissionHint_" .. m.id,
-					})
-					return
+		if opts.progCur ~= nil and opts.progTgt ~= nil then
+			local trk = Instance.new("Frame")
+			trk.Size = UDim2.new(1, -(leftPad + rightPad), 0, 7)
+			trk.Position = UDim2.new(0, leftPad, 1, -12)
+			trk.BackgroundColor3 = Palette.HarborModal.CardDark
+			trk.BorderSizePixel = 0
+			trk.ClipsDescendants = true
+			trk.ZIndex = 28
+			trk.Parent = card.frame
+			ChunkyUI.addCorner(trk, UDim.new(1, 0))
+			local fl = Instance.new("Frame")
+			local frac = math.clamp(opts.progCur / math.max(1, opts.progTgt), 0, 1)
+			fl.Size = UDim2.fromScale(frac, 1)
+			fl.BackgroundColor3 = if frac >= 1 then Palette.Colors.Success else Palette.Colors.HeaderSky
+			fl.BorderSizePixel = 0
+			fl.ZIndex = 29
+			fl.Parent = trk
+		end
+
+		if opts.btnText and opts.btnText ~= "" then
+			local actBtn = ChunkyUI.createGlossyButton({
+				name = "ActionBtn",
+				text = opts.btnText,
+				size = UDim2.fromOffset(92, 32),
+				position = UDim2.new(1, -10, 0.5, 0),
+				anchorPoint = Vector2.new(1, 0.5),
+				color = opts.btnColor or Palette.Colors.HeaderSky,
+				font = Palette.Fonts.Body,
+				textSize = 11,
+				parent = card.frame,
+				zIndex = 29,
+				onClick = function()
+					mState.selectedMissionKey = opts.key
+					applyMissionInspector(opts.key)
+					if opts.btnClick then
+						opts.btnClick()
+					end
+				end,
+			})
+			if opts.registerTutorial and not registeredClaimArrow then
+				registeredClaimArrow = true
+				UiArrowTutorial.registerTarget("MissionClaimBtn", actBtn, "Left", "CLAIM!")
+			end
+		end
+	end
+
+	local showBreadcrumb = (mState.activeMissionTab == "Questlines" and curStepIdx > #QuestConfig.Steps and mState.selectedQuestlineId ~= nil)
+	mState.missionBreadcrumbBar.Visible = showBreadcrumb
+	mState.missionsScroll.Position = UDim2.new(0, 0, 0, if showBreadcrumb then 56 else 22)
+	mState.missionsScroll.Size = UDim2.new(0.56, -6, 1, if showBreadcrumb then -56 else -22)
+	mState.missionLeftHeaderLbl.Position = UDim2.new(0, 0, 0, if showBreadcrumb then 36 else 0)
+
+	if mState.activeMissionTab == "Questlines" then
+		if curStepIdx <= #QuestConfig.Steps then
+			if missionsPanel.headerBadgeLabel then
+				missionsPanel.headerBadgeLabel.Text = string.format("  Harbor Tutorial • Step %d/%d  ", curStepIdx, #QuestConfig.Steps)
+			end
+			mState.missionLeftHeaderLbl.Text = string.format("HARBOR TUTORIAL (STEP %d / %d)", curStepIdx, #QuestConfig.Steps)
+			for i, step in ipairs(QuestConfig.Steps) do
+				local isDone = i < curStepIdx
+				local isActive = i == curStepIdx
+				local pVal = if isDone then step.target elseif isActive then math.min(curProg, step.target) else 0
+				local rwList = {
+					{ label = "💰 Coins", value = "+" .. Format.money(step.rewardMoney), color = Color3.fromRGB(116, 236, 168) },
+					{ label = "⭐ XP", value = tostring(step.rewardXp or 0) .. " XP", color = Color3.fromRGB(168, 226, 255) },
+				}
+				if step.rewardPearls and step.rewardPearls > 0 then
+					table.insert(rwList, { label = "🦪 Pearls", value = "+" .. tostring(step.rewardPearls), color = Color3.fromRGB(224, 182, 255) })
 				end
-				if not ready then
-					ToastQueue.push({
-						text = string.format("🎯 %s (%d/%d • Round %d/%d) — finish to claim!", m.title, prog, m.target, doneToday + 1, maxDaily),
-						color = Palette.Colors.HeaderSky,
-						duration = 2.0,
-						mergeKey = "MissionHint_" .. m.id,
-					})
-					return
+				addSelectableMissionCard({
+					key = "Tut_" .. tostring(i),
+					order = i,
+					height = 76,
+					bgColor = if isDone then Color3.fromRGB(26, 56, 40) else Palette.HarborModal.CardBg,
+					borderColor = if isActive then Palette.HarborModal.BrassGold elseif isDone then Palette.Colors.Success else Palette.HarborModal.CardBorder,
+					icon3D = if isActive then "QuestScroll" else "MissionCrate",
+					pillText = if isDone then "COMPLETED" elseif isActive then "IN PROGRESS" else "LOCKED",
+					pillColor = if isDone then Palette.Colors.Success elseif isActive then Palette.HarborModal.BrassGold else Palette.HarborModal.SlatePanel,
+					title = string.format("Step %d: %s", i, step.title),
+					sub = step.prompt,
+					progCur = pVal,
+					progTgt = step.target,
+					btnText = if isDone then "DONE" elseif isActive then "TRACK" else "LOCKED",
+					btnColor = if isDone then Palette.Colors.Success elseif isActive then Palette.Colors.HeaderSky else Palette.HarborModal.SlatePanel,
+					btnClick = if isActive then function()
+						trackGuideTarget(step.arrowTarget, "🧭 Follow the arrow: " .. step.prompt, Palette.Colors.Highlight)
+					end else nil,
+					inspData = {
+						inspHeader = "TUTORIAL STEP " .. tostring(i),
+						title = step.title,
+						badgeText = if isDone then "COMPLETED" elseif isActive then "ACTIVE STEP" else "LOCKED",
+						badgeBg = if isDone then Palette.Colors.Success else Color3.fromRGB(124, 92, 34),
+						desc = step.prompt,
+						progCur = pVal,
+						progTgt = step.target,
+						rewards = rwList,
+						previewSpec = { kind = "QuestDiorama", id = "DailyPier" },
+						ctaText = if isActive then "TRACK WAYPOINT" else nil,
+						ctaColor = Palette.Colors.Success,
+						ctaClick = if isActive then function()
+							trackGuideTarget(step.arrowTarget, "🧭 Follow the arrow: " .. step.prompt, Palette.Colors.Highlight)
+						end else nil,
+					},
+				})
+			end
+		elseif mState.selectedQuestlineId == nil then
+			if missionsPanel.headerBadgeLabel then
+				missionsPanel.headerBadgeLabel.Text = "  2 Active Questlines  "
+			end
+			mState.missionLeftHeaderLbl.Text = "SELECT QUESTLINE (2)"
+
+			local totalCh = #QuestConfig.StoryQuests
+			local sqProg, sqTarget, sqReady = 0, 1, false
+			if activeSq then
+				sqProg, sqTarget, sqReady = QuestConfig.getStoryProgress(activeSq, state)
+			end
+			local sqTitle = if activeSq then string.format("Ch.%d %s", activeSq.chapter, activeSq.shortTitle) else "All Chapters Complete!"
+			local sqDiorama = if activeSq and string.find(activeSq.id, "Coral") then "CoralBayChapter" else "HarborStory"
+			local sqRewards = if activeSq
+				then {
+					{ label = "💰 Coins", value = Format.money(activeSq.rewardMoney), color = Color3.fromRGB(116, 236, 168) },
+					{ label = "⭐ XP", value = tostring(activeSq.rewardXp) .. " XP", color = Color3.fromRGB(168, 226, 255) },
+					{ label = "🦪 Pearls", value = "+" .. tostring(activeSq.rewardPearls), color = Color3.fromRGB(224, 182, 255) },
+				}
+				else {}
+			addSelectableMissionCard({
+				key = "QL_HarborStory",
+				order = 1,
+				height = 98,
+				borderColor = if sqReady then Palette.Colors.Success else Palette.HarborModal.BrassGold,
+				iconSpec = { kind = "QuestDiorama", id = sqDiorama },
+				pillText = "MAIN STORY",
+				pillColor = Color3.fromRGB(134, 96, 32),
+				title = "Harbor Story Quest",
+				sub = "Current: " .. sqTitle,
+				progCur = math.min(sqIdx - 1, totalCh),
+				progTgt = totalCh,
+				btnText = "CHAPTERS >",
+				btnColor = Palette.Colors.HeaderSky,
+				btnClick = function()
+					mState.selectedQuestlineId = "HarborStory"
+					mState.selectedMissionKey = nil
+					rebuildMissionsPanel(State.get())
+				end,
+				inspData = {
+					inspHeader = "HARBOR STORY CHAPTERS",
+					title = if activeSq then string.format("Ch.%d: %s", activeSq.chapter, activeSq.title) else "All Harbor Chapters Complete!",
+					badgeText = string.format("CHAPTER %d / %d", math.min(sqIdx, totalCh), totalCh),
+					desc = if activeSq then activeSq.prompt else "All chapters completed! Check Dailies & Bounties.",
+					progCur = if activeSq then sqProg else totalCh,
+					progTgt = if activeSq then sqTarget else totalCh,
+					rewards = sqRewards,
+					previewSpec = { kind = "QuestDiorama", id = sqDiorama },
+					ctaText = if sqReady then "CLAIM REWARD" elseif activeSq then "VIEW CHAPTERS >" else nil,
+					ctaColor = if sqReady then Palette.Colors.Success else Palette.Colors.HeaderSky,
+					ctaClick = if sqReady then function()
+						EffectsController.playSound("MilestoneClaim")
+						Net.get("ClaimStoryQuest"):FireServer()
+					end else function()
+						mState.selectedQuestlineId = "HarborStory"
+						mState.selectedMissionKey = nil
+						rebuildMissionsPanel(State.get())
+					end,
+				},
+			})
+
+			local totalCq = #QuestConfig.CompanyQuests
+			local cqProg, cqTarget, cqReady = 0, 1, false
+			if activeCq then
+				cqProg, cqTarget, cqReady = QuestConfig.getCompanyProgress(activeCq, state)
+			end
+			local cqTitle = if activeCq then string.format("Co.%d %s", activeCq.chapter, activeCq.shortTitle) else "All Contracts Complete!"
+			local cqRewards = if activeCq
+				then {
+					{ label = "💰 Coins", value = Format.money(activeCq.rewardMoney), color = Color3.fromRGB(116, 236, 168) },
+					{ label = "⭐ XP", value = tostring(activeCq.rewardXp) .. " XP", color = Color3.fromRGB(168, 226, 255) },
+					{ label = "🦪 Pearls", value = "+" .. tostring(activeCq.rewardPearls), color = Color3.fromRGB(224, 182, 255) },
+				}
+				else {}
+			addSelectableMissionCard({
+				key = "QL_MessinaCompany",
+				order = 2,
+				height = 98,
+				borderColor = if cqReady then Palette.Colors.Success else Palette.Colors.HeaderSky,
+				iconSpec = { kind = "QuestDiorama", id = "MessinaCompany" },
+				pillText = "CONTRACT",
+				pillColor = Color3.fromRGB(36, 98, 134),
+				title = "Messina Trading Co.",
+				sub = "Current: " .. cqTitle,
+				progCur = math.min(cqIdx - 1, totalCq),
+				progTgt = totalCq,
+				btnText = "CONTRACTS >",
+				btnColor = Palette.Colors.HeaderSky,
+				btnClick = function()
+					mState.selectedQuestlineId = "MessinaCompany"
+					mState.selectedMissionKey = nil
+					rebuildMissionsPanel(State.get())
+				end,
+				inspData = {
+					inspHeader = "MESSINA CONTRACTS",
+					title = if activeCq then string.format("Co.%d: %s", activeCq.chapter, activeCq.title) else "All Messina Contracts Complete!",
+					badgeText = string.format("CONTRACT %d / %d", math.min(cqIdx, totalCq), totalCq),
+					badgeBg = Color3.fromRGB(36, 86, 128),
+					desc = if activeCq then activeCq.prompt else "Partner status achieved with Messina Trading Co.!",
+					progCur = if activeCq then cqProg else totalCq,
+					progTgt = if activeCq then cqTarget else totalCq,
+					rewards = cqRewards,
+					previewSpec = { kind = "QuestDiorama", id = "MessinaCompany" },
+					ctaText = if cqReady then "CLAIM REWARD" elseif activeCq then "VIEW CONTRACTS >" else nil,
+					ctaColor = if cqReady then Palette.Colors.Success else Palette.Colors.HeaderSky,
+					ctaClick = if cqReady then function()
+						EffectsController.playSound("MilestoneClaim")
+						Net.get("ClaimCompanyQuest"):FireServer()
+					end else function()
+						mState.selectedQuestlineId = "MessinaCompany"
+						mState.selectedMissionKey = nil
+						rebuildMissionsPanel(State.get())
+					end,
+				},
+			})
+		else
+			local isStory = (mState.selectedQuestlineId == "HarborStory")
+			local qList = if isStory then QuestConfig.StoryQuests else QuestConfig.CompanyQuests
+			local curIdx = if isStory then sqIdx else cqIdx
+			local totalN = #qList
+			if missionsPanel.headerBadgeLabel then
+				missionsPanel.headerBadgeLabel.Text = string.format("  %s • %d/%d  ", if isStory then "Harbor Story" else "Messina Co.", math.min(curIdx, totalN), totalN)
+			end
+			mState.missionBreadcrumbLbl.Text = if isStory then "Questlines / Harbor Story Quest" else "Questlines / Messina Trading Co."
+			mState.missionBreadcrumbProgLbl.Text = string.format("%s %d / %d", if isStory then "CHAPTER" else "CONTRACT", math.min(curIdx, totalN), totalN)
+			mState.missionBreadcrumbFill.Size = UDim2.fromScale(math.clamp((curIdx - 1) / math.max(1, totalN), 0, 1), 1)
+			mState.missionLeftHeaderLbl.Text = if isStory then "CHAPTER LIST" else "CONTRACT LIST"
+
+			for idx, q in ipairs(qList) do
+				if mState.missionSearchQuery ~= "" and not string.find(string.lower(q.title .. " " .. q.prompt), mState.missionSearchQuery, 1, true) then
+					continue
 				end
+				local isDone = idx < curIdx
+				local isActive = (idx == curIdx)
+				local prog, tgt, ready, lvlLocked = 0, q.target, false, (curLvl < q.minLevel)
+				if isActive then
+					if isStory then
+						prog, tgt, ready, lvlLocked = QuestConfig.getStoryProgress(q, state)
+					else
+						prog, tgt, ready, lvlLocked = QuestConfig.getCompanyProgress(q, state)
+					end
+				elseif isDone then
+					prog = q.target
+				end
+				local qDiorama = if not isStory then "MessinaCompany" elseif string.find(q.id, "Coral") then "CoralBayChapter" else "HarborStory"
+				local guideTarget = if q.npcId then tostring(q.npcId) elseif string.find(q.id, "Coral") then "CoralBayIsland" else "ShopStall"
+				local rwList = {
+					{ label = "💰 Coins", value = Format.money(q.rewardMoney), color = Color3.fromRGB(116, 236, 168) },
+					{ label = "⭐ XP", value = tostring(q.rewardXp) .. " XP", color = Color3.fromRGB(168, 226, 255) },
+					{ label = "🦪 Pearls", value = "+" .. tostring(q.rewardPearls), color = Color3.fromRGB(224, 182, 255) },
+				}
+				local ctaTxt = if isDone then "COMPLETED" elseif ready then "CLAIM REWARD" elseif isActive and not lvlLocked then "TRACK WAYPOINT" else ("LOCKED (LV." .. tostring(q.minLevel) .. ")")
+				local ctaCol = if ready then Palette.Colors.Success elseif isActive and not lvlLocked then Palette.Colors.HeaderSky else Palette.HarborModal.SlatePanel
+				local ctaFn: (() -> ())? = nil
+				if ready then
+					ctaFn = function()
+						EffectsController.playSound("MilestoneClaim")
+						if isStory then
+							Net.get("ClaimStoryQuest"):FireServer()
+						else
+							Net.get("ClaimCompanyQuest"):FireServer()
+						end
+					end
+				elseif isActive and not lvlLocked then
+					ctaFn = function()
+						trackGuideTarget(guideTarget, "🧭 Tracking: " .. q.prompt, Palette.Colors.Highlight)
+					end
+				end
+
+				addSelectableMissionCard({
+					key = "Ch_" .. q.id,
+					order = idx,
+					height = if isActive then 82 else 64,
+					bgColor = if isDone then Color3.fromRGB(24, 48, 38) else Palette.HarborModal.CardBg,
+					borderColor = if ready then Palette.Colors.Success elseif isActive then Palette.HarborModal.BrassGold else Palette.HarborModal.CardBorder,
+					iconSpec = if isActive then { kind = "QuestDiorama", id = qDiorama } else nil,
+					pillText = if isDone then "✓ COMPLETED" elseif ready then "READY TO CLAIM" elseif isActive then "IN PROGRESS" else ("LOCKED • LV." .. tostring(q.minLevel)),
+					pillColor = if isDone then Palette.Colors.Success elseif ready then Palette.Colors.Success elseif isActive then Color3.fromRGB(36, 118, 128) else Palette.HarborModal.SlatePanel,
+					title = string.format("%s.%d: %s", if isStory then "Ch" else "Co", q.chapter, q.title),
+					sub = if isDone then "Completed" elseif isActive then q.prompt else ("Unlocks at Player Level " .. tostring(q.minLevel)),
+					progCur = if isActive then prog else nil,
+					progTgt = if isActive then tgt else nil,
+					btnText = if ready then "CLAIM!" elseif isDone then "DONE" elseif isActive then ">" else "🔒",
+					btnColor = if ready then Palette.Colors.Success elseif isDone then Color3.fromRGB(36, 98, 66) else Palette.HarborModal.SlatePanel,
+					btnClick = ctaFn,
+					registerTutorial = ready,
+					inspData = {
+						inspHeader = string.format("DETAILS - %s.%d", if isStory then "CH" else "CO", q.chapter),
+						title = q.title,
+						badgeText = string.format("%s • %s %d", if isStory then "MAIN STORY" else "MESSINA CO.", if isStory then "CHAPTER" else "CONTRACT", q.chapter),
+						desc = q.prompt,
+						progCur = prog,
+						progTgt = tgt,
+						rewards = rwList,
+						previewSpec = { kind = "QuestDiorama", id = qDiorama },
+						ctaText = ctaTxt,
+						ctaColor = ctaCol,
+						ctaClick = ctaFn,
+					},
+				})
+				if isActive and mState.selectedMissionKey == nil then
+					mState.selectedMissionKey = "Ch_" .. q.id
+				end
+			end
+		end
+	elseif mState.activeMissionTab == "Dailies" then
+		if missionsPanel.headerBadgeLabel then
+			missionsPanel.headerBadgeLabel.Text = string.format("  Resets in %dh %02dm  ", rHrs, rMins)
+		end
+		mState.missionLeftHeaderLbl.Text = "DAILY HARBOR MISSIONS (3×/DAY)"
+
+		local totalDailyDone = 0
+		local totalDailyCap = #QuestConfig.RepeatableMissions * maxDaily
+		for _, m in ipairs(QuestConfig.RepeatableMissions) do
+			totalDailyDone += math.clamp(math.floor(tonumber(cMap[m.id]) or 0), 0, maxDaily)
+		end
+		local allDailyDone = (totalDailyDone >= totalDailyCap)
+		local bonusCfg = QuestConfig.DailyAllCompleteBonus
+		local masteryCard = ChunkyUI.createModalCard({
+			name = "DailyMasteryBonusCard",
+			size = UDim2.new(1, -4, 0, 58),
+			bgColor = Palette.HarborModal.CardGold,
+			borderColor = Palette.HarborModal.BrassGold,
+			parent = mState.missionsScroll,
+			zIndex = 27,
+		})
+		masteryCard.frame.LayoutOrder = 0
+		ChunkyUI.attachHudIcon3D(masteryCard.frame, "Ranks", UDim2.fromOffset(36, 36), UDim2.new(0, 10, 0.5, 0), Vector2.new(0, 0.5), 28)
+		ChunkyUI.createLabel({
+			name = "MasteryTitle",
+			text = string.format("Daily Mastery Bonus (%d/%d)", totalDailyDone, totalDailyCap),
+			size = UDim2.new(1, -60, 0, 18),
+			position = UDim2.new(0, 54, 0, 6),
+			textColor = Color3.fromRGB(255, 232, 152),
+			textSize = 13,
+			font = Palette.Fonts.Body,
+			xAlign = Enum.TextXAlignment.Left,
+			parent = masteryCard.frame,
+			zIndex = 28,
+		})
+		ChunkyUI.createLabel({
+			name = "MasterySub",
+			text = if allDailyDone
+				then string.format("All %d/%d complete! (+%s + %d Pearls claimed)", totalDailyCap, totalDailyCap, Format.money(bonusCfg.money), bonusCfg.pearls)
+				else string.format("Finish all 3×3 missions for +%s + %d Pearls!", Format.money(bonusCfg.money), bonusCfg.pearls),
+			size = UDim2.new(1, -60, 0, 16),
+			position = UDim2.new(0, 54, 0, 24),
+			textColor = Color3.new(1, 1, 1),
+			textSize = 10,
+			font = Palette.Fonts.Body,
+			xAlign = Enum.TextXAlignment.Left,
+			parent = masteryCard.frame,
+			zIndex = 28,
+		})
+		local mBar = Instance.new("Frame")
+		mBar.Size = UDim2.new(1, -64, 0, 6)
+		mBar.Position = UDim2.new(0, 54, 1, -10)
+		mBar.BackgroundColor3 = Palette.HarborModal.CardDark
+		mBar.BorderSizePixel = 0
+		mBar.ClipsDescendants = true
+		mBar.ZIndex = 28
+		mBar.Parent = masteryCard.frame
+		ChunkyUI.addCorner(mBar, UDim.new(1, 0))
+		local mFill = Instance.new("Frame")
+		mFill.Size = UDim2.fromScale(math.clamp(totalDailyDone / math.max(1, totalDailyCap), 0, 1), 1)
+		mFill.BackgroundColor3 = Palette.HarborModal.BrassGold
+		mFill.BorderSizePixel = 0
+		mFill.ZIndex = 29
+		mFill.Parent = mBar
+
+		local iconById = {
+			Catch10 = "RodTab",
+			Sell10 = "MissionCrate",
+			CatchRare = "FishTab",
+			MessinaCatch5 = "ZoneMessinaAnchor",
+		}
+		local firstReadyKey: string? = nil
+		for idx, m in ipairs(QuestConfig.RepeatableMissions) do
+			if mState.missionSearchQuery ~= "" and not string.find(string.lower(m.title .. " " .. m.prompt), mState.missionSearchQuery, 1, true) then
+				continue
+			end
+			local doneToday = math.clamp(math.floor(tonumber(cMap[m.id]) or 0), 0, maxDaily)
+			local dailyFinished = doneToday >= maxDaily
+			local prog = if dailyFinished then m.target else math.min(m.target, tonumber(mMap[m.id]) or 0)
+			local ready = (not dailyFinished) and (prog >= m.target)
+			local scaledMoney = QuestConfig.getScaledMissionMoney(m.rewardMoney, curLvl)
+			local roundStr = if dailyFinished then "DONE TODAY" else string.format("ROUND %d/%d", doneToday + 1, maxDaily)
+			local guideTgt = if m.id == "Sell10" then "Plot:MarketCounter" else "Plot:PlotWater"
+			local rwList = {
+				{ label = "💰 Coins", value = Format.money(scaledMoney), color = Color3.fromRGB(116, 236, 168) },
+				{ label = "⭐ XP", value = tostring(m.rewardXp) .. " XP", color = Color3.fromRGB(168, 226, 255) },
+			}
+			if m.rewardPearls > 0 then
+				table.insert(rwList, { label = "🦪 Pearls", value = "+" .. tostring(m.rewardPearls), color = Color3.fromRGB(224, 182, 255) })
+			end
+
+			local actClick = if ready then function()
 				local now = os.clock()
 				if (now - (claimDebounceAt[m.id] or 0)) < 0.45 then
 					return
 				end
 				claimDebounceAt[m.id] = now
-				btn.Text = "CLAIMING..."
 				EffectsController.playSound("MilestoneClaim")
 				Net.get("ClaimMission"):FireServer(m.id)
-			end,
-		})
-		if ready and not registeredClaimArrow then
-			registeredClaimArrow = true
-			UiArrowTutorial.registerTarget("MissionClaimBtn", btn, "Left", "CLAIM!")
+			end elseif not dailyFinished then function()
+				trackGuideTarget(guideTgt, "🧭 " .. m.prompt, Palette.Colors.HeaderSky)
+			end else nil
+
+			local rowKey = "Daily_" .. m.id
+			if ready and not firstReadyKey then
+				firstReadyKey = rowKey
+			end
+
+			addSelectableMissionCard({
+				key = rowKey,
+				order = idx,
+				height = 76,
+				bgColor = if ready then Color3.fromRGB(26, 62, 46) elseif dailyFinished then Color3.fromRGB(48, 44, 24) else Palette.HarborModal.CardBg,
+				borderColor = if ready then Palette.Colors.Success elseif dailyFinished then Palette.HarborModal.BrassGold else Palette.HarborModal.CardBorder,
+				icon3D = iconById[m.id] or "RodTab",
+				pillText = roundStr,
+				pillColor = if dailyFinished then Palette.HarborModal.BrassGold else Color3.fromRGB(124, 92, 34),
+				title = m.title,
+				sub = string.format("%s • %s", Format.money(scaledMoney), m.prompt),
+				progCur = prog,
+				progTgt = m.target,
+				btnText = if dailyFinished then "DONE ✓" elseif ready then "CLAIM!" else "TRACK",
+				btnColor = if dailyFinished then Palette.HarborModal.BrassGold elseif ready then Palette.Colors.Success else Palette.Colors.HeaderSky,
+				btnClick = actClick,
+				registerTutorial = ready,
+				inspData = {
+					inspHeader = "MISSION DETAILS - " .. string.upper(m.title),
+					title = m.title,
+					badgeText = "DAILY TASK • " .. roundStr,
+					desc = m.prompt,
+					progCur = prog,
+					progTgt = m.target,
+					rewards = rwList,
+					previewSpec = { kind = "QuestDiorama", id = if m.id == "MessinaCatch5" then "MessinaCompany" else "DailyPier" },
+					ctaText = if dailyFinished then "DONE FOR TODAY" elseif ready then "CLAIM REWARD" else "TRACK WAYPOINT",
+					ctaColor = if dailyFinished then Palette.HarborModal.BrassGold elseif ready then Palette.Colors.Success else Palette.Colors.HeaderSky,
+					ctaClick = actClick,
+				},
+			})
+		end
+		if firstReadyKey then
+			mState.selectedMissionKey = firstReadyKey
+		end
+	else
+		if missionsPanel.headerBadgeLabel then
+			missionsPanel.headerBadgeLabel.Text = "  Live Bounty & Demand  "
+		end
+		mState.missionLeftHeaderLbl.Text = "BOUNTY & HOT MARKET DEMAND"
+
+		if state.bounty and FishConfig.ById[state.bounty.fishId] then
+			local f = FishConfig.ById[state.bounty.fishId]
+			local bMoney = state.bounty.reward or 150
+			local guideTgt = if f.zone == "CoralBay" then "CoralBayIsland" elseif f.zone == "MessinaStraits" then "MessinaIsland" else "Plot:PlotWater"
+			addSelectableMissionCard({
+				key = "Bounty_Active",
+				order = 1,
+				height = 96,
+				bgColor = Color3.fromRGB(46, 32, 72),
+				borderColor = Color3.fromRGB(168, 98, 246),
+				iconSpec = { kind = "FishTank", id = f.id, silhouette = false },
+				pillText = "RARE BOUNTY • " .. string.upper(tostring(f.rarity)),
+				pillColor = Color3.fromRGB(132, 62, 206),
+				title = "Catch " .. f.displayName,
+				sub = string.format("%s + 1 Pearl • %s", Format.money(bMoney), tostring(f.zone)),
+				progCur = 0,
+				progTgt = 1,
+				btnText = "TRACK",
+				btnColor = Palette.Colors.HeaderSky,
+				btnClick = function()
+					trackGuideTarget(guideTgt, "🎯 Hunt " .. f.displayName .. " in " .. tostring(f.zone) .. "!", Color3.fromRGB(182, 114, 255))
+				end,
+				inspData = {
+					inspHeader = "BOUNTY DETAILS - " .. string.upper(f.displayName),
+					title = f.displayName,
+					badgeText = "RARE BOUNTY • " .. string.upper(tostring(f.rarity)),
+					badgeBg = Color3.fromRGB(132, 62, 206),
+					desc = string.format("Catch a %s %s in %s to claim the harbor bounty!", tostring(f.rarity), f.displayName, tostring(f.zone)),
+					progCur = 0,
+					progTgt = 1,
+					rewards = {
+						{ label = "💰 Coins", value = Format.money(bMoney), color = Color3.fromRGB(116, 236, 168) },
+						{ label = "🦪 Pearls", value = "+1 Pearl", color = Color3.fromRGB(224, 182, 255) },
+					},
+					previewSpec = { kind = "FishTank", id = f.id, silhouette = false },
+					ctaText = "TRACK FISHING SPOT",
+					ctaColor = Palette.Colors.Success,
+					ctaClick = function()
+						trackGuideTarget(guideTgt, "🎯 Hunt " .. f.displayName .. " in " .. tostring(f.zone) .. "!", Color3.fromRGB(182, 114, 255))
+					end,
+				},
+			})
+		end
+
+		local fid = tostring(workspace:GetAttribute("InDemandFishId") or "")
+		local fInfo = FishConfig.ById[fid]
+		if fInfo then
+			addSelectableMissionCard({
+				key = "Demand_Active",
+				order = 2,
+				height = 96,
+				bgColor = Color3.fromRGB(68, 42, 26),
+				borderColor = Color3.fromRGB(228, 128, 52),
+				iconSpec = { kind = "FishTank", id = fInfo.id, silhouette = false },
+				pillText = "HOT DEMAND (+50%) • " .. string.upper(tostring(fInfo.rarity)),
+				pillColor = Color3.fromRGB(204, 92, 34),
+				title = fInfo.displayName,
+				sub = "Stock at your Market Stall for +50% Value!",
+				btnText = "MARKET STALL",
+				btnColor = Palette.HarborModal.BrassGold,
+				btnClick = function()
+					trackGuideTarget("Plot:MarketCounter", "🏪 Stock " .. fInfo.displayName .. " at your Market Stall for +50% Value!", Palette.HarborModal.BrassGold)
+				end,
+				inspData = {
+					inspHeader = "HOT MARKET DEMAND (+50%)",
+					title = fInfo.displayName,
+					badgeText = "HOT DEMAND • +50% VALUE",
+					badgeBg = Color3.fromRGB(204, 92, 34),
+					desc = string.format("Harbor shoppers are paying +50%% bonus Coins for %s at your Market Stall!", fInfo.displayName),
+					rewards = {
+						{ label = "📈 Bonus", value = "+50% Value", color = Color3.fromRGB(255, 212, 102) },
+						{ label = "🏪 Stall", value = "Home Plot", color = Color3.fromRGB(168, 226, 255) },
+					},
+					previewSpec = { kind = "FishTank", id = fInfo.id, silhouette = false },
+					ctaText = "GO TO MARKET STALL",
+					ctaColor = Palette.HarborModal.BrassGold,
+					ctaClick = function()
+						trackGuideTarget("Plot:MarketCounter", "🏪 Stock " .. fInfo.displayName .. " at your Market Stall for +50% Value!", Palette.HarborModal.BrassGold)
+					end,
+				},
+			})
 		end
 	end
 
-	-- 3. ACTIVE RARE BOUNTY & HOT MARKET DEMAND
-	addSectionHeader("🔥 BOUNTY & HOT MARKET DEMAND", Color3.fromRGB(255, 146, 86))
-
-	order += 1
-	local bountyCard = ChunkyUI.createPanel({
-		name = "BountyCard",
-		size = UDim2.new(1, -6, 0, 58),
-		position = UDim2.new(0, 0, 0, 0),
-		bgColor = Palette.Colors.DarkCardBg,
-		parent = missionsScroll,
-		zIndex = 27,
-	})
-	bountyCard.LayoutOrder = order
-	local bText = "Rare Fish Bounty: Loading..."
-	if state.bounty and FishConfig.ById[state.bounty.fishId] then
-		local f = FishConfig.ById[state.bounty.fishId]
-		bText = string.format("🎣 RARE BOUNTY: Catch %s (%s) → %s + 1🦪", f.displayName, f.rarity, Format.money(state.bounty.reward or 150))
-	end
-	bountyDetailLabel = ChunkyUI.createLabel({
-		name = "BountyTxt",
-		text = bText,
-		size = UDim2.new(1, -20, 1, -8),
-		position = UDim2.new(0, 10, 0, 4),
-		textColor = Color3.fromRGB(236, 206, 255),
-		textSize = 13,
-		xAlign = Enum.TextXAlignment.Left,
-		parent = bountyCard,
-		zIndex = 29,
-		stroke = true,
-	})
-
-	order += 1
-	local demandCard = ChunkyUI.createPanel({
-		name = "DemandCard",
-		size = UDim2.new(1, -6, 0, 56),
-		position = UDim2.new(0, 0, 0, 0),
-		bgColor = Palette.Colors.DarkCardBg,
-		parent = missionsScroll,
-		zIndex = 27,
-	})
-	demandCard.LayoutOrder = order
-	local fid = tostring(workspace:GetAttribute("InDemandFishId") or "")
-	local fInfo = FishConfig.ById[fid]
-	local dText = if fInfo
-		then string.format("🔥 HOT DEMAND (+50%%): %s (%s) — Stock at your Market Stall!", fInfo.displayName, fInfo.rarity)
-		else "🔥 HOT DEMAND (+50%): Loading..."
-	demandDetailLabel = ChunkyUI.createLabel({
-		name = "DemandTxt",
-		text = dText,
-		size = UDim2.new(1, -20, 1, -8),
-		position = UDim2.new(0, 10, 0, 4),
-		textColor = Color3.fromRGB(255, 224, 152),
-		textSize = 13,
-		xAlign = Enum.TextXAlignment.Left,
-		parent = demandCard,
-		zIndex = 29,
-		stroke = true,
-	})
-
-	missionsScroll.CanvasPosition = prevCanvasPos
+	applyMissionInspector(mState.selectedMissionKey or (if mState.missionRows[1] then mState.missionRows[1].key else ""))
+	mState.missionsScroll.CanvasPosition = prevCanvasPos
 	refreshUiTutorialArrow()
 end
 
 local function buildMissionsPanel()
 	missionsPanel = SidePanel.create({
 		menuId = "Quests",
-		title = "Missions & Quests",
-		headerColor = Palette.Colors.HeaderGold,
-		icon = "⭐",
+		title = "MISSIONS & QUESTS",
+		theme = "WoodBrass",
+		icon3D = "QuestCompassStar",
+		headerBadgeText = "2 Active Questlines",
+		searchPlaceholder = "Search missions...",
+		onSearchChanged = function(q: string)
+			mState.missionSearchQuery = string.lower(q)
+			rebuildMissionsPanel(State.get())
+		end,
+		leftRailWidth = 76,
 		parent = menusGui,
 		layout = "Center",
-		widthScale = 0.66,
-		heightScale = 0.80,
-		maxWidth = 640,
-		maxHeight = 496,
+		widthScale = 0.86,
+		heightScale = 0.86,
+		maxWidth = 860,
+		maxHeight = 548,
 	})
 
-	missionsScroll = Instance.new("ScrollingFrame")
-	missionsScroll.Name = "MissionsScroll"
-	missionsScroll.Size = UDim2.fromScale(1, 1)
-	missionsScroll.BackgroundTransparency = 1
-	missionsScroll.BorderSizePixel = 0
-	missionsScroll.ScrollBarThickness = 5
-	missionsScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	missionsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-	missionsScroll.ZIndex = 26
-	missionsScroll.Parent = missionsPanel.body
+	if missionsPanel.leftRail then
+		local railLay = Instance.new("UIListLayout")
+		railLay.FillDirection = Enum.FillDirection.Vertical
+		railLay.Padding = UDim.new(0, 8)
+		railLay.SortOrder = Enum.SortOrder.LayoutOrder
+		railLay.Parent = missionsPanel.leftRail
+
+		local tabSpecs: { { id: MissionTabId, label: string, icon3D: string } } = {
+			{ id = "Questlines", label = "QUESTS", icon3D = "QuestScroll" },
+			{ id = "Dailies", label = "DAILIES", icon3D = "DailyMissionClock" },
+			{ id = "Bounties", label = "BOUNTIES", icon3D = "BountyFlameTarget" },
+		}
+		for idx, ts in ipairs(tabSpecs) do
+			local tab = ChunkyUI.createLeftNavTab({
+				name = "MissionTab_" .. ts.id,
+				icon3D = ts.icon3D,
+				label = ts.label,
+				parent = missionsPanel.leftRail,
+				zIndex = 28,
+				layoutOrder = idx,
+				onClick = function()
+					if mState.activeMissionTab ~= ts.id then
+						mState.activeMissionTab = ts.id
+						mState.selectedQuestlineId = nil
+						mState.selectedMissionKey = nil
+						EffectsController.playSound("TabSwitch")
+						rebuildMissionsPanel(State.get())
+					end
+				end,
+			})
+			local dot = Instance.new("Frame")
+			dot.Name = "ClaimDot"
+			dot.Size = UDim2.fromOffset(8, 8)
+			dot.Position = UDim2.new(1, -5, 0, 5)
+			dot.AnchorPoint = Vector2.new(1, 0)
+			dot.BackgroundColor3 = Palette.Colors.Success
+			dot.BorderSizePixel = 0
+			dot.Visible = false
+			dot.ZIndex = 31
+			dot.Parent = tab.btn
+			ChunkyUI.addCorner(dot, UDim.new(1, 0))
+			mState.missionTabHandles[ts.id] = tab
+			mState.missionTabDots[ts.id] = dot
+		end
+	end
+
+	mState.missionBreadcrumbBar = Instance.new("Frame")
+	mState.missionBreadcrumbBar.Name = "BreadcrumbBar"
+	mState.missionBreadcrumbBar.Size = UDim2.new(0.56, -6, 0, 30)
+	mState.missionBreadcrumbBar.Position = UDim2.new(0, 0, 0, 0)
+	mState.missionBreadcrumbBar.BackgroundTransparency = 1
+	mState.missionBreadcrumbBar.Visible = false
+	mState.missionBreadcrumbBar.ZIndex = 27
+	mState.missionBreadcrumbBar.Parent = missionsPanel.body
+
+	ChunkyUI.createGlossyButton({
+		name = "BreadcrumbBackBtn",
+		text = "< BACK",
+		size = UDim2.fromOffset(74, 26),
+		position = UDim2.new(0, 0, 0.5, 0),
+		anchorPoint = Vector2.new(0, 0.5),
+		color = Palette.HarborModal.CardBg,
+		font = Palette.Fonts.Body,
+		textSize = 11,
+		cornerRadius = UDim.new(0, 6),
+		parent = mState.missionBreadcrumbBar,
+		zIndex = 28,
+		onClick = function()
+			mState.selectedQuestlineId = nil
+			mState.selectedMissionKey = nil
+			rebuildMissionsPanel(State.get())
+		end,
+	})
+
+	mState.missionBreadcrumbLbl = ChunkyUI.createLabel({
+		name = "BreadcrumbPath",
+		text = "Questlines / Harbor Story Quest",
+		size = UDim2.new(1, -180, 1, 0),
+		position = UDim2.fromOffset(82, 0),
+		textColor = Color3.new(1, 1, 1),
+		textSize = 12,
+		font = Palette.Fonts.Body,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = mState.missionBreadcrumbBar,
+		zIndex = 28,
+	})
+	mState.missionBreadcrumbLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+	mState.missionBreadcrumbProgLbl = ChunkyUI.createLabel({
+		name = "BreadcrumbProg",
+		text = "CHAPTER 1 / 14",
+		size = UDim2.fromOffset(96, 14),
+		position = UDim2.new(1, 0, 0, 0),
+		anchorPoint = Vector2.new(1, 0),
+		textColor = Palette.HarborModal.MutedSlate,
+		textSize = 9,
+		font = Palette.Fonts.Body,
+		xAlign = Enum.TextXAlignment.Right,
+		parent = mState.missionBreadcrumbBar,
+		zIndex = 28,
+	})
+	local bTrack = Instance.new("Frame")
+	bTrack.Size = UDim2.fromOffset(96, 6)
+	bTrack.Position = UDim2.new(1, 0, 1, -4)
+	bTrack.AnchorPoint = Vector2.new(1, 1)
+	bTrack.BackgroundColor3 = Palette.HarborModal.CardDark
+	bTrack.BorderSizePixel = 0
+	bTrack.ClipsDescendants = true
+	bTrack.ZIndex = 28
+	bTrack.Parent = mState.missionBreadcrumbBar
+	ChunkyUI.addCorner(bTrack, UDim.new(1, 0))
+	mState.missionBreadcrumbFill = Instance.new("Frame")
+	mState.missionBreadcrumbFill.Size = UDim2.fromScale(0, 1)
+	mState.missionBreadcrumbFill.BackgroundColor3 = Palette.HarborModal.BrassGold
+	mState.missionBreadcrumbFill.BorderSizePixel = 0
+	mState.missionBreadcrumbFill.ZIndex = 29
+	mState.missionBreadcrumbFill.Parent = bTrack
+
+	mState.missionLeftHeaderLbl = ChunkyUI.createLabel({
+		name = "LeftHeader",
+		text = "SELECT QUESTLINE",
+		size = UDim2.new(0.56, -6, 0, 18),
+		position = UDim2.new(0, 0, 0, 0),
+		textColor = Palette.HarborModal.MutedSlate,
+		textSize = 11,
+		font = Palette.Fonts.Body,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = missionsPanel.body,
+		zIndex = 27,
+	})
+
+	mState.missionsScroll = Instance.new("ScrollingFrame")
+	mState.missionsScroll.Name = "MissionsScroll"
+	mState.missionsScroll.Size = UDim2.new(0.56, -6, 1, -22)
+	mState.missionsScroll.Position = UDim2.new(0, 0, 0, 22)
+	mState.missionsScroll.BackgroundTransparency = 1
+	mState.missionsScroll.BorderSizePixel = 0
+	mState.missionsScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	mState.missionsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	mState.missionsScroll.ZIndex = 26
+	mState.missionsScroll.Parent = missionsPanel.body
+	ChunkyUI.styleScrollFrame(mState.missionsScroll)
 
 	local lay = Instance.new("UIListLayout")
-	lay.Padding = UDim.new(0, 7)
+	lay.Padding = UDim.new(0, 8)
 	lay.SortOrder = Enum.SortOrder.LayoutOrder
-	lay.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	lay.Parent = missionsScroll
+	lay.Parent = mState.missionsScroll
+
+	mState.missionInspHeaderLbl = ChunkyUI.createLabel({
+		name = "InspHeader",
+		text = "DETAILS",
+		size = UDim2.new(0.44, -6, 0, 18),
+		position = UDim2.new(0.56, 6, 0, 0),
+		textColor = Palette.HarborModal.MutedSlate,
+		textSize = 11,
+		font = Palette.Fonts.Body,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = missionsPanel.body,
+		zIndex = 27,
+	})
+
+	local inspCard = ChunkyUI.createModalCard({
+		name = "MissionInspectorCard",
+		size = UDim2.new(0.44, -6, 1, -22),
+		position = UDim2.new(0.56, 6, 0, 22),
+		bgColor = Color3.fromRGB(20, 32, 48),
+		borderColor = Palette.HarborModal.CardBorder,
+		parent = missionsPanel.body,
+		zIndex = 27,
+	}).frame :: Frame
+	ChunkyUI.addBrassCornerBrackets(inspCard, 31)
+
+	mState.missionInspVp = Instance.new("ViewportFrame")
+	mState.missionInspVp.Name = "MissionInspectorVp"
+	mState.missionInspVp.Size = UDim2.new(1, -16, 0, 146)
+	mState.missionInspVp.Position = UDim2.fromOffset(8, 8)
+	mState.missionInspVp.BackgroundTransparency = 1
+	mState.missionInspVp.ZIndex = 28
+	mState.missionInspVp.Parent = inspCard
+
+	mState.missionInspTitleLbl = ChunkyUI.createLabel({
+		name = "Title",
+		text = "Harbor Quest",
+		size = UDim2.new(1, -24, 0, 22),
+		position = UDim2.new(0, 12, 0, 158),
+		textColor = Color3.new(1, 1, 1),
+		textSize = 16,
+		font = Palette.Fonts.Body,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = inspCard,
+		zIndex = 28,
+	})
+	mState.missionInspTitleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+	mState.missionInspBadgeLbl = Instance.new("TextLabel")
+	mState.missionInspBadgeLbl.Name = "Badge"
+	mState.missionInspBadgeLbl.AutomaticSize = Enum.AutomaticSize.X
+	mState.missionInspBadgeLbl.Size = UDim2.fromOffset(0, 18)
+	mState.missionInspBadgeLbl.Position = UDim2.new(0, 12, 0, 182)
+	mState.missionInspBadgeLbl.BackgroundColor3 = Color3.fromRGB(124, 92, 34)
+	mState.missionInspBadgeLbl.FontFace = Palette.Fonts.Body
+	mState.missionInspBadgeLbl.TextSize = 10
+	mState.missionInspBadgeLbl.TextColor3 = Color3.fromRGB(255, 232, 164)
+	mState.missionInspBadgeLbl.Text = "  MAIN STORY  "
+	mState.missionInspBadgeLbl.ZIndex = 28
+	mState.missionInspBadgeLbl.Parent = inspCard
+	ChunkyUI.addCorner(mState.missionInspBadgeLbl, UDim.new(0, 5))
+	ChunkyUI.addStroke(mState.missionInspBadgeLbl, 1, Palette.HarborModal.BrassGold)
+
+	mState.missionInspDescLbl = ChunkyUI.createLabel({
+		name = "Desc",
+		text = "",
+		size = UDim2.new(1, -24, 0, 42),
+		position = UDim2.new(0, 12, 0, 204),
+		textColor = Palette.HarborModal.MutedSlate,
+		textSize = 11,
+		font = Palette.Fonts.Body,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = inspCard,
+		zIndex = 28,
+	})
+	mState.missionInspDescLbl.TextWrapped = true
+
+	mState.missionInspProgTrack = Instance.new("Frame")
+	mState.missionInspProgTrack.Name = "ProgTrack"
+	mState.missionInspProgTrack.Size = UDim2.new(1, -24, 0, 16)
+	mState.missionInspProgTrack.Position = UDim2.new(0, 12, 0, 250)
+	mState.missionInspProgTrack.BackgroundColor3 = Palette.HarborModal.CardDark
+	mState.missionInspProgTrack.BorderSizePixel = 0
+	mState.missionInspProgTrack.ClipsDescendants = true
+	mState.missionInspProgTrack.ZIndex = 28
+	mState.missionInspProgTrack.Parent = inspCard
+	ChunkyUI.addCorner(mState.missionInspProgTrack, UDim.new(0, 5))
+	mState.missionInspProgFill = Instance.new("Frame")
+	mState.missionInspProgFill.Size = UDim2.fromScale(0, 1)
+	mState.missionInspProgFill.BackgroundColor3 = Palette.Colors.HeaderSky
+	mState.missionInspProgFill.BorderSizePixel = 0
+	mState.missionInspProgFill.ZIndex = 29
+	mState.missionInspProgFill.Parent = mState.missionInspProgTrack
+	mState.missionInspProgLbl = ChunkyUI.createLabel({
+		name = "ProgLbl",
+		text = "0 / 1",
+		size = UDim2.fromScale(1, 1),
+		textColor = Color3.new(1, 1, 1),
+		textSize = 10,
+		font = Palette.Fonts.Body,
+		parent = mState.missionInspProgTrack,
+		zIndex = 30,
+		stroke = true,
+	})
+
+	mState.missionInspRewardsRow = Instance.new("Frame")
+	mState.missionInspRewardsRow.Name = "RewardsRow"
+	mState.missionInspRewardsRow.Size = UDim2.new(1, -24, 0, 44)
+	mState.missionInspRewardsRow.Position = UDim2.new(0, 12, 1, -104)
+	mState.missionInspRewardsRow.BackgroundTransparency = 1
+	mState.missionInspRewardsRow.ZIndex = 28
+	mState.missionInspRewardsRow.Parent = inspCard
+	local rwLay = Instance.new("UIListLayout")
+	rwLay.FillDirection = Enum.FillDirection.Horizontal
+	rwLay.Padding = UDim.new(0, 6)
+	rwLay.SortOrder = Enum.SortOrder.LayoutOrder
+	rwLay.Parent = mState.missionInspRewardsRow
+
+	mState.missionInspActionBtn = ChunkyUI.createGlossyButton({
+		name = "MissionActionBtn",
+		text = "TRACK WAYPOINT",
+		size = UDim2.new(1, -24, 0, 38),
+		position = UDim2.new(0.5, 0, 1, -12),
+		anchorPoint = Vector2.new(0.5, 1),
+		color = Palette.Colors.Success,
+		font = Palette.Fonts.Body,
+		textSize = 13,
+		parent = inspCard,
+		zIndex = 29,
+		onClick = function()
+			if mState.missionInspActionFn then
+				mState.missionInspActionFn()
+			end
+		end,
+	})
 
 	local wasQuestsOpen = false
 	UIState.onChanged(function(snap)
@@ -2734,13 +3259,13 @@ local function buildSettingsSidePanel()
 			badge.Text = opts.badgeText
 			badge.ZIndex = 29
 			badge.Parent = card.frame
-			local bc = Instance.new("UICorner")
-			bc.CornerRadius = UDim.new(0, 4)
-			bc.Parent = badge
-			local bs = Instance.new("UIStroke")
-			bs.Color = Palette.HarborModal.BrassGold
-			bs.Thickness = 1
-			bs.Parent = badge
+			ChunkyUI.applyPixelChrome(badge, {
+				steps = 1,
+				pixelSize = Palette.UI.PixelStep,
+				bgColor = Color3.fromRGB(162, 114, 24),
+				borderColor = Palette.HarborModal.BrassGold,
+				proxyText = true,
+			})
 		end
 
 		local subLbl = Instance.new("TextLabel")
@@ -3061,13 +3586,12 @@ local function buildSettingsSidePanel()
 	presetBox.BackgroundColor3 = Color3.fromRGB(22, 62, 46)
 	presetBox.ZIndex = 28
 	presetBox.Parent = gfxCard.frame
-	local pCorner = Instance.new("UICorner")
-	pCorner.CornerRadius = UDim.new(0, 8)
-	pCorner.Parent = presetBox
-	local pStroke = Instance.new("UIStroke")
-	pStroke.Color = Color3.fromRGB(54, 158, 98)
-	pStroke.Thickness = 1.5
-	pStroke.Parent = presetBox
+	ChunkyUI.applyPixelChrome(presetBox, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Color3.fromRGB(22, 62, 46),
+		borderColor = Color3.fromRGB(54, 158, 98),
+	})
 
 	local presetHdr = Instance.new("TextLabel")
 	presetHdr.Name = "PresetHeader"
@@ -3346,8 +3870,8 @@ local function updateDemandDisplays()
 	local fid = tostring(workspace:GetAttribute("InDemandFishId") or "")
 	local fInfo = FishConfig.ById[fid]
 	if fInfo then
-		if demandDetailLabel and demandDetailLabel.Parent then
-			demandDetailLabel.Text = string.format(
+		if mState.demandDetailLabel and mState.demandDetailLabel.Parent then
+			mState.demandDetailLabel.Text = string.format(
 				"🔥 HOT DEMAND (+50%%): %s (%s) — Stock at your Market Stall!",
 				fInfo.displayName,
 				fInfo.rarity
@@ -3920,7 +4444,7 @@ local function updateHud(state: any)
 	end
 	if UIState.isMenuOpen("Quests") then
 		local missSig = computeMissionsSignature(state)
-		if missSig ~= lastMissionsSignature then
+		if missSig ~= mState.lastMissionsSignature then
 			rebuildMissionsPanel(state)
 		end
 	end
@@ -4126,15 +4650,14 @@ function HudController.Init()
 	levelPill.BorderSizePixel = 0
 	levelPill.ZIndex = 14
 	levelPill.Parent = hudRoot
-	local lpCorner = Instance.new("UICorner")
-	lpCorner.CornerRadius = UDim.new(0, 5)
-	lpCorner.Parent = levelPill
-	local lpStroke = Instance.new("UIStroke")
-	lpStroke.Thickness = 1.4
-	lpStroke.Color = Color3.fromRGB(58, 86, 118)
-	lpStroke.Transparency = 0.25
-	lpStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	lpStroke.Parent = levelPill
+	ChunkyUI.applyPixelChrome(levelPill, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = G.BgDark,
+		bgTransparency = 0.14,
+		borderColor = Color3.fromRGB(58, 86, 118),
+		borderTransparency = 0.25,
+	})
 
 	levelPillScale = Instance.new("UIScale")
 	levelPillScale.Scale = 1
@@ -4150,15 +4673,13 @@ function HudController.Init()
 	xpTrack.ClipsDescendants = true
 	xpTrack.ZIndex = 15
 	xpTrack.Parent = levelPill
-	local xpTrackCorner = Instance.new("UICorner")
-	xpTrackCorner.CornerRadius = UDim.new(1, 0)
-	xpTrackCorner.Parent = xpTrack
-	local xpTrackStroke = Instance.new("UIStroke")
-	xpTrackStroke.Thickness = 1.2
-	xpTrackStroke.Color = Color3.fromRGB(48, 72, 98)
-	xpTrackStroke.Transparency = 0.25
-	xpTrackStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	xpTrackStroke.Parent = xpTrack
+	ChunkyUI.applyPixelChrome(xpTrack, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Color3.fromRGB(16, 26, 40),
+		borderColor = Color3.fromRGB(48, 72, 98),
+		borderTransparency = 0.25,
+	})
 
 	levelXpFill = Instance.new("Frame")
 	levelXpFill.Name = "XpFill"
@@ -4167,9 +4688,6 @@ function HudController.Init()
 	levelXpFill.BorderSizePixel = 0
 	levelXpFill.ZIndex = 16
 	levelXpFill.Parent = xpTrack
-	local xpFillCorner = Instance.new("UICorner")
-	xpFillCorner.CornerRadius = UDim.new(1, 0)
-	xpFillCorner.Parent = levelXpFill
 
 	local xpGrad = Instance.new("UIGradient")
 	xpGrad.Color = ColorSequence.new({
@@ -4767,24 +5285,15 @@ function HudController.Init()
 	sideQuestFrame.ZIndex = 10
 	sideQuestFrame.Parent = hudRoot
 
-	local sqCorner = Instance.new("UICorner")
-	sqCorner.CornerRadius = G.RadiusCard
-	sqCorner.Parent = sideQuestFrame
-
-	local sqStroke = Instance.new("UIStroke")
-	sqStroke.Thickness = 1.6
-	sqStroke.Color = G.QuestBorder
-	sqStroke.Transparency = 0.16
-	sqStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	sqStroke.Parent = sideQuestFrame
-
-	local scrimGrad = Instance.new("UIGradient")
-	scrimGrad.Rotation = 90
-	scrimGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 255, 255)),
-		ColorSequenceKeypoint.new(1.0, Color3.fromRGB(168, 194, 222)),
+	ChunkyUI.applyPixelChrome(sideQuestFrame, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = G.QuestBg,
+		bgTransparency = 0.14,
+		borderColor = G.QuestBorder,
+		borderTransparency = 0.16,
+		topInnerHighlight = true,
 	})
-	scrimGrad.Parent = sideQuestFrame
 
 	sideQuestScale = Instance.new("UIScale")
 	sideQuestScale.Scale = 1
@@ -4843,10 +5352,13 @@ function HudController.Init()
 	sideQuestClaimBadge.BackgroundTransparency = 0
 	sideQuestClaimBadge.BackgroundColor3 = Palette.Colors.Success
 	sideQuestClaimBadge.Visible = false
-	local sqBadgeCorner = Instance.new("UICorner")
-	sqBadgeCorner.CornerRadius = UDim.new(0, 6)
-	sqBadgeCorner.Parent = sideQuestClaimBadge
-	ChunkyUI.addStroke(sideQuestClaimBadge, 1.4, Palette.Colors.OutlineDark)
+	ChunkyUI.applyPixelChrome(sideQuestClaimBadge, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.Colors.Success,
+		borderColor = Palette.Colors.OutlineDark,
+		proxyText = true,
+	})
 
 	sideQuestDivider = Instance.new("Frame")
 	sideQuestDivider.Name = "QuestsDivider"
@@ -4937,9 +5449,6 @@ function HudController.Init()
 		barTrack.ClipsDescendants = true
 		barTrack.ZIndex = 12
 		barTrack.Parent = rowBtn
-		local btCorner = Instance.new("UICorner")
-		btCorner.CornerRadius = UDim.new(1, 0)
-		btCorner.Parent = barTrack
 
 		local barFill = Instance.new("Frame")
 		barFill.Name = "BarFill"
@@ -4948,9 +5457,6 @@ function HudController.Init()
 		barFill.BorderSizePixel = 0
 		barFill.ZIndex = 13
 		barFill.Parent = barTrack
-		local bfCorner = Instance.new("UICorner")
-		bfCorner.CornerRadius = UDim.new(1, 0)
-		bfCorner.Parent = barFill
 
 		local rewLbl = Instance.new("TextLabel")
 		rewLbl.Name = "Reward"
@@ -5039,15 +5545,15 @@ function HudController.Init()
 	globalHudToggleBtn.AutoButtonColor = false
 	globalHudToggleBtn.ZIndex = 46
 	globalHudToggleBtn.Parent = hudToggleGui
-	local eyeCorner = Instance.new("UICorner")
-	eyeCorner.CornerRadius = UDim.new(1, 0)
-	eyeCorner.Parent = globalHudToggleBtn
-	local globalHudToggleStroke = Instance.new("UIStroke")
-	globalHudToggleStroke.Thickness = 1.6
-	globalHudToggleStroke.Color = G.Border
-	globalHudToggleStroke.Transparency = 0.14
-	globalHudToggleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	globalHudToggleStroke.Parent = globalHudToggleBtn
+	local globalHudToggleStroke = ChunkyUI.applyPixelChrome(globalHudToggleBtn, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = G.Bg,
+		bgTransparency = G.BgTransparency,
+		borderColor = G.Border,
+		borderTransparency = 0.14,
+		proxyText = true,
+	})
 
 	local globalHideHintShown = false
 	local function refreshGlobalHudToggleStyle()

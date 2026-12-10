@@ -1,69 +1,50 @@
 --!strict
 
--- Modular 3D HUD Icon: AutoRobot (Cute Harbor Automaton Bot Head for Auto Dock Tile)
--- 0-Stud Matte SmoothPlastic + Neon Accent | Anchored | Non-Collidable | Cached by HudIconBuilder
+-- Modular 3D HUD Icon: AutoRobot (Boxy grey robot head with cyan Neon eyes & antenna)
+
+local IconVoxelKit = require(script.Parent.Parent:WaitForChild("IconVoxelKit"))
 
 local AutoRobot = {}
 
-local function part(
-	parent: Instance,
-	name: string,
-	size: Vector3,
-	cf: CFrame,
-	color: Color3,
-	mat: Enum.Material?,
-	shape: Enum.PartType?
-): Part
-	local p = Instance.new("Part")
-	p.Name = name
-	p.Size = size
-	p.CFrame = cf
-	p.Color = color
-	p.Material = mat or Enum.Material.SmoothPlastic
-	if shape then
-		p.Shape = shape
-	end
-	p.TopSurface = Enum.SurfaceType.Smooth
-	p.BottomSurface = Enum.SurfaceType.Smooth
-	p.FrontSurface = Enum.SurfaceType.Smooth
-	p.BackSurface = Enum.SurfaceType.Smooth
-	p.LeftSurface = Enum.SurfaceType.Smooth
-	p.RightSurface = Enum.SurfaceType.Smooth
-	p.Anchored = true
-	p.CanCollide = false
-	p.CanTouch = false
-	p.CanQuery = false
-	p.CastShadow = false
-	p.Parent = parent
-	return p
-end
+local ROWS = {
+	".....TT.....",
+	".....AA.....",
+	"..SSSSSSSS..",
+	".SSDDDDDDSS.",
+	".SSDEEEEDSS.",
+	".SSDDDDDDSS.",
+	".SSDMMMMDSS.",
+	".SSDDDDDDSS.",
+	"..SSSSSSSS..",
+}
 
 function AutoRobot.build(): (Model, Vector3, number)
-	local m = Instance.new("Model")
-	m.Name = "HudIcon_AutoRobot"
+	local steel = IconVoxelKit.ramp(Color3.fromRGB(178, 194, 214))
 
-	local shellWhite = Color3.fromRGB(236, 242, 250)
-	local shellShade = Color3.fromRGB(168, 184, 204)
-	local visorDark = Color3.fromRGB(22, 34, 52)
-	local eyeCyan = Color3.fromRGB(78, 236, 255)
-	local goldAccent = Color3.fromRGB(255, 206, 66)
+	local g = IconVoxelKit.grid()
+	IconVoxelKit.sprite(g, ROWS, {
+		T = "tip",
+		A = "antenna",
+		S = "head",
+		D = "visor",
+		E = "eye",
+		M = "mouth",
+	}, {
+		depth = 3,
+		depthOf = { A = 2, T = 2, E = 4 },
+		zOff = { E = -1 },
+		rim = { head = "rim" },
+	})
 
-	-- Rounded chunky automaton head
-	part(m, "Head", Vector3.new(2.04, 1.66, 1.62), CFrame.new(0, -0.06, 0), shellWhite)
-	part(m, "EarL", Vector3.new(0.32, 0.78, 0.72), CFrame.new(-1.14, -0.04, 0), shellShade)
-	part(m, "EarR", Vector3.new(0.32, 0.78, 0.72), CFrame.new(1.14, -0.04, 0), shellShade)
-	part(m, "Visor", Vector3.new(1.66, 0.94, 0.24), CFrame.new(0, 0.04, -0.78), visorDark)
-	-- Glowing cyan robot eyes & happy smile bar
-	part(m, "EyeL", Vector3.new(0.36, 0.36, 0.22), CFrame.new(-0.42, 0.14, -0.86), eyeCyan, Enum.Material.Neon, Enum.PartType.Ball)
-	part(m, "EyeR", Vector3.new(0.36, 0.36, 0.22), CFrame.new(0.42, 0.14, -0.86), eyeCyan, Enum.Material.Neon, Enum.PartType.Ball)
-	part(m, "Mouth", Vector3.new(0.68, 0.16, 0.18), CFrame.new(0, -0.24, -0.86), eyeCyan, Enum.Material.Neon)
-	-- Antenna mast & glowing beacon tip
-	part(m, "Antenna", Vector3.new(0.22, 0.64, 0.22), CFrame.new(0, 1.04, 0), shellShade)
-	part(m, "AntennaBulb", Vector3.new(0.46, 0.46, 0.46), CFrame.new(0, 1.44, 0), goldAccent, Enum.Material.Neon, Enum.PartType.Ball)
-	-- Small neck collar
-	part(m, "Collar", Vector3.new(1.16, 0.34, 1.02), CFrame.new(0, -1.02, 0), shellShade)
-
-	return m, Vector3.new(0.36, 0.24, -0.90).Unit, 1.18
+	return IconVoxelKit.finish(g, {
+		tip = { color = Color3.fromRGB(68, 232, 255), material = Enum.Material.Neon },
+		antenna = { color = steel.dark },
+		head = { color = steel.base },
+		rim = { color = steel.dark },
+		visor = { color = Color3.fromRGB(28, 42, 64) },
+		eye = { color = Color3.fromRGB(68, 232, 255), material = Enum.Material.Neon },
+		mouth = { color = Color3.fromRGB(255, 208, 68), material = Enum.Material.Neon },
+	}, "HudIcon_AutoRobot")
 end
 
 return AutoRobot

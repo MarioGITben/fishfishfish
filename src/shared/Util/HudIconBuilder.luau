@@ -97,68 +97,6 @@ local function part(
 	return p
 end
 
-local function buildBagIcon(): (Model, Vector3, number)
-	-- Chunky Harbor Leather Backpack / Fish Satchel with brass buckle & cream strap
-	local m = Instance.new("Model")
-	m.Name = "HudIcon_Bag"
-	local leather = Color3.fromRGB(196, 122, 58)
-	local darkLeather = Color3.fromRGB(132, 74, 34)
-	local cream = Color3.fromRGB(246, 234, 206)
-	local brass = Color3.fromRGB(255, 208, 62)
-
-	part(m, "Body", Vector3.new(2.2, 2.2, 1.45), CFrame.new(0, -0.1, 0), leather)
-	part(m, "Flap", Vector3.new(2.34, 0.92, 1.56), CFrame.new(0, 0.72, -0.05), darkLeather)
-	part(m, "PocketF", Vector3.new(1.55, 0.92, 0.34), CFrame.new(0, -0.52, -0.82), cream)
-	part(m, "PocketL", Vector3.new(0.32, 1.15, 0.88), CFrame.new(-1.18, -0.35, 0), darkLeather)
-	part(m, "PocketR", Vector3.new(0.32, 1.15, 0.88), CFrame.new(1.18, -0.35, 0), darkLeather)
-	part(m, "Buckle", Vector3.new(0.54, 0.48, 0.24), CFrame.new(0, 0.22, -0.86), brass, Enum.Material.Neon)
-	part(m, "Handle", Vector3.new(1.05, 0.26, 0.28), CFrame.new(0, 1.38, 0), cream)
-	return m, Vector3.new(0.52, 0.34, -0.78).Unit, 1.18
-end
-
-local function buildIndexIcon(): (Model, Vector3, number)
-	-- Leatherbound Ocean Fish Encyclopedia with gold clasp & bright turquoise fish emblem
-	local m = Instance.new("Model")
-	m.Name = "HudIcon_Index"
-	local cover = Color3.fromRGB(36, 114, 196)
-	local spine = Color3.fromRGB(24, 76, 146)
-	local pages = Color3.fromRGB(248, 242, 224)
-	local gold = Color3.fromRGB(255, 208, 56)
-	local fishCyan = Color3.fromRGB(72, 236, 255)
-
-	local tilt = CFrame.Angles(math.rad(-10), math.rad(14), math.rad(8))
-	part(m, "BackCover", Vector3.new(2.1, 2.6, 0.24), tilt * CFrame.new(0, 0, 0.42), cover)
-	part(m, "Pages", Vector3.new(1.92, 2.38, 0.56), tilt * CFrame.new(0.08, 0, 0.04), pages)
-	part(m, "FrontCover", Vector3.new(2.1, 2.6, 0.24), tilt * CFrame.new(0, 0, -0.36), cover)
-	part(m, "Spine", Vector3.new(0.38, 2.64, 1.04), tilt * CFrame.new(-0.98, 0, 0.03), spine)
-	part(m, "Clasp", Vector3.new(0.36, 0.54, 0.88), tilt * CFrame.new(1.02, 0, 0.02), gold, Enum.Material.Neon)
-	-- Miniature fish crest on cover
-	part(m, "FishBody", Vector3.new(0.95, 0.56, 0.16), tilt * CFrame.new(-0.08, 0.06, -0.52), fishCyan, Enum.Material.Neon)
-	part(m, "FishTail", Vector3.new(0.42, 0.62, 0.14), tilt * CFrame.new(0.56, 0.06, -0.52), gold, Enum.Material.Neon)
-	part(m, "GoldCornerT", Vector3.new(0.42, 0.24, 0.18), tilt * CFrame.new(0.76, 1.08, -0.44), gold)
-	part(m, "GoldCornerB", Vector3.new(0.42, 0.24, 0.18), tilt * CFrame.new(0.76, -1.08, -0.44), gold)
-	return m, Vector3.new(0.46, 0.30, -0.84).Unit, 1.16
-end
-
-local function buildQuestsIcon(): (Model, Vector3, number)
-	-- Golden 3D Compass-Star Emblem mounted on a Parchment Quest Scroll!
-	local m = Instance.new("Model")
-	m.Name = "HudIcon_Quests"
-	local parchment = Color3.fromRGB(246, 228, 184)
-	local wood = Color3.fromRGB(146, 86, 42)
-	local gold = Color3.fromRGB(255, 210, 52)
-	local goldBright = Color3.fromRGB(255, 242, 138)
-
-	part(m, "Scroll", Vector3.new(2.0, 2.15, 0.36), CFrame.new(0, 0, 0.22), parchment)
-	part(m, "TopRoll", Vector3.new(2.38, 0.42, 0.52), CFrame.new(0, 1.12, 0.18), wood)
-	part(m, "BotRoll", Vector3.new(2.38, 0.42, 0.52), CFrame.new(0, -1.12, 0.18), wood)
-	-- Bold 3D Star Seal popping off the scroll face
-	part(m, "StarA", Vector3.new(1.38, 1.38, 0.42), CFrame.new(0, 0.04, -0.18) * CFrame.Angles(0, 0, math.rad(45)), gold, Enum.Material.Neon)
-	part(m, "StarB", Vector3.new(1.38, 1.38, 0.42), CFrame.new(0, 0.04, -0.18), gold)
-	part(m, "StarCore", Vector3.new(0.68, 0.68, 0.52), CFrame.new(0, 0.04, -0.24) * CFrame.Angles(0, 0, math.rad(45)), goldBright, Enum.Material.Neon)
-	return m, Vector3.new(0.42, 0.28, -0.86).Unit, 1.18
-end
-
 local function buildDailyIcon(): (Model, Vector3, number)
 	-- Crisp Emerald & Gold Ribbon-Wrapped Daily Gift Box with 3D Bow!
 	local m = Instance.new("Model")
@@ -200,29 +138,6 @@ local function buildAutoIcon(): (Model, Vector3, number)
 	return m, Vector3.new(0.44, 0.28, -0.85).Unit, 1.16
 end
 
-local function buildPlotIcon(): (Model, Vector3, number)
-	-- Cozy Striped Harbor Market Cottage / Pier Stall!
-	local m = Instance.new("Model")
-	m.Name = "HudIcon_Plot"
-	local wood = Color3.fromRGB(186, 124, 66)
-	local darkWood = Color3.fromRGB(122, 72, 36)
-	local blue = Color3.fromRGB(48, 146, 232)
-	local white = Color3.fromRGB(248, 248, 252)
-	local warmGlow = Color3.fromRGB(255, 224, 118)
-
-	part(m, "Deck", Vector3.new(2.55, 0.32, 2.1), CFrame.new(0, -1.04, 0), darkWood)
-	part(m, "Walls", Vector3.new(2.05, 1.48, 1.55), CFrame.new(0, -0.18, 0.12), wood)
-	part(m, "Counter", Vector3.new(2.15, 0.58, 0.48), CFrame.new(0, -0.62, -0.78), darkWood)
-	part(m, "Window", Vector3.new(0.78, 0.62, 0.14), CFrame.new(0, 0.02, -0.68), warmGlow, Enum.Material.Neon)
-	-- Crisp blue & white striped awning roof
-	for i = -2, 2 do
-		local col = if i % 2 == 0 then blue else white
-		part(m, "Awning_" .. tostring(i), Vector3.new(0.48, 0.26, 2.28), CFrame.new(i * 0.48, 0.84, -0.04) * CFrame.Angles(math.rad(14), 0, 0), col)
-	end
-	part(m, "RoofPeak", Vector3.new(2.46, 0.36, 0.72), CFrame.new(0, 1.12, 0.34), blue)
-	return m, Vector3.new(0.58, 0.38, -0.72).Unit, 1.18
-end
-
 local function buildTravelIcon(): (Model, Vector3, number)
 	-- Brass Maritime Nautical Compass with Red-North / Cream-South Needle!
 	local m = Instance.new("Model")
@@ -244,26 +159,6 @@ local function buildTravelIcon(): (Model, Vector3, number)
 	return m, Vector3.new(0.36, 0.26, -0.89).Unit, 1.18
 end
 
-local function buildRanksIcon(): (Model, Vector3, number)
-	-- Gleaming Golden Harbor Trophy Cup on Mahogany Plinth!
-	local m = Instance.new("Model")
-	m.Name = "HudIcon_Ranks"
-	local gold = Color3.fromRGB(255, 206, 46)
-	local goldBright = Color3.fromRGB(255, 236, 128)
-	local plinth = Color3.fromRGB(112, 58, 30)
-	local cyan = Color3.fromRGB(72, 238, 255)
-
-	part(m, "Plinth", Vector3.new(1.75, 0.56, 1.35), CFrame.new(0, -1.04, 0), plinth)
-	part(m, "Plaque", Vector3.new(0.95, 0.28, 0.14), CFrame.new(0, -1.02, -0.68), goldBright, Enum.Material.Neon)
-	part(m, "Stem", Vector3.new(0.54, 0.68, 0.54), CFrame.new(0, -0.44, 0), gold)
-	part(m, "CupLow", Vector3.new(1.38, 0.68, 1.24), CFrame.new(0, 0.16, 0), gold)
-	part(m, "CupTop", Vector3.new(1.78, 0.88, 1.56), CFrame.new(0, 0.86, 0), goldBright)
-	part(m, "HandleL", Vector3.new(0.34, 0.96, 0.32), CFrame.new(-1.08, 0.72, 0), gold)
-	part(m, "HandleR", Vector3.new(0.34, 0.96, 0.32), CFrame.new(1.08, 0.72, 0), gold)
-	part(m, "Gem", Vector3.new(0.46, 0.46, 0.24), CFrame.new(0, 0.76, -0.82) * CFrame.Angles(0, 0, math.rad(45)), cyan, Enum.Material.Neon)
-	return m, Vector3.new(0.48, 0.30, -0.82).Unit, 1.18
-end
-
 local function buildGuideIcon(): (Model, Vector3, number)
 	-- Iconic Red-and-White Harbor Lighthouse Beacon!
 	local m = Instance.new("Model")
@@ -283,36 +178,11 @@ local function buildGuideIcon(): (Model, Vector3, number)
 	return m, Vector3.new(0.54, 0.34, -0.77).Unit, 1.18
 end
 
-local function buildSetupIcon(): (Model, Vector3, number)
-	-- Chunky Machined Brass & Steel 8-Tooth Gear Cog!
-	local m = Instance.new("Model")
-	m.Name = "HudIcon_Setup"
-	local steel = Color3.fromRGB(184, 198, 216)
-	local brass = Color3.fromRGB(246, 194, 58)
-	local hubDark = Color3.fromRGB(44, 54, 72)
-
-	part(m, "Ring", Vector3.new(0.56, 1.96, 1.96), CFrame.Angles(0, math.rad(90), 0), steel, nil, Enum.PartType.Cylinder)
-	part(m, "Hub", Vector3.new(0.64, 0.92, 0.92), CFrame.Angles(0, math.rad(90), 0), hubDark, nil, Enum.PartType.Cylinder)
-	part(m, "Bolt", Vector3.new(0.72, 0.44, 0.44), CFrame.Angles(0, math.rad(90), 0), brass, nil, Enum.PartType.Cylinder)
-	for i = 0, 7 do
-		local ang = math.rad(i * 45)
-		local cf = CFrame.Angles(0, 0, ang) * CFrame.new(0, 1.08, 0)
-		part(m, "Tooth_" .. tostring(i), Vector3.new(0.46, 0.56, 0.54), cf, if i % 2 == 0 then steel else brass)
-	end
-	return m, Vector3.new(0.44, 0.30, -0.85).Unit, 1.18
-end
-
 local BUILDERS: { [string]: () -> (Model, Vector3, number) } = {
-	Bag = buildBagIcon,
-	Index = buildIndexIcon,
-	Quests = buildQuestsIcon,
 	Daily = buildDailyIcon,
 	Auto = buildAutoIcon,
-	Plot = buildPlotIcon,
 	Travel = buildTravelIcon,
-	Ranks = buildRanksIcon,
 	Guide = buildGuideIcon,
-	Setup = buildSetupIcon,
 }
 
 function HudIconBuilder.build(iconId: string): (Model, Vector3, number)
@@ -326,8 +196,12 @@ function HudIconBuilder.build(iconId: string): (Model, Vector3, number)
 	if customMod then
 		m, dir, zoom = customMod.build()
 	else
-		local fn = BUILDERS[resolvedId] or BUILDERS[iconId] or buildQuestsIcon
-		m, dir, zoom = fn()
+		local fn = BUILDERS[resolvedId] or BUILDERS[iconId]
+		if fn then
+			m, dir, zoom = fn()
+		else
+			m, dir, zoom = CUSTOM_MODULES.Quests.build()
+		end
 	end
 	templateCache[resolvedId] = {
 		model = m,

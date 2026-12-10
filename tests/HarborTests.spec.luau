@@ -2046,9 +2046,29 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		rodTool:Destroy()
 
 		-- 3. All Bottom HUD + Modular HudIconModels/ 3D Icons build cleanly (0 Studs, SmoothPlastic, Anchored, non-collidable)
+		local IconVoxelKit = require(Shared.Util.IconVoxelKit)
+		local testGrid = IconVoxelKit.grid()
+		IconVoxelKit.sprite(testGrid, { "OOO", "OXO", "OOO" }, { O = "rim", X = "fill" })
+		local testIcon, testDir, testZoom = IconVoxelKit.finish(testGrid, {
+			rim = { color = Color3.fromRGB(40, 80, 120) },
+			fill = { color = Color3.fromRGB(120, 200, 255) },
+		}, "HudIcon_UnitTest")
+		assert(testDir.Magnitude > 0.9 and testZoom > 0.5, "IconVoxelKit.finish dir/zoom invalid")
+		local testCF, testSz = testIcon:GetBoundingBox()
+		assert(testCF.Position.Magnitude < 0.05, "IconVoxelKit.finish pivot not centered: " .. tostring(testCF.Position))
+		assert(math.max(testSz.X, testSz.Y, testSz.Z) >= 2.3 and math.max(testSz.X, testSz.Y, testSz.Z) <= 2.9, "IconVoxelKit.finish size not normalized")
+		testIcon:Destroy()
+
 		local ids = HudIconBuilder.getAllIds()
-		assert(#ids >= 35, "Expected 10 dock IDs + 25 modular HudIconModels/, got " .. tostring(#ids))
+		assert(#ids >= 48, "Expected >= 48 HudIconBuilder IDs (44 modular + 4 legacy aliases), got " .. tostring(#ids))
 		local requiredModular = {
+			"Bag",
+			"Index",
+			"Quests",
+			"Plot",
+			"Ranks",
+			"Setup",
+			"SolarSurgeBolt",
 			"CashStack",
 			"PearlShell",
 			"AutoRobot",
@@ -2074,6 +2094,18 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			"BoatTab",
 			"GearToolbox",
 			"TitleCrown",
+			"ZoneAllFish",
+			"ZoneDockPier",
+			"ZoneSeaWaves",
+			"ZoneCoralReef",
+			"ZoneNightMoon",
+			"ZoneMythicTrident",
+			"ZoneMessinaAnchor",
+			"QuestCompassStar",
+			"QuestScroll",
+			"DailyMissionClock",
+			"BountyFlameTarget",
+			"MissionCrate",
 		}
 		local idSet: { [string]: boolean } = {}
 		for _, id in ipairs(ids) do
@@ -2082,6 +2114,14 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		for _, reqId in ipairs(requiredModular) do
 			assert(idSet[reqId] == true, "Missing auto-discovered modular HUD icon: " .. reqId)
 		end
+		local upgradedIcons = {
+			RodTab = true, FishTab = true, BoatTab = true, GearToolbox = true, TitleCrown = true,
+			Bag = true, Index = true, Quests = true, Daily = true, DailyClock = true,
+			Auto = true, AutoRobot = true, Plot = true, Travel = true, TravelMap = true,
+			Ranks = true, Guide = true, GuideBook = true, Setup = true,
+			CashStack = true, PearlShell = true, SoundSpeaker = true,
+			AutoIdleBolt = true, GraphicIsland = true, SolarSurgeBolt = true,
+		}
 		for _, id in ipairs(ids) do
 			local m, dir, zoom = HudIconBuilder.build(id)
 			assert(m:IsA("Model") and dir.Magnitude > 0.9 and zoom > 0.5, "Invalid 3D icon for " .. id)
@@ -2093,7 +2133,14 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 					assert(d.TopSurface ~= Enum.SurfaceType.Studs, "Icon part must have 0 Studs: " .. id)
 				end
 			end
-			assert(pCount >= 5, "3D icon too sparse: " .. id)
+			if upgradedIcons[id] then
+				assert(pCount >= 8 and pCount <= 48, "Upgraded voxel icon out of 8..48 budget (" .. tostring(pCount) .. "): " .. id)
+				local _, bbSz = m:GetBoundingBox()
+				local maxDim = math.max(bbSz.X, bbSz.Y, bbSz.Z)
+				assert(maxDim >= 2.3 and maxDim <= 2.9, "Upgraded icon not normalized to ~2.6 (" .. tostring(maxDim) .. "): " .. id)
+			else
+				assert(pCount >= 5, "3D icon too sparse: " .. id)
+			end
 			m:Destroy()
 		end
 
@@ -2121,6 +2168,14 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			{ kind = "Title", id = "MythicChampion" },
 			{ kind = "Title", id = "PrismOfTheFirstSea" },
 			{ kind = "Title", id = "AbyssalLaureate" },
+			{ kind = "FishTank", id = "SunnyMinnow", silhouette = false },
+			{ kind = "FishTank", id = "SunnyMinnow", silhouette = true },
+			{ kind = "FishTank", id = "CelestialWhale", silhouette = false },
+			{ kind = "QuestDiorama", id = "HarborStory" },
+			{ kind = "QuestDiorama", id = "MessinaCompany" },
+			{ kind = "QuestDiorama", id = "CoralBayChapter" },
+			{ kind = "QuestDiorama", id = "DailyPier" },
+			{ kind = "QuestDiorama", id = "BountyHabitat" },
 		}
 		for _, spec in ipairs(propSpecs) do
 			local m, dir, zoom = ShopPreviewBuilder.build(spec :: any)
@@ -2133,6 +2188,15 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 				end
 			end
 			assert(parts >= 6, "PropModels preview too sparse: " .. spec.kind .. ":" .. spec.id)
+			if spec.kind == "FishTank" then
+				local tankOnly = 0
+				for _, ch in ipairs(m:GetChildren()) do
+					if ch:IsA("BasePart") then
+						tankOnly += 1
+					end
+				end
+				assert(tankOnly <= 45, "FishTankStage parts exceed 45: " .. tostring(tankOnly))
+			end
 			m:Destroy()
 		end
 	end)
@@ -2512,6 +2576,14 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			{ kind = "Title", id = "MythicChampion" },
 			{ kind = "Title", id = "PrismOfTheFirstSea" },
 			{ kind = "Title", id = "AbyssalLaureate" },
+			{ kind = "FishTank", id = "SunnyMinnow", silhouette = false },
+			{ kind = "FishTank", id = "SunnyMinnow", silhouette = true },
+			{ kind = "FishTank", id = "CelestialWhale", silhouette = false },
+			{ kind = "QuestDiorama", id = "HarborStory" },
+			{ kind = "QuestDiorama", id = "MessinaCompany" },
+			{ kind = "QuestDiorama", id = "CoralBayChapter" },
+			{ kind = "QuestDiorama", id = "DailyPier" },
+			{ kind = "QuestDiorama", id = "BountyHabitat" },
 		}
 		for _, spec in ipairs(previewSpecs) do
 			local m = ShopPreviewBuilder.build(spec)

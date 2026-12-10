@@ -1840,12 +1840,16 @@ function DioramaMotionController.Init()
 				end
 
 				if waveFolder and runAnimNow then
-					-- Primary travelling swell axis aligned with WhirlpoolMath (-0.62, 0.7846)
+					-- World-space travelling swell grid (never slides with camera/player!)
 					local dirX, dirZ = -0.62, 0.7846
 					local perpX, perpZ = -dirZ, dirX
 					local waveYaw = math.atan2(-dirX, -dirZ)
-					local span = 460
-					local travel = (srvT * 26.0 * wSMult) % span
+					local travel = srvT * 26.0 * wSMult
+					local cellU, cellV = 76, 76
+					local camU = camPos.X * dirX + camPos.Z * dirZ
+					local camV = camPos.X * perpX + camPos.Z * perpZ
+					local baseIU = math.floor((camU - travel) / cellU + 0.5)
+					local baseIV = math.floor(camV / cellV + 0.5)
 					local children = waveFolder:GetChildren()
 					local maxIdx = math.min(36, math.floor(#children / 2))
 					for idx = 1, maxIdx do
@@ -1859,13 +1863,16 @@ function DioramaMotionController.Init()
 								end
 								continue
 							end
-							-- Deterministic staggered 2D wave grid around camera, wrapping smoothly along travel vector
 							local row = math.floor((idx - 1) / 6)
 							local col = (idx - 1) % 6
-							local uBase = ((row / 6) * span + travel) % span - span * 0.5
-							local vBase = ((col - 2.5) / 3.0) * 240 + ((row % 2) * 32 - 16)
-							local wx = camPos.X + dirX * uBase + perpX * vBase
-							local wz = camPos.Z + dirZ * uBase + perpZ * vBase
+							local iu = baseIU + (row - 2)
+							local iv = baseIV + (col - 2)
+							local h = math.abs((iu * 73856093 + iv * 19349663) % 97) / 97
+							local h2 = math.abs((iu * 19349663 - iv * 83492791) % 89) / 89
+							local worldU = iu * cellU + travel + (h - 0.5) * 24
+							local worldV = iv * cellV + ((iu % 2) * 34 - 17) + (h2 - 0.5) * 22
+							local wx = dirX * worldU + perpX * worldV
+							local wz = dirZ * worldU + perpZ * worldV
 
 							if WhirlpoolMath.isOverAnyIsland(wx, wz, 28) then
 								if sw.Position.Y > -50 then
@@ -1873,27 +1880,31 @@ function DioramaMotionController.Init()
 									fm.CFrame = CFrame.new(0, -100, 0)
 								end
 							else
+								local dxCam = wx - camPos.X
+								local dzCam = wz - camPos.Z
+								local camDist = math.sqrt(dxCam * dxCam + dzCam * dzCam)
+								local distFade = math.clamp(1 - (camDist - 165) / 65, 0, 1)
 								local sample = WhirlpoolMath.sampleOceanWave(Vector3.new(wx, 0.32, wz), srvT, wIdNow)
-								local visMask = math.max(sample.openSeaMask, sample.messinaMask) * sample.pierCalmMask
-								if visMask < 0.05 or sample.crest01 < 0.36 then
+								local visMask = math.max(sample.openSeaMask, sample.messinaMask) * sample.pierCalmMask * distFade
+								if visMask < 0.05 or sample.crest01 < 0.34 then
 									if sw.Position.Y > -50 then
 										sw.CFrame = CFrame.new(0, -100, 0)
 										fm.CFrame = CFrame.new(0, -100, 0)
 									end
 								else
-									local crestAmt = math.clamp((sample.crest01 - 0.36) / 0.64, 0, 1) * visMask
-									local crestH = 0.25 + math.max(0, sample.height) * 0.82 + crestAmt * 0.45 * wHMult
+									local crestAmt = math.clamp((sample.crest01 - 0.34) / 0.66, 0, 1) * visMask
+									local crestH = 0.25 + math.max(0, sample.height) * 0.82 + crestAmt * 0.48 * wHMult
 									local wy = 0.24 + crestH * 0.45
 									local pitch = math.rad(-7 * crestAmt)
 									local baseCF = CFrame.new(wx, wy, wz) * CFrame.Angles(0, waveYaw, 0) * CFrame.Angles(pitch, 0, 0)
 									sw.CFrame = baseCF
-									sw.Transparency = math.clamp(0.76 - crestAmt * 0.40, 0.28, 0.85)
+									sw.Transparency = math.clamp(0.76 - crestAmt * 0.40, 0.28, 0.88)
 									sw.Color = if wIdNow == "Storm" then Color3.fromRGB(28, 86, 128) elseif wIdNow == "Rain" then Color3.fromRGB(32, 106, 152) else Color3.fromRGB(38, 134, 186)
 
-									local showFoam = (sample.crest01 > 0.58) or (wIdNow == "Storm" and sample.crest01 > 0.44)
+									local showFoam = ((sample.crest01 > 0.56) or (wIdNow == "Storm" and sample.crest01 > 0.42)) and distFade > 0.15
 									if showFoam then
 										fm.CFrame = baseCF * CFrame.new(0, sw.Size.Y * 0.48 + 0.12, -1.6)
-										fm.Transparency = math.clamp(0.84 - crestAmt * 0.62, 0.14, 0.90)
+										fm.Transparency = math.clamp(0.84 - crestAmt * 0.62, 0.14, 0.92)
 									elseif fm.Position.Y > -50 then
 										fm.CFrame = CFrame.new(0, -100, 0)
 									end

@@ -356,39 +356,27 @@ function FlexHotbarController.Init()
 	barFrame.ZIndex = 12
 	barFrame.Parent = hotbarGui
 
-	local barCorner = Instance.new("UICorner")
-	barCorner.CornerRadius = UDim.new(0, 8)
-	barCorner.Parent = barFrame
-
-	local barGrad = Instance.new("UIGradient")
-	barGrad.Rotation = 90
-	barGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(168, 192, 218)),
+	ChunkyUI.applyPixelChrome(barFrame, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = G.HotbarFrame,
+		borderColor = G.BorderDark,
+		topInnerHighlight = true,
 	})
-	barGrad.Parent = barFrame
-
-	local barOuterStroke = Instance.new("UIStroke")
-	barOuterStroke.Thickness = 2.0
-	barOuterStroke.Color = G.BorderDark
-	barOuterStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	barOuterStroke.Parent = barFrame
 
 	local barBevel = Instance.new("Frame")
 	barBevel.Name = "BevelRim"
-	barBevel.Size = UDim2.new(1, -4, 1, -4)
-	barBevel.Position = UDim2.fromOffset(2, 2)
+	barBevel.Size = UDim2.new(1, -6, 1, -6)
+	barBevel.Position = UDim2.fromOffset(3, 3)
 	barBevel.BackgroundTransparency = 1
 	barBevel.ZIndex = 12
 	barBevel.Parent = barFrame
-	local bvCorner = Instance.new("UICorner")
-	bvCorner.CornerRadius = UDim.new(0, 6)
-	bvCorner.Parent = barBevel
 	local bvStroke = Instance.new("UIStroke")
 	bvStroke.Thickness = 1.4
 	bvStroke.Color = G.HotbarFrameInner
 	bvStroke.Transparency = 0.22
 	bvStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	bvStroke.LineJoinMode = Enum.LineJoinMode.Miter
 	bvStroke.Parent = barBevel
 
 	-- 4 subtle metallic corner rivets matching Reference Image 2
@@ -440,10 +428,6 @@ function FlexHotbarController.Init()
 		btn.ZIndex = 13
 		btn.Parent = slotRow
 
-		local slotCorner = Instance.new("UICorner")
-		slotCorner.CornerRadius = G.RadiusSlot
-		slotCorner.Parent = btn
-
 		local activeGrad = Instance.new("UIGradient")
 		activeGrad.Name = "ActiveBlueGlow"
 		activeGrad.Rotation = 90
@@ -454,13 +438,13 @@ function FlexHotbarController.Init()
 		activeGrad.Enabled = false
 		activeGrad.Parent = btn
 
-		local st = Instance.new("UIStroke")
-		st.Thickness = 1.4
-		st.Color = G.HotbarSlotBorder
-		st.Transparency = 0.25
-		st.LineJoinMode = Enum.LineJoinMode.Round
-		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		st.Parent = btn
+		local st = ChunkyUI.applyPixelChrome(btn, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = G.HotbarSlotBg,
+			borderColor = G.HotbarSlotBorder,
+			borderTransparency = 0.25,
+		})
 
 		local numTag = ChunkyUI.createLabel({
 			name = "Num",

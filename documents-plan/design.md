@@ -216,3 +216,9 @@ Next-goal tracker
 8.  Add the next-goal line and the unlock badges.
 9.  Test on small phones and tablets, and adjust sizes.
 10.  Run a clutter pass before launch to remove anything not needed.
+
+15. MagicaVoxel Stepped Pixel UI, Mobile Helm, Natural Waves & NPC Dialogue
+• PixelChrome Standard (`ChunkyUI.applyPixelChrome`): 2-step stair-stepped corners (`p = 2px`/`3px`) on Modals, Cards, Nav Tabs, Buttons (`2px` top highlight / `3px` bottom shadow lip, inverting on press), HUD Glass Pills, Bottom Dock Tiles, Search Bars & Hotbar Tray; 1-step compact pixel notches on dense grid tiles, Hotbar Slots, Badges, Keycaps, Progress Tracks, Toggle Switches & Eye toggle; `Enum.LineJoinMode.Miter` throughout.
+• Mobile Boat Steering: Continuous multi-turn circular helm (`±540°`) + progressive hold-to-turn sensitivity (`MobileSteerSens`), `±6°` center detent click, turn-intensity ring glow, rudder degree readout, `SENS` quick chip & 3D `SolarSurgeBolt` boost gauge.
+• Natural World-Space Waves & Buoyancy: World-space travelling swell grid (`DioramaMotionController`) + 3-point Bow/Stern/Beam wave buoyancy with organic cross-swell & calm Harbor masking (`BoatMotionController`).
+• Paginated NPC Dialogue (`NpcDialogueController`): Wood-and-Brass stepped pixel card with live 3D NPC portrait, sentence-aware `paginateDialogue` + `NEXT ▶` / `◀` / `DONE` buttons, and one-tap `📍 TRACK` waypoint button.

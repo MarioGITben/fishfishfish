@@ -54,7 +54,7 @@ local sharkPopupBody: TextLabel
 
 local leftBoostBtn: TextButton
 local leftBoostFill: Frame
-local leftBoostIcon: TextLabel
+local leftBoostIcon: ViewportFrame
 local leftBoostIconScale: UIScale
 local leftBoostStroke: UIStroke
 local leftBoostScale: UIScale
@@ -1462,9 +1462,13 @@ function BoatAndSharkController.Init()
 	shiftCap.TextColor3 = G.KeycapText
 	shiftCap.ZIndex = 36
 	shiftCap.Parent = boostCluster
-	local scCorner = Instance.new("UICorner")
-	scCorner.CornerRadius = G.RadiusKeycap
-	scCorner.Parent = shiftCap
+	ChunkyUI.applyPixelChrome(shiftCap, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = G.KeycapBg,
+		borderColor = Color3.fromRGB(16, 28, 44),
+		proxyText = true,
+	})
 
 	boostTitleLbl = ChunkyUI.createLabel({
 		name = "BoostTitle",
@@ -1509,14 +1513,14 @@ function BoatAndSharkController.Init()
 	leftBoostBtn.ClipsDescendants = true
 	leftBoostBtn.ZIndex = 35
 	leftBoostBtn.Parent = boostCluster
-	local lbCorner = Instance.new("UICorner")
-	lbCorner.CornerRadius = UDim.new(0, 10)
-	lbCorner.Parent = leftBoostBtn
-	leftBoostStroke = Instance.new("UIStroke")
-	leftBoostStroke.Thickness = 2.0
-	leftBoostStroke.Color = Color3.fromRGB(108, 206, 246)
-	leftBoostStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	leftBoostStroke.Parent = leftBoostBtn
+	leftBoostStroke = ChunkyUI.applyPixelChrome(leftBoostBtn, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = G.BgDark,
+		bgTransparency = 0.14,
+		borderColor = Color3.fromRGB(108, 206, 246),
+		topInnerHighlight = true,
+	})
 
 	local boostTrack = Instance.new("Frame")
 	boostTrack.Name = "BoostTrack"
@@ -1527,9 +1531,12 @@ function BoatAndSharkController.Init()
 	boostTrack.ClipsDescendants = true
 	boostTrack.ZIndex = 36
 	boostTrack.Parent = leftBoostBtn
-	local btCorner = Instance.new("UICorner")
-	btCorner.CornerRadius = UDim.new(0, 8)
-	btCorner.Parent = boostTrack
+	ChunkyUI.applyPixelChrome(boostTrack, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Color3.fromRGB(12, 24, 38),
+		borderColor = Color3.fromRGB(32, 56, 84),
+	})
 
 	leftBoostFill = Instance.new("Frame")
 	leftBoostFill.Name = "BoostFill"
@@ -1540,9 +1547,6 @@ function BoatAndSharkController.Init()
 	leftBoostFill.BorderSizePixel = 0
 	leftBoostFill.ZIndex = 37
 	leftBoostFill.Parent = boostTrack
-	local bfCorner = Instance.new("UICorner")
-	bfCorner.CornerRadius = UDim.new(0, 8)
-	bfCorner.Parent = leftBoostFill
 	local bfGrad = Instance.new("UIGradient")
 	bfGrad.Rotation = 90
 	bfGrad.Color = ColorSequence.new({
@@ -1552,17 +1556,14 @@ function BoatAndSharkController.Init()
 	})
 	bfGrad.Parent = leftBoostFill
 
-	leftBoostIcon = Instance.new("TextLabel")
-	leftBoostIcon.Name = "BoostIcon"
-	leftBoostIcon.Size = UDim2.fromScale(1, 1)
-	leftBoostIcon.BackgroundTransparency = 1
-	leftBoostIcon.Text = "⚡"
-	leftBoostIcon.FontFace = Palette.Fonts.Body
-	leftBoostIcon.TextSize = 20
-	leftBoostIcon.TextColor3 = Color3.fromRGB(255, 234, 118)
-	leftBoostIcon.ZIndex = 39
-	leftBoostIcon.Parent = leftBoostBtn
-	ChunkyUI.addTextStroke(leftBoostIcon, 1.8, Color3.fromRGB(14, 24, 38))
+	leftBoostIcon = ChunkyUI.attachHudIcon3D(
+		leftBoostBtn,
+		"SolarSurgeBolt",
+		UDim2.fromOffset(28, 28),
+		UDim2.fromScale(0.5, 0.5),
+		Vector2.new(0.5, 0.5),
+		39
+	)
 
 	leftBoostIconScale = Instance.new("UIScale")
 	leftBoostIconScale.Scale = 1
@@ -2085,23 +2086,31 @@ function BoatAndSharkController.Init()
 			btn.BorderSizePixel = 0
 			btn.Text = text
 			btn.FontFace = Palette.Fonts.Heading
-			btn.TextSize = 22
+			btn.TextSize = 20
 			btn.TextColor3 = Color3.fromRGB(246, 250, 255)
 			btn.AutoButtonColor = false
 			btn.ZIndex = 36
 			btn.Parent = parentInst
-			local st = ChunkyUI.addStroke(btn, 2.5, Palette.Colors.OutlineDark)
+			local st = ChunkyUI.applyPixelChrome(btn, {
+				steps = 2,
+				pixelSize = Palette.UI.PixelStep,
+				bgColor = bgCol,
+				bgTransparency = 0.12,
+				borderColor = Palette.HudGlass.Border,
+				buttonBevel = true,
+				proxyText = true,
+			})
 			return btn, st
 		end
 
-		local arrowLeftBtn, arrowLeftStroke = mkDriveBtn("ArrowLeftBtn", "◀", UDim2.fromOffset(66, 66), UDim2.fromOffset(0, 0), Vector2.new(0, 0), Palette.Colors.DarkCardBg, lv1ArrowBox)
-		local arrowRightBtn, arrowRightStroke = mkDriveBtn("ArrowRightBtn", "▶", UDim2.fromOffset(66, 66), UDim2.fromOffset(76, 0), Vector2.new(0, 0), Palette.Colors.DarkCardBg, lv1ArrowBox)
+		local arrowLeftBtn, arrowLeftStroke = mkDriveBtn("ArrowLeftBtn", "◀", UDim2.fromOffset(66, 66), UDim2.fromOffset(0, 0), Vector2.new(0, 0), Palette.HudGlass.Bg, lv1ArrowBox)
+		local arrowRightBtn, arrowRightStroke = mkDriveBtn("ArrowRightBtn", "▶", UDim2.fromOffset(66, 66), UDim2.fromOffset(76, 0), Vector2.new(0, 0), Palette.HudGlass.Bg, lv1ArrowBox)
 
-		-- Level 2-5 Boats: Interactive Rotating Ship's Helm (Bottom-Left, responsive mobile UIScale)
+		-- Level 2-5 Boats: Interactive Multi-Turn Ship's Helm (Bottom-Left, responsive mobile UIScale)
 		local helmContainer = Instance.new("Frame")
 		helmContainer.Name = "HelmSteerContainer"
-		helmContainer.Size = UDim2.fromOffset(140, 152)
-		helmContainer.Position = UDim2.new(0, 16, 1, -18)
+		helmContainer.Size = UDim2.fromOffset(156, 166)
+		helmContainer.Position = UDim2.new(0, 14, 1, -16)
 		helmContainer.AnchorPoint = Vector2.new(0, 1)
 		helmContainer.BackgroundTransparency = 1
 		helmContainer.ZIndex = 35
@@ -2112,31 +2121,105 @@ function BoatAndSharkController.Init()
 
 		local rudderBg = Instance.new("Frame")
 		rudderBg.Name = "RudderTrack"
-		rudderBg.Size = UDim2.fromOffset(100, 8)
-		rudderBg.Position = UDim2.new(0.5, 0, 0, 2)
-		rudderBg.AnchorPoint = Vector2.new(0.5, 0)
+		rudderBg.Size = UDim2.fromOffset(92, 10)
+		rudderBg.Position = UDim2.new(0, 4, 0, 5)
 		rudderBg.BackgroundColor3 = Palette.Colors.DarkInnerBg
 		rudderBg.BorderSizePixel = 0
 		rudderBg.ZIndex = 36
 		rudderBg.Parent = helmContainer
-		ChunkyUI.addStroke(rudderBg, 1.5, Palette.Colors.OutlineDark)
+		ChunkyUI.applyPixelChrome(rudderBg, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = Palette.Colors.DarkInnerBg,
+			borderColor = Palette.HudGlass.Border,
+		})
+		local rudderCenterTick = Instance.new("Frame")
+		rudderCenterTick.Size = UDim2.fromOffset(2, 10)
+		rudderCenterTick.Position = UDim2.fromScale(0.5, 0.5)
+		rudderCenterTick.AnchorPoint = Vector2.new(0.5, 0.5)
+		rudderCenterTick.BackgroundColor3 = Palette.Colors.MutedSlate or Palette.Colors.NeutralLight
+		rudderCenterTick.BackgroundTransparency = 0.5
+		rudderCenterTick.BorderSizePixel = 0
+		rudderCenterTick.ZIndex = 36
+		rudderCenterTick.Parent = rudderBg
 		local rudderPip = Instance.new("Frame")
 		rudderPip.Name = "RudderPip"
-		rudderPip.Size = UDim2.fromOffset(10, 10)
+		rudderPip.Size = UDim2.fromOffset(10, 12)
 		rudderPip.Position = UDim2.fromScale(0.5, 0.5)
 		rudderPip.AnchorPoint = Vector2.new(0.5, 0.5)
-		rudderPip.BackgroundColor3 = Palette.Colors.HeaderSky
+		rudderPip.BackgroundColor3 = Color3.fromRGB(98, 214, 255)
 		rudderPip.BorderSizePixel = 0
-		rudderPip.ZIndex = 37
+		rudderPip.ZIndex = 38
 		rudderPip.Parent = rudderBg
+		ChunkyUI.addStroke(rudderPip, 1.4, Palette.Colors.OutlineDark)
+
+		local rudderDegLbl = ChunkyUI.createLabel({
+			name = "RudderDegLbl",
+			text = "0°",
+			size = UDim2.fromOffset(44, 16),
+			position = UDim2.new(0, 102, 0, 2),
+			textColor = Color3.fromRGB(224, 242, 255),
+			textSize = 11,
+			font = Palette.Fonts.Body,
+			xAlign = Enum.TextXAlignment.Left,
+			parent = helmContainer,
+			zIndex = 37,
+			stroke = true,
+		})
+
+		local sensBtn = Instance.new("TextButton")
+		sensBtn.Name = "MobileSteerSensBtn"
+		sensBtn.Size = UDim2.fromOffset(64, 20)
+		sensBtn.Position = UDim2.new(1, -2, 0, 24)
+		sensBtn.AnchorPoint = Vector2.new(1, 0)
+		sensBtn.BackgroundColor3 = Palette.HudGlass.Bg
+		sensBtn.BorderSizePixel = 0
+		sensBtn.AutoButtonColor = false
+		sensBtn.FontFace = Palette.Fonts.Body
+		sensBtn.Text = "SENS 1.0×"
+		sensBtn.TextSize = 10
+		sensBtn.TextColor3 = Color3.fromRGB(224, 242, 255)
+		sensBtn.ZIndex = 38
+		sensBtn.Parent = helmContainer
+		ChunkyUI.applyPixelChrome(sensBtn, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = Palette.HudGlass.Bg,
+			bgTransparency = 0.14,
+			borderColor = Palette.HudGlass.Border,
+			proxyText = true,
+		})
+		local function refreshSensBtnText()
+			local s = math.clamp(tonumber(localPlayer:GetAttribute("MobileSteerSens")) or 1.0, 0.5, 1.8)
+			sensBtn.Text = string.format("SENS %.1f×", s)
+		end
+		refreshSensBtnText()
+		local SENS_STEPS = { 0.7, 1.0, 1.3, 1.6 }
+		sensBtn.Activated:Connect(function()
+			local cur = tonumber(localPlayer:GetAttribute("MobileSteerSens")) or 1.0
+			local nextVal = SENS_STEPS[1]
+			for idx, v in ipairs(SENS_STEPS) do
+				if cur < v - 0.05 then
+					nextVal = v
+					break
+				end
+				if idx == #SENS_STEPS then
+					nextVal = SENS_STEPS[1]
+				end
+			end
+			localPlayer:SetAttribute("MobileSteerSens", nextVal)
+			Net.get("UpdateSettings"):FireServer({ mobileSteerSens = nextVal })
+			refreshSensBtnText()
+			EffectsController.playSound("TabSwitch")
+		end)
 
 		local helmTouchPad = Instance.new("TextButton")
 		helmTouchPad.Name = "HelmTouchPad"
-		helmTouchPad.Size = UDim2.fromOffset(132, 132)
-		helmTouchPad.Position = UDim2.new(0.5, 0, 1, 0)
-		helmTouchPad.AnchorPoint = Vector2.new(0.5, 1)
-		helmTouchPad.BackgroundColor3 = Palette.Colors.DarkPanelBg
-		helmTouchPad.BackgroundTransparency = 0.25
+		helmTouchPad.Size = UDim2.fromOffset(136, 136)
+		helmTouchPad.Position = UDim2.new(0, 2, 1, 0)
+		helmTouchPad.AnchorPoint = Vector2.new(0, 1)
+		helmTouchPad.BackgroundColor3 = Palette.HudGlass.BgDark
+		helmTouchPad.BackgroundTransparency = 0.24
 		helmTouchPad.BorderSizePixel = 0
 		helmTouchPad.Text = ""
 		helmTouchPad.AutoButtonColor = false
@@ -2145,11 +2228,15 @@ function BoatAndSharkController.Init()
 		local helmCorner = Instance.new("UICorner")
 		helmCorner.CornerRadius = UDim.new(1, 0)
 		helmCorner.Parent = helmTouchPad
-		local helmPadStroke = ChunkyUI.addStroke(helmTouchPad, 2.5, Palette.Colors.OutlineDark)
+		local helmPadStroke = Instance.new("UIStroke")
+		helmPadStroke.Thickness = 2.4
+		helmPadStroke.Color = Palette.HudGlass.Border
+		helmPadStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		helmPadStroke.Parent = helmTouchPad
 
 		local helmWheel = Instance.new("Frame")
 		helmWheel.Name = "HelmWheelGraphic"
-		helmWheel.Size = UDim2.fromOffset(112, 112)
+		helmWheel.Size = UDim2.fromOffset(118, 118)
 		helmWheel.Position = UDim2.fromScale(0.5, 0.5)
 		helmWheel.AnchorPoint = Vector2.new(0.5, 0.5)
 		helmWheel.BackgroundTransparency = 1
@@ -2167,13 +2254,18 @@ function BoatAndSharkController.Init()
 		local rimCorner = Instance.new("UICorner")
 		rimCorner.CornerRadius = UDim.new(1, 0)
 		rimCorner.Parent = helmRim
-		local helmRimStroke = ChunkyUI.addStroke(helmRim, 6, Color3.fromRGB(168, 186, 208))
+		local helmRimStroke = Instance.new("UIStroke")
+		helmRimStroke.Thickness = 6
+		helmRimStroke.Color = Color3.fromRGB(168, 186, 208)
+		helmRimStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		helmRimStroke.Parent = helmRim
 
 		local helmSpokes: { Frame } = {}
+		local helmPegs: { Frame } = {}
 		for sIdx = 1, 4 do
 			local spoke = Instance.new("Frame")
 			spoke.Name = "Spoke_" .. sIdx
-			spoke.Size = UDim2.fromOffset(106, 6)
+			spoke.Size = UDim2.fromOffset(96, 6)
 			spoke.Position = UDim2.fromScale(0.5, 0.5)
 			spoke.AnchorPoint = Vector2.new(0.5, 0.5)
 			spoke.Rotation = (sIdx - 1) * 45
@@ -2182,6 +2274,22 @@ function BoatAndSharkController.Init()
 			spoke.ZIndex = 36
 			spoke.Parent = helmWheel
 			table.insert(helmSpokes, spoke)
+		end
+		-- 8 protruding outer wheel pegs for classic voxel ship-wheel feel
+		for pIdx = 0, 7 do
+			local ang = math.rad(pIdx * 45)
+			local peg = Instance.new("Frame")
+			peg.Name = "WheelPeg_" .. tostring(pIdx + 1)
+			peg.Size = UDim2.fromOffset(10, 10)
+			peg.Position = UDim2.new(0.5, math.cos(ang) * 51, 0.5, math.sin(ang) * 51)
+			peg.AnchorPoint = Vector2.new(0.5, 0.5)
+			peg.Rotation = pIdx * 45
+			peg.BackgroundColor3 = Palette.Colors.HarborBrass
+			peg.BorderSizePixel = 0
+			peg.ZIndex = 37
+			peg.Parent = helmWheel
+			ChunkyUI.addStroke(peg, 1.4, Palette.Colors.OutlineDark)
+			table.insert(helmPegs, peg)
 		end
 
 		local helmHub = Instance.new("Frame")
@@ -2198,20 +2306,27 @@ function BoatAndSharkController.Init()
 		hubCorner.Parent = helmHub
 		ChunkyUI.addStroke(helmHub, 2, Palette.Colors.OutlineDark)
 
+		local baseHelmRimCol = Color3.fromRGB(168, 186, 208)
 		local function applyHelmTheme(boatId: string)
 			local rimCol = Color3.fromRGB(168, 186, 208)
 			local hubCol = Palette.Colors.HeaderSky
+			local pegCol = Color3.fromRGB(224, 178, 72)
 			if boatId == "SolarYacht" then
 				rimCol = Color3.fromRGB(244, 246, 250)
 				hubCol = Palette.Colors.HarborBrass
 			elseif boatId == "RoyalSchooner" then
 				rimCol = Color3.fromRGB(148, 86, 42)
 				hubCol = Palette.Colors.HarborBrass
+				pegCol = Color3.fromRGB(246, 204, 88)
 			end
+			baseHelmRimCol = rimCol
 			helmRimStroke.Color = rimCol
 			helmHub.BackgroundColor3 = hubCol
 			for _, sp in ipairs(helmSpokes) do
 				sp.BackgroundColor3 = rimCol
+			end
+			for _, pg in ipairs(helmPegs) do
+				pg.BackgroundColor3 = pegCol
 			end
 		end
 
@@ -2239,16 +2354,23 @@ function BoatAndSharkController.Init()
 		rightBoostBtn.Name = "RightMobileBoostBtn"
 		rightBoostBtn.Size = UDim2.fromOffset(68, 120)
 		rightBoostBtn.Position = UDim2.fromOffset(4, 32)
-		rightBoostBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
+		rightBoostBtn.BackgroundColor3 = Palette.HudGlass.BgDark
 		rightBoostBtn.BorderSizePixel = 0
 		rightBoostBtn.Text = ""
 		rightBoostBtn.AutoButtonColor = false
 		rightBoostBtn.ClipsDescendants = true
 		rightBoostBtn.ZIndex = 36
 		rightBoostBtn.Parent = rightDriveBox
-		local rightBoostStroke = ChunkyUI.addStroke(rightBoostBtn, 2.5, Palette.Colors.OutlineDark)
+		local rightBoostStroke = ChunkyUI.applyPixelChrome(rightBoostBtn, {
+			steps = 2,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = Palette.HudGlass.BgDark,
+			bgTransparency = 0.14,
+			borderColor = Palette.HudGlass.Border,
+			topInnerHighlight = true,
+		})
 		local rightBoostTrack = Instance.new("Frame")
-		rightBoostTrack.Size = UDim2.new(1, -8, 1, -8)
+		rightBoostTrack.Size = UDim2.new(1, -10, 1, -10)
 		rightBoostTrack.Position = UDim2.fromScale(0.5, 0.5)
 		rightBoostTrack.AnchorPoint = Vector2.new(0.5, 0.5)
 		rightBoostTrack.BackgroundColor3 = Palette.Colors.DarkInnerBg
@@ -2263,31 +2385,62 @@ function BoatAndSharkController.Init()
 		rightBoostFill.BorderSizePixel = 0
 		rightBoostFill.ZIndex = 37
 		rightBoostFill.Parent = rightBoostTrack
+		ChunkyUI.attachHudIcon3D(rightBoostBtn, "SolarSurgeBolt", UDim2.fromOffset(30, 30), UDim2.new(0.5, 0, 0.36, 0), Vector2.new(0.5, 0.5), 39)
 		ChunkyUI.createLabel({
 			name = "BoostLbl",
-			text = "⚡\nBOOST",
-			size = UDim2.fromScale(1, 1),
+			text = "BOOST",
+			size = UDim2.new(1, 0, 0, 18),
+			position = UDim2.new(0.5, 0, 0.72, 0),
+			anchorPoint = Vector2.new(0.5, 0.5),
 			textColor = Color3.fromRGB(255, 255, 255),
-			textSize = 13,
+			textSize = 11,
 			font = Palette.Fonts.Heading,
 			parent = rightBoostBtn,
-			zIndex = 38,
+			zIndex = 39,
 			stroke = true,
 		})
 
-		-- Multi-Touch Input State for Mobile Driving
+		-- Multi-Touch Input State for Mobile Driving (continuous circular +/-540° + progressive hold sensitivity)
 		local mobileSteerLeftHeld = false
 		local mobileSteerRightHeld = false
 		local mobileFwdHeld = false
 		local mobileRevHeld = false
 		local mobileCruiseOn = false
-		local mobileHelmDragSteer = 0
+		local helmUnwrappedDeg = 0
+		local lv1HoldSteer = 0
+		local helmPrevAngleRad: number? = nil
+		local helmHoldPos: Vector3? = nil
+		local prevHelmAbsDeg = 0
 		local helmTouchInput: InputObject? = nil
 		local leftArrowInput: InputObject? = nil
 		local rightArrowInput: InputObject? = nil
 		local fwdTouchInput: InputObject? = nil
 		local revTouchInput: InputObject? = nil
 		local boostTouchInput: InputObject? = nil
+
+		local function wrapPi(a: number): number
+			while a > math.pi do a -= math.pi * 2 end
+			while a < -math.pi do a += math.pi * 2 end
+			return a
+		end
+
+		local function updateHelmVisuals(steerVal: number)
+			helmWheel.Rotation = helmUnwrappedDeg
+			rudderPip.Position = UDim2.fromScale(0.5 + steerVal * 0.44, 0.5)
+			local absS = math.abs(steerVal)
+			local degInt = math.round(steerVal * 32)
+			rudderDegLbl.Text = if degInt == 0 then "0°" elseif degInt > 0 then string.format("+%d°", degInt) else string.format("%d°", degInt)
+			local glowCol = if absS >= 0.75
+				then Palette.Colors.HarborBrass
+				elseif absS >= 0.38 then Color3.fromRGB(168, 224, 186)
+				else Color3.fromRGB(98, 214, 255)
+			rudderPip.BackgroundColor3 = glowCol
+			if helmTouchInput ~= nil or absS > 0.05 then
+				helmRimStroke.Color = if absS > 0.12 then baseHelmRimCol:Lerp(glowCol, 0.55) else baseHelmRimCol
+			else
+				helmRimStroke.Color = baseHelmRimCol
+			end
+		end
 
 		local function syncTouchGuiThumbstick(hideThumbstick: boolean)
 			local pg = localPlayer:FindFirstChild("PlayerGui")
@@ -2314,14 +2467,13 @@ function BoatAndSharkController.Init()
 			end
 			local steer = 0
 			if boatOrder <= 1 then
-				if mobileSteerLeftHeld then steer -= 1 end
-				if mobileSteerRightHeld then steer += 1 end
+				steer = math.clamp(lv1HoldSteer, -1, 1)
 			else
-				steer = mobileHelmDragSteer
+				steer = math.clamp(helmUnwrappedDeg / 180, -1, 1)
 			end
 			BoatMotionController.setMobileHelmInput(true, throttle, steer)
-			cruiseBtn.BackgroundColor3 = if mobileCruiseOn then Palette.Colors.Success else Palette.Colors.DarkPanelBg
-			cruiseStroke.Color = if mobileCruiseOn then Color3.fromRGB(168, 255, 198) else Palette.Colors.OutlineDark
+			cruiseBtn.BackgroundColor3 = if mobileCruiseOn then Palette.Colors.Success else Palette.HudGlass.Bg
+			cruiseStroke.Color = if mobileCruiseOn then Color3.fromRGB(168, 255, 198) else Palette.HudGlass.Border
 		end
 
 		local function resetMobileDriveInputs()
@@ -2330,15 +2482,18 @@ function BoatAndSharkController.Init()
 			mobileFwdHeld = false
 			mobileRevHeld = false
 			mobileCruiseOn = false
-			mobileHelmDragSteer = 0
+			helmUnwrappedDeg = 0
+			lv1HoldSteer = 0
+			helmPrevAngleRad = nil
+			helmHoldPos = nil
+			prevHelmAbsDeg = 0
 			helmTouchInput = nil
 			leftArrowInput = nil
 			rightArrowInput = nil
 			fwdTouchInput = nil
 			revTouchInput = nil
 			boostTouchInput = nil
-			helmWheel.Rotation = 0
-			rudderPip.Position = UDim2.fromScale(0.5, 0.5)
+			updateHelmVisuals(0)
 			BoatMotionController.setMobileBoostHeld(false)
 			BoatMotionController.setMobileHelmInput(false, 0, 0)
 		end
@@ -2396,20 +2551,24 @@ function BoatAndSharkController.Init()
 			end
 		end)
 
-		local function updateHelmFromPos(pos: Vector3)
+		local function updateHelmFromDrag(pos: Vector3)
 			local centerX = helmTouchPad.AbsolutePosition.X + helmTouchPad.AbsoluteSize.X * 0.5
+			local centerY = helmTouchPad.AbsolutePosition.Y + helmTouchPad.AbsoluteSize.Y * 0.5
 			local dx = pos.X - centerX
+			local dy = pos.Y - centerY
+			local r = math.sqrt(dx * dx + dy * dy)
+			helmHoldPos = pos
 			local sens = math.clamp(tonumber(localPlayer:GetAttribute("MobileSteerSens")) or 1.0, 0.5, 1.8)
-			local effectiveThrow = 52 / math.sqrt(sens)
-			local raw = math.clamp(dx / effectiveThrow, -1, 1)
-			local steer = 0
-			if math.abs(raw) >= 0.08 then
-				local sign = if raw >= 0 then 1 else -1
-				steer = sign * (math.abs(raw) ^ 1.25)
+			if r >= 14 then
+				local ang = math.atan2(dy, dx)
+				if helmPrevAngleRad ~= nil then
+					local dAng = wrapPi(ang - helmPrevAngleRad)
+					helmUnwrappedDeg = math.clamp(helmUnwrappedDeg + math.deg(dAng) * (0.85 + 0.45 * sens), -540, 540)
+				end
+				helmPrevAngleRad = ang
 			end
-			mobileHelmDragSteer = steer
-			helmWheel.Rotation = steer * 75
-			rudderPip.Position = UDim2.fromScale(0.5 + steer * 0.44, 0.5)
+			local steer = math.clamp(helmUnwrappedDeg / 180, -1, 1)
+			updateHelmVisuals(steer)
 			pushMobileHelmState()
 		end
 
@@ -2417,13 +2576,69 @@ function BoatAndSharkController.Init()
 			if isTouchOrClick(inp) and not helmTouchInput then
 				helmTouchInput = inp
 				helmPadStroke.Color = Palette.Colors.HeaderSky
-				updateHelmFromPos(inp.Position)
+				local centerX = helmTouchPad.AbsolutePosition.X + helmTouchPad.AbsoluteSize.X * 0.5
+				local centerY = helmTouchPad.AbsolutePosition.Y + helmTouchPad.AbsoluteSize.Y * 0.5
+				local dx = inp.Position.X - centerX
+				local dy = inp.Position.Y - centerY
+				helmPrevAngleRad = if (dx * dx + dy * dy) >= 196 then math.atan2(dy, dx) else nil
+				helmHoldPos = inp.Position
+				refreshSensBtnText()
+				updateHelmFromDrag(inp.Position)
 			end
 		end)
 
 		UserInputService.InputChanged:Connect(function(inp)
 			if helmTouchInput ~= nil and inp == helmTouchInput then
-				updateHelmFromPos(inp.Position)
+				updateHelmFromDrag(inp.Position)
+			end
+		end)
+
+		RunService.RenderStepped:Connect(function(dt)
+			if not mobileDriveHud.Visible then
+				return
+			end
+			local safeDt = math.min(dt, 0.05)
+			local sens = math.clamp(tonumber(localPlayer:GetAttribute("MobileSteerSens")) or 1.0, 0.5, 1.8)
+			local bInfo = BoatsConfig.ById[currentBoatId]
+			local boatOrder = if bInfo then (bInfo.order or 1) else 1
+
+			if boatOrder <= 1 then
+				local targetLv1 = (if mobileSteerRightHeld then 1 else 0) - (if mobileSteerLeftHeld then 1 else 0)
+				local rampSpd = if targetLv1 ~= 0 then (3.6 * sens) else 7.5
+				lv1HoldSteer += (targetLv1 - lv1HoldSteer) * math.min(1, safeDt * rampSpd)
+				if math.abs(lv1HoldSteer) < 0.01 and targetLv1 == 0 then
+					lv1HoldSteer = 0
+				end
+				pushMobileHelmState()
+			else
+				local changed = false
+				if helmTouchInput ~= nil and helmHoldPos ~= nil then
+					-- Progressive hold-to-turn sensitivity: holding finger on left/right side ramps turn & holds!
+					local centerX = helmTouchPad.AbsolutePosition.X + helmTouchPad.AbsoluteSize.X * 0.5
+					local dx = helmHoldPos.X - centerX
+					if math.abs(dx) >= 14 then
+						local holdNorm = math.clamp(dx / 54, -1, 1)
+						helmUnwrappedDeg = math.clamp(helmUnwrappedDeg + holdNorm * (210 * sens) * safeDt, -540, 540)
+						changed = true
+					end
+				elseif math.abs(helmUnwrappedDeg) > 0.25 then
+					-- Smooth spring self-centering on release
+					helmUnwrappedDeg *= math.exp(-safeDt * 5.2)
+					if math.abs(helmUnwrappedDeg) <= 0.35 then
+						helmUnwrappedDeg = 0
+					end
+					changed = true
+				end
+				if changed then
+					local absDeg = math.abs(helmUnwrappedDeg)
+					if prevHelmAbsDeg >= 6 and absDeg < 6 then
+						EffectsController.playSound("TabSwitch")
+					end
+					prevHelmAbsDeg = absDeg
+					local steer = math.clamp(helmUnwrappedDeg / 180, -1, 1)
+					updateHelmVisuals(steer)
+					pushMobileHelmState()
+				end
 			end
 		end)
 
@@ -2431,36 +2646,35 @@ function BoatAndSharkController.Init()
 			if inp == leftArrowInput then
 				leftArrowInput = nil
 				mobileSteerLeftHeld = false
-				arrowLeftBtn.BackgroundColor3 = Palette.Colors.DarkCardBg
-				arrowLeftStroke.Color = Palette.Colors.OutlineDark
+				arrowLeftBtn.BackgroundColor3 = Palette.HudGlass.Bg
+				arrowLeftStroke.Color = Palette.HudGlass.Border
 				pushMobileHelmState()
 			elseif inp == rightArrowInput then
 				rightArrowInput = nil
 				mobileSteerRightHeld = false
-				arrowRightBtn.BackgroundColor3 = Palette.Colors.DarkCardBg
-				arrowRightStroke.Color = Palette.Colors.OutlineDark
+				arrowRightBtn.BackgroundColor3 = Palette.HudGlass.Bg
+				arrowRightStroke.Color = Palette.HudGlass.Border
 				pushMobileHelmState()
 			elseif inp == fwdTouchInput then
 				fwdTouchInput = nil
 				mobileFwdHeld = false
-				fwdBtn.BackgroundColor3 = Palette.Colors.DarkCardBg
-				fwdStroke.Color = Palette.Colors.OutlineDark
+				fwdBtn.BackgroundColor3 = Palette.HudGlass.Bg
+				fwdStroke.Color = Palette.HudGlass.Border
 				pushMobileHelmState()
 			elseif inp == revTouchInput then
 				revTouchInput = nil
 				mobileRevHeld = false
-				revBtn.BackgroundColor3 = Palette.Colors.DarkCardBg
-				revStroke.Color = Palette.Colors.OutlineDark
+				revBtn.BackgroundColor3 = Palette.HudGlass.Bg
+				revStroke.Color = Palette.HudGlass.Border
 				pushMobileHelmState()
 			elseif inp == boostTouchInput then
 				boostTouchInput = nil
 				BoatMotionController.setMobileBoostHeld(false)
 			elseif inp == helmTouchInput then
 				helmTouchInput = nil
-				mobileHelmDragSteer = 0
-				helmPadStroke.Color = Palette.Colors.OutlineDark
-				helmWheel.Rotation = 0
-				rudderPip.Position = UDim2.fromScale(0.5, 0.5)
+				helmPrevAngleRad = nil
+				helmHoldPos = nil
+				helmPadStroke.Color = Palette.HudGlass.Border
 				pushMobileHelmState()
 			end
 		end)
@@ -3349,19 +3563,19 @@ function BoatAndSharkController.Init()
 				boostPctLbl.Text = string.format("%d%% ACTIVE", pctInt)
 				boostPctLbl.TextColor3 = Color3.fromRGB(255, 234, 118)
 				leftBoostStroke.Color = Color3.fromRGB(255, 224, 108)
-				leftBoostIcon.TextColor3 = Color3.fromRGB(255, 250, 210)
+				leftBoostIcon.ImageColor3 = Color3.fromRGB(255, 250, 210)
 				leftBoostIconScale.Scale = 1.12 + 0.08 * math.sin(os.clock() * 14)
 			elseif fuelClamped < 0.25 then
 				boostPctLbl.Text = string.format("%d%% LOW", pctInt)
 				boostPctLbl.TextColor3 = Color3.fromRGB(255, 134, 134)
 				leftBoostStroke.Color = Palette.Colors.DangerAlert
-				leftBoostIcon.TextColor3 = Color3.fromRGB(224, 180, 180)
+				leftBoostIcon.ImageColor3 = Color3.fromRGB(224, 180, 180)
 				leftBoostIconScale.Scale = 0.94
 			else
 				boostPctLbl.Text = if pctInt >= 99 then "100% READY" else string.format("%d%% CHARGING", pctInt)
 				boostPctLbl.TextColor3 = if pctInt >= 99 then Color3.fromRGB(234, 246, 255) else Color3.fromRGB(168, 218, 246)
 				leftBoostStroke.Color = if pctInt >= 99 then Color3.fromRGB(116, 220, 255) else Palette.HudGlass.Border
-				leftBoostIcon.TextColor3 = Color3.fromRGB(255, 234, 118)
+				leftBoostIcon.ImageColor3 = Color3.fromRGB(255, 255, 255)
 				if fuelClamped >= 0.99 then
 					if not wasBoostFull then
 						wasBoostFull = true

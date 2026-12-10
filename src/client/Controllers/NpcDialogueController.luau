@@ -1,6 +1,9 @@
 --!strict
 
--- Client-side Story NPC Dialogue UI + Floating Quest Markers ('!' / '★') + Smooth Facing & Messina Export Desk button.
+-- Client-side Wood-and-Brass Story NPC Dialogue UI:
+-- • Stepped MagicaVoxel pixel borders + brass corners + live 3D NPC portrait with talking bob
+-- • Smart auto-pagination for long NPC wording + dedicated NEXT ▶ / ◀ / DONE buttons & [Space] skip/advance
+-- • One-tap 📍 TRACK button, Claim Quest & Messina Export Desk actions + floating quest markers ('!' / '★')
 
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -8,16 +11,19 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local NpcsConfig = require(Shared.Config.Npcs)
 local QuestConfig = require(Shared.Config.Quest)
 local Palette = require(Shared.Config.Palette)
+local HudIconBuilder = require(Shared.Util.HudIconBuilder)
 local Net = require(Shared.Net)
 
 local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local EffectsController = require(script.Parent.Parent.Controllers.EffectsController)
+local QuestController = require(script.Parent.Parent.Controllers.QuestController)
 
 local NpcDialogueController = {}
 
@@ -25,17 +31,28 @@ local dialogueGui: ScreenGui
 local modalCard: Frame
 local speakerNameLbl: TextLabel
 local speakerTitleLbl: TextLabel
+local portraitVp: ViewportFrame
+local portraitScale: UIScale
 local bodyLbl: TextLabel
-local continueArrowLbl: TextLabel
 local questLineLbl: TextLabel
+local pagePillLbl: TextLabel
+local prevPageBtn: TextButton
+local nextBtn: TextButton
+local trackBtn: TextButton
 local actionBtn: TextButton
 local exportBtn: TextButton
-local closeBtn: TextButton
 local modalScale: UIScale
 
 local activeNpcId: string? = nil
 local activeClaimKind: "Story" | "Company" | nil = nil
+local activeQuestTarget: string? = nil
+local activeQuestPrompt: string? = nil
+local activePages: { string } = { "" }
+local activePageIdx = 1
+local activeBubbleMsg = ""
+
 local npcBaseCFrames: { [string]: CFrame } = {}
+local portraitCache: { [string]: Model } = {}
 local typeToken = 0
 local isTyping = false
 local activeBubbleGui: BillboardGui? = nil
@@ -52,6 +69,9 @@ local NPC_VOICE_PITCH: { [string]: number } = {
 
 local voiceBlipSound: Sound? = nil
 local function playVoiceBlip(npcId: string)
+	if SoundService:GetAttribute("_HarborSfxMuted") == true then
+		return
+	end
 	if not voiceBlipSound then
 		local s = Instance.new("Sound")
 		s.Name = "NpcVoiceBlip"
@@ -63,6 +83,99 @@ local function playVoiceBlip(npcId: string)
 	if voiceBlipSound then
 		voiceBlipSound.PlaybackSpeed = (NPC_VOICE_PITCH[npcId] or 1.0) + (math.random() - 0.5) * 0.06
 		voiceBlipSound:Play()
+	end
+end
+
+-- Splits long NPC dialogue into clean sentence/paragraph-aligned pages so text never overflows!
+function NpcDialogueController.paginateDialogue(text: string, maxChars: number?): { string }
+	local limit = maxChars or 135
+	local trimmed = string.gsub(text or "", "^%s*(.-)%s*$", "%1")
+	if trimmed == "" then
+		return { "" }
+	end
+	local pages: { string } = {}
+	for para in string.gmatch(trimmed .. "\n\n", "(.-)\n\n") do
+		local cleanPara = string.gsub(para, "^%s*(.-)%s*$", "%1")
+		if cleanPara ~= "" then
+			if #cleanPara <= limit then
+				table.insert(pages, cleanPara)
+			else
+				local cur = ""
+				local normalized = cleanPara:gsub("([%.%!%?])%s+", "%1\0")
+				for sent in string.gmatch(normalized .. "\0", "(.-)\0") do
+					local s = string.gsub(sent, "^%s*(.-)%s*$", "%1")
+					if s ~= "" then
+						if cur == "" then
+							if #s <= limit then
+								cur = s
+							else
+								-- Word-wrap oversized single sentence cleanly
+								for word in string.gmatch(s, "%S+") do
+									if #cur + #word + 1 > limit and cur ~= "" then
+										table.insert(pages, cur)
+										cur = word
+									else
+										cur = if cur == "" then word else (cur .. " " .. word)
+									end
+								end
+							end
+						elseif #cur + #s + 1 <= limit then
+							cur = cur .. " " .. s
+						else
+							table.insert(pages, cur)
+							cur = s
+						end
+					end
+				end
+				if cur ~= "" then
+					table.insert(pages, cur)
+				end
+			end
+		end
+	end
+	if #pages == 0 then
+		return { trimmed }
+	end
+	return pages
+end
+
+local function mountNpcPortrait(npcId: string)
+	if not portraitVp then
+		return
+	end
+	local cached = portraitCache[npcId]
+	if not cached then
+		local folder = workspace:FindFirstChild("StoryNpcs")
+		local rig = if folder then folder:FindFirstChild(npcId) else nil
+		if rig and rig:IsA("Model") then
+			local clone = rig:Clone()
+			for _, d in ipairs(clone:GetDescendants()) do
+				if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("BillboardGui") or d:IsA("ProximityPrompt") or d:IsA("Humanoid") then
+					d:Destroy()
+				elseif d:IsA("BasePart") then
+					d.Anchored = true
+					d.CanCollide = false
+					d.CastShadow = false
+				end
+			end
+			portraitCache[npcId] = clone
+			cached = clone
+		end
+	end
+
+	if cached then
+		local m = cached:Clone()
+		ChunkyUI.setViewportModel(portraitVp, m, Vector3.new(0.28, 0.16, -0.94).Unit, 1.45)
+		local head = m:FindFirstChild("Head")
+		local cam = portraitVp.CurrentCamera
+		if head and head:IsA("BasePart") and cam then
+			local focus = head.Position - Vector3.new(0, 0.35, 0)
+			local look = (head.CFrame.LookVector * 3.1 + head.CFrame.RightVector * 0.85 + Vector3.new(0, 0.45, 0))
+			cam.CFrame = CFrame.lookAt(focus + look, focus)
+		end
+	else
+		local m, dir, zoom = HudIconBuilder.build("QuestScroll")
+		ChunkyUI.setViewportModel(portraitVp, m, dir, zoom)
 	end
 end
 
@@ -81,7 +194,7 @@ local function ensureStorySpeechBubble(npcId: string): (BillboardGui?, TextLabel
 	end
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "StoryNpcSpeechBubble"
-	bb.Size = UDim2.fromOffset(210, 62)
+	bb.Size = UDim2.fromOffset(216, 62)
 	bb.StudsOffset = Vector3.new(0, 3.6, 0)
 	bb.MaxDistance = 64
 	bb.AlwaysOnTop = false
@@ -91,17 +204,18 @@ local function ensureStorySpeechBubble(npcId: string): (BillboardGui?, TextLabel
 	local bg = Instance.new("Frame")
 	bg.Name = "BubbleBox"
 	bg.Size = UDim2.new(1, 0, 1, -10)
-	bg.BackgroundColor3 = Color3.fromRGB(24, 28, 38)
-	bg.BackgroundTransparency = 0.12
+	bg.BackgroundColor3 = Palette.HarborModal.FrameBg
+	bg.BackgroundTransparency = 0.08
 	bg.BorderSizePixel = 0
+	bg.ZIndex = 2
 	bg.Parent = bb
-	local cr = Instance.new("UICorner")
-	cr.CornerRadius = UDim.new(0, 10)
-	cr.Parent = bg
-	local st = Instance.new("UIStroke")
-	st.Thickness = 2
-	st.Color = Palette.Colors.HarborBrass
-	st.Parent = bg
+	ChunkyUI.applyPixelChrome(bg, {
+		steps = 1,
+		pixelSize = 2,
+		bgColor = Palette.HarborModal.FrameBg,
+		bgTransparency = 0.08,
+		borderColor = Palette.Colors.HarborBrass,
+	})
 
 	local tail = Instance.new("TextLabel")
 	tail.Name = "BubbleTail"
@@ -113,6 +227,7 @@ local function ensureStorySpeechBubble(npcId: string): (BillboardGui?, TextLabel
 	tail.TextColor3 = Palette.Colors.HarborBrass
 	tail.TextScaled = true
 	tail.Font = Enum.Font.GothamBold
+	tail.ZIndex = 3
 	tail.Parent = bb
 
 	local lbl = Instance.new("TextLabel")
@@ -125,40 +240,39 @@ local function ensureStorySpeechBubble(npcId: string): (BillboardGui?, TextLabel
 	lbl.TextColor3 = Palette.Colors.SailCream
 	lbl.TextWrapped = true
 	lbl.TextScaled = true
+	lbl.ZIndex = 4
 	lbl.Parent = bg
 
 	return bb, lbl
 end
 
-local function computeQuestStateForNpc(npcId: string, st: any): (string, string?, "Story" | "Company" | nil)
+local function computeQuestStateForNpc(npcId: string, st: any): (string, string?, "Story" | "Company" | nil, string?)
 	if type(st) ~= "table" then
-		return "", nil, nil
+		return "", nil, nil, nil
 	end
-	-- Check active StoryQuest
 	local sqIdx = math.max(1, math.floor(tonumber(st.storyQuestIndex) or 1))
 	local sq = QuestConfig.StoryQuests[sqIdx]
 	if sq and sq.npcId == npcId then
 		local prog, target, ready, locked = QuestConfig.getStoryProgress(sq, st)
 		if ready then
-			return "★", string.format("📜 Harbor Ch.%d Ready: %s (%d/%d)", sq.chapter, sq.title, prog, target), "Story"
+			return "★", string.format("Harbor Ch.%d Ready: %s (%d/%d)", sq.chapter, sq.title, prog, target), "Story", sq.targetName
 		elseif not locked then
-			return "!", string.format("📜 Harbor Ch.%d: %s (%d/%d)", sq.chapter, sq.prompt, prog, target), nil
+			return "!", string.format("Harbor Ch.%d: %s (%d/%d)", sq.chapter, sq.prompt, prog, target), nil, sq.targetName
 		end
 	end
 
-	-- Check active Messina Company Quest
 	local cqIdx = math.max(1, math.floor(tonumber(st.companyQuestIndex) or 1))
 	local cq = QuestConfig.CompanyQuests[cqIdx]
 	if cq and cq.npcId == npcId then
 		local prog, target, ready, locked = QuestConfig.getCompanyProgress(cq, st)
 		if ready then
-			return "★", string.format("⚓ Company Ch.%d Ready: %s (%d/%d)", cq.chapter, cq.title, prog, target), "Company"
+			return "★", string.format("Company Ch.%d Ready: %s (%d/%d)", cq.chapter, cq.title, prog, target), "Company", cq.targetName
 		elseif not locked then
-			return "!", string.format("⚓ Company Ch.%d: %s (%d/%d)", cq.chapter, cq.prompt, prog, target), nil
+			return "!", string.format("Company Ch.%d: %s (%d/%d)", cq.chapter, cq.prompt, prog, target), nil, cq.targetName
 		end
 	end
 
-	return "", nil, nil
+	return "", nil, nil, nil
 end
 
 local function refreshNpcMarkers()
@@ -186,6 +300,11 @@ local function closeDialogue()
 	isTyping = false
 	activeNpcId = nil
 	activeClaimKind = nil
+	activeQuestTarget = nil
+	activeQuestPrompt = nil
+	if portraitScale then
+		portraitScale.Scale = 1
+	end
 	if activeBubbleGui then
 		activeBubbleGui.Enabled = false
 		activeBubbleGui = nil
@@ -195,23 +314,124 @@ local function closeDialogue()
 	end
 end
 
+local function refreshPaginationControls()
+	local total = #activePages
+	if pagePillLbl then
+		pagePillLbl.Visible = (total > 1)
+		pagePillLbl.Text = string.format(" %d / %d ", activePageIdx, total)
+	end
+	if prevPageBtn then
+		prevPageBtn.Visible = (activePageIdx > 1)
+	end
+	if nextBtn then
+		if isTyping then
+			nextBtn.Text = "SKIP ▶"
+			nextBtn.BackgroundColor3 = Palette.Colors.HeaderSky
+		elseif activePageIdx < total then
+			nextBtn.Text = "NEXT ▶"
+			nextBtn.BackgroundColor3 = Palette.Colors.Success
+		else
+			nextBtn.Text = "DONE"
+			nextBtn.BackgroundColor3 = Palette.HarborModal.SlatePanel
+		end
+	end
+end
+
 local function finishTypewriterNow()
 	if not isTyping then
 		return
 	end
 	typeToken += 1
 	isTyping = false
+	if portraitScale then
+		portraitScale.Scale = 1
+	end
 	if bodyLbl then
 		bodyLbl.MaxVisibleGraphemes = -1
-	end
-	if continueArrowLbl then
-		continueArrowLbl.Visible = true
 	end
 	if activeBubbleGui then
 		local lbl = activeBubbleGui:FindFirstChild("BubbleText", true)
 		if lbl and lbl:IsA("TextLabel") then
 			lbl.MaxVisibleGraphemes = -1
 		end
+	end
+	refreshPaginationControls()
+end
+
+local function showPage(idx: number)
+	activePageIdx = math.clamp(idx, 1, math.max(1, #activePages))
+	local line = activePages[activePageIdx] or ""
+	local npcId = activeNpcId or "HarbormasterBarnaby"
+
+	bodyLbl.Text = line
+	bodyLbl.MaxVisibleGraphemes = 0
+	typeToken += 1
+	local myTypeToken = typeToken
+	isTyping = true
+	refreshPaginationControls()
+
+	local bbLbl: TextLabel? = if activeBubbleGui then activeBubbleGui:FindFirstChild("BubbleText", true) :: TextLabel? else nil
+	task.spawn(function()
+		local total = utf8.len(line) or #line
+		local bubbleTotal = utf8.len(activeBubbleMsg) or #activeBubbleMsg
+		if bbLbl and activePageIdx == 1 then
+			bbLbl.Text = "• • •"
+			bbLbl.MaxVisibleGraphemes = -1
+			task.wait(0.14)
+			if typeToken ~= myTypeToken then
+				return
+			end
+			bbLbl.Text = activeBubbleMsg
+			bbLbl.MaxVisibleGraphemes = 0
+		end
+		for i = 1, total do
+			if typeToken ~= myTypeToken then
+				return
+			end
+			bodyLbl.MaxVisibleGraphemes = i
+			if bbLbl and activePageIdx == 1 and i <= bubbleTotal then
+				bbLbl.MaxVisibleGraphemes = i
+			end
+			if portraitScale then
+				portraitScale.Scale = if (i % 6 < 3) then 1.03 else 1.0
+			end
+			if i % 4 == 1 then
+				playVoiceBlip(npcId)
+			end
+			local ch = line:sub(i, i)
+			if ch == "." or ch == "!" or ch == "?" then
+				task.wait(0.08)
+			elseif ch == "," then
+				task.wait(0.04)
+			else
+				task.wait(0.017)
+			end
+		end
+		if typeToken == myTypeToken then
+			isTyping = false
+			if portraitScale then
+				portraitScale.Scale = 1
+			end
+			bodyLbl.MaxVisibleGraphemes = -1
+			if bbLbl then
+				bbLbl.MaxVisibleGraphemes = -1
+			end
+			refreshPaginationControls()
+		end
+	end)
+end
+
+local function handleNextOrAdvance()
+	if not activeNpcId or not modalCard or not modalCard.Visible then
+		return
+	end
+	if isTyping then
+		finishTypewriterNow()
+	elseif activePageIdx < #activePages then
+		EffectsController.playSound("TabSwitch")
+		showPage(activePageIdx + 1)
+	else
+		closeDialogue()
 	end
 end
 
@@ -225,16 +445,20 @@ local function openDialogue(npcId: string)
 	EffectsController.playSound("SettingsOn")
 
 	local st = State.get()
-	local qSymbol, qText, claimKind = computeQuestStateForNpc(npcId, st)
+	local qSymbol, qText, claimKind, qTarget = computeQuestStateForNpc(npcId, st)
 	activeClaimKind = claimKind
+	activeQuestTarget = qTarget
+	activeQuestPrompt = qText
 
-	speakerNameLbl.Text = spec.name
-	speakerTitleLbl.Text = spec.title
-	local bubbleMsg = spec.greeting
-	local line: string
+	speakerNameLbl.Text = string.upper(spec.name)
+	speakerTitleLbl.Text = "  " .. string.upper(spec.title) .. "  "
+	mountNpcPortrait(npcId)
+
+	activeBubbleMsg = spec.greeting
+	local fullLine: string
 	if claimKind ~= nil and qText then
-		line = "Splendid work, Captain! Your quest reward is ready — press the Claim button below!"
-		bubbleMsg = "Quest complete! Claim your reward!"
+		fullLine = "Splendid work, Captain! Your quest reward is ready — press the Claim button below!"
+		activeBubbleMsg = "Quest complete! Claim your reward!"
 	elseif qSymbol == "!" and qText then
 		local weatherTip = ""
 		local sqIdx = math.max(1, math.floor(tonumber(st and st.storyQuestIndex) or 1))
@@ -244,81 +468,30 @@ local function openDialogue(npcId: string)
 			local nightNote = if workspace:GetAttribute("IsNightTide") == true then " (Night Tide active!)" else ""
 			weatherTip = string.format("\n\nCurrent sky: %s%s", curW, nightNote)
 		end
-		line = spec.greeting .. "\n\n" .. qText .. weatherTip
+		fullLine = spec.greeting .. "\n\n" .. qText .. weatherTip
 	else
-		line = spec.greeting
+		fullLine = spec.greeting
 		if #spec.loreLines > 0 then
-			line ..= "\n\n" .. spec.loreLines[math.random(1, #spec.loreLines)]
+			fullLine ..= "\n\n" .. spec.loreLines[math.random(1, #spec.loreLines)]
 		end
 	end
-	bodyLbl.Text = line
-	bodyLbl.MaxVisibleGraphemes = 0
-	if continueArrowLbl then
-		continueArrowLbl.Visible = false
-	end
 
-	-- Pop-in spring + typewriter text & overhead speech bubble!
+	activePages = NpcDialogueController.paginateDialogue(fullLine, 135)
+	activePageIdx = 1
+
 	if activeBubbleGui and activeBubbleGui.Parent then
 		activeBubbleGui.Enabled = false
 	end
 	local bb, bbLbl = ensureStorySpeechBubble(npcId)
 	if bb and bbLbl then
-		bbLbl.Text = bubbleMsg
+		bbLbl.Text = activeBubbleMsg
 		bbLbl.MaxVisibleGraphemes = 0
 		bb.Enabled = true
 		activeBubbleGui = bb
 	end
 
-	typeToken += 1
-	local myTypeToken = typeToken
-	isTyping = true
-	task.spawn(function()
-		local total = utf8.len(line) or #line
-		local bubbleTotal = utf8.len(bubbleMsg) or #bubbleMsg
-		if bbLbl then
-			bbLbl.Text = "• • •"
-			bbLbl.MaxVisibleGraphemes = -1
-			task.wait(0.16)
-			if typeToken ~= myTypeToken then
-				return
-			end
-			bbLbl.Text = bubbleMsg
-			bbLbl.MaxVisibleGraphemes = 0
-		end
-		for i = 1, total do
-			if typeToken ~= myTypeToken then
-				return
-			end
-			bodyLbl.MaxVisibleGraphemes = i
-			if bbLbl and i <= bubbleTotal then
-				bbLbl.MaxVisibleGraphemes = i
-			end
-			if i % 4 == 1 then
-				playVoiceBlip(npcId)
-			end
-			local ch = line:sub(i, i)
-			if ch == "." or ch == "!" or ch == "?" then
-				task.wait(0.085)
-			elseif ch == "," then
-				task.wait(0.045)
-			else
-				task.wait(0.019)
-			end
-		end
-		if typeToken == myTypeToken then
-			isTyping = false
-			bodyLbl.MaxVisibleGraphemes = -1
-			if bbLbl then
-				bbLbl.MaxVisibleGraphemes = -1
-			end
-			if continueArrowLbl then
-				continueArrowLbl.Visible = true
-			end
-		end
-	end)
-
 	if qText then
-		questLineLbl.Text = qText
+		questLineLbl.Text = "📜 " .. qText
 		questLineLbl.Visible = true
 	else
 		questLineLbl.Visible = false
@@ -326,15 +499,17 @@ local function openDialogue(npcId: string)
 
 	if claimKind == "Story" then
 		actionBtn.Visible = true
-		actionBtn.Text = "🎁 Claim Harbor Quest!"
+		actionBtn.Text = "Claim Harbor!"
 		actionBtn.BackgroundColor3 = Palette.Colors.Success
 	elseif claimKind == "Company" then
 		actionBtn.Visible = true
-		actionBtn.Text = "🎁 Claim Company Contract!"
+		actionBtn.Text = "Claim Contract!"
 		actionBtn.BackgroundColor3 = Palette.Colors.HeaderSky
 	else
 		actionBtn.Visible = false
 	end
+
+	trackBtn.Visible = (claimKind == nil and qSymbol == "!" and type(qTarget) == "string" and qTarget ~= "")
 
 	local cqIdx = math.max(1, math.floor(tonumber(st and st.companyQuestIndex) or 1))
 	exportBtn.Visible = (npcId == "DirectorLorenzo") and (cqIdx >= 3)
@@ -360,14 +535,17 @@ local function openDialogue(npcId: string)
 		local cam = workspace.CurrentCamera
 		local vpW = if cam then cam.ViewportSize.X else 1280
 		local vpH = if cam then cam.ViewportSize.Y else 720
-		local targetS = math.clamp(math.min(vpW / 540, vpH / 420), 0.70, 1.0)
-		modalScale.Scale = targetS * 0.84
-		TweenService:Create(modalScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = targetS }):Play()
+		local targetS = math.clamp(math.min(vpW / 600, vpH / 440), 0.68, 1.0)
+		modalScale.Scale = targetS * 0.86
+		TweenService:Create(modalScale, TweenInfo.new(0.20, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = targetS }):Play()
 	end
+
+	showPage(1)
 end
 
 function NpcDialogueController.Init()
 	local pg = Players.LocalPlayer:WaitForChild("PlayerGui")
+	local M = Palette.HarborModal
 
 	dialogueGui = Instance.new("ScreenGui")
 	dialogueGui.Name = "HarborNpcDialogueGui"
@@ -376,17 +554,25 @@ function NpcDialogueController.Init()
 	dialogueGui.DisplayOrder = 28
 	dialogueGui.Parent = pg
 
-	modalCard = ChunkyUI.createPanel({
-		name = "NpcDialogueCard",
-		size = UDim2.fromOffset(480, 210),
-		position = UDim2.new(0.5, 0, 1, -110),
-		anchorPoint = Vector2.new(0.5, 1),
-		bgColor = Palette.Colors.DarkPanelBg,
-		cornerDots = true,
-		parent = dialogueGui,
-		zIndex = 30,
-	})
+	modalCard = Instance.new("Frame")
+	modalCard.Name = "NpcDialogueCard"
+	modalCard.Size = UDim2.fromOffset(560, 226)
+	modalCard.Position = UDim2.new(0.5, 0, 1, -108)
+	modalCard.AnchorPoint = Vector2.new(0.5, 1)
+	modalCard.BackgroundColor3 = M.FrameBg
+	modalCard.BorderSizePixel = 0
+	modalCard.ZIndex = 30
 	modalCard.Visible = false
+	modalCard.Parent = dialogueGui
+
+	ChunkyUI.applyPixelChrome(modalCard, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStepLarge,
+		bgColor = M.FrameBg,
+		borderColor = M.FrameBorder,
+		topInnerHighlight = true,
+	})
+	ChunkyUI.addBrassCornerBrackets(modalCard, 36)
 
 	modalScale = Instance.new("UIScale")
 	modalScale.Scale = 1
@@ -395,7 +581,7 @@ function NpcDialogueController.Init()
 		local cam = workspace.CurrentCamera
 		local vpW = if cam then cam.ViewportSize.X else 1280
 		local vpH = if cam then cam.ViewportSize.Y else 720
-		modalScale.Scale = math.clamp(math.min(vpW / 540, vpH / 420), 0.70, 1.0)
+		modalScale.Scale = math.clamp(math.min(vpW / 600, vpH / 440), 0.68, 1.0)
 	end
 	updateScale()
 	local cam = workspace.CurrentCamera
@@ -403,90 +589,205 @@ function NpcDialogueController.Init()
 		cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
 	end
 
+	-- Wood-plank top header bar
+	local headerBar = Instance.new("Frame")
+	headerBar.Name = "Header"
+	headerBar.Size = UDim2.new(1, -6, 0, 40)
+	headerBar.Position = UDim2.fromOffset(3, 3)
+	headerBar.BackgroundColor3 = M.WoodMid
+	headerBar.BorderSizePixel = 0
+	headerBar.ZIndex = 31
+	headerBar.Parent = modalCard
+
+	local hGrad = Instance.new("UIGradient")
+	hGrad.Rotation = 90
+	hGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, M.WoodTop),
+		ColorSequenceKeypoint.new(0.5, M.WoodMid),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(118, 74, 36)),
+	})
+	hGrad.Parent = headerBar
+
+	local botTrim = Instance.new("Frame")
+	botTrim.Size = UDim2.new(1, 0, 0, 3)
+	botTrim.Position = UDim2.new(0, 0, 1, -3)
+	botTrim.BackgroundColor3 = M.BrassDark
+	botTrim.BorderSizePixel = 0
+	botTrim.ZIndex = 32
+	botTrim.Parent = headerBar
+
 	speakerNameLbl = ChunkyUI.createLabel({
 		name = "SpeakerName",
-		text = "Harbormaster Barnaby",
-		size = UDim2.new(1, -140, 0, 24),
-		position = UDim2.fromOffset(14, 10),
-		textColor = Palette.Colors.HarborBrass,
-		textSize = 18,
-		font = Palette.Fonts.Heading,
-		parent = modalCard,
+		text = "HARBORMASTER BARNABY",
+		size = UDim2.new(0, 220, 1, -4),
+		position = UDim2.fromOffset(14, 0),
+		textColor = Color3.fromRGB(255, 252, 244),
+		textSize = 16,
+		font = Palette.Fonts.Body,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = headerBar,
 		zIndex = 32,
 		stroke = true,
 	})
-	speakerNameLbl.TextXAlignment = Enum.TextXAlignment.Left
+	speakerNameLbl.AutomaticSize = Enum.AutomaticSize.X
+	speakerNameLbl.Size = UDim2.new(0, 0, 1, -4)
 
-	speakerTitleLbl = ChunkyUI.createLabel({
-		name = "SpeakerTitle",
-		text = "Harbor Master",
-		size = UDim2.new(1, -140, 0, 16),
-		position = UDim2.fromOffset(14, 34),
-		textColor = Palette.Colors.SeafoamRim,
-		textSize = 12,
-		font = Palette.Fonts.Body,
-		parent = modalCard,
-		zIndex = 32,
+	speakerTitleLbl = Instance.new("TextLabel")
+	speakerTitleLbl.Name = "SpeakerTitle"
+	speakerTitleLbl.AutomaticSize = Enum.AutomaticSize.X
+	speakerTitleLbl.Size = UDim2.fromOffset(0, 20)
+	speakerTitleLbl.Position = UDim2.new(0, 200, 0.5, -1)
+	speakerTitleLbl.AnchorPoint = Vector2.new(0, 0.5)
+	speakerTitleLbl.BackgroundColor3 = Color3.fromRGB(108, 72, 34)
+	speakerTitleLbl.BorderSizePixel = 0
+	speakerTitleLbl.FontFace = Palette.Fonts.Body
+	speakerTitleLbl.TextSize = 10
+	speakerTitleLbl.TextColor3 = Color3.fromRGB(255, 232, 168)
+	speakerTitleLbl.Text = "  HARBOR MASTER  "
+	speakerTitleLbl.ZIndex = 32
+	speakerTitleLbl.Parent = headerBar
+	ChunkyUI.applyPixelChrome(speakerTitleLbl, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Color3.fromRGB(108, 72, 34),
+		borderColor = M.BrassMid,
+		proxyText = true,
 	})
-	speakerTitleLbl.TextXAlignment = Enum.TextXAlignment.Left
+	speakerNameLbl:GetPropertyChangedSignal("TextBounds"):Connect(function()
+		speakerTitleLbl.Position = UDim2.new(0, 24 + math.max(90, speakerNameLbl.TextBounds.X), 0.5, -1)
+	end)
 
+	local headerCloseBtn = ChunkyUI.createGlossyButton({
+		name = "CloseDialogueXBtn",
+		text = "×",
+		size = UDim2.fromOffset(28, 26),
+		position = UDim2.new(1, -10, 0.5, -1),
+		anchorPoint = Vector2.new(1, 0.5),
+		color = Palette.Colors.CloseRed,
+		textSize = 18,
+		parent = headerBar,
+		zIndex = 33,
+		onClick = closeDialogue,
+	})
+	headerCloseBtn.Visible = true
+
+	-- Live 3D NPC Portrait Frame (left side of dialogue body)
+	local portraitFrame = Instance.new("Frame")
+	portraitFrame.Name = "PortraitFrame"
+	portraitFrame.Size = UDim2.fromOffset(88, 88)
+	portraitFrame.Position = UDim2.fromOffset(14, 52)
+	portraitFrame.BackgroundColor3 = M.CardDark
+	portraitFrame.BorderSizePixel = 0
+	portraitFrame.ZIndex = 31
+	portraitFrame.Parent = modalCard
+	ChunkyUI.applyPixelChrome(portraitFrame, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = M.CardDark,
+		borderColor = M.BrassGold,
+		topInnerHighlight = true,
+	})
+
+	portraitVp = Instance.new("ViewportFrame")
+	portraitVp.Name = "NpcPortraitVp"
+	portraitVp.Size = UDim2.new(1, -8, 1, -8)
+	portraitVp.Position = UDim2.fromOffset(4, 4)
+	portraitVp.BackgroundTransparency = 1
+	portraitVp.ZIndex = 32
+	portraitVp.Parent = portraitFrame
+	portraitScale = Instance.new("UIScale")
+	portraitScale.Scale = 1
+	portraitScale.Parent = portraitVp
+
+	-- Dialogue body panel
 	bodyLbl = ChunkyUI.createLabel({
 		name = "DialogueBody",
 		text = "",
-		size = UDim2.new(1, -28, 0, 74),
-		position = UDim2.fromOffset(14, 54),
+		size = UDim2.new(1, -128, 0, 88),
+		position = UDim2.fromOffset(114, 52),
 		textColor = Palette.Colors.SailCream,
 		textSize = 14,
 		font = Palette.Fonts.Body,
+		xAlign = Enum.TextXAlignment.Left,
 		parent = modalCard,
 		zIndex = 32,
 	})
-	bodyLbl.TextXAlignment = Enum.TextXAlignment.Left
 	bodyLbl.TextYAlignment = Enum.TextYAlignment.Top
 	bodyLbl.TextWrapped = true
 
-	continueArrowLbl = ChunkyUI.createLabel({
-		name = "ContinueArrow",
-		text = "▼",
-		size = UDim2.fromOffset(18, 18),
-		position = UDim2.new(1, -18, 0, 112),
-		textColor = Palette.Colors.HarborBrass,
-		textSize = 13,
-		font = Palette.Fonts.Heading,
-		parent = modalCard,
-		zIndex = 33,
-	})
-	continueArrowLbl.Visible = false
-
-	-- Click dialogue body to skip typewriter animation immediately
+	-- Click card body to skip typewriter or advance page
 	modalCard.InputBegan:Connect(function(input)
-		if isTyping and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-			finishTypewriterNow()
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			if isTyping then
+				finishTypewriterNow()
+			end
 		end
 	end)
 
 	questLineLbl = ChunkyUI.createLabel({
 		name = "QuestLine",
 		text = "",
-		size = UDim2.new(1, -28, 0, 22),
-		position = UDim2.fromOffset(14, 130),
+		size = UDim2.new(1, -28, 0, 20),
+		position = UDim2.fromOffset(14, 146),
 		textColor = Color3.fromRGB(130, 248, 172),
 		textSize = 12,
 		font = Palette.Fonts.Body,
+		xAlign = Enum.TextXAlignment.Left,
 		parent = modalCard,
 		zIndex = 32,
 	})
-	questLineLbl.TextXAlignment = Enum.TextXAlignment.Left
 	questLineLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+	-- Footer Action Row
+	prevPageBtn = ChunkyUI.createGlossyButton({
+		name = "PrevPageBtn",
+		text = "◀",
+		size = UDim2.fromOffset(32, 32),
+		position = UDim2.new(0, 14, 1, -12),
+		anchorPoint = Vector2.new(0, 1),
+		color = M.SlatePanel,
+		textSize = 13,
+		parent = modalCard,
+		zIndex = 33,
+		onClick = function()
+			if activePageIdx > 1 then
+				EffectsController.playSound("TabSwitch")
+				showPage(activePageIdx - 1)
+			end
+		end,
+	})
+	prevPageBtn.Visible = false
+
+	pagePillLbl = Instance.new("TextLabel")
+	pagePillLbl.Name = "PageCounterPill"
+	pagePillLbl.Size = UDim2.fromOffset(52, 26)
+	pagePillLbl.Position = UDim2.new(0, 52, 1, -15)
+	pagePillLbl.AnchorPoint = Vector2.new(0, 1)
+	pagePillLbl.BackgroundColor3 = M.CardDark
+	pagePillLbl.BorderSizePixel = 0
+	pagePillLbl.FontFace = Palette.Fonts.Body
+	pagePillLbl.TextSize = 11
+	pagePillLbl.TextColor3 = M.MutedSlate
+	pagePillLbl.Text = " 1 / 2 "
+	pagePillLbl.ZIndex = 33
+	pagePillLbl.Parent = modalCard
+	ChunkyUI.applyPixelChrome(pagePillLbl, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = M.CardDark,
+		borderColor = M.CardBorder,
+		proxyText = true,
+	})
+	pagePillLbl.Visible = false
 
 	actionBtn = ChunkyUI.createGlossyButton({
 		name = "ClaimDialogueQuestBtn",
-		text = "✅ Claim Quest",
-		size = UDim2.fromOffset(180, 34),
-		position = UDim2.new(0, 14, 1, -12),
-		anchorPoint = Vector2.new(0, 1),
+		text = "Claim Quest!",
+		size = UDim2.fromOffset(136, 32),
+		position = UDim2.new(1, -244, 1, -12),
+		anchorPoint = Vector2.new(1, 1),
 		color = Palette.Colors.Success,
-		textSize = 13,
+		textSize = 12,
 		parent = modalCard,
 		zIndex = 33,
 		onClick = function()
@@ -500,14 +801,33 @@ function NpcDialogueController.Init()
 	})
 	actionBtn.Visible = false
 
+	trackBtn = ChunkyUI.createGlossyButton({
+		name = "TrackDialogueQuestBtn",
+		text = "📍 TRACK",
+		size = UDim2.fromOffset(102, 32),
+		position = UDim2.new(1, -130, 1, -12),
+		anchorPoint = Vector2.new(1, 1),
+		color = Palette.Colors.HeaderSky,
+		textSize = 12,
+		parent = modalCard,
+		zIndex = 33,
+		onClick = function()
+			if activeQuestTarget and activeQuestTarget ~= "" then
+				QuestController.showCustomGuide(activeQuestTarget, activeQuestPrompt or "Follow the harbor guide beam!", Palette.Colors.HeaderSky)
+			end
+			closeDialogue()
+		end,
+	})
+	trackBtn.Visible = false
+
 	exportBtn = ChunkyUI.createGlossyButton({
 		name = "MessinaExportBtn",
-		text = "📦 Export Bag (+10%)",
-		size = UDim2.fromOffset(170, 34),
-		position = UDim2.new(0, 202, 1, -12),
-		anchorPoint = Vector2.new(0, 1),
+		text = "📦 Export (+10%)",
+		size = UDim2.fromOffset(136, 32),
+		position = UDim2.new(1, -130, 1, -12),
+		anchorPoint = Vector2.new(1, 1),
 		color = Palette.Colors.HeaderGold,
-		textSize = 13,
+		textSize = 12,
 		parent = modalCard,
 		zIndex = 33,
 		onClick = function()
@@ -516,18 +836,29 @@ function NpcDialogueController.Init()
 	})
 	exportBtn.Visible = false
 
-	closeBtn = ChunkyUI.createGlossyButton({
-		name = "CloseDialogueBtn",
-		text = "Close",
-		size = UDim2.fromOffset(88, 34),
+	nextBtn = ChunkyUI.createGlossyButton({
+		name = "NextDialogueBtn",
+		text = "NEXT ▶",
+		size = UDim2.fromOffset(108, 32),
 		position = UDim2.new(1, -14, 1, -12),
 		anchorPoint = Vector2.new(1, 1),
-		color = Palette.Colors.PanelDark,
+		color = Palette.Colors.Success,
 		textSize = 13,
 		parent = modalCard,
 		zIndex = 33,
-		onClick = closeDialogue,
+		onClick = handleNextOrAdvance,
 	})
+
+	UserInputService.InputBegan:Connect(function(input, gp)
+		if gp or not activeNpcId or not modalCard.Visible then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.Return then
+			handleNextOrAdvance()
+		elseif input.KeyCode == Enum.KeyCode.Escape then
+			closeDialogue()
+		end
+	end)
 
 	ProximityPromptService.PromptTriggered:Connect(function(prompt, triggerPlayer)
 		if triggerPlayer ~= Players.LocalPlayer or prompt.Name ~= "TalkNpcPrompt" then
@@ -588,7 +919,7 @@ function NpcDialogueController.Init()
 			local _, qText, claimKind = computeQuestStateForNpc(activeNpcId, State.get())
 			activeClaimKind = claimKind
 			if qText then
-				questLineLbl.Text = qText
+				questLineLbl.Text = "📜 " .. qText
 				questLineLbl.Visible = true
 			end
 		end

@@ -21,12 +21,12 @@
 - **Game**: *Run a Fishing Harbor* (Roblox Studio PlaceId `70466078919256`, UniverseId `10780718902`).
 - **Language**: Strict Luau (`--!strict`) synced live via **Rojo 7.7.1**.
 - **Rojo Tree (`default.project.json`)**:
-  - `src/shared` → `ReplicatedStorage.Shared` (`Config/`, `Util/`, `Util/FishModels/`, `Util/HudIconModels/` [25 modular 3D icons], `Util/PropModels/` [8 reusable prop modules incl. `TitleCrest` + `PropKit`], `Net.luau`)
+  - `src/shared` → `ReplicatedStorage.Shared` (`Config/`, `Util/`, `Util/FishModels/`, `Util/HudIconModels/` [44 modular 3D icons incl. `Bag`/`Index`/`Quests`/`Plot`/`Ranks`/`Setup` + `SolarSurgeBolt`], `Util/PropModels/` [10 reusable prop modules incl. `TitleCrest`, `FishTankStage`, `QuestDiorama` + `PropKit`], `Net.luau`)
   - `src/server` → `ServerScriptService.Server` (`init.server.luau`, `Services/`, `Util/RateLimiter.luau`)
   - `src/client` → `StarterPlayer.StarterPlayerScripts.Client` (`init.client.luau`, `State.luau`, `Controllers/`, `UI/`)
   - `tests/HarborTests.spec.luau` → `ServerStorage.Tests` (via `test.project.json`)
 - **Workspace Settings**: `StreamingEnabled = true`, `Lighting.Technology = ShadowMap`.
-- **Module Counts**: `26` server services (`25` booted incl. `ChestService`, `MessinaService` + `RollService`; `FusionService` retired — mutated fish are strictly sea-only!), `23` client controllers (incl. `ChestController`), `8` UI helpers, `20` shared configs (incl. `Progression.luau`, `Stations.luau`), **`36` MagicaVoxel fish blueprints (`37` creatures incl. Ocean/Stalker Great White Shark — 100% complete!)**, `14` shared utils (incl. `MarketStallBuilder.luau`, `WorldCycleMath.luau`, `WhirlpoolMath.luau`), plus `tools/pacing_sim.py` economy simulator & `tests/HarborTests.spec.luau`.
+- **Module Counts**: `26` server services (`25` booted incl. `ChestService`, `MessinaService` + `RollService`; `FusionService` retired — mutated fish are strictly sea-only!), `23` client controllers (incl. `ChestController`), `8` UI helpers, `20` shared configs (incl. `Progression.luau`, `Stations.luau`), **`36` MagicaVoxel fish blueprints (`37` creatures incl. Ocean/Stalker Great White Shark — 100% complete!)**, `15` shared utils (incl. `IconVoxelKit.luau`, `MarketStallBuilder.luau`, `WorldCycleMath.luau`, `WhirlpoolMath.luau`), plus `tools/pacing_sim.py` economy simulator & `tests/HarborTests.spec.luau`.
 
 ---
 

@@ -20,6 +20,8 @@ local AquariumTankModel = require(PropModels:WaitForChild("AquariumTank"))
 local StationDioramaModel = require(PropModels:WaitForChild("StationDiorama"))
 local ChampionsPodiumModel = require(PropModels:WaitForChild("ChampionsPodium"))
 local TitleCrestModel = require(PropModels:WaitForChild("TitleCrest"))
+local FishTankStageModel = require(PropModels:WaitForChild("FishTankStage"))
+local QuestDioramaModel = require(PropModels:WaitForChild("QuestDiorama"))
 
 local ShopPreviewBuilder = {}
 
@@ -298,6 +300,13 @@ local function buildPotionModel(potionId: string): Model
 	return m
 end
 
+export type PreviewSpec = {
+	kind: "Rod" | "Bag" | "Boat" | "Net" | "OfflineCap" | "VIP" | "AutoCollect" | "DoubleCash" | "Stall" | "Bucket" | "Chest" | "Aquarium" | "Potion" | "Title" | "Station" | "Podium" | "FishTank" | "QuestDiorama",
+	id: string,
+	level: number?,
+	silhouette: boolean?,
+}
+
 local function getOrBuildCached(cacheKey: string, buildFn: () -> Model): Model
 	local cached = genericTemplateCache[cacheKey]
 	if not cached then
@@ -339,6 +348,10 @@ function ShopPreviewBuilder.build(spec: PreviewSpec): (Model, Vector3, number)
 		return getOrBuildCached("Potion::" .. spec.id, function() return buildPotionModel(spec.id) end), Vector3.new(0.58, 0.36, -0.74).Unit, 1.20
 	elseif spec.kind == "Title" then
 		return TitleCrestModel.buildPreview(spec.id), Vector3.new(0.46, 0.32, -0.84).Unit, 1.22
+	elseif spec.kind == "FishTank" then
+		return FishTankStageModel.buildWithFish(spec.id, spec.silhouette == true)
+	elseif spec.kind == "QuestDiorama" then
+		return QuestDioramaModel.build(spec.id)
 	elseif spec.kind == "OfflineCap" then
 		return getOrBuildCached("OfflineCap", buildOfflineClockModel), Vector3.new(0.58, 0.34, -0.74).Unit, 1.18
 	elseif spec.kind == "AutoCollect" then

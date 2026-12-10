@@ -48,7 +48,8 @@ type AuraVfxEntry = {
 }
 
 type MutGradEntry = {
-	grad: UIGradient,
+	grad: UIGradient?,
+	pixelEntry: { borders: { Frame }, owner: GuiObject }?,
 	target: Instance,
 	mutId: string,
 	mutId2: string?,
@@ -113,28 +114,55 @@ local function ensureAuraVfxLoop()
 		local gi = 1
 		while gi <= #activeMutGradients do
 			local ge = activeMutGradients[gi]
-			if not ge.grad.Parent or not ge.target.Parent then
+			local gradAlive = (ge.grad ~= nil and ge.grad.Parent ~= nil) or (ge.pixelEntry ~= nil and ge.pixelEntry.owner.Parent ~= nil)
+			if not gradAlive or not ge.target.Parent then
 				activeMutGradients[gi] = activeMutGradients[#activeMutGradients]
 				activeMutGradients[#activeMutGradients] = nil
 			else
 				if isGuiChainVisible(ge.target) then
-					if ge.mode == "Rainbow" then
-						local h0 = (tNow * ge.speed * 0.24 + ge.phase) % 1
-						ge.grad.Color = ColorSequence.new({
-							ColorSequenceKeypoint.new(0.00, Color3.fromHSV(h0, 0.78, 1.0)),
-							ColorSequenceKeypoint.new(0.25, Color3.fromHSV((h0 + 0.20) % 1, 0.80, 1.0)),
-							ColorSequenceKeypoint.new(0.50, Color3.fromHSV((h0 + 0.42) % 1, 0.78, 1.0)),
-							ColorSequenceKeypoint.new(0.75, Color3.fromHSV((h0 + 0.66) % 1, 0.82, 1.0)),
-							ColorSequenceKeypoint.new(1.00, Color3.fromHSV((h0 + 0.90) % 1, 0.78, 1.0)),
-						})
-					elseif ge.mode == "Glitched" then
-						local step = math.floor((tNow * 6.5 + ge.phase * 4) % 4)
-						local off = math.sin(tNow * 5.2 + ge.phase) * 0.55
-						ge.grad.Offset = Vector2.new(off, 0)
-						ge.grad.Rotation = if step == 2 then 32 else 14
-					else
-						local sweep = ((tNow * ge.speed * 0.55 + ge.phase) % 2.0) - 1.0
-						ge.grad.Offset = Vector2.new(sweep, 0)
+					if ge.pixelEntry then
+						local borders = ge.pixelEntry.borders
+						local nB = #borders
+						if ge.mode == "Rainbow" then
+							for idx, b in ipairs(borders) do
+								local h = (tNow * ge.speed * 0.28 + ge.phase + (idx - 1) / math.max(1, nB)) % 1
+								b.BackgroundColor3 = Color3.fromHSV(h, 0.80, 1.0)
+								b.BackgroundTransparency = 0
+							end
+						elseif ge.mode == "Glitched" then
+							local step = math.floor((tNow * 7.5 + ge.phase * 4) % 4)
+							for idx, b in ipairs(borders) do
+								local alt = ((idx + step) % 2 == 0)
+								b.BackgroundColor3 = if alt then Color3.fromRGB(82, 244, 255) else Color3.fromRGB(255, 68, 212)
+								b.BackgroundTransparency = 0
+							end
+						else
+							local sweep = (tNow * ge.speed * 0.8 + ge.phase) % 1
+							for idx, b in ipairs(borders) do
+								local pulse = 0.5 + 0.5 * math.sin((sweep + (idx - 1) / math.max(1, nB)) * math.pi * 2)
+								b.BackgroundColor3 = Color3.fromRGB(214, 242, 255):Lerp(Color3.fromRGB(255, 224, 108), pulse)
+								b.BackgroundTransparency = 0
+							end
+						end
+					elseif ge.grad then
+						if ge.mode == "Rainbow" then
+							local h0 = (tNow * ge.speed * 0.24 + ge.phase) % 1
+							ge.grad.Color = ColorSequence.new({
+								ColorSequenceKeypoint.new(0.00, Color3.fromHSV(h0, 0.78, 1.0)),
+								ColorSequenceKeypoint.new(0.25, Color3.fromHSV((h0 + 0.20) % 1, 0.80, 1.0)),
+								ColorSequenceKeypoint.new(0.50, Color3.fromHSV((h0 + 0.42) % 1, 0.78, 1.0)),
+								ColorSequenceKeypoint.new(0.75, Color3.fromHSV((h0 + 0.66) % 1, 0.82, 1.0)),
+								ColorSequenceKeypoint.new(1.00, Color3.fromHSV((h0 + 0.90) % 1, 0.78, 1.0)),
+							})
+						elseif ge.mode == "Glitched" then
+							local step = math.floor((tNow * 6.5 + ge.phase * 4) % 4)
+							local off = math.sin(tNow * 5.2 + ge.phase) * 0.55
+							ge.grad.Offset = Vector2.new(off, 0)
+							ge.grad.Rotation = if step == 2 then 32 else 14
+						else
+							local sweep = ((tNow * ge.speed * 0.55 + ge.phase) % 2.0) - 1.0
+							ge.grad.Offset = Vector2.new(sweep, 0)
+						end
 					end
 				end
 				gi += 1
@@ -279,26 +307,342 @@ local function scaleLabelSize(rawSize: number, useFont: Font): number
 	return math.max(11, boosted)
 end
 
-function ChunkyUI.addCorner(inst: GuiObject, radius: UDim?): UICorner
-	local existing = inst:FindFirstChildOfClass("UICorner")
-	if existing then
-		if radius then
-			existing.CornerRadius = radius
-		end
-		return existing
+local function darkenColor(c: Color3, factor: number): Color3
+	return Color3.new(c.R * factor, c.G * factor, c.B * factor)
+end
+
+-- Registry mapping proxy UIStroke -> PixelChrome border segments (for Gold-to-Cyan selection & Rainbow/Mutation animation)
+local pixelChromeRegistry: { [UIStroke]: { borders: { Frame }, owner: GuiObject, setPressed: ((boolean) -> ())? } } = {}
+
+export type PixelChromeOpts = {
+	steps: number?,
+	pixelSize: number?,
+	bgColor: Color3?,
+	bgTransparency: number?,
+	borderColor: Color3?,
+	borderTransparency: number?,
+	topInnerHighlight: boolean?,
+	buttonBevel: boolean?,
+	proxyText: boolean?,
+}
+
+function ChunkyUI.applyPixelChrome(inst: GuiObject, opts: PixelChromeOpts?): UIStroke
+	local o: PixelChromeOpts = opts or {}
+	local steps = if o.steps == 1 then 1 else 2
+	local p = o.pixelSize or Palette.UI.PixelStep or 2
+
+	local oldCorner = inst:FindFirstChildOfClass("UICorner")
+	if oldCorner then
+		oldCorner:Destroy()
 	end
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = radius or Palette.UI.CornerRadius
-	corner.Parent = inst
-	return corner
+	local oldChrome = inst:FindFirstChild("_PixelChrome")
+	if oldChrome then
+		oldChrome:Destroy()
+	end
+
+	local existingStroke = inst:FindFirstChildOfClass("UIStroke")
+	local st: UIStroke
+	if existingStroke then
+		st = existingStroke
+	else
+		st = Instance.new("UIStroke")
+		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		st.Parent = inst
+	end
+	st.LineJoinMode = Enum.LineJoinMode.Miter
+	st.Enabled = false
+	st:SetAttribute("_HasPixelChrome", true)
+
+	local curBorderCol = o.borderColor or st.Color or Palette.Colors.OutlineDark
+	local curBorderTrans = if o.borderTransparency ~= nil then o.borderTransparency else st.Transparency
+	st.Color = curBorderCol
+	st.Transparency = curBorderTrans
+
+	local curBgCol = o.bgColor or inst.BackgroundColor3
+	local curBgTrans = if o.bgTransparency ~= nil then o.bgTransparency else (if inst.BackgroundTransparency < 0.99 then inst.BackgroundTransparency else 0)
+	local syncingBg = false
+	inst.BackgroundColor3 = curBgCol
+	syncingBg = true
+	inst.BackgroundTransparency = 1
+	syncingBg = false
+
+	local isAutoSized = inst.AutomaticSize ~= Enum.AutomaticSize.None
+	local holder = Instance.new("Frame")
+	holder.Name = "_PixelChrome"
+	holder.Size = if isAutoSized then UDim2.fromOffset(inst.AbsoluteSize.X, inst.AbsoluteSize.Y) else UDim2.fromScale(1, 1)
+	holder.BackgroundTransparency = 1
+	holder.BorderSizePixel = 0
+	holder.Active = false
+	holder.ZIndex = inst.ZIndex
+	holder.Parent = inst
+	pcall(function()
+		(holder :: any).Interactable = false
+	end)
+	if isAutoSized then
+		inst:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+			holder.Size = UDim2.fromOffset(inst.AbsoluteSize.X, inst.AbsoluteSize.Y)
+		end)
+	end
+
+	local fills: { Frame } = {}
+	local borders: { Frame } = {}
+	local zBase = inst.ZIndex
+	local fillZOff = if zBase >= 1 then -1 else 0
+
+	local function mkSlice(name: string, size: UDim2, pos: UDim2, col: Color3, trans: number, zOff: number, isBorder: boolean): Frame
+		local f = Instance.new("Frame")
+		f.Name = name
+		f.Size = size
+		f.Position = pos
+		f.BackgroundColor3 = col
+		f.BackgroundTransparency = trans
+		f.BorderSizePixel = 0
+		f.Active = false
+		f.ZIndex = zBase + zOff
+		f.Parent = holder
+		pcall(function()
+			(f :: any).Interactable = false
+		end)
+		if isBorder then
+			table.insert(borders, f)
+		else
+			table.insert(fills, f)
+		end
+		return f
+	end
+
+	-- Non-overlapping stepped fill slices (0 double-alpha on translucent HUD glass!)
+	if steps == 2 then
+		mkSlice("FillTop", UDim2.new(1, -p * 4, 0, p), UDim2.fromOffset(p * 2, p), curBgCol, curBgTrans, fillZOff, false)
+		mkSlice("FillMid", UDim2.new(1, -p * 2, 1, -p * 4), UDim2.fromOffset(p, p * 2), curBgCol, curBgTrans, fillZOff, false)
+		mkSlice("FillBot", UDim2.new(1, -p * 4, 0, p), UDim2.new(0, p * 2, 1, -p * 2), curBgCol, curBgTrans, fillZOff, false)
+
+		-- Clockwise perimeter segments (Top -> TR -> Right -> BR -> Bot -> BL -> Left -> TL)
+		mkSlice("EdgeT", UDim2.new(1, -p * 4, 0, p), UDim2.fromOffset(p * 2, 0), curBorderCol, curBorderTrans, 1, true)
+		mkSlice("StepTR", UDim2.fromOffset(p, p), UDim2.new(1, -p * 2, 0, p), curBorderCol, curBorderTrans, 1, true)
+		mkSlice("EdgeR", UDim2.new(0, p, 1, -p * 4), UDim2.new(1, -p, 0, p * 2), curBorderCol, curBorderTrans, 1, true)
+		mkSlice("StepBR", UDim2.fromOffset(p, p), UDim2.new(1, -p * 2, 1, -p * 2), curBorderCol, curBorderTrans, 1, true)
+		mkSlice("EdgeB", UDim2.new(1, -p * 4, 0, p), UDim2.new(0, p * 2, 1, -p), curBorderCol, curBorderTrans, 1, true)
+		mkSlice("StepBL", UDim2.fromOffset(p, p), UDim2.new(0, p, 1, -p * 2), curBorderCol, curBorderTrans, 1, true)
+		mkSlice("EdgeL", UDim2.new(0, p, 1, -p * 4), UDim2.fromOffset(0, p * 2), curBorderCol, curBorderTrans, 1, true)
+		mkSlice("StepTL", UDim2.fromOffset(p, p), UDim2.fromOffset(p, p), curBorderCol, curBorderTrans, 1, true)
+	else
+		mkSlice("FillMid", UDim2.new(1, -p * 2, 1, -p * 2), UDim2.fromOffset(p, p), curBgCol, curBgTrans, fillZOff, false)
+		mkSlice("EdgeT", UDim2.new(1, -p * 2, 0, p), UDim2.fromOffset(p, 0), curBorderCol, curBorderTrans, 1, true)
+		mkSlice("EdgeR", UDim2.new(0, p, 1, -p * 2), UDim2.new(1, -p, 0, p), curBorderCol, curBorderTrans, 1, true)
+		mkSlice("EdgeB", UDim2.new(1, -p * 2, 0, p), UDim2.new(0, p, 1, -p), curBorderCol, curBorderTrans, 1, true)
+		mkSlice("EdgeL", UDim2.new(0, p, 1, -p * 2), UDim2.fromOffset(0, p), curBorderCol, curBorderTrans, 1, true)
+	end
+
+	-- Optional top-inner pixel highlight or 2px/3px arcade button bevel
+	local bevelTop: Frame? = nil
+	local bevelBot: Frame? = nil
+	if o.buttonBevel then
+		local bInset = if steps == 2 then p * 2 else p
+		bevelTop = Instance.new("Frame")
+		bevelTop.Name = "PixelBevelTop"
+		bevelTop.Size = UDim2.new(1, -bInset * 2, 0, 2)
+		bevelTop.Position = UDim2.fromOffset(bInset, p)
+		bevelTop.BackgroundColor3 = lighten(curBgCol, 0.24)
+		bevelTop.BorderSizePixel = 0
+		bevelTop.Active = false
+		bevelTop.ZIndex = zBase + 1
+		bevelTop.Parent = holder
+
+		bevelBot = Instance.new("Frame")
+		bevelBot.Name = "PixelBevelBot"
+		bevelBot.Size = UDim2.new(1, -bInset * 2, 0, 3)
+		bevelBot.Position = UDim2.new(0, bInset, 1, -(p + 3))
+		bevelBot.BackgroundColor3 = darkenColor(curBgCol, 0.66)
+		bevelBot.BorderSizePixel = 0
+		bevelBot.Active = false
+		bevelBot.ZIndex = zBase + 1
+		bevelBot.Parent = holder
+	elseif o.topInnerHighlight then
+		local hInset = if steps == 2 then p * 2 else p
+		local topHl = Instance.new("Frame")
+		topHl.Name = "PixelTopHighlight"
+		topHl.Size = UDim2.new(1, -hInset * 2, 0, 2)
+		topHl.Position = UDim2.fromOffset(hInset, p)
+		topHl.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		topHl.BackgroundTransparency = 0.86
+		topHl.BorderSizePixel = 0
+		topHl.Active = false
+		topHl.ZIndex = zBase + 1
+		topHl.Parent = holder
+	end
+
+	-- Optional mirrored TextLabel so text always sits cleanly ABOVE PixelChrome fill!
+	local textProxy: TextLabel? = nil
+	if o.proxyText and (not isAutoSized) and (inst:IsA("TextButton") or inst:IsA("TextLabel")) then
+		local tb = inst :: TextButton
+		local tp = Instance.new("TextLabel")
+		tp.Name = "_PixelTextLabel"
+		tp.Size = UDim2.fromScale(1, 1)
+		tp.BackgroundTransparency = 1
+		tp.Text = tb.Text
+		tp.TextColor3 = tb.TextColor3
+		tp.TextSize = tb.TextSize
+		tp.FontFace = tb.FontFace
+		tp.RichText = tb.RichText
+		tp.TextXAlignment = tb.TextXAlignment
+		tp.TextYAlignment = tb.TextYAlignment
+		tp.TextWrapped = tb.TextWrapped
+		tp.TextTruncate = tb.TextTruncate
+		tp.TextScaled = tb.TextScaled
+		tp.Active = false
+		tp.ZIndex = zBase + 2
+		tp.Parent = holder
+		local tStroke = Instance.new("UIStroke")
+		tStroke.Thickness = 1.4
+		tStroke.Color = Color3.fromRGB(12, 18, 28)
+		tStroke.Transparency = 0.25
+		tStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+		tStroke.LineJoinMode = Enum.LineJoinMode.Miter
+		tStroke.Parent = tp
+		tb.TextTransparency = 1
+		textProxy = tp
+
+		tb:GetPropertyChangedSignal("Text"):Connect(function()
+			tp.Text = tb.Text
+		end)
+		tb:GetPropertyChangedSignal("TextColor3"):Connect(function()
+			tp.TextColor3 = tb.TextColor3
+		end)
+		tb:GetPropertyChangedSignal("TextSize"):Connect(function()
+			tp.TextSize = tb.TextSize
+		end)
+		tb:GetPropertyChangedSignal("FontFace"):Connect(function()
+			tp.FontFace = tb.FontFace
+		end)
+		tb:GetPropertyChangedSignal("TextXAlignment"):Connect(function()
+			tp.TextXAlignment = tb.TextXAlignment
+		end)
+		tb:GetPropertyChangedSignal("TextWrapped"):Connect(function()
+			tp.TextWrapped = tb.TextWrapped
+		end)
+	end
+
+	local function refreshFillVisuals()
+		for _, f in ipairs(fills) do
+			f.BackgroundColor3 = curBgCol
+			f.BackgroundTransparency = curBgTrans
+		end
+		if bevelTop and bevelBot then
+			bevelTop.BackgroundColor3 = lighten(curBgCol, 0.24)
+			bevelBot.BackgroundColor3 = darkenColor(curBgCol, 0.66)
+		end
+	end
+
+	local function refreshBorderVisuals()
+		for _, b in ipairs(borders) do
+			b.BackgroundColor3 = curBorderCol
+			b.BackgroundTransparency = curBorderTrans
+		end
+	end
+
+	st:GetPropertyChangedSignal("Color"):Connect(function()
+		curBorderCol = st.Color
+		refreshBorderVisuals()
+	end)
+	st:GetPropertyChangedSignal("Transparency"):Connect(function()
+		curBorderTrans = st.Transparency
+		refreshBorderVisuals()
+	end)
+
+	inst:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
+		curBgCol = inst.BackgroundColor3
+		refreshFillVisuals()
+	end)
+	inst:GetPropertyChangedSignal("BackgroundTransparency"):Connect(function()
+		if syncingBg then
+			return
+		end
+		local nt = inst.BackgroundTransparency
+		if nt < 0.99 then
+			curBgTrans = nt
+			refreshFillVisuals()
+			syncingBg = true
+			inst.BackgroundTransparency = 1
+			syncingBg = false
+		end
+	end)
+	inst:GetPropertyChangedSignal("ZIndex"):Connect(function()
+		local zb = inst.ZIndex
+		local fz = if zb >= 1 then zb - 1 else zb
+		holder.ZIndex = zb
+		for _, f in ipairs(fills) do
+			f.ZIndex = fz
+		end
+		for _, b in ipairs(borders) do
+			b.ZIndex = zb + 1
+		end
+		if bevelTop then bevelTop.ZIndex = zb + 1 end
+		if bevelBot then bevelBot.ZIndex = zb + 1 end
+		if textProxy then textProxy.ZIndex = zb + 2 end
+	end)
+
+	local function setPressed(pressed: boolean)
+		if bevelTop and bevelBot then
+			if pressed then
+				bevelTop.BackgroundColor3 = darkenColor(curBgCol, 0.66)
+				bevelBot.BackgroundColor3 = lighten(curBgCol, 0.16)
+			else
+				bevelTop.BackgroundColor3 = lighten(curBgCol, 0.24)
+				bevelBot.BackgroundColor3 = darkenColor(curBgCol, 0.66)
+			end
+		end
+		if textProxy then
+			textProxy.Position = if pressed then UDim2.fromOffset(0, 1) else UDim2.new(0, 0, 0, 0)
+		end
+	end
+
+	pixelChromeRegistry[st] = {
+		borders = borders,
+		owner = inst,
+		setPressed = setPressed,
+	}
+
+	return st
+end
+
+function ChunkyUI.addCorner(inst: GuiObject, radius: UDim?): UICorner?
+	local existing = inst:FindFirstChildOfClass("UICorner")
+	if radius and radius.Scale >= 0.9 then
+		if existing then
+			existing.CornerRadius = radius
+			return existing
+		end
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = radius
+		corner.Parent = inst
+		return corner
+	end
+	if existing then
+		existing:Destroy()
+	end
+	if not inst:FindFirstChild("_PixelChrome") then
+		ChunkyUI.applyPixelChrome(inst, { steps = 1, pixelSize = Palette.UI.PixelStep })
+	end
+	return nil
 end
 
 function ChunkyUI.addStroke(inst: GuiObject, thickness: number?, color: Color3?)
-	local stroke = Instance.new("UIStroke")
+	local existing = inst:FindFirstChildOfClass("UIStroke")
+	if existing and existing:GetAttribute("_HasPixelChrome") == true then
+		if color then
+			existing.Color = color
+		end
+		if thickness then
+			existing.Thickness = thickness
+		end
+		return existing
+	end
+	local stroke = existing or Instance.new("UIStroke")
 	stroke.Thickness = thickness or Palette.UI.StrokeThickness
 	stroke.Color = color or Palette.Colors.OutlineDark
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.LineJoinMode = Enum.LineJoinMode.Round
+	stroke.LineJoinMode = Enum.LineJoinMode.Miter
 	stroke.Parent = inst
 	return stroke
 end
@@ -308,7 +652,7 @@ function ChunkyUI.addTextStroke(inst: TextLabel | TextButton, thickness: number?
 	stroke.Thickness = thickness or 1.6
 	stroke.Color = color or Palette.Colors.OutlineDark
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-	stroke.LineJoinMode = Enum.LineJoinMode.Round
+	stroke.LineJoinMode = Enum.LineJoinMode.Miter
 	stroke.Parent = inst
 	return stroke
 end
@@ -460,23 +804,16 @@ function ChunkyUI.createGlossyButton(props: {
 	btn.ZIndex = props.zIndex or 4
 	btn.Parent = props.parent
 
-	local r = if props.cornerRadius and props.cornerRadius.Offset > 0 then props.cornerRadius else UDim.new(0, 7)
-	ChunkyUI.addCorner(btn, r)
-
-	local bevelGrad = Instance.new("UIGradient")
-	bevelGrad.Name = "SoftBevel"
-	bevelGrad.Rotation = 90
-	bevelGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-		ColorSequenceKeypoint.new(0.45, Color3.fromRGB(246, 248, 252)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(204, 212, 224)),
+	local borderStroke = ChunkyUI.applyPixelChrome(btn, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = props.color,
+		borderColor = Color3.fromRGB(16, 24, 38),
+		borderTransparency = 0.08,
+		buttonBevel = true,
+		proxyText = true,
 	})
-	bevelGrad.Parent = btn
-
-	local borderStroke = ChunkyUI.addStroke(btn, 1.6, Color3.fromRGB(16, 24, 38))
-	borderStroke.Transparency = 0.12
-	local txtStroke = ChunkyUI.addTextStroke(btn, 1.4, Color3.fromRGB(12, 18, 28))
-	txtStroke.Transparency = 0.28
+	local chromeReg = pixelChromeRegistry[borderStroke]
 
 	local uiScale = Instance.new("UIScale")
 	uiScale.Scale = 1
@@ -493,15 +830,24 @@ function ChunkyUI.createGlossyButton(props: {
 		playUiHover()
 	end)
 	btn.MouseButton1Down:Connect(function()
-		TweenService:Create(uiScale, snapDown, { Scale = 0.95 }):Play()
+		if chromeReg and chromeReg.setPressed then
+			chromeReg.setPressed(true)
+		end
+		TweenService:Create(uiScale, snapDown, { Scale = 0.96 }):Play()
 	end)
 	btn.MouseButton1Up:Connect(function()
+		if chromeReg and chromeReg.setPressed then
+			chromeReg.setPressed(false)
+		end
 		TweenService:Create(uiScale, snapUp, { Scale = 1.0 }):Play()
 	end)
 	btn.MouseLeave:Connect(function()
+		if chromeReg and chromeReg.setPressed then
+			chromeReg.setPressed(false)
+		end
 		TweenService:Create(uiScale, snapUp, { Scale = 1.0 }):Play()
 		borderStroke.Color = baseStrokeCol
-		borderStroke.Transparency = 0.12
+		borderStroke.Transparency = 0.08
 	end)
 
 	if props.onClick then
@@ -1930,15 +2276,34 @@ function ChunkyUI.applyMutationGradient(
 	end
 	ChunkyUI.clearMutationGradient(target)
 
-	local grad = Instance.new("UIGradient")
-	grad.Name = "MutatedAnimGradient"
-	grad.Rotation = rot
-	grad:SetAttribute("_MutGradKey", gradKey)
-
+	local rot = if opts and opts.rotation then opts.rotation else 18
+	local spd = if opts and opts.speed then opts.speed else 1.25
 	local mode: "Sweep" | "Rainbow" | "Glitched" = if mut1 == "Rainbow" or mut2 == "Rainbow"
 		then "Rainbow"
 		elseif mut1 == "Glitched" or mut2 == "Glitched" then "Glitched"
 		else "Sweep"
+
+	local pixEntry = if target:GetAttribute("_HasPixelChrome") == true and target:IsA("UIStroke") then pixelChromeRegistry[target] else nil
+	if pixEntry then
+		table.insert(activeMutGradients, {
+			grad = nil,
+			pixelEntry = pixEntry,
+			target = target,
+			mutId = mut1,
+			mutId2 = mut2,
+			speed = spd,
+			phase = (math.random() * 1.9),
+			mode = mode,
+		})
+		ensureAuraVfxLoop()
+		return nil
+	end
+
+	local gradKey = string.format("%s|%s|%.1f|%.2f", mut1, tostring(mut2 or ""), rot, spd)
+	local grad = Instance.new("UIGradient")
+	grad.Name = "MutatedAnimGradient"
+	grad.Rotation = rot
+	grad:SetAttribute("_MutGradKey", gradKey)
 
 	local p1 = MUTATION_GRAD_PALETTES[mut1]
 	local p2 = if mut2 then MUTATION_GRAD_PALETTES[mut2] else nil
@@ -2042,24 +2407,15 @@ function ChunkyUI.createGlassPill(props: {
 	frame.ZIndex = props.zIndex or 10
 	frame.Parent = props.parent
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = props.cornerRadius or G.RadiusPill
-	corner.Parent = frame
-
-	local grad = Instance.new("UIGradient")
-	grad.Rotation = 90
-	grad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(178, 198, 222)),
+	local st = ChunkyUI.applyPixelChrome(frame, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = props.bgColor or G.Bg,
+		bgTransparency = if props.bgTransparency ~= nil then props.bgTransparency else G.BgTransparency,
+		borderColor = props.borderColor or G.Border,
+		borderTransparency = 0.12,
+		topInnerHighlight = true,
 	})
-	grad.Parent = frame
-
-	local st = Instance.new("UIStroke")
-	st.Thickness = props.borderThickness or 1.6
-	st.Color = props.borderColor or G.Border
-	st.Transparency = 0.12
-	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	st.Parent = frame
 
 	return frame, st
 end
@@ -2102,26 +2458,16 @@ function ChunkyUI.createGlassButton(props: {
 	btn.ZIndex = props.zIndex or 10
 	btn.Parent = props.parent
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = props.cornerRadius or G.RadiusPill
-	corner.Parent = btn
-
-	local grad = Instance.new("UIGradient")
-	grad.Rotation = 90
-	grad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(182, 202, 224)),
+	local st = ChunkyUI.applyPixelChrome(btn, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = props.bgColor or G.Bg,
+		bgTransparency = if props.bgTransparency ~= nil then props.bgTransparency else G.BgTransparency,
+		borderColor = props.borderColor or G.Border,
+		borderTransparency = 0.14,
+		topInnerHighlight = true,
+		proxyText = true,
 	})
-	grad.Parent = btn
-
-	local st = Instance.new("UIStroke")
-	st.Thickness = 1.6
-	st.Color = props.borderColor or G.Border
-	st.Transparency = 0.14
-	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	st.Parent = btn
-
-	ChunkyUI.addTextStroke(btn, 1.3, Color3.fromRGB(8, 16, 28))
 
 	local uiScale = Instance.new("UIScale")
 	uiScale.Scale = 1
@@ -2186,25 +2532,16 @@ function ChunkyUI.createGlassDockTile(props: {
 	btn.ZIndex = z
 	btn.Parent = props.parent
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = G.RadiusPill
-	corner.Parent = btn
-
-	local grad = Instance.new("UIGradient")
-	grad.Rotation = 90
-	grad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(168, 192, 220)),
-	})
-	grad.Parent = btn
-
 	local baseBorderCol = G.Border
-	local st = Instance.new("UIStroke")
-	st.Thickness = 1.6
-	st.Color = baseBorderCol
-	st.Transparency = 0.12
-	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	st.Parent = btn
+	local st = ChunkyUI.applyPixelChrome(btn, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = G.Bg,
+		bgTransparency = 0.14,
+		borderColor = baseBorderCol,
+		borderTransparency = 0.12,
+		topInnerHighlight = true,
+	})
 
 	local iconCam: Camera? = nil
 	local iconRestCF: CFrame? = nil
@@ -2265,14 +2602,14 @@ function ChunkyUI.createGlassDockTile(props: {
 		kTag.TextColor3 = G.KeycapText
 		kTag.ZIndex = z + 4
 		kTag.Parent = btn
-		local kc = Instance.new("UICorner")
-		kc.CornerRadius = G.RadiusKeycap
-		kc.Parent = kTag
-		local ks = Instance.new("UIStroke")
-		ks.Thickness = 1.2
-		ks.Color = Color3.fromRGB(16, 28, 44)
-		ks.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		ks.Parent = kTag
+		ChunkyUI.applyPixelChrome(kTag, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = G.KeycapBg,
+			bgTransparency = 0,
+			borderColor = Color3.fromRGB(16, 28, 44),
+			proxyText = true,
+		})
 	end
 
 	local badge = Instance.new("TextLabel")
@@ -2290,14 +2627,14 @@ function ChunkyUI.createGlassDockTile(props: {
 	badge.Visible = false
 	badge.ZIndex = z + 5
 	badge.Parent = btn
-	local bc = Instance.new("UICorner")
-	bc.CornerRadius = UDim.new(0, 6)
-	bc.Parent = badge
-	local bs = Instance.new("UIStroke")
-	bs.Thickness = 1.4
-	bs.Color = Color3.fromRGB(10, 18, 30)
-	bs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	bs.Parent = badge
+	ChunkyUI.applyPixelChrome(badge, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.Colors.CloseRed,
+		bgTransparency = 0,
+		borderColor = Color3.fromRGB(10, 18, 30),
+		proxyText = true,
+	})
 
 	local uiScale = Instance.new("UIScale")
 	uiScale.Scale = 1
@@ -2530,10 +2867,12 @@ function ChunkyUI.createHarborModalHeader(props: {
 		track.ClipsDescendants = true
 		track.ZIndex = z + 2
 		track.Parent = capWrap
-		local tc = Instance.new("UICorner")
-		tc.CornerRadius = UDim.new(0, 4)
-		tc.Parent = track
-		ChunkyUI.addStroke(track, 1.4, M.BrassDark)
+		ChunkyUI.applyPixelChrome(track, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = M.CardDark,
+			borderColor = M.BrassDark,
+		})
 
 		local fill = Instance.new("Frame")
 		fill.Name = "CapacityFill"
@@ -2565,14 +2904,14 @@ function ChunkyUI.createHarborModalHeader(props: {
 		badgePill.TextSize = 11
 		badgePill.ZIndex = z + 2
 		badgePill.Parent = header
-		local bc = Instance.new("UICorner")
-		bc.CornerRadius = UDim.new(0, 5)
-		bc.Parent = badgePill
-		local bs = Instance.new("UIStroke")
-		bs.Thickness = 1.2
-		bs.Color = M.BrassMid
-		bs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		bs.Parent = badgePill
+		ChunkyUI.applyPixelChrome(badgePill, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = Color3.fromRGB(108, 72, 34),
+			bgTransparency = 0.14,
+			borderColor = M.BrassMid,
+			proxyText = true,
+		})
 		badgeLabel = badgePill
 
 		-- Keep badge positioned cleanly right beside dynamic title text!
@@ -2595,14 +2934,12 @@ function ChunkyUI.createHarborModalHeader(props: {
 		searchWrap.BorderSizePixel = 0
 		searchWrap.ZIndex = z + 2
 		searchWrap.Parent = header
-		local swc = Instance.new("UICorner")
-		swc.CornerRadius = UDim.new(0, 6)
-		swc.Parent = searchWrap
-		local sws = Instance.new("UIStroke")
-		sws.Thickness = 1.5
-		sws.Color = Color3.fromRGB(58, 86, 118)
-		sws.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		sws.Parent = searchWrap
+		ChunkyUI.applyPixelChrome(searchWrap, {
+			steps = 2,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = M.CardDark,
+			borderColor = Color3.fromRGB(58, 86, 118),
+		})
 
 		local sBox = Instance.new("TextBox")
 		sBox.Name = "HeaderSearchBox"
@@ -2724,39 +3061,36 @@ function ChunkyUI.createModalCard(props: {
 	inst.ZIndex = z
 	inst.Parent = props.parent
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = M.RadiusCard
-	corner.Parent = inst
-
 	local defaultBorder = props.borderColor or M.CardBorder
-	local st = Instance.new("UIStroke")
-	st.Thickness = 1.6
-	st.Color = defaultBorder
-	st.Transparency = 0.14
-	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	st.Parent = inst
-
-	local selGrad = Instance.new("UIGradient")
-	selGrad.Name = "SelectGlowGrad"
-	selGrad.Rotation = 0
-	selGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, M.GoldSelect),
-		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(168, 224, 186)),
-		ColorSequenceKeypoint.new(1, M.CyanSelect),
+	local st = ChunkyUI.applyPixelChrome(inst, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = props.bgColor or M.CardBg,
+		borderColor = defaultBorder,
+		borderTransparency = 0.14,
+		topInnerHighlight = true,
 	})
-	selGrad.Enabled = false
-	selGrad.Parent = st
+	local cardReg = pixelChromeRegistry[st]
 
 	local function setSelected(selected: boolean)
 		if selected then
-			st.Color = Color3.new(1, 1, 1)
-			st.Thickness = 2.4
 			st.Transparency = 0
-			selGrad.Enabled = true
+			if cardReg then
+				local b = cardReg.borders
+				local seafoam = Color3.fromRGB(168, 224, 186)
+				for idx, seg in ipairs(b) do
+					local col = if idx == 1 or idx == 7 or idx == 8
+						then M.GoldSelect
+						elseif idx == 2 or idx == 6 then seafoam
+						else M.CyanSelect
+					seg.BackgroundColor3 = col
+					seg.BackgroundTransparency = 0
+				end
+			else
+				st.Color = M.GoldSelect
+			end
 		else
-			selGrad.Enabled = false
 			st.Color = defaultBorder
-			st.Thickness = 1.6
 			st.Transparency = 0.14
 		end
 	end
@@ -2790,16 +3124,14 @@ function ChunkyUI.createLeftNavTab(props: {
 	btn.ZIndex = z
 	btn.Parent = props.parent
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = M.RadiusCard
-	corner.Parent = btn
-
-	local st = Instance.new("UIStroke")
-	st.Thickness = 1.6
-	st.Color = M.CardBorder
-	st.Transparency = 0.16
-	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	st.Parent = btn
+	local st = ChunkyUI.applyPixelChrome(btn, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = M.CardBg,
+		borderColor = M.CardBorder,
+		borderTransparency = 0.16,
+		topInnerHighlight = true,
+	})
 
 	ChunkyUI.attachHudIcon3D(btn, props.icon3D, UDim2.fromOffset(36, 36), UDim2.new(0.5, 0, 0, 5), Vector2.new(0.5, 0), z + 1)
 
@@ -2865,10 +3197,12 @@ function ChunkyUI.createToggleSwitch(props: {
 	btn.ZIndex = z
 	btn.Parent = props.parent
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 6)
-	corner.Parent = btn
-	local st = ChunkyUI.addStroke(btn, 1.5, Color3.fromRGB(14, 24, 38))
+	local st = ChunkyUI.applyPixelChrome(btn, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Color3.fromRGB(54, 178, 96),
+		borderColor = Color3.fromRGB(14, 24, 38),
+	})
 
 	local txt = ChunkyUI.createLabel({
 		name = "StateText",
@@ -2879,7 +3213,7 @@ function ChunkyUI.createToggleSwitch(props: {
 		textSize = 12,
 		font = Palette.Fonts.Body,
 		parent = btn,
-		zIndex = z + 1,
+		zIndex = z + 2,
 		stroke = true,
 	})
 
@@ -2890,11 +3224,15 @@ function ChunkyUI.createToggleSwitch(props: {
 	knob.AnchorPoint = Vector2.new(1, 0.5)
 	knob.BackgroundColor3 = Color3.fromRGB(132, 238, 168)
 	knob.BorderSizePixel = 0
-	knob.ZIndex = z + 1
+	knob.ZIndex = z + 2
 	knob.Parent = btn
-	local kc = Instance.new("UICorner")
-	kc.CornerRadius = UDim.new(0, 4)
-	kc.Parent = knob
+	ChunkyUI.applyPixelChrome(knob, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Color3.fromRGB(132, 238, 168),
+		borderColor = Color3.fromRGB(14, 24, 38),
+		borderTransparency = 0.35,
+	})
 
 	local function setState(on: boolean)
 		if on then
@@ -3005,9 +3343,13 @@ function ChunkyUI.createInspectorStatTile(props: {
 		tile.LayoutOrder = props.layoutOrder
 	end
 	tile.Parent = props.parent
-	ChunkyUI.addCorner(tile, UDim.new(0, 6))
-	local st = ChunkyUI.addStroke(tile, 1.2, Palette.HarborModal.CardBorder)
-	st.Transparency = 0.35
+	ChunkyUI.applyPixelChrome(tile, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.HarborModal.CardDark,
+		borderColor = Palette.HarborModal.CardBorder,
+		borderTransparency = 0.35,
+	})
 
 	local labelLbl = ChunkyUI.createLabel({
 		name = "StatLabel",
@@ -3019,7 +3361,7 @@ function ChunkyUI.createInspectorStatTile(props: {
 		font = Palette.Fonts.Body,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = tile,
-		zIndex = z + 1,
+		zIndex = z + 2,
 	})
 	labelLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
@@ -3033,7 +3375,7 @@ function ChunkyUI.createInspectorStatTile(props: {
 		font = Palette.Fonts.Body,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = tile,
-		zIndex = z + 1,
+		zIndex = z + 2,
 	})
 	valueLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
