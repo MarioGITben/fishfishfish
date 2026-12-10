@@ -17,6 +17,7 @@ local Net = require(Shared.Net)
 local BoatsConfig = require(Shared.Config.Boats)
 local HarborConfig = require(Shared.Config.Harbor)
 local ZonesConfig = require(Shared.Config.Zones)
+local CoralLagoonBasin = require(Shared.Util.PropModels.CoralLagoonBasin)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -411,6 +412,10 @@ function CoralBayService.Init()
 end
 
 function CoralBayService.Start()
+	local coralIsland = workspace:FindFirstChild("CoralBayIsland")
+	if coralIsland and coralIsland:IsA("Model") then
+		CoralLagoonBasin.ensure(coralIsland)
+	end
 	workspace:SetAttribute("CoralHotSpotIndex", currentHotSpotIndex)
 	rotateDeepOceanHotspots()
 

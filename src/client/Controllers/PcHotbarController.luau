@@ -31,6 +31,7 @@ local SprintController = require(script.Parent.SprintController)
 local HudController = require(script.Parent.HudController)
 local DailyRewardController = require(script.Parent.DailyRewardController)
 local AutoRodController = require(script.Parent.AutoRodController)
+local WeatherAndAudioController = require(script.Parent.WeatherAndAudioController)
 
 local PcHotbarController = {}
 
@@ -357,14 +358,21 @@ function PcHotbarController.Init()
 			UIState.openMenu("Teleport")
 		elseif kc == Enum.KeyCode.L then
 			UIState.openMenu("Leaderboard")
+		elseif kc == Enum.KeyCode.N then
+			WeatherAndAudioController.skipTrack()
 		elseif kc == Enum.KeyCode.H and not UIState.get().hudDimmed then
 			Net.get("TeleportHome"):FireServer()
-		elseif kc == Enum.KeyCode.E and not UIState.get().hudDimmed then
-			local cur = ContextActionController.getCurrentAction()
-			if cur and (cur.key == "SailBay" or cur.key == "SailHome" or cur.key == "BoardBoat") then
-				cur.execute()
+		elseif kc == Enum.KeyCode.E then
+			local curMenu = UIState.get().activeMenu
+			if curMenu == "Shop" or curMenu == "Aquarium" or curMenu == "Chest" or curMenu == "AutoRods" then
+				UIState.closeMenu()
+			elseif not UIState.get().hudDimmed then
+				local cur = ContextActionController.getCurrentAction()
+				if cur and (cur.key == "SailBay" or cur.key == "SailHome" or cur.key == "BoardBoat") then
+					cur.execute()
+				end
 			end
-		elseif kc == Enum.KeyCode.Escape then
+		elseif kc == Enum.KeyCode.Escape or kc == Enum.KeyCode.Backspace then
 			if Players.LocalPlayer and Players.LocalPlayer:GetAttribute("_ShopOverlayOpen") == true then
 				return
 			end

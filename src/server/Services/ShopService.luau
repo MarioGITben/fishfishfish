@@ -748,6 +748,153 @@ function ShopService.Init()
 	end)
 end
 
-function ShopService.Start() end
+local function restyleHarborSignBillboard(
+	bb: BillboardGui,
+	opts: {
+		accentColor: Color3,
+		borderColor: Color3,
+		titleText: string?,
+		subtitleText: string?,
+		titleColor: Color3?,
+		preserveLabelName: string?,
+		maxDistance: number?,
+	}
+)
+	bb.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	bb.AlwaysOnTop = false
+	bb.ClipsDescendants = false
+	if opts.maxDistance then
+		bb.MaxDistance = opts.maxDistance
+	end
+
+	local frame = bb:FindFirstChildWhichIsA("Frame")
+	if not frame then
+		frame = Instance.new("Frame")
+		frame.Size = UDim2.fromScale(1, 1)
+		frame.Parent = bb
+	end
+	assert(frame)
+	frame.BorderSizePixel = 0
+	frame.BackgroundColor3 = Color3.fromRGB(20, 29, 46)
+	frame.BackgroundTransparency = 0.06
+	frame.ZIndex = 1
+
+	-- Remove legacy rounded UICorner so Harbor signboards match the Wood-and-Brass stepped-pixel aesthetic
+	for _, ch in ipairs(frame:GetChildren()) do
+		if ch:IsA("UICorner") then
+			ch:Destroy()
+		end
+	end
+
+	local fStroke = frame:FindFirstChildOfClass("UIStroke")
+	if not fStroke then
+		fStroke = Instance.new("UIStroke")
+		fStroke.Parent = frame
+	end
+	assert(fStroke)
+	fStroke.Color = opts.borderColor
+	fStroke.Thickness = 2.6
+	fStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	fStroke.LineJoinMode = Enum.LineJoinMode.Miter
+
+	local woodStrip = frame:FindFirstChild("WoodAccentStrip") :: Frame?
+	if not woodStrip then
+		woodStrip = Instance.new("Frame")
+		woodStrip.Name = "WoodAccentStrip"
+		woodStrip.Parent = frame
+	end
+	assert(woodStrip)
+	woodStrip.Size = UDim2.new(1, 0, 0.16, 0)
+	woodStrip.Position = UDim2.fromScale(0, 0)
+	woodStrip.BackgroundColor3 = opts.accentColor
+	woodStrip.BorderSizePixel = 0
+	woodStrip.ZIndex = 2
+
+	local lbl = if opts.preserveLabelName
+		then (frame:FindFirstChild(opts.preserveLabelName) :: TextLabel?) or frame:FindFirstChildWhichIsA("TextLabel")
+		else frame:FindFirstChildWhichIsA("TextLabel")
+	if not lbl then
+		lbl = Instance.new("TextLabel")
+		lbl.Parent = frame
+	end
+	assert(lbl)
+	if opts.preserveLabelName then
+		lbl.Name = opts.preserveLabelName
+	end
+	lbl.Size = UDim2.new(1, 0, 0.84, 0)
+	lbl.Position = UDim2.new(0, 0, 0.16, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.ZIndex = 3
+	lbl.TextScaled = true
+	lbl.TextWrapped = true
+	lbl.Font = Enum.Font.FredokaOne
+	lbl.TextColor3 = opts.titleColor or Color3.fromRGB(255, 244, 214)
+	if opts.titleText and opts.subtitleText then
+		lbl.Text = opts.titleText .. "\n" .. opts.subtitleText
+	elseif opts.titleText then
+		lbl.Text = opts.titleText
+	end
+
+	local lStroke = lbl:FindFirstChildOfClass("UIStroke")
+	if not lStroke then
+		lStroke = Instance.new("UIStroke")
+		lStroke.Parent = lbl
+	end
+	assert(lStroke)
+	lStroke.Color = Color3.fromRGB(8, 12, 22)
+	lStroke.Thickness = 2.2
+end
+
+local function ensureHarborWorldSignboards()
+	local hw = workspace:FindFirstChild("HarborWorld")
+	if not hw then
+		return
+	end
+
+	local shopStall = hw:FindFirstChild("ShopStall")
+	local counter = if shopStall then shopStall:FindFirstChild("Counter") else nil
+	local shopSign = if counter then counter:FindFirstChild("SignGui") else nil
+	if shopSign and shopSign:IsA("BillboardGui") then
+		restyleHarborSignBillboard(shopSign, {
+			accentColor = Color3.fromRGB(118, 76, 36),
+			borderColor = Color3.fromRGB(224, 182, 82),
+			titleText = "HARBOR SHOP",
+			subtitleText = "RODS • BAGS • BOATS • BAIT",
+			titleColor = Color3.fromRGB(255, 232, 150),
+			maxDistance = 75,
+		})
+	end
+
+	local demandBoard = hw:FindFirstChild("MarketDemandBoard")
+	local demandAnchor = if demandBoard then demandBoard:FindFirstChild("DemandSignAnchor") else nil
+	local demandSign = if demandAnchor then demandAnchor:FindFirstChild("DemandBillboard") else nil
+	if demandSign and demandSign:IsA("BillboardGui") then
+		restyleHarborSignBillboard(demandSign, {
+			accentColor = Color3.fromRGB(168, 46, 38),
+			borderColor = Color3.fromRGB(224, 182, 82),
+			preserveLabelName = "DemandBoardText",
+			titleColor = Color3.fromRGB(255, 240, 192),
+			maxDistance = 75,
+		})
+	end
+
+	local sharkVis = hw:FindFirstChild("SharkWaterVisuals")
+	local sharkPost = if sharkVis then sharkVis:FindFirstChild("CentralSharkSignPost") else nil
+	local sharkSign = if sharkPost then sharkPost:FindFirstChild("SharkEdgeSign") else nil
+	if sharkSign and sharkSign:IsA("BillboardGui") then
+		restyleHarborSignBillboard(sharkSign, {
+			accentColor = Color3.fromRGB(186, 44, 40),
+			borderColor = Color3.fromRGB(255, 118, 96),
+			titleText = "⚠ SHARK WATER AHEAD",
+			subtitleText = "NEED A BOAT TO CROSS!",
+			titleColor = Color3.fromRGB(255, 224, 214),
+			maxDistance = 85,
+		})
+	end
+end
+
+function ShopService.Start()
+	ensureHarborWorldSignboards()
+end
 
 return ShopService

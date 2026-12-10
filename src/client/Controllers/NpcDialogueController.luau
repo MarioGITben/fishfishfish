@@ -673,6 +673,19 @@ function NpcDialogueController.Init()
 	modalCard.Visible = false
 	modalCard.Parent = dialogueGui
 
+	local fpUnlock = Instance.new("TextButton")
+	fpUnlock.Name = "FirstPersonCursorUnlock"
+	fpUnlock.Size = UDim2.fromOffset(1, 1)
+	fpUnlock.BackgroundTransparency = 1
+	fpUnlock.BorderSizePixel = 0
+	fpUnlock.Text = ""
+	fpUnlock.AutoButtonColor = false
+	fpUnlock.Active = false
+	fpUnlock.Selectable = false
+	fpUnlock.Modal = true
+	fpUnlock.ZIndex = 30
+	fpUnlock.Parent = modalCard
+
 	ChunkyUI.applyPixelChrome(modalCard, {
 		steps = 2,
 		pixelSize = Palette.UI.PixelStepLarge,

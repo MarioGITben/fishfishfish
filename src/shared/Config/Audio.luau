@@ -37,26 +37,31 @@ AudioConfig.Playlists = {
 		{ id = "rbxassetid://1846180579", title = "Wooden Porch Waltz", volume = 0.22 },
 		{ id = "rbxassetid://1845917423", title = "Minho Verde (Coastal Folk)", volume = 0.22 },
 		{ id = "rbxassetid://121567053579603", title = "A Fresh Start (Harp & Nature)", volume = 0.22 },
+		{ id = "rbxassetid://9041808141", title = "On Our Way (Harbor Morning)", volume = 0.22 },
 	},
 	Night = {
 		{ id = "rbxassetid://1837523950", title = "Reminiscence (Night Tide)", volume = 0.22 },
 		{ id = "rbxassetid://101945723048239", title = "Ocean Waltz (Piano & Waves)", volume = 0.21 },
 		{ id = "rbxassetid://99678007903413", title = "Somewhere Beyond (Starlight)", volume = 0.20 },
 		{ id = "rbxassetid://89891690428711", title = "Canyon Dream I (Moonlit Pier)", volume = 0.20 },
+		{ id = "rbxassetid://9042152099", title = "Peaceful Grace (Starlight Pier)", volume = 0.21 },
 	},
 	Storm = {
 		{ id = "rbxassetid://1836922577", title = "Droplet (Rainy Harbor)", volume = 0.21 },
 		{ id = "rbxassetid://1835322104", title = "Hopeful Contemplation", volume = 0.20 },
 		{ id = "rbxassetid://89891690428711", title = "Canyon Dream I (Cozy Rain)", volume = 0.19 },
+		{ id = "rbxassetid://9045877512", title = "Eggshell (Rainy Shelter)", volume = 0.21 },
 	},
 	OpenSea = {
 		{ id = "rbxassetid://1837231677", title = "Atlantic Edge (Open Sea)", volume = 0.22 },
 		{ id = "rbxassetid://1846800656", title = "Flight Of The Corsairs", volume = 0.22 },
 		{ id = "rbxassetid://71059987802711", title = "Soft Optimistic (Fair Winds)", volume = 0.21 },
+		{ id = "rbxassetid://1845248117", title = "The Surge Of The Sea", volume = 0.22 },
 	},
 	Messina = {
 		{ id = "rbxassetid://1841508608", title = "Santa Lucia (Messina Harbor)", volume = 0.23 },
 		{ id = "rbxassetid://9043602056", title = "Ghost Ship (Charybdis Strait)", volume = 0.21 },
+		{ id = "rbxassetid://9044847725", title = "Midsommarvals (Messina Breeze)", volume = 0.21 },
 	},
 	Maze = {
 		{ id = "rbxassetid://9043169852", title = "Defy the Impossible (Trial)", volume = 0.22 },

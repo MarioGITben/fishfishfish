@@ -2570,6 +2570,7 @@ local function buildOfflineOverlay()
 	offlineBackdrop.BorderSizePixel = 0
 	offlineBackdrop.Text = ""
 	offlineBackdrop.AutoButtonColor = false
+	offlineBackdrop.Modal = true
 	offlineBackdrop.Visible = false
 	offlineBackdrop.ZIndex = 35
 	offlineBackdrop.Parent = offlineGui
@@ -3647,6 +3648,7 @@ function HudController.Init()
 		icon3D = "TitleCrown",
 		badgeText = "RANK UP",
 		headerHeight = 40,
+		modal = false,
 		accentColor = Palette.HarborModal.BrassGold,
 		parent = lvlGui,
 		zIndex = 34,
@@ -3999,6 +4001,7 @@ function HudController.Init()
 	menuDockDismiss.BorderSizePixel = 0
 	menuDockDismiss.AutoButtonColor = false
 	menuDockDismiss.Text = ""
+	menuDockDismiss.Modal = true
 	menuDockDismiss.Visible = false
 	menuDockDismiss.ZIndex = 18
 	menuDockDismiss.Parent = menuDockGui

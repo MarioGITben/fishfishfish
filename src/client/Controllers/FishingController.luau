@@ -329,7 +329,7 @@ local function setAutoFishEnabled(enabled: boolean, silent: boolean?)
 		consecutiveSkipCount = 0
 		autoFishStatus = "READY"
 		if not silent then
-			EffectsController.playSound("ToggleOn")
+			EffectsController.playSound("AutoFishOn")
 			ToastQueue.push({
 				text = "🤖 Player Auto-Fishing ON! (All tiers incl. Legendary & Mythic • Press [Z] to stop)",
 				color = Palette.Colors.Success,
@@ -341,7 +341,7 @@ local function setAutoFishEnabled(enabled: boolean, silent: boolean?)
 	else
 		autoFishStatus = "READY"
 		if not silent then
-			EffectsController.playSound("ToggleOff")
+			EffectsController.playSound("AutoFishOff")
 			ToastQueue.push({
 				text = "🤖 Player Auto-Fishing OFF",
 				color = Palette.Colors.HeaderSky,
@@ -350,6 +350,12 @@ local function setAutoFishEnabled(enabled: boolean, silent: boolean?)
 				mergeKey = "AutoFishToggle",
 			})
 		end
+	end
+	if not silent and autoFishScale then
+		autoFishScale.Scale = 1.07
+		TweenService:Create(autoFishScale, TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Scale = 1,
+		}):Play()
 	end
 	Net.get("UpdateSettings"):FireServer({ autoFish = autoFishEnabled })
 	updateAutoTapChip()

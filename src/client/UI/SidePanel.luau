@@ -76,6 +76,7 @@ function SidePanel.create(props: {
 	backdrop.BorderSizePixel = 0
 	backdrop.Text = ""
 	backdrop.AutoButtonColor = false
+	backdrop.Modal = true
 	backdrop.Visible = false
 	backdrop.ZIndex = 24
 	backdrop.Parent = props.parent

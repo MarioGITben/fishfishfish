@@ -22,6 +22,7 @@ local RetentionConfig = require(Shared.Config.Retention)
 local WeatherConfig = require(Shared.Config.Weather)
 local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 local WorldCycleMath = require(Shared.Util.WorldCycleMath)
+local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 
 local DioramaMotionController = {}
@@ -2110,6 +2111,71 @@ function DioramaMotionController.Init()
 								local d = (camPos - host.Position).Magnitude
 								em.Enabled = (perfTier < 2) and (d <= 260)
 							end
+						end
+					end
+				end
+
+				-- 3C. Ambient Swimming Coral Bay Lagoon Reef Fish (PerfTier: 5 High / 3 Perf / 0 Low, distance-culled <= 140 studs)
+				local lagoonCenter = Vector3.new(-85, 2.0, 678)
+				local lagoonDist = (camPos - lagoonCenter).Magnitude
+				local reefFolder = workspace.CurrentCamera and workspace.CurrentCamera:FindFirstChild("CoralLagoonReefFish") :: Folder?
+				local maxReefFish = if perfTier >= 2 then 0 elseif perfTier == 1 then 3 else 5
+				if lagoonDist <= 140 and maxReefFish > 0 and workspace:FindFirstChild("CoralBayIsland") then
+					if not reefFolder and workspace.CurrentCamera then
+						local nf = Instance.new("Folder")
+						nf.Name = "CoralLagoonReefFish"
+						nf.Parent = workspace.CurrentCamera
+						reefFolder = nf
+						local species = { "Clownfish", "CoralTang", "AngelFish", "NeonTetra", "ReefChromis" }
+						for idx = 1, 5 do
+							local ok, model = pcall(function()
+								return BrickFishBuilder.build(species[idx], { scale = 0.46 })
+							end)
+							if ok and model then
+								model.Name = "LagoonReefFish_" .. tostring(idx)
+								for _, desc in ipairs(model:GetDescendants()) do
+									if desc:IsA("BasePart") then
+										desc.Anchored = true
+										desc.CanCollide = false
+										desc.CanQuery = false
+										desc.CanTouch = false
+										desc.CastShadow = false
+									end
+								end
+								model:SetAttribute("FishIdx", idx)
+								model.Parent = nf
+							end
+						end
+					end
+					if reefFolder then
+						for _, child in ipairs(reefFolder:GetChildren()) do
+							if child:IsA("Model") then
+								local idx = tonumber(child:GetAttribute("FishIdx")) or 1
+								if idx <= maxReefFish then
+									local ph = idx * 1.35
+									local spd = 0.42 + (idx % 3) * 0.09
+									local ang = t * spd + ph
+									local rx = 6.5 + (idx % 2) * 3.0
+									local rz = 11.5 + (idx % 3) * 2.5
+									local x = lagoonCenter.X + math.cos(ang) * rx
+									local z = lagoonCenter.Z + math.sin(ang) * rz
+									local y = 1.65 + (idx % 3) * 0.35 + math.sin(t * 1.8 + ph) * 0.16
+									local nAng = ang + 0.08
+									local nx = lagoonCenter.X + math.cos(nAng) * rx
+									local nz = lagoonCenter.Z + math.sin(nAng) * rz
+									local ny = 1.65 + (idx % 3) * 0.35 + math.sin((t + 0.08) * 1.8 + ph) * 0.16
+									local wiggle = math.sin(t * 7.5 + ph) * math.rad(8)
+									child:PivotTo(CFrame.lookAt(Vector3.new(x, y, z), Vector3.new(nx, ny, nz)) * CFrame.Angles(0, wiggle, 0))
+								else
+									child:PivotTo(CFrame.new(0, -100, 0))
+								end
+							end
+						end
+					end
+				elseif reefFolder then
+					for _, child in ipairs(reefFolder:GetChildren()) do
+						if child:IsA("Model") then
+							child:PivotTo(CFrame.new(0, -100, 0))
 						end
 					end
 				end

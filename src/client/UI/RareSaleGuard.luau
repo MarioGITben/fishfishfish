@@ -188,6 +188,7 @@ local function ensureGui()
 	bg.BorderSizePixel = 0
 	bg.Text = ""
 	bg.AutoButtonColor = false
+	bg.Modal = true
 	bg.Visible = false
 	bg.ZIndex = 36
 	bg.Parent = sg

@@ -19,6 +19,7 @@ local WeatherConfig = require(Shared.Config.Weather)
 local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
+local EffectsController = require(script.Parent.EffectsController)
 local Palette = require(Shared.Config.Palette)
 
 local localPlayer = Players.LocalPlayer
@@ -322,6 +323,7 @@ function WeatherAndAudioController.Init()
 	local chTargetVol = { 0, 0 }
 	local chCurVol = { 0, 0 }
 	local trackBaseVol = { 0.22, 0.22 }
+	local chRepeatCount = { 0, 0 }
 	local curDuckMult = 1.0
 
 	-- Subtle Now-Playing Biome Pill (mobile-safe, shown only on new biome entry or manual Skip!)
@@ -342,7 +344,7 @@ function WeatherAndAudioController.Init()
 
 			local p = Instance.new("Frame")
 			p.Name = "NowPlayingPill"
-			p.Size = UDim2.fromOffset(244, 26)
+			p.Size = UDim2.fromOffset(268, 26)
 			p.Position = UDim2.new(0.5, 0, 1, -104)
 			p.AnchorPoint = Vector2.new(0.5, 1)
 			p.BackgroundColor3 = Palette.HarborModal.FrameBg
@@ -364,7 +366,7 @@ function WeatherAndAudioController.Init()
 			local lbl = ChunkyUI.createLabel({
 				name = "NowPlayingText",
 				text = "♪ Harbor Day",
-				size = UDim2.new(1, -14, 1, 0),
+				size = UDim2.new(1, -36, 1, 0),
 				position = UDim2.new(0, 7, 0, 0),
 				textColor = Palette.HarborModal.BrassGold,
 				textSize = 11,
@@ -375,6 +377,32 @@ function WeatherAndAudioController.Init()
 			})
 			lbl.TextTruncate = Enum.TextTruncate.AtEnd
 			nowPlayingLbl = lbl
+
+			local skipBtn = Instance.new("TextButton")
+			skipBtn.Name = "NowPlayingSkipBtn"
+			skipBtn.Size = UDim2.fromOffset(22, 20)
+			skipBtn.Position = UDim2.new(1, -4, 0.5, 0)
+			skipBtn.AnchorPoint = Vector2.new(1, 0.5)
+			skipBtn.BackgroundColor3 = Palette.HarborModal.CardDark
+			skipBtn.BorderSizePixel = 0
+			skipBtn.AutoButtonColor = false
+			skipBtn.Text = "⏭"
+			skipBtn.FontFace = Palette.Fonts.Body
+			skipBtn.TextSize = 11
+			skipBtn.TextColor3 = Palette.HarborModal.BrassGold
+			skipBtn.ZIndex = 18
+			skipBtn.Parent = p
+			ChunkyUI.applyPixelChrome(skipBtn, {
+				steps = 1,
+				pixelSize = Palette.UI.PixelStep,
+				bgColor = Palette.HarborModal.CardDark,
+				borderColor = Palette.HarborModal.BrassGold,
+				proxyText = true,
+			})
+			skipBtn.Activated:Connect(function()
+				EffectsController.playSound("TabSwitch")
+				WeatherAndAudioController.skipTrack()
+			end)
 		end
 		if nowPlayingPill and nowPlayingLbl then
 			nowPlayingToken += 1
@@ -451,6 +479,7 @@ function WeatherAndAudioController.Init()
 		s:Stop()
 		s.SoundId = track.id
 		s.TimePosition = 0
+		chRepeatCount[nextCh] = 0
 		trackBaseVol[nextCh] = track.volume
 		chTargetVol[nextCh] = track.volume
 		chTargetVol[prevCh] = 0
@@ -473,6 +502,13 @@ function WeatherAndAudioController.Init()
 	for i, ch in ipairs(musicChannels) do
 		ch.Ended:Connect(function()
 			if i == activeCh then
+				-- Smart Short-Track Double-Play: replay shorter (<95s) tracks once so every song feels calming & unhurried
+				if ch.TimeLength > 0 and ch.TimeLength < 95 and (chRepeatCount[i] or 0) < 1 then
+					chRepeatCount[i] = (chRepeatCount[i] or 0) + 1
+					ch.TimePosition = 0
+					pcall(function() ch:Play() end)
+					return
+				end
 				playNextInPlaylist(curPlaylistKey ~= "" and curPlaylistKey or resolvePlaylistKey(), true, false)
 			end
 		end)

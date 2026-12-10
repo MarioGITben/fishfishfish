@@ -3507,6 +3507,7 @@ function ChunkyUI.createWoodBrassPopup(props: {
 	badgeText: string?,
 	headerHeight: number?,
 	showClose: boolean?,
+	modal: boolean?,
 	accentColor: Color3?,
 	parent: Instance,
 	zIndex: number?,
@@ -3546,6 +3547,21 @@ function ChunkyUI.createWoodBrassPopup(props: {
 	local scale = Instance.new("UIScale")
 	scale.Scale = 1
 	scale.Parent = frame
+
+	if props.modal ~= false then
+		local fpUnlock = Instance.new("TextButton")
+		fpUnlock.Name = "FirstPersonCursorUnlock"
+		fpUnlock.Size = UDim2.fromOffset(1, 1)
+		fpUnlock.BackgroundTransparency = 1
+		fpUnlock.BorderSizePixel = 0
+		fpUnlock.Text = ""
+		fpUnlock.AutoButtonColor = false
+		fpUnlock.Active = false
+		fpUnlock.Selectable = false
+		fpUnlock.Modal = true
+		fpUnlock.ZIndex = z
+		fpUnlock.Parent = frame
+	end
 
 	local header = Instance.new("Frame")
 	header.Name = "WoodHeader"
@@ -3748,6 +3764,21 @@ function ChunkyUI.createToastRibbon(props: {
 	local scale = Instance.new("UIScale")
 	scale.Scale = 1
 	scale.Parent = frame
+
+	if props.modal ~= false then
+		local fpUnlock = Instance.new("TextButton")
+		fpUnlock.Name = "FirstPersonCursorUnlock"
+		fpUnlock.Size = UDim2.fromOffset(1, 1)
+		fpUnlock.BackgroundTransparency = 1
+		fpUnlock.BorderSizePixel = 0
+		fpUnlock.Text = ""
+		fpUnlock.AutoButtonColor = false
+		fpUnlock.Active = false
+		fpUnlock.Selectable = false
+		fpUnlock.Modal = true
+		fpUnlock.ZIndex = z
+		fpUnlock.Parent = frame
+	end
 
 	local accentStrip = Instance.new("Frame")
 	accentStrip.Name = "AccentStrip"

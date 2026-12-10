@@ -104,6 +104,7 @@ function RewardClaimModal.Init()
 	dismissBg.Size = UDim2.fromScale(1, 1)
 	dismissBg.BackgroundTransparency = 1
 	dismissBg.Text = ""
+	dismissBg.Modal = true
 	dismissBg.ZIndex = 40
 	dismissBg.Parent = backdrop
 	dismissBg.Activated:Connect(hide)

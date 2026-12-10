@@ -59,6 +59,7 @@ local function ensureGui(): TextButton
 	bd.BorderSizePixel = 0
 	bd.Text = ""
 	bd.AutoButtonColor = false
+	bd.Modal = true
 	bd.Visible = false
 	bd.ZIndex = 40
 	bd.Parent = sg

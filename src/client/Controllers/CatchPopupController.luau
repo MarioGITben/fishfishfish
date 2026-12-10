@@ -350,6 +350,7 @@ function CatchPopupController.Init()
 		anchorPoint = Vector2.new(0.5, 0.5),
 		title = "NICE CATCH!",
 		icon3D = "Fish",
+		modal = false,
 		parent = gui,
 		zIndex = 10,
 	})

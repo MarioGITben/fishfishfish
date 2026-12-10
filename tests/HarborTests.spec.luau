@@ -3203,6 +3203,26 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			local list = AudioConfig.Playlists[key]
 			assert(type(list) == "table" and #list >= 2, "Playlist " .. key .. " must have >= 2 tracks")
 		end
+		assert(#AudioConfig.Playlists.Day >= 5, "Day playlist must have >= 5 tracks")
+		assert(#AudioConfig.Playlists.Night >= 5, "Night playlist must have >= 5 tracks")
+		assert(#AudioConfig.Playlists.Storm >= 4, "Storm playlist must have >= 4 tracks")
+		assert(#AudioConfig.Playlists.OpenSea >= 4, "OpenSea playlist must have >= 4 tracks")
+		assert(#AudioConfig.Playlists.Messina >= 3, "Messina playlist must have >= 3 tracks")
+
+		local uniqueTrackIds: { [string]: boolean } = {}
+		local uniqueCount = 0
+		for _, list in pairs(AudioConfig.Playlists) do
+			for _, tr in ipairs(list) do
+				if not uniqueTrackIds[tr.id] then
+					uniqueTrackIds[tr.id] = true
+					uniqueCount += 1
+				end
+			end
+		end
+		assert(uniqueCount >= 21, "Expected >= 21 unique verified music tracks, got " .. tostring(uniqueCount))
+
+		local CoralLagoonBasin = require(Shared.Util.PropModels.CoralLagoonBasin)
+		assert(type(CoralLagoonBasin.ensure) == "function", "CoralLagoonBasin.ensure must exist")
 	end)
 
 	return {
