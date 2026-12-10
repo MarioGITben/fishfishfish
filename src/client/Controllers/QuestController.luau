@@ -134,6 +134,14 @@ local function findTargetPart(targetName: string): BasePart?
 			end
 		end
 		if partName == "PlotWater" then
+			if ownPlot then
+				local pier = ownPlot:FindFirstChild("PierDeck", true) or ownPlot:FindFirstChild("Pier", true)
+				if pier and pier:IsA("BasePart") then
+					return pier
+				elseif pier and pier:IsA("Model") then
+					return pier.PrimaryPart or pier:FindFirstChildWhichIsA("BasePart", true)
+				end
+			end
 			local fallback = workspace:FindFirstChild("ShallowDockWater", true)
 			if fallback and fallback:IsA("BasePart") then
 				return fallback
@@ -225,12 +233,19 @@ local function setArrowTarget(targetName: string?, color: Color3?)
 				elseif playerFollowArrow.Parent ~= nil then
 					playerFollowArrow.Parent = nil
 				end
+				if manualGuideTarget ~= nil and dist <= 10 then
+					QuestController.clearManualGuide()
+				end
 			end
 		end
 	end)
 end
 
 local function refreshGuide(state: any)
+	local stepIndex = tonumber(state.questStep) or 1
+	if stepIndex ~= lastAnnouncedStep and manualGuideTarget then
+		manualGuideTarget = nil
+	end
 	if manualGuideTarget then
 		local col = if manualGuideTarget == "ShopStall" then Palette.Colors.Success else Palette.Colors.Water
 		setArrowTarget(manualGuideTarget, col)

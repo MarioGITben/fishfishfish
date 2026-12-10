@@ -560,7 +560,7 @@ local function checkActionGate(
 		if action == "Stock" or action == "CollectCash" or action == "BuyShop" then
 			return true, nil
 		end
-		return false, "Tutorial Step 4: Buy a Bag Upgrade at the Harbor Shop first!"
+		return false, "Tutorial Step 4: Buy Canvas Sack from your Harbor Quartermaster NPC (or Harbor Shop) first!"
 	end
 
 	-- Step 5 unlocks everything (including planting Auto Rod #1)

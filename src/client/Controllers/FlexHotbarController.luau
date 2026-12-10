@@ -117,8 +117,8 @@ local function highlightActiveSlot()
 		local isAct = (i == activeSlotIndex)
 		s.isActiveHighlighted = isAct
 		applySlotBorder(s, isAct)
-		s.btn.BackgroundColor3 = if isAct then Color3.fromRGB(255, 255, 255) else G.HotbarSlotBg
-		s.activeGrad.Enabled = isAct
+		s.btn.BackgroundColor3 = if isAct then Color3.fromRGB(22, 42, 66) else G.HotbarSlotBg
+		s.activeGrad.Enabled = false
 		s.numTag.TextColor3 = Color3.fromRGB(246, 250, 255)
 	end
 end

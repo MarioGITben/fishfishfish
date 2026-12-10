@@ -110,7 +110,7 @@ local function refreshState(st: any)
 	end
 end
 
-local function createWingTray(name: string, pos: UDim2, anchor: Vector2, parent: Instance): Frame
+local function createWingTray(name: string, pos: UDim2, anchor: Vector2, align: Enum.HorizontalAlignment, parent: Instance): Frame
 	-- Clean floating wing container (no heavy opaque outer box — Reference Image 1!)
 	local tray = Instance.new("Frame")
 	tray.Name = name
@@ -124,7 +124,7 @@ local function createWingTray(name: string, pos: UDim2, anchor: Vector2, parent:
 
 	local lay = Instance.new("UIListLayout")
 	lay.FillDirection = Enum.FillDirection.Horizontal
-	lay.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	lay.HorizontalAlignment = align
 	lay.VerticalAlignment = Enum.VerticalAlignment.Center
 	lay.Padding = UDim.new(0, 6)
 	lay.SortOrder = Enum.SortOrder.LayoutOrder
@@ -168,8 +168,8 @@ function PcHotbarController.Init()
 	dockScale.Scale = 1
 	dockScale.Parent = bottomDock
 
-	local leftWing = createWingTray("LeftVoxelWing", UDim2.new(0, 0, 1, -1), Vector2.new(0, 1), bottomDock)
-	local rightWing = createWingTray("RightVoxelWing", UDim2.new(1, 0, 1, -1), Vector2.new(1, 1), bottomDock)
+	local leftWing = createWingTray("LeftVoxelWing", UDim2.new(0, 0, 1, -1), Vector2.new(0, 1), Enum.HorizontalAlignment.Right, bottomDock)
+	local rightWing = createWingTray("RightVoxelWing", UDim2.new(1, 0, 1, -1), Vector2.new(1, 1), Enum.HorizontalAlignment.Left, bottomDock)
 
 	local tileSz = UDim2.fromOffset(50, 52)
 
@@ -303,21 +303,6 @@ function PcHotbarController.Init()
 	})
 	ranksBtn.LayoutOrder = 3
 
-	local shopPathBtn = ChunkyUI.createGlassDockTile({
-		name = "PcTabShopPath",
-		icon3D = "GuideBook",
-		label = "Guide",
-		keyHint = "G",
-		accentColor = Color3.fromRGB(72, 204, 142),
-		size = tileSz,
-		parent = rightWing,
-		zIndex = 12,
-		onClick = function()
-			QuestController.showShopGuide()
-		end,
-	})
-	shopPathBtn.LayoutOrder = 4
-
 	local settingsBtn = ChunkyUI.createGlassDockTile({
 		name = "PcTabSettings",
 		icon3D = "Setup",
@@ -331,7 +316,7 @@ function PcHotbarController.Init()
 			UIState.openMenu("Settings")
 		end,
 	})
-	settingsBtn.LayoutOrder = 5
+	settingsBtn.LayoutOrder = 4
 
 	-- Keep dock responsive to camera viewport width
 	local function hookCam()
@@ -374,8 +359,6 @@ function PcHotbarController.Init()
 			UIState.openMenu("Leaderboard")
 		elseif kc == Enum.KeyCode.H and not UIState.get().hudDimmed then
 			Net.get("TeleportHome"):FireServer()
-		elseif kc == Enum.KeyCode.G and not UIState.get().hudDimmed then
-			QuestController.showShopGuide()
 		elseif kc == Enum.KeyCode.E and not UIState.get().hudDimmed then
 			local cur = ContextActionController.getCurrentAction()
 			if cur and (cur.key == "SailBay" or cur.key == "SailHome" or cur.key == "BoardBoat") then

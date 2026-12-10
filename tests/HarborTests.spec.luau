@@ -507,7 +507,23 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(snapperHighLuck > snapperBase, "Higher luck must raise Rare fish % chance")
 		assert(math.abs(poseidonMythic - (0.025 * 0.60)) < 0.002, "Poseidon MythicZone base chance mismatch: " .. tostring(poseidonMythic))
 
-		-- 3. Early-player Tutorial Auto-Reconciliation never gets stuck on already-owned Bag or AutoRod!
+		-- 3. Early-player Tutorial Auto-Reconciliation:
+		-- Earning coins from Step 1 / Daily Rewards (totalEarned > 0) must NEVER skip Step 2 or Step 3!
+		local freshStep2 = DataService.createDefaultData()
+		freshStep2.questStep = 2
+		freshStep2.stats.totalCatches = 5
+		freshStep2.stats.totalEarned = 50
+		assert(QuestService.computeReconciledStep(freshStep2) == 2, "Earning coins before stocking must NOT skip Step 2!")
+		freshStep2.hasEverStocked = true
+		assert(QuestService.computeReconciledStep(freshStep2) == 3, "Stocking without collecting cash must land on Step 3!")
+		freshStep2.hasEverCollectedCash = true
+		assert(QuestService.computeReconciledStep(freshStep2) == 4, "Collecting register cash must advance cleanly to Step 4!")
+
+		local Progression = require(Shared.Config.Progression)
+		assert(Progression.getRequiredLevel("Bag", "CanvasSack") == 1, "CanvasSack must be Lv.1 for Tutorial Step 4")
+		assert(Progression.getRequiredLevel("AutoRod", 1) == 1, "AutoRodSpot #1 must be Lv.1 for Tutorial Step 5")
+
+		-- Already-owned Bag or AutoRod still reconciles forward cleanly
 		local stuckData = DataService.createDefaultData()
 		stuckData.questStep = 1
 		stuckData.bag = "CanvasSack"

@@ -29,17 +29,17 @@ function QuestService.isStepAlreadySatisfied(stepId: string, data: any): boolean
 		return false
 	end
 	local totalCatches = tonumber(data.stats and data.stats.totalCatches) or 0
-	local totalEarned = tonumber(data.stats and data.stats.totalEarned) or 0
 	local hasUpgradedBag = type(data.bag) == "string" and data.bag ~= "" and data.bag ~= "PocketBucket"
 	local hasAutoRod = (tonumber(data.autoRods) or 0) >= 1
 	local hasEverStocked = data.hasEverStocked == true or (#(data.marketStock or {}) > 0) or ((tonumber(data.registerCash) or 0) > 0)
+	local hasEverCollectedCash = data.hasEverCollectedCash == true
 
 	if stepId == "Catch5" then
-		return totalCatches >= 5 or hasEverStocked or hasUpgradedBag or hasAutoRod
+		return totalCatches >= 5 or hasEverStocked or hasEverCollectedCash or hasUpgradedBag or hasAutoRod
 	elseif stepId == "StockFish" then
-		return hasEverStocked or totalEarned > 0 or hasUpgradedBag or hasAutoRod
+		return hasEverStocked or hasEverCollectedCash or hasUpgradedBag or hasAutoRod
 	elseif stepId == "CollectCash" then
-		return totalEarned > 0 or hasUpgradedBag or hasAutoRod
+		return hasEverCollectedCash or hasUpgradedBag or hasAutoRod
 	elseif stepId == "BuyBag" then
 		return hasUpgradedBag or hasAutoRod
 	elseif stepId == "BuyAutoRod" then
@@ -413,6 +413,24 @@ end
 function QuestService.onNpcTalked(player: Player, npcId: string)
 	local data = DataService.get(player)
 	if not data or type(npcId) ~= "string" then
+		return
+	end
+	local tutDone = (tonumber(data.questStep) or 1) > #QuestConfig.Steps
+	local sqIdx = math.max(1, math.floor(tonumber(data.storyQuestIndex) or 1))
+	local sq = QuestConfig.StoryQuests[sqIdx]
+	local matchesStory = false
+	if tutDone and sq and sq.npcId == npcId then
+		local _, _, _, locked = QuestConfig.getStoryProgress(sq, data)
+		matchesStory = not locked
+	end
+	local cqIdx = math.max(1, math.floor(tonumber(data.companyQuestIndex) or 1))
+	local cq = QuestConfig.CompanyQuests[cqIdx]
+	local matchesCompany = false
+	if cq and cq.npcId == npcId then
+		local _, _, _, locked = QuestConfig.getCompanyProgress(cq, data)
+		matchesCompany = not locked
+	end
+	if not matchesStory and not matchesCompany then
 		return
 	end
 	if type(data.talkedNpcs) ~= "table" then

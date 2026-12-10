@@ -2589,26 +2589,18 @@ function ChunkyUI.createGlassDockTile(props: {
 	titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
 	if props.keyHint and props.keyHint ~= "" then
-		local kTag = Instance.new("TextLabel")
-		kTag.Name = "KeyTag"
-		kTag.Text = props.keyHint
-		kTag.Size = UDim2.fromOffset(16, 15)
-		kTag.Position = UDim2.new(0, -3, 0, -4)
-		kTag.BackgroundColor3 = G.KeycapBg
-		kTag.BackgroundTransparency = 0
-		kTag.BorderSizePixel = 0
-		kTag.FontFace = Palette.Fonts.Body
-		kTag.TextSize = 10
-		kTag.TextColor3 = G.KeycapText
-		kTag.ZIndex = z + 4
-		kTag.Parent = btn
-		ChunkyUI.applyPixelChrome(kTag, {
-			steps = 1,
-			pixelSize = Palette.UI.PixelStep,
-			bgColor = G.KeycapBg,
-			bgTransparency = 0,
-			borderColor = Color3.fromRGB(16, 28, 44),
-			proxyText = true,
+		local kTag = ChunkyUI.createLabel({
+			name = "KeyTag",
+			text = props.keyHint,
+			size = UDim2.fromOffset(16, 16),
+			position = UDim2.new(0, 4, 0, 2),
+			textColor = Color3.fromRGB(246, 250, 255),
+			textSize = 11,
+			font = Palette.Fonts.Body,
+			xAlign = Enum.TextXAlignment.Left,
+			parent = btn,
+			zIndex = z + 4,
+			stroke = true,
 		})
 	end
 

@@ -2320,18 +2320,194 @@ local function rebuildMissionsPanel(state: any)
 		end
 	end
 
-	local showBreadcrumb = (mState.activeMissionTab == "Questlines" and curStepIdx > #QuestConfig.Steps and mState.selectedQuestlineId ~= nil)
+	local showBreadcrumb = (mState.activeMissionTab == "Questlines" and mState.selectedQuestlineId ~= nil)
 	mState.missionBreadcrumbBar.Visible = showBreadcrumb
 	mState.missionsScroll.Position = UDim2.new(0, 0, 0, if showBreadcrumb then 56 else 22)
 	mState.missionsScroll.Size = UDim2.new(0.56, -6, 1, if showBreadcrumb then -56 else -22)
 	mState.missionLeftHeaderLbl.Position = UDim2.new(0, 0, 0, if showBreadcrumb then 36 else 0)
 
 	if mState.activeMissionTab == "Questlines" then
-		if curStepIdx <= #QuestConfig.Steps then
+		if mState.selectedQuestlineId == nil then
+			local hasTut = (curStepIdx <= #QuestConfig.Steps)
 			if missionsPanel.headerBadgeLabel then
-				missionsPanel.headerBadgeLabel.Text = string.format("  Harbor Tutorial • Step %d/%d  ", curStepIdx, #QuestConfig.Steps)
+				missionsPanel.headerBadgeLabel.Text = if hasTut then string.format("  Tutorial %d/%d • 2 Islands  ", curStepIdx, #QuestConfig.Steps) else "  2 Island Questlines  "
 			end
-			mState.missionLeftHeaderLbl.Text = string.format("HARBOR TUTORIAL (STEP %d / %d)", curStepIdx, #QuestConfig.Steps)
+			mState.missionLeftHeaderLbl.Text = if hasTut then "SELECT QUESTLINE (TUTORIAL + 2 ISLANDS)" else "SELECT ISLAND QUESTLINE (2)"
+
+			if mState.selectedMissionKey == nil then
+				if cqReadyGlobal and not sqReadyGlobal then
+					mState.selectedMissionKey = "QL_MessinaCompany"
+				elseif sqReadyGlobal then
+					mState.selectedMissionKey = "QL_HarborStory"
+				elseif hasTut then
+					mState.selectedMissionKey = "QL_Tutorial"
+				end
+			end
+
+			if hasTut then
+				local curTut = QuestConfig.Steps[curStepIdx]
+				local tutRw = {
+					{ label = "💰 Coins", value = "+" .. Format.money(curTut.rewardMoney), color = Color3.fromRGB(116, 236, 168) },
+					{ label = "⭐ XP", value = tostring(curTut.rewardXp or 0) .. " XP", color = Color3.fromRGB(168, 226, 255) },
+				}
+				addSelectableMissionCard({
+					key = "QL_Tutorial",
+					order = 1,
+					height = 84,
+					borderColor = Palette.HarborModal.BrassGold,
+					icon3D = "QuestScroll",
+					pillText = string.format("TUTORIAL • %d/%d", curStepIdx, #QuestConfig.Steps),
+					pillColor = Color3.fromRGB(156, 108, 28),
+					title = "Harbor Basics Tutorial",
+					sub = string.format("Step %d: %s (%d/%d)", curStepIdx, curTut.title, math.min(curProg, curTut.target), curTut.target),
+					progCur = curStepIdx - 1,
+					progTgt = #QuestConfig.Steps,
+					btnText = "STEPS >",
+					btnColor = Palette.Colors.HeaderGold,
+					btnClick = function()
+						mState.selectedQuestlineId = "Tutorial"
+						mState.selectedMissionKey = nil
+						rebuildMissionsPanel(State.get())
+					end,
+					inspData = {
+						inspHeader = "HARBOR BASICS TUTORIAL",
+						title = string.format("Step %d: %s", curStepIdx, curTut.title),
+						badgeText = string.format("STEP %d / %d", curStepIdx, #QuestConfig.Steps),
+						desc = curTut.prompt,
+						progCur = math.min(curProg, curTut.target),
+						progTgt = curTut.target,
+						rewards = tutRw,
+						previewSpec = { kind = "QuestDiorama", id = "DailyPier" },
+						ctaText = "TRACK STEP",
+						ctaColor = Palette.Colors.Success,
+						ctaClick = function()
+							trackGuideTarget(curTut.arrowTarget, "🧭 Follow the arrow: " .. curTut.prompt, Palette.Colors.Highlight)
+						end,
+					},
+				})
+			end
+
+			local totalCh = #QuestConfig.StoryQuests
+			local sqProg, sqTarget, sqReady = 0, 1, false
+			if activeSq and not hasTut then
+				sqProg, sqTarget, sqReady = QuestConfig.getStoryProgress(activeSq, state)
+			end
+			local sqTitle = if hasTut
+				then "Unlocks after Beginner Tutorial"
+				elseif activeSq then string.format("Ch.%d %s", activeSq.chapter, activeSq.shortTitle)
+				else "All Chapters Complete!"
+			local sqDiorama = if activeSq and string.find(activeSq.id, "Coral") then "CoralBayChapter" else "HarborStory"
+			local sqRewards = if activeSq
+				then {
+					{ label = "💰 Coins", value = Format.money(activeSq.rewardMoney), color = Color3.fromRGB(116, 236, 168) },
+					{ label = "⭐ XP", value = tostring(activeSq.rewardXp) .. " XP", color = Color3.fromRGB(168, 226, 255) },
+					{ label = "🦪 Pearls", value = "+" .. tostring(activeSq.rewardPearls), color = Color3.fromRGB(224, 182, 255) },
+				}
+				else {}
+			addSelectableMissionCard({
+				key = "QL_HarborStory",
+				order = 2,
+				height = 96,
+				borderColor = if sqReady then Palette.Colors.Success else Palette.HarborModal.BrassGold,
+				iconSpec = { kind = "QuestDiorama", id = sqDiorama },
+				pillText = if sqReady then "READY!" else "HARBOR ISLAND",
+				pillColor = if sqReady then Palette.Colors.Success else Color3.fromRGB(134, 96, 32),
+				title = "Harbor Island Story",
+				sub = if hasTut then sqTitle else ("Current: " .. sqTitle),
+				progCur = math.min(sqIdx - 1, totalCh),
+				progTgt = totalCh,
+				btnText = "CHAPTERS >",
+				btnColor = Palette.Colors.HeaderSky,
+				btnClick = function()
+					mState.selectedQuestlineId = "HarborStory"
+					mState.selectedMissionKey = nil
+					rebuildMissionsPanel(State.get())
+				end,
+				inspData = {
+					inspHeader = "HARBOR ISLAND STORY",
+					title = if activeSq then string.format("Ch.%d: %s", activeSq.chapter, activeSq.title) else "All Harbor Chapters Complete!",
+					badgeText = if sqReady then "READY TO CLAIM" else string.format("CHAPTER %d / %d", math.min(sqIdx, totalCh), totalCh),
+					badgeBg = if sqReady then Palette.Colors.Success else Color3.fromRGB(124, 92, 34),
+					desc = if hasTut then "Finish the 5 Harbor Basics Tutorial steps to begin Harbor Island Story chapters." elseif activeSq then activeSq.prompt else "All chapters completed! Check Dailies & Bounties.",
+					progCur = if activeSq and not hasTut then sqProg else 0,
+					progTgt = if activeSq and not hasTut then sqTarget else 1,
+					rewards = sqRewards,
+					previewSpec = { kind = "QuestDiorama", id = sqDiorama },
+					ctaText = if sqReady then "CLAIM REWARD" elseif activeSq then "VIEW CHAPTERS >" else nil,
+					ctaColor = if sqReady then Palette.Colors.Success else Palette.Colors.HeaderSky,
+					ctaClick = if sqReady then function()
+						EffectsController.playSound("MilestoneClaim")
+						Net.get("ClaimStoryQuest"):FireServer()
+					end else function()
+						mState.selectedQuestlineId = "HarborStory"
+						mState.selectedMissionKey = nil
+						rebuildMissionsPanel(State.get())
+					end,
+				},
+			})
+
+			local totalCq = #QuestConfig.CompanyQuests
+			local cqProg, cqTarget, cqReady = 0, 1, false
+			if activeCq then
+				cqProg, cqTarget, cqReady = QuestConfig.getCompanyProgress(activeCq, state)
+			end
+			local cqTitle = if activeCq then string.format("Co.%d %s", activeCq.chapter, activeCq.shortTitle) else "All Contracts Complete!"
+			local cqRewards = if activeCq
+				then {
+					{ label = "💰 Coins", value = Format.money(activeCq.rewardMoney), color = Color3.fromRGB(116, 236, 168) },
+					{ label = "⭐ XP", value = tostring(activeCq.rewardXp) .. " XP", color = Color3.fromRGB(168, 226, 255) },
+					{ label = "🦪 Pearls", value = "+" .. tostring(activeCq.rewardPearls), color = Color3.fromRGB(224, 182, 255) },
+				}
+				else {}
+			addSelectableMissionCard({
+				key = "QL_MessinaCompany",
+				order = 3,
+				height = 96,
+				borderColor = if cqReady then Palette.Colors.Success else Palette.Colors.HeaderSky,
+				iconSpec = { kind = "QuestDiorama", id = "MessinaCompany" },
+				pillText = if cqReady then "READY!" else "MESSINA ISLAND",
+				pillColor = if cqReady then Palette.Colors.Success else Color3.fromRGB(36, 98, 134),
+				title = "Messina Trading Co.",
+				sub = "Current: " .. cqTitle,
+				progCur = math.min(cqIdx - 1, totalCq),
+				progTgt = totalCq,
+				btnText = "CONTRACTS >",
+				btnColor = Palette.Colors.HeaderSky,
+				btnClick = function()
+					mState.selectedQuestlineId = "MessinaCompany"
+					mState.selectedMissionKey = nil
+					rebuildMissionsPanel(State.get())
+				end,
+				inspData = {
+					inspHeader = "MESSINA STRAITS CONTRACTS",
+					title = if activeCq then string.format("Co.%d: %s", activeCq.chapter, activeCq.title) else "All Messina Contracts Complete!",
+					badgeText = if cqReady then "READY TO CLAIM" else string.format("CONTRACT %d / %d", math.min(cqIdx, totalCq), totalCq),
+					badgeBg = if cqReady then Palette.Colors.Success else Color3.fromRGB(36, 86, 128),
+					desc = if activeCq then activeCq.prompt else "Partner status achieved with Messina Trading Co.!",
+					progCur = if activeCq then cqProg else totalCq,
+					progTgt = if activeCq then cqTarget else totalCq,
+					rewards = cqRewards,
+					previewSpec = { kind = "QuestDiorama", id = "MessinaCompany" },
+					ctaText = if cqReady then "CLAIM REWARD" elseif activeCq then "VIEW CONTRACTS >" else nil,
+					ctaColor = if cqReady then Palette.Colors.Success else Palette.Colors.HeaderSky,
+					ctaClick = if cqReady then function()
+						EffectsController.playSound("MilestoneClaim")
+						Net.get("ClaimCompanyQuest"):FireServer()
+					end else function()
+						mState.selectedQuestlineId = "MessinaCompany"
+						mState.selectedMissionKey = nil
+						rebuildMissionsPanel(State.get())
+					end,
+				},
+			})
+		elseif mState.selectedQuestlineId == "Tutorial" then
+			if missionsPanel.headerBadgeLabel then
+				missionsPanel.headerBadgeLabel.Text = string.format("  Harbor Tutorial • Step %d/%d  ", math.min(curStepIdx, #QuestConfig.Steps), #QuestConfig.Steps)
+			end
+			mState.missionBreadcrumbLbl.Text = "Questlines / Harbor Basics Tutorial"
+			mState.missionBreadcrumbProgLbl.Text = string.format("STEP %d / %d", math.min(curStepIdx, #QuestConfig.Steps), #QuestConfig.Steps)
+			mState.missionBreadcrumbFill.Size = UDim2.fromScale(math.clamp((curStepIdx - 1) / math.max(1, #QuestConfig.Steps), 0, 1), 1)
+			mState.missionLeftHeaderLbl.Text = "TUTORIAL STEPS (5)"
 			for i, step in ipairs(QuestConfig.Steps) do
 				local isDone = i < curStepIdx
 				local isActive = i == curStepIdx
@@ -2379,140 +2555,26 @@ local function rebuildMissionsPanel(state: any)
 					},
 				})
 			end
-		elseif mState.selectedQuestlineId == nil then
-			if missionsPanel.headerBadgeLabel then
-				missionsPanel.headerBadgeLabel.Text = "  2 Active Questlines  "
-			end
-			mState.missionLeftHeaderLbl.Text = "SELECT QUESTLINE (2)"
-
-			local totalCh = #QuestConfig.StoryQuests
-			local sqProg, sqTarget, sqReady = 0, 1, false
-			if activeSq then
-				sqProg, sqTarget, sqReady = QuestConfig.getStoryProgress(activeSq, state)
-			end
-			local sqTitle = if activeSq then string.format("Ch.%d %s", activeSq.chapter, activeSq.shortTitle) else "All Chapters Complete!"
-			local sqDiorama = if activeSq and string.find(activeSq.id, "Coral") then "CoralBayChapter" else "HarborStory"
-			local sqRewards = if activeSq
-				then {
-					{ label = "💰 Coins", value = Format.money(activeSq.rewardMoney), color = Color3.fromRGB(116, 236, 168) },
-					{ label = "⭐ XP", value = tostring(activeSq.rewardXp) .. " XP", color = Color3.fromRGB(168, 226, 255) },
-					{ label = "🦪 Pearls", value = "+" .. tostring(activeSq.rewardPearls), color = Color3.fromRGB(224, 182, 255) },
-				}
-				else {}
-			addSelectableMissionCard({
-				key = "QL_HarborStory",
-				order = 1,
-				height = 98,
-				borderColor = if sqReady then Palette.Colors.Success else Palette.HarborModal.BrassGold,
-				iconSpec = { kind = "QuestDiorama", id = sqDiorama },
-				pillText = "MAIN STORY",
-				pillColor = Color3.fromRGB(134, 96, 32),
-				title = "Harbor Story Quest",
-				sub = "Current: " .. sqTitle,
-				progCur = math.min(sqIdx - 1, totalCh),
-				progTgt = totalCh,
-				btnText = "CHAPTERS >",
-				btnColor = Palette.Colors.HeaderSky,
-				btnClick = function()
-					mState.selectedQuestlineId = "HarborStory"
-					mState.selectedMissionKey = nil
-					rebuildMissionsPanel(State.get())
-				end,
-				inspData = {
-					inspHeader = "HARBOR STORY CHAPTERS",
-					title = if activeSq then string.format("Ch.%d: %s", activeSq.chapter, activeSq.title) else "All Harbor Chapters Complete!",
-					badgeText = string.format("CHAPTER %d / %d", math.min(sqIdx, totalCh), totalCh),
-					desc = if activeSq then activeSq.prompt else "All chapters completed! Check Dailies & Bounties.",
-					progCur = if activeSq then sqProg else totalCh,
-					progTgt = if activeSq then sqTarget else totalCh,
-					rewards = sqRewards,
-					previewSpec = { kind = "QuestDiorama", id = sqDiorama },
-					ctaText = if sqReady then "CLAIM REWARD" elseif activeSq then "VIEW CHAPTERS >" else nil,
-					ctaColor = if sqReady then Palette.Colors.Success else Palette.Colors.HeaderSky,
-					ctaClick = if sqReady then function()
-						EffectsController.playSound("MilestoneClaim")
-						Net.get("ClaimStoryQuest"):FireServer()
-					end else function()
-						mState.selectedQuestlineId = "HarborStory"
-						mState.selectedMissionKey = nil
-						rebuildMissionsPanel(State.get())
-					end,
-				},
-			})
-
-			local totalCq = #QuestConfig.CompanyQuests
-			local cqProg, cqTarget, cqReady = 0, 1, false
-			if activeCq then
-				cqProg, cqTarget, cqReady = QuestConfig.getCompanyProgress(activeCq, state)
-			end
-			local cqTitle = if activeCq then string.format("Co.%d %s", activeCq.chapter, activeCq.shortTitle) else "All Contracts Complete!"
-			local cqRewards = if activeCq
-				then {
-					{ label = "💰 Coins", value = Format.money(activeCq.rewardMoney), color = Color3.fromRGB(116, 236, 168) },
-					{ label = "⭐ XP", value = tostring(activeCq.rewardXp) .. " XP", color = Color3.fromRGB(168, 226, 255) },
-					{ label = "🦪 Pearls", value = "+" .. tostring(activeCq.rewardPearls), color = Color3.fromRGB(224, 182, 255) },
-				}
-				else {}
-			addSelectableMissionCard({
-				key = "QL_MessinaCompany",
-				order = 2,
-				height = 98,
-				borderColor = if cqReady then Palette.Colors.Success else Palette.Colors.HeaderSky,
-				iconSpec = { kind = "QuestDiorama", id = "MessinaCompany" },
-				pillText = "CONTRACT",
-				pillColor = Color3.fromRGB(36, 98, 134),
-				title = "Messina Trading Co.",
-				sub = "Current: " .. cqTitle,
-				progCur = math.min(cqIdx - 1, totalCq),
-				progTgt = totalCq,
-				btnText = "CONTRACTS >",
-				btnColor = Palette.Colors.HeaderSky,
-				btnClick = function()
-					mState.selectedQuestlineId = "MessinaCompany"
-					mState.selectedMissionKey = nil
-					rebuildMissionsPanel(State.get())
-				end,
-				inspData = {
-					inspHeader = "MESSINA CONTRACTS",
-					title = if activeCq then string.format("Co.%d: %s", activeCq.chapter, activeCq.title) else "All Messina Contracts Complete!",
-					badgeText = string.format("CONTRACT %d / %d", math.min(cqIdx, totalCq), totalCq),
-					badgeBg = Color3.fromRGB(36, 86, 128),
-					desc = if activeCq then activeCq.prompt else "Partner status achieved with Messina Trading Co.!",
-					progCur = if activeCq then cqProg else totalCq,
-					progTgt = if activeCq then cqTarget else totalCq,
-					rewards = cqRewards,
-					previewSpec = { kind = "QuestDiorama", id = "MessinaCompany" },
-					ctaText = if cqReady then "CLAIM REWARD" elseif activeCq then "VIEW CONTRACTS >" else nil,
-					ctaColor = if cqReady then Palette.Colors.Success else Palette.Colors.HeaderSky,
-					ctaClick = if cqReady then function()
-						EffectsController.playSound("MilestoneClaim")
-						Net.get("ClaimCompanyQuest"):FireServer()
-					end else function()
-						mState.selectedQuestlineId = "MessinaCompany"
-						mState.selectedMissionKey = nil
-						rebuildMissionsPanel(State.get())
-					end,
-				},
-			})
 		else
 			local isStory = (mState.selectedQuestlineId == "HarborStory")
 			local qList = if isStory then QuestConfig.StoryQuests else QuestConfig.CompanyQuests
 			local curIdx = if isStory then sqIdx else cqIdx
 			local totalN = #qList
+			local storyBlockedByTut = isStory and (curStepIdx <= #QuestConfig.Steps)
 			if missionsPanel.headerBadgeLabel then
-				missionsPanel.headerBadgeLabel.Text = string.format("  %s • %d/%d  ", if isStory then "Harbor Story" else "Messina Co.", math.min(curIdx, totalN), totalN)
+				missionsPanel.headerBadgeLabel.Text = string.format("  %s • %d/%d  ", if isStory then "Harbor Island" else "Messina Island", math.min(curIdx, totalN), totalN)
 			end
-			mState.missionBreadcrumbLbl.Text = if isStory then "Questlines / Harbor Story Quest" else "Questlines / Messina Trading Co."
+			mState.missionBreadcrumbLbl.Text = if isStory then "Questlines / Harbor Island Story" else "Questlines / Messina Trading Co."
 			mState.missionBreadcrumbProgLbl.Text = string.format("%s %d / %d", if isStory then "CHAPTER" else "CONTRACT", math.min(curIdx, totalN), totalN)
 			mState.missionBreadcrumbFill.Size = UDim2.fromScale(math.clamp((curIdx - 1) / math.max(1, totalN), 0, 1), 1)
-			mState.missionLeftHeaderLbl.Text = if isStory then "CHAPTER LIST" else "CONTRACT LIST"
+			mState.missionLeftHeaderLbl.Text = if isStory then "HARBOR CHAPTERS" else "MESSINA CONTRACTS"
 
 			for idx, q in ipairs(qList) do
 				if mState.missionSearchQuery ~= "" and not string.find(string.lower(q.title .. " " .. q.prompt), mState.missionSearchQuery, 1, true) then
 					continue
 				end
 				local isDone = idx < curIdx
-				local isActive = (idx == curIdx)
+				local isActive = (idx == curIdx) and (not storyBlockedByTut)
 				local prog, tgt, ready, lvlLocked = 0, q.target, false, (curLvl < q.minLevel)
 				if isActive then
 					if isStory then
@@ -2530,7 +2592,11 @@ local function rebuildMissionsPanel(state: any)
 					{ label = "⭐ XP", value = tostring(q.rewardXp) .. " XP", color = Color3.fromRGB(168, 226, 255) },
 					{ label = "🦪 Pearls", value = "+" .. tostring(q.rewardPearls), color = Color3.fromRGB(224, 182, 255) },
 				}
-				local ctaTxt = if isDone then "COMPLETED" elseif ready then "CLAIM REWARD" elseif isActive and not lvlLocked then "TRACK WAYPOINT" else ("LOCKED (LV." .. tostring(q.minLevel) .. ")")
+				local lockHint = if storyBlockedByTut
+					then "Complete Beginner Tutorial first"
+					elseif idx > curIdx then string.format("Complete %s.%d first", if isStory then "Ch" else "Co", idx - 1)
+					else ("Unlocks at Player Level " .. tostring(q.minLevel))
+				local ctaTxt = if isDone then "COMPLETED" elseif ready then "CLAIM REWARD" elseif isActive and not lvlLocked then "TRACK WAYPOINT" else lockHint
 				local ctaCol = if ready then Palette.Colors.Success elseif isActive and not lvlLocked then Palette.Colors.HeaderSky else Palette.HarborModal.SlatePanel
 				local ctaFn: (() -> ())? = nil
 				if ready then
@@ -2555,10 +2621,10 @@ local function rebuildMissionsPanel(state: any)
 					bgColor = if isDone then Color3.fromRGB(24, 48, 38) else Palette.HarborModal.CardBg,
 					borderColor = if ready then Palette.Colors.Success elseif isActive then Palette.HarborModal.BrassGold else Palette.HarborModal.CardBorder,
 					iconSpec = if isActive then { kind = "QuestDiorama", id = qDiorama } else nil,
-					pillText = if isDone then "✓ COMPLETED" elseif ready then "READY TO CLAIM" elseif isActive then "IN PROGRESS" else ("LOCKED • LV." .. tostring(q.minLevel)),
+					pillText = if isDone then "✓ COMPLETED" elseif ready then "READY TO CLAIM" elseif isActive then "IN PROGRESS" else "LOCKED",
 					pillColor = if isDone then Palette.Colors.Success elseif ready then Palette.Colors.Success elseif isActive then Color3.fromRGB(36, 118, 128) else Palette.HarborModal.SlatePanel,
 					title = string.format("%s.%d: %s", if isStory then "Ch" else "Co", q.chapter, q.title),
-					sub = if isDone then "Completed" elseif isActive then q.prompt else ("Unlocks at Player Level " .. tostring(q.minLevel)),
+					sub = if isDone then "Completed" elseif isActive then q.prompt else lockHint,
 					progCur = if isActive then prog else nil,
 					progTgt = if isActive then tgt else nil,
 					btnText = if ready then "CLAIM!" elseif isDone then "DONE" elseif isActive then ">" else "🔒",
@@ -2568,8 +2634,8 @@ local function rebuildMissionsPanel(state: any)
 					inspData = {
 						inspHeader = string.format("DETAILS - %s.%d", if isStory then "CH" else "CO", q.chapter),
 						title = q.title,
-						badgeText = string.format("%s • %s %d", if isStory then "MAIN STORY" else "MESSINA CO.", if isStory then "CHAPTER" else "CONTRACT", q.chapter),
-						desc = q.prompt,
+						badgeText = string.format("%s • %s %d", if isStory then "HARBOR ISLAND" else "MESSINA CO.", if isStory then "CHAPTER" else "CONTRACT", q.chapter),
+						desc = if isActive or isDone then q.prompt else (lockHint .. " — " .. q.prompt),
 						progCur = prog,
 						progTgt = tgt,
 						rewards = rwList,

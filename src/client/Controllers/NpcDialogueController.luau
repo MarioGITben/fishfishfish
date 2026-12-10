@@ -246,18 +246,53 @@ local function ensureStorySpeechBubble(npcId: string): (BillboardGui?, TextLabel
 	return bb, lbl
 end
 
+function NpcDialogueController.isNpcActiveForPlayer(npcId: string, st: any): (boolean, boolean)
+	if type(st) ~= "table" or type(npcId) ~= "string" then
+		return false, false
+	end
+	local tutDone = (tonumber(st.questStep) or 1) > #QuestConfig.Steps
+	if tutDone then
+		local sqIdx = math.max(1, math.floor(tonumber(st.storyQuestIndex) or 1))
+		local sq = QuestConfig.StoryQuests[sqIdx]
+		if sq and sq.npcId == npcId then
+			local _, _, _, locked = QuestConfig.getStoryProgress(sq, st)
+			if not locked then
+				return true, false
+			end
+		end
+	end
+
+	local cqIdx = math.max(1, math.floor(tonumber(st.companyQuestIndex) or 1))
+	local cq = QuestConfig.CompanyQuests[cqIdx]
+	if cq and cq.npcId == npcId then
+		local _, _, _, locked = QuestConfig.getCompanyProgress(cq, st)
+		if not locked then
+			return true, false
+		end
+	end
+
+	if npcId == "DirectorLorenzo" and cqIdx >= 3 then
+		return true, true
+	end
+
+	return false, false
+end
+
 local function computeQuestStateForNpc(npcId: string, st: any): (string, string?, "Story" | "Company" | nil, string?)
 	if type(st) ~= "table" then
 		return "", nil, nil, nil
 	end
-	local sqIdx = math.max(1, math.floor(tonumber(st.storyQuestIndex) or 1))
-	local sq = QuestConfig.StoryQuests[sqIdx]
-	if sq and sq.npcId == npcId then
-		local prog, target, ready, locked = QuestConfig.getStoryProgress(sq, st)
-		if ready then
-			return "★", string.format("Harbor Ch.%d Ready: %s (%d/%d)", sq.chapter, sq.title, prog, target), "Story", sq.targetName
-		elseif not locked then
-			return "!", string.format("Harbor Ch.%d: %s (%d/%d)", sq.chapter, sq.prompt, prog, target), nil, sq.targetName
+	local tutDone = (tonumber(st.questStep) or 1) > #QuestConfig.Steps
+	if tutDone then
+		local sqIdx = math.max(1, math.floor(tonumber(st.storyQuestIndex) or 1))
+		local sq = QuestConfig.StoryQuests[sqIdx]
+		if sq and sq.npcId == npcId then
+			local prog, target, ready, locked = QuestConfig.getStoryProgress(sq, st)
+			if ready then
+				return "★", string.format("Harbor Ch.%d Ready: %s (%d/%d)", sq.chapter, sq.title, prog, target), "Story", sq.targetName
+			elseif not locked then
+				return "!", string.format("Harbor Ch.%d: %s (%d/%d)", sq.chapter, sq.prompt, prog, target), nil, sq.targetName
+			end
 		end
 	end
 
@@ -283,7 +318,13 @@ local function refreshNpcMarkers()
 	local st = State.get()
 	for _, rig in ipairs(folder:GetChildren()) do
 		if rig:IsA("Model") then
+			local canTalk, isExportOnly = NpcDialogueController.isNpcActiveForPlayer(rig.Name, st)
 			local hrp = rig:FindFirstChild("HumanoidRootPart")
+			local prompt = if hrp then hrp:FindFirstChild("TalkNpcPrompt") else nil
+			if prompt and prompt:IsA("ProximityPrompt") then
+				prompt.Enabled = canTalk
+				prompt.ActionText = if isExportOnly then "Export Desk" else "Talk"
+			end
 			local bb = if hrp then hrp:FindFirstChild("NpcOverhead") else nil
 			local mk = if bb then bb:FindFirstChild("QuestMarker") else nil
 			if mk and mk:IsA("TextLabel") then
@@ -437,14 +478,15 @@ end
 
 local function openDialogue(npcId: string)
 	local spec = NpcsConfig.ById[npcId]
-	if not spec or not modalCard then
+	local st = State.get()
+	local canTalk = NpcDialogueController.isNpcActiveForPlayer(npcId, st)
+	if not spec or not modalCard or not canTalk then
 		return
 	end
 	activeNpcId = npcId
 	Net.get("TalkToNpc"):FireServer(npcId)
 	EffectsController.playSound("SettingsOn")
 
-	local st = State.get()
 	local qSymbol, qText, claimKind, qTarget = computeQuestStateForNpc(npcId, st)
 	activeClaimKind = claimKind
 	activeQuestTarget = qTarget
@@ -883,14 +925,30 @@ function NpcDialogueController.Init()
 		end
 		if lpHrp and lpHrp:IsA("BasePart") then
 			local now = os.clock()
+			-- Gentle pulse on active Story NPC quest markers ('!' / '★')
+			local folder = workspace:FindFirstChild("StoryNpcs")
+			if folder then
+				local pulse = math.sin(now * 4.5) * 3
+				for _, rig in ipairs(folder:GetChildren()) do
+					local hrp = rig:FindFirstChild("HumanoidRootPart")
+					local bb = if hrp then hrp:FindFirstChild("NpcOverhead") else nil
+					local mk = if bb then bb:FindFirstChild("QuestMarker") else nil
+					if mk and mk:IsA("TextLabel") and mk.Text ~= "" then
+						mk.Position = UDim2.new(0.5, 0, 0, -2 + pulse)
+					end
+				end
+			end
+
 			if now - (lastAmbientByNpc._global or 0) < 10 then
 				return
 			end
+			local st = State.get()
 			local closestSpec: any = nil
 			local closestDist = 22
 			for _, spec in ipairs(NpcsConfig.List) do
+				local canTalk = NpcDialogueController.isNpcActiveForPlayer(spec.id, st)
 				local d = (lpHrp.Position - spec.position).Magnitude
-				if d <= closestDist and (now - (lastAmbientByNpc[spec.id] or 0)) >= 18 then
+				if canTalk and d <= closestDist and (now - (lastAmbientByNpc[spec.id] or 0)) >= 18 then
 					closestDist = d
 					closestSpec = spec
 				end

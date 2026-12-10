@@ -323,6 +323,9 @@ end
 function MarketService.collectRegisterCash(data: DataService.PlayerData): number
 	local cash = math.max(0, math.floor(data.registerCash))
 	data.registerCash = 0
+	if cash > 0 then
+		data.hasEverCollectedCash = true
+	end
 	return cash
 end
 
