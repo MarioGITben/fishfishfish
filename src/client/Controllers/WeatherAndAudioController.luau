@@ -11,15 +11,26 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AudioConfig = require(Shared.Config.Audio)
 local WeatherConfig = require(Shared.Config.Weather)
 local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 
+local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
+local Palette = require(Shared.Config.Palette)
+
 local localPlayer = Players.LocalPlayer
 
 local WeatherAndAudioController = {}
+local skipTrackFn: (() -> ())? = nil
+
+function WeatherAndAudioController.skipTrack()
+	if skipTrackFn then
+		skipTrackFn()
+	end
+end
 
 local BASE_OCEAN_COLOR = Color3.fromRGB(26, 148, 198)
 
@@ -223,13 +234,29 @@ function WeatherAndAudioController.Init()
 		if oldG then oldG:Destroy() end
 	end
 
-	-- Dedicated Music SoundGroup (separate from HarborSfxGroup!)
+	-- Dedicated Music SoundGroup with warm mastering EQ + gentle spatial polish!
 	local musicGroup = SoundService:FindFirstChild("HarborMusicGroup") :: SoundGroup?
 	if not musicGroup then
 		musicGroup = Instance.new("SoundGroup")
 		musicGroup.Name = "HarborMusicGroup"
 		musicGroup.Volume = 1.0
 		musicGroup.Parent = SoundService
+	end
+	if not musicGroup:FindFirstChild("HarborMusicWarmEQ") then
+		local eq = Instance.new("EqualizerSoundEffect")
+		eq.Name = "HarborMusicWarmEQ"
+		eq.LowGain = 1.5
+		eq.MidGain = -0.8
+		eq.HighGain = -1.2
+		eq.Parent = musicGroup
+	end
+	if not musicGroup:FindFirstChild("HarborMusicVerb") then
+		local rv = Instance.new("ReverbSoundEffect")
+		rv.Name = "HarborMusicVerb"
+		rv.DryLevel = 0
+		rv.WetLevel = -22
+		rv.DecayTime = 1.4
+		rv.Parent = musicGroup
 	end
 
 	local ambFolder = SoundService:FindFirstChild("HarborCoastalAmbience")
@@ -261,6 +288,7 @@ function WeatherAndAudioController.Init()
 	local rainSound = makeLoopSound("HarborRain", AudioConfig.Ambience.Rain.id, AudioConfig.Ambience.Rain.playbackSpeed, nil)
 	local heavyRainSound = makeLoopSound("StormRain", AudioConfig.Ambience.HeavyRain.id, AudioConfig.Ambience.HeavyRain.playbackSpeed, nil)
 	local hullWakeSound = makeLoopSound("BoatHullWake", AudioConfig.Ambience.HullWake.id, AudioConfig.Ambience.HullWake.playbackSpeed, nil)
+	local caveRumbleSound = makeLoopSound("CavernRumble", AudioConfig.Ambience.CaveRumble.id, AudioConfig.Ambience.CaveRumble.playbackSpeed, nil)
 
 	-- Shelter EQ warmth on rain layers (muffles crisp highs when stepping under a roof/awning!)
 	local rainShelterEq = Instance.new("EqualizerSoundEffect")
@@ -287,30 +315,130 @@ function WeatherAndAudioController.Init()
 
 	local activeCh = 1
 	local curPlaylistKey = ""
-	local trackIdxByKey: { [string]: number } = { Day = 1, Night = 1, Storm = 1 }
+	local pendingPlaylistKey = ""
+	local pendingPlaylistSince = 0
+	local lastBiomeToastKey = ""
+	local trackIdxByKey: { [string]: number } = { Day = 1, Night = 1, Storm = 1, OpenSea = 1, Messina = 1, Maze = 1 }
 	local chTargetVol = { 0, 0 }
 	local chCurVol = { 0, 0 }
 	local trackBaseVol = { 0.22, 0.22 }
+	local curDuckMult = 1.0
+
+	-- Subtle Now-Playing Biome Pill (mobile-safe, shown only on new biome entry or manual Skip!)
+	local nowPlayingPill: Frame? = nil
+	local nowPlayingLbl: TextLabel? = nil
+	local nowPlayingToken = 0
+	local function showNowPlayingToast(zoneLabel: string, trackTitle: string)
+		local pg = if localPlayer then localPlayer:FindFirstChildOfClass("PlayerGui") else nil
+		if not pg then return end
+		if localPlayer:GetAttribute("_HudHidden") == true then return end
+		if not nowPlayingPill or not nowPlayingPill.Parent then
+			local sg = Instance.new("ScreenGui")
+			sg.Name = "HarborNowPlayingGui"
+			sg.ResetOnSpawn = false
+			sg.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+			sg.DisplayOrder = 15
+			sg.Parent = pg
+
+			local p = Instance.new("Frame")
+			p.Name = "NowPlayingPill"
+			p.Size = UDim2.fromOffset(244, 26)
+			p.Position = UDim2.new(0.5, 0, 1, -104)
+			p.AnchorPoint = Vector2.new(0.5, 1)
+			p.BackgroundColor3 = Palette.HarborModal.FrameBg
+			p.BackgroundTransparency = 0.10
+			p.BorderSizePixel = 0
+			p.Visible = false
+			p.ZIndex = 16
+			p.Parent = sg
+			ChunkyUI.applyPixelChrome(p, {
+				steps = 1,
+				pixelSize = Palette.UI.PixelStep,
+				bgColor = Palette.HarborModal.FrameBg,
+				bgTransparency = 0.10,
+				borderColor = Palette.HarborModal.BrassGold,
+				topInnerHighlight = true,
+			})
+			nowPlayingPill = p
+
+			local lbl = ChunkyUI.createLabel({
+				name = "NowPlayingText",
+				text = "♪ Harbor Day",
+				size = UDim2.new(1, -14, 1, 0),
+				position = UDim2.new(0, 7, 0, 0),
+				textColor = Palette.HarborModal.BrassGold,
+				textSize = 11,
+				font = Palette.Fonts.Body,
+				parent = p,
+				zIndex = 17,
+				stroke = true,
+			})
+			lbl.TextTruncate = Enum.TextTruncate.AtEnd
+			nowPlayingLbl = lbl
+		end
+		if nowPlayingPill and nowPlayingLbl then
+			nowPlayingToken += 1
+			local myTok = nowPlayingToken
+			nowPlayingLbl.Text = string.format("♪ %s — %s", zoneLabel, trackTitle)
+			nowPlayingPill.Visible = true
+			task.delay(2.8, function()
+				if nowPlayingToken == myTok and nowPlayingPill then
+					nowPlayingPill.Visible = false
+				end
+			end)
+		end
+	end
 
 	local function resolvePlaylistKey(): string
+		local lpChar = if localPlayer then localPlayer.Character else nil
+		local lpHrp = if lpChar then lpChar:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		local pos = if lpHrp then lpHrp.Position else nil
+
+		-- 1. Volcano / Mountain Maze Cavern
+		if (localPlayer and localPlayer:GetAttribute("InMaze") == true) or (pos and pos.Y < -5.5) then
+			return "Maze"
+		end
+		-- 2. Messina Straits / Aeolian Island
+		local wpInt = tonumber(workspace:GetAttribute("_LocalMessinaCurrentIntensity")) or 0
+		if wpInt > 0.04 or (pos and pos.X > 2000 and pos.Z < -2000) then
+			return "Messina"
+		end
+		-- 3. Storm / Rain weather
 		local wId = tostring(workspace:GetAttribute("WeatherId") or "Clear")
 		if wId == "Rain" or wId == "Storm" then
 			return "Storm"
 		end
+		-- 4. Open Ocean Sailing
+		if pos then
+			local dx = pos.X - (-134)
+			local dz = pos.Z
+			if math.sqrt(dx * dx + dz * dz) > 420 then
+				return "OpenSea"
+			end
+		end
+		-- 5. Harbor Night Tide / Day
 		if workspace:GetAttribute("IsNightTide") == true then
 			return "Night"
 		end
 		return "Day"
 	end
 
-	local function playNextInPlaylist(key: string, advance: boolean)
+	local function playNextInPlaylist(key: string, advance: boolean, showToast: boolean?)
 		local list = AudioConfig.Playlists[key] or AudioConfig.Playlists.Day
 		if #list == 0 then
 			return
 		end
-		local idx = trackIdxByKey[key] or 1
-		if advance then
-			idx = (idx % #list) + 1
+		local curIdx = trackIdxByKey[key] or 1
+		local idx = curIdx
+		if advance and #list > 1 then
+			-- Non-repeating shuffle: never play the exact same track back-to-back!
+			local pick = math.random(1, #list - 1)
+			if pick >= curIdx then
+				pick += 1
+			end
+			idx = pick
+		elseif not advance and curPlaylistKey == "" then
+			idx = math.random(1, #list)
 		end
 		trackIdxByKey[key] = idx
 		local track = list[idx]
@@ -327,29 +455,66 @@ function WeatherAndAudioController.Init()
 		chTargetVol[nextCh] = track.volume
 		chTargetVol[prevCh] = 0
 		pcall(function() s:Play() end)
+
+		local zoneLabel = (AudioConfig.PlaylistZoneLabels and AudioConfig.PlaylistZoneLabels[key]) or key
+		SoundService:SetAttribute("_NowPlayingTitle", track.title)
+		SoundService:SetAttribute("_NowPlayingZone", zoneLabel)
+
+		if showToast then
+			showNowPlayingToast(zoneLabel, track.title)
+		end
+	end
+
+	skipTrackFn = function()
+		local key = if curPlaylistKey ~= "" then curPlaylistKey else resolvePlaylistKey()
+		playNextInPlaylist(key, true, true)
 	end
 
 	for i, ch in ipairs(musicChannels) do
 		ch.Ended:Connect(function()
 			if i == activeCh then
-				playNextInPlaylist(curPlaylistKey ~= "" and curPlaylistKey or resolvePlaylistKey(), true)
+				playNextInPlaylist(curPlaylistKey ~= "" and curPlaylistKey or resolvePlaylistKey(), true, false)
 			end
 		end)
 	end
 
-	-- Start initial daytime track smoothly
+	-- Start initial track smoothly (no join-spam toast)
 	curPlaylistKey = resolvePlaylistKey()
-	playNextInPlaylist(curPlaylistKey, false)
+	lastBiomeToastKey = curPlaylistKey
+	playNextInPlaylist(curPlaylistKey, false, false)
 
-	local function checkPlaylistTransition()
+	local function checkPlaylistTransition(immediate: boolean?)
 		local wanted = resolvePlaylistKey()
-		if wanted ~= curPlaylistKey then
+		if wanted == curPlaylistKey then
+			pendingPlaylistKey = ""
+			return
+		end
+		if immediate then
 			curPlaylistKey = wanted
-			playNextInPlaylist(wanted, false)
+			pendingPlaylistKey = ""
+			local shouldToast = (wanted == "OpenSea" or wanted == "Messina" or wanted == "Maze") and wanted ~= lastBiomeToastKey
+			if shouldToast then
+				lastBiomeToastKey = wanted
+			end
+			playNextInPlaylist(wanted, false, shouldToast)
+			return
+		end
+		local now = os.clock()
+		if pendingPlaylistKey ~= wanted then
+			pendingPlaylistKey = wanted
+			pendingPlaylistSince = now
+		elseif (now - pendingPlaylistSince) >= 6.0 then
+			curPlaylistKey = wanted
+			pendingPlaylistKey = ""
+			local shouldToast = (wanted == "OpenSea" or wanted == "Messina" or wanted == "Maze") and wanted ~= lastBiomeToastKey
+			if shouldToast then
+				lastBiomeToastKey = wanted
+			end
+			playNextInPlaylist(wanted, false, shouldToast)
 		end
 	end
-	workspace:GetAttributeChangedSignal("WeatherId"):Connect(checkPlaylistTransition)
-	workspace:GetAttributeChangedSignal("IsNightTide"):Connect(checkPlaylistTransition)
+	workspace:GetAttributeChangedSignal("WeatherId"):Connect(function() checkPlaylistTransition(true) end)
+	workspace:GetAttributeChangedSignal("IsNightTide"):Connect(function() checkPlaylistTransition(true) end)
 
 	-- Storm Thunder & Soft Lightning Pulse + Shelter Detection state
 	local nextThunderAt = os.clock() + 14
@@ -599,10 +764,18 @@ function WeatherAndAudioController.Init()
 		local stepDt = audioAccum
 		audioAccum = 0
 
-		-- Music volume + crossfade
+		-- Check biome music transition (6s hysteresis) + contextual ducking (fanfares & Epic+ reeling tension!)
+		checkPlaylistTransition(false)
 		local musicMuted = SoundService:GetAttribute("_HarborMusicMuted") == true
 		local rawMusicVol = SoundService:GetAttribute("_HarborMusicVolume")
 		local userMusicMult = if musicMuted then 0 elseif type(rawMusicVol) == "number" then math.clamp(rawMusicVol, 0, 1) else 1.0
+
+		local duckUntil = tonumber(SoundService:GetAttribute("_MusicDuckUntil")) or 0
+		local reelDuck = SoundService:GetAttribute("_MusicReelTensionDuck") == true
+		local targetDuck = if tNow < duckUntil then (tonumber(SoundService:GetAttribute("_MusicDuckLevel")) or 0.45) elseif reelDuck then 0.75 else 1.0
+		local duckSpeed = if targetDuck < curDuckMult then 4.5 else 1.2
+		curDuckMult += (targetDuck - curDuckMult) * math.min(1, stepDt * duckSpeed)
+
 		local fadeRate = stepDt / AudioConfig.CROSSFADE_SECONDS
 		for i = 1, 2 do
 			local target = chTargetVol[i]
@@ -611,7 +784,7 @@ function WeatherAndAudioController.Init()
 			elseif chCurVol[i] > target then
 				chCurVol[i] = math.max(target, chCurVol[i] - fadeRate * trackBaseVol[i])
 			end
-			musicChannels[i].Volume = chCurVol[i] * userMusicMult
+			musicChannels[i].Volume = chCurVol[i] * userMusicMult * curDuckMult
 		end
 
 		-- Coastal & Weather Ambience
@@ -646,6 +819,7 @@ function WeatherAndAudioController.Init()
 		local targetWindVol = (if sfxMuted then 0 elseif wSpec.id == "Storm" then AudioConfig.Ambience.Wind.volume * 1.25 elseif wSpec.id == "Windy" then AudioConfig.Ambience.Wind.volume else (wpInt * 0.06 + seaMessina * 0.04)) * shelterAudioMult
 		local targetRainVol = (if sfxMuted or wSpec.id ~= "Rain" then 0 else AudioConfig.Ambience.Rain.volume) * shelterAudioMult
 		local targetHeavyRainVol = (if sfxMuted or wSpec.id ~= "Storm" then 0 else AudioConfig.Ambience.HeavyRain.volume) * shelterAudioMult
+		local targetCaveVol = if sfxMuted or curPlaylistKey ~= "Maze" then 0 else AudioConfig.Ambience.CaveRumble.volume * userSfxMult
 
 		local ambLerp = 1 - math.exp(-stepDt * 0.65)
 		waveSound.Volume += (targetWaveVol - waveSound.Volume) * ambLerp
@@ -653,6 +827,7 @@ function WeatherAndAudioController.Init()
 		windSound.Volume += (targetWindVol - windSound.Volume) * ambLerp
 		rainSound.Volume += (targetRainVol - rainSound.Volume) * ambLerp
 		heavyRainSound.Volume += (targetHeavyRainVol - heavyRainSound.Volume) * ambLerp
+		caveRumbleSound.Volume += (targetCaveVol - caveRumbleSound.Volume) * ambLerp
 
 		-- Dynamic Messina current roar pitch + wind gust intensity
 		local targetWavePitch = AudioConfig.Ambience.OceanWaves.playbackSpeed - math.clamp(wpInt, 0, 1) * 0.14

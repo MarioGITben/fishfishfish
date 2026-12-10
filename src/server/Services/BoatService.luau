@@ -49,6 +49,8 @@ type BoatRecord = {
 	currentRoll: number,
 	currentPitch: number,
 	manualOverrideHold: number,
+	boardingLockUntil: number,
+	seatedAtByPlayer: { [Player]: number },
 }
 
 local BoatService = {}
@@ -612,7 +614,9 @@ local function setBoatPhysicsMode(rec: BoatRecord, mode: "Idle" | "Manual" | "Au
 			hull:SetNetworkOwner(nil)
 		end)
 	elseif mode == "Manual" then
-		hull.Anchored = false
+		if os.clock() >= (rec.boardingLockUntil or 0) then
+			hull.Anchored = false
+		end
 		if rec.alignOri then
 			rec.alignOri.CFrame = CFrame.Angles(0, extractYaw(hull.CFrame), 0)
 			rec.alignOri.Enabled = true
@@ -693,6 +697,8 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 		currentRoll = 0,
 		currentPitch = 0,
 		manualOverrideHold = 0,
+		boardingLockUntil = 0,
+		seatedAtByPlayer = {},
 	}
 	boatByOwner[owner] = rec
 	setBoatSpeedVisuals(rec, 0)
@@ -712,6 +718,7 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 					end
 					currentOccupantPlayer = p
 					boatByRider[p] = rec
+					rec.seatedAtByPlayer[p] = os.clock()
 					occ.Parent:SetAttribute("OnBoat", true)
 					if seat == driverSeat then
 						-- Snapshot currently held hand item (Rod or Flex Fish) and hide it cleanly while driving!
@@ -729,7 +736,41 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 						occ.Parent:SetAttribute("DrivingBoat", true)
 						RodToolService.unequipHandTools(p)
 						if p == owner and rec.location ~= "Sailing" then
-							setBoatPhysicsMode(rec, "Manual")
+							if os.clock() >= rec.boardingLockUntil and primary then
+								-- Direct walk-onto-seat boarding: briefly anchor & flat-level hull so player walk momentum never jerks the boat!
+								local savedYaw = extractYaw(primary.CFrame)
+								local savedFlatCF = CFrame.new(primary.Position.X, WATER_Y, primary.Position.Z) * CFrame.Angles(0, savedYaw, 0)
+								rec.boardingLockUntil = os.clock() + 0.14
+								primary.Anchored = true
+								primary.AssemblyLinearVelocity = Vector3.zero
+								primary.AssemblyAngularVelocity = Vector3.zero
+								setBoatPhysicsMode(rec, "Manual")
+								task.delay(0.12, function()
+									if rec.model.Parent and primary.Parent then
+										rec.model:PivotTo(savedFlatCF)
+										primary.AssemblyLinearVelocity = Vector3.zero
+										primary.AssemblyAngularVelocity = Vector3.zero
+										rec.currentYaw = savedYaw
+										if rec.alignOri then
+											rec.alignOri.CFrame = CFrame.Angles(0, savedYaw, 0)
+											rec.alignOri.Enabled = true
+										end
+										if rec.linVel then
+											rec.linVel.VectorVelocity = Vector3.zero
+											rec.linVel.Enabled = true
+										end
+										rec.boardingLockUntil = 0
+										if rec.driverSeat.Occupant ~= nil then
+											primary.Anchored = false
+											pcall(function()
+												primary:SetNetworkOwner(rec.owner)
+											end)
+										end
+									end
+								end)
+							else
+								setBoatPhysicsMode(rec, "Manual")
+							end
 						end
 					end
 					syncRiderUI(p, rec, true)
@@ -861,8 +902,11 @@ function BoatService.boardBoat(player: Player, targetRec: BoatRecord?)
 	end
 
 	local function seatPlayerSafely(seat: Seat | VehicleSeat)
-		local savedBoatCF = primary.CFrame
-		-- Temporarily anchor HullBase while creating SeatWeld so the physics solver ALWAYS snaps the character to the seat (0.00 stud boat drift!)
+		local savedYaw = extractYaw(primary.CFrame)
+		local savedFlatCF = CFrame.new(primary.Position.X, WATER_Y, primary.Position.Z) * CFrame.Angles(0, savedYaw, 0)
+		-- Lock boarding for 0.14s so synchronous Occupant signal never unanchors HullBase mid-SeatWeld!
+		rec.boardingLockUntil = os.clock() + 0.14
+		rec.seatedAtByPlayer[player] = os.clock()
 		primary.Anchored = true
 		primary.AssemblyLinearVelocity = Vector3.zero
 		primary.AssemblyAngularVelocity = Vector3.zero
@@ -875,19 +919,22 @@ function BoatService.boardBoat(player: Player, targetRec: BoatRecord?)
 		if oldWeld then
 			oldWeld:Destroy()
 		end
-		char:PivotTo(seat.CFrame * CFrame.new(0, 2.0, 0))
+		char:PivotTo(seat.CFrame * CFrame.new(0, 1.8, 0))
 		hrp.AssemblyLinearVelocity = Vector3.zero
 		hrp.AssemblyAngularVelocity = Vector3.zero
 
 		seat:Sit(hum)
 
-		task.defer(function()
+		task.delay(0.12, function()
 			if rec.model.Parent and primary.Parent then
-				if (primary.Position - savedBoatCF.Position).Magnitude > 0.25 then
-					rec.model:PivotTo(savedBoatCF)
-				end
+				rec.model:PivotTo(savedFlatCF)
 				primary.AssemblyLinearVelocity = Vector3.zero
 				primary.AssemblyAngularVelocity = Vector3.zero
+				rec.currentYaw = savedYaw
+				if rec.alignOri then
+					rec.alignOri.CFrame = CFrame.Angles(0, savedYaw, 0)
+				end
+				rec.boardingLockUntil = 0
 				local driverSeated = rec.driverSeat ~= nil and rec.driverSeat.Occupant ~= nil
 				if rec.mode == "Manual" or rec.mode == "AutoSail" or driverSeated then
 					primary.Anchored = false
@@ -1379,14 +1426,16 @@ function BoatService.Start()
 						setBoatPhysicsMode(rec, "Manual")
 					else
 						-- Re-assert network ownership & constraints if Roblox ever reset ownership on seat weld or passenger board/exit!
-						if hull.Anchored then
-							hull.Anchored = false
-						end
-						if rec.linVel and not rec.linVel.Enabled then
-							rec.linVel.Enabled = true
-						end
-						if rec.alignOri and not rec.alignOri.Enabled then
-							rec.alignOri.Enabled = true
+						if os.clock() >= (rec.boardingLockUntil or 0) then
+							if hull.Anchored then
+								hull.Anchored = false
+							end
+							if rec.linVel and not rec.linVel.Enabled then
+								rec.linVel.Enabled = true
+							end
+							if rec.alignOri and not rec.alignOri.Enabled then
+								rec.alignOri.Enabled = true
+							end
 						end
 						local okOwner, curOwner = pcall(function()
 							return hull:GetNetworkOwner()
@@ -1426,13 +1475,17 @@ function BoatService.Start()
 					rec.currentYaw = extractYaw(hull.CFrame)
 					setBoatSpeedVisuals(rec, horizSpeed)
 
-					-- Seated Passenger Weld Guard: prevents remote passengers from drifting/floating behind moving boats
+					-- Seated Passenger Weld Guard (0.65s post-seat grace + wider driver threshold so wave heave never jolts steering!)
+					local nowGuard = os.clock()
 					for _, s in ipairs(rec.allSeats) do
 						local occ = s.Occupant
 						if occ and occ.Parent then
 							local pChar = occ.Parent
+							local pPlr = Players:GetPlayerFromCharacter(pChar)
+							local seatedAt = if pPlr then (rec.seatedAtByPlayer[pPlr] or 0) else 0
+							local maxDrift = if s == rec.driverSeat then 10.0 else 5.5
 							local pHrp = pChar:FindFirstChild("HumanoidRootPart")
-							if pHrp and pHrp:IsA("BasePart") and (pHrp.Position - s.Position).Magnitude > 5.5 then
+							if (nowGuard - seatedAt) >= 0.65 and pHrp and pHrp:IsA("BasePart") and (pHrp.Position - s.Position).Magnitude > maxDrift then
 								pChar:PivotTo(s.CFrame * CFrame.new(0, 1.2, 0))
 								pHrp.AssemblyLinearVelocity = hull.AssemblyLinearVelocity
 								pHrp.AssemblyAngularVelocity = Vector3.zero

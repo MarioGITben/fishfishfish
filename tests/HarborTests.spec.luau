@@ -3161,6 +3161,50 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(math.abs((customSfx.settings.sfxVolume or 0) - 0.65) < 0.001, "sfxVolume must preserve 0.65")
 	end)
 
+	test("RoyalSchooner Constraint Tuning & Prismatic BackHolster RodStarFlare", function()
+		local BoatBuilder = require(Shared.Util.BoatBuilder)
+		local RodModelBuilder = require(Shared.Util.RodModelBuilder)
+
+		local schooner = BoatBuilder.build("RoyalSchooner", CFrame.new())
+		local primary = schooner.PrimaryPart
+		assert(primary ~= nil, "RoyalSchooner must have HullBase PrimaryPart")
+		local lv = primary:FindFirstChild("BoatLinVel") :: LinearVelocity?
+		local ao = primary:FindFirstChild("BoatAlignOri") :: AlignOrientation?
+		assert(lv ~= nil and lv.MaxForce >= 5e7, "RoyalSchooner BoatLinVel.MaxForce must scale >= 5e7")
+		assert(ao ~= nil and ao.MaxTorque >= 1e8, "RoyalSchooner BoatAlignOri.MaxTorque must scale >= 1e8")
+		schooner:Destroy()
+
+		local holster = RodModelBuilder.buildBackHolsterModel("PrismaticIndexRod", 5)
+		local flare = holster:FindFirstChild("RodStarFlare", true) :: BillboardGui?
+		local tip = holster:FindFirstChild("Tip", true) :: BasePart?
+		assert(flare ~= nil and tip ~= nil, "PrismaticIndexRod BackHolster must have RodStarFlare and Tip")
+		assert(flare.Adornee == tip, "RodStarFlare.Adornee must be bound to Tip")
+		local baseSz = tonumber(flare:GetAttribute("BaseSize")) or 99
+		assert(baseSz < 2.2, "BackHolster RodStarFlare BaseSize must be scaled down (< 2.2), got " .. tostring(baseSz))
+		holster:Destroy()
+	end)
+
+	test("OnboardingHints, Waypoints & 6-Biome Audio Playlists", function()
+		local OnboardingHints = require(Shared.Config.OnboardingHints)
+		local Waypoints = require(Shared.Config.Waypoints)
+		local AudioConfig = require(Shared.Config.Audio)
+
+		assert(#OnboardingHints.List == 10, "Expected 10 OnboardingHints specs")
+		assert(DataService.isValidHintId("SkipAllTabGuides"), "SkipAllTabGuides must be whitelisted")
+		for _, spec in ipairs(OnboardingHints.List) do
+			assert(DataService.isValidHintId(spec.hintId), "Missing VALID_HINT_IDS entry for " .. spec.hintId)
+			assert(#spec.bullets == 3, spec.menuId .. " onboarding must have 3 concise bullets")
+		end
+
+		assert(#Waypoints.List >= 12, "Expected >= 12 Harbor & Messina Waypoints")
+		assert(Waypoints.ById.HarborShop ~= nil and Waypoints.ById.HarbormasterBarnaby ~= nil, "Core Waypoints missing")
+
+		for _, key in ipairs({ "Day", "Night", "Storm", "OpenSea", "Messina", "Maze" }) do
+			local list = AudioConfig.Playlists[key]
+			assert(type(list) == "table" and #list >= 2, "Playlist " .. key .. " must have >= 2 tracks")
+		end
+	end)
+
 	return {
 		passed = passed,
 		failed = failed,

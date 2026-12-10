@@ -201,7 +201,7 @@ updateAutoTapChip = function()
 		local vpW = if cam then cam.ViewportSize.X else 844
 		local vpH = if cam then cam.ViewportSize.Y else 390
 		local topSc = math.clamp(math.min(vpW / 1080, vpH / 520), 0.58, 0.78)
-		mobileTopY = insetY + math.floor(42 * topSc) + 4
+		mobileTopY = insetY + math.floor(42 * topSc) + 6
 	end
 
 	if autoFishToggleBtn then
@@ -246,8 +246,8 @@ updateAutoTapChip = function()
 			end
 
 			if not isPC then
-				autoFishToggleBtn.Size = UDim2.fromOffset(106, 26)
-				autoFishToggleBtn.TextSize = 10
+				autoFishToggleBtn.Size = UDim2.fromOffset(108, 28)
+				autoFishToggleBtn.TextSize = 11
 				autoFishToggleBtn.AnchorPoint = Vector2.new(0, 0)
 				autoFishToggleBtn.Position = UDim2.new(0, 10, 0, mobileTopY)
 			else
@@ -296,10 +296,10 @@ updateAutoTapChip = function()
 				cfStroke.Color = if isFilterActive then Palette.HarborModal.BrassGold else Palette.HudGlass.Border
 			end
 			if not isPC then
-				autoFishFilterBtn.Size = UDim2.fromOffset(118, 26)
-				autoFishFilterBtn.TextSize = 10
+				autoFishFilterBtn.Size = UDim2.fromOffset(118, 28)
+				autoFishFilterBtn.TextSize = 11
 				autoFishFilterBtn.AnchorPoint = Vector2.new(0, 0)
-				autoFishFilterBtn.Position = UDim2.new(0, 120, 0, mobileTopY)
+				autoFishFilterBtn.Position = UDim2.new(0, 124, 0, mobileTopY)
 			else
 				autoFishFilterBtn.Size = UDim2.fromOffset(158, 30)
 				autoFishFilterBtn.TextSize = 11
@@ -357,6 +357,11 @@ local function setAutoFishEnabled(enabled: boolean, silent: boolean?)
 end
 
 local function setPhase(nextPhase: Phase)
+	if nextPhase == "Biting" and (biteRarity == "Epic" or biteRarity == "Legendary" or biteRarity == "Mythic") then
+		game:GetService("SoundService"):SetAttribute("_MusicReelTensionDuck", true)
+	else
+		game:GetService("SoundService"):SetAttribute("_MusicReelTensionDuck", false)
+	end
 	if phase == nextPhase then
 		return
 	end
@@ -972,8 +977,8 @@ function FishingController.Init()
 		local btn = Instance.new("TextButton")
 		btn.Name = name
 		btn.Size = size
-		btn.BackgroundColor3 = Palette.HudGlass.Bg
-		btn.BackgroundTransparency = 0.16
+		btn.BackgroundColor3 = Palette.HarborModal.CardDark
+		btn.BackgroundTransparency = 0.08
 		btn.BorderSizePixel = 0
 		btn.AutoButtonColor = false
 		btn.FontFace = Palette.Fonts.Body
@@ -984,9 +989,16 @@ function FishingController.Init()
 		btn.ZIndex = 16
 		btn.Visible = false
 		btn.Parent = biteBarGui
-		ChunkyUI.addCorner(btn, UDim.new(0, 8))
-		local st = ChunkyUI.addStroke(btn, 1.5, Palette.HudGlass.Border)
-		st.Transparency = 0.12
+		ChunkyUI.addTextStroke(btn, 1.3, Color3.fromRGB(8, 12, 22))
+		ChunkyUI.applyPixelChrome(btn, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = Palette.HarborModal.CardDark,
+			bgTransparency = 0.08,
+			borderColor = Palette.HudGlass.Border,
+			topInnerHighlight = true,
+			proxyText = true,
+		})
 		local sc = Instance.new("UIScale")
 		sc.Parent = btn
 		btn.Activated:Connect(onClick)

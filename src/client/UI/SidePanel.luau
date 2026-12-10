@@ -12,10 +12,12 @@ local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local OnboardingHints = require(Shared.Config.OnboardingHints)
 local Palette = require(Shared.Config.Palette)
 
 local ChunkyUI = require(script.Parent.ChunkyUI)
 local UIState = require(script.Parent.UIState)
+local TabOnboardingController = require(script.Parent.Parent.Controllers.TabOnboardingController)
 
 export type SidePanelHandle = {
 	menuId: UIState.MenuId,
@@ -257,6 +259,38 @@ function SidePanel.create(props: {
 				UIState.closeMenu()
 			end,
 		})
+	end
+
+	if OnboardingHints.ByMenuId[props.menuId] then
+		local searchWrap = header:FindFirstChild("HeaderSearchWrap")
+		if searchWrap and searchWrap:IsA("GuiObject") then
+			searchWrap.Position = UDim2.new(1, -92, 0.5, -1)
+		end
+		local helpBtn = Instance.new("TextButton")
+		helpBtn.Name = "HeaderHelpBtn"
+		helpBtn.Size = UDim2.fromOffset(30, 28)
+		helpBtn.Position = UDim2.new(1, -54, 0.5, -1)
+		helpBtn.AnchorPoint = Vector2.new(1, 0.5)
+		helpBtn.BackgroundColor3 = Palette.HarborModal.CardDark
+		helpBtn.BorderSizePixel = 0
+		helpBtn.Text = "?"
+		helpBtn.FontFace = Palette.Fonts.Heading
+		helpBtn.TextSize = 15
+		helpBtn.TextColor3 = Palette.HarborModal.BrassGold
+		helpBtn.AutoButtonColor = false
+		helpBtn.ZIndex = 29
+		helpBtn.Parent = header
+		ChunkyUI.applyPixelChrome(helpBtn, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = Palette.HarborModal.CardDark,
+			borderColor = Palette.HarborModal.BrassGold,
+			topInnerHighlight = true,
+			proxyText = true,
+		})
+		helpBtn.Activated:Connect(function()
+			TabOnboardingController.showForMenu(props.menuId, true)
+		end)
 	end
 
 	local headerH = if useWoodBrass then 54 else 50

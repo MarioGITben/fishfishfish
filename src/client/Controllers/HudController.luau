@@ -15,6 +15,7 @@ local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -52,6 +53,7 @@ local IndexController = require(script.Parent.IndexController)
 local QuestController = require(script.Parent.QuestController)
 local EffectsController = require(script.Parent.EffectsController)
 local DailyRewardController = require(script.Parent.DailyRewardController)
+local WeatherAndAudioController = require(script.Parent.WeatherAndAudioController)
 local AutoRodController = require(script.Parent.AutoRodController)
 local LeaderboardController = require(script.Parent.LeaderboardController)
 local TeleportController = require(script.Parent.TeleportController)
@@ -1254,7 +1256,7 @@ local function rebuildMissionsPanel(state: any)
 					prog = q.target
 				end
 				local qDiorama = if not isStory then "MessinaCompany" elseif string.find(q.id, "Coral") then "CoralBayChapter" else "HarborStory"
-				local guideTarget = if q.npcId then tostring(q.npcId) elseif string.find(q.id, "Coral") then "CoralBayIsland" else "ShopStall"
+				local guideTarget = if q.npcId then ("Npc:" .. tostring(q.npcId)) elseif string.find(q.id, "Coral") then "CoralBayIsland" else "ShopStall"
 				local rwList = {
 					{ label = "💰 Coins", value = Format.money(q.rewardMoney), color = Color3.fromRGB(116, 236, 168) },
 					{ label = "⭐ XP", value = tostring(q.rewardXp) .. " XP", color = Color3.fromRGB(168, 226, 255) },
@@ -1264,7 +1266,7 @@ local function rebuildMissionsPanel(state: any)
 					then "Complete Beginner Tutorial first"
 					elseif idx > curIdx then string.format("Complete %s.%d first", if isStory then "Ch" else "Co", idx - 1)
 					else ("Unlocks at Player Level " .. tostring(q.minLevel))
-				local ctaTxt = if isDone then "COMPLETED" elseif ready then "CLAIM REWARD" elseif isActive and not lvlLocked then "TRACK WAYPOINT" else lockHint
+				local ctaTxt = if isDone then "COMPLETED" elseif ready then "CLAIM REWARD" elseif isActive and not lvlLocked then (if q.npcId then "🧭 FIND NPC" else "TRACK WAYPOINT") else lockHint
 				local ctaCol = if ready then Palette.Colors.Success elseif isActive and not lvlLocked then Palette.Colors.HeaderSky else Palette.HarborModal.SlatePanel
 				local ctaFn: (() -> ())? = nil
 				if ready then
@@ -2104,15 +2106,15 @@ local function buildSettingsSidePanel()
 		Net.get("UpdateSettings"):FireServer({ sfx = (nextV > 0.005), sfxVolume = nextV })
 	end)
 
-	-- 2. Music (Pixel Slider + Quick-Mute Tap on Music Note Icon)
+	-- 2. Music (Pixel Slider + Quick-Mute Tap + Now-Playing & Skip Track Row!)
 	local musicCard = makeSettingCard({
 		name = "MusicCard",
 		parent = leftCol,
 		order = 2,
-		height = 76,
+		height = 104,
 		icon3D = "MusicNote",
 		title = "Music",
-		subtitle = "Harbor ambient & shanties",
+		subtitle = "Adaptive biome soundtrack",
 	})
 	local musicMuteHit = Instance.new("TextButton")
 	musicMuteHit.Name = "QuickMuteMusic"
@@ -2130,7 +2132,7 @@ local function buildSettingsSidePanel()
 		defaultValue = 1.0,
 		step = 0.05,
 		size = UDim2.fromOffset(146, 28),
-		position = UDim2.new(1, -10, 0.5, 0),
+		position = UDim2.new(1, -10, 0, 34),
 		anchorPoint = Vector2.new(1, 0.5),
 		fillColor = Palette.Colors.HeaderSky,
 		parent = musicCard,
@@ -2146,6 +2148,43 @@ local function buildSettingsSidePanel()
 			Net.get("UpdateSettings"):FireServer({ music = (v > 0.005), musicVolume = v })
 		end,
 	})
+	local nowPlayingLbl = ChunkyUI.createLabel({
+		name = "NowPlayingSettingsLbl",
+		text = "♪ Loading...",
+		size = UDim2.new(1, -96, 0, 22),
+		position = UDim2.new(0, 12, 1, -8),
+		anchorPoint = Vector2.new(0, 1),
+		textColor = Palette.HarborModal.BrassGold,
+		textSize = 11,
+		font = Palette.Fonts.Body,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = musicCard,
+		zIndex = 29,
+	})
+	nowPlayingLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	local function syncNowPlayingSettings()
+		local tTitle = tostring(SoundService:GetAttribute("_NowPlayingTitle") or "Harbor Acoustic")
+		local tZone = tostring(SoundService:GetAttribute("_NowPlayingZone") or "Harbor Day")
+		nowPlayingLbl.Text = string.format("♪ %s • %s", tZone, tTitle)
+	end
+	syncNowPlayingSettings()
+	SoundService:GetAttributeChangedSignal("_NowPlayingTitle"):Connect(syncNowPlayingSettings)
+
+	local skipTrackBtn = ChunkyUI.createActionButton({
+		name = "SkipTrackBtn",
+		text = "⏭ SKIP",
+		variant = "Secondary",
+		size = UDim2.fromOffset(74, 24),
+		position = UDim2.new(1, -10, 1, -7),
+		anchorPoint = Vector2.new(1, 1),
+		parent = musicCard,
+		zIndex = 30,
+		onClick = function()
+			EffectsController.playSound("TabSwitch")
+			WeatherAndAudioController.skipTrack()
+		end,
+	})
+	skipTrackBtn.TextSize = 11
 	musicMuteHit.Activated:Connect(function()
 		if not musicSlider then return end
 		local cur = musicSlider.getValue()
@@ -2884,12 +2923,12 @@ local function updateHud(state: any)
 		return table.concat(parts, ' <font color="#B8C8DC">|</font> ')
 	end
 
-	local function getCompactMainQuestLabel(state: any): string
+	local function getCompactMainQuestInfo(state: any): (string, number)
 		local stepIdx = tonumber(state.questStep) or 1
 		local stepDef = QuestConfig.Steps[stepIdx]
 		if stepDef then
 			local p = math.min(stepDef.target, tonumber(state.questProgress) or 0)
-			return string.format("⭐ Tutorial: %s (%d/%d) ▼", stepDef.title, p, stepDef.target)
+			return string.format("⭐ Tutorial: %s (%d/%d)", stepDef.title, p, stepDef.target), math.clamp(p / math.max(1, stepDef.target), 0, 1)
 		end
 		if sideMainRot.questTargetId == "MessinaCompany" then
 			local cqIdx = math.max(1, math.floor(tonumber(state.companyQuestIndex) or 1))
@@ -2897,18 +2936,18 @@ local function updateHud(state: any)
 			if cq then
 				local cp, ct, _, cLocked = QuestConfig.getCompanyProgress(cq, state)
 				if cLocked then
-					return string.format("🧭 Messina: Lv.%d ▼", cq.minLevel)
+					return string.format("🧭 Messina: Lv.%d", cq.minLevel), 0
 				end
-				return string.format("🧭 Messina: %s (%d/%d) ▼", cq.shortTitle or cq.title, cp, ct)
+				return string.format("🧭 Messina: %s (%d/%d)", cq.shortTitle or cq.title, cp, ct), math.clamp(cp / math.max(1, ct), 0, 1)
 			end
 		end
 		local sqIdx = math.max(1, math.floor(tonumber(state.storyQuestIndex) or 1))
 		local sq = QuestConfig.StoryQuests[sqIdx]
 		if sq then
 			local sp, st = QuestConfig.getStoryProgress(sq, state)
-			return string.format("⚓ Harbor: %s (%d/%d) ▼", sq.shortTitle or sq.title, sp, st)
+			return string.format("⚓ Harbor: %s (%d/%d)", sq.shortTitle or sq.title, sp, st), math.clamp(sp / math.max(1, st), 0, 1)
 		end
-		return "⭐ Daily Quests ▼"
+		return "⭐ Daily Quests", 0
 	end
 
 	local function updateSideQuestTracker(state: any)
@@ -2920,22 +2959,36 @@ local function updateHud(state: any)
 			sideQuestClaimBadge.Visible = sideQuestCollapsed and (claimReadyCount > 0)
 			sideQuestClaimBadge.Text = tostring(claimReadyCount) .. "!"
 		end
+		local sqChev = sideQuestToggleBtn:FindFirstChild("CollapseChevron")
+		if sqChev and sqChev:IsA("TextLabel") then
+			sqChev.Text = if sideQuestCollapsed then "▼" else "▲"
+		end
+		local compactTrack = sideQuestFrame:FindFirstChild("CompactProgressTrack")
+		local compactFill = if compactTrack then compactTrack:FindFirstChild("Fill") else nil
 		sideQuestList.Visible = not sideQuestCollapsed
 		sideQuestDivider.Visible = not sideQuestCollapsed
+		if compactTrack and compactTrack:IsA("GuiObject") then
+			compactTrack.Visible = sideQuestCollapsed
+		end
 		if sideQuestCollapsed then
-			-- Sleek 1-line compact Main Quest pill (default on Mobile!) with tap-to-expand Daily Quests
-			sideQuestToggleBtn.Text = "  " .. getCompactMainQuestLabel(state)
-			sideQuestToggleBtn.TextSize = 13
+			-- Sleek 1-line compact Main Quest pill (default on Mobile!) with single chevron & bottom progress strip
+			local compactTxt, compactFrac = getCompactMainQuestInfo(state)
+			sideQuestToggleBtn.Text = "  " .. compactTxt
+			sideQuestToggleBtn.TextSize = 12
 			sideQuestToggleBtn.TextColor3 = if claimReadyCount > 0 then Color3.fromRGB(168, 255, 192) else Color3.fromRGB(255, 240, 178)
 			sideQuestFrame.Size = UDim2.fromOffset(238, 34)
-			sideQuestFrame.BackgroundTransparency = 0.16
+			sideQuestFrame.BackgroundTransparency = 0.08
+			if compactFill and compactFill:IsA("Frame") then
+				compactFill.Size = UDim2.fromScale(compactFrac, 1)
+				compactFill.BackgroundColor3 = if claimReadyCount > 0 then Palette.Colors.Success else Palette.HarborModal.BrassGold
+			end
 			return
 		end
 		sideQuestToggleBtn.Text = "  QUESTS"
 		sideQuestToggleBtn.TextSize = 15
 		sideQuestToggleBtn.TextColor3 = Palette.HudGlass.QuestHeaderText
 		sideQuestFrame.Size = UDim2.fromOffset(248, 286)
-		sideQuestFrame.BackgroundTransparency = 0.18
+		sideQuestFrame.BackgroundTransparency = 0.14
 
 		type EntrySpec = {
 			id: string,
@@ -3451,9 +3504,9 @@ function HudController.Init()
 		size = UDim2.fromOffset(132, 36),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = G.CashBg,
-		bgTransparency = 0.14,
+		bgTransparency = 0.08,
 		borderColor = G.CashBorder,
-		borderThickness = 1.6,
+		borderThickness = 1.8,
 		cornerRadius = G.RadiusPill,
 		parent = topLeftBar,
 		zIndex = 10,
@@ -3654,9 +3707,9 @@ function HudController.Init()
 		size = UDim2.fromOffset(88, 36),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = G.PearlBg,
-		bgTransparency = 0.14,
+		bgTransparency = 0.08,
 		borderColor = G.PearlBorder,
-		borderThickness = 1.6,
+		borderThickness = 1.8,
 		cornerRadius = G.RadiusPill,
 		parent = topLeftBar,
 		zIndex = 10,
@@ -3863,25 +3916,36 @@ function HudController.Init()
 		stroke = true,
 	})
 
-	-- MOBILE LEFT-EDGE POP-OUT MENU TAB (crisp 3-bar custom pixel hamburger icon — never renders missing Unicode glyph!)
-	menuBtn = ChunkyUI.createGlossyButton({
-		name = "MenuBtn",
-		text = "",
-		size = UDim2.fromOffset(48, 44),
-		position = UDim2.new(0, 8, 0.44, 0),
-		anchorPoint = Vector2.new(0, 0.5),
-		color = Palette.Colors.DarkPanelBg,
-		textSize = 18,
-		parent = hudRoot,
-		zIndex = 14,
-		onClick = function()
-			UIState.toggleMenuDock()
-		end,
+	-- MOBILE LEFT-EDGE POP-OUT MENU TAB (Stepped-Pixel Wood-and-Brass Chrome + 3-bar custom pixel hamburger)
+	menuBtn = Instance.new("TextButton")
+	menuBtn.Name = "MenuBtn"
+	menuBtn.Size = UDim2.fromOffset(44, 42)
+	menuBtn.Position = UDim2.new(0, 14, 0.50, 0)
+	menuBtn.AnchorPoint = Vector2.new(0, 0.5)
+	menuBtn.BackgroundColor3 = Palette.HarborModal.FrameBg
+	menuBtn.BackgroundTransparency = 0.06
+	menuBtn.BorderSizePixel = 0
+	menuBtn.Text = ""
+	menuBtn.AutoButtonColor = false
+	menuBtn.ZIndex = 14
+	menuBtn.Parent = hudRoot
+	local menuBtnStroke = ChunkyUI.applyPixelChrome(menuBtn, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.HarborModal.FrameBg,
+		bgTransparency = 0.06,
+		borderColor = Palette.HarborModal.BrassGold,
+		topInnerHighlight = true,
+		proxyText = true,
 	})
+	menuBtn.Activated:Connect(function()
+		EffectsController.playSound("TabSwitch")
+		UIState.toggleMenuDock()
+	end)
 	for idx, barY in ipairs({ -7, 0, 7 }) do
 		local bar = Instance.new("Frame")
 		bar.Name = "HamburgerBar_" .. tostring(idx)
-		bar.Size = UDim2.fromOffset(22, 3)
+		bar.Size = UDim2.fromOffset(20, 3)
 		bar.Position = UDim2.new(0.5, 0, 0.5, barY)
 		bar.AnchorPoint = Vector2.new(0.5, 0.5)
 		bar.BackgroundColor3 = Palette.Colors.SailCream
@@ -3899,10 +3963,10 @@ function HudController.Init()
 		name = "MenuBadge",
 		text = "1!",
 		size = UDim2.fromOffset(24, 20),
-		position = UDim2.new(1, 3, 0, -6),
+		position = UDim2.new(1, 4, 0, -6),
 		anchorPoint = Vector2.new(1, 0),
 		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 12,
+		textSize = 11,
 		parent = menuBtn,
 		zIndex = 17,
 		stroke = true,
@@ -3910,69 +3974,212 @@ function HudController.Init()
 	menuBadge.BackgroundTransparency = 0
 	menuBadge.BackgroundColor3 = Palette.Colors.CloseRed
 	menuBadge.Visible = false
-	ChunkyUI.addCorner(menuBadge, UDim.new(1, 0))
-	ChunkyUI.addStroke(menuBadge, 2, Palette.Colors.OutlineDark)
+	ChunkyUI.applyPixelChrome(menuBadge, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.Colors.CloseRed,
+		borderColor = Palette.Colors.OutlineDark,
+		proxyText = true,
+	})
 
-	-- Transparent tap-anywhere dismiss overlay behind mobile MenuDock so tapping outside closes the drawer cleanly!
+	-- Dedicated higher-DisplayOrder ScreenGui for centered Mobile MenuDock so Hotbar & World Prompts NEVER overlap it!
+	local menuDockGui = Instance.new("ScreenGui")
+	menuDockGui.Name = "HarborMobileMenuGui"
+	menuDockGui.ResetOnSpawn = false
+	menuDockGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	menuDockGui.DisplayOrder = 32
+	menuDockGui.Parent = playerGui
+
+	-- Dimmed tap-outside dismiss scrim behind centered Mobile MenuDock so drawer pops cleanly above prompts!
 	local menuDockDismiss = Instance.new("TextButton")
 	menuDockDismiss.Name = "MenuDockDismiss"
 	menuDockDismiss.Size = UDim2.fromScale(1, 1)
-	menuDockDismiss.BackgroundTransparency = 1
+	menuDockDismiss.BackgroundColor3 = Color3.fromRGB(8, 14, 24)
+	menuDockDismiss.BackgroundTransparency = 0.46
+	menuDockDismiss.BorderSizePixel = 0
+	menuDockDismiss.AutoButtonColor = false
 	menuDockDismiss.Text = ""
 	menuDockDismiss.Visible = false
-	menuDockDismiss.ZIndex = 13
-	menuDockDismiss.Parent = hudRoot
+	menuDockDismiss.ZIndex = 18
+	menuDockDismiss.Parent = menuDockGui
 	menuDockDismiss.Activated:Connect(function()
 		UIState.toggleMenuDock(false)
 	end)
 
-	-- Mobile 5x2 Chunky Icon-Tile Pop-Out Drawer (dark charcoal panel + vibrant icon tiles!)
-	menuDock = ChunkyUI.createPanel({
-		name = "MenuDock",
-		size = UDim2.fromOffset(348, 146),
-		position = UDim2.new(0, 62, 0.44, 0),
-		anchorPoint = Vector2.new(0, 0.5),
-		bgColor = Palette.Colors.DarkPanelBg,
-		parent = hudRoot,
-		zIndex = 14,
-	})
+	-- Centered 3x3 Wood-and-Brass Stepped-Pixel Mobile Menu Drawer (no Guide tile, clean header & brass brackets!)
+	menuDock = Instance.new("Frame")
+	menuDock.Name = "MenuDock"
+	menuDock.Size = UDim2.fromOffset(308, 304)
+	menuDock.Position = UDim2.fromScale(0.5, 0.50)
+	menuDock.AnchorPoint = Vector2.new(0.5, 0.5)
+	menuDock.BackgroundColor3 = Palette.HarborModal.FrameBg
+	menuDock.BorderSizePixel = 0
 	menuDock.Visible = false
+	menuDock.ZIndex = 20
+	menuDock.Parent = menuDockGui
+	ChunkyUI.applyPixelChrome(menuDock, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.HarborModal.FrameBg,
+		borderColor = Palette.HarborModal.BrassGold,
+		topInnerHighlight = true,
+	})
+	ChunkyUI.addBrassCornerBrackets(menuDock, 22)
 	local menuDockScale = Instance.new("UIScale")
 	menuDockScale.Scale = 1
 	menuDockScale.Parent = menuDock
 
+	local dockHeader = Instance.new("Frame")
+	dockHeader.Name = "DockHeader"
+	dockHeader.Size = UDim2.new(1, -12, 0, 32)
+	dockHeader.Position = UDim2.fromOffset(6, 6)
+	dockHeader.BackgroundColor3 = Palette.Colors.DockWoodDark
+	dockHeader.BorderSizePixel = 0
+	dockHeader.ZIndex = 21
+	dockHeader.Parent = menuDock
+	ChunkyUI.applyPixelChrome(dockHeader, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.Colors.DockWoodDark,
+		borderColor = Palette.HarborModal.BrassGold,
+		topInnerHighlight = true,
+	})
+	ChunkyUI.attachHudIcon3D(dockHeader, "Plot", UDim2.fromOffset(22, 22), UDim2.new(0, 8, 0.5, 0), Vector2.new(0, 0.5), 22)
+	ChunkyUI.createLabel({
+		name = "DockTitle",
+		text = "HARBOR MENU",
+		size = UDim2.new(1, -68, 1, 0),
+		position = UDim2.new(0, 34, 0, 0),
+		textColor = Palette.HarborModal.BrassGold,
+		textSize = 14,
+		font = Palette.Fonts.Title,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = dockHeader,
+		zIndex = 22,
+		stroke = true,
+	})
+	local dockCloseBtn = Instance.new("TextButton")
+	dockCloseBtn.Name = "CloseBtn"
+	dockCloseBtn.Size = UDim2.fromOffset(26, 24)
+	dockCloseBtn.Position = UDim2.new(1, -4, 0.5, 0)
+	dockCloseBtn.AnchorPoint = Vector2.new(1, 0.5)
+	dockCloseBtn.BackgroundColor3 = Palette.Colors.CloseRed
+	dockCloseBtn.BorderSizePixel = 0
+	dockCloseBtn.Text = "X"
+	dockCloseBtn.FontFace = Palette.Fonts.Heading
+	dockCloseBtn.TextSize = 14
+	dockCloseBtn.TextColor3 = Palette.Colors.SailCream
+	dockCloseBtn.AutoButtonColor = false
+	dockCloseBtn.ZIndex = 23
+	dockCloseBtn.Parent = dockHeader
+	ChunkyUI.applyPixelChrome(dockCloseBtn, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.Colors.CloseRed,
+		borderColor = Palette.Colors.OutlineDark,
+		proxyText = true,
+	})
+	dockCloseBtn.Activated:Connect(function()
+		EffectsController.playSound("TabSwitch")
+		UIState.toggleMenuDock(false)
+	end)
+
 	local dockGridHolder = Instance.new("Frame")
 	dockGridHolder.Name = "DockGridHolder"
-	dockGridHolder.Size = UDim2.fromScale(1, 1)
+	dockGridHolder.Size = UDim2.new(1, -16, 1, -48)
+	dockGridHolder.Position = UDim2.fromOffset(8, 42)
 	dockGridHolder.BackgroundTransparency = 1
-	dockGridHolder.ZIndex = 15
+	dockGridHolder.ZIndex = 21
 	dockGridHolder.Parent = menuDock
 
 	local dockGrid = Instance.new("UIGridLayout")
-	dockGrid.CellSize = UDim2.fromOffset(60, 60)
+	dockGrid.CellSize = UDim2.fromOffset(92, 80)
 	dockGrid.CellPadding = UDim2.fromOffset(8, 8)
 	dockGrid.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	dockGrid.VerticalAlignment = Enum.VerticalAlignment.Center
+	dockGrid.SortOrder = Enum.SortOrder.LayoutOrder
 	dockGrid.Parent = dockGridHolder
 
-	local function addDockTile(name: string, icon3D: string, label: string, color: Color3, onClick: () -> ()): (TextButton, TextLabel)
-		local btn, _, badge = ChunkyUI.createIconTile({
-			name = name,
-			icon = "",
-			icon3D = icon3D,
-			label = label,
-			color = color,
-			size = UDim2.fromOffset(60, 60),
-			parent = dockGridHolder,
-			zIndex = 15,
-			onClick = function()
-				UIState.toggleMenuDock(false)
-				onClick()
-			end,
+	local dockTileOrder = 0
+	local function addDockTile(name: string, icon3D: string, label: string, accentColor: Color3, onClick: () -> ()): (TextButton, TextLabel)
+		dockTileOrder += 1
+		local btn = Instance.new("TextButton")
+		btn.Name = name
+		btn.LayoutOrder = dockTileOrder
+		btn.Size = UDim2.fromOffset(92, 80)
+		btn.BackgroundColor3 = Palette.HarborModal.CardDark
+		btn.BorderSizePixel = 0
+		btn.Text = ""
+		btn.AutoButtonColor = false
+		btn.ZIndex = 22
+		btn.Parent = dockGridHolder
+		ChunkyUI.applyPixelChrome(btn, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = Palette.HarborModal.CardDark,
+			borderColor = Color3.fromRGB(58, 86, 122),
+			topInnerHighlight = true,
+			proxyText = true,
 		})
+
+		local trim = Instance.new("Frame")
+		trim.Name = "AccentTrim"
+		trim.Size = UDim2.new(1, -8, 0, 3)
+		trim.Position = UDim2.fromOffset(4, 4)
+		trim.BackgroundColor3 = accentColor
+		trim.BorderSizePixel = 0
+		trim.ZIndex = 23
+		trim.Parent = btn
+
+		ChunkyUI.attachHudIcon3D(btn, icon3D, UDim2.fromOffset(38, 38), UDim2.new(0.5, 0, 0, 30), Vector2.new(0.5, 0.5), 23)
+
+		local lbl = ChunkyUI.createLabel({
+			name = "TileLabel",
+			text = label,
+			size = UDim2.new(1, -8, 0, 18),
+			position = UDim2.new(0.5, 0, 1, -6),
+			anchorPoint = Vector2.new(0.5, 1),
+			textColor = Palette.Colors.SailCream,
+			textSize = 12,
+			font = Palette.Fonts.Body,
+			parent = btn,
+			zIndex = 23,
+			stroke = true,
+		})
+		lbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+		local badge = ChunkyUI.createLabel({
+			name = "TileBadge",
+			text = "!",
+			size = UDim2.fromOffset(22, 18),
+			position = UDim2.new(1, -4, 0, 4),
+			anchorPoint = Vector2.new(1, 0),
+			textColor = Color3.fromRGB(255, 255, 255),
+			textSize = 10,
+			parent = btn,
+			zIndex = 25,
+			stroke = true,
+		})
+		badge.BackgroundTransparency = 0
+		badge.BackgroundColor3 = Palette.Colors.CloseRed
+		badge.Visible = false
+		ChunkyUI.applyPixelChrome(badge, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = Palette.Colors.CloseRed,
+			borderColor = Palette.Colors.OutlineDark,
+			proxyText = true,
+		})
+
+		btn.Activated:Connect(function()
+			EffectsController.playSound("TabSwitch")
+			UIState.toggleMenuDock(false)
+			onClick()
+		end)
 		return btn, badge
 	end
 
+	-- Row 1 (Core): Inventory, Index, Missions
 	addDockTile("DockBag", "Bag", "Inventory", Palette.Colors.DockWood, function()
 		UIState.openMenu("Bag")
 	end)
@@ -3988,27 +4195,27 @@ function HudController.Init()
 	dockMissionBadge = missBadge
 	UiArrowTutorial.registerTarget("MobileDockMissions", missTile, "Top", "CLAIM!")
 
+	-- Row 2 (Progression & Automation): Daily, Auto, Ranks
+	local _, dBadge = addDockTile("DockDaily", "Daily", "Daily", Palette.Colors.Success, function()
+		UIState.openMenu("Daily")
+	end)
+	dockDailyBadge = dBadge
+	addDockTile("DockAutoRods", "Auto", "Auto", Color3.fromRGB(234, 146, 62), function()
+		AutoRodController.openToSpot(1)
+	end)
+	addDockTile("DockRanks", "Ranks", "Ranks", Palette.Colors.HeaderGold, function()
+		UIState.openMenu("Leaderboard")
+	end)
+
+	-- Row 3 (World & System): Plot, Travel, Settings
 	addDockTile("DockMyPlot", "Plot", "Plot", Palette.Colors.Success, function()
 		Net.get("TeleportHome"):FireServer()
 	end)
 	addDockTile("DockTravel", "Travel", "Travel", Palette.Colors.HeaderSky, function()
 		UIState.openMenu("Teleport")
 	end)
-	addDockTile("DockRanks", "Ranks", "Ranks", Palette.Colors.HeaderGold, function()
-		UIState.openMenu("Leaderboard")
-	end)
 	addDockTile("DockSettings", "Setup", "Settings", Palette.Colors.SlateSilver, function()
 		UIState.openMenu("Settings")
-	end)
-	local _, dBadge = addDockTile("DockDaily", "Daily", "Daily", Palette.Colors.Success, function()
-		UIState.openMenu("Daily")
-	end)
-	dockDailyBadge = dBadge
-	addDockTile("DockAutoRods", "Auto", "Auto", Color3.fromRGB(214, 118, 52), function()
-		AutoRodController.openToSpot(1)
-	end)
-	addDockTile("DockShopPath", "Guide", "Guide", Color3.fromRGB(48, 174, 112), function()
-		QuestController.showShopGuide()
 	end)
 
 	-- MOBILE BOTTOM-CENTER BAG BAR (hidden on PC!)
@@ -4162,9 +4369,32 @@ function HudController.Init()
 	sideQuestToggleBtn.TextSize = 15
 	sideQuestToggleBtn.FontFace = Palette.Fonts.Body
 	sideQuestToggleBtn.TextXAlignment = Enum.TextXAlignment.Left
+	sideQuestToggleBtn.TextTruncate = Enum.TextTruncate.AtEnd
 	sideQuestToggleBtn.ZIndex = 12
 	sideQuestToggleBtn.Parent = sideQuestFrame
+	local sqPad = Instance.new("UIPadding")
+	sqPad.PaddingRight = UDim.new(0, 26)
+	sqPad.Parent = sideQuestToggleBtn
 	ChunkyUI.addTextStroke(sideQuestToggleBtn, 1.4, Color3.fromRGB(8, 14, 26))
+
+	local compactTrack = Instance.new("Frame")
+	compactTrack.Name = "CompactProgressTrack"
+	compactTrack.Size = UDim2.new(1, -12, 0, 3)
+	compactTrack.Position = UDim2.new(0.5, 0, 1, -4)
+	compactTrack.AnchorPoint = Vector2.new(0.5, 1)
+	compactTrack.BackgroundColor3 = Color3.fromRGB(16, 24, 38)
+	compactTrack.BorderSizePixel = 0
+	compactTrack.ClipsDescendants = true
+	compactTrack.Visible = false
+	compactTrack.ZIndex = 13
+	compactTrack.Parent = sideQuestFrame
+	local compactFill = Instance.new("Frame")
+	compactFill.Name = "Fill"
+	compactFill.Size = UDim2.fromScale(0, 1)
+	compactFill.BackgroundColor3 = Palette.HarborModal.BrassGold
+	compactFill.BorderSizePixel = 0
+	compactFill.ZIndex = 14
+	compactFill.Parent = compactTrack
 
 	local sqChevron = Instance.new("TextLabel")
 	sqChevron.Name = "CollapseChevron"
@@ -4495,9 +4725,9 @@ function HudController.Init()
 		steps = 1,
 		pixelSize = Palette.UI.PixelStep,
 		bgColor = G.Bg,
-		bgTransparency = G.BgTransparency,
+		bgTransparency = 0.08,
 		borderColor = G.Border,
-		borderTransparency = 0.14,
+		borderTransparency = 0.12,
 		proxyText = true,
 	})
 
@@ -4514,10 +4744,10 @@ function HudController.Init()
 			globalHudToggleStroke.Transparency = 0.25
 		else
 			globalHudToggleBtn.BackgroundColor3 = G.Bg
-			globalHudToggleBtn.BackgroundTransparency = G.BgTransparency
+			globalHudToggleBtn.BackgroundTransparency = 0.08
 			globalHudToggleBtn.TextTransparency = 0.0
 			globalHudToggleStroke.Color = G.Border
-			globalHudToggleStroke.Transparency = 0.14
+			globalHudToggleStroke.Transparency = 0.12
 		end
 	end
 
@@ -4630,13 +4860,20 @@ function HudController.Init()
 			sideQuestFrame.Position = UDim2.new(1, -10, 0, sideY + math.floor(38 * topScale) + 6)
 		end
 		if menuBtn and menuBtnScale then
-			menuBtn.Size = if isPC then UDim2.fromOffset(48, 44) else UDim2.fromOffset(40, 38)
-			menuBtn.Position = UDim2.new(0, 10, 0.48, 0)
+			menuBtn.Size = if isPC then UDim2.fromOffset(48, 44) else UDim2.fromOffset(42, 40)
+			if (not isPC) and UIState.get().isInBoat then
+				menuBtn.AnchorPoint = Vector2.new(0, 0)
+				menuBtn.Position = UDim2.new(0, 10, 0, sideY + math.floor(38 * topScale) + 6)
+			else
+				menuBtn.AnchorPoint = Vector2.new(0, 0.5)
+				menuBtn.Position = UDim2.new(0, 14, 0.50, 0)
+			end
 			menuBtnScale.Scale = math.clamp(vpH / 460, 0.76, 0.96)
 		end
 		if menuDock and menuDockScale then
-			menuDock.Position = UDim2.new(0, 56, 0.46, 0)
-			menuDockScale.Scale = math.clamp(math.min((vpW - 110) / 380, (vpH - 120) / 168), 0.56, 0.78)
+			menuDock.Position = UDim2.fromScale(0.5, 0.50)
+			menuDock.AnchorPoint = Vector2.new(0.5, 0.5)
+			menuDockScale.Scale = math.clamp(math.min((vpW - 44) / 308, (vpH - 44) / 304), 0.72, 1.0)
 		end
 	end
 
@@ -4680,8 +4917,15 @@ function HudController.Init()
 		if sideQuestFrame then
 			sideQuestFrame.Visible = (not mobileReelingFocus) and (not hudHiddenNow)
 		end
+		local wasDockVisible = menuDock.Visible
 		menuDock.Visible = showDock
 		menuDockDismiss.Visible = showDock
+		menuBtnStroke.Color = if showDock then Color3.fromRGB(255, 224, 118) else Palette.HarborModal.BrassGold
+		if showDock and not wasDockVisible and menuDockScale then
+			local targetSc = menuDockScale.Scale
+			menuDockScale.Scale = targetSc * 0.90
+			TweenService:Create(menuDockScale, TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = targetSc }):Play()
+		end
 		-- FlexHotbar occupies bottom-center on mobile; keep redundant bagBarBtn hidden to avoid bottom-center clutter!
 		bagBarBtn.Visible = false
 		refreshGlobalHudToggleStyle()

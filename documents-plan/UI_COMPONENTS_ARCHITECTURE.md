@@ -102,3 +102,5 @@ local sign = PropKit.createWorldSignboard({
 - **Never** build a new tabbed modal without `SidePanel.create({ theme = "WoodBrass", ... })` and `UIState.openMenu`.
 - **Never** add `ESC` badges on close buttons.
 - **Never** put Rainbow gradients on `Epic` or `Mythic` rarity cards/badges.
+- **Mobile HUD & Sailing Controls**: Use centered `3 × 3` Wood-and-Brass `MenuDock` (`MenuBtn` stepped-pixel trigger), stepped-pixel `Auto`/`Filter` pills (`0.08` transparency), single-chevron compact Quest pill with `3px` progress strip, and ergonomic inward/upward Sailing HUD (`HelmSteerContainer` / `RightDriveCluster` with `>= 26px` side margin and `>= 32px` bottom clearance above the XP bar).
+- **Tab Onboarding & Wayfinder**: `SidePanel` automatically adds a `?` replay button when `OnboardingHints.ByMenuId[menuId]` exists (`TabOnboardingController` auto-shows once per tab for Lv.1–8 post-tutorial); use `QuestController.guideToWaypoint(id)` for 3D + HUD merchant/NPC directions.

@@ -276,6 +276,8 @@ type BoatAnimEntry = {
 	helmSpeed: number,
 	helmTurnRate: number,
 	helmYaw: number,
+	wasLocalSeated: boolean,
+	boardInputGraceUntil: number,
 	-- Visual smoothing state
 	visRoll: number,
 	visPitch: number,
@@ -573,10 +575,15 @@ local function refreshBoatRefs(entry: BoatAnimEntry, tNow: number?)
 	end
 end
 
--- Reads VehicleSeat input first (PC/Mobile/Gamepad), with direct PC WASD/Arrow + ControlModule Touch fallback!
-local function readHelmInput(seat: VehicleSeat?): (number, number)
+-- Reads VehicleSeat input first (PC/Gamepad), with direct PC WASD/Arrow + Mobile Helm ownership!
+local function readHelmInput(seat: VehicleSeat?): (number, number, boolean)
 	if mobileHelmActive then
-		return math.clamp(mobileHelmThrottle, -1, 1), math.clamp(mobileHelmSteer, -1, 1)
+		return math.clamp(mobileHelmThrottle, -1, 1), math.clamp(mobileHelmSteer, -1, 1), true
+	end
+
+	-- On Touch devices, never leak the camera-relative walking thumbstick into boat steering before mobileHelmActive arms!
+	if UserInputService.TouchEnabled then
+		return 0, 0, true
 	end
 
 	local throttle = if seat then seat.ThrottleFloat else 0
@@ -866,6 +873,8 @@ local function trackBoat(model: Instance)
 		helmSpeed = 0,
 		helmTurnRate = 0,
 		helmYaw = extractYaw(hull.CFrame),
+		wasLocalSeated = false,
+		boardInputGraceUntil = 0,
 		visRoll = 0,
 		visPitch = 0,
 		wpIntensity = 0,
@@ -930,9 +939,22 @@ function BoatMotionController.Init()
 				entry.helmSpeed = 0
 				entry.helmTurnRate = 0
 				entry.helmYaw = extractYaw(entry.hull.CFrame)
+				entry.wasLocalSeated = false
+				entry.boardInputGraceUntil = 0
 				entry.isBoosting = false
 				entry.anchoredWhileSeatedSec = 0
 				continue
+			end
+			if isSeated and not entry.wasLocalSeated then
+				-- Freshly boarded helm: hard-sync helmYaw to hull orientation & hold brief 0.18s settle grace!
+				entry.wasLocalSeated = true
+				entry.helmYaw = extractYaw(entry.hull.CFrame)
+				entry.helmSpeed = 0
+				entry.helmTurnRate = 0
+				entry.isBoosting = false
+				entry.boardInputGraceUntil = hbNow + 0.18
+			elseif not isSeated then
+				entry.wasLocalSeated = false
 			end
 			if entry.hull.Anchored then
 				entry.helmSpeed = 0
@@ -960,7 +982,7 @@ function BoatMotionController.Init()
 			entry.anchoredWhileSeatedSec = 0
 
 			local throttle, steer, usedTouchFallback = 0, 0, false
-			if isSeated then
+			if isSeated and hbNow >= entry.boardInputGraceUntil then
 				throttle, steer, usedTouchFallback = readHelmInput(seat)
 			end
 			entry.lastThrottle = throttle
@@ -1111,7 +1133,7 @@ function BoatMotionController.Init()
 							end
 						end
 						if bestEscapeDir then
-							local glideSpd = math.max(math.abs(entry.helmSpeed) * 0.85, 9.0)
+							local glideSpd = math.clamp(math.abs(entry.helmSpeed) * 0.85, 4.5, 18.0)
 							desiredVel = bestEscapeDir * glideSpd
 						else
 							desiredVel = Vector3.zero
@@ -1125,6 +1147,14 @@ function BoatMotionController.Init()
 			end
 
 			entry.helmYaw = nextYaw
+
+			-- Closed-loop yaw reconciliation: prevents open-loop drift if hull lagged or collided during turns
+			local actualYaw = extractYaw(entry.hull.CFrame)
+			local yawErr = wrapAngle(actualYaw - entry.helmYaw)
+			local yawThresh = if math.abs(steer) < 0.05 then math.rad(14) else math.rad(28)
+			if math.abs(yawErr) > yawThresh then
+				entry.helmYaw = wrapAngle(entry.helmYaw + yawErr * math.min(1, safeDt * 5.0))
+			end
 
 			-- Layer Charybdis Whirlpool + Open-Ocean & Messina Strait Wave Drift Current (land-safe!)
 			local wpForce = WhirlpoolMath.computeCurrentForce(curPos, entry.boatId, entry.isBoosting, workspace:GetServerTimeNow())

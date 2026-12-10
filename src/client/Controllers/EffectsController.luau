@@ -2204,6 +2204,10 @@ local function playCatchZoom(rarity: string, focusGetter: () -> (Vector3?, numbe
 	}
 	local cfg = zoomConfig[rarity] or zoomConfig.Common
 	cam:SetAttribute("CatchZoomActive", true)
+	if rarity == "Legendary" or rarity == "Mythic" then
+		SoundService:SetAttribute("_MusicDuckLevel", 0.42)
+		SoundService:SetAttribute("_MusicDuckUntil", os.clock() + cfg.inDur + cfg.holdDur + 0.5)
+	end
 
 	local zoomIn = TweenService:Create(
 		cam,
@@ -4927,7 +4931,7 @@ function EffectsController.Init()
 					local baseT = d:GetAttribute("_BaseTrans")
 					d.Transparency = if shouldShow then (if type(baseT) == "number" then baseT else 0) else 1
 				end
-			elseif d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Trail") or d:IsA("PointLight") then
+			elseif d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Trail") or d:IsA("PointLight") or d:IsA("BillboardGui") then
 				d.Enabled = shouldShow
 			end
 		end
@@ -5708,6 +5712,18 @@ function EffectsController.Init()
 			elseif flare:IsDescendantOf(workspace) then
 				local pPart = info.pPart
 				if pPart and pPart.Parent then
+					local holsterAncestor = flare:FindFirstAncestor("BackHolsteredRod")
+					local isHiddenHolster = (holsterAncestor ~= nil and holsterAncestor:GetAttribute("ShouldShow") == false)
+						or (pPart.Transparency >= 0.99 and pPart.Name ~= "Handle")
+					if isHiddenHolster then
+						if flare.Enabled then
+							flare.Enabled = false
+						end
+						continue
+					end
+					if holsterAncestor ~= nil and not flare.Enabled then
+						flare.Enabled = true
+					end
 					local isLocalRod = localChar ~= nil and flare:IsDescendantOf(localChar)
 					local d = if camPos and not isLocalRod then (camPos - pPart.Position).Magnitude else 0
 					if isLocalRod or (d <= maxFxDist and (d <= 60 or halfRatePass)) then

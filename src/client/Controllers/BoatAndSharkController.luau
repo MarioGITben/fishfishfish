@@ -1228,35 +1228,61 @@ function BoatAndSharkController.Init()
 	compassOrbitScale.Scale = 1
 	compassOrbitScale.Parent = compassOrbitContainer
 
-	-- Soft edge-fading horizontal dark-navy compass ribbon bar
+	-- Soft edge-fading horizontal dark-navy stepped-pixel compass ribbon bar
 	local ribbonBg = Instance.new("Frame")
 	ribbonBg.Name = "CompassRibbonBg"
 	ribbonBg.Size = UDim2.new(1, 0, 0, 26)
 	ribbonBg.Position = UDim2.new(0, 0, 0, 0)
-	ribbonBg.BackgroundColor3 = G.BgDark
-	ribbonBg.BackgroundTransparency = 0.22
+	ribbonBg.BackgroundColor3 = Palette.HarborModal.FrameBg
+	ribbonBg.BackgroundTransparency = 0.14
 	ribbonBg.BorderSizePixel = 0
 	ribbonBg.ZIndex = 30
 	ribbonBg.Parent = compassOrbitContainer
-	local rBgCorner = Instance.new("UICorner")
-	rBgCorner.CornerRadius = UDim.new(0, 6)
-	rBgCorner.Parent = ribbonBg
-	local rBgStroke = Instance.new("UIStroke")
-	rBgStroke.Thickness = 1.4
-	rBgStroke.Color = G.Border
-	rBgStroke.Transparency = 0.45
-	rBgStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	rBgStroke.Parent = ribbonBg
+	local rBgStroke = ChunkyUI.applyPixelChrome(ribbonBg, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.HarborModal.FrameBg,
+		bgTransparency = 0.14,
+		borderColor = Palette.HarborModal.BrassGold,
+		borderTransparency = 0.28,
+		topInnerHighlight = true,
+	})
 	compassRibbonStroke = rBgStroke
 	local rBgGrad = Instance.new("UIGradient")
 	rBgGrad.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0.00, 1.00),
-		NumberSequenceKeypoint.new(0.14, 0.36),
-		NumberSequenceKeypoint.new(0.50, 0.14),
-		NumberSequenceKeypoint.new(0.86, 0.36),
+		NumberSequenceKeypoint.new(0.12, 0.22),
+		NumberSequenceKeypoint.new(0.50, 0.06),
+		NumberSequenceKeypoint.new(0.88, 0.22),
 		NumberSequenceKeypoint.new(1.00, 1.00),
 	})
 	rBgGrad.Parent = ribbonBg
+
+	-- Crisp Heading Degree Readout Pill (`E • 090°`) centered beneath the golden caret
+	local compassHeadingBadge = Instance.new("TextLabel")
+	compassHeadingBadge.Name = "CompassHeadingBadge"
+	compassHeadingBadge.Size = UDim2.fromOffset(72, 16)
+	compassHeadingBadge.Position = UDim2.new(0.5, 0, 0, 27)
+	compassHeadingBadge.AnchorPoint = Vector2.new(0.5, 0)
+	compassHeadingBadge.BackgroundColor3 = Palette.HarborModal.FrameBg
+	compassHeadingBadge.BackgroundTransparency = 0.08
+	compassHeadingBadge.BorderSizePixel = 0
+	compassHeadingBadge.Text = "N • 000°"
+	compassHeadingBadge.FontFace = Palette.Fonts.Body
+	compassHeadingBadge.TextSize = 10
+	compassHeadingBadge.TextColor3 = Palette.HarborModal.BrassGold
+	compassHeadingBadge.ZIndex = 36
+	compassHeadingBadge.Parent = compassOrbitContainer
+	ChunkyUI.addTextStroke(compassHeadingBadge, 1.3, Color3.fromRGB(8, 12, 22))
+	ChunkyUI.applyPixelChrome(compassHeadingBadge, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.HarborModal.FrameBg,
+		bgTransparency = 0.08,
+		borderColor = Palette.HarborModal.BrassGold,
+		borderTransparency = 0.25,
+		proxyText = true,
+	})
 
 	-- Subtle top & bottom horizontal hairline borders fading at edges
 	for _, lineY in ipairs({ 0, 25 }) do
@@ -1608,14 +1634,14 @@ function BoatAndSharkController.Init()
 	pbStroke.Parent = propBadge
 	ChunkyUI.attachHudIcon3D(propBadge, "BoatPropeller", UDim2.fromOffset(22, 22), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), 37)
 
-	-- 2D. Model-Specific Toggleable Boat Lights Button (💡 + [K] hotkey on PC — Right-Side Stack!)
+	-- 2D. Model-Specific Toggleable Boat Lights Button (Stepped-Pixel Dark-Navy + Brass Chrome!)
 	boatLightToggleBtn = Instance.new("TextButton")
 	boatLightToggleBtn.Name = "BoatLightToggleBtn"
-	boatLightToggleBtn.Size = UDim2.fromOffset(34, 34)
+	boatLightToggleBtn.Size = UDim2.fromOffset(36, 36)
 	boatLightToggleBtn.Position = UDim2.new(1, -138, 0.58, 92)
 	boatLightToggleBtn.AnchorPoint = Vector2.new(1, 0.5)
-	boatLightToggleBtn.BackgroundColor3 = G.Bg
-	boatLightToggleBtn.BackgroundTransparency = G.BgTransparency
+	boatLightToggleBtn.BackgroundColor3 = Palette.HarborModal.CardDark
+	boatLightToggleBtn.BackgroundTransparency = 0.08
 	boatLightToggleBtn.BorderSizePixel = 0
 	boatLightToggleBtn.Text = "💡"
 	boatLightToggleBtn.FontFace = Palette.Fonts.Body
@@ -1629,14 +1655,15 @@ function BoatAndSharkController.Init()
 	lightScale.Name = "LightScale"
 	lightScale.Scale = 1
 	lightScale.Parent = boatLightToggleBtn
-	local lightCorner = Instance.new("UICorner")
-	lightCorner.CornerRadius = UDim.new(1, 0)
-	lightCorner.Parent = boatLightToggleBtn
-	boatLightStroke = Instance.new("UIStroke")
-	boatLightStroke.Thickness = 1.6
-	boatLightStroke.Color = G.Border
-	boatLightStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	boatLightStroke.Parent = boatLightToggleBtn
+	boatLightStroke = ChunkyUI.applyPixelChrome(boatLightToggleBtn, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.HarborModal.CardDark,
+		bgTransparency = 0.08,
+		borderColor = Palette.HudGlass.Border,
+		topInnerHighlight = true,
+		proxyText = true,
+	})
 
 	-- 2E. Offshore Ghost Courier Button (Reference Image 1: dark glass pill w/ 3D CourierParcel icon at lower-right!)
 	deliverCourierBtn, deliverCourierStroke = ChunkyUI.createGlassButton({
@@ -1933,19 +1960,19 @@ function BoatAndSharkController.Init()
 			return
 		end
 		if currentBoatLightsOn then
-			boatLightToggleBtn.BackgroundColor3 = Color3.fromRGB(62, 50, 22)
-			boatLightToggleBtn.TextColor3 = Palette.Colors.HarborBrass
-			boatLightStroke.Color = Palette.Colors.HarborBrass
+			boatLightToggleBtn.BackgroundColor3 = Color3.fromRGB(72, 56, 20)
+			boatLightToggleBtn.TextColor3 = Palette.HarborModal.BrassGold
+			boatLightStroke.Color = Palette.HarborModal.BrassGold
 			boatLightToggleBtn.TextTransparency = 0
 		else
-			boatLightToggleBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
-			boatLightToggleBtn.TextColor3 = Color3.fromRGB(162, 174, 194)
-			boatLightStroke.Color = Palette.Colors.OutlineDark
-			boatLightToggleBtn.TextTransparency = 0.22
+			boatLightToggleBtn.BackgroundColor3 = Palette.HarborModal.CardDark
+			boatLightToggleBtn.TextColor3 = Color3.fromRGB(168, 182, 202)
+			boatLightStroke.Color = Palette.HudGlass.Border
+			boatLightToggleBtn.TextTransparency = 0.16
 		end
 	end
 
-		-- 2C. Dedicated Tiered Mobile Driving HUD (Level 1 Arrows | Level 2-5 Interactive Rotating Helm + Right-Side Boost & Throttle + Cruise + Speedometer)
+		-- 2C. Modern Ergonomic Tiered Mobile Driving HUD (Pulled cleanly out of corners, Sculpted Ship's Helm + Tactile Throttle Console)
 		local mobileDriveHud = Instance.new("Frame")
 		mobileDriveHud.Name = "MobileDriveHud"
 		mobileDriveHud.Size = UDim2.fromScale(1, 1)
@@ -1954,34 +1981,64 @@ function BoatAndSharkController.Init()
 		mobileDriveHud.ZIndex = 34
 		mobileDriveHud.Parent = overlayGui
 
-		-- Speedometer Pill (Center-Bottom)
+		-- Lifted Stepped-Pixel Speedometer Telemetry Pill (Center-Bottom, clear of XP bar!)
 		local speedoPill = Instance.new("Frame")
 		speedoPill.Name = "SpeedometerPill"
-		speedoPill.Size = UDim2.fromOffset(104, 30)
-		speedoPill.Position = UDim2.new(0.5, 0, 1, -22)
+		speedoPill.Size = UDim2.fromOffset(118, 28)
+		speedoPill.Position = UDim2.new(0.5, 0, 1, -28)
 		speedoPill.AnchorPoint = Vector2.new(0.5, 1)
-		speedoPill.BackgroundColor3 = Palette.Colors.DarkPanelBg
+		speedoPill.BackgroundColor3 = Palette.HarborModal.FrameBg
+		speedoPill.BackgroundTransparency = 0.08
 		speedoPill.BorderSizePixel = 0
 		speedoPill.ZIndex = 35
 		speedoPill.Parent = mobileDriveHud
-		local speedoStroke = ChunkyUI.addStroke(speedoPill, 2, Palette.Colors.OutlineDark)
+		local speedoScale = Instance.new("UIScale")
+		speedoScale.Scale = 1
+		speedoScale.Parent = speedoPill
+		local speedoStroke = ChunkyUI.applyPixelChrome(speedoPill, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = Palette.HarborModal.FrameBg,
+			bgTransparency = 0.08,
+			borderColor = Palette.HarborModal.BrassGold,
+			borderTransparency = 0.22,
+			topInnerHighlight = true,
+		})
 		local speedoLbl = ChunkyUI.createLabel({
 			name = "SpeedText",
 			text = "0 KTS",
-			size = UDim2.fromScale(1, 1),
-			textColor = Color3.fromRGB(232, 244, 255),
-			textSize = 14,
+			size = UDim2.new(1, -8, 1, -5),
+			position = UDim2.fromOffset(4, 0),
+			textColor = Color3.fromRGB(238, 246, 255),
+			textSize = 13,
 			font = Palette.Fonts.Heading,
 			parent = speedoPill,
 			zIndex = 36,
 			stroke = true,
 		})
+		local speedoTrack = Instance.new("Frame")
+		speedoTrack.Name = "SpeedoMicroTrack"
+		speedoTrack.Size = UDim2.new(1, -10, 0, 3)
+		speedoTrack.Position = UDim2.new(0.5, 0, 1, -3)
+		speedoTrack.AnchorPoint = Vector2.new(0.5, 1)
+		speedoTrack.BackgroundColor3 = Color3.fromRGB(14, 20, 32)
+		speedoTrack.BorderSizePixel = 0
+		speedoTrack.ClipsDescendants = true
+		speedoTrack.ZIndex = 36
+		speedoTrack.Parent = speedoPill
+		local speedoMicroFill = Instance.new("Frame")
+		speedoMicroFill.Name = "SpeedoMicroFill"
+		speedoMicroFill.Size = UDim2.fromScale(0, 1)
+		speedoMicroFill.BackgroundColor3 = Color3.fromRGB(82, 218, 255)
+		speedoMicroFill.BorderSizePixel = 0
+		speedoMicroFill.ZIndex = 37
+		speedoMicroFill.Parent = speedoTrack
 
-		-- Level 1 Boat: Left/Right Arrow Steering Cluster (Bottom-Left, responsive mobile UIScale)
+		-- Level 1 Boat: Left/Right Arrow Steering Cluster (Inward & Upward Ergonomic Thumb Zone)
 		local lv1ArrowBox = Instance.new("Frame")
 		lv1ArrowBox.Name = "Lv1ArrowSteer"
 		lv1ArrowBox.Size = UDim2.fromOffset(144, 68)
-		lv1ArrowBox.Position = UDim2.new(0, 16, 1, -20)
+		lv1ArrowBox.Position = UDim2.new(0, 38, 1, -36)
 		lv1ArrowBox.AnchorPoint = Vector2.new(0, 1)
 		lv1ArrowBox.BackgroundTransparency = 1
 		lv1ArrowBox.ZIndex = 35
@@ -2009,7 +2066,7 @@ function BoatAndSharkController.Init()
 				steps = 2,
 				pixelSize = Palette.UI.PixelStep,
 				bgColor = bgCol,
-				bgTransparency = 0.12,
+				bgTransparency = 0.08,
 				borderColor = Palette.HudGlass.Border,
 				buttonBevel = true,
 				proxyText = true,
@@ -2017,14 +2074,14 @@ function BoatAndSharkController.Init()
 			return btn, st
 		end
 
-		local arrowLeftBtn, arrowLeftStroke = mkDriveBtn("ArrowLeftBtn", "◀", UDim2.fromOffset(66, 66), UDim2.fromOffset(0, 0), Vector2.new(0, 0), Palette.HudGlass.Bg, lv1ArrowBox)
-		local arrowRightBtn, arrowRightStroke = mkDriveBtn("ArrowRightBtn", "▶", UDim2.fromOffset(66, 66), UDim2.fromOffset(76, 0), Vector2.new(0, 0), Palette.HudGlass.Bg, lv1ArrowBox)
+		local arrowLeftBtn, arrowLeftStroke = mkDriveBtn("ArrowLeftBtn", "◀", UDim2.fromOffset(66, 66), UDim2.fromOffset(0, 0), Vector2.new(0, 0), Palette.HarborModal.CardDark, lv1ArrowBox)
+		local arrowRightBtn, arrowRightStroke = mkDriveBtn("ArrowRightBtn", "▶", UDim2.fromOffset(66, 66), UDim2.fromOffset(76, 0), Vector2.new(0, 0), Palette.HarborModal.CardDark, lv1ArrowBox)
 
-		-- Level 2-5 Boats: Interactive Multi-Turn Ship's Helm (Bottom-Left, responsive mobile UIScale)
+		-- Level 2-5 Boats: Modern Sculpted Ship's Helm + Unified Top Rudder Capsule (Inward & Upward Thumb Zone, NO SENS clutter!)
 		local helmContainer = Instance.new("Frame")
 		helmContainer.Name = "HelmSteerContainer"
-		helmContainer.Size = UDim2.fromOffset(156, 166)
-		helmContainer.Position = UDim2.new(0, 14, 1, -16)
+		helmContainer.Size = UDim2.fromOffset(152, 164)
+		helmContainer.Position = UDim2.new(0, 38, 1, -36)
 		helmContainer.AnchorPoint = Vector2.new(0, 1)
 		helmContainer.BackgroundTransparency = 1
 		helmContainer.ZIndex = 35
@@ -2033,32 +2090,48 @@ function BoatAndSharkController.Init()
 		helmScale.Scale = 1
 		helmScale.Parent = helmContainer
 
-		local rudderBg = Instance.new("Frame")
-		rudderBg.Name = "RudderTrack"
-		rudderBg.Size = UDim2.fromOffset(92, 10)
-		rudderBg.Position = UDim2.new(0, 4, 0, 5)
-		rudderBg.BackgroundColor3 = Palette.Colors.DarkInnerBg
-		rudderBg.BorderSizePixel = 0
-		rudderBg.ZIndex = 36
-		rudderBg.Parent = helmContainer
-		ChunkyUI.applyPixelChrome(rudderBg, {
+		-- Unified Top Rudder Telemetry Capsule (144x22, zero rim overlap!)
+		local rudderCapsule = Instance.new("Frame")
+		rudderCapsule.Name = "RudderTelemetryCapsule"
+		rudderCapsule.Size = UDim2.fromOffset(144, 22)
+		rudderCapsule.Position = UDim2.new(0.5, 0, 0, 0)
+		rudderCapsule.AnchorPoint = Vector2.new(0.5, 0)
+		rudderCapsule.BackgroundColor3 = Palette.HarborModal.FrameBg
+		rudderCapsule.BackgroundTransparency = 0.08
+		rudderCapsule.BorderSizePixel = 0
+		rudderCapsule.ZIndex = 36
+		rudderCapsule.Parent = helmContainer
+		ChunkyUI.applyPixelChrome(rudderCapsule, {
 			steps = 1,
 			pixelSize = Palette.UI.PixelStep,
-			bgColor = Palette.Colors.DarkInnerBg,
-			borderColor = Palette.HudGlass.Border,
+			bgColor = Palette.HarborModal.FrameBg,
+			bgTransparency = 0.08,
+			borderColor = Palette.HarborModal.BrassGold,
+			borderTransparency = 0.25,
+			topInnerHighlight = true,
 		})
+
+		local rudderBg = Instance.new("Frame")
+		rudderBg.Name = "RudderTrack"
+		rudderBg.Size = UDim2.fromOffset(88, 8)
+		rudderBg.Position = UDim2.new(0, 8, 0.5, 0)
+		rudderBg.AnchorPoint = Vector2.new(0, 0.5)
+		rudderBg.BackgroundColor3 = Palette.Colors.DarkInnerBg
+		rudderBg.BorderSizePixel = 0
+		rudderBg.ZIndex = 37
+		rudderBg.Parent = rudderCapsule
 		local rudderCenterTick = Instance.new("Frame")
-		rudderCenterTick.Size = UDim2.fromOffset(2, 10)
+		rudderCenterTick.Size = UDim2.fromOffset(2, 8)
 		rudderCenterTick.Position = UDim2.fromScale(0.5, 0.5)
 		rudderCenterTick.AnchorPoint = Vector2.new(0.5, 0.5)
-		rudderCenterTick.BackgroundColor3 = Palette.Colors.MutedSlate or Palette.Colors.NeutralLight
-		rudderCenterTick.BackgroundTransparency = 0.5
+		rudderCenterTick.BackgroundColor3 = Palette.Colors.NeutralLight
+		rudderCenterTick.BackgroundTransparency = 0.45
 		rudderCenterTick.BorderSizePixel = 0
-		rudderCenterTick.ZIndex = 36
+		rudderCenterTick.ZIndex = 37
 		rudderCenterTick.Parent = rudderBg
 		local rudderPip = Instance.new("Frame")
 		rudderPip.Name = "RudderPip"
-		rudderPip.Size = UDim2.fromOffset(10, 12)
+		rudderPip.Size = UDim2.fromOffset(10, 10)
 		rudderPip.Position = UDim2.fromScale(0.5, 0.5)
 		rudderPip.AnchorPoint = Vector2.new(0.5, 0.5)
 		rudderPip.BackgroundColor3 = Color3.fromRGB(98, 214, 255)
@@ -2070,118 +2143,71 @@ function BoatAndSharkController.Init()
 		local rudderDegLbl = ChunkyUI.createLabel({
 			name = "RudderDegLbl",
 			text = "0°",
-			size = UDim2.fromOffset(44, 16),
-			position = UDim2.new(0, 102, 0, 2),
-			textColor = Color3.fromRGB(224, 242, 255),
+			size = UDim2.fromOffset(42, 20),
+			position = UDim2.new(1, -6, 0.5, 0),
+			anchorPoint = Vector2.new(1, 0.5),
+			textColor = Palette.Colors.SailCream,
 			textSize = 11,
 			font = Palette.Fonts.Body,
-			xAlign = Enum.TextXAlignment.Left,
-			parent = helmContainer,
-			zIndex = 37,
+			xAlign = Enum.TextXAlignment.Right,
+			parent = rudderCapsule,
+			zIndex = 38,
 			stroke = true,
 		})
-
-		local sensPopover = Instance.new("Frame")
-		sensPopover.Name = "MobileSteerSensPopover"
-		sensPopover.Size = UDim2.fromOffset(172, 42)
-		sensPopover.Position = UDim2.new(1, -2, 0, -24)
-		sensPopover.AnchorPoint = Vector2.new(1, 0)
-		sensPopover.BackgroundColor3 = Palette.HarborModal.FrameBg
-		sensPopover.BorderSizePixel = 0
-		sensPopover.Visible = false
-		sensPopover.ZIndex = 40
-		sensPopover.Parent = helmContainer
-		ChunkyUI.applyPixelChrome(sensPopover, {
-			steps = 1,
-			pixelSize = Palette.UI.PixelStep,
-			bgColor = Palette.HarborModal.FrameBg,
-			borderColor = Palette.HarborModal.BrassGold,
-		})
-
-		local sensBtn = Instance.new("TextButton")
-		sensBtn.Name = "MobileSteerSensBtn"
-		sensBtn.Size = UDim2.fromOffset(64, 20)
-		sensBtn.Position = UDim2.new(1, -2, 0, 24)
-		sensBtn.AnchorPoint = Vector2.new(1, 0)
-		sensBtn.BackgroundColor3 = Palette.HudGlass.Bg
-		sensBtn.BorderSizePixel = 0
-		sensBtn.AutoButtonColor = false
-		sensBtn.FontFace = Palette.Fonts.Body
-		sensBtn.Text = "SENS 1.0×"
-		sensBtn.TextSize = 10
-		sensBtn.TextColor3 = Color3.fromRGB(224, 242, 255)
-		sensBtn.ZIndex = 38
-		sensBtn.Parent = helmContainer
-		ChunkyUI.applyPixelChrome(sensBtn, {
-			steps = 1,
-			pixelSize = Palette.UI.PixelStep,
-			bgColor = Palette.HudGlass.Bg,
-			bgTransparency = 0.14,
-			borderColor = Palette.HudGlass.Border,
-			proxyText = true,
-		})
-		local function refreshSensBtnText()
-			local s = math.clamp(tonumber(localPlayer:GetAttribute("MobileSteerSens")) or 1.0, 0.5, 1.8)
-			sensBtn.Text = string.format("SENS %.1f×", s)
-		end
-		local miniSlider = ChunkyUI.createPixelSlider({
-			name = "HelmMiniSensSlider",
-			min = 0.5,
-			max = 1.8,
-			initialValue = math.clamp(tonumber(localPlayer:GetAttribute("MobileSteerSens")) or 1.0, 0.5, 1.8),
-			defaultValue = 1.0,
-			step = 0.05,
-			size = UDim2.new(1, -14, 0, 26),
-			position = UDim2.fromScale(0.5, 0.5),
-			anchorPoint = Vector2.new(0.5, 0.5),
-			fillColor = Palette.HarborModal.BrassGold,
-			formatValue = function(v: number): string
-				return string.format("%.1f×", v)
-			end,
-			parent = sensPopover,
-			zIndex = 41,
-			onChanged = function(v: number)
-				localPlayer:SetAttribute("MobileSteerSens", v)
-				refreshSensBtnText()
-			end,
-			onRelease = function(v: number)
-				localPlayer:SetAttribute("MobileSteerSens", v)
-				refreshSensBtnText()
-				Net.get("UpdateSettings"):FireServer({ mobileSteerSens = v })
-				EffectsController.playSound("SettingsOn")
-			end,
-		})
-		refreshSensBtnText()
-		localPlayer:GetAttributeChangedSignal("MobileSteerSens"):Connect(function()
-			local v = math.clamp(tonumber(localPlayer:GetAttribute("MobileSteerSens")) or 1.0, 0.5, 1.8)
-			miniSlider.setValue(v)
-			refreshSensBtnText()
-		end)
-		sensBtn.Activated:Connect(function()
-			sensPopover.Visible = not sensPopover.Visible
-			EffectsController.playSound("TabSwitch")
-		end)
 
 		local helmTouchPad = Instance.new("TextButton")
 		helmTouchPad.Name = "HelmTouchPad"
 		helmTouchPad.Size = UDim2.fromOffset(136, 136)
-		helmTouchPad.Position = UDim2.new(0, 2, 1, 0)
-		helmTouchPad.AnchorPoint = Vector2.new(0, 1)
-		helmTouchPad.BackgroundColor3 = Palette.HudGlass.BgDark
-		helmTouchPad.BackgroundTransparency = 0.24
+		helmTouchPad.Position = UDim2.new(0.5, 0, 1, 0)
+		helmTouchPad.AnchorPoint = Vector2.new(0.5, 1)
+		helmTouchPad.BackgroundColor3 = Color3.fromRGB(16, 24, 38)
+		helmTouchPad.BackgroundTransparency = 0.16
 		helmTouchPad.BorderSizePixel = 0
 		helmTouchPad.Text = ""
 		helmTouchPad.AutoButtonColor = false
 		helmTouchPad.ZIndex = 36
 		helmTouchPad.Parent = helmContainer
+		local helmTouchScale = Instance.new("UIScale")
+		helmTouchScale.Scale = 1
+		helmTouchScale.Parent = helmTouchPad
 		local helmCorner = Instance.new("UICorner")
 		helmCorner.CornerRadius = UDim.new(1, 0)
 		helmCorner.Parent = helmTouchPad
 		local helmPadStroke = Instance.new("UIStroke")
 		helmPadStroke.Thickness = 2.4
-		helmPadStroke.Color = Palette.HudGlass.Border
+		helmPadStroke.Color = Palette.HarborModal.BrassGold
+		helmPadStroke.Transparency = 0.28
 		helmPadStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		helmPadStroke.Parent = helmTouchPad
+
+		-- Subtle inner compass ring + 12-o'clock golden heading marker
+		local helmInnerBezel = Instance.new("Frame")
+		helmInnerBezel.Name = "HelmInnerBezel"
+		helmInnerBezel.Size = UDim2.fromOffset(118, 118)
+		helmInnerBezel.Position = UDim2.fromScale(0.5, 0.5)
+		helmInnerBezel.AnchorPoint = Vector2.new(0.5, 0.5)
+		helmInnerBezel.BackgroundTransparency = 1
+		helmInnerBezel.ZIndex = 36
+		helmInnerBezel.Parent = helmTouchPad
+		local bezelCorner = Instance.new("UICorner")
+		bezelCorner.CornerRadius = UDim.new(1, 0)
+		bezelCorner.Parent = helmInnerBezel
+		local bezelStroke = Instance.new("UIStroke")
+		bezelStroke.Thickness = 1.2
+		bezelStroke.Color = Color3.fromRGB(110, 148, 186)
+		bezelStroke.Transparency = 0.55
+		bezelStroke.Parent = helmInnerBezel
+
+		local topHeadingMarker = Instance.new("Frame")
+		topHeadingMarker.Name = "TopHeadingMarker"
+		topHeadingMarker.Size = UDim2.fromOffset(6, 6)
+		topHeadingMarker.Position = UDim2.new(0.5, 0, 0, 4)
+		topHeadingMarker.AnchorPoint = Vector2.new(0.5, 0.5)
+		topHeadingMarker.Rotation = 45
+		topHeadingMarker.BackgroundColor3 = Palette.HarborModal.BrassGold
+		topHeadingMarker.BorderSizePixel = 0
+		topHeadingMarker.ZIndex = 38
+		topHeadingMarker.Parent = helmTouchPad
 
 		local helmWheel = Instance.new("Frame")
 		helmWheel.Name = "HelmWheelGraphic"
@@ -2204,17 +2230,34 @@ function BoatAndSharkController.Init()
 		rimCorner.CornerRadius = UDim.new(1, 0)
 		rimCorner.Parent = helmRim
 		local helmRimStroke = Instance.new("UIStroke")
-		helmRimStroke.Thickness = 6
+		helmRimStroke.Thickness = 7
 		helmRimStroke.Color = Color3.fromRGB(168, 186, 208)
 		helmRimStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		helmRimStroke.Parent = helmRim
+
+		local helmBrassRing = Instance.new("Frame")
+		helmBrassRing.Name = "HelmBrassInnerRing"
+		helmBrassRing.Size = UDim2.fromOffset(76, 76)
+		helmBrassRing.Position = UDim2.fromScale(0.5, 0.5)
+		helmBrassRing.AnchorPoint = Vector2.new(0.5, 0.5)
+		helmBrassRing.BackgroundTransparency = 1
+		helmBrassRing.ZIndex = 37
+		helmBrassRing.Parent = helmWheel
+		local brassRingCorner = Instance.new("UICorner")
+		brassRingCorner.CornerRadius = UDim.new(1, 0)
+		brassRingCorner.Parent = helmBrassRing
+		local brassRingStroke = Instance.new("UIStroke")
+		brassRingStroke.Thickness = 1.6
+		brassRingStroke.Color = Palette.HarborModal.BrassGold
+		brassRingStroke.Transparency = 0.25
+		brassRingStroke.Parent = helmBrassRing
 
 		local helmSpokes: { Frame } = {}
 		local helmPegs: { Frame } = {}
 		for sIdx = 1, 4 do
 			local spoke = Instance.new("Frame")
 			spoke.Name = "Spoke_" .. sIdx
-			spoke.Size = UDim2.fromOffset(96, 6)
+			spoke.Size = UDim2.fromOffset(92, 6)
 			spoke.Position = UDim2.fromScale(0.5, 0.5)
 			spoke.AnchorPoint = Vector2.new(0.5, 0.5)
 			spoke.Rotation = (sIdx - 1) * 45
@@ -2224,7 +2267,7 @@ function BoatAndSharkController.Init()
 			spoke.Parent = helmWheel
 			table.insert(helmSpokes, spoke)
 		end
-		-- 8 protruding outer wheel pegs for classic voxel ship-wheel feel
+		-- 8 protruding chamfered brass grip handles for tactile MagicaVoxel ship-wheel silhouette
 		for pIdx = 0, 7 do
 			local ang = math.rad(pIdx * 45)
 			local peg = Instance.new("Frame")
@@ -2237,13 +2280,13 @@ function BoatAndSharkController.Init()
 			peg.BorderSizePixel = 0
 			peg.ZIndex = 37
 			peg.Parent = helmWheel
-			ChunkyUI.addStroke(peg, 1.4, Palette.Colors.OutlineDark)
+			ChunkyUI.addStroke(peg, 1.5, Palette.Colors.OutlineDark)
 			table.insert(helmPegs, peg)
 		end
 
 		local helmHub = Instance.new("Frame")
 		helmHub.Name = "HelmHub"
-		helmHub.Size = UDim2.fromOffset(26, 26)
+		helmHub.Size = UDim2.fromOffset(28, 28)
 		helmHub.Position = UDim2.fromScale(0.5, 0.5)
 		helmHub.AnchorPoint = Vector2.new(0.5, 0.5)
 		helmHub.BackgroundColor3 = Palette.Colors.HarborBrass
@@ -2254,6 +2297,16 @@ function BoatAndSharkController.Init()
 		hubCorner.CornerRadius = UDim.new(1, 0)
 		hubCorner.Parent = helmHub
 		ChunkyUI.addStroke(helmHub, 2, Palette.Colors.OutlineDark)
+		local hubCore = Instance.new("Frame")
+		hubCore.Name = "HelmHubCore"
+		hubCore.Size = UDim2.fromOffset(10, 10)
+		hubCore.Position = UDim2.fromScale(0.5, 0.5)
+		hubCore.AnchorPoint = Vector2.new(0.5, 0.5)
+		hubCore.Rotation = 45
+		hubCore.BackgroundColor3 = Color3.fromRGB(255, 240, 178)
+		hubCore.BorderSizePixel = 0
+		hubCore.ZIndex = 39
+		hubCore.Parent = helmHub
 
 		local baseHelmRimCol = Color3.fromRGB(168, 186, 208)
 		local function applyHelmTheme(boatId: string)
@@ -2264,7 +2317,7 @@ function BoatAndSharkController.Init()
 				rimCol = Color3.fromRGB(244, 246, 250)
 				hubCol = Palette.Colors.HarborBrass
 			elseif boatId == "RoyalSchooner" then
-				rimCol = Color3.fromRGB(148, 86, 42)
+				rimCol = Color3.fromRGB(162, 96, 48)
 				hubCol = Palette.Colors.HarborBrass
 				pegCol = Color3.fromRGB(246, 204, 88)
 			end
@@ -2279,11 +2332,11 @@ function BoatAndSharkController.Init()
 			end
 		end
 
-		-- Right-Side Throttle + Cruise + Boost Cluster (Bottom-Right, clear of Roblox Jump, responsive mobile UIScale)
+		-- Right-Side Ergonomic Throttle + Cruise LED + Boost Console (Pulled cleanly inward/upward!)
 		local rightDriveBox = Instance.new("Frame")
 		rightDriveBox.Name = "RightDriveCluster"
-		rightDriveBox.Size = UDim2.fromOffset(154, 154)
-		rightDriveBox.Position = UDim2.new(1, -14, 1, -88)
+		rightDriveBox.Size = UDim2.fromOffset(154, 156)
+		rightDriveBox.Position = UDim2.new(1, -34, 1, -36)
 		rightDriveBox.AnchorPoint = Vector2.new(1, 1)
 		rightDriveBox.BackgroundTransparency = 1
 		rightDriveBox.ZIndex = 35
@@ -2292,18 +2345,31 @@ function BoatAndSharkController.Init()
 		rightDriveScale.Scale = 1
 		rightDriveScale.Parent = rightDriveBox
 
-		local cruiseBtn, cruiseStroke = mkDriveBtn("CruiseBtn", "CRUISE", UDim2.fromOffset(72, 26), UDim2.fromOffset(82, 0), Vector2.new(0, 0), Palette.Colors.DarkPanelBg, rightDriveBox)
-		cruiseBtn.TextSize = 11
-		local fwdBtn, fwdStroke = mkDriveBtn("ThrottleFwdBtn", "▲", UDim2.fromOffset(72, 66), UDim2.fromOffset(82, 32), Vector2.new(0, 0), Palette.Colors.DarkCardBg, rightDriveBox)
-		local revBtn, revStroke = mkDriveBtn("ThrottleRevBtn", "▼", UDim2.fromOffset(72, 48), UDim2.fromOffset(82, 104), Vector2.new(0, 0), Palette.Colors.DarkCardBg, rightDriveBox)
-		revBtn.TextSize = 18
+		local cruiseBtn, cruiseStroke = mkDriveBtn("CruiseBtn", "  CRUISE", UDim2.fromOffset(76, 26), UDim2.fromOffset(78, 0), Vector2.new(0, 0), Palette.HarborModal.FrameBg, rightDriveBox)
+		cruiseBtn.TextSize = 10
+		local cruiseLed = Instance.new("Frame")
+		cruiseLed.Name = "CruiseLed"
+		cruiseLed.Size = UDim2.fromOffset(7, 7)
+		cruiseLed.Position = UDim2.new(0, 7, 0.5, 0)
+		cruiseLed.AnchorPoint = Vector2.new(0, 0.5)
+		cruiseLed.BackgroundColor3 = Color3.fromRGB(108, 126, 152)
+		cruiseLed.BorderSizePixel = 0
+		cruiseLed.ZIndex = 38
+		cruiseLed.Parent = cruiseBtn
+		ChunkyUI.addStroke(cruiseLed, 1, Palette.Colors.OutlineDark)
+
+		local fwdBtn, fwdStroke = mkDriveBtn("ThrottleFwdBtn", "▲\nFWD", UDim2.fromOffset(76, 68), UDim2.fromOffset(78, 32), Vector2.new(0, 0), Palette.HarborModal.CardDark, rightDriveBox)
+		fwdBtn.TextSize = 13
+		local revBtn, revStroke = mkDriveBtn("ThrottleRevBtn", "▼\nREV", UDim2.fromOffset(76, 50), UDim2.fromOffset(78, 106), Vector2.new(0, 0), Palette.HarborModal.CardDark, rightDriveBox)
+		revBtn.TextSize = 12
 
 		-- Right-Side Boost Button (directly beside Forward Throttle!)
 		local rightBoostBtn = Instance.new("TextButton")
 		rightBoostBtn.Name = "RightMobileBoostBtn"
-		rightBoostBtn.Size = UDim2.fromOffset(68, 120)
-		rightBoostBtn.Position = UDim2.fromOffset(4, 32)
-		rightBoostBtn.BackgroundColor3 = Palette.HudGlass.BgDark
+		rightBoostBtn.Size = UDim2.fromOffset(68, 124)
+		rightBoostBtn.Position = UDim2.fromOffset(2, 32)
+		rightBoostBtn.BackgroundColor3 = Palette.HarborModal.FrameBg
+		rightBoostBtn.BackgroundTransparency = 0.08
 		rightBoostBtn.BorderSizePixel = 0
 		rightBoostBtn.Text = ""
 		rightBoostBtn.AutoButtonColor = false
@@ -2313,9 +2379,9 @@ function BoatAndSharkController.Init()
 		local rightBoostStroke = ChunkyUI.applyPixelChrome(rightBoostBtn, {
 			steps = 2,
 			pixelSize = Palette.UI.PixelStep,
-			bgColor = Palette.HudGlass.BgDark,
-			bgTransparency = 0.14,
-			borderColor = Palette.HudGlass.Border,
+			bgColor = Palette.HarborModal.FrameBg,
+			bgTransparency = 0.08,
+			borderColor = Palette.HarborModal.BrassGold,
 			topInnerHighlight = true,
 		})
 		local rightBoostTrack = Instance.new("Frame")
@@ -2324,6 +2390,7 @@ function BoatAndSharkController.Init()
 		rightBoostTrack.AnchorPoint = Vector2.new(0.5, 0.5)
 		rightBoostTrack.BackgroundColor3 = Palette.Colors.DarkInnerBg
 		rightBoostTrack.BorderSizePixel = 0
+		rightBoostTrack.ClipsDescendants = true
 		rightBoostTrack.ZIndex = 36
 		rightBoostTrack.Parent = rightBoostBtn
 		local rightBoostFill = Instance.new("Frame")
@@ -2349,16 +2416,18 @@ function BoatAndSharkController.Init()
 			stroke = true,
 		})
 
-		-- Multi-Touch Input State for Mobile Driving (continuous circular +/-540° + progressive hold sensitivity)
+		-- Multi-Touch Input State for Mobile Driving (non-fighting drag vs hold + center-tap quick straighten!)
 		local mobileSteerLeftHeld = false
 		local mobileSteerRightHeld = false
 		local mobileFwdHeld = false
 		local mobileRevHeld = false
 		local mobileCruiseOn = false
+		local prevMobileCruiseOn = false
 		local helmUnwrappedDeg = 0
 		local lv1HoldSteer = 0
 		local helmPrevAngleRad: number? = nil
 		local helmHoldPos: Vector3? = nil
+		local lastHelmDragAt = 0
 		local prevHelmAbsDeg = 0
 		local helmTouchInput: InputObject? = nil
 		local leftArrowInput: InputObject? = nil
@@ -2421,8 +2490,14 @@ function BoatAndSharkController.Init()
 				steer = math.clamp(helmUnwrappedDeg / 180, -1, 1)
 			end
 			BoatMotionController.setMobileHelmInput(true, throttle, steer)
-			cruiseBtn.BackgroundColor3 = if mobileCruiseOn then Palette.Colors.Success else Palette.HudGlass.Bg
+			cruiseBtn.BackgroundColor3 = if mobileCruiseOn then Palette.Colors.Success else Palette.HarborModal.FrameBg
 			cruiseStroke.Color = if mobileCruiseOn then Color3.fromRGB(168, 255, 198) else Palette.HudGlass.Border
+			cruiseLed.BackgroundColor3 = if mobileCruiseOn then Color3.fromRGB(118, 255, 158) else Color3.fromRGB(108, 126, 152)
+			if mobileCruiseOn and not prevMobileCruiseOn then
+				speedoScale.Scale = 1.10
+				TweenService:Create(speedoScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+			end
+			prevMobileCruiseOn = mobileCruiseOn
 		end
 
 		local function resetMobileDriveInputs()
@@ -2431,10 +2506,12 @@ function BoatAndSharkController.Init()
 			mobileFwdHeld = false
 			mobileRevHeld = false
 			mobileCruiseOn = false
+			prevMobileCruiseOn = false
 			helmUnwrappedDeg = 0
 			lv1HoldSteer = 0
 			helmPrevAngleRad = nil
 			helmHoldPos = nil
+			lastHelmDragAt = 0
 			prevHelmAbsDeg = 0
 			helmTouchInput = nil
 			leftArrowInput = nil
@@ -2442,6 +2519,7 @@ function BoatAndSharkController.Init()
 			fwdTouchInput = nil
 			revTouchInput = nil
 			boostTouchInput = nil
+			helmTouchScale.Scale = 1
 			updateHelmVisuals(0)
 			BoatMotionController.setMobileBoostHeld(false)
 			BoatMotionController.setMobileHelmInput(false, 0, 0)
@@ -2512,7 +2590,10 @@ function BoatAndSharkController.Init()
 				local ang = math.atan2(dy, dx)
 				if helmPrevAngleRad ~= nil then
 					local dAng = wrapPi(ang - helmPrevAngleRad)
-					helmUnwrappedDeg = math.clamp(helmUnwrappedDeg + math.deg(dAng) * (0.85 + 0.45 * sens), -540, 540)
+					if math.abs(dAng) >= 0.025 then
+						lastHelmDragAt = os.clock()
+					end
+					helmUnwrappedDeg = math.clamp(helmUnwrappedDeg + math.deg(dAng) * (0.85 + 0.45 * sens), -240, 240)
 				end
 				helmPrevAngleRad = ang
 			end
@@ -2525,13 +2606,24 @@ function BoatAndSharkController.Init()
 			if isTouchOrClick(inp) and not helmTouchInput then
 				helmTouchInput = inp
 				helmPadStroke.Color = Palette.Colors.HeaderSky
+				helmTouchScale.Scale = 1.03
 				local centerX = helmTouchPad.AbsolutePosition.X + helmTouchPad.AbsoluteSize.X * 0.5
 				local centerY = helmTouchPad.AbsolutePosition.Y + helmTouchPad.AbsoluteSize.Y * 0.5
 				local dx = inp.Position.X - centerX
 				local dy = inp.Position.Y - centerY
-				helmPrevAngleRad = if (dx * dx + dy * dy) >= 196 then math.atan2(dy, dx) else nil
+				local rSq = dx * dx + dy * dy
+				-- Center-Tap Quick Straighten on the helm medallion hub!
+				if rSq <= 400 and math.abs(helmUnwrappedDeg) > 2 then
+					helmUnwrappedDeg = 0
+					helmPrevAngleRad = nil
+					helmHoldPos = nil
+					EffectsController.playSound("TabSwitch")
+					updateHelmVisuals(0)
+					pushMobileHelmState()
+					return
+				end
+				helmPrevAngleRad = if rSq >= 196 then math.atan2(dy, dx) else nil
 				helmHoldPos = inp.Position
-				refreshSensBtnText()
 				updateHelmFromDrag(inp.Position)
 			end
 		end)
@@ -2562,13 +2654,15 @@ function BoatAndSharkController.Init()
 			else
 				local changed = false
 				if helmTouchInput ~= nil and helmHoldPos ~= nil then
-					-- Progressive hold-to-turn sensitivity: holding finger on left/right side ramps turn & holds!
-					local centerX = helmTouchPad.AbsolutePosition.X + helmTouchPad.AbsoluteSize.X * 0.5
-					local dx = helmHoldPos.X - centerX
-					if math.abs(dx) >= 14 then
-						local holdNorm = math.clamp(dx / 54, -1, 1)
-						helmUnwrappedDeg = math.clamp(helmUnwrappedDeg + holdNorm * (210 * sens) * safeDt, -540, 540)
-						changed = true
+					-- Progressive hold-to-turn sensitivity: engages ONLY when finger is held stationary (never fights circular drag!)
+					if (os.clock() - lastHelmDragAt) >= 0.12 then
+						local centerX = helmTouchPad.AbsolutePosition.X + helmTouchPad.AbsoluteSize.X * 0.5
+						local dx = helmHoldPos.X - centerX
+						if math.abs(dx) >= 14 then
+							local holdNorm = math.clamp(dx / 54, -1, 1)
+							helmUnwrappedDeg = math.clamp(helmUnwrappedDeg + holdNorm * (210 * sens) * safeDt, -240, 240)
+							changed = true
+						end
 					end
 				elseif math.abs(helmUnwrappedDeg) > 0.25 then
 					-- Smooth spring self-centering on release
@@ -2623,7 +2717,8 @@ function BoatAndSharkController.Init()
 				helmTouchInput = nil
 				helmPrevAngleRad = nil
 				helmHoldPos = nil
-				helmPadStroke.Color = Palette.HudGlass.Border
+				helmTouchScale.Scale = 1
+				helmPadStroke.Color = Palette.HarborModal.BrassGold
 				pushMobileHelmState()
 			end
 		end)
@@ -2670,13 +2765,16 @@ function BoatAndSharkController.Init()
 			pcSpeedoPill.Position = UDim2.new(1, -14, boostAnchorY, speedYOff)
 		end
 
-		-- Responsive mobile driving cluster scaling (zero overlap on compact 667x375 / 844x390 phones!)
+		-- Responsive ergonomic mobile driving cluster scaling & inward/upward thumb-zone padding!
 		lv1ArrowScale.Scale = mobileScale
 		helmScale.Scale = mobileScale
 		rightDriveScale.Scale = mobileScale
-		local driveBottomOff = if vpH < 440 then 78 else 96
-		rightDriveBox.Position = UDim2.new(1, -14, 1, -driveBottomOff)
-		local scaledDriveH = math.floor(154 * mobileScale)
+		local sidePad = math.clamp(math.floor(vpW * 0.042), 26, 44)
+		local driveBottomOff = if vpH < 440 then 32 else 38
+		lv1ArrowBox.Position = UDim2.new(0, sidePad, 1, -driveBottomOff)
+		helmContainer.Position = UDim2.new(0, sidePad, 1, -driveBottomOff)
+		rightDriveBox.Position = UDim2.new(1, -sidePad, 1, -driveBottomOff)
+		local scaledDriveH = math.floor(156 * mobileScale)
 
 		local lightOffsetY = if showBoost
 			then math.floor(86 * bScale) + 6
@@ -2687,9 +2785,9 @@ function BoatAndSharkController.Init()
 		boatLightToggleBtn.Visible = showLightBtn
 		if showLightBtn then
 			if isTouch then
-				-- Right edge cleanly above mobile throttle/boost cluster!
+				-- Right edge cleanly above mobile throttle/boost console!
 				boatLightToggleBtn.AnchorPoint = Vector2.new(1, 1)
-				boatLightToggleBtn.Position = UDim2.new(1, -14, 1, -(driveBottomOff + scaledDriveH + 10))
+				boatLightToggleBtn.Position = UDim2.new(1, -sidePad, 1, -(driveBottomOff + scaledDriveH + 10))
 			else
 				-- Cleanly left of the PC Speedometer pill so Boost, Speedo, Lights & Courier never collide!
 				boatLightToggleBtn.AnchorPoint = Vector2.new(1, 0.5)
@@ -2705,10 +2803,10 @@ function BoatAndSharkController.Init()
 			end
 			deliverCourierBtn.AnchorPoint = Vector2.new(1, 1)
 			if isTouch and showMobileDrive then
-				local lightW = if showLightBtn then (math.floor(36 * lightScale.Scale) + 8) else 0
-				deliverCourierBtn.Position = UDim2.new(1, -(14 + lightW), 1, -(driveBottomOff + scaledDriveH + 10))
+				local lightW = if showLightBtn then (math.floor(38 * lightScale.Scale) + 8) else 0
+				deliverCourierBtn.Position = UDim2.new(1, -(sidePad + lightW), 1, -(driveBottomOff + scaledDriveH + 10))
 			elseif isTouch then
-				deliverCourierBtn.Position = UDim2.new(1, -14, 1, -92)
+				deliverCourierBtn.Position = UDim2.new(1, -sidePad, 1, -92)
 			else
 				deliverCourierBtn.Position = UDim2.new(1, -14, 1, -86)
 			end
@@ -2898,9 +2996,11 @@ function BoatAndSharkController.Init()
 			isBoatDriver = false
 			currentBoatHasBoost = false
 			Players.LocalPlayer:SetAttribute("_CompassDialVisible", false)
+			resetMobileDriveInputs()
 			applyDrivingHudVisibility()
 			return
 		end
+		resetMobileDriveInputs()
 		isSeatedInBoat = true
 		isBoatDriver = payload.isDriver == true
 		currentBoatLocation = tostring(payload.location or "Home")
@@ -2915,12 +3015,34 @@ function BoatAndSharkController.Init()
 		applyDrivingHudVisibility()
 	end)
 
-	localPlayer.CharacterAdded:Connect(function()
+	-- Instant Touch Helm Arming on SeatPart change (zero wait for BoatStateSync round-trip!)
+	local function bindImmediateTouchSeat(char: Model)
+		local hum = char:WaitForChild("Humanoid", 6) :: Humanoid?
+		if not hum then
+			return
+		end
+		hum:GetPropertyChangedSignal("SeatPart"):Connect(function()
+			if InputMode.isTouch() then
+				local sp = hum.SeatPart
+				if sp and sp:IsA("VehicleSeat") and sp.Parent and sp.Parent:GetAttribute("OwnerUserId") == localPlayer.UserId then
+					BoatMotionController.setMobileHelmInput(true, 0, 0)
+				elseif not sp then
+					resetMobileDriveInputs()
+				end
+			end
+		end)
+	end
+	if localPlayer.Character then
+		task.spawn(bindImmediateTouchSeat, localPlayer.Character)
+	end
+	localPlayer.CharacterAdded:Connect(function(newChar)
 		isSeatedInBoat = false
 		isBoatDriver = false
 		currentBoatHasBoost = false
 		localPlayer:SetAttribute("_CompassDialVisible", false)
+		resetMobileDriveInputs()
 		applyDrivingHudVisibility()
+		task.spawn(bindImmediateTouchSeat, newChar)
 	end)
 
 	-- R6 & R15 Water-Exit Dock/Boat Hop Assist: pressing Jump while swimming against a pier/boat ledge gives a crisp hop-out!
@@ -3326,19 +3448,20 @@ function BoatAndSharkController.Init()
 				local inBasin = p.X >= -442 and p.X <= 175 and p.Z >= -93 and p.Z <= 93
 				isOffshore = isSeatedInBoat or (lpChar:GetAttribute("OnBoat") == true) or (st and st.onCoralBay == true) or (not inBasin)
 			end
-			local showCourier = courierUnlocked and isOffshore and (not uiSnap.hudHidden) and (not uiSnap.hudDimmed)
+			local unlockedCount = 0
+			for _, bf in ipairs((st and st.bagContents) or {}) do
+				if type(bf) == "table" and bf.locked ~= true then
+					unlockedCount += 1
+				end
+			end
+			local cdRem = deliverCourierCooldownEndsAt - os.clock()
+			local chestCount = tonumber(st and st.chestCount) or 0
+			local chestCap = math.max(1, tonumber(st and st.chestCapacity) or 40)
+			local hideEmptyMobile = InputMode.isTouch() and unlockedCount == 0 and cdRem <= 0.1 and chestCount < chestCap
+			local showCourier = courierUnlocked and isOffshore and (not uiSnap.hudHidden) and (not uiSnap.hudDimmed) and (not hideEmptyMobile)
 			deliverCourierBtn.Visible = showCourier
 			if showCourier then
-				local cdRem = deliverCourierCooldownEndsAt - os.clock()
-				local unlockedCount = 0
-				for _, bf in ipairs((st and st.bagContents) or {}) do
-					if type(bf) == "table" and bf.locked ~= true then
-						unlockedCount += 1
-					end
-				end
 				local bagCap = math.max(1, tonumber(st and st.bagCapacity) or 5)
-				local chestCount = tonumber(st and st.chestCount) or 0
-				local chestCap = math.max(1, tonumber(st and st.chestCapacity) or 40)
 				if cdRem > 0.1 then
 					deliverCourierLbl.Text = string.format("SAILING (%ds)", math.ceil(cdRem))
 					deliverCourierBtn.BackgroundColor3 = Palette.HudGlass.BgDark
@@ -3408,7 +3531,12 @@ function BoatAndSharkController.Init()
 				end
 			end
 
-			-- Landmark bearings & horizontal pin positioning directly underneath the compass ribbon
+			local deg360 = math.floor((headingDeg % 360) + 0.5) % 360
+			local dirNames = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" }
+			local dirIdx = (math.floor((deg360 + 22.5) / 45) % 8) + 1
+			compassHeadingBadge.Text = string.format("%s • %03d°", dirNames[dirIdx], deg360)
+
+			-- Landmark bearings & non-overlapping horizontal pin positioning (colliding lower-priority pins collapse to icon-only!)
 			local homeDelta = Vector3.new(-134, 0, 0) - p
 			local homeDist = math.floor(Vector3.new(homeDelta.X, 0, homeDelta.Z).Magnitude + 0.5)
 			local homeAng = if homeDist >= 5 then math.atan2(homeDelta.X, -homeDelta.Z) else math.pi
@@ -3432,34 +3560,41 @@ function BoatAndSharkController.Init()
 			local dx = angleToRibbonX(deepAng)
 			local mx = angleToRibbonX(mAng)
 
-			-- Anti-overlap horizontal separation so Harbor, Deep Ocean & Messina pins never stack!
-			local minPinGap = 104
-			local function separateX(a: number, b: number): (number, number)
-				local delta = b - a
-				if math.abs(delta) < minPinGap then
-					local push = (minPinGap - math.abs(delta)) * 0.5
-					local sgn = if delta >= 0 then 1 else -1
-					return math.clamp(a - sgn * push, 44, 346), math.clamp(b + sgn * push, 44, 346)
-				end
-				return a, b
-			end
-			for _ = 1, 2 do
-				hx, dx = separateX(hx, dx)
-				dx, mx = separateX(dx, mx)
-				hx, mx = separateX(hx, mx)
-			end
-
-			compassHarborPin.Position = UDim2.fromOffset(math.floor(hx + 0.5), 44)
+			compassHarborPin.Position = UDim2.fromOffset(math.floor(hx + 0.5), 50)
 			compassHarborLbl.Text = string.format("Harbor • %dm", homeDist)
 			compassHarborLbl.TextTransparency = if homeDist < 90 then 0.35 else 0
 
-			compassDeepPin.Position = UDim2.fromOffset(math.floor(dx + 0.5), 44)
+			compassDeepPin.Position = UDim2.fromOffset(math.floor(dx + 0.5), 50)
 			compassDeepLbl.Text = if deepRem <= 0 then "Deep Ocean • 0m" else string.format("Deep Ocean • %dm", deepRem)
 			compassDeepLbl.TextTransparency = if deepRem <= 0 then 0.30 else 0
 
-			compassMessinaPin.Position = UDim2.fromOffset(math.floor(mx + 0.5), 44)
+			compassMessinaPin.Position = UDim2.fromOffset(math.floor(mx + 0.5), 50)
 			compassMessinaLbl.Text = if mDist >= 1000 then string.format("Messina • %.1fkm", mDist / 1000) else string.format("Messina • %dm", mDist)
 			compassMessinaLbl.TextTransparency = if mDist < 220 then 0.30 else 0
+
+			-- Sort by proximity priority and collapse colliding lower-priority labels to icon-only (>= 86px clearance)
+			local pinOrder = {
+				{ x = hx, prio = homeDist, lbl = compassHarborLbl },
+				{ x = dx, prio = math.max(1, deepRem), lbl = compassDeepLbl },
+				{ x = mx, prio = mDist, lbl = compassMessinaLbl },
+			}
+			table.sort(pinOrder, function(a, b)
+				return a.prio < b.prio
+			end)
+			local placedXs: { number } = {}
+			for _, item in ipairs(pinOrder) do
+				local collides = false
+				for _, px in ipairs(placedXs) do
+					if math.abs(item.x - px) < 86 then
+						collides = true
+						break
+					end
+				end
+				item.lbl.Visible = not collides
+				if not collides then
+					table.insert(placedXs, item.x)
+				end
+			end
 		end
 
 		local liveSpd = math.floor(BoatMotionController.getLocalBoatSpeed() + 0.5)
@@ -3549,8 +3684,32 @@ function BoatAndSharkController.Init()
 		end
 
 		if mobileDriveHud.Visible and isBoatDriver then
-			speedoLbl.Text = string.format("%d KTS", liveSpd)
-			speedoStroke.Color = if wpIntSpd >= 0.25 then Color3.fromRGB(72, 228, 255) else Palette.Colors.OutlineDark
+			local bInfoSpd = BoatsConfig.ById[currentBoatId]
+			local maxRefSpd = math.max(20, if bInfoSpd then (bInfoSpd.speed or 32) else 32)
+			local spdFrac = math.clamp(liveSpd / maxRefSpd, 0, 1)
+			local isReversing = mobileRevHeld
+			if isReversing then
+				speedoLbl.Text = string.format("REV %d KTS", liveSpd)
+				speedoLbl.TextColor3 = Color3.fromRGB(255, 198, 92)
+				speedoMicroFill.BackgroundColor3 = Color3.fromRGB(255, 174, 58)
+				speedoStroke.Color = Color3.fromRGB(255, 174, 58)
+			elseif liveBoostActive then
+				speedoLbl.Text = string.format("%d KTS", liveSpd)
+				speedoLbl.TextColor3 = Color3.fromRGB(255, 232, 128)
+				speedoMicroFill.BackgroundColor3 = Color3.fromRGB(255, 206, 56)
+				speedoStroke.Color = Color3.fromRGB(255, 206, 56)
+			elseif mobileCruiseOn then
+				speedoLbl.Text = string.format("%d KTS", liveSpd)
+				speedoLbl.TextColor3 = Color3.fromRGB(168, 255, 198)
+				speedoMicroFill.BackgroundColor3 = Palette.Colors.Success
+				speedoStroke.Color = Palette.Colors.Success
+			else
+				speedoLbl.Text = string.format("%d KTS", liveSpd)
+				speedoLbl.TextColor3 = Color3.fromRGB(238, 246, 255)
+				speedoMicroFill.BackgroundColor3 = if wpIntSpd >= 0.25 then Color3.fromRGB(72, 228, 255) else Color3.fromRGB(82, 218, 255)
+				speedoStroke.Color = if wpIntSpd >= 0.25 then Color3.fromRGB(72, 228, 255) else Palette.HarborModal.BrassGold
+			end
+			speedoMicroFill.Size = UDim2.fromScale(spdFrac, 1)
 
 			if rightBoostBtn.Visible then
 				local _, bFuel, bActive = BoatMotionController.getLocalBoostStatus()

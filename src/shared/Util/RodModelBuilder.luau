@@ -984,6 +984,7 @@ local function assembleRod(
 		flareStuds += (rodLevel - 1) * 0.10
 		local flareGui = Instance.new("BillboardGui")
 		flareGui.Name = "RodStarFlare"
+		flareGui.Adornee = tipPart
 		flareGui.Size = UDim2.fromScale(flareStuds, flareStuds)
 		flareGui.StudsOffsetWorldSpace = Vector3.new(0, 0, 0)
 		flareGui.LightInfluence = 0
@@ -1462,6 +1463,11 @@ function RodModelBuilder.buildBackHolsterModel(rodId: string, rodLevel: number?)
 				w.Part1 = desc
 				w.Parent = desc
 			end
+		elseif desc:IsA("BillboardGui") and desc.Name == "RodStarFlare" then
+			local baseSz = tonumber(desc:GetAttribute("BaseSize")) or 2.0
+			local holsterSz = baseSz * 0.58
+			desc:SetAttribute("BaseSize", holsterSz)
+			desc.Size = UDim2.fromScale(holsterSz, holsterSz)
 		end
 	end
 

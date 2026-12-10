@@ -4649,8 +4649,29 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 		attachAnimatedSternFlag(visualRoot, visualContainer, CFrame.new(0, 10.95 * boatScale, 19.85 * boatScale), 1.32 * boatScale, false, true)
 	end
 
-	-- Add stern water foam wake Trail + bow water spray ParticleEmitter (driven smoothly by BoatMotionController!)
+	-- Scale physics constraint limits by hull mass/inertia so flagship RoyalSchooner holds flat pitch/roll & crisp yaw!
 	local primary = model.PrimaryPart
+	if primary then
+		local PHYS_TUNING: { [string]: { maxForce: number, maxTorque: number, resp: number } } = {
+			Rowboat = { maxForce = 1e7, maxTorque = 1e7, resp = 22 },
+			Motorboat = { maxForce = 1.6e7, maxTorque = 2.2e7, resp = 24 },
+			Trawler = { maxForce = 2.2e7, maxTorque = 3.5e7, resp = 26 },
+			SolarYacht = { maxForce = 4e7, maxTorque = 8e7, resp = 28 },
+			RoyalSchooner = { maxForce = 6e7, maxTorque = 1.5e8, resp = 32 },
+		}
+		local tuning = PHYS_TUNING[info.id] or PHYS_TUNING.Rowboat
+		local lv = primary:FindFirstChild("BoatLinVel")
+		if lv and lv:IsA("LinearVelocity") then
+			lv.MaxForce = tuning.maxForce
+		end
+		local ao = primary:FindFirstChild("BoatAlignOri")
+		if ao and ao:IsA("AlignOrientation") then
+			ao.MaxTorque = tuning.maxTorque
+			ao.Responsiveness = tuning.resp
+		end
+	end
+
+	-- Add stern water foam wake Trail + bow water spray ParticleEmitter (driven smoothly by BoatMotionController!)
 	if primary then
 		local halfW = primary.Size.X * 0.42
 		local halfL = primary.Size.Z * 0.48

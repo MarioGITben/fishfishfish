@@ -155,6 +155,8 @@ export type PlayerData = {
 }
 
 local STORE_NAME = "RunAFishingHarbor_v1"
+local OnboardingHints = require(Shared.Config.OnboardingHints)
+
 local CURRENT_SCHEMA_VERSION = 10
 local SESSION_LOCK_TIMEOUT = 180
 local AUTOSAVE_INTERVAL = 60
@@ -163,7 +165,11 @@ local MIN_SAVE_INTERVAL = 6.2 -- Respects Roblox's 6s per-key DataStore write co
 local VALID_HINT_IDS: { [string]: boolean } = {
 	SharkBump = true,
 	SharkChomp = true,
+	SkipAllTabGuides = true,
 }
+for hintId in pairs(OnboardingHints.ByHintId) do
+	VALID_HINT_IDS[hintId] = true
+end
 
 local SESSION_ID = if game.JobId ~= "" then game.JobId else ("Studio_" .. HttpService:GenerateGUID(false))
 
@@ -1763,7 +1769,14 @@ function DataService.Init()
 		if not data then
 			return
 		end
-		data.seenHints[hintId :: string] = true
+		if hintId == "SkipAllTabGuides" then
+			data.seenHints.SkipAllTabGuides = true
+			for k in pairs(OnboardingHints.ByHintId) do
+				data.seenHints[k] = true
+			end
+		else
+			data.seenHints[hintId :: string] = true
+		end
 		DataService.syncClient(player)
 	end)
 

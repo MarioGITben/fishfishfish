@@ -41,6 +41,7 @@ local WeatherAndAudioController = require(Controllers.WeatherAndAudioController)
 local NpcDialogueController = require(Controllers.NpcDialogueController)
 local MessinaTownNpcController = require(Controllers.MessinaTownNpcController)
 local MazeController = require(Controllers.MazeController)
+local TabOnboardingController = require(Controllers.TabOnboardingController)
 
 ToastQueue.Init()
 UiArrowTutorial.Init()
@@ -65,6 +66,7 @@ WeatherAndAudioController.Init()
 NpcDialogueController.Init()
 MessinaTownNpcController.Init()
 MazeController.Init()
+TabOnboardingController.Init()
 
 -- Request initial state & plot assignment from server after all controllers are mounted
 State.init()

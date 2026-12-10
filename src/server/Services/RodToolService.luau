@@ -94,7 +94,7 @@ local function setBackHolsterVisible(holster: Model, visible: boolean)
 				end
 				d.Transparency = if visible then (baseT :: number) else 1
 			end
-		elseif d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Trail") then
+		elseif d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Trail") or d:IsA("BillboardGui") then
 			d.Enabled = visible
 		elseif d:IsA("PointLight") then
 			d.Enabled = visible
