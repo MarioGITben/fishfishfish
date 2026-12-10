@@ -210,6 +210,16 @@ local sideQuestList: Frame
 local sideQuestRows: { SideQuestRow } = {}
 local sideQuestCollapsed = false
 local sideQuestUserToggled = false
+local sideMainHdrLabel: TextLabel? = nil
+local sideMainPrevBtn: TextButton? = nil
+local sideMainNextBtn: TextButton? = nil
+local sideMainDotsLabel: TextLabel? = nil
+local sideMainSlotIndex = 1
+local sideMainManualHoldUntil = 0
+local sideMainLastRotateAt = os.clock()
+local sideMainQuestTargetId: "Tutorial" | "HarborStory" | "MessinaCompany" = "HarborStory"
+local sideMainLastReadySig = ""
+local refreshSideQuestTrackerFn: ((any) -> ())? = nil
 
 -- Right-Side Settings Drawer
 local settingsPanel: SidePanel.SidePanelHandle
@@ -2006,7 +2016,23 @@ local function computeMissionsSignature(state: any): string
 	local bId = if type(state.bounty) == "table" then tostring(state.bounty.fishId or "") else ""
 	local dId = tostring(workspace:GetAttribute("InDemandFishId") or "")
 	local bonusBit = if state.dailyAllMissionsBonusClaimed == true then "1" else "0"
-	return string.format("s%d:%d|L%d|q%d:%s|cq%d:%s|%s|dc%s|b%s|d%s", curStepIdx, curProg, lvl, sqIdx, sqSig, cqIdx, cqSig, table.concat(mParts, ","), bonusBit, bId, dId)
+	return string.format(
+		"s%d:%d|L%d|q%d:%s|cq%d:%s|%s|dc%s|b%s|d%s|tab:%s:%s:%s",
+		curStepIdx,
+		curProg,
+		lvl,
+		sqIdx,
+		sqSig,
+		cqIdx,
+		cqSig,
+		table.concat(mParts, ","),
+		bonusBit,
+		bId,
+		dId,
+		tostring(mState.activeMissionTab),
+		tostring(mState.selectedQuestlineId or ""),
+		tostring(mState.missionSearchQuery)
+	)
 end
 
 -- Rebuild dynamic Missions Panel: 5-Step Tutorial + 11 Progressive Harbor Chapters (or "Next Quest: ???") + 3 Repeatable Missions + Bounty + In-Demand!
@@ -2320,6 +2346,22 @@ local function rebuildMissionsPanel(state: any)
 		end
 	end
 
+	local searchQ = string.lower(string.gsub(mState.missionSearchQuery or "", "^%s*(.-)%s*$", "%1"))
+	local NPC_NAMES: { [string]: string } = {
+		HarbormasterBarnaby = "Harbormaster Barnaby",
+		CaptainMaris = "Captain Maris",
+		OldAnglerSal = "Old Angler Sal",
+		DirectorLorenzo = "Director Lorenzo",
+		KeeperElena = "Keeper Elena",
+		ExplorerSofia = "Explorer Sofia",
+	}
+	local function matchesMissionQuery(haystack: string): boolean
+		if searchQ == "" then
+			return true
+		end
+		return string.find(string.lower(haystack), searchQ, 1, true) ~= nil
+	end
+
 	local showBreadcrumb = (mState.activeMissionTab == "Questlines" and mState.selectedQuestlineId ~= nil)
 	mState.missionBreadcrumbBar.Visible = showBreadcrumb
 	mState.missionsScroll.Position = UDim2.new(0, 0, 0, if showBreadcrumb then 56 else 22)
@@ -2346,11 +2388,16 @@ local function rebuildMissionsPanel(state: any)
 
 			if hasTut then
 				local curTut = QuestConfig.Steps[curStepIdx]
-				local tutRw = {
-					{ label = "💰 Coins", value = "+" .. Format.money(curTut.rewardMoney), color = Color3.fromRGB(116, 236, 168) },
-					{ label = "⭐ XP", value = tostring(curTut.rewardXp or 0) .. " XP", color = Color3.fromRGB(168, 226, 255) },
-				}
-				addSelectableMissionCard({
+				local tutHay = "harbor basics tutorial " .. curTut.title .. " " .. curTut.prompt
+				for _, stStep in ipairs(QuestConfig.Steps) do
+					tutHay ..= " " .. stStep.title .. " " .. stStep.prompt
+				end
+				if matchesMissionQuery(tutHay) then
+					local tutRw = {
+						{ label = "💰 Coins", value = "+" .. Format.money(curTut.rewardMoney), color = Color3.fromRGB(116, 236, 168) },
+						{ label = "⭐ XP", value = tostring(curTut.rewardXp or 0) .. " XP", color = Color3.fromRGB(168, 226, 255) },
+					}
+					addSelectableMissionCard({
 					key = "QL_Tutorial",
 					order = 1,
 					height = 84,
@@ -2385,6 +2432,7 @@ local function rebuildMissionsPanel(state: any)
 						end,
 					},
 				})
+				end
 			end
 
 			local totalCh = #QuestConfig.StoryQuests
@@ -2404,6 +2452,11 @@ local function rebuildMissionsPanel(state: any)
 					{ label = "🦪 Pearls", value = "+" .. tostring(activeSq.rewardPearls), color = Color3.fromRGB(224, 182, 255) },
 				}
 				else {}
+			local storyHay = "harbor island story " .. sqTitle
+			for _, q in ipairs(QuestConfig.StoryQuests) do
+				storyHay ..= " " .. q.title .. " " .. q.prompt .. " " .. (if q.npcId then (NPC_NAMES[q.npcId] or q.npcId) else "")
+			end
+			if matchesMissionQuery(storyHay) then
 			addSelectableMissionCard({
 				key = "QL_HarborStory",
 				order = 2,
@@ -2445,6 +2498,7 @@ local function rebuildMissionsPanel(state: any)
 					end,
 				},
 			})
+			end
 
 			local totalCq = #QuestConfig.CompanyQuests
 			local cqProg, cqTarget, cqReady = 0, 1, false
@@ -2459,6 +2513,11 @@ local function rebuildMissionsPanel(state: any)
 					{ label = "🦪 Pearls", value = "+" .. tostring(activeCq.rewardPearls), color = Color3.fromRGB(224, 182, 255) },
 				}
 				else {}
+			local cqHay = "messina trading co island contracts " .. cqTitle
+			for _, q in ipairs(QuestConfig.CompanyQuests) do
+				cqHay ..= " " .. q.title .. " " .. q.prompt .. " " .. (if q.npcId then (NPC_NAMES[q.npcId] or q.npcId) else "")
+			end
+			if matchesMissionQuery(cqHay) then
 			addSelectableMissionCard({
 				key = "QL_MessinaCompany",
 				order = 3,
@@ -2500,6 +2559,7 @@ local function rebuildMissionsPanel(state: any)
 					end,
 				},
 			})
+			end
 		elseif mState.selectedQuestlineId == "Tutorial" then
 			if missionsPanel.headerBadgeLabel then
 				missionsPanel.headerBadgeLabel.Text = string.format("  Harbor Tutorial • Step %d/%d  ", math.min(curStepIdx, #QuestConfig.Steps), #QuestConfig.Steps)
@@ -2509,6 +2569,9 @@ local function rebuildMissionsPanel(state: any)
 			mState.missionBreadcrumbFill.Size = UDim2.fromScale(math.clamp((curStepIdx - 1) / math.max(1, #QuestConfig.Steps), 0, 1), 1)
 			mState.missionLeftHeaderLbl.Text = "TUTORIAL STEPS (5)"
 			for i, step in ipairs(QuestConfig.Steps) do
+				if not matchesMissionQuery("tutorial step " .. step.title .. " " .. step.prompt) then
+					continue
+				end
 				local isDone = i < curStepIdx
 				local isActive = i == curStepIdx
 				local pVal = if isDone then step.target elseif isActive then math.min(curProg, step.target) else 0
@@ -2570,7 +2633,9 @@ local function rebuildMissionsPanel(state: any)
 			mState.missionLeftHeaderLbl.Text = if isStory then "HARBOR CHAPTERS" else "MESSINA CONTRACTS"
 
 			for idx, q in ipairs(qList) do
-				if mState.missionSearchQuery ~= "" and not string.find(string.lower(q.title .. " " .. q.prompt), mState.missionSearchQuery, 1, true) then
+				local npcStr = if q.npcId then (NPC_NAMES[q.npcId] or q.npcId) else ""
+				local islandStr = if isStory then "harbor island" else "messina trading co"
+				if not matchesMissionQuery(q.title .. " " .. q.prompt .. " " .. npcStr .. " " .. islandStr) then
 					continue
 				end
 				local isDone = idx < curIdx
@@ -2801,6 +2866,7 @@ local function rebuildMissionsPanel(state: any)
 
 		if state.bounty and FishConfig.ById[state.bounty.fishId] then
 			local f = FishConfig.ById[state.bounty.fishId]
+			if matchesMissionQuery("bounty " .. f.displayName .. " " .. tostring(f.rarity) .. " " .. tostring(f.zone)) then
 			local bMoney = state.bounty.reward or 150
 			local guideTgt = if f.zone == "CoralBay" then "CoralBayIsland" elseif f.zone == "MessinaStraits" then "MessinaIsland" else "Plot:PlotWater"
 			addSelectableMissionCard({
@@ -2841,11 +2907,12 @@ local function rebuildMissionsPanel(state: any)
 					end,
 				},
 			})
+			end
 		end
 
 		local fid = tostring(workspace:GetAttribute("InDemandFishId") or "")
 		local fInfo = FishConfig.ById[fid]
-		if fInfo then
+		if fInfo and matchesMissionQuery("hot demand market " .. fInfo.displayName .. " " .. tostring(fInfo.rarity)) then
 			addSelectableMissionCard({
 				key = "Demand_Active",
 				order = 2,
@@ -2883,6 +2950,29 @@ local function rebuildMissionsPanel(state: any)
 		end
 	end
 
+	if #mState.missionRows == 0 and searchQ ~= "" then
+		local emptyCard = ChunkyUI.createModalCard({
+			name = "EmptyMissionSearchCard",
+			size = UDim2.new(1, -4, 0, 74),
+			bgColor = Palette.HarborModal.CardDark,
+			borderColor = Palette.HarborModal.CardBorder,
+			parent = mState.missionsScroll,
+			zIndex = 27,
+			layoutOrder = 999,
+		})
+		ChunkyUI.createLabel({
+			name = "EmptyTxt",
+			text = string.format('No quests match "%s".\nClick × in the search bar to clear.', searchQ),
+			size = UDim2.new(1, -16, 1, -8),
+			position = UDim2.fromOffset(8, 4),
+			textColor = Palette.HarborModal.MutedSlate,
+			textSize = 12,
+			font = Palette.Fonts.Body,
+			parent = emptyCard.frame,
+			zIndex = 28,
+		})
+	end
+
 	applyMissionInspector(mState.selectedMissionKey or (if mState.missionRows[1] then mState.missionRows[1].key else ""))
 	mState.missionsScroll.CanvasPosition = prevCanvasPos
 	refreshUiTutorialArrow()
@@ -2897,7 +2987,7 @@ local function buildMissionsPanel()
 		headerBadgeText = "2 Active Questlines",
 		searchPlaceholder = "Search missions...",
 		onSearchChanged = function(q: string)
-			mState.missionSearchQuery = string.lower(q)
+			mState.missionSearchQuery = string.lower(string.gsub(q, "^%s*(.-)%s*$", "%1"))
 			rebuildMissionsPanel(State.get())
 		end,
 		leftRailWidth = 76,
@@ -3196,6 +3286,11 @@ local function buildMissionsPanel()
 		local isOpen = (snap.activeMenu == "Quests")
 		if isOpen and not wasQuestsOpen then
 			rebuildMissionsPanel(State.get())
+		elseif not isOpen and wasQuestsOpen then
+			mState.missionSearchQuery = ""
+			if missionsPanel and missionsPanel.searchBox then
+				missionsPanel.searchBox.Text = ""
+			end
 		end
 		wasQuestsOpen = isOpen
 	end)
@@ -4128,13 +4223,24 @@ local function updateHud(state: any)
 		local stepDef = QuestConfig.Steps[stepIdx]
 		if stepDef then
 			local p = math.min(stepDef.target, tonumber(state.questProgress) or 0)
-			return string.format("⭐ %s (%d/%d) ▼", stepDef.title, p, stepDef.target)
+			return string.format("⭐ Tutorial: %s (%d/%d) ▼", stepDef.title, p, stepDef.target)
+		end
+		if sideMainQuestTargetId == "MessinaCompany" then
+			local cqIdx = math.max(1, math.floor(tonumber(state.companyQuestIndex) or 1))
+			local cq = QuestConfig.CompanyQuests[cqIdx]
+			if cq then
+				local cp, ct, _, cLocked = QuestConfig.getCompanyProgress(cq, state)
+				if cLocked then
+					return string.format("🧭 Messina: Lv.%d ▼", cq.minLevel)
+				end
+				return string.format("🧭 Messina: %s (%d/%d) ▼", cq.shortTitle or cq.title, cp, ct)
+			end
 		end
 		local sqIdx = math.max(1, math.floor(tonumber(state.storyQuestIndex) or 1))
 		local sq = QuestConfig.StoryQuests[sqIdx]
 		if sq then
 			local sp, st = QuestConfig.getStoryProgress(sq, state)
-			return string.format("⭐ %s (%d/%d) ▼", sq.shortTitle or sq.title, sp, st)
+			return string.format("⚓ Harbor: %s (%d/%d) ▼", sq.shortTitle or sq.title, sp, st)
 		end
 		return "⭐ Daily Quests ▼"
 	end
@@ -4185,10 +4291,19 @@ local function updateHud(state: any)
 		local curStep = QuestConfig.Steps[curStepIdx]
 		local mMap = if type(state.missions) == "table" then state.missions else {}
 
-		-- 1. MAIN QUEST (Row 1): Active Tutorial Step -> Progressive Harbor Chapter -> "Next Quest: ???"
+		-- 1. ROTATING ISLAND QUEST (Row 1): Tutorial OR rotates between HARBOR QUEST (Gold) & MESSINA QUEST (Cyan)
+		type MainSlotSpec = EntrySpec & {
+			questlineId: "Tutorial" | "HarborStory" | "MessinaCompany",
+			headerText: string,
+			headerColor: Color3,
+		}
+		local mainSlots: { MainSlotSpec } = {}
 		if curStep then
 			local pVal = math.min(curStep.target, tonumber(state.questProgress) or 0)
-			table.insert(entries, {
+			table.insert(mainSlots, {
+				questlineId = "Tutorial",
+				headerText = "TUTORIAL",
+				headerColor = Palette.HudGlass.QuestMainGold,
 				id = "tut_" .. curStep.id,
 				objRich = string.format('<font color="#FFD44A"><b>%s</b></font> (%d/%d)', curStep.title, pVal, curStep.target),
 				frac = math.clamp(pVal / math.max(1, curStep.target), 0, 1),
@@ -4201,13 +4316,16 @@ local function updateHud(state: any)
 				progressKey = curStep.id .. ":" .. tostring(pVal),
 			})
 		else
+			local curLvl = math.max(1, math.floor(tonumber(state.level) or 1))
 			local sqIdx = math.max(1, math.floor(tonumber(state.storyQuestIndex) or 1))
 			local sq = QuestConfig.StoryQuests[sqIdx]
 			if sq then
-				local curLvl = math.max(1, math.floor(tonumber(state.level) or 1))
 				local sqProg, sqTarget, sqReady, sqLocked = QuestConfig.getStoryProgress(sq, state)
 				if sqLocked then
-					table.insert(entries, {
+					table.insert(mainSlots, {
+						questlineId = "HarborStory",
+						headerText = "HARBOR QUEST",
+						headerColor = Palette.HudGlass.QuestMainGold,
 						id = "sq_lock_" .. sq.id,
 						objRich = string.format('<font color="#D2A8FF"><b>🔒 Reach Lv.%d</b></font> (%d/%d)', sq.minLevel, curLvl, sq.minLevel),
 						rewardRichOverride = string.format('<font color="#C8D6EA">Unlocks: <b>%s</b></font>', sq.shortTitle),
@@ -4222,7 +4340,10 @@ local function updateHud(state: any)
 						progressKey = sq.id .. ":L" .. tostring(curLvl),
 					})
 				else
-					table.insert(entries, {
+					table.insert(mainSlots, {
+						questlineId = "HarborStory",
+						headerText = "HARBOR QUEST",
+						headerColor = Palette.HudGlass.QuestMainGold,
 						id = "sq_" .. sq.id,
 						objRich = string.format('<font color="#FFD44A"><b>Ch.%d %s</b></font> (%d/%d)', sq.chapter, sq.shortTitle, sqProg, sqTarget),
 						barColor = if sqReady then Color3.fromRGB(78, 236, 126) else Color3.fromRGB(255, 206, 74),
@@ -4237,10 +4358,13 @@ local function updateHud(state: any)
 					})
 				end
 			else
-				table.insert(entries, {
+				table.insert(mainSlots, {
+					questlineId = "HarborStory",
+					headerText = "HARBOR QUEST",
+					headerColor = Palette.HudGlass.QuestMainGold,
 					id = "sq_mystery_done",
-					objRich = '<font color="#FFE066"><b>Next Quest: ???</b></font>',
-					rewardRichOverride = '<font color="#D4C6F8">All Chapters Complete • Coming Soon</font>',
+					objRich = '<font color="#FFE066"><b>All Harbor Chapters Done!</b></font>',
+					rewardRichOverride = '<font color="#D4C6F8">Check Messina & Dailies</font>',
 					barColor = Color3.fromRGB(216, 166, 255),
 					frac = 1,
 					ready = false,
@@ -4252,34 +4376,95 @@ local function updateHud(state: any)
 					progressKey = "sq_mystery_done",
 				})
 			end
+
+			local cqIdx = math.max(1, math.floor(tonumber(state.companyQuestIndex) or 1))
+			local cq = QuestConfig.CompanyQuests[cqIdx]
+			if cq then
+				local cqProg, cqTarget, cqReady, cqLocked = QuestConfig.getCompanyProgress(cq, state)
+				if cqLocked then
+					table.insert(mainSlots, {
+						questlineId = "MessinaCompany",
+						headerText = "MESSINA QUEST",
+						headerColor = Color3.fromRGB(84, 220, 255),
+						id = "cq_lock_" .. cq.id,
+						objRich = string.format('<font color="#7CE4FF"><b>🔒 Reach Lv.%d</b></font> (%d/%d)', cq.minLevel, curLvl, cq.minLevel),
+						rewardRichOverride = string.format('<font color="#B8ECFF">Unlocks: <b>%s</b></font>', cq.shortTitle),
+						barColor = Color3.fromRGB(72, 186, 232),
+						frac = math.clamp(curLvl / math.max(1, cq.minLevel), 0, 1),
+						ready = false,
+						money = cq.rewardMoney,
+						xp = cq.rewardXp,
+						pearls = cq.rewardPearls,
+						actionKind = "OpenQuests",
+						missionId = nil,
+						progressKey = cq.id .. ":L" .. tostring(curLvl),
+					})
+				else
+					table.insert(mainSlots, {
+						questlineId = "MessinaCompany",
+						headerText = "MESSINA QUEST",
+						headerColor = Color3.fromRGB(84, 220, 255),
+						id = "cq_" .. cq.id,
+						objRich = string.format('<font color="#54DCFF"><b>Co.%d %s</b></font> (%d/%d)', cq.chapter, cq.shortTitle, cqProg, cqTarget),
+						barColor = if cqReady then Color3.fromRGB(78, 236, 126) else Color3.fromRGB(72, 212, 255),
+						frac = math.clamp(cqProg / math.max(1, cqTarget), 0, 1),
+						ready = cqReady,
+						money = cq.rewardMoney,
+						xp = cq.rewardXp,
+						pearls = cq.rewardPearls,
+						actionKind = if cqReady then "ClaimCompanyQuest" else "OpenQuests",
+						missionId = cq.id,
+						progressKey = cq.id .. ":" .. tostring(cqProg),
+					})
+				end
+			end
 		end
 
-		-- 1B. MESSINA COMPANY CONTRACT (Shows in tracker once Lv.12+ or started, replacing 3rd daily slot!)
-		local curLvlNow = math.max(1, math.floor(tonumber(state.level) or 1))
-		local cqIdx = math.max(1, math.floor(tonumber(state.companyQuestIndex) or 1))
-		local cq = QuestConfig.CompanyQuests[cqIdx]
-		local showCompanyInTracker = (curStep == nil) and cq ~= nil and (curLvlNow >= 12 or cqIdx > 1)
-		if showCompanyInTracker and cq then
-			local cqProg, cqTarget, cqReady = QuestConfig.getCompanyProgress(cq, state)
-			table.insert(entries, {
-				id = "cq_" .. cq.id,
-				objRich = string.format('<font color="#54DCFF"><b>⚓ %s</b></font> (%d/%d)', cq.shortTitle, cqProg, cqTarget),
-				barColor = if cqReady then Color3.fromRGB(78, 236, 126) else Color3.fromRGB(72, 212, 255),
-				frac = math.clamp(cqProg / math.max(1, cqTarget), 0, 1),
-				ready = cqReady,
-				money = cq.rewardMoney,
-				xp = cq.rewardXp,
-				pearls = cq.rewardPearls,
-				actionKind = if cqReady then "ClaimCompanyQuest" else "OpenQuests",
-				missionId = cq.id,
-				progressKey = cq.id .. ":" .. tostring(cqProg),
-			})
+		if #mainSlots > 0 then
+			local readySig = ""
+			for sIdx, slot in ipairs(mainSlots) do
+				if slot.ready then
+					readySig ..= slot.id .. ";"
+				end
+			end
+			if readySig ~= "" and readySig ~= sideMainLastReadySig then
+				for sIdx, slot in ipairs(mainSlots) do
+					if slot.ready then
+						sideMainSlotIndex = sIdx
+						break
+					end
+				end
+			end
+			sideMainLastReadySig = readySig
+			if sideMainSlotIndex > #mainSlots or sideMainSlotIndex < 1 then
+				sideMainSlotIndex = 1
+			end
+			local chosenMain = mainSlots[sideMainSlotIndex]
+			sideMainQuestTargetId = chosenMain.questlineId
+			if sideMainHdrLabel then
+				sideMainHdrLabel.Text = chosenMain.headerText
+				sideMainHdrLabel.TextColor3 = chosenMain.headerColor
+			end
+			local multi = (#mainSlots > 1)
+			if sideMainPrevBtn then
+				sideMainPrevBtn.Visible = multi
+			end
+			if sideMainNextBtn then
+				sideMainNextBtn.Visible = multi
+			end
+			if sideMainDotsLabel then
+				sideMainDotsLabel.Visible = multi
+				if multi then
+					sideMainDotsLabel.Text = if sideMainSlotIndex == 1 then "● ○" else "○ ●"
+				end
+			end
+			table.insert(entries, chosenMain)
 		end
 
-		-- 2. DAILY QUESTS (Remaining slots up to 4 rows total):
+		-- 2. DAILY QUESTS (All 3 always visible underneath the rotating Island Quest!)
 		local cMap = if type(state.missionCompletions) == "table" then state.missionCompletions else {}
 		local maxDaily = QuestConfig.MaxDailyRepeats
-		local dailyLimit = if showCompanyInTracker then 2 else 3
+		local dailyLimit = 3
 		for idx = 1, dailyLimit do
 			local m = QuestConfig.RepeatableMissions[idx]
 			if m then
@@ -4352,6 +4537,8 @@ local function updateHud(state: any)
 	end
 
 	-- Unified Menu Badges (Index claimables + Mission claimables + Daily Reward ready + active tutorial indicator!)
+	-- Helper so HUD update + manual/auto rotation both call the same tracker updater
+	refreshSideQuestTrackerFn = updateSideQuestTracker
 	updateSideQuestTracker(state)
 	local claimableIdx = IndexController.getClaimableCount(state)
 	local claimableMiss = HudController.getClaimableMissionCount(state)
@@ -5451,6 +5638,72 @@ function HudController.Init()
 	sqLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	sqLayout.Parent = sideQuestList
 
+	local mainHdrRow = Instance.new("Frame")
+	mainHdrRow.Name = "MainQuestHeaderRow"
+	mainHdrRow.Size = UDim2.new(1, 0, 0, 17)
+	mainHdrRow.BackgroundTransparency = 1
+	mainHdrRow.LayoutOrder = 1
+	mainHdrRow.ZIndex = 13
+	mainHdrRow.Parent = sideQuestList
+
+	local mainHdrLbl = Instance.new("TextLabel")
+	mainHdrLbl.Name = "MainQuestHeader"
+	mainHdrLbl.Size = UDim2.new(1, -66, 1, 0)
+	mainHdrLbl.BackgroundTransparency = 1
+	mainHdrLbl.Text = "HARBOR QUEST"
+	mainHdrLbl.TextColor3 = G.QuestMainGold
+	mainHdrLbl.TextSize = 11
+	mainHdrLbl.FontFace = Palette.Fonts.Body
+	mainHdrLbl.TextXAlignment = Enum.TextXAlignment.Left
+	mainHdrLbl.ZIndex = 13
+	mainHdrLbl.Parent = mainHdrRow
+	ChunkyUI.addTextStroke(mainHdrLbl, 1.2, Color3.fromRGB(8, 12, 22))
+	sideMainHdrLabel = mainHdrLbl
+
+	local function makeCycleBtn(name: string, txt: string, posX: number, delta: number): TextButton
+		local b = Instance.new("TextButton")
+		b.Name = name
+		b.Size = UDim2.fromOffset(16, 15)
+		b.Position = UDim2.new(1, posX, 0.5, 0)
+		b.AnchorPoint = Vector2.new(1, 0.5)
+		b.BackgroundColor3 = Color3.fromRGB(22, 42, 66)
+		b.BackgroundTransparency = 0.25
+		b.BorderSizePixel = 0
+		b.Text = txt
+		b.TextColor3 = Color3.fromRGB(226, 240, 255)
+		b.TextSize = 10
+		b.FontFace = Palette.Fonts.Body
+		b.Visible = false
+		b.ZIndex = 14
+		b.Parent = mainHdrRow
+		b.Activated:Connect(function()
+			EffectsController.playSound("UiClick")
+			sideMainSlotIndex = if sideMainSlotIndex == 1 then 2 else 1
+			sideMainManualHoldUntil = os.clock() + 14.0
+			sideMainLastRotateAt = os.clock()
+			if refreshSideQuestTrackerFn then
+				refreshSideQuestTrackerFn(State.get())
+			end
+		end)
+		return b
+	end
+	sideMainPrevBtn = makeCycleBtn("PrevQuestBtn", "◀", -44, -1)
+	local dotsLbl = Instance.new("TextLabel")
+	dotsLbl.Name = "QuestRotateDots"
+	dotsLbl.Size = UDim2.fromOffset(26, 15)
+	dotsLbl.Position = UDim2.new(1, -18, 0.5, 0)
+	dotsLbl.AnchorPoint = Vector2.new(1, 0.5)
+	dotsLbl.BackgroundTransparency = 1
+	dotsLbl.Text = "● ○"
+	dotsLbl.TextColor3 = Color3.fromRGB(192, 218, 246)
+	dotsLbl.TextSize = 9
+	dotsLbl.FontFace = Palette.Fonts.Body
+	dotsLbl.Visible = false
+	dotsLbl.ZIndex = 14
+	dotsLbl.Parent = mainHdrRow
+	sideMainDotsLabel = dotsLbl
+	sideMainNextBtn = makeCycleBtn("NextQuestBtn", "▶", 0, 1)
+
 	local function makeSectionHdr(name: string, text: string, col: Color3, layOrder: number)
 		local hdr = Instance.new("TextLabel")
 		hdr.Name = name
@@ -5466,8 +5719,28 @@ function HudController.Init()
 		hdr.Parent = sideQuestList
 		ChunkyUI.addTextStroke(hdr, 1.2, Color3.fromRGB(8, 12, 22))
 	end
-	makeSectionHdr("MainQuestHeader", "MAIN QUEST", G.QuestMainGold, 1)
 	makeSectionHdr("DailyQuestHeader", "DAILY QUESTS", G.QuestDailyCyan, 3)
+
+	-- Auto-rotate HARBOR QUEST <-> MESSINA QUEST every 7s when expanded & unpaused
+	task.spawn(function()
+		while sideQuestFrame and sideQuestFrame.Parent do
+			task.wait(1.0)
+			local now = os.clock()
+			if (not sideQuestCollapsed)
+				and (not UIState.get().hudDimmed)
+				and (now >= sideMainManualHoldUntil)
+				and ((now - sideMainLastRotateAt) >= 7.0)
+				and sideMainNextBtn
+				and sideMainNextBtn.Visible
+			then
+				sideMainLastRotateAt = now
+				sideMainSlotIndex = if sideMainSlotIndex == 1 then 2 else 1
+				if refreshSideQuestTrackerFn then
+					refreshSideQuestTrackerFn(State.get())
+				end
+			end
+		end
+	end)
 
 	-- Row 1 = Main Quest (LayoutOrder 2); Rows 2..4 = All 3 Daily Quests (LayoutOrders 4, 5, 6)!
 	local rowOrders = { 2, 4, 5, 6 }
@@ -5583,7 +5856,15 @@ function HudController.Init()
 				Net.get("ClaimMission"):FireServer(rowEntry.missionId)
 			else
 				EffectsController.playSound("UiClick")
+				if i == 1 then
+					mState.activeMissionTab = "Questlines"
+					mState.selectedQuestlineId = sideMainQuestTargetId
+					mState.selectedMissionKey = nil
+				end
 				UIState.openMenu("Quests")
+				if i == 1 then
+					rebuildMissionsPanel(State.get())
+				end
 			end
 		end)
 	end

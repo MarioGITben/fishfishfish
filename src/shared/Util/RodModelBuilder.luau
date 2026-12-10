@@ -665,6 +665,23 @@ local function assembleRod(
 		-- 3. HANDCRAFTED SPINNING OR TOP-MOUNTED BAITCASTER REEL!
 		------------------------------------------------------------------------
 		local lineMat = if theme.reelLineNeon then Enum.Material.Neon else Enum.Material.SmoothPlastic
+		local function createPivotJoint(parentPart: BasePart, pivotName: string, jointName: string, relToRootCF: CFrame): BasePart
+			local pivot = makeVoxelPart(pivotName, Vector3.new(0.12, 0.12, 0.12), theme.reelMetal, Enum.Material.SmoothPlastic, anchored)
+			pivot.Transparency = 1
+			pivot.CFrame = root.CFrame * relToRootCF
+			pivot.Parent = parent
+			if not anchored then
+				local j = Instance.new("Motor6D")
+				j.Name = jointName
+				j.Part0 = parentPart
+				j.Part1 = pivot
+				j.C0 = parentPart.CFrame:ToObjectSpace(pivot.CFrame)
+				j.C1 = CFrame.new()
+				j.Parent = pivot
+			end
+			return pivot
+		end
+
 		if isBaitcaster then
 			-- Under-seat Trigger Finger Hook (classic offshore casting rod!)
 			attachPart(root, makeVoxelPart("CastingTrigger", Vector3.new(0.14, 0.34, 0.16), theme.seatColor, Enum.Material.SmoothPlastic, anchored), CFrame.new(0, -0.28, seatZ + 0.06) * CFrame.Angles(math.rad(-22), 0, 0), parent, anchored)
@@ -678,11 +695,16 @@ local function assembleRod(
 			attachPart(root, makeVoxelPart("ReelSpoolCore", Vector3.new(0.36, 0.36, 0.36), theme.reelLine, lineMat, anchored), CFrame.new(0, ry, seatZ - 0.04), parent, anchored)
 			attachPart(root, makeVoxelPart("ReelSpoolFrame", Vector3.new(0.42, 0.12, 0.42), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0, ry - 0.20, seatZ - 0.04), parent, anchored)
 			attachPart(root, makeVoxelPart("StarDrag", Vector3.new(0.10, 0.30, 0.30), theme.wrapAccent, Enum.Material.Metal, anchored), CFrame.new(0.42, ry, seatZ + 0.04), parent, anchored)
-			attachPart(root, makeVoxelPart("PowerCrankBar", Vector3.new(0.10, 0.12, 0.86), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0.50, ry, seatZ + 0.04) * CFrame.Angles(math.rad(28), 0, 0), parent, anchored)
-			attachPart(root, makeVoxelPart("PowerKnobA", Vector3.new(0.22, 0.22, 0.24), Color3.fromRGB(46, 52, 62), Enum.Material.SmoothPlastic, anchored), CFrame.new(0.58, ry + 0.22, seatZ - 0.30), parent, anchored)
-			attachPart(root, makeVoxelPart("PowerKnobACap", Vector3.new(0.24, 0.14, 0.14), theme.wrapAccent, Enum.Material.SmoothPlastic, anchored), CFrame.new(0.62, ry + 0.22, seatZ - 0.30), parent, anchored)
-			attachPart(root, makeVoxelPart("PowerKnobB", Vector3.new(0.22, 0.22, 0.24), Color3.fromRGB(46, 52, 62), Enum.Material.SmoothPlastic, anchored), CFrame.new(0.58, ry - 0.22, seatZ + 0.38), parent, anchored)
-			attachPart(root, makeVoxelPart("PowerKnobBCap", Vector3.new(0.24, 0.14, 0.14), theme.wrapAccent, Enum.Material.SmoothPlastic, anchored), CFrame.new(0.62, ry - 0.22, seatZ + 0.38), parent, anchored)
+			local crankPivotCF = CFrame.new(0.46, ry, seatZ + 0.04)
+			local crankPivot = if not anchored then createPivotJoint(root, "ReelCrankPivot", "ReelCrankJoint", crankPivotCF) else root
+			local function crankRel(cf: CFrame): CFrame
+				return if not anchored then crankPivotCF:ToObjectSpace(cf) else cf
+			end
+			attachPart(crankPivot, makeVoxelPart("PowerCrankBar", Vector3.new(0.10, 0.12, 0.86), theme.reelMetal, Enum.Material.Metal, anchored), crankRel(CFrame.new(0.50, ry, seatZ + 0.04) * CFrame.Angles(math.rad(28), 0, 0)), parent, anchored)
+			attachPart(crankPivot, makeVoxelPart("PowerKnobA", Vector3.new(0.22, 0.22, 0.24), Color3.fromRGB(46, 52, 62), Enum.Material.SmoothPlastic, anchored), crankRel(CFrame.new(0.58, ry + 0.22, seatZ - 0.30)), parent, anchored)
+			attachPart(crankPivot, makeVoxelPart("PowerKnobACap", Vector3.new(0.24, 0.14, 0.14), theme.wrapAccent, Enum.Material.SmoothPlastic, anchored), crankRel(CFrame.new(0.62, ry + 0.22, seatZ - 0.30)), parent, anchored)
+			attachPart(crankPivot, makeVoxelPart("PowerKnobB", Vector3.new(0.22, 0.22, 0.24), Color3.fromRGB(46, 52, 62), Enum.Material.SmoothPlastic, anchored), crankRel(CFrame.new(0.58, ry - 0.22, seatZ + 0.38)), parent, anchored)
+			attachPart(crankPivot, makeVoxelPart("PowerKnobBCap", Vector3.new(0.24, 0.14, 0.14), theme.wrapAccent, Enum.Material.SmoothPlastic, anchored), crankRel(CFrame.new(0.62, ry - 0.22, seatZ + 0.38)), parent, anchored)
 		else
 			-- UNDER-MOUNTED (-Y) Heavy-Duty Handcrafted Spinning Reel (Wooden Pier / Teal / Captain / Golden Brick)!
 			local ry = -0.68
@@ -695,8 +717,13 @@ local function assembleRod(
 			attachPart(root, makeVoxelPart("SpoolFlangeFront", Vector3.new(0.44, 0.44, 0.10), theme.reelMetal, Enum.Material.Metal, anchored, 0.14), CFrame.new(0, ry + 0.04, rz - 0.46), parent, anchored)
 			attachPart(root, makeVoxelPart("BailWire", Vector3.new(0.50, 0.07, 0.34), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0, ry + 0.26, rz - 0.24), parent, anchored)
 			attachPart(root, makeVoxelPart("CrankHub", Vector3.new(0.16, 0.18, 0.18), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0.24, ry, rz + 0.16), parent, anchored)
-			attachPart(root, makeVoxelPart("CrankArm", Vector3.new(0.08, 0.42, 0.10), theme.reelMetal, Enum.Material.Metal, anchored), CFrame.new(0.34, ry - 0.16, rz + 0.22) * CFrame.Angles(math.rad(-22), 0, 0), parent, anchored)
-			attachPart(root, makeVoxelPart("CrankKnob", Vector3.new(0.22, 0.16, 0.18), theme.buttColor, Enum.Material.SmoothPlastic, anchored), CFrame.new(0.44, ry - 0.34, rz + 0.28), parent, anchored)
+			local crankPivotCF = CFrame.new(0.24, ry, rz + 0.16)
+			local crankPivot = if not anchored then createPivotJoint(root, "ReelCrankPivot", "ReelCrankJoint", crankPivotCF) else root
+			local function crankRel(cf: CFrame): CFrame
+				return if not anchored then crankPivotCF:ToObjectSpace(cf) else cf
+			end
+			attachPart(crankPivot, makeVoxelPart("CrankArm", Vector3.new(0.08, 0.42, 0.10), theme.reelMetal, Enum.Material.Metal, anchored), crankRel(CFrame.new(0.34, ry - 0.16, rz + 0.22) * CFrame.Angles(math.rad(-22), 0, 0)), parent, anchored)
+			attachPart(crankPivot, makeVoxelPart("CrankKnob", Vector3.new(0.22, 0.16, 0.18), theme.buttColor, Enum.Material.SmoothPlastic, anchored), crankRel(CFrame.new(0.44, ry - 0.34, rz + 0.28)), parent, anchored)
 		end
 	end
 
@@ -730,6 +757,8 @@ local function assembleRod(
 
 	local segBlankCFs: { CFrame } = {}
 	local segBlankParts: { BasePart } = {}
+	local stageRoot: BasePart = root
+	local stageRootRelCF = CFrame.new()
 
 	for sIdx = 1, 4 do
 		local sLen = segLens[sIdx]
@@ -738,6 +767,29 @@ local function assembleRod(
 		local segStart = curCF * CFrame.Angles(pitch, 0, 0)
 		local segMidCF = segStart * CFrame.new(0, 0, -sLen * 0.5)
 		table.insert(segBlankCFs, segMidCF)
+
+		-- Articulated Motor6D flex joint at the base of stages 2, 3, and 4 on playable held rods!
+		if sIdx >= 2 and not anchored then
+			local flexPivot = makeVoxelPart("RodFlexPivot_" .. tostring(sIdx - 1), Vector3.new(0.10, 0.10, 0.10), theme.ferruleColor, Enum.Material.SmoothPlastic, false)
+			flexPivot.Transparency = 1
+			flexPivot.CFrame = root.CFrame * segStart
+			flexPivot.Parent = parent
+
+			local flexJoint = Instance.new("Motor6D")
+			flexJoint.Name = "RodFlex_" .. tostring(sIdx - 1)
+			flexJoint.Part0 = stageRoot
+			flexJoint.Part1 = flexPivot
+			flexJoint.C0 = stageRoot.CFrame:ToObjectSpace(flexPivot.CFrame)
+			flexJoint.C1 = CFrame.new()
+			flexJoint.Parent = flexPivot
+
+			stageRoot = flexPivot
+			stageRootRelCF = segStart
+		end
+
+		local function stageRel(cf: CFrame): CFrame
+			return if not anchored then stageRootRelCF:ToObjectSpace(cf) else cf
+		end
 
 		-- Split each stage into 2 crisp voxel grain/pattern sub-bands so wood grain, terracotta bricks, & prismatic facets really pop!
 		for sub = 0, 1 do
@@ -758,9 +810,9 @@ local function assembleRod(
 				end
 			end
 			local blankPart = attachPart(
-				root,
+				stageRoot,
 				makeVoxelPart(string.format("Blank_%d_%d", sIdx, sub), Vector3.new(sW, sW, subLen), col, mat, anchored),
-				subCenter,
+				stageRel(subCenter),
 				parent,
 				anchored
 			)
@@ -811,18 +863,18 @@ local function assembleRod(
 		local segEnd = segStart * CFrame.new(0, 0, -sLen)
 		if sIdx < 4 then
 			attachPart(
-				root,
+				stageRoot,
 				makeVoxelPart("Ferrule_" .. sIdx, Vector3.new(sW + 0.065, sW + 0.065, 0.16), theme.ferruleColor, theme.ferruleMat, anchored, 0.15),
-				segEnd,
+				stageRel(segEnd),
 				parent,
 				anchored
 			)
 			if isPrismatic then
 				-- Blueprint gold side-tabs locking each crystal segment
 				attachPart(
-					root,
+					stageRoot,
 					makeVoxelPart("PrismCollarTabs_" .. sIdx, Vector3.new(sW + 0.14, sW * 0.65, 0.09), Color3.fromRGB(255, 224, 96), Enum.Material.Metal, anchored, 0.18),
-					segEnd,
+					stageRel(segEnd),
 					parent,
 					anchored
 				)
@@ -832,7 +884,7 @@ local function assembleRod(
 		-- Stepped Line Guide near the upper portion of each blank stage!
 		local guideCF = segStart * CFrame.new(0, 0, -sLen * 0.78)
 		local ringScale = 1.15 - (sIdx - 1) * 0.22
-		buildLineGuide(root, parent, anchored, "Guide_" .. sIdx, guideCF, guideDirY, ringScale, theme, isBaitcaster, glowGuides or isPrismatic)
+		buildLineGuide(stageRoot, parent, anchored, "Guide_" .. sIdx, stageRel(guideCF), guideDirY, ringScale, theme, isBaitcaster, glowGuides or isPrismatic)
 
 		curCF = segEnd
 	end
@@ -843,19 +895,22 @@ local function assembleRod(
 	local tipGlow = (rodLevel >= 3) or isGold or isPrismatic
 	local tipMat = if tipGlow then Enum.Material.Neon else (theme.ferruleMat or Enum.Material.Metal)
 	local tipCol = if isPrismatic then Color3.fromRGB(255, 232, 108) elseif rodLevel >= 3 then theme.glowColor else theme.tipColor
+	local tipRel = function(cf: CFrame): CFrame
+		return if not anchored then stageRootRelCF:ToObjectSpace(cf) else cf
+	end
 
 	-- Metal sleeve capping the rod tip
 	attachPart(
-		root,
+		stageRoot,
 		makeVoxelPart("TipSleeve", Vector3.new(0.14, 0.14, 0.22), theme.tipColor, Enum.Material.Metal, anchored, 0.15),
-		curCF * CFrame.new(0, 0, -0.06),
+		tipRel(curCF * CFrame.new(0, 0, -0.06)),
 		parent,
 		anchored
 	)
 
 	-- Required `Tip` Part + `RodTip` Attachment (used by EffectsController.getRodTipAttachment!)
 	local tipPart = makeVoxelPart("Tip", Vector3.new(0.18, 0.18, 0.18), tipCol, tipMat, anchored, 0.1)
-	attachPart(root, tipPart, curCF * CFrame.new(0, if isPrismatic then 0 else guideDirY * 0.07, -0.22), parent, anchored)
+	attachPart(stageRoot, tipPart, tipRel(curCF * CFrame.new(0, if isPrismatic then 0 else guideDirY * 0.07, -0.22)), parent, anchored)
 
 	-- Iconic 3D Sculpted 4-Point Golden Starburst Finial on PrismaticIndexRod (matches blueprint crown!)
 	if isPrismatic then

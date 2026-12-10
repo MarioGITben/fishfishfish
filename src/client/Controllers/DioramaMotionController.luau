@@ -1790,21 +1790,21 @@ function DioramaMotionController.Init()
 			local wHMult, _, wSMult = WhirlpoolMath.getWeatherWaveScale(wIdNow)
 			local srvT = workspace:GetServerTimeNow()
 
-			-- 3A. Travelling 3D Ocean Wave Swell Ridges & Whitecap Foam (all-island masked, zero land clipping!)
+			-- 3A. Travelling Sculpted 3D Ocean Wave Swell Ridges, Shoulders & Whitecap Foam (all-island masked, zero land clipping!)
 			local hx = camPos.X - (-134)
 			local hz = camPos.Z
 			local camHarborDist = math.sqrt(hx * hx + hz * hz)
 			local waveFolder = workspace.CurrentCamera and workspace.CurrentCamera:FindFirstChild("OceanWaveCrests") :: Folder?
-			local desiredPool = if perfTier >= 2 then 10 elseif perfTier == 1 then 20 else 36
+			local desiredPool = if perfTier >= 2 then 12 elseif perfTier == 1 then 24 else 42
 
-			if camHarborDist > 260 then
+			if camHarborDist > 95 then
 				if not waveFolder and workspace.CurrentCamera then
 					local nf = Instance.new("Folder")
 					nf.Name = "OceanWaveCrests"
 					nf.Parent = workspace.CurrentCamera
 					waveFolder = nf
-					-- Build max 36 reusable sculpted wave swell + whitecap foam pairs once (CanCollide/Query/Touch/Shadow = false!)
-					for idx = 1, 36 do
+					-- Build max 42 reusable sculpted 3-layer wave swell + shoulder + whitecap foam sets once
+					for idx = 1, 42 do
 						local sw = Instance.new("Part")
 						sw.Name = "Swell_" .. tostring(idx)
 						sw.Anchored = true
@@ -1817,9 +1817,25 @@ function DioramaMotionController.Init()
 						sw.BottomSurface = Enum.SurfaceType.Smooth
 						sw.Color = Color3.fromRGB(36, 128, 178)
 						sw.Transparency = 0.34
-						sw.Size = Vector3.new(44 + (idx % 4) * 14, 1.8, 10 + (idx % 3) * 3)
+						sw.Size = Vector3.new(44 + (idx % 4) * 14, 1.9, 11 + (idx % 3) * 3)
 						sw.CFrame = CFrame.new(0, -100, 0)
 						sw.Parent = nf
+
+						local sh = Instance.new("Part")
+						sh.Name = "Shoulder_" .. tostring(idx)
+						sh.Anchored = true
+						sh.CanCollide = false
+						sh.CanQuery = false
+						sh.CanTouch = false
+						sh.CastShadow = false
+						sh.Material = Enum.Material.SmoothPlastic
+						sh.TopSurface = Enum.SurfaceType.Smooth
+						sh.BottomSurface = Enum.SurfaceType.Smooth
+						sh.Color = Color3.fromRGB(64, 174, 218)
+						sh.Transparency = 0.42
+						sh.Size = Vector3.new(38 + (idx % 4) * 11, 0.95, 5.8 + (idx % 3) * 1.5)
+						sh.CFrame = CFrame.new(0, -100, 0)
+						sh.Parent = nf
 
 						local fm = Instance.new("Part")
 						fm.Name = "Foam_" .. tostring(idx)
@@ -1832,8 +1848,8 @@ function DioramaMotionController.Init()
 						fm.TopSurface = Enum.SurfaceType.Smooth
 						fm.BottomSurface = Enum.SurfaceType.Smooth
 						fm.Color = Color3.fromRGB(238, 248, 255)
-						fm.Transparency = 0.25
-						fm.Size = Vector3.new(34 + (idx % 4) * 10, 0.45, 3.6 + (idx % 2) * 1.4)
+						fm.Transparency = 0.22
+						fm.Size = Vector3.new(32 + (idx % 4) * 9, 0.46, 3.4 + (idx % 2) * 1.2)
 						fm.CFrame = CFrame.new(0, -100, 0)
 						fm.Parent = nf
 					end
@@ -1845,28 +1861,28 @@ function DioramaMotionController.Init()
 					local perpX, perpZ = -dirZ, dirX
 					local waveYaw = math.atan2(-dirX, -dirZ)
 					local travel = srvT * 26.0 * wSMult
-					local cellU, cellV = 76, 76
+					local cellU, cellV = 70, 70
 					local camU = camPos.X * dirX + camPos.Z * dirZ
 					local camV = camPos.X * perpX + camPos.Z * perpZ
 					local baseIU = math.floor((camU - travel) / cellU + 0.5)
 					local baseIV = math.floor(camV / cellV + 0.5)
-					local children = waveFolder:GetChildren()
-					local maxIdx = math.min(36, math.floor(#children / 2))
-					for idx = 1, maxIdx do
+					for idx = 1, 42 do
 						local sw = waveFolder:FindFirstChild("Swell_" .. tostring(idx)) :: BasePart?
+						local sh = waveFolder:FindFirstChild("Shoulder_" .. tostring(idx)) :: BasePart?
 						local fm = waveFolder:FindFirstChild("Foam_" .. tostring(idx)) :: BasePart?
-						if sw and fm then
+						if sw and sh and fm then
 							if idx > desiredPool then
 								if sw.Position.Y > -50 then
 									sw.CFrame = CFrame.new(0, -100, 0)
+									sh.CFrame = CFrame.new(0, -100, 0)
 									fm.CFrame = CFrame.new(0, -100, 0)
 								end
 								continue
 							end
-							local row = math.floor((idx - 1) / 6)
-							local col = (idx - 1) % 6
+							local row = math.floor((idx - 1) / 7)
+							local col = (idx - 1) % 7
 							local iu = baseIU + (row - 2)
-							local iv = baseIV + (col - 2)
+							local iv = baseIV + (col - 3)
 							local h = math.abs((iu * 73856093 + iv * 19349663) % 97) / 97
 							local h2 = math.abs((iu * 19349663 - iv * 83492791) % 89) / 89
 							local worldU = iu * cellU + travel + (h - 0.5) * 24
@@ -1874,37 +1890,44 @@ function DioramaMotionController.Init()
 							local wx = dirX * worldU + perpX * worldV
 							local wz = dirZ * worldU + perpZ * worldV
 
-							if WhirlpoolMath.isOverAnyIsland(wx, wz, 28) then
+							if WhirlpoolMath.isOverAnyIsland(wx, wz, 34) then
 								if sw.Position.Y > -50 then
 									sw.CFrame = CFrame.new(0, -100, 0)
+									sh.CFrame = CFrame.new(0, -100, 0)
 									fm.CFrame = CFrame.new(0, -100, 0)
 								end
 							else
 								local dxCam = wx - camPos.X
 								local dzCam = wz - camPos.Z
 								local camDist = math.sqrt(dxCam * dxCam + dzCam * dzCam)
-								local distFade = math.clamp(1 - (camDist - 165) / 65, 0, 1)
+								local distFade = math.clamp(1 - (camDist - 175) / 75, 0, 1)
 								local sample = WhirlpoolMath.sampleOceanWave(Vector3.new(wx, 0.32, wz), srvT, wIdNow)
-								local visMask = math.max(sample.openSeaMask, sample.messinaMask) * sample.pierCalmMask * distFade
-								if visMask < 0.05 or sample.crest01 < 0.34 then
+								local coastalMask = math.clamp((math.sqrt((wx + 134) ^ 2 + wz ^ 2) - 190) / 140, 0, 1) * 0.42
+								local visMask = math.max(sample.openSeaMask, sample.messinaMask, coastalMask) * sample.pierCalmMask * distFade
+								if visMask < 0.05 or sample.crest01 < 0.30 then
 									if sw.Position.Y > -50 then
 										sw.CFrame = CFrame.new(0, -100, 0)
+										sh.CFrame = CFrame.new(0, -100, 0)
 										fm.CFrame = CFrame.new(0, -100, 0)
 									end
 								else
-									local crestAmt = math.clamp((sample.crest01 - 0.34) / 0.66, 0, 1) * visMask
-									local crestH = 0.25 + math.max(0, sample.height) * 0.82 + crestAmt * 0.48 * wHMult
+									local crestAmt = math.clamp((sample.crest01 - 0.30) / 0.70, 0, 1) * visMask
+									local crestH = 0.24 + math.max(0, sample.height) * 0.88 + crestAmt * 0.56 * wHMult
 									local wy = 0.24 + crestH * 0.45
-									local pitch = math.rad(-7 * crestAmt)
+									local pitch = math.rad(-8 * crestAmt)
 									local baseCF = CFrame.new(wx, wy, wz) * CFrame.Angles(0, waveYaw, 0) * CFrame.Angles(pitch, 0, 0)
 									sw.CFrame = baseCF
-									sw.Transparency = math.clamp(0.76 - crestAmt * 0.40, 0.28, 0.88)
-									sw.Color = if wIdNow == "Storm" then Color3.fromRGB(28, 86, 128) elseif wIdNow == "Rain" then Color3.fromRGB(32, 106, 152) else Color3.fromRGB(38, 134, 186)
+									sw.Transparency = math.clamp(0.76 - crestAmt * 0.42, 0.26, 0.88)
+									sw.Color = if wIdNow == "Storm" then Color3.fromRGB(26, 82, 124) elseif wIdNow == "Rain" then Color3.fromRGB(32, 108, 156) else Color3.fromRGB(36, 138, 192)
 
-									local showFoam = ((sample.crest01 > 0.56) or (wIdNow == "Storm" and sample.crest01 > 0.42)) and distFade > 0.15
+									sh.CFrame = baseCF * CFrame.new(0, sw.Size.Y * 0.34, -1.0) * CFrame.Angles(math.rad(-4 * crestAmt), 0, 0)
+									sh.Transparency = math.clamp(0.80 - crestAmt * 0.46, 0.28, 0.90)
+									sh.Color = if wIdNow == "Storm" then Color3.fromRGB(52, 128, 168) else Color3.fromRGB(78, 186, 228)
+
+									local showFoam = ((sample.crest01 > 0.50) or (wIdNow == "Storm" and sample.crest01 > 0.38)) and distFade > 0.12
 									if showFoam then
-										fm.CFrame = baseCF * CFrame.new(0, sw.Size.Y * 0.48 + 0.12, -1.6)
-										fm.Transparency = math.clamp(0.84 - crestAmt * 0.62, 0.14, 0.92)
+										fm.CFrame = baseCF * CFrame.new(0, sw.Size.Y * 0.52 + 0.16, -2.0)
+										fm.Transparency = math.clamp(0.82 - crestAmt * 0.64, 0.12, 0.92)
 									elseif fm.Position.Y > -50 then
 										fm.CFrame = CFrame.new(0, -100, 0)
 									end

@@ -192,8 +192,9 @@ local function getFilteredFishList(zoneId: string, rarityId: string, state: any?
 	local out = {}
 	for _, f in ipairs(zoneList) do
 		local passRarity = (rarityId == "All" or f.rarity == rarityId)
-		local passSearch = (searchQuery == "")
-			or (string.find(string.lower(f.displayName .. " " .. tostring(f.rarity)), searchQuery, 1, true) ~= nil)
+		local nightTag = if (f :: any).nightOnly == true then " night" else ""
+		local hay = string.lower(f.displayName .. " " .. tostring(f.rarity) .. " " .. tostring(f.zone or "") .. nightTag)
+		local passSearch = (searchQuery == "") or (string.find(hay, searchQuery, 1, true) ~= nil)
 		if passRarity and passSearch then
 			table.insert(out, f)
 		end
@@ -822,7 +823,7 @@ function IndexController.mount(menusGui: ScreenGui)
 		headerBadgeText = string.format("0 / %d", #FishConfig.List),
 		searchPlaceholder = "Search fish...",
 		onSearchChanged = function(q: string)
-			searchQuery = string.lower(q)
+			searchQuery = string.lower(string.gsub(q, "^%s*(.-)%s*$", "%1"))
 			rebuildGrid(State.get(), true)
 		end,
 		leftRailWidth = 76,
@@ -1389,8 +1390,12 @@ function IndexController.mount(menusGui: ScreenGui)
 			else
 				refreshInspector(st)
 			end
-		elseif not isOpenNow then
+		elseif not isOpenNow and wasIndexOpen then
 			wasIndexOpen = false
+			searchQuery = ""
+			if panelHandle and panelHandle.searchBox then
+				panelHandle.searchBox.Text = ""
+			end
 		end
 	end)
 	State.onChanged(function(st)

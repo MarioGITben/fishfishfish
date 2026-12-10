@@ -1418,7 +1418,10 @@ function BagController.refresh(state: any)
 			elseif activeWeightFilter == "Giants" then
 				wMatch = SizeTiers.classify(item.fishId, wVal) ~= nil
 			end
-			local sMatch = matchesSearch(displayName .. " " .. tier.displayName .. " " .. formatMutTag(item) .. " " .. Format.weight(wVal))
+			local giantTag = if SizeTiers.classify(item.fishId, wVal) ~= nil then " giant" else ""
+			local lockTag = if item.locked == true then " locked" else ""
+			local zoneTag = if fishDef and fishDef.zone then (" " .. tostring(fishDef.zone)) else ""
+			local sMatch = matchesSearch(displayName .. " " .. tier.displayName .. " " .. formatMutTag(item) .. " " .. Format.weight(wVal) .. giantTag .. lockTag .. zoneTag)
 			if rMatch and wMatch and sMatch then
 				table.insert(filtered, item)
 			end

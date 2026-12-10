@@ -543,7 +543,7 @@ function FlexHotbarController.Init()
 
 	-- Keys [1]..[5] on PC/Laptop
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
-		if gameProcessed or UIState.get().hudDimmed then
+		if gameProcessed or UserInputService:GetFocusedTextBox() ~= nil or UIState.get().hudDimmed then
 			return
 		end
 		for idx, kc in ipairs(KEY_CODES) do

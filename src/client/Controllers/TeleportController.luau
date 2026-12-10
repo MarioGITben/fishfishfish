@@ -133,7 +133,7 @@ function TeleportController.mount(menusGui: ScreenGui)
 		headerBadgeText = "Fast Travel • " .. tostring(#StationsConfig.List) .. " Active",
 		searchPlaceholder = "Search stations...",
 		onSearchChanged = function(q: string)
-			searchQuery = string.lower(q)
+			searchQuery = string.lower(string.gsub(q, "^%s*(.-)%s*$", "%1"))
 			filterStations()
 		end,
 		layout = "Center",
@@ -428,10 +428,19 @@ function TeleportController.mount(menusGui: ScreenGui)
 
 	selectStation("MyPlot")
 
+	local wasTpOpen = false
 	UIState.onChanged(function(snap)
-		if snap.activeMenu == "Teleport" then
+		local isOpenNow = (snap.activeMenu == "Teleport")
+		if isOpenNow then
 			refreshDistances()
+		elseif wasTpOpen then
+			searchQuery = ""
+			if panel and panel.searchBox then
+				panel.searchBox.Text = ""
+			end
+			filterStations()
 		end
+		wasTpOpen = isOpenNow
 	end)
 end
 

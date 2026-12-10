@@ -8,6 +8,7 @@
 - Creating/migrating Rods, Boats, Stalls, Props, Fish, or 3D HUD Icons → `documents-plan/MODULAR_MODELS_ARCHITECTURE.md` (and `.agents/skills/modular-models/SKILL.md`)
 - FPS, 3-tier `PerfTier`, streaming, camera/fog, part/light/particle budgets → `documents-plan/OPTIMIZATION_ARCHITECTURE.md`
 - Fish catalog, rarities, rods, boats, economy & progression gates → `documents-plan/context/CONTENT_AND_ECONOMY.md`
+- All Tutorial steps, Island Storylines, Story NPCs, Daily Missions & future chapter expansion → `documents-plan/QUESTLINES.md`
 - UX principles & mobile/PC visual rules → `documents-plan/design.md`
 - Pre-launch IDs & QA → `documents-plan/DEPLOY_PLAN.md`
 

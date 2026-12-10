@@ -2917,6 +2917,37 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		palm:Destroy()
 	end)
 
+	test("QuestConfig counts, WhirlpoolMath coastal waves & RodModelBuilder flex joints", function()
+		assert(#QuestConfig.Steps == 5, "Expected 5 Tutorial steps")
+		assert(#QuestConfig.StoryQuests == 14, "Expected 14 Harbor Story chapters")
+		assert(#QuestConfig.CompanyQuests == 6, "Expected 6 Messina Company contracts")
+		assert(#QuestConfig.RepeatableMissions == 4, "Expected 4 Daily Missions")
+
+		local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
+		assert(WhirlpoolMath.isOverAnyIsland(-134, 0, 18) == true, "Harbor center must be over island")
+		local harborSample = WhirlpoolMath.sampleOceanWave(Vector3.new(-134, 0.3, 0), 4.0, "Clear")
+		assert(math.abs(harborSample.height) < 0.001, "Harbor dock interior must stay calm")
+		local coastalSample = WhirlpoolMath.sampleOceanWave(Vector3.new(-134, 0.3, 210), 4.0, "Clear")
+		assert(coastalSample.crest01 > 0 or math.abs(coastalSample.height) > 0, "Coastal outer water must have wave motion")
+
+		local RodModelBuilder = require(Shared.Util.RodModelBuilder)
+		local tool = RodModelBuilder.buildRodTool("StarterRod", 1)
+		local f1 = tool:FindFirstChild("RodFlex_1", true)
+		local f2 = tool:FindFirstChild("RodFlex_2", true)
+		local f3 = tool:FindFirstChild("RodFlex_3", true)
+		local crank = tool:FindFirstChild("ReelCrankJoint", true)
+		assert(f1 ~= nil and f1:IsA("Motor6D"), "Held rod tool must include RodFlex_1 Motor6D")
+		assert(f2 ~= nil and f2:IsA("Motor6D"), "Held rod tool must include RodFlex_2 Motor6D")
+		assert(f3 ~= nil and f3:IsA("Motor6D"), "Held rod tool must include RodFlex_3 Motor6D")
+		assert(crank ~= nil and crank:IsA("Motor6D"), "Held rod tool must include ReelCrankJoint Motor6D")
+		for _, desc in ipairs(tool:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				assert(desc.CanCollide == false and desc.CanQuery == false and desc.CanTouch == false, "Rod parts must be non-colliding/query/touch")
+			end
+		end
+		tool:Destroy()
+	end)
+
 	return {
 		passed = passed,
 		failed = failed,

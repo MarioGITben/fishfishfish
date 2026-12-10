@@ -329,9 +329,9 @@ function PcHotbarController.Init()
 	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hookCam)
 	hookCam()
 
-	-- PC Keyboard Hotkeys (guarded against Roblox chat & active RareSaleGuard / Offline modals!)
+	-- PC Keyboard Hotkeys (guarded against Roblox chat, active textboxes, & active RareSaleGuard / Offline modals!)
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
-		if gameProcessed or RareSaleGuard.isOpen() then
+		if gameProcessed or UserInputService:GetFocusedTextBox() ~= nil or RareSaleGuard.isOpen() then
 			return
 		end
 		local pg = Players.LocalPlayer and Players.LocalPlayer:FindFirstChild("PlayerGui")

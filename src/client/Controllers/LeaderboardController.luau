@@ -699,7 +699,7 @@ function LeaderboardController.mount(menusGui: ScreenGui)
 		headerBadgeText = "Global Top 25",
 		searchPlaceholder = "Search players...",
 		onSearchChanged = function(q: string)
-			searchQuery = string.lower(q)
+			searchQuery = string.lower(string.gsub(q, "^%s*(.-)%s*$", "%1"))
 			refreshModal()
 		end,
 		leftRailWidth = 76,
@@ -991,11 +991,19 @@ function LeaderboardController.mount(menusGui: ScreenGui)
 		end
 	end)
 
+	local wasLbOpen = false
 	UIState.onChanged(function(snap)
-		if snap.activeMenu == "Leaderboard" then
+		local isOpenNow = (snap.activeMenu == "Leaderboard")
+		if isOpenNow then
 			requestFreshData()
 			refreshModal()
+		elseif wasLbOpen then
+			searchQuery = ""
+			if panel and panel.searchBox then
+				panel.searchBox.Text = ""
+			end
 		end
+		wasLbOpen = isOpenNow
 	end)
 
 	task.defer(spawnHarborLeaderboardPavilion)

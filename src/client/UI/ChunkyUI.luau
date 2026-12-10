@@ -2924,9 +2924,10 @@ function ChunkyUI.createHarborModalHeader(props: {
 		searchWrap.AnchorPoint = Vector2.new(1, 0.5)
 		searchWrap.BackgroundColor3 = M.CardDark
 		searchWrap.BorderSizePixel = 0
-		searchWrap.ZIndex = z + 2
+		searchWrap.Active = true
+		searchWrap.ZIndex = z + 3
 		searchWrap.Parent = header
-		ChunkyUI.applyPixelChrome(searchWrap, {
+		local searchChrome = ChunkyUI.applyPixelChrome(searchWrap, {
 			steps = 2,
 			pixelSize = Palette.UI.PixelStep,
 			bgColor = M.CardDark,
@@ -2939,6 +2940,9 @@ function ChunkyUI.createHarborModalHeader(props: {
 		sBox.Position = UDim2.new(0, 10, 0, 0)
 		sBox.BackgroundTransparency = 1
 		sBox.ClearTextOnFocus = false
+		sBox.TextEditable = true
+		sBox.Selectable = true
+		sBox.Active = true
 		sBox.FontFace = Palette.Fonts.Body
 		sBox.PlaceholderText = props.searchPlaceholder
 		sBox.PlaceholderColor3 = Palette.Colors.DarkMutedText
@@ -2947,23 +2951,51 @@ function ChunkyUI.createHarborModalHeader(props: {
 		sBox.TextSize = 13
 		sBox.TextXAlignment = Enum.TextXAlignment.Left
 		sBox.TextTruncate = Enum.TextTruncate.AtEnd
-		sBox.ZIndex = z + 3
+		sBox.ZIndex = z + 4
 		sBox.Parent = searchWrap
 
-		local magLbl = ChunkyUI.createLabel({
-			name = "SearchIcon",
-			text = "🔍",
-			size = UDim2.fromOffset(22, 22),
-			position = UDim2.new(1, -5, 0.5, 0),
-			anchorPoint = Vector2.new(1, 0.5),
-			textColor = Color3.fromRGB(168, 198, 228),
-			textSize = 13,
-			font = Palette.Fonts.Body,
-			parent = searchWrap,
-			zIndex = z + 3,
-		})
+		local magBtn = Instance.new("TextButton")
+		magBtn.Name = "SearchActionBtn"
+		magBtn.Size = UDim2.fromOffset(24, 24)
+		magBtn.Position = UDim2.new(1, -4, 0.5, 0)
+		magBtn.AnchorPoint = Vector2.new(1, 0.5)
+		magBtn.BackgroundTransparency = 1
+		magBtn.BorderSizePixel = 0
+		magBtn.AutoButtonColor = false
+		magBtn.Text = "🔍"
+		magBtn.TextColor3 = Color3.fromRGB(168, 198, 228)
+		magBtn.TextSize = 13
+		magBtn.FontFace = Palette.Fonts.Body
+		magBtn.ZIndex = z + 5
+		magBtn.Parent = searchWrap
+
+		searchWrap.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				sBox:CaptureFocus()
+			end
+		end)
+		magBtn.Activated:Connect(function()
+			playUiClick()
+			if sBox.Text ~= "" then
+				sBox.Text = ""
+			else
+				sBox:CaptureFocus()
+			end
+		end)
+		sBox.Focused:Connect(function()
+			searchChrome.Color = Palette.HarborModal.BrassGold
+		end)
+		sBox.FocusLost:Connect(function()
+			searchChrome.Color = if sBox.Text ~= "" then Color3.fromRGB(82, 168, 214) else Color3.fromRGB(58, 86, 118)
+		end)
 		sBox:GetPropertyChangedSignal("Text"):Connect(function()
-			magLbl.Text = if sBox.Text ~= "" then "×" else "🔍"
+			local hasTxt = sBox.Text ~= ""
+			magBtn.Text = if hasTxt then "×" else "🔍"
+			magBtn.TextColor3 = if hasTxt then Color3.fromRGB(255, 224, 132) else Color3.fromRGB(168, 198, 228)
+			magBtn.TextSize = if hasTxt then 17 else 13
+			if not sBox:IsFocused() then
+				searchChrome.Color = if hasTxt then Color3.fromRGB(82, 168, 214) else Color3.fromRGB(58, 86, 118)
+			end
 			if props.onSearchChanged then
 				props.onSearchChanged(sBox.Text)
 			end

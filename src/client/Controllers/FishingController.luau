@@ -577,6 +577,7 @@ local function showBiteBar(payload: any)
 	biteThrashMult = tonumber(payload.thrashMult) or 1.0
 	biteIsThrashing = false
 	biteIsTelegraph = false
+	EffectsController.setReelingThrash(false, false)
 	lastThrashCueAt = 0
 	biteAutoFishInterval = math.max(0.26, tonumber(payload.autoTapInterval) or getHeldAutoFishInterval())
 	biteProgress = math.clamp(tonumber(payload.startProgress) or 0.22, 0.12, 0.85)
@@ -631,6 +632,7 @@ local function showBiteBar(payload: any)
 		end
 		biteIsThrashing = isThrashNow
 		biteIsTelegraph = isTeleNow
+		EffectsController.setReelingThrash(isThrashNow, isTeleNow)
 
 		-- Challenging Tug-of-War pullback (server is authoritative on escapes — never hide the bar prematurely!)
 		if biteProgress < 0.99 then

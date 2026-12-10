@@ -25,6 +25,7 @@ local Format = require(Shared.Util.Format)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
 local VoxelFishEngine = require(Shared.Util.VoxelFishEngine)
 local RodModelBuilder = require(Shared.Util.RodModelBuilder)
+local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
@@ -73,6 +74,7 @@ local SFX: { [string]: SfxDef } = {
 	ReelClick = { id = "rbxassetid://114475771299615", pitch = 1.05, volume = 0.38, jitter = 0.02, minGap = 0.045 },
 	ReelTapManual = { id = "rbxassetid://114475771299615", pitch = 1.00, volume = 0.40, jitter = 0.015, minGap = 0.045 },
 	ReelTapAuto = { id = "rbxassetid://89595070232351", pitch = 1.24, volume = 0.20, jitter = 0.02, minGap = 0.08 },
+	DragStrain = { id = "rbxassetid://114475771299615", pitch = 1.48, volume = 0.28, jitter = 0.08, minGap = 0.14 },
 	LineSnap = { id = "rbxassetid://117249211367175", pitch = 1.32, volume = 0.58, jitter = 0.04, minGap = 0.15 },
 	Escape = { id = "rbxassetid://76139149036816", pitch = 0.78, volume = 0.44, jitter = 0.03, minGap = 0.15 },
 
@@ -140,8 +142,12 @@ local activeBobberConn: RBXScriptConnection? = nil
 local bobberLandPos: Vector3 = Vector3.zero
 local bobberPullFrac = 0
 local bobberIsBiting = false
+local bobberIsThrashing = false
+local bobberIsTelegraph = false
 local bobberBiteRarity = "Common"
 local bobberLastRipple = 0
+local bobberLastLineSpray = 0
+local hooksetStartedAt = 0
 
 -- Full-Body 15-Joint Procedural R15/R6 Fishing Rig Animator (supports BOTH Motor6D AND modern R15 AnimationConstraint joints!):
 type RigJoint = Motor6D | AnimationConstraint
@@ -988,10 +994,100 @@ local function spawnLineTensionSpark(startPos: Vector3, endPos: Vector3, color: 
 	end)
 end
 
+local function resetRodFlex(char: Model?)
+	if not char or not char.Parent then
+		return
+	end
+	local tool = char:FindFirstChildOfClass("Tool")
+	if not tool or tool:GetAttribute("RodId") == nil then
+		return
+	end
+	local idCF = CFrame.new()
+	for _, jName in ipairs({ "RodFlex_1", "RodFlex_2", "RodFlex_3", "ReelCrankJoint" }) do
+		local j = tool:FindFirstChild(jName, true)
+		if j and j:IsA("Motor6D") then
+			j.Transform = idCF
+		end
+	end
+end
+
+local function updateRodFlex(rig: FishingRigState, now: number)
+	local tool = rig.character:FindFirstChildOfClass("Tool")
+	if not tool or tool:GetAttribute("RodId") == nil then
+		return
+	end
+	local f1 = tool:FindFirstChild("RodFlex_1", true)
+	local f2 = tool:FindFirstChild("RodFlex_2", true)
+	local f3 = tool:FindFirstChild("RodFlex_3", true)
+	local crank = tool:FindFirstChild("ReelCrankJoint", true)
+
+	local totalPitchDeg = 0
+	local totalYawDeg = 0
+	local elapsed = now - rig.phaseStart
+
+	if rig.phase == "Cast" then
+		if elapsed < 0.16 then
+			local f = elapsed / 0.16
+			totalPitchDeg = 16 * math.sin(f * math.pi * 0.5)
+		elseif elapsed < 0.30 then
+			local f = (elapsed - 0.16) / 0.14
+			totalPitchDeg = 16 - 38 * math.sin(f * math.pi * 0.5)
+		else
+			local tRing = elapsed - 0.30
+			totalPitchDeg = -22 * math.exp(-7.5 * tRing) * math.cos(22 * tRing)
+		end
+	elseif rig.phase == "Hold" then
+		totalPitchDeg = -3.0 + math.sin(now * 2.6) * 2.2
+		totalYawDeg = math.cos(now * 1.7) * 1.4
+	elseif rig.phase == "Biting" then
+		local rar = rig.biteRarity or bobberBiteRarity
+		local baseBend = if rar == "Mythic" then 54
+			elseif rar == "Legendary" then 48
+			elseif rar == "Epic" then 42
+			elseif rar == "Rare" then 36
+			elseif rar == "Uncommon" then 30
+			else 26
+		local thrashExtra = if (rig.character == localPlayer.Character and bobberIsThrashing) then (10 + math.sin(now * 34) * 5.5) else 0
+		local hooksetKick = if (rig.character == localPlayer.Character and (now - hooksetStartedAt) < 0.20) then 10 else 0
+		totalPitchDeg = -(baseBend + bobberPullFrac * 10 + rig.yankImpulse * 8 + thrashExtra + hooksetKick)
+
+		if rig.character == localPlayer.Character and activeBobberRoot and activeBobberRoot.Parent then
+			local handle = tool:FindFirstChild("Handle") :: BasePart?
+			if handle then
+				local toBobber = activeBobberRoot.Position - handle.Position
+				local flatBobber = Vector3.new(toBobber.X, 0, toBobber.Z)
+				local flatFwd = Vector3.new(handle.CFrame.LookVector.X, 0, handle.CFrame.LookVector.Z)
+				if flatBobber.Magnitude > 0.5 and flatFwd.Magnitude > 0.1 then
+					local rightVec = Vector3.new(-flatFwd.Unit.Z, 0, flatFwd.Unit.X)
+					local sideDot = math.clamp(flatBobber.Unit:Dot(rightVec), -0.65, 0.65)
+					totalYawDeg = -sideDot * 22
+				end
+			end
+		end
+	end
+
+	local weights = { 0.20, 0.35, 0.45 }
+	local joints = { f1, f2, f3 }
+	for idx, j in ipairs(joints) do
+		if j and j:IsA("Motor6D") then
+			local w = weights[idx]
+			j.Transform = CFrame.Angles(math.rad(totalPitchDeg * w), math.rad(totalYawDeg * w), 0)
+		end
+	end
+	if crank and crank:IsA("Motor6D") then
+		if rig.phase == "Biting" then
+			crank.Transform = CFrame.Angles(rig.crankPhase, 0, 0)
+		else
+			crank.Transform = CFrame.new()
+		end
+	end
+end
+
 local function stepFishingRig(rig: FishingRigState, dt: number): boolean
 	local m = rig.motors
 	if not rig.character.Parent or not m.rShoulder or not m.rShoulder.Parent then
 		restoreRigMotors(m)
+		resetRodFlex(rig.character)
 		clearPrismaticPalmAura(rig.character)
 		return false
 	end
@@ -1177,25 +1273,43 @@ local function stepFishingRig(rig: FishingRigState, dt: number): boolean
 		tWaistYaw = sway * 3
 		tNeckPitch = -8 + sway * 2
 	elseif rig.phase == "Biting" then
-		-- Tug-of-war body brace leaning back against the hooked fish + circular left-arm cranking / Tier 4 Palm Channeling!
+		-- Realistic Hookset Snap (first 0.20s) -> Dynamic Pump-and-Reel Tug-of-War!
 		blendRate = 24
-		rig.crankPhase += safeDt * (9.5 + rig.yankImpulse * 18.0)
-		local struggle = math.sin(now * 22) * 5.5
+		local isLocal = (rig.character == localPlayer.Character)
+		local isHookset = isLocal and ((now - hooksetStartedAt) < 0.20)
+		local thrashPull = if isLocal and bobberIsThrashing then 1.0 elseif isLocal and bobberIsTelegraph then 0.35 else 0.0
+		rig.crankPhase += safeDt * (if isHookset then 4.0 else (10.5 + rig.yankImpulse * 20.0 - thrashPull * 3.5))
+		local struggle = math.sin(now * (if thrashPull > 0.5 then 28 else 20)) * (5.0 + thrashPull * 4.5)
 
-		tRootY = -0.24 - rig.yankImpulse * 0.12
-		tRootZ = 0.30 + rig.yankImpulse * 0.26
-		tRootPitch = -11 - rig.yankImpulse * 9
-		tRootYaw = 10 + rig.yankImpulse * 10
-		tLHipPitch = 24 + rig.yankImpulse * 8; tLHipRoll = -7; tLKnee = -34 - rig.yankImpulse * 10; tLAnkle = 16
-		tRHipPitch = -18 - rig.yankImpulse * 6; tRHipRoll = 7; tRKnee = -30 - rig.yankImpulse * 8; tRAnkle = 16
+		if isHookset then
+			local hf = math.sin(math.clamp((now - hooksetStartedAt) / 0.20, 0, 1) * math.pi)
+			tRootY = -0.28 * hf
+			tRootZ = 0.42 * hf
+			tRootPitch = -16 * hf
+			tRPitch = 92 + 34 * hf
+			tRElbow = 36
+			tRWrist = -20
+			tLPitch = 62
+			tLYaw = 24
+			tLElbow = 48
+			tWaistPitch = -18 * hf
+			tNeckPitch = 10 * hf
+		else
+			tRootY = -0.24 - rig.yankImpulse * 0.12 - thrashPull * 0.06
+			tRootZ = 0.30 + rig.yankImpulse * 0.28 - thrashPull * 0.18
+			tRootPitch = -11 - rig.yankImpulse * 10 + thrashPull * 6
+			tRootYaw = 10 + rig.yankImpulse * 10 - thrashPull * 6
+			tLHipPitch = 24 + rig.yankImpulse * 8; tLHipRoll = -7; tLKnee = -34 - rig.yankImpulse * 10; tLAnkle = 16
+			tRHipPitch = -18 - rig.yankImpulse * 6; tRHipRoll = 7; tRKnee = -30 - rig.yankImpulse * 8; tRAnkle = 16
 
-		tRPitch = 62 + struggle + rig.yankImpulse * 46
-		tRRoll = math.cos(now * 19) * 5.5 + (if isPrism then 10 else 0)
-		tRElbow = 22 + rig.yankImpulse * 34
-		tRWrist = -12 + rig.yankImpulse * 26
-		tWaistYaw = math.sin(now * 16) * 4.5 + rig.yankImpulse * 14
-		tWaistPitch = -8 - rig.yankImpulse * 13
-		tNeckPitch = -6 + rig.yankImpulse * 12
+			tRPitch = 62 + struggle + rig.yankImpulse * 48 - thrashPull * 12
+			tRRoll = math.cos(now * 19) * 5.5 + (if isPrism then 10 else 0)
+			tRElbow = 22 + rig.yankImpulse * 34 - thrashPull * 8
+			tRWrist = -12 + rig.yankImpulse * 26
+			tWaistYaw = math.sin(now * 16) * 4.5 + rig.yankImpulse * 14
+			tWaistPitch = -8 - rig.yankImpulse * 14 + thrashPull * 7
+			tNeckPitch = -6 + rig.yankImpulse * 12
+		end
 
 		if isPrism then
 			-- Tier 4 PrismaticIndexRod: Left hand extends boldly forward palm-out channeling prismatic energy!
@@ -1226,6 +1340,7 @@ local function stepFishingRig(rig: FishingRigState, dt: number): boolean
 
 		if elapsed >= holdEnd then
 			restoreRigMotors(m)
+			resetRodFlex(rig.character)
 			clearPrismaticPalmAura(rig.character)
 			return false
 		end
@@ -1441,9 +1556,12 @@ local function stepFishingRig(rig: FishingRigState, dt: number): boolean
 		tNeckPitch *= fadeMult; tNeckYaw *= fadeMult
 	else
 		restoreRigMotors(m)
+		resetRodFlex(rig.character)
 		clearPrismaticPalmAura(rig.character)
 		return false
 	end
+
+	updateRodFlex(rig, now)
 
 	-- Walk-safe & seat-safe fade: zero lower-body targets when player is walking or seated in a boat!
 	if not allowLowerBody then
@@ -1833,6 +1951,8 @@ local function clearBobber()
 	end
 	activeBobberRoot = nil
 	bobberIsBiting = false
+	bobberIsThrashing = false
+	bobberIsTelegraph = false
 	bobberPullFrac = 0
 end
 
@@ -3544,33 +3664,47 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, _r
 		end
 
 		if bobberIsBiting then
-			-- Intense bite plunge + side-to-side thrashing struggle + vibrating taut line!
-			local thrashX = math.sin(now * 26) * 0.52
-			local thrashZ = math.cos(now * 21) * 0.42
-			local plungeY = -0.32 + math.sin(now * 18) * 0.22
-			local pos = targetWater + Vector3.new(thrashX, plungeY, thrashZ)
-			activeBobber:PivotTo(CFrame.new(pos) * CFrame.Angles(math.sin(now * 24) * math.rad(28), now * 3.5, math.cos(now * 22) * math.rad(24)))
+			-- Realistic fighting fish sprint: curved side-to-side darts, deep plunges, foaming V-wake & line-slice spray!
+			local thrashBoost = if bobberIsThrashing then 1.85 elseif bobberIsTelegraph then 1.25 else 1.0
+			local sprintAmp = (1.15 - bobberPullFrac * 0.45) * thrashBoost
+			local dartX = math.sin(now * 5.2) * 1.45 * sprintAmp + math.sin(now * 19) * 0.32
+			local dartZ = math.sin(now * 10.4) * 0.85 * sprintAmp + math.cos(now * 17) * 0.25
+			local plungeY = -0.34 - (if bobberIsThrashing then 0.34 else 0) + math.sin(now * 14) * 0.26
+			local pos = targetWater + Vector3.new(dartX, plungeY, dartZ)
+			local headYaw = math.atan2(math.cos(now * 5.2), math.cos(now * 10.4))
+			activeBobber:PivotTo(CFrame.new(pos) * CFrame.Angles(math.sin(now * 20) * math.rad(26), headYaw, math.cos(now * 18) * math.rad(22)))
 			if activeLine then
-				local vib = math.sin(now * 44) * 0.35
+				local vib = math.sin(now * (if bobberIsThrashing then 56 else 42)) * (if bobberIsThrashing then 0.42 else 0.24)
 				activeLine.CurveSize0 = vib
 				activeLine.CurveSize1 = -vib
 			end
-			-- Periodic rarity-colored splash ripples while struggling!
-			if now - bobberLastRipple >= 0.32 then
+			-- Periodic V-wake splash ripples + taut line surface-slice spray!
+			local rippleGap = if bobberIsThrashing then 0.16 else 0.28
+			if now - bobberLastRipple >= rippleGap then
 				bobberLastRipple = now
-				spawnSplash(targetWater, if RarityConfig.RareOrBetter[bobberBiteRarity] then 1.35 else 0.95)
+				local isHigh = RarityConfig.RareOrBetter[bobberBiteRarity] == true
+				spawnSplash(pos, if bobberIsThrashing then 1.55 elseif isHigh then 1.30 else 0.95)
+				if bobberIsThrashing and isHigh then
+					local tier = RarityConfig.Tiers[bobberBiteRarity]
+					spawnShockwaveRing(Vector3.new(pos.X, targetWater.Y + 0.15, pos.Z), if tier then tier.color else Color3.fromRGB(220, 246, 255), 0.7, 3.8, 0.36)
+				end
+			end
+			if now - bobberLastLineSpray >= 0.14 then
+				bobberLastLineSpray = now
+				spawnBurstParticles(Vector3.new(pos.X, targetWater.Y + 0.18, pos.Z), ColorSequence.new(Color3.fromRGB(224, 246, 255), Color3.fromRGB(255, 255, 255)), if bobberIsThrashing then 7 else 4, 0.22)
 			end
 		else
-			-- Damped plunge-and-pop right after splashdown, then calm living ocean wave bobbing!
+			-- Damped plunge-and-pop right after splashdown, then natural ocean wave bobbing!
 			local landElapsed = now - landTime
 			local plungeOffset = if landElapsed < 0.42 then (-0.65 * math.exp(-5.5 * landElapsed) * math.cos(landElapsed * 15)) else 0
-			local heave = math.sin(now * 3.4) * 0.14 + plungeOffset
-			local tiltX = math.sin(now * 2.3) * math.rad(8)
-			local tiltZ = math.cos(now * 1.9) * math.rad(7)
+			local waveSample = WhirlpoolMath.sampleOceanWave(targetWater, workspace:GetServerTimeNow())
+			local heave = math.sin(now * 3.1) * 0.13 + waveSample.height * 0.45 + plungeOffset
+			local tiltX = math.sin(now * 2.3) * math.rad(7) + waveSample.slopeZ * 0.25
+			local tiltZ = math.cos(now * 1.9) * math.rad(6) - waveSample.slopeX * 0.25
 			activeBobber:PivotTo(CFrame.new(targetWater + Vector3.new(0, 0.16 + heave, 0)) * CFrame.Angles(tiltX, math.sin(now * 0.9) * 0.3, tiltZ))
 			if activeLine then
-				activeLine.CurveSize0 = -1.35 + math.sin(now * 3.4) * 0.15
-				activeLine.CurveSize1 = 1.35 - math.sin(now * 3.4) * 0.15
+				activeLine.CurveSize0 = -1.35 + math.sin(now * 3.1) * 0.14
+				activeLine.CurveSize1 = 1.35 - math.sin(now * 3.1) * 0.14
 			end
 			-- Subtle prismatic water shimmer rings every 1.5s while waiting with PrismaticIndexRod!
 			if isPrism and now - lastPrismIdleRing >= 1.5 then
@@ -3582,6 +3716,14 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, _r
 	end)
 end
 
+function EffectsController.setReelingThrash(isThrashing: boolean, isTelegraph: boolean)
+	if isThrashing and not bobberIsThrashing and bobberIsBiting then
+		playSound("DragStrain")
+	end
+	bobberIsThrashing = isThrashing
+	bobberIsTelegraph = isTelegraph
+end
+
 function EffectsController.onBite(splashPos: Vector3, rarity: string?, isGiant: boolean?)
 	local rar = rarity or "Common"
 	local tier = RarityConfig.Tiers[rar] or RarityConfig.Tiers.Common
@@ -3589,8 +3731,11 @@ function EffectsController.onBite(splashPos: Vector3, rarity: string?, isGiant: 
 	local giantBite = (isGiant == true)
 
 	bobberIsBiting = true
+	bobberIsThrashing = false
+	bobberIsTelegraph = false
 	bobberBiteRarity = rar
 	bobberLastRipple = os.clock()
+	hooksetStartedAt = os.clock()
 	setFishingArmPhase("Biting", rar, activeCastRodId)
 	attachRodBiteCharge(localPlayer.Character, rar)
 
@@ -3845,6 +3990,7 @@ function EffectsController.onCatch(result: any)
 		local function launchFishAndTierFx()
 			local splashMult = if isGiantCatch then 1.35 else 1.0
 			spawnSplash(splashPos, (if rarity == "Mythic" then 3.2 elseif rarity == "Legendary" then 2.5 elseif rarity == "Epic" then 2.0 elseif rarity == "Rare" then 1.7 else 1.4) * splashMult)
+			spawnShockwaveRing(splashPos + Vector3.new(0, 0.14, 0), Color3.fromRGB(224, 248, 255), 0.9, 4.6 * splashMult, 0.42)
 			EffectsController.playSoundAt("Splash", splashPos, { volumeScale = if isGiantCatch then 1.2 else 0.9 })
 			if isGiantCatch then
 				playSound("GiantImpact")

@@ -56,6 +56,10 @@ local WAVE2_DIR_X, WAVE2_DIR_Z = -0.88, -0.475 -- Cross-swell chop
 local WAVE2_K = (math.pi * 2) / 94
 local WAVE2_OMEGA = 2.18
 
+local WAVE3_DIR_X, WAVE3_DIR_Z = 0.36, -0.933 -- Short-wavelength surface ripple chop
+local WAVE3_K = (math.pi * 2) / 46
+local WAVE3_OMEGA = 3.05
+
 local function smoothstep01(x: number): number
 	local c = math.clamp(x, 0, 1)
 	return c * c * (3 - 2 * c)
@@ -112,10 +116,11 @@ function WhirlpoolMath.sampleOceanWave(pos: Vector3, timeSec: number?, weatherId
 	local hMult, dMult, sMult = WhirlpoolMath.getWeatherWaveScale(weatherId)
 	local tidalMult, _ = WhirlpoolMath.getTidalMultiplier(t)
 
-	-- 1. Smooth shelter around Main Harbor (0 inside R<=280m, ramps to 1.0 by R=720m!)
+	-- 1. Smooth shelter around Main Harbor (0 inside inner pier R<=95m, gentle coastal swell 95..280m, ramps to 1.0 by R=720m!)
 	local hx = pos.X - (ZonesConfig.DeepOcean.HarborCenterX or -134)
 	local hz = pos.Z - (ZonesConfig.DeepOcean.HarborCenterZ or 0)
 	local distHarbor = math.sqrt(hx * hx + hz * hz)
+	local coastalWaveMask = smoothstep01((distHarbor - 95) / 165) * 0.34
 	local openSeaMask = smoothstep01((distHarbor - 280) / 440)
 
 	-- 2. Smooth amplification inside the Straits of Messina
@@ -143,7 +148,7 @@ function WhirlpoolMath.sampleOceanWave(pos: Vector3, timeSec: number?, weatherId
 		end
 	end
 
-	local envMask = math.max(openSeaMask, messinaMask) * pierCalmMask
+	local envMask = math.max(openSeaMask, messinaMask, coastalWaveMask) * pierCalmMask
 	if envMask <= 0.002 then
 		return {
 			height = 0,
@@ -158,21 +163,24 @@ function WhirlpoolMath.sampleOceanWave(pos: Vector3, timeSec: number?, weatherId
 		}
 	end
 
-	-- 4. Dual crossing travelling wave trains (analytical height + surface slope derivatives!)
+	-- 4. Triple crossing travelling wave trains (analytical height + surface slope derivatives!)
 	local baseAmp = (0.48 + 0.44 * messinaMask) * hMult * (0.85 + 0.15 * tidalMult) * envMask
-	local a1 = baseAmp * 0.72
-	local a2 = baseAmp * 0.28
+	local a1 = baseAmp * 0.64
+	local a2 = baseAmp * 0.24
+	local a3 = baseAmp * 0.12
 
 	local ph1 = (pos.X * WAVE1_DIR_X + pos.Z * WAVE1_DIR_Z) * WAVE1_K - t * WAVE1_OMEGA * sMult
 	local ph2 = (pos.X * WAVE2_DIR_X + pos.Z * WAVE2_DIR_Z) * WAVE2_K - t * WAVE2_OMEGA * sMult
+	local ph3 = (pos.X * WAVE3_DIR_X + pos.Z * WAVE3_DIR_Z) * WAVE3_K - t * WAVE3_OMEGA * sMult
 
 	local s1, c1 = math.sin(ph1), math.cos(ph1)
 	local s2, c2 = math.sin(ph2), math.cos(ph2)
+	local s3, c3 = math.sin(ph3), math.cos(ph3)
 
-	local height = a1 * s1 + a2 * s2
-	local slopeX = a1 * WAVE1_K * WAVE1_DIR_X * c1 + a2 * WAVE2_K * WAVE2_DIR_X * c2
-	local slopeZ = a1 * WAVE1_K * WAVE1_DIR_Z * c1 + a2 * WAVE2_K * WAVE2_DIR_Z * c2
-	local crest01 = math.clamp((s1 * 0.72 + s2 * 0.28 + 1) * 0.5, 0, 1)
+	local height = a1 * s1 + a2 * s2 + a3 * s3
+	local slopeX = a1 * WAVE1_K * WAVE1_DIR_X * c1 + a2 * WAVE2_K * WAVE2_DIR_X * c2 + a3 * WAVE3_K * WAVE3_DIR_X * c3
+	local slopeZ = a1 * WAVE1_K * WAVE1_DIR_Z * c1 + a2 * WAVE2_K * WAVE2_DIR_Z * c2 + a3 * WAVE3_K * WAVE3_DIR_Z * c3
+	local crest01 = math.clamp((s1 * 0.64 + s2 * 0.24 + s3 * 0.12 + 1) * 0.5, 0, 1)
 
 	-- 5. Directional Ocean Swell & Messina Strait Tidal Drift Velocity (stronger on crests & in Rain/Storm!)
 	local baseDrift = (3.8 * openSeaMask + 8.6 * messinaMask) * dMult * tidalMult * pierCalmMask
