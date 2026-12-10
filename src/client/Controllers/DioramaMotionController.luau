@@ -1252,6 +1252,22 @@ function DioramaMotionController.Init()
 				desc.Enabled = not hide
 			end
 		end
+		local holster = char:FindFirstChild("BackHolsteredRod")
+		if holster and holster:IsA("Model") then
+			local shouldShow = (holster:GetAttribute("ShouldShow") ~= false) and (not hide)
+			for _, hd in ipairs(holster:GetDescendants()) do
+				if hd:IsA("BasePart") then
+					if hd.Name == "Handle" then
+						hd.Transparency = 1
+					else
+						local baseT = hd:GetAttribute("_BaseTrans")
+						hd.Transparency = if shouldShow then (if type(baseT) == "number" then baseT else 0) else 1
+					end
+				elseif hd:IsA("ParticleEmitter") or hd:IsA("Beam") or hd:IsA("Trail") or hd:IsA("PointLight") then
+					hd.Enabled = shouldShow
+				end
+			end
+		end
 	end
 	if lpLocal then
 		local function bindHeadFirstPerson(char: Model)
@@ -1363,14 +1379,19 @@ function DioramaMotionController.Init()
 			local cam = workspace.CurrentCamera
 			local camPos = if cam then cam.CFrame.Position else nil
 			local maxTexDist = if tier >= 2 then 180 elseif tier == 1 then 300 else 480
-			local stepDt = safeDt * texStep
+			local wIdTex = tostring(workspace:GetAttribute("WeatherId") or "Clear")
+			local texWeatherMult = if wIdTex == "Storm" then 1.65 elseif wIdTex == "Rain" then 1.30 elseif wIdTex == "Windy" then 1.20 else 0.60
+			local swayT = os.clock()
+			local stepDt = safeDt * texStep * texWeatherMult
 			for inst, wt in pairs(waterTextures) do
 				if wt.tex.Parent then
 					if not camPos or not wt.host or ((camPos - wt.host.Position).Magnitude - wt.radius) <= maxTexDist then
 						local tileU = math.max(1, wt.tex.StudsPerTileU)
 						local tileV = math.max(1, wt.tex.StudsPerTileV)
-						wt.tex.OffsetStudsU = (wt.tex.OffsetStudsU + wt.scrollU * stepDt) % tileU
-						wt.tex.OffsetStudsV = (wt.tex.OffsetStudsV + wt.scrollV * stepDt) % tileV
+						local gustU = 1.0 + 0.16 * math.sin(swayT * 0.37)
+						local gustV = 1.0 + 0.16 * math.cos(swayT * 0.29)
+						wt.tex.OffsetStudsU = (wt.tex.OffsetStudsU + wt.scrollU * gustU * stepDt) % tileU
+						wt.tex.OffsetStudsV = (wt.tex.OffsetStudsV + wt.scrollV * gustV * stepDt) % tileV
 					end
 				else
 					waterTextures[inst] = nil
@@ -1382,6 +1403,8 @@ function DioramaMotionController.Init()
 	local lodAccum = 0
 	local mutAccum = 0
 	local hbFrame = 0
+	local smoothCrestDensity = 0
+	local smoothWaveHMult = 0.68
 	local harborCenter = Vector3.new(-134, 4, 0)
 	RunService.Heartbeat:Connect(function(dt)
 		hbFrame += 1
@@ -1395,12 +1418,20 @@ function DioramaMotionController.Init()
 		local animStep = if perfTier >= 2 then 6 elseif perfTier == 1 then 4 else 2
 		local runAnimNow = (hbFrame % animStep == 0)
 
+		local wIdCur = tostring(workspace:GetAttribute("WeatherId") or "Clear")
+		local tgtHMult, _, tgtSMult = WhirlpoolMath.getWeatherWaveScale(wIdCur)
+		local tgtCrest = WhirlpoolMath.getWeatherCrestDensity(wIdCur)
+		local wLerp = math.min(1, dt * 0.45)
+		smoothWaveHMult += (tgtHMult - smoothWaveHMult) * wLerp
+		smoothCrestDensity += (tgtCrest - smoothCrestDensity) * wLerp
+		local pierBobScale = math.clamp(smoothWaveHMult * 0.78, 0.45, 1.55)
+
 		if animHarbor and runAnimNow then
 			for inst, b in pairs(bobbers) do
 				if b.model.Parent then
-					local bob = math.sin(t * 1.85 + b.phase) * b.ampY
-					local roll = math.sin(t * 1.35 + b.phase) * b.rollAmp
-					local pitch = math.cos(t * 1.15 + b.phase) * (b.rollAmp * 0.65)
+					local bob = math.sin(t * 1.85 + b.phase) * b.ampY * pierBobScale
+					local roll = math.sin(t * 1.35 + b.phase) * b.rollAmp * pierBobScale
+					local pitch = math.cos(t * 1.15 + b.phase) * (b.rollAmp * 0.65) * pierBobScale
 					b.model:PivotTo(b.baseCF * CFrame.new(0, bob, 0) * CFrame.Angles(pitch, 0, roll))
 				else
 					bobbers[inst] = nil
@@ -1414,9 +1445,9 @@ function DioramaMotionController.Init()
 						ch.wake.Enabled = false
 					end
 					if perfTier < 2 then
-						local bob = math.sin(t * 1.5) * 0.16
-						local rollWave = math.sin(t * 1.15) * math.rad(1.2)
-						local pitchWave = math.cos(t * 1.0) * math.rad(0.8)
+						local bob = math.sin(t * 1.5) * 0.16 * pierBobScale
+						local rollWave = math.sin(t * 1.15) * math.rad(1.2) * pierBobScale
+						local pitchWave = math.cos(t * 1.0) * math.rad(0.8) * pierBobScale
 						ch.model:PivotTo(ch.baseCF * CFrame.new(0, bob, 0) * CFrame.Angles(pitchWave, 0, rollWave))
 					else
 						ch.model:PivotTo(ch.baseCF)
@@ -1797,7 +1828,7 @@ function DioramaMotionController.Init()
 			local waveFolder = workspace.CurrentCamera and workspace.CurrentCamera:FindFirstChild("OceanWaveCrests") :: Folder?
 			local desiredPool = if perfTier >= 2 then 12 elseif perfTier == 1 then 24 else 42
 
-			if camHarborDist > 95 then
+			if camHarborDist > 95 and smoothCrestDensity >= 0.04 then
 				if not waveFolder and workspace.CurrentCamera then
 					local nf = Instance.new("Folder")
 					nf.Name = "OceanWaveCrests"
@@ -1856,22 +1887,18 @@ function DioramaMotionController.Init()
 				end
 
 				if waveFolder and runAnimNow then
-					-- World-space travelling swell grid (never slides with camera/player!)
+					-- Organic Perlin-modulated independent wave lifecycles (zero rigid grid looping!)
+					local activeCap = math.floor(desiredPool * math.clamp(smoothCrestDensity, 0, 1) + 0.5)
 					local dirX, dirZ = -0.62, 0.7846
 					local perpX, perpZ = -dirZ, dirX
-					local waveYaw = math.atan2(-dirX, -dirZ)
-					local travel = srvT * 26.0 * wSMult
-					local cellU, cellV = 70, 70
-					local camU = camPos.X * dirX + camPos.Z * dirZ
-					local camV = camPos.X * perpX + camPos.Z * perpZ
-					local baseIU = math.floor((camU - travel) / cellU + 0.5)
-					local baseIV = math.floor(camV / cellV + 0.5)
+					local baseYaw = math.atan2(-dirX, -dirZ)
+					local driftSpd = 18.0 * tgtSMult
 					for idx = 1, 42 do
 						local sw = waveFolder:FindFirstChild("Swell_" .. tostring(idx)) :: BasePart?
 						local sh = waveFolder:FindFirstChild("Shoulder_" .. tostring(idx)) :: BasePart?
 						local fm = waveFolder:FindFirstChild("Foam_" .. tostring(idx)) :: BasePart?
 						if sw and sh and fm then
-							if idx > desiredPool then
+							if idx > activeCap then
 								if sw.Position.Y > -50 then
 									sw.CFrame = CFrame.new(0, -100, 0)
 									sh.CFrame = CFrame.new(0, -100, 0)
@@ -1879,18 +1906,22 @@ function DioramaMotionController.Init()
 								end
 								continue
 							end
-							local row = math.floor((idx - 1) / 7)
-							local col = (idx - 1) % 7
-							local iu = baseIU + (row - 2)
-							local iv = baseIV + (col - 3)
-							local h = math.abs((iu * 73856093 + iv * 19349663) % 97) / 97
-							local h2 = math.abs((iu * 19349663 - iv * 83492791) % 89) / 89
-							local worldU = iu * cellU + travel + (h - 0.5) * 24
-							local worldV = iv * cellV + ((iu % 2) * 34 - 17) + (h2 - 0.5) * 22
-							local wx = dirX * worldU + perpX * worldV
-							local wz = dirZ * worldU + perpZ * worldV
+							-- Independent irrational wave lifetime (5.5s .. 11.0s) so waves never rise/fade in sync
+							local period = 5.5 + ((idx * 1.6180339) % 1) * 5.5
+							local phase = (srvT / period) + ((idx * 0.381966) % 1)
+							local cycle = math.floor(phase)
+							local life = phase - cycle -- 0 -> 1
+							local envelope = math.sin(math.pi * life) ^ 1.35
 
-							if WhirlpoolMath.isOverAnyIsland(wx, wz, 34) then
+							local nx = math.noise(idx * 1.37, cycle * 2.13, 0.4)
+							local nz = math.noise(idx * 2.71, cycle * 1.79, 1.9)
+							local spawnX = camPos.X + nx * 210
+							local spawnZ = camPos.Z + nz * 210
+							local headingJitter = math.noise(idx * 0.83, cycle * 1.41, 3.1) * math.rad(16)
+							local wx = spawnX + dirX * (life * period * driftSpd)
+							local wz = spawnZ + dirZ * (life * period * driftSpd)
+
+							if envelope < 0.05 or WhirlpoolMath.isOverAnyIsland(wx, wz, 34) then
 								if sw.Position.Y > -50 then
 									sw.CFrame = CFrame.new(0, -100, 0)
 									sh.CFrame = CFrame.new(0, -100, 0)
@@ -1902,32 +1933,32 @@ function DioramaMotionController.Init()
 								local camDist = math.sqrt(dxCam * dxCam + dzCam * dzCam)
 								local distFade = math.clamp(1 - (camDist - 175) / 75, 0, 1)
 								local sample = WhirlpoolMath.sampleOceanWave(Vector3.new(wx, 0.32, wz), srvT, wIdNow)
-								local coastalMask = math.clamp((math.sqrt((wx + 134) ^ 2 + wz ^ 2) - 190) / 140, 0, 1) * 0.42
-								local visMask = math.max(sample.openSeaMask, sample.messinaMask, coastalMask) * sample.pierCalmMask * distFade
-								if visMask < 0.05 or sample.crest01 < 0.30 then
+								local coastalMask = math.clamp((math.sqrt((wx + 134) ^ 2 + wz ^ 2) - 190) / 140, 0, 1) * 0.48
+								local visMask = math.max(sample.openSeaMask, sample.messinaMask, coastalMask) * sample.pierCalmMask * distFade * envelope * smoothCrestDensity
+								if visMask < 0.04 then
 									if sw.Position.Y > -50 then
 										sw.CFrame = CFrame.new(0, -100, 0)
 										sh.CFrame = CFrame.new(0, -100, 0)
 										fm.CFrame = CFrame.new(0, -100, 0)
 									end
 								else
-									local crestAmt = math.clamp((sample.crest01 - 0.30) / 0.70, 0, 1) * visMask
-									local crestH = 0.24 + math.max(0, sample.height) * 0.88 + crestAmt * 0.56 * wHMult
-									local wy = 0.24 + crestH * 0.45
-									local pitch = math.rad(-8 * crestAmt)
-									local baseCF = CFrame.new(wx, wy, wz) * CFrame.Angles(0, waveYaw, 0) * CFrame.Angles(pitch, 0, 0)
+									local crestAmt = math.clamp(visMask * (0.45 + 0.55 * sample.crest01), 0, 1)
+									local crestH = 0.22 + math.max(0, sample.height) * 0.88 + crestAmt * 0.60 * smoothWaveHMult
+									local wy = 0.22 + crestH * 0.44
+									local pitch = math.rad(-9 * crestAmt)
+									local baseCF = CFrame.new(wx, wy, wz) * CFrame.Angles(0, baseYaw + headingJitter, 0) * CFrame.Angles(pitch, 0, 0)
 									sw.CFrame = baseCF
-									sw.Transparency = math.clamp(0.76 - crestAmt * 0.42, 0.26, 0.88)
+									sw.Transparency = math.clamp(0.84 - crestAmt * 0.50, 0.24, 0.94)
 									sw.Color = if wIdNow == "Storm" then Color3.fromRGB(26, 82, 124) elseif wIdNow == "Rain" then Color3.fromRGB(32, 108, 156) else Color3.fromRGB(36, 138, 192)
 
 									sh.CFrame = baseCF * CFrame.new(0, sw.Size.Y * 0.34, -1.0) * CFrame.Angles(math.rad(-4 * crestAmt), 0, 0)
-									sh.Transparency = math.clamp(0.80 - crestAmt * 0.46, 0.28, 0.90)
+									sh.Transparency = math.clamp(0.86 - crestAmt * 0.50, 0.26, 0.94)
 									sh.Color = if wIdNow == "Storm" then Color3.fromRGB(52, 128, 168) else Color3.fromRGB(78, 186, 228)
 
-									local showFoam = ((sample.crest01 > 0.50) or (wIdNow == "Storm" and sample.crest01 > 0.38)) and distFade > 0.12
+									local showFoam = ((wIdNow == "Storm" and crestAmt > 0.22) or crestAmt > 0.38) and distFade > 0.12
 									if showFoam then
 										fm.CFrame = baseCF * CFrame.new(0, sw.Size.Y * 0.52 + 0.16, -2.0)
-										fm.Transparency = math.clamp(0.82 - crestAmt * 0.64, 0.12, 0.92)
+										fm.Transparency = math.clamp(0.88 - crestAmt * 0.68, 0.14, 0.94)
 									elseif fm.Position.Y > -50 then
 										fm.CFrame = CFrame.new(0, -100, 0)
 									end
@@ -1937,7 +1968,7 @@ function DioramaMotionController.Init()
 					end
 				end
 			elseif waveFolder then
-				-- Inside sheltered Main Harbor -> park all 3D wave crests out of sight (0 draw cost!)
+				-- Inside sheltered Main Harbor or Clear glassy weather -> park all 3D wave crests out of sight (0 draw cost!)
 				for _, ch in ipairs(waveFolder:GetChildren()) do
 					if ch:IsA("BasePart") and ch.Position.Y > -50 then
 						ch.CFrame = CFrame.new(0, -100, 0)

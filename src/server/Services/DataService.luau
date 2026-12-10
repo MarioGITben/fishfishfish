@@ -62,6 +62,7 @@ export type PlayerSettings = {
 	lowVfx: boolean?,
 	perfMode: ("High" | "Medium" | "Max")?,
 	mobileSteerSens: number?,
+	showBackRod: boolean?,
 }
 
 export type ActiveLuckBoost = {
@@ -234,6 +235,7 @@ function DataService.createDefaultData(): PlayerData
 			lowVfx = false,
 			perfMode = "High",
 			mobileSteerSens = 1.0,
+			showBackRod = true,
 		},
 		autoRods = 0,
 		autoRodTier = 1,
@@ -732,6 +734,7 @@ function DataService.reconcile(saved: any): PlayerData
 		mobileSteerSens = if type(rawSettings.mobileSteerSens) == "number"
 			then math.clamp(rawSettings.mobileSteerSens, 0.5, 1.8)
 			else 1.0,
+		showBackRod = rawSettings.showBackRod ~= false,
 	}
 
 	-- Migration v6 -> v7: slower XP curve + level gates. Convert lifetime XP from the OLD curve to the
@@ -1713,6 +1716,9 @@ function DataService.Init()
 		end
 		if type(patch.mobileSteerSens) == "number" then
 			data.settings.mobileSteerSens = math.clamp(patch.mobileSteerSens, 0.5, 1.8)
+		end
+		if type(patch.showBackRod) == "boolean" then
+			data.settings.showBackRod = patch.showBackRod
 		end
 		DataService.syncClient(player)
 	end)

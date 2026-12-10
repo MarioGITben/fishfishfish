@@ -145,43 +145,19 @@ function HarborBucket.build(padCFrame: CFrame, level: number?): {
 		table.insert(fishLayers, fishProp)
 	end
 
-	local bb = Instance.new("BillboardGui")
-	bb.Name = "BucketStatus"
-	bb.Size = UDim2.fromScale(6.2, 2.5)
-	bb.StudsOffset = Vector3.new(0, bodySize.Y + 1.4, 0)
-	bb.MaxDistance = 30
-	bb.AlwaysOnTop = false
-	bb.LightInfluence = 0
-	bb.Parent = base
-
-	local bg = Instance.new("Frame")
-	bg.Size = UDim2.fromScale(1, 1)
-	bg.BackgroundColor3 = Palette.Colors.Water
-	bg.BorderSizePixel = 0
-	bg.Parent = bb
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 12)
-	corner.Parent = bg
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 3
-	stroke.Color = Palette.Colors.OutlineDark
-	stroke.Parent = bg
-
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.fromScale(1, 1)
-	lbl.BackgroundTransparency = 1
-	lbl.FontFace = Palette.Fonts.Heading
-	lbl.Text = "BUCKET\n0 / 10"
-	lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-	lbl.TextScaled = true
-	lbl.Parent = bg
-
-	local tStroke = Instance.new("UIStroke")
-	tStroke.Thickness = 2
-	tStroke.Color = Palette.Colors.OutlineDark
-	tStroke.Parent = lbl
+	local sign = PropKit.createWorldSignboard({
+		name = "BucketStatus",
+		parent = base,
+		size = UDim2.fromOffset(172, 46),
+		studsOffset = Vector3.new(0, bodySize.Y + 1.4, 0),
+		maxDistance = 30,
+		text = "BUCKET\n0 / 10",
+		textScaled = true,
+		accentColor = Color3.fromRGB(70, 224, 255),
+	})
+	local bb = sign.billboard
+	local bg = sign.bg
+	local lbl = sign.label
 
 	return {
 		model = model,

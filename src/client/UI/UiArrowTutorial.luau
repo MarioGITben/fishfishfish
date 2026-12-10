@@ -114,8 +114,13 @@ local function ensureGui()
 	})
 	pill.BackgroundTransparency = 0
 	pill.BackgroundColor3 = Palette.Colors.HeaderGold
-	ChunkyUI.addCorner(pill, UDim.new(1, 0))
-	ChunkyUI.addStroke(pill, 2.2, Palette.Colors.OutlineDark)
+	ChunkyUI.applyPixelChrome(pill, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.Colors.HeaderGold,
+		borderColor = Palette.Colors.OutlineDark,
+		topInnerHighlight = true,
+	})
 	hintPill = pill
 end
 

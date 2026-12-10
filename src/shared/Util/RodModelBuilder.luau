@@ -1422,4 +1422,50 @@ function RodModelBuilder.buildShowcaseModel(rodId: string, rodLevel: number?, in
 	return model
 end
 
+-- Builds a lightweight, massless, non-colliding MagicaVoxel rod model for diagonal back holstering!
+function RodModelBuilder.buildBackHolsterModel(rodId: string, rodLevel: number?): Model
+	local info = RodsConfig.ById[rodId] or RodsConfig.List[1]
+	local theme = RodModelBuilder.getTheme(info.id)
+	local lvl = math.clamp(math.floor(tonumber(rodLevel) or 1), 1, 5)
+
+	local model = Instance.new("Model")
+	model.Name = "BackHolsteredRod"
+	model:SetAttribute("RodId", info.id)
+	model:SetAttribute("RodLevel", lvl)
+
+	local core = makeVoxelPart("Handle", Vector3.new(0.42, 0.42, 1.25), theme.gripColorA, Enum.Material.SmoothPlastic, false)
+	core.Transparency = 1
+	core.CFrame = CFrame.new(0, 0, 0)
+	core.Parent = model
+	model.PrimaryPart = core
+
+	-- Build welded rod body (using anchored=false welds, zero flex Motor6Ds needed on back)
+	assembleRod(core, model, info, theme, lvl, true, false)
+
+	-- Scale gently (0.90x) and weld all parts cleanly to Handle so it is unanchored & massless
+	local scaleFactor = 0.90
+	local origin = core.CFrame
+	for _, desc in ipairs(model:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			desc.Anchored = false
+			desc.CanCollide = false
+			desc.CanQuery = false
+			desc.CanTouch = false
+			desc.CastShadow = false
+			desc.Massless = true
+			if desc ~= core then
+				desc.Size *= scaleFactor
+				local rel = origin:ToObjectSpace(desc.CFrame)
+				desc.CFrame = origin * CFrame.new(rel.Position * scaleFactor) * (rel - rel.Position)
+				local w = Instance.new("WeldConstraint")
+				w.Part0 = core
+				w.Part1 = desc
+				w.Parent = desc
+			end
+		end
+	end
+
+	return model
+end
+
 return RodModelBuilder

@@ -193,55 +193,46 @@ local function ensureGui()
 	bg.Parent = sg
 	backdrop = bg
 
-	local panel = ChunkyUI.createPanel({
+	local pop = ChunkyUI.createWoodBrassPopup({
 		name = "HighRarityConfirmModal",
-		size = UDim2.fromOffset(456, 256),
-		position = UDim2.fromScale(0.5, 0.5),
-		anchorPoint = Vector2.new(0.5, 0.5),
-		bgColor = Palette.Colors.DarkPanelBg,
-		rimColor = Palette.Colors.DangerAlert,
-		cornerDots = true,
+		size = UDim2.fromOffset(472, 268),
+		title = "HIGH-RARITY FISH WARNING!",
+		showClose = true,
+		accentColor = Palette.Colors.DangerAlert,
 		parent = bg,
 		zIndex = 37,
-	})
-	modal = panel
-
-	local sc = Instance.new("UIScale")
-	sc.Scale = 1
-	sc.Parent = panel
-	modalScale = sc
-
-	ChunkyUI.createStripedHeader({
-		parent = panel,
-		title = "High-Rarity Fish Warning!",
-		icon = "⚠",
-		headerColor = Palette.Colors.HeaderRed,
-		height = 48,
-		zIndex = 38,
 		onClose = closeModal,
 	})
+	modal = pop.frame
+	modalScale = pop.scale
+	local body = pop.body
 
 	subtitleLabel = ChunkyUI.createLabel({
 		name = "WarnSubtitle",
 		text = "You are about to stock/sell unlocked Rare+ fish:",
-		size = UDim2.new(1, -24, 0, 22),
-		position = UDim2.new(0, 12, 0, 56),
+		size = UDim2.new(1, -12, 0, 22),
+		position = UDim2.new(0, 6, 0, 2),
 		textColor = Palette.Colors.SailCream,
 		textSize = 13,
-		parent = panel,
+		parent = body,
 		zIndex = 38,
 		stroke = true,
 	})
 
-	-- Clean Rarity-Colored Mini 3D Fish Chips Tray
-	local chipsTray = ChunkyUI.createPanel({
-		name = "EndangeredFishTray",
-		size = UDim2.new(1, -24, 0, 62),
-		position = UDim2.new(0, 12, 0, 82),
-		bgColor = Palette.Colors.DarkInnerBg,
-		strokeThickness = 2.0,
-		parent = panel,
-		zIndex = 38,
+	-- Clean Rarity-Colored Stepped-Pixel Mini 3D Fish Chips Tray
+	local chipsTray = Instance.new("Frame")
+	chipsTray.Name = "EndangeredFishTray"
+	chipsTray.Size = UDim2.new(1, -12, 0, 64)
+	chipsTray.Position = UDim2.new(0, 6, 0, 28)
+	chipsTray.BackgroundColor3 = Palette.HarborModal.CardDark
+	chipsTray.BorderSizePixel = 0
+	chipsTray.ZIndex = 38
+	chipsTray.Parent = body
+	ChunkyUI.applyPixelChrome(chipsTray, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.HarborModal.CardDark,
+		borderColor = Palette.HarborModal.CardBorder,
 	})
 	fishChipsHolder = chipsTray
 
@@ -253,48 +244,45 @@ local function ensureGui()
 	chipLayout.Parent = chipsTray
 
 	-- Primary Safe Action (Full-Width Green): 1-Click Lock Rare+ & Continue!
-	lockAndRestBtn = ChunkyUI.createGlossyButton({
+	lockAndRestBtn = ChunkyUI.createActionButton({
 		name = "LockRareAndRestBtn",
 		text = "🔒 Lock Rare+ & Continue",
-		size = UDim2.new(1, -24, 0, 44),
-		position = UDim2.new(0.5, 0, 0, 154),
+		variant = "Primary",
+		size = UDim2.new(1, -12, 0, 44),
+		position = UDim2.new(0.5, 0, 0, 100),
 		anchorPoint = Vector2.new(0.5, 0),
-		color = Palette.Colors.Success,
-		font = Palette.Fonts.Body,
-		textSize = 16,
-		parent = panel,
-		zIndex = 38,
+		textSize = 15,
+		parent = body,
+		zIndex = 39,
 		onClick = triggerLockAndContinue,
 	})
 	addKeycapBadge(lockAndRestBtn :: TextButton, "L")
 
 	-- Secondary Left: Open Inventory & Lock Fish (Guide)
-	guideBtn = ChunkyUI.createGlossyButton({
+	guideBtn = ChunkyUI.createActionButton({
 		name = "GuideToLockBtn",
 		text = "🔒 Lock in Inventory",
-		size = UDim2.new(0.47, 0, 0, 40),
-		position = UDim2.new(0, 12, 0, 206),
-		color = Palette.Colors.HeaderSky,
-		font = Palette.Fonts.Body,
-		textSize = 14,
-		parent = panel,
-		zIndex = 38,
+		variant = "Secondary",
+		size = UDim2.new(0.48, 0, 0, 40),
+		position = UDim2.new(0, 6, 0, 152),
+		textSize = 13,
+		parent = body,
+		zIndex = 39,
 		onClick = triggerOpenInventoryGuide,
 	})
 	addKeycapBadge(guideBtn :: TextButton, "I")
 
 	-- Secondary Right: Sell / Stock Anyway
-	continueBtn = ChunkyUI.createGlossyButton({
+	continueBtn = ChunkyUI.createActionButton({
 		name = "ProceedAnywayBtn",
 		text = "Sell / Stock Anyway",
-		size = UDim2.new(0.47, 0, 0, 40),
-		position = UDim2.new(1, -12, 0, 206),
+		variant = "Danger",
+		size = UDim2.new(0.48, 0, 0, 40),
+		position = UDim2.new(1, -6, 0, 152),
 		anchorPoint = Vector2.new(1, 0),
-		color = Palette.Colors.DangerAlert,
-		font = Palette.Fonts.Body,
-		textSize = 14,
-		parent = panel,
-		zIndex = 38,
+		textSize = 13,
+		parent = body,
+		zIndex = 39,
 		onClick = triggerProceedAnyway,
 	})
 	addKeycapBadge(continueBtn :: TextButton, "F")

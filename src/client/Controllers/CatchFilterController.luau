@@ -116,6 +116,17 @@ local function refresh(state: any)
 		statusSummaryLbl.TextColor3 = Palette.Colors.DarkMutedText
 	end
 
+	-- Live species kept count in Wood-and-Brass header badge
+	local keptSpecies = 0
+	for _, fish in ipairs(FishConfig.List) do
+		if cf[fish.rarity] ~= false then
+			keptSpecies += 1
+		end
+	end
+	if panel and panel.headerBadgeLabel then
+		panel.headerBadgeLabel.Text = string.format("Keeping %d / %d Species", keptSpecies, #FishConfig.List)
+	end
+
 	-- 2. Six Rarity Tier Keep/Skip Cards
 	for _, rId in ipairs(RarityConfig.Order) do
 		local refs = tierCards[rId]
@@ -162,11 +173,13 @@ end
 function CatchFilterController.mount(menusGui: ScreenGui)
 	local p = SidePanel.create({
 		menuId = "CatchFilter",
-		title = "Auto-Catch Filter",
-		icon = "🎯",
+		title = "AUTO-CATCH FILTER",
+		theme = "WoodBrass",
+		icon3D = "CatchNet",
+		headerBadgeText = string.format("Keeping %d / %d Species", #FishConfig.List, #FishConfig.List),
 		layout = "Center",
-		maxWidth = 476,
-		maxHeight = 368,
+		maxWidth = 504,
+		maxHeight = 384,
 		headerColor = Palette.Colors.HarborBrassDark,
 		parent = menusGui,
 	})
@@ -282,7 +295,7 @@ function CatchFilterController.mount(menusGui: ScreenGui)
 
 		local cardBtn = Instance.new("TextButton")
 		cardBtn.Name = "TierCard_" .. rId
-		cardBtn.BackgroundColor3 = Palette.Colors.DarkCardBg
+		cardBtn.BackgroundColor3 = Palette.HarborModal.CardBg
 		cardBtn.BorderSizePixel = 0
 		cardBtn.Text = ""
 		cardBtn.AutoButtonColor = false
@@ -290,12 +303,13 @@ function CatchFilterController.mount(menusGui: ScreenGui)
 		cardBtn.ZIndex = 27
 		cardBtn.Parent = tierGrid
 
-		ChunkyUI.addCorner(cardBtn, UDim.new(0, 8))
-		local st = Instance.new("UIStroke")
-		st.Thickness = 2.2
-		st.Color = rCol
-		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		st.Parent = cardBtn
+		local st = ChunkyUI.applyPixelChrome(cardBtn, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = Palette.HarborModal.CardBg,
+			borderColor = rCol,
+			topInnerHighlight = true,
+		})
 
 		local nameLbl = ChunkyUI.createLabel({
 			name = "TierName",

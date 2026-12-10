@@ -337,38 +337,18 @@ function StorageChest.build(anchorCF: CFrame, level: number?): {
 		parent = model,
 	})
 
-	local bb = Instance.new("BillboardGui")
-	bb.Name = "ChestBillboard"
-	bb.Size = UDim2.fromOffset(172, 42)
-	bb.StudsOffset = Vector3.new(0, signOffsetY, 0)
-	bb.MaxDistance = 38
-	bb.AlwaysOnTop = false
-	bb.LightInfluence = 0
-	bb.Parent = basePad
-
-	local bg = Instance.new("Frame")
-	bg.Name = "Bg"
-	bg.Size = UDim2.fromScale(1, 1)
-	bg.BackgroundColor3 = Palette.Colors.DarkPanelBg
-	bg.BackgroundTransparency = 0.14
-	bg.BorderSizePixel = 0
-	bg.Parent = bb
-
-	local st = Instance.new("UIStroke")
-	st.Thickness = 2
-	st.Color = if lvl == 4 then C_CYAN_NEON elseif lvl >= 1 then Palette.Colors.HarborBrass else Palette.Colors.HeaderSky
-	st.LineJoinMode = Enum.LineJoinMode.Miter
-	st.Parent = bg
-
-	local lbl = Instance.new("TextLabel")
-	lbl.Name = "Label"
-	lbl.Size = UDim2.fromScale(1, 1)
-	lbl.BackgroundTransparency = 1
-	lbl.FontFace = Palette.Fonts.Heading
-	lbl.TextSize = 13
-	lbl.TextColor3 = Color3.fromRGB(246, 248, 255)
-	lbl.Text = if lvl == 0 then "📦 BUY CHEST ($2.5K)" else "📦 CHEST 0/40"
-	lbl.Parent = bg
+	local sign = PropKit.createWorldSignboard({
+		name = "ChestBillboard",
+		parent = basePad,
+		size = UDim2.fromOffset(176, 44),
+		studsOffset = Vector3.new(0, signOffsetY, 0),
+		maxDistance = 38,
+		text = if lvl == 0 then "📦 BUY CHEST ($2.5K)" else "📦 CHEST 0/40",
+		textSize = 13,
+		accentColor = if lvl == 4 then C_CYAN_NEON elseif lvl >= 1 then Palette.Colors.HarborBrass else Palette.Colors.HeaderSky,
+	})
+	local bb = sign.billboard
+	local lbl = sign.label
 
 	return {
 		model = model,

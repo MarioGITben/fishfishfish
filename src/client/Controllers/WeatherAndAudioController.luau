@@ -16,7 +16,6 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AudioConfig = require(Shared.Config.Audio)
 local WeatherConfig = require(Shared.Config.Weather)
 local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
-local UIState = require(script.Parent.Parent.UI.UIState)
 
 local localPlayer = Players.LocalPlayer
 
@@ -31,13 +30,36 @@ local function getPerfTier(): number
 	return math.clamp(math.floor(tonumber(localPlayer:GetAttribute("PerfTier")) or (if localPlayer:GetAttribute("LowVfxMode") == true then 2 else 0)), 0, 2)
 end
 
-local function createCameraWeatherRig(): (Part, Part, Part, ParticleEmitter, ParticleEmitter, ParticleEmitter, ParticleEmitter, ParticleEmitter)
-	for _, oldName in ipairs({ "ClientWeatherRig", "ClientWeatherFarRig", "ClientRainSplashRig" }) do
+type RainTile = {
+	part: Part,
+	rainEm: ParticleEmitter,
+	dx: number,
+	dz: number,
+	isCenter: boolean,
+	isQuad2x2: boolean,
+}
+
+type SplashTile = {
+	part: Part,
+	splashEm: ParticleEmitter,
+	rippleEm: ParticleEmitter,
+	dx: number,
+	dz: number,
+	surfaceY: number,
+	overWater: boolean,
+}
+
+local function createWorldWeatherGrids(): (Folder, { RainTile }, { SplashTile }, Part, ParticleEmitter)
+	for _, oldName in ipairs({ "ClientWeatherRig", "ClientWeatherFarRig", "ClientRainSplashRig", "ClientWorldWeather" }) do
 		local existing = workspace:FindFirstChild(oldName)
 		if existing then
 			existing:Destroy()
 		end
 	end
+
+	local rootFolder = Instance.new("Folder")
+	rootFolder.Name = "ClientWorldWeather"
+	rootFolder.Parent = workspace
 
 	local function makeHost(name: string, size: Vector3): Part
 		local p = Instance.new("Part")
@@ -49,60 +71,120 @@ local function createCameraWeatherRig(): (Part, Part, Part, ParticleEmitter, Par
 		p.CanQuery = false
 		p.CanTouch = false
 		p.CastShadow = false
-		p.Parent = workspace
+		p.Parent = rootFolder
 		return p
 	end
 
-	local rig = makeHost("ClientWeatherRig", Vector3.new(20, 1, 20))
-	local farRig = makeHost("ClientWeatherFarRig", Vector3.new(48, 1, 48))
-	local splashRig = makeHost("ClientRainSplashRig", Vector3.new(28, 0.5, 28))
+	-- 1. World-Snapped 3x3 Sky Rain Canopy (126x126 studs centered on snapped world grid — zero camera swing!)
+	local rainTiles: { RainTile } = {}
+	local offsets = { -42, 0, 42 }
+	local idx = 0
+	for _, oz in ipairs(offsets) do
+		for _, ox in ipairs(offsets) do
+			idx += 1
+			local tilePart = makeHost("WorldRainTile_" .. tostring(idx), Vector3.new(42, 1, 42))
+			local rainEm = Instance.new("ParticleEmitter")
+			rainEm.Name = "WeatherRainCell"
+			rainEm.Texture = "rbxasset://textures/whiteSquare.png"
+			rainEm.Color = ColorSequence.new(Color3.fromRGB(224, 242, 255))
+			rainEm.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.12),
+				NumberSequenceKeypoint.new(0.84, 0.24),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			rainEm.Size = NumberSequence.new(0.48)
+			rainEm.Squash = NumberSequence.new(-1.65)
+			rainEm.Orientation = Enum.ParticleOrientation.VelocityParallel
+			rainEm.EmissionDirection = Enum.NormalId.Bottom
+			rainEm.Speed = NumberRange.new(52, 66)
+			rainEm.Lifetime = NumberRange.new(0.85, 1.15)
+			rainEm.SpreadAngle = Vector2.new(3, 3)
+			rainEm.Acceleration = Vector3.new(14, -26, 7)
+			rainEm.LockedToPart = false
+			rainEm.LightEmission = 0.40
+			rainEm.Brightness = 1.35
+			rainEm.Enabled = false
+			rainEm.Rate = 0
+			rainEm.Parent = tilePart
 
-	-- 1A. Crisp Near Camera Rain Streaks (high-visibility streaks against both bright sky & dark ocean!)
-	local rainNear = Instance.new("ParticleEmitter")
-	rainNear.Name = "WeatherRainNear"
-	rainNear.Texture = "rbxasset://textures/whiteSquare.png"
-	rainNear.Color = ColorSequence.new(Color3.fromRGB(224, 242, 255))
-	rainNear.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.14),
-		NumberSequenceKeypoint.new(0.82, 0.28),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	rainNear.Size = NumberSequence.new(0.42)
-	rainNear.Squash = NumberSequence.new(-2.1)
-	rainNear.Orientation = Enum.ParticleOrientation.VelocityParallel
-	rainNear.EmissionDirection = Enum.NormalId.Bottom
-	rainNear.Speed = NumberRange.new(46, 58)
-	rainNear.Lifetime = NumberRange.new(0.48, 0.68)
-	rainNear.SpreadAngle = Vector2.new(4, 4)
-	rainNear.Acceleration = Vector3.new(4, -14, 0)
-	rainNear.Rate = 0
-	rainNear.LightEmission = 0.42
-	rainNear.Brightness = 1.4
-	rainNear.Parent = rig
+			table.insert(rainTiles, {
+				part = tilePart,
+				rainEm = rainEm,
+				dx = ox,
+				dz = oz,
+				isCenter = (ox == 0 and oz == 0),
+				isQuad2x2 = (ox >= 0 and oz >= 0),
+			})
+		end
+	end
 
-	-- 1B. Atmospheric Midground Rain Curtain (gives deep downpour sheets across the harbor & sea)
-	local rainFar = Instance.new("ParticleEmitter")
-	rainFar.Name = "WeatherRainFar"
-	rainFar.Texture = "rbxasset://textures/whiteSquare.png"
-	rainFar.Color = ColorSequence.new(Color3.fromRGB(198, 224, 248))
-	rainFar.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.34),
-		NumberSequenceKeypoint.new(0.85, 0.48),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	rainFar.Size = NumberSequence.new(0.52)
-	rainFar.Squash = NumberSequence.new(-2.3)
-	rainFar.Orientation = Enum.ParticleOrientation.VelocityParallel
-	rainFar.EmissionDirection = Enum.NormalId.Bottom
-	rainFar.Speed = NumberRange.new(44, 56)
-	rainFar.Lifetime = NumberRange.new(0.58, 0.82)
-	rainFar.SpreadAngle = Vector2.new(5, 5)
-	rainFar.Acceleration = Vector3.new(4, -14, 0)
-	rainFar.Rate = 0
-	rainFar.LightEmission = 0.28
-	rainFar.Parent = farRig
+	-- 2. Staggered 2x2 World-Snapped Surface Splash & Water Ripple Grid
+	local splashTiles: { SplashTile } = {}
+	local sOffsets = { -15, 15 }
+	local sIdx = 0
+	for _, sz in ipairs(sOffsets) do
+		for _, sx in ipairs(sOffsets) do
+			sIdx += 1
+			local sp = makeHost("WorldSplashTile_" .. tostring(sIdx), Vector3.new(30, 0.5, 30))
 
-	-- 2. Graceful horizontal Windy breeze streaks
+			local splash = Instance.new("ParticleEmitter")
+			splash.Name = "WeatherRainSplash"
+			splash.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+			splash.Color = ColorSequence.new(Color3.fromRGB(232, 248, 255))
+			splash.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.16),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			splash.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.16),
+				NumberSequenceKeypoint.new(1, 0.42),
+			})
+			splash.EmissionDirection = Enum.NormalId.Top
+			splash.Speed = NumberRange.new(5, 9)
+			splash.Lifetime = NumberRange.new(0.20, 0.34)
+			splash.SpreadAngle = Vector2.new(42, 42)
+			splash.LightEmission = 0.40
+			splash.Enabled = false
+			splash.Rate = 0
+			splash.Parent = sp
+
+			local ripples = Instance.new("ParticleEmitter")
+			ripples.Name = "WeatherWaterRipples"
+			ripples.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+			ripples.Color = ColorSequence.new(Color3.fromRGB(224, 246, 255))
+			ripples.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.28),
+				NumberSequenceKeypoint.new(0.55, 0.50),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			ripples.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.16),
+				NumberSequenceKeypoint.new(1, 0.95),
+			})
+			ripples.Orientation = Enum.ParticleOrientation.FacingCameraWorldUp
+			ripples.EmissionDirection = Enum.NormalId.Top
+			ripples.Speed = NumberRange.new(0.05, 0.15)
+			ripples.Lifetime = NumberRange.new(0.32, 0.48)
+			ripples.SpreadAngle = Vector2.new(0, 0)
+			ripples.LightEmission = 0.35
+			ripples.Enabled = false
+			ripples.Rate = 0
+			ripples.Parent = sp
+
+			table.insert(splashTiles, {
+				part = sp,
+				splashEm = splash,
+				rippleEm = ripples,
+				dx = sx,
+				dz = sz,
+				surfaceY = 0.45,
+				overWater = true,
+			})
+		end
+	end
+
+	-- 3. World-Snapped Wind Breeze Rig (Windy & Storm skies)
+	local windHost = makeHost("WorldWindHost", Vector3.new(48, 8, 48))
 	local wind = Instance.new("ParticleEmitter")
 	wind.Name = "WeatherWind"
 	wind.Texture = "rbxasset://textures/particles/smoke_main.dds"
@@ -124,97 +206,21 @@ local function createCameraWeatherRig(): (Part, Part, Part, ParticleEmitter, Par
 	wind.Speed = NumberRange.new(26, 38)
 	wind.Lifetime = NumberRange.new(0.8, 1.3)
 	wind.SpreadAngle = Vector2.new(10, 10)
+	wind.LockedToPart = false
+	wind.Enabled = false
 	wind.Rate = 0
 	wind.LightEmission = 0.20
-	wind.Parent = farRig
+	wind.Parent = windHost
 
-	-- 3A. Crisp surface-aware raindrop impact splashes
-	local splash = Instance.new("ParticleEmitter")
-	splash.Name = "WeatherRainSplash"
-	splash.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-	splash.Color = ColorSequence.new(Color3.fromRGB(232, 248, 255))
-	splash.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.16),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	splash.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.18),
-		NumberSequenceKeypoint.new(1, 0.46),
-	})
-	splash.EmissionDirection = Enum.NormalId.Top
-	splash.Speed = NumberRange.new(5, 9)
-	splash.Lifetime = NumberRange.new(0.20, 0.34)
-	splash.SpreadAngle = Vector2.new(42, 42)
-	splash.LightEmission = 0.40
-	splash.Rate = 0
-	splash.Parent = splashRig
-
-	-- 3B. Expanding horizontal raindrop water-surface ripples (PerfTier 0/1)
-	local ripples = Instance.new("ParticleEmitter")
-	ripples.Name = "WeatherWaterRipples"
-	ripples.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-	ripples.Color = ColorSequence.new(Color3.fromRGB(224, 246, 255))
-	ripples.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.26),
-		NumberSequenceKeypoint.new(0.55, 0.48),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	ripples.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.16),
-		NumberSequenceKeypoint.new(1, 1.05),
-	})
-	ripples.Orientation = Enum.ParticleOrientation.FacingCameraWorldUp
-	ripples.EmissionDirection = Enum.NormalId.Top
-	ripples.Speed = NumberRange.new(0.05, 0.15)
-	ripples.Lifetime = NumberRange.new(0.32, 0.48)
-	ripples.SpreadAngle = Vector2.new(0, 0)
-	ripples.LightEmission = 0.35
-	ripples.Rate = 0
-	ripples.Parent = splashRig
-
-	return rig, farRig, splashRig, rainNear, rainFar, wind, splash, ripples
+	return rootFolder, rainTiles, splashTiles, windHost, wind
 end
 
 function WeatherAndAudioController.Init()
-	local rig, farRig, splashRig, rainNearEm, rainFarEm, windEm, splashEm, rippleEm = createCameraWeatherRig()
-
-	-- Subtle Storm-only screen-edge rain mist sheen (PerfTier 0 High Graphics, auto-hidden under shelter or modals)
-	local stormSheenGui: ScreenGui? = nil
-	local stormMistTop: Frame? = nil
-	local stormMistBot: Frame? = nil
-	local pGui = if localPlayer then localPlayer:FindFirstChildOfClass("PlayerGui") else nil
-	if pGui then
-		local sg = Instance.new("ScreenGui")
-		sg.Name = "HarborStormLensGui"
-		sg.ResetOnSpawn = false
-		sg.IgnoreGuiInset = true
-		sg.DisplayOrder = 1
-		sg.Parent = pGui
-		stormSheenGui = sg
-
-		local function makeEdgeMist(name: string, pos: UDim2, anchor: Vector2, rot: number): Frame
-			local f = Instance.new("Frame")
-			f.Name = name
-			f.Size = UDim2.new(1, 0, 0.18, 0)
-			f.Position = pos
-			f.AnchorPoint = anchor
-			f.BackgroundColor3 = Color3.fromRGB(178, 214, 244)
-			f.BackgroundTransparency = 1
-			f.BorderSizePixel = 0
-			f.Active = false
-			f.Parent = sg
-			local grad = Instance.new("UIGradient")
-			grad.Rotation = rot
-			grad.Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 0.72),
-				NumberSequenceKeypoint.new(0.55, 0.92),
-				NumberSequenceKeypoint.new(1, 1),
-			})
-			grad.Parent = f
-			return f
-		end
-		stormMistTop = makeEdgeMist("StormMistTop", UDim2.new(0, 0, 0, 0), Vector2.new(0, 0), 90)
-		stormMistBot = makeEdgeMist("StormMistBot", UDim2.new(0, 0, 1, 0), Vector2.new(0, 1), -90)
+	local weatherFolder, rainTiles, splashTiles, windHost, windEm = createWorldWeatherGrids()
+	for _, oldGuiName in ipairs({ "HarborStormLensGui" }) do
+		local pGui = if localPlayer then localPlayer:FindFirstChildOfClass("PlayerGui") else nil
+		local oldG = if pGui then pGui:FindFirstChild(oldGuiName) else nil
+		if oldG then oldG:Destroy() end
 	end
 
 	-- Dedicated Music SoundGroup (separate from HarborSfxGroup!)
@@ -352,7 +358,7 @@ function WeatherAndAudioController.Init()
 		if not origin then
 			return false
 		end
-		local excl: { Instance } = { rig, farRig, splashRig }
+		local excl: { Instance } = { weatherFolder }
 		if char then
 			table.insert(excl, char)
 		end
@@ -387,22 +393,35 @@ function WeatherAndAudioController.Init()
 	local function syncWeatherParticleRates()
 		local tier = getPerfTier()
 		local wSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
-		rainNearEm.Enabled = true
-		rainFarEm.Enabled = true
-		windEm.Enabled = true
-		splashEm.Enabled = true
-		rippleEm.Enabled = true
-		local totalRain = if isSheltered then 0 else (wSpec.rainRate[tier] or 0)
-		local wantNear = if tier >= 2 then totalRain else math.floor(totalRain * 0.62)
-		local wantFar = if tier >= 2 then 0 else math.floor(totalRain * 0.48)
+		local totalRain = wSpec.rainRate[tier] or 0
+		local isRaining = totalRain > 0
+		local activeTiles = if tier >= 2 then 4 else 9
+		local perTileRate = if isRaining then math.max(1, math.floor(totalRain / activeTiles + 0.5)) else 0
+		local rainAccel = if wSpec.id == "Storm" then Vector3.new(34, -24, 16) else Vector3.new(14, -26, 7)
+
+		for _, rt in ipairs(rainTiles) do
+			local tileOn = isRaining and (tier < 2 or rt.isQuad2x2) and (not (isSheltered and rt.isCenter))
+			rt.rainEm.Enabled = tileOn
+			rt.rainEm.Acceleration = rainAccel
+			local wantR = if tileOn then perTileRate else 0
+			if rt.rainEm.Rate ~= wantR then rt.rainEm.Rate = wantR end
+		end
+
 		local wantWind = if isSheltered then 0 else (wSpec.windRate[tier] or 0)
-		local wantSplash = if isSheltered then 0 else (wSpec.splashRate[tier] or 0)
-		local wantRipple = if isSheltered or tier >= 2 or wantSplash <= 0 then 0 else math.floor(wantSplash * 0.65)
-		if rainNearEm.Rate ~= wantNear then rainNearEm.Rate = wantNear end
-		if rainFarEm.Rate ~= wantFar then rainFarEm.Rate = wantFar end
+		windEm.Enabled = wantWind > 0
 		if windEm.Rate ~= wantWind then windEm.Rate = wantWind end
-		if splashEm.Rate ~= wantSplash then splashEm.Rate = wantSplash end
-		if rippleEm.Rate ~= wantRipple then rippleEm.Rate = wantRipple end
+
+		local totalSplash = wSpec.splashRate[tier] or 0
+		local splashOn = isRaining and tier < 2 and totalSplash > 0
+		local perSplash = if splashOn then math.max(1, math.floor(totalSplash / 4 + 0.5)) else 0
+		for _, st in ipairs(splashTiles) do
+			local tileSpOn = splashOn and (not isSheltered)
+			st.splashEm.Enabled = tileSpOn
+			if st.splashEm.Rate ~= perSplash then st.splashEm.Rate = if tileSpOn then perSplash else 0 end
+			local wantRip = if tileSpOn and tier == 0 and st.overWater then math.max(1, math.floor(perSplash * 0.65)) else 0
+			st.rippleEm.Enabled = wantRip > 0
+			if st.rippleEm.Rate ~= wantRip then st.rippleEm.Rate = wantRip end
+		end
 	end
 
 	workspace:GetAttributeChangedSignal("WeatherId"):Connect(syncWeatherParticleRates)
@@ -436,15 +455,17 @@ function WeatherAndAudioController.Init()
 		end)
 	end
 
-	-- Smooth wave & audio controller (~15 Hz for Terrain waves & audio, 30 Hz for camera weather rig)
+	-- Smooth wave & audio controller (~15 Hz for Terrain waves & audio, snapped world grid for rain)
 	local curWaveSize = 0.30
 	local curWaveSpeed = 13.5
 	local curWaveRefl = 0.85
 	local curWaterCol = BASE_OCEAN_COLOR
 	local audioAccum = 0
-	local splashSurfaceY = 0.45
-	local splashOverWater = true
-	local splashRayAccum = 0.25
+	local lastGridX = math.huge
+	local lastGridZ = math.huge
+	local lastGridY = math.huge
+	local splashNextTile = 1
+	local splashRayAccum = 0
 	local splashRayParams = RaycastParams.new()
 	splashRayParams.FilterType = Enum.RaycastFilterType.Exclude
 	splashRayParams.IgnoreWater = true
@@ -455,7 +476,7 @@ function WeatherAndAudioController.Init()
 		local tier = getPerfTier()
 		local wSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
 
-		-- 1. Keep WeatherCameraRigs above camera + Shelter check + 4 Hz Surface Splash Raycast
+		-- 1. Shelter check (~5 Hz) + World-Snapped Rain/Splash Grid (zero camera swing!)
 		shelterAccum += safeDt
 		if shelterAccum >= 0.20 then
 			shelterAccum = 0
@@ -463,76 +484,62 @@ function WeatherAndAudioController.Init()
 			if nextShelter ~= isSheltered then
 				isSheltered = nextShelter
 				Lighting:SetAttribute("_PlayerSheltered", isSheltered)
+				syncWeatherParticleRates()
 			end
 		end
 
 		local cam = workspace.CurrentCamera
 		local camPos = if cam then cam.CFrame.Position else nil
-		local isFP = Lighting:GetAttribute("_FirstPersonView") == true
-		if camPos then
-			local lookFlat = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
-			local aheadUnit = if lookFlat.Magnitude > 0.01 then lookFlat.Unit else Vector3.zero
-			local aheadNear = aheadUnit * (if isFP then 9 else 8)
-			local aheadFar = aheadUnit * 18
-			rig.Position = Vector3.new(camPos.X + aheadNear.X, camPos.Y + 14, camPos.Z + aheadNear.Z)
-			farRig.Position = Vector3.new(camPos.X + aheadFar.X, camPos.Y + 20, camPos.Z + aheadFar.Z)
+		local charNow = if localPlayer then localPlayer.Character else nil
+		local hrpNow = if charNow then charNow:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		local anchorPos = if hrpNow then hrpNow.Position elseif camPos then camPos else nil
 
-			splashRayAccum += safeDt
-			if splashRayAccum >= 0.25 then
-				splashRayAccum = 0
-				local charNow = if localPlayer then localPlayer.Character else nil
-				local excl: { Instance } = { rig, farRig, splashRig }
-				if charNow then
-					table.insert(excl, charNow)
+		local totalRain = wSpec.rainRate[tier] or 0
+		if anchorPos and (totalRain > 0 or (wSpec.windRate[tier] or 0) > 0) then
+			local gx = math.floor(anchorPos.X / 42 + 0.5) * 42
+			local gz = math.floor(anchorPos.Z / 42 + 0.5) * 42
+			local gy = math.floor(anchorPos.Y / 16 + 0.5) * 16 + 46
+			if gx ~= lastGridX or gz ~= lastGridZ or gy ~= lastGridY then
+				lastGridX, lastGridZ, lastGridY = gx, gz, gy
+				for _, rt in ipairs(rainTiles) do
+					rt.part.Position = Vector3.new(gx + rt.dx, gy, gz + rt.dz)
 				end
-				splashRayParams.FilterDescendantsInstances = excl
-				local hrpNow = if charNow then charNow:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-				local probeCenter = if hrpNow then hrpNow.Position else Vector3.new(camPos.X + aheadNear.X, camPos.Y, camPos.Z + aheadNear.Z)
-				local hit = workspace:Raycast(Vector3.new(probeCenter.X, probeCenter.Y + 12, probeCenter.Z), Vector3.new(0, -48, 0), splashRayParams)
-				if hit and hit.Position.Y >= 0.35 then
-					splashSurfaceY = hit.Position.Y + 0.12
-					splashOverWater = false
-				else
-					splashSurfaceY = 0.45
-					splashOverWater = true
+				for _, st in ipairs(splashTiles) do
+					st.part.Position = Vector3.new(gx + st.dx, st.surfaceY, gz + st.dz)
+				end
+				windHost.Position = Vector3.new(gx, gy - 32, gz)
+			end
+
+			-- Staggered surface raycast (1 splash tile per 0.10s/0.15s, disabled on Low or Clear/Windy)
+			if totalRain > 0 and tier < 2 then
+				local rayStep = if tier == 0 then 0.10 else 0.15
+				splashRayAccum += safeDt
+				if splashRayAccum >= rayStep then
+					splashRayAccum = 0
+					local st = splashTiles[splashNextTile]
+					splashNextTile = (splashNextTile % #splashTiles) + 1
+					if st then
+						local excl: { Instance } = { weatherFolder }
+						if charNow then table.insert(excl, charNow) end
+						splashRayParams.FilterDescendantsInstances = excl
+						local probeX, probeZ = st.part.Position.X, st.part.Position.Z
+						local hit = workspace:Raycast(Vector3.new(probeX, anchorPos.Y + 24, probeZ), Vector3.new(0, -64, 0), splashRayParams)
+						local nextY = if hit and hit.Position.Y >= 0.35 then (hit.Position.Y + 0.12) else 0.45
+						local nextOverWater = not (hit and hit.Position.Y >= 0.35)
+						st.surfaceY = nextY
+						st.overWater = nextOverWater
+						st.part.Position = Vector3.new(probeX, nextY, probeZ)
+						local totalSplash = wSpec.splashRate[tier] or 0
+						local perSplash = if totalSplash > 0 then math.max(1, math.floor(totalSplash / 4 + 0.5)) else 0
+						local wantRip = if (not isSheltered) and tier == 0 and nextOverWater and perSplash > 0 then math.max(1, math.floor(perSplash * 0.65)) else 0
+						st.rippleEm.Enabled = wantRip > 0
+						if st.rippleEm.Rate ~= wantRip then st.rippleEm.Rate = wantRip end
+					end
 				end
 			end
-			splashRig.Position = Vector3.new(camPos.X + aheadNear.X, splashSurfaceY, camPos.Z + aheadNear.Z)
 		end
 
-		local rainAccel = if wSpec.id == "Storm" then Vector3.new(24, -22, 10) else Vector3.new(4, -14, 0)
-		rainNearEm.Enabled = true
-		rainFarEm.Enabled = true
-		windEm.Enabled = true
-		splashEm.Enabled = true
-		rippleEm.Enabled = true
-		rainNearEm.Acceleration = rainAccel
-		rainFarEm.Acceleration = rainAccel
-
-		local totalRain = if isSheltered then 0 else (wSpec.rainRate[tier] or 0)
-		local wantNear = if tier >= 2 then totalRain else math.floor(totalRain * 0.62)
-		local wantFar = if tier >= 2 then 0 else math.floor(totalRain * 0.48)
-		local wantWind = if isSheltered then 0 else (wSpec.windRate[tier] or 0)
-		local wantSplash = if isSheltered then 0 else (wSpec.splashRate[tier] or 0)
-		local wantRipple = if isSheltered or tier >= 2 or wantSplash <= 0 or (not splashOverWater) then 0 else math.floor(wantSplash * 0.65)
-		if rainNearEm.Rate ~= wantNear then rainNearEm.Rate = wantNear end
-		if rainFarEm.Rate ~= wantFar then rainFarEm.Rate = wantFar end
-		if windEm.Rate ~= wantWind then windEm.Rate = wantWind end
-		if splashEm.Rate ~= wantSplash then splashEm.Rate = wantSplash end
-		if rippleEm.Rate ~= wantRipple then rippleEm.Rate = wantRipple end
-
-		if stormSheenGui and stormMistTop and stormMistBot then
-			local showSheen = (tier == 0)
-				and (wSpec.id == "Storm")
-				and (not isSheltered)
-				and (Lighting:GetAttribute("_CameraUnderwater") ~= true)
-				and (not UIState.get().hudDimmed)
-			local targetMistTrans = if showSheen then 0.86 else 1.0
-			local curT = stormMistTop.BackgroundTransparency
-			local nextT = curT + (targetMistTrans - curT) * math.min(1, safeDt * 3.5)
-			stormMistTop.BackgroundTransparency = nextT
-			stormMistBot.BackgroundTransparency = nextT
-		end
+		syncWeatherParticleRates()
 
 		-- Storm lightning decay
 		if wSpec.id == "Storm" then

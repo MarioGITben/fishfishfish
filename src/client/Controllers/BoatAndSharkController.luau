@@ -1151,73 +1151,61 @@ function BoatAndSharkController.Init()
 	overlayGui.DisplayOrder = 33
 	overlayGui.Parent = playerGui
 
-	-- 1. One-time Shark Tutorial Popup (with "WHERE'S THE SHOP?" glowing path button — no teleport!)
-	sharkPopup = ChunkyUI.createPanel({
+	-- 1. Wood-and-Brass Shark Alert / Chomp Popup
+	local sharkPop = ChunkyUI.createWoodBrassPopup({
 		name = "SharkPopup",
-		size = UDim2.fromOffset(370, 224),
-		position = UDim2.fromScale(0.5, 0.5),
-		anchorPoint = Vector2.new(0.5, 0.5),
-		bgColor = Palette.Colors.DarkPanelBg,
+		size = UDim2.fromOffset(400, 240),
+		title = "SHARK WARNING!",
+		accentColor = Palette.Colors.DangerAlert,
 		parent = overlayGui,
 		zIndex = 36,
 	})
+	sharkPopup = sharkPop.frame
 	sharkPopup.Visible = false
-	local sharkPopupScale = Instance.new("UIScale")
-	sharkPopupScale.Scale = 1
-	sharkPopupScale.Parent = sharkPopup
-	ChunkyUI.bindViewportFit(sharkPopup, sharkPopupScale, 370, 224)
+	ChunkyUI.bindViewportFit(sharkPopup, sharkPop.scale, 400, 240)
 
-	sharkPopupTitle = ChunkyUI.createLabel({
-		name = "Title",
-		text = "SHARKS IN DEEP WATER!",
-		size = UDim2.new(1, -20, 0, 34),
-		position = UDim2.new(0, 10, 0, 14),
-		textColor = Palette.Colors.DangerAlert,
-		textSize = 22,
-		font = Palette.Fonts.Banner,
-		parent = sharkPopup,
-		zIndex = 37,
-		stroke = true,
-	})
+	sharkPopupTitle = sharkPop.titleLabel
+	sharkPopupTitle.TextColor3 = Color3.fromRGB(255, 198, 194)
 
 	sharkPopupBody = ChunkyUI.createLabel({
 		name = "Body",
 		text = "",
-		size = UDim2.new(1, -28, 0, 86),
-		position = UDim2.new(0, 14, 0, 52),
+		size = UDim2.new(1, -16, 0, 94),
+		position = UDim2.new(0, 8, 0, 10),
 		textColor = Color3.fromRGB(232, 238, 248),
 		textSize = 15,
-		parent = sharkPopup,
-		zIndex = 37,
+		parent = sharkPop.body,
+		zIndex = 38,
 		stroke = true,
 	})
+	sharkPopupBody.TextWrapped = true
 
-	ChunkyUI.createGlossyButton({
+	ChunkyUI.createActionButton({
 		name = "ShopPathBtn",
 		text = "🧭 SHOP PATH",
-		size = UDim2.fromOffset(172, 48),
-		position = UDim2.new(0, 14, 1, -14),
+		variant = "Primary",
+		size = UDim2.fromOffset(176, 44),
+		position = UDim2.new(0, 8, 1, -10),
 		anchorPoint = Vector2.new(0, 1),
-		color = Palette.Colors.Success,
-		textSize = 16,
-		parent = sharkPopup,
-		zIndex = 37,
+		textSize = 15,
+		parent = sharkPop.body,
+		zIndex = 38,
 		onClick = function()
 			sharkPopup.Visible = false
 			QuestController.showShopGuide()
 		end,
 	})
 
-	ChunkyUI.createGlossyButton({
+	ChunkyUI.createActionButton({
 		name = "OkBtn",
 		text = "GOT IT",
-		size = UDim2.fromOffset(152, 48),
-		position = UDim2.new(1, -14, 1, -14),
+		variant = "Secondary",
+		size = UDim2.fromOffset(176, 44),
+		position = UDim2.new(1, -8, 1, -10),
 		anchorPoint = Vector2.new(1, 1),
-		color = Palette.Colors.Water,
-		textSize = 17,
-		parent = sharkPopup,
-		zIndex = 37,
+		textSize = 15,
+		parent = sharkPop.body,
+		zIndex = 38,
 		onClick = function()
 			sharkPopup.Visible = false
 		end,

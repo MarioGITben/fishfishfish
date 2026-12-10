@@ -3410,4 +3410,436 @@ function ChunkyUI.createInspectorStatTile(props: {
 	}
 end
 
+export type ActionButtonVariant = "Primary" | "Gold" | "Secondary" | "Danger" | "Muted"
+
+local ACTION_VARIANT_COLORS: { [ActionButtonVariant]: { bg: Color3, border: Color3, text: Color3 } } = {
+	Primary = { bg = Palette.Colors.Success, border = Color3.fromRGB(22, 46, 36), text = Color3.new(1, 1, 1) },
+	Gold = { bg = Color3.fromRGB(214, 156, 36), border = Palette.HarborModal.BrassGold, text = Color3.new(1, 1, 1) },
+	Secondary = { bg = Color3.fromRGB(42, 122, 198), border = Palette.HarborModal.ActiveTabBorder, text = Color3.new(1, 1, 1) },
+	Danger = { bg = Palette.Colors.CloseRed, border = Color3.fromRGB(98, 22, 26), text = Color3.new(1, 1, 1) },
+	Muted = { bg = Color3.fromRGB(64, 72, 92), border = Palette.HarborModal.CardBorder, text = Color3.fromRGB(228, 236, 248) },
+}
+
+function ChunkyUI.createActionButton(props: {
+	name: string?,
+	text: string,
+	variant: ActionButtonVariant?,
+	size: UDim2,
+	position: UDim2?,
+	anchorPoint: Vector2?,
+	textSize: number?,
+	parent: Instance,
+	zIndex: number?,
+	layoutOrder: number?,
+	onClick: (() -> ())?,
+}): (TextButton, TextLabel)
+	local pal = ACTION_VARIANT_COLORS[props.variant or "Primary"] or ACTION_VARIANT_COLORS.Primary
+	local z = props.zIndex or 30
+	local btn = Instance.new("TextButton")
+	btn.Name = props.name or "ActionBtn"
+	btn.Size = props.size
+	if props.position then
+		btn.Position = props.position
+	end
+	if props.anchorPoint then
+		btn.AnchorPoint = props.anchorPoint
+	end
+	if props.layoutOrder then
+		btn.LayoutOrder = props.layoutOrder
+	end
+	btn.BackgroundColor3 = pal.bg
+	btn.BorderSizePixel = 0
+	btn.AutoButtonColor = false
+	btn.Text = ""
+	btn.ZIndex = z
+	btn.Parent = props.parent
+
+	ChunkyUI.applyPixelChrome(btn, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = pal.bg,
+		borderColor = pal.border,
+		borderTransparency = 0.14,
+		topInnerHighlight = true,
+	})
+
+	local lbl = ChunkyUI.createLabel({
+		name = "Label",
+		text = props.text,
+		size = UDim2.new(1, -10, 1, -4),
+		position = UDim2.fromOffset(5, 2),
+		textColor = pal.text,
+		textSize = props.textSize or 14,
+		font = Palette.Fonts.Title,
+		parent = btn,
+		zIndex = z + 2,
+		stroke = true,
+	})
+	lbl.TextWrapped = true
+
+	btn.MouseEnter:Connect(function()
+		if btn.Active then
+			btn.BackgroundColor3 = btn.BackgroundColor3:Lerp(Color3.new(1, 1, 1), 0.12)
+		end
+	end)
+	btn.MouseLeave:Connect(function()
+		if btn.Active then
+			btn.BackgroundColor3 = pal.bg
+		end
+	end)
+	btn.Activated:Connect(function()
+		playUiClick()
+		if props.onClick then
+			props.onClick()
+		end
+	end)
+
+	return btn, lbl
+end
+
+function ChunkyUI.createWoodBrassPopup(props: {
+	name: string?,
+	size: UDim2,
+	position: UDim2?,
+	anchorPoint: Vector2?,
+	title: string,
+	icon3D: string?,
+	badgeText: string?,
+	headerHeight: number?,
+	showClose: boolean?,
+	accentColor: Color3?,
+	parent: Instance,
+	zIndex: number?,
+	onClose: (() -> ())?,
+}): {
+	frame: Frame,
+	header: Frame,
+	titleLabel: TextLabel,
+	badgeLabel: TextLabel?,
+	body: Frame,
+	scale: UIScale,
+	setAccentColor: (col: Color3) -> (),
+	popIn: (targetScale: number?) -> (),
+}
+	local M = Palette.HarborModal
+	local z = props.zIndex or 30
+	local hdrH = props.headerHeight or 42
+	local frame = Instance.new("Frame")
+	frame.Name = props.name or "WoodBrassPopup"
+	frame.Size = props.size
+	frame.Position = props.position or UDim2.fromScale(0.5, 0.5)
+	frame.AnchorPoint = props.anchorPoint or Vector2.new(0.5, 0.5)
+	frame.BackgroundColor3 = M.FrameBg
+	frame.BorderSizePixel = 0
+	frame.ZIndex = z
+	frame.Parent = props.parent
+
+	local outerStroke = ChunkyUI.applyPixelChrome(frame, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStepLarge,
+		bgColor = M.FrameBg,
+		borderColor = props.accentColor or M.BrassGold,
+		topInnerHighlight = true,
+	})
+	ChunkyUI.addBrassCornerBrackets(frame, z + 8)
+
+	local scale = Instance.new("UIScale")
+	scale.Scale = 1
+	scale.Parent = frame
+
+	local header = Instance.new("Frame")
+	header.Name = "WoodHeader"
+	header.Size = UDim2.new(1, -6, 0, hdrH)
+	header.Position = UDim2.fromOffset(3, 3)
+	header.BackgroundColor3 = M.WoodMid
+	header.BorderSizePixel = 0
+	header.ZIndex = z + 1
+	header.Parent = frame
+	ChunkyUI.applyPixelChrome(header, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = M.WoodMid,
+		borderColor = M.BrassDark,
+		borderTransparency = 0.2,
+	})
+
+	local titleLeft = 12
+	if props.icon3D and props.icon3D ~= "" then
+		local iconWell = Instance.new("Frame")
+		iconWell.Name = "HeaderIconWell"
+		iconWell.Size = UDim2.fromOffset(hdrH - 10, hdrH - 10)
+		iconWell.Position = UDim2.new(0, 7, 0.5, 0)
+		iconWell.AnchorPoint = Vector2.new(0, 0.5)
+		iconWell.BackgroundColor3 = M.CardDark
+		iconWell.BorderSizePixel = 0
+		iconWell.ZIndex = z + 2
+		iconWell.Parent = header
+		ChunkyUI.applyPixelChrome(iconWell, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = M.CardDark,
+			borderColor = M.BrassGold,
+			borderTransparency = 0.15,
+		})
+		ChunkyUI.attachHudIcon3D(iconWell, props.icon3D, UDim2.fromOffset(hdrH - 14, hdrH - 14), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), z + 3)
+		titleLeft = hdrH + 4
+	end
+
+	local titleRightReserve = 12
+	if props.showClose then
+		titleRightReserve += 38
+	end
+	local badgeLabel: TextLabel? = nil
+	if props.badgeText and props.badgeText ~= "" then
+		local badgeW = math.clamp(#props.badgeText * 7 + 18, 72, 148)
+		local badgeBox = Instance.new("Frame")
+		badgeBox.Name = "HeaderBadge"
+		badgeBox.Size = UDim2.fromOffset(badgeW, 22)
+		badgeBox.Position = UDim2.new(1, -(titleRightReserve), 0.5, 0)
+		badgeBox.AnchorPoint = Vector2.new(1, 0.5)
+		badgeBox.BackgroundColor3 = Color3.fromRGB(48, 34, 18)
+		badgeBox.BorderSizePixel = 0
+		badgeBox.ZIndex = z + 2
+		badgeBox.Parent = header
+		ChunkyUI.applyPixelChrome(badgeBox, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = Color3.fromRGB(48, 34, 18),
+			borderColor = M.BrassGold,
+			borderTransparency = 0.2,
+		})
+		badgeLabel = ChunkyUI.createLabel({
+			name = "BadgeTxt",
+			text = props.badgeText,
+			size = UDim2.fromScale(1, 1),
+			textColor = Color3.fromRGB(255, 224, 128),
+			textSize = 10,
+			font = Palette.Fonts.Title,
+			parent = badgeBox,
+			zIndex = z + 3,
+		})
+		titleRightReserve += badgeW + 8
+	end
+
+	local titleLabel = ChunkyUI.createLabel({
+		name = "PopupTitle",
+		text = props.title,
+		size = UDim2.new(1, -(titleLeft + titleRightReserve), 1, 0),
+		position = UDim2.fromOffset(titleLeft, 0),
+		textColor = Color3.new(1, 1, 1),
+		textSize = 16,
+		font = Palette.Fonts.Banner,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = header,
+		zIndex = z + 3,
+		stroke = true,
+	})
+	titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
+
+	if props.showClose then
+		local closeBtn = Instance.new("TextButton")
+		closeBtn.Name = "CloseBtn"
+		closeBtn.Size = UDim2.fromOffset(28, 28)
+		closeBtn.Position = UDim2.new(1, -8, 0.5, 0)
+		closeBtn.AnchorPoint = Vector2.new(1, 0.5)
+		closeBtn.BackgroundColor3 = Palette.Colors.CloseRed
+		closeBtn.BorderSizePixel = 0
+		closeBtn.AutoButtonColor = false
+		closeBtn.Text = ""
+		closeBtn.ZIndex = z + 4
+		closeBtn.Parent = header
+		ChunkyUI.applyPixelChrome(closeBtn, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = Palette.Colors.CloseRed,
+			borderColor = Color3.fromRGB(98, 22, 26),
+			borderTransparency = 0.15,
+		})
+		ChunkyUI.createLabel({
+			name = "X",
+			text = "×",
+			size = UDim2.fromScale(1, 1),
+			textColor = Color3.new(1, 1, 1),
+			textSize = 16,
+			font = Palette.Fonts.Banner,
+			parent = closeBtn,
+			zIndex = z + 5,
+			stroke = true,
+		})
+		closeBtn.Activated:Connect(function()
+			playUiClick()
+			if props.onClose then
+				props.onClose()
+			end
+		end)
+	end
+
+	local body = Instance.new("Frame")
+	body.Name = "Body"
+	body.Size = UDim2.new(1, -16, 1, -(hdrH + 14))
+	body.Position = UDim2.fromOffset(8, hdrH + 8)
+	body.BackgroundTransparency = 1
+	body.ZIndex = z + 1
+	body.Parent = frame
+
+	return {
+		frame = frame,
+		header = header,
+		titleLabel = titleLabel,
+		badgeLabel = badgeLabel,
+		body = body,
+		scale = scale,
+		setAccentColor = function(col: Color3)
+			outerStroke.Color = col
+		end,
+		popIn = function(targetScale: number?)
+			local ts = targetScale or 1.0
+			frame.Visible = true
+			scale.Scale = ts * 0.86
+			TweenService:Create(scale, TweenInfo.new(0.20, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+				Scale = ts,
+			}):Play()
+		end,
+	}
+end
+
+function ChunkyUI.createToastRibbon(props: {
+	name: string,
+	size: UDim2,
+	position: UDim2,
+	anchorPoint: Vector2?,
+	textSize: number?,
+	xAlign: Enum.TextXAlignment?,
+	showStatusGlyph: boolean?,
+	showDrainBar: boolean?,
+	parent: Instance,
+	zIndex: number?,
+}): {
+	frame: Frame,
+	scale: UIScale,
+	label: TextLabel,
+	setAccent: (accent: Color3, glyph: string?) -> (),
+	startDrain: (durationSec: number) -> (),
+}
+	local M = Palette.HarborModal
+	local z = props.zIndex or 24
+	local frame = Instance.new("Frame")
+	frame.Name = props.name
+	frame.Size = props.size
+	frame.Position = props.position
+	frame.AnchorPoint = props.anchorPoint or Vector2.new(0.5, 0.5)
+	frame.BackgroundColor3 = M.CardDark
+	frame.BackgroundTransparency = 0.04
+	frame.BorderSizePixel = 0
+	frame.Visible = false
+	frame.ZIndex = z
+	frame.Parent = props.parent
+
+	local innerStroke = ChunkyUI.applyPixelChrome(frame, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = M.CardDark,
+		borderColor = Palette.Colors.HeaderSky,
+		borderTransparency = 0.08,
+		topInnerHighlight = true,
+	})
+	ChunkyUI.addBrassCornerBrackets(frame, z + 4)
+
+	local scale = Instance.new("UIScale")
+	scale.Scale = 1
+	scale.Parent = frame
+
+	local accentStrip = Instance.new("Frame")
+	accentStrip.Name = "AccentStrip"
+	accentStrip.Size = UDim2.new(0, 6, 1, -8)
+	accentStrip.Position = UDim2.fromOffset(4, 4)
+	accentStrip.BackgroundColor3 = Palette.Colors.HeaderSky
+	accentStrip.BorderSizePixel = 0
+	accentStrip.ZIndex = z + 2
+	accentStrip.Parent = frame
+
+	local glyphLbl: TextLabel? = nil
+	local textLeft = 16
+	if props.showStatusGlyph then
+		glyphLbl = ChunkyUI.createLabel({
+			name = "StatusGlyph",
+			text = "★",
+			size = UDim2.fromOffset(24, 24),
+			position = UDim2.new(0, 15, 0.5, -1),
+			anchorPoint = Vector2.new(0, 0.5),
+			textColor = M.BrassGold,
+			textSize = 15,
+			font = Palette.Fonts.Banner,
+			parent = frame,
+			zIndex = z + 3,
+			stroke = true,
+		})
+		textLeft = 42
+	end
+
+	local label = ChunkyUI.createLabel({
+		name = "ToastText",
+		text = "",
+		size = UDim2.new(1, -(textLeft + 12), 1, -10),
+		position = UDim2.fromOffset(textLeft, 4),
+		textColor = Color3.new(1, 1, 1),
+		textSize = props.textSize or 15,
+		font = Palette.Fonts.Title,
+		xAlign = props.xAlign or Enum.TextXAlignment.Left,
+		parent = frame,
+		zIndex = z + 3,
+		stroke = true,
+	})
+	label.TextWrapped = true
+
+	local drainFill: Frame? = nil
+	if props.showDrainBar then
+		local track = Instance.new("Frame")
+		track.Name = "DrainTrack"
+		track.Size = UDim2.new(1, -12, 0, 3)
+		track.Position = UDim2.new(0, 6, 1, -4)
+		track.AnchorPoint = Vector2.new(0, 1)
+		track.BackgroundColor3 = Color3.fromRGB(16, 22, 34)
+		track.BorderSizePixel = 0
+		track.ClipsDescendants = true
+		track.ZIndex = z + 2
+		track.Parent = frame
+
+		local fill = Instance.new("Frame")
+		fill.Name = "DrainFill"
+		fill.Size = UDim2.fromScale(1, 1)
+		fill.BackgroundColor3 = Palette.Colors.HeaderSky
+		fill.BorderSizePixel = 0
+		fill.ZIndex = z + 3
+		fill.Parent = track
+		drainFill = fill
+	end
+
+	return {
+		frame = frame,
+		scale = scale,
+		label = label,
+		setAccent = function(accent: Color3, glyph: string?)
+			innerStroke.Color = accent
+			accentStrip.BackgroundColor3 = accent
+			if drainFill then
+				drainFill.BackgroundColor3 = accent
+			end
+			if glyphLbl then
+				glyphLbl.Text = glyph or "★"
+				glyphLbl.TextColor3 = accent
+			end
+		end,
+		startDrain = function(durationSec: number)
+			if not drainFill then
+				return
+			end
+			drainFill.Size = UDim2.fromScale(1, 1)
+			TweenService:Create(drainFill, TweenInfo.new(math.max(0.2, durationSec), Enum.EasingStyle.Linear), {
+				Size = UDim2.fromScale(0, 1),
+			}):Play()
+		end,
+	}
+end
+
 return ChunkyUI

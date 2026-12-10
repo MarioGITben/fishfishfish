@@ -10,6 +10,7 @@
 - Fish catalog, rarities, rods, boats, economy & progression gates → `documents-plan/context/CONTENT_AND_ECONOMY.md`
 - All Tutorial steps, Island Storylines, Story NPCs, Daily Missions & future chapter expansion → `documents-plan/QUESTLINES.md`
 - UX principles & mobile/PC visual rules → `documents-plan/design.md`
+- Reusable Wood-and-Brass UI component library, decision matrix & layering rules → `documents-plan/UI_COMPONENTS_ARCHITECTURE.md`
 - Pre-launch IDs & QA → `documents-plan/DEPLOY_PLAN.md`
 
 ## Core Architectural Invariants (Never Break)

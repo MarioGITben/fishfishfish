@@ -56,6 +56,7 @@ local AutoRodController = require(script.Parent.AutoRodController)
 local LeaderboardController = require(script.Parent.LeaderboardController)
 local TeleportController = require(script.Parent.TeleportController)
 local CatchFilterController = require(script.Parent.CatchFilterController)
+local ShopController = require(script.Parent.ShopController)
 
 local HudController = {}
 
@@ -107,52 +108,7 @@ local tutorialHideToken = 0
 local tutorialFadeActive = false
 local lastBagWarnFull = false
 
--- Center Harbor Shop Modal (supports Full 6-Tab Harbor Shop OR Bags-Only Bag Merchant view!)
-local shopPanel: SidePanel.SidePanelHandle
-local shopTabCol: Frame
-local shopScroll: ScrollingFrame
-local shopConfirmBox: Frame
-local shopConfirmLabel: TextLabel
-local shopShowroomBox: Frame
-local shopShowroomTitle: TextLabel
-local shopShowroomVp: ViewportFrame
-local showroomCam: Camera? = nil
-local showroomCenter = Vector3.zero
-local showroomBaseDist = 10
-local showroomZoom = 1.0
-local showroomYaw = 0.65
-local showroomPitch = 0.42
-local showroomDragging = false
-local showroomLastDragPos = Vector2.zero
-local showroomConn: RBXScriptConnection? = nil
-local showroomDragMoveConn: RBXScriptConnection? = nil
-local showroomDragEndConn: RBXScriptConnection? = nil
-local shopTabButtons: { [string]: TextButton } = {}
-local shopTabColors: { [string]: Color3 } = {}
-local activeShopTab = "Rods"
-local shopBagsOnly = false
-local lastShopSignature = ""
-local pendingShopBuy: { category: string, itemId: string }? = nil
-
-type ShopRowEntry = {
-	key: string,
-	row: Frame,
-	titleLbl: TextLabel,
-	subLbl: TextLabel,
-	actionBtn: TextButton,
-	onClick: (() -> ())?,
-	previewTitle: string,
-	previewSpec: ShopPreviewBuilder.PreviewSpec?,
-}
-
-type ShopBannerEntry = {
-	frame: Frame,
-	label: TextLabel,
-	stroke: UIStroke?,
-}
-
-local shopRowCache: { [string]: ShopRowEntry } = {}
-local shopBannerCache: { [string]: ShopBannerEntry } = {}
+-- Harbor Shop, Quartermaster & 360° Showroom now live in ShopController.luau!
 
 -- Center Missions & Quests Modal (Wood-and-Brass: Questlines + Chapter Drill-Down, Dailies, Bounties & Hot Demand)
 type MissionTabId = "Questlines" | "Dailies" | "Bounties"
@@ -210,16 +166,18 @@ local sideQuestList: Frame
 local sideQuestRows: { SideQuestRow } = {}
 local sideQuestCollapsed = false
 local sideQuestUserToggled = false
-local sideMainHdrLabel: TextLabel? = nil
-local sideMainPrevBtn: TextButton? = nil
-local sideMainNextBtn: TextButton? = nil
-local sideMainDotsLabel: TextLabel? = nil
-local sideMainSlotIndex = 1
-local sideMainManualHoldUntil = 0
-local sideMainLastRotateAt = os.clock()
-local sideMainQuestTargetId: "Tutorial" | "HarborStory" | "MessinaCompany" = "HarborStory"
-local sideMainLastReadySig = ""
-local refreshSideQuestTrackerFn: ((any) -> ())? = nil
+local sideMainRot = {
+	hdrLabel = nil :: TextLabel?,
+	prevBtn = nil :: TextButton?,
+	nextBtn = nil :: TextButton?,
+	dotsLabel = nil :: TextLabel?,
+	slotIndex = 1,
+	manualHoldUntil = 0,
+	lastRotateAt = os.clock(),
+	questTargetId = "HarborStory" :: ("Tutorial" | "HarborStory" | "MessinaCompany"),
+	lastReadySig = "",
+	refreshFn = nil :: ((any) -> ())?,
+}
 
 -- Right-Side Settings Drawer
 local settingsPanel: SidePanel.SidePanelHandle
@@ -228,6 +186,7 @@ local sfxToggleSwitch: { btn: TextButton, setState: (boolean) -> () }? = nil
 local musicToggleBtn: TextButton
 local shakeToggleBtn: TextButton
 local shakeToggleSwitch: { btn: TextButton, setState: (boolean) -> () }? = nil
+local showBackRodSwitch: { btn: TextButton, setState: (boolean) -> () }? = nil
 local autoFishSettingBtn: TextButton
 local autoFishToggleSwitch: { btn: TextButton, setState: (boolean) -> () }? = nil
 local autoStockSettingBtn: TextButton
@@ -584,7 +543,7 @@ local function refreshUiTutorialArrow()
 
 	-- 1. Harbor Shop open during Tutorial Step 4 (Buy Canvas Sack) -> point at Bags tab, then Buy button!
 	if snap.activeMenu == "Shop" and curStep and curStep.id == "BuyBag" then
-		if activeShopTab ~= "Bags" then
+		if ShopController.getActiveTab() ~= "Bags" then
 			UiArrowTutorial.pointAt("ShopTab_Bags", "BAGS!")
 		else
 			UiArrowTutorial.pointAt("ShopBuy_CanvasSack", "BUY!")
@@ -629,1363 +588,6 @@ local function refreshUiTutorialArrow()
 	end
 
 	UiArrowTutorial.pointAt(nil)
-end
-
-local hoveredShopPreview: { cam: Camera, center: Vector3, dist: number, baseDir: Vector3, startT: number }? = nil
-local shopHoverSpinConn: RBXScriptConnection? = nil
-
-local function stopShopHoverSpin()
-	hoveredShopPreview = nil
-	if shopHoverSpinConn then
-		shopHoverSpinConn:Disconnect()
-		shopHoverSpinConn = nil
-	end
-end
-
-local function startShopHoverSpin(cam: Camera, center: Vector3, dist: number, baseDir: Vector3)
-	hoveredShopPreview = { cam = cam, center = center, dist = dist, baseDir = baseDir, startT = os.clock() }
-	if shopHoverSpinConn then
-		return
-	end
-	shopHoverSpinConn = RunService.RenderStepped:Connect(function()
-		local cur = hoveredShopPreview
-		if not cur or not cur.cam or not cur.cam.Parent then
-			stopShopHoverSpin()
-			return
-		end
-		local ang = (os.clock() - cur.startT) * 1.45
-		local horiz = Vector3.new(cur.baseDir.X, 0, cur.baseDir.Z)
-		local rHoriz = horiz.Magnitude
-		local baseAng = math.atan2(horiz.X, horiz.Z) + ang
-		local rotDir = Vector3.new(math.sin(baseAng) * rHoriz, cur.baseDir.Y, math.cos(baseAng) * rHoriz).Unit
-		cur.cam.CFrame = CFrame.lookAt(cur.center + rotDir * cur.dist, cur.center)
-	end)
-end
-
-local function updateShowroomCamera()
-	if not showroomCam or not showroomCam.Parent then
-		return
-	end
-	local cp = math.cos(showroomPitch)
-	local sp = math.sin(showroomPitch)
-	local offset = Vector3.new(math.sin(showroomYaw) * cp, sp, math.cos(showroomYaw) * cp) * (showroomBaseDist * showroomZoom)
-	showroomCam.CFrame = CFrame.lookAt(showroomCenter + offset, showroomCenter)
-end
-
-local function closeShopShowroom()
-	showroomDragging = false
-	if showroomConn then
-		showroomConn:Disconnect()
-		showroomConn = nil
-	end
-	if showroomDragMoveConn then
-		showroomDragMoveConn:Disconnect()
-		showroomDragMoveConn = nil
-	end
-	if showroomDragEndConn then
-		showroomDragEndConn:Disconnect()
-		showroomDragEndConn = nil
-	end
-	if shopShowroomBox then
-		shopShowroomBox.Visible = false
-	end
-	if shopShowroomVp then
-		for _, ch in ipairs(shopShowroomVp:GetChildren()) do
-			ch:Destroy()
-		end
-	end
-	showroomCam = nil
-end
-
-local function openShopShowroom(title: string, spec: ShopPreviewBuilder.PreviewSpec)
-	if not shopShowroomBox or not shopShowroomVp then
-		return
-	end
-	closeShopShowroom()
-	stopShopHoverSpin()
-	shopConfirmBox.Visible = false
-	shopShowroomTitle.Text = "🔍 360° SHOWROOM — " .. title
-	shopShowroomBox.Visible = true
-
-	local model, viewDir, zoomMult = ShopPreviewBuilder.build(spec)
-	local center, dist, baseDir = ChunkyUI.setViewportModel(shopShowroomVp, model, viewDir, zoomMult)
-	showroomCam = shopShowroomVp.CurrentCamera
-	showroomCenter = center or Vector3.zero
-	showroomBaseDist = dist or 12
-	showroomZoom = 1.0
-	local bd = baseDir or Vector3.new(0.7, 0.45, -0.55).Unit
-	showroomYaw = math.atan2(bd.X, bd.Z)
-	showroomPitch = math.clamp(math.asin(math.clamp(bd.Y, -0.95, 0.95)), 0.12, 1.15)
-	updateShowroomCamera()
-
-	showroomDragMoveConn = UserInputService.InputChanged:Connect(function(input)
-		if not showroomDragging then
-			return
-		end
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-			local curPos = Vector2.new(input.Position.X, input.Position.Y)
-			local delta = curPos - showroomLastDragPos
-			showroomLastDragPos = curPos
-			showroomYaw -= delta.X * 0.012
-			showroomPitch = math.clamp(showroomPitch + delta.Y * 0.009, 0.08, 1.25)
-			updateShowroomCamera()
-		end
-	end)
-	showroomDragEndConn = UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			showroomDragging = false
-		end
-	end)
-	showroomConn = RunService.RenderStepped:Connect(function(dt)
-		if not shopShowroomBox.Visible then
-			closeShopShowroom()
-			return
-		end
-		if not showroomDragging then
-			showroomYaw += dt * 0.45
-			updateShowroomCamera()
-		end
-	end)
-end
-
-local function getOrUpdateShopBanner(
-	cacheKey: string,
-	parent: Instance,
-	layoutOrder: number,
-	height: number,
-	text: string,
-	rimColor: Color3,
-	textColor: Color3
-)
-	local existing = shopBannerCache[cacheKey]
-	if existing and existing.frame.Parent == parent then
-		existing.frame.LayoutOrder = layoutOrder
-		existing.frame.Size = UDim2.new(1, -6, 0, height)
-		existing.frame.Visible = true
-		existing.label.Text = text
-		existing.label.TextColor3 = textColor
-		if existing.stroke then
-			existing.stroke.Color = rimColor
-		end
-		return
-	end
-	local frame = ChunkyUI.createPanel({
-		name = "Banner_" .. cacheKey,
-		size = UDim2.new(1, -6, 0, height),
-		position = UDim2.new(0, 0, 0, 0),
-		bgColor = Palette.Colors.DarkInnerBg,
-		rimColor = rimColor,
-		strokeThickness = 2.2,
-		parent = parent,
-		zIndex = 27,
-	})
-	frame.LayoutOrder = layoutOrder
-	local lbl = ChunkyUI.createLabel({
-		name = "BannerText",
-		text = text,
-		size = UDim2.new(1, -18, 1, -8),
-		position = UDim2.new(0, 9, 0, 4),
-		textColor = textColor,
-		textSize = 12,
-		font = Palette.Fonts.Heading,
-		parent = frame,
-		zIndex = 28,
-		stroke = true,
-	})
-	lbl.TextWrapped = true
-	shopBannerCache[cacheKey] = {
-		frame = frame,
-		label = lbl,
-		stroke = frame:FindFirstChildOfClass("UIStroke"),
-	}
-end
-
-local function createShopRow(
-	cacheKey: string,
-	parent: Instance,
-	layoutOrder: number,
-	title: string,
-	subtitle: string,
-	buttonText: string,
-	buttonColor: Color3,
-	onClick: (() -> ())?,
-	registerArrowKey: string?,
-	previewSpec: ShopPreviewBuilder.PreviewSpec?,
-	previewAccent: Color3?
-): TextButton
-	local existing = shopRowCache[cacheKey]
-	if existing and existing.row.Parent == parent then
-		existing.row.LayoutOrder = layoutOrder
-		existing.row.Visible = true
-		existing.titleLbl.Text = title
-		existing.subLbl.Text = subtitle
-		existing.actionBtn.Text = buttonText
-		existing.actionBtn.BackgroundColor3 = buttonColor
-		existing.onClick = onClick
-		existing.previewTitle = title
-		if registerArrowKey then
-			UiArrowTutorial.registerTarget(registerArrowKey, existing.actionBtn, "Left", "BUY!")
-		end
-		return existing.actionBtn
-	end
-
-	local hasPreview = previewSpec ~= nil
-	local row = ChunkyUI.createPanel({
-		name = "Row_" .. cacheKey,
-		size = UDim2.new(1, -6, 0, if hasPreview then 86 else 74),
-		position = UDim2.new(0, 0, 0, 0),
-		bgColor = Palette.Colors.DarkCardBg,
-		parent = parent,
-		zIndex = 27,
-	})
-	row.LayoutOrder = layoutOrder
-
-	local entry: ShopRowEntry
-	local textLeft = 12
-	if previewSpec then
-		local accentCol = previewAccent or Palette.Colors.HeaderSky
-		local box = Instance.new("Frame")
-		box.Name = "PreviewBox"
-		box.Size = UDim2.fromOffset(68, 68)
-		box.Position = UDim2.new(0, 9, 0.5, 0)
-		box.AnchorPoint = Vector2.new(0, 0.5)
-		box.BackgroundColor3 = Palette.Colors.DarkInnerBg
-		box.BorderSizePixel = 0
-		box.ClipsDescendants = true
-		box.ZIndex = 28
-		box.Parent = row
-		ChunkyUI.addStroke(box, 2.0, accentCol)
-		ChunkyUI.addCardAura(box, accentCol, {
-			sunburst = true,
-			rarity = "Rare",
-			zIndex = 28,
-		})
-
-		local vp = Instance.new("ViewportFrame")
-		vp.Name = "ModelPreview"
-		vp.Size = UDim2.fromScale(0.96, 0.96)
-		vp.Position = UDim2.fromScale(0.5, 0.5)
-		vp.AnchorPoint = Vector2.new(0.5, 0.5)
-		vp.BackgroundTransparency = 1
-		vp.ZIndex = 30
-		vp.Parent = box
-
-		local model, viewDir, zoomMult = ShopPreviewBuilder.build(previewSpec)
-		local center, dist, baseDir = ChunkyUI.setViewportModel(vp, model, viewDir, zoomMult)
-		local vpCam = vp.CurrentCamera
-		if vpCam and center and dist and baseDir then
-			row.MouseEnter:Connect(function()
-				startShopHoverSpin(vpCam, center, dist, baseDir)
-			end)
-			row.MouseLeave:Connect(function()
-				if hoveredShopPreview and hoveredShopPreview.cam == vpCam then
-					stopShopHoverSpin()
-					if vpCam.Parent then
-						vpCam.CFrame = CFrame.lookAt(center + baseDir * dist, center)
-					end
-				end
-			end)
-		end
-
-		-- Clickable 360° Showroom trigger overlay on every 3D shop preview!
-		local inspectBtn = Instance.new("TextButton")
-		inspectBtn.Name = "Inspect360Btn"
-		inspectBtn.Size = UDim2.fromScale(1, 1)
-		inspectBtn.BackgroundTransparency = 1
-		inspectBtn.Text = ""
-		inspectBtn.ZIndex = 31
-		inspectBtn.Parent = box
-		inspectBtn.Activated:Connect(function()
-			EffectsController.playSound("UiClick")
-			openShopShowroom(entry.previewTitle, previewSpec)
-		end)
-
-		local badge360 = ChunkyUI.createLabel({
-			name = "Badge360",
-			text = "360°",
-			size = UDim2.fromOffset(30, 14),
-			position = UDim2.new(1, -2, 1, -2),
-			anchorPoint = Vector2.new(1, 1),
-			textColor = Color3.fromRGB(255, 240, 148),
-			textSize = 9,
-			parent = box,
-			zIndex = 32,
-			stroke = true,
-		})
-		badge360.BackgroundTransparency = 0.25
-		badge360.BackgroundColor3 = Color3.fromRGB(16, 26, 42)
-		textLeft = 88
-	end
-
-	local tLbl = ChunkyUI.createLabel({
-		name = "Title",
-		text = title,
-		size = UDim2.new(1, -(textLeft + 132), 0, 24),
-		position = UDim2.new(0, textLeft, 0, 9),
-		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 15,
-		xAlign = Enum.TextXAlignment.Left,
-		parent = row,
-		zIndex = 28,
-		stroke = true,
-	})
-	tLbl.TextTruncate = Enum.TextTruncate.AtEnd
-
-	local sLbl = ChunkyUI.createLabel({
-		name = "Sub",
-		text = subtitle,
-		size = UDim2.new(1, -(textLeft + 132), 0, 42),
-		position = UDim2.new(0, textLeft, 0, 35),
-		textColor = Palette.Colors.DarkMutedText,
-		textSize = 11,
-		xAlign = Enum.TextXAlignment.Left,
-		parent = row,
-		zIndex = 28,
-	})
-	sLbl.TextWrapped = true
-
-	local btn = ChunkyUI.createGlossyButton({
-		name = "Action",
-		text = buttonText,
-		size = UDim2.fromOffset(116, 46),
-		position = UDim2.new(1, -10, 0.5, 0),
-		anchorPoint = Vector2.new(1, 0.5),
-		color = buttonColor,
-		textSize = 14,
-		parent = row,
-		zIndex = 28,
-		onClick = function()
-			if entry and entry.onClick then
-				entry.onClick()
-			end
-		end,
-	})
-
-	entry = {
-		key = cacheKey,
-		row = row,
-		titleLbl = tLbl,
-		subLbl = sLbl,
-		actionBtn = btn,
-		onClick = onClick,
-		previewTitle = title,
-		previewSpec = previewSpec,
-	}
-	shopRowCache[cacheKey] = entry
-
-	if registerArrowKey then
-		UiArrowTutorial.registerTarget(registerArrowKey, btn, "Left", "BUY!")
-	end
-	return btn
-end
-
-local function requestShopBuy(category: string, itemId: string, label: string, price: number, customConfirmText: string?)
-	local state = State.get()
-	local money = tonumber(state.money) or 0
-	-- If unaffordable, still fire server so server sends exact canonical ActionError (or confirm only when affordable & >= $2,000!)
-	if customConfirmText then
-		pendingShopBuy = { category = category, itemId = itemId }
-		shopConfirmLabel.Text = customConfirmText
-		shopConfirmBox.Visible = true
-	elseif price >= 2000 and money >= price then
-		pendingShopBuy = { category = category, itemId = itemId }
-		shopConfirmLabel.Text = string.format("Buy %s for %s?", label, Format.money(price))
-		shopConfirmBox.Visible = true
-	else
-		Net.get("BuyItem"):FireServer(category, itemId)
-	end
-end
-
-local function computeShopSignature(state: any): string
-	local money = tonumber(state.money) or 0
-	local pearls = tonumber(state.pearls) or 0
-	local lvl = math.max(1, math.floor(tonumber(state.level) or 1))
-	local parts: { string } = {
-		activeShopTab,
-		if shopBagsOnly then "QM" else "HS",
-		tostring(lvl),
-	}
-
-	-- Tab-scoped signature + affordability bitmask: earning coins from customer sales NEVER triggers
-	-- flickering/reloading unless an item visible on the CURRENT tab actually changes affordability or ownership!
-	if activeShopTab == "Rods" then
-		table.insert(parts, "EQ:" .. tostring(state.equippedRod or ""))
-		table.insert(parts, "IDX:" .. tostring(countDiscoveredFish(state)))
-		local rodsMap = if type(state.rods) == "table" then state.rods else {}
-		for _, r in ipairs(RodsConfig.List) do
-			local owned = if rodsMap[r.id] then "1" else "0"
-			local aff = if money >= r.price then "1" else "0"
-			table.insert(parts, r.id .. ":" .. owned .. aff)
-		end
-	elseif activeShopTab == "Bags" then
-		table.insert(parts, "BAG:" .. tostring(state.bag or ""))
-		for _, b in ipairs(BagsConfig.List) do
-			table.insert(parts, b.id .. ":" .. (if money >= b.price then "1" else "0"))
-		end
-	elseif activeShopTab == "AutoCollect" then
-		local acMin = math.floor(math.max(0, (tonumber(state.autoCollectExpiresAt) or 0) - os.time()) / 60)
-		table.insert(parts, "ACM:" .. tostring(acMin))
-		for _, pk in ipairs(HarborConfig.AutoCollectPasses.Packs) do
-			local aff = if money >= pk.price and pearls >= (pk.pearlCost or 0) then "1" else "0"
-			table.insert(parts, pk.id .. ":" .. aff)
-		end
-	elseif activeShopTab == "DoubleCash" then
-		local dcMin = math.floor(math.max(0, (tonumber(state.doubleCashExpiresAt) or 0) - os.time()) / 60)
-		table.insert(parts, "DCM:" .. tostring(dcMin))
-		for _, pk in ipairs(HarborConfig.DoubleCashPasses.Packs) do
-			local aff = if money >= pk.price and pearls >= (pk.pearlCost or 0) then "1" else "0"
-			table.insert(parts, pk.id .. ":" .. aff)
-		end
-	elseif activeShopTab == "Boats" then
-		table.insert(parts, "EQB:" .. tostring(state.equippedBoat or ""))
-		table.insert(parts, "IDX:" .. tostring(countDiscoveredFish(state)))
-		local boatsMap = if type(state.boats) == "table" then state.boats else {}
-		for _, b in ipairs(BoatsConfig.List) do
-			local owned = if boatsMap[b.id] then "1" else "0"
-			local aff = if money >= b.price and pearls >= (b.pearlCost or 0) then "1" else "0"
-			table.insert(parts, b.id .. ":" .. owned .. aff)
-		end
-	elseif activeShopTab == "Nets" then
-		local offCap = tonumber(state.offlineCapHours) or 2
-		table.insert(parts, "OFF:" .. tostring(offCap))
-		local netsMap = if type(state.nets) == "table" then state.nets else {}
-		local netLvls = if type(state.netLevels) == "table" then state.netLevels else {}
-		for _, n in ipairs(NetsConfig.List) do
-			local owned = netsMap[n.id] == true
-			local nLvl = NetsConfig.clampScoopLevel(netLvls[n.id])
-			local nextPrice = if owned then NetsConfig.getNextScoopPrice(n.id, nLvl) else n.price
-			local aff = if nextPrice and money >= nextPrice then "1" else "0"
-			table.insert(parts, string.format("%s:%s:%d:%s", n.id, if owned then "1" else "0", nLvl, aff))
-		end
-		for _, upg in ipairs(NetsConfig.OfflineCapUpgrades) do
-			if upg.hours == offCap + 1 then
-				table.insert(parts, "OFFA:" .. (if money >= upg.price then "1" else "0"))
-			end
-		end
-	elseif activeShopTab == "VIP" then
-		local cdRem = math.max(0, MonetizationConfig.CallVipCooldownSeconds - (os.time() - (tonumber(state.lastVipCall) or 0)))
-		table.insert(parts, "VIPCD:" .. tostring(if cdRem > 0 then math.ceil(cdRem / 15) else 0))
-		table.insert(parts, "VIPA:" .. (if money >= MonetizationConfig.CallVipCashPrice then "1" else "0"))
-	end
-
-	return table.concat(parts, "|")
-end
-
-local function rebuildShopItems()
-	if not shopScroll then
-		return
-	end
-	lastShopSignature = computeShopSignature(State.get())
-	local prevCanvasPos = shopScroll.CanvasPosition
-	UiArrowTutorial.unregisterTarget("ShopBuy_CanvasSack")
-
-	-- Zero-lag persistent row cache: hide inactive tab rows/banners instead of destroying 3D ViewportFrames!
-	for _, entry in pairs(shopRowCache) do
-		entry.row.Visible = false
-	end
-	for _, banner in pairs(shopBannerCache) do
-		banner.frame.Visible = false
-	end
-
-	-- Highlight active left shop tab
-	for tabId, btn in pairs(shopTabButtons) do
-		local st = btn:FindFirstChildOfClass("UIStroke")
-		if st then
-			st.Color = if tabId == activeShopTab then Color3.fromRGB(255, 255, 255) else Palette.Colors.OutlineDark
-			st.Thickness = if tabId == activeShopTab then 3.2 else 2.4
-		end
-	end
-
-	local state = State.get()
-	local money = tonumber(state.money) or 0
-	local pearls = tonumber(state.pearls) or 0
-	local order = 0
-	local disabledCol = Color3.fromRGB(74, 82, 98)
-	local playerLevel = math.max(1, math.floor(tonumber(state.level) or 1))
-
-	-- Unified Active/Inactive Tab Polish + Actionable Notification Dots (Rod Upgrades now live in Inventory -> Rods!)
-	local curBagInfo = BagsConfig.ById[state.bag]
-	local curBagOrd = if curBagInfo then curBagInfo.order else 1
-	local canAffordBag = false
-	for _, b in ipairs(BagsConfig.List) do
-		if b.order == curBagOrd + 1 and money >= b.price and Progression.isUnlocked("Bag", b.id, playerLevel) then
-			canAffordBag = true
-			break
-		end
-	end
-
-	for tId, btn in pairs(shopTabButtons) do
-		local accent = shopTabColors[tId] or Palette.Colors.HeaderSky
-		ChunkyUI.styleTabButton(btn, tId == activeShopTab, accent, "Left")
-		if tId == "Bags" then
-			ChunkyUI.setTabDot(btn, canAffordBag, Palette.Colors.Highlight)
-		else
-			ChunkyUI.setTabDot(btn, false)
-		end
-	end
-
-	if activeShopTab == "Rods" then
-		stopShopHoverSpin()
-		local rodLevels = state.rodLevels or {}
-		for _, rod in ipairs(RodsConfig.List) do
-			order += 1
-			local owned = state.rods and state.rods[rod.id]
-			local equipped = state.equippedRod == rod.id
-			local rLvl = math.clamp(math.floor(tonumber(rodLevels[rod.id]) or 1), 1, RodsConfig.MaxUpgradeLevel)
-			local rStats = RodsConfig.getRodStats(rod.id, rLvl)
-			local lvlTag = if owned and rLvl >= RodsConfig.MaxUpgradeLevel then " [★MAX]" elseif owned and rLvl > 1 then string.format(" [Lv.%d]", rLvl) else ""
-			local rChallenge = RodsConfig.getCatchChallenge("Mythic", rod.id, if owned then rLvl else 1, false)
-			local autoSpd = RodsConfig.getAutoFishReelInterval(rod.id, if owned then rLvl else 1)
-			local autoTag = string.format(" • 🤖 Auto-Fish %.2fs", autoSpd)
-			local sub = string.format("Luck x%.2f • Power x%.2f%s • %s", if owned then rStats.luck else rod.luck, rChallenge.tapPower, autoTag, rod.description)
-			local pSpec: ShopPreviewBuilder.PreviewSpec = { kind = "Rod", id = rod.id }
-			local pAcc = rod.color or Palette.Colors.HeaderSky
-			local cKey = "Rod_" .. rod.id
-
-			if equipped then
-				createShopRow(cKey, shopScroll, order, rod.displayName .. lvlTag, sub, "EQUIPPED", disabledCol, function()
-					showClientError(rod.displayName .. " is already equipped! Open Inventory → Rods to upgrade it.")
-				end, nil, pSpec, pAcc)
-			elseif owned then
-				createShopRow(cKey, shopScroll, order, rod.displayName .. lvlTag, sub, "EQUIP", Palette.Colors.HeaderSky, function()
-					Net.get("EquipRod"):FireServer(rod.id)
-				end, nil, pSpec, pAcc)
-			elseif (rod :: any).indexRewardOnly then
-				local idx = countDiscoveredFish(state)
-				createShopRow(
-					cKey,
-					shopScroll,
-					order,
-					"★ " .. rod.displayName,
-					string.format("Exclusive Index reward! Discover 20 unique fish (%d/20).", idx),
-					"20 INDEX",
-					Palette.Colors.HeaderPurple,
-					function()
-						showClientError(string.format("Discover 20 unique fish in your Fish Index to unlock! (%d/20)", idx))
-					end,
-					nil,
-					pSpec,
-					Palette.Colors.HeaderPurple
-				)
-			else
-				local reqLvl = Progression.getRequiredLevel("Rod", rod.id)
-				local lockMsg = Progression.describeLock("Rod", rod.id, playerLevel)
-				if lockMsg then
-					createShopRow(
-						cKey,
-						shopScroll,
-						order,
-						rod.displayName,
-						"🔒 " .. lockMsg .. " • " .. Format.money(rod.price),
-						string.format("🔒 LV.%d", reqLvl),
-						disabledCol,
-						function()
-							showClientError(lockMsg .. "!")
-						end,
-						nil,
-						pSpec,
-						pAcc
-					)
-				else
-					local canAfford = money >= rod.price
-					createShopRow(
-						cKey,
-						shopScroll,
-						order,
-						rod.displayName,
-						sub,
-						Format.money(rod.price),
-						if canAfford then Palette.Colors.Success else disabledCol,
-						function()
-							requestShopBuy("Rod", rod.id, rod.displayName, rod.price)
-						end,
-						nil,
-						pSpec,
-						pAcc
-					)
-				end
-			end
-		end
-	elseif activeShopTab == "Bags" then
-		stopShopHoverSpin()
-		-- Clear Merchant banner explaining what Bags do
-		order += 1
-		getOrUpdateShopBanner(
-			"BagsInfo",
-			shopScroll,
-			order,
-			38,
-			"🎒 Add capacity to your inventory — carry more fish before stocking or selling!",
-			Palette.Colors.DockWood,
-			Palette.Colors.SailCream
-		)
-
-		local currentBag = BagsConfig.ById[state.bag]
-		local currentOrder = if currentBag then currentBag.order else 1
-		local currentCap = if currentBag then currentBag.capacity else 5
-		for _, bag in ipairs(BagsConfig.List) do
-			order += 1
-			local owned = bag.order <= currentOrder
-			local gain = math.max(0, bag.capacity - currentCap)
-			local sub = if (not owned and gain > 0)
-				then string.format("Add capacity to your inventory (+%d slots • Holds %d fish)", gain, bag.capacity)
-				else string.format("Add capacity to your inventory (Holds %d fish)", bag.capacity)
-			local pSpec: ShopPreviewBuilder.PreviewSpec = { kind = "Bag", id = bag.id }
-			local pAcc = bag.color or Palette.Colors.DockWood
-			local cKey = "Bag_" .. bag.id
-			if owned then
-				createShopRow(cKey, shopScroll, order, bag.displayName, sub, "OWNED", disabledCol, function()
-					showClientError("You already own " .. bag.displayName .. " or better!")
-				end, nil, pSpec, pAcc)
-			else
-				local reqLvl = Progression.getRequiredLevel("Bag", bag.id)
-				local lockMsg = Progression.describeLock("Bag", bag.id, playerLevel)
-				local arrowKey = if bag.id == "CanvasSack" then "ShopBuy_CanvasSack" else nil
-				if lockMsg then
-					createShopRow(
-						cKey,
-						shopScroll,
-						order,
-						bag.displayName,
-						"🔒 " .. lockMsg .. " • " .. Format.money(bag.price),
-						string.format("🔒 LV.%d", reqLvl),
-						disabledCol,
-						function()
-							showClientError(lockMsg .. "!")
-						end,
-						arrowKey,
-						pSpec,
-						pAcc
-					)
-				else
-					local canAfford = money >= bag.price
-					createShopRow(
-						cKey,
-						shopScroll,
-						order,
-						bag.displayName,
-						sub,
-						Format.money(bag.price),
-						if canAfford then Palette.Colors.Success else disabledCol,
-						function()
-							requestShopBuy("Bag", bag.id, bag.displayName, bag.price)
-						end,
-						arrowKey,
-						pSpec,
-						pAcc
-					)
-				end
-			end
-		end
-	elseif activeShopTab == "AutoCollect" then
-		stopShopHoverSpin()
-		local reqLvl = Progression.getRequiredLevel("Automation", "AutoCollectCash")
-		local lvlUnlocked = Progression.isUnlocked("Automation", "AutoCollectCash", playerLevel)
-		local expAt = tonumber(state.autoCollectExpiresAt) or 0
-		local remSec = math.max(0, math.min(HarborConfig.AutoCollectPasses.maxDurationSeconds, expAt - os.time()))
-		local maxSec = HarborConfig.AutoCollectPasses.maxDurationSeconds
-		local minBuf = HarborConfig.AutoCollectPasses.minAddBufferSeconds
-		local atMaxCap = remSec >= (maxSec - minBuf)
-
-		-- Status Banner at top of Quartermaster Auto-Collect tab
-		order += 1
-		local bannerCol = if not lvlUnlocked
-			then Color3.fromRGB(58, 64, 78)
-			elseif remSec > 0 then Palette.Colors.Success
-			else Palette.Colors.HarborBrass
-		local bannerText = if not lvlUnlocked
-			then string.format("🔒 Unlocks at Player Lv.%d — Buy Timed Auto-Idle Passes with Cash + Pearls (up to 8h MAX, in-game idle only)!", reqLvl)
-			elseif remSec > 0 then string.format("⚡ ACTIVE: %dh %02dm / 8h 00m MAX — In-game Auto-Stock & Auto-Collect Cash active!", math.floor(remSec / 3600), math.floor((remSec % 3600) / 60))
-			else "⚡ INACTIVE — Buy a Timed Pass below for in-game idle Auto-Stock & Auto-Collect! (Upgrade Offline Cap at the Harbor Shop.)"
-		getOrUpdateShopBanner(
-			"AutoCollectStatus",
-			shopScroll,
-			order,
-			50,
-			bannerText,
-			bannerCol,
-			if remSec > 0 then Color3.fromRGB(168, 255, 198) else Palette.Colors.SailCream
-		)
-
-		for _, pack in ipairs(HarborConfig.AutoCollectPasses.Packs) do
-			order += 1
-			local pSpec: ShopPreviewBuilder.PreviewSpec = { kind = "AutoCollect", id = pack.id }
-			local pAcc = if pack.id == "AutoCollect8h" then Palette.Colors.HarborBrass elseif pack.id == "AutoCollect4h" then Palette.Colors.HeaderPurple else Palette.Colors.Success
-			local cKey = "Auto_" .. pack.id
-			local missing = {}
-			if not lvlUnlocked then
-				table.insert(missing, string.format("🔒 Requires Level %d (you are Lv.%d)", reqLvl, playerLevel))
-			end
-			if money < pack.price then
-				table.insert(missing, Format.money(pack.price - money) .. " more")
-			end
-			if pearls < pack.pearlCost then
-				table.insert(missing, string.format("Needs %d %s (%d/%d)", pack.pearlCost, if pack.pearlCost == 1 then "Pearl" else "Pearls", pearls, pack.pearlCost))
-			end
-			local canAfford = (#missing == 0) and (not atMaxCap)
-			local sub = if atMaxCap
-				then "Already maxed at 8h 00m — check back once time runs down!"
-				elseif #missing > 0 then table.concat(missing, " • ")
-				else pack.description
-
-			if not lvlUnlocked then
-				createShopRow(
-					cKey,
-					shopScroll,
-					order,
-					pack.displayName,
-					sub,
-					string.format("🔒 LV.%d", reqLvl),
-					disabledCol,
-					function()
-						showClientError(string.format("Auto-Collect Passes require Level %d (you are Lv.%d)!", reqLvl, playerLevel))
-					end,
-					nil,
-					pSpec,
-					pAcc
-				)
-			elseif atMaxCap then
-				createShopRow(
-					cKey,
-					shopScroll,
-					order,
-					pack.displayName,
-					sub,
-					"8H MAX",
-					disabledCol,
-					function()
-						showClientError("Auto-Collect Cash is already maxed at 8 hours!")
-					end,
-					nil,
-					pSpec,
-					pAcc
-				)
-			else
-				local btnTxt = string.format("%s\n+%d🦪", Format.money(pack.price), pack.pearlCost)
-				createShopRow(
-					cKey,
-					shopScroll,
-					order,
-					pack.displayName,
-					sub,
-					btnTxt,
-					if canAfford then Palette.Colors.Success else disabledCol,
-					function()
-						if not canAfford then
-							Net.get("BuyItem"):FireServer("AutoCollectPass", pack.id)
-							return
-						end
-						local actualAdd = math.min(pack.durationSeconds, maxSec - remSec)
-						local newTotal = remSec + actualAdd
-						local capWarn = if actualAdd < pack.durationSeconds
-							then string.format("\n(Caps at 8h MAX: +%dh %02dm added -> %dh %02dm)", math.floor(actualAdd / 3600), math.floor((actualAdd % 3600) / 60), math.floor(newTotal / 3600), math.floor((newTotal % 3600) / 60))
-							else string.format("\n(Total active time: %dh %02dm / 8h MAX)", math.floor(newTotal / 3600), math.floor((newTotal % 3600) / 60))
-						local confirmMsg = string.format("Buy %s for %s + %d Pearls?%s", pack.displayName, Format.money(pack.price), pack.pearlCost, capWarn)
-						requestShopBuy("AutoCollectPass", pack.id, pack.displayName, pack.price, confirmMsg)
-					end,
-					nil,
-					pSpec,
-					pAcc
-				)
-			end
-		end
-	elseif activeShopTab == "DoubleCash" then
-		stopShopHoverSpin()
-		local cfg = HarborConfig.DoubleCashPasses
-		local expAt = tonumber(state.doubleCashExpiresAt) or 0
-		local remSec = math.max(0, math.min(cfg.maxDurationSeconds, expAt - os.time()))
-		local maxSec = cfg.maxDurationSeconds
-		local minBuf = cfg.minAddBufferSeconds
-		local atMaxCap = remSec >= (maxSec - minBuf)
-
-		order += 1
-		local bannerCol = if remSec > 0 then Palette.Colors.HeaderGold else Palette.Colors.Success
-		local bannerText = if remSec > 0
-			then string.format("💰 2× CASH ACTIVE: %dh %02dm / 4h 00m MAX — Market Stall & Coral Bay sales pay DOUBLE!", math.floor(remSec / 3600), math.floor((remSec % 3600) / 60))
-			else "💰 2× CASH BOOST — Stack up to 4 hours of DOUBLE cash on every Market Stall & Coral Bay fish sale!"
-		getOrUpdateShopBanner(
-			"DoubleCashStatus",
-			shopScroll,
-			order,
-			50,
-			bannerText,
-			bannerCol,
-			if remSec > 0 then Color3.fromRGB(255, 240, 148) else Palette.Colors.SailCream
-		)
-
-		for _, pack in ipairs(cfg.Packs) do
-			order += 1
-			local pSpec: ShopPreviewBuilder.PreviewSpec = { kind = "DoubleCash", id = pack.id }
-			local pAcc = if pack.id == "DoubleCash2h" then Palette.Colors.HeaderGold elseif pack.id == "DoubleCash1h" then Palette.Colors.HarborBrass else Palette.Colors.Success
-			local cKey = "2x_" .. pack.id
-			local missing = {}
-			if money < pack.price then
-				table.insert(missing, Format.money(pack.price - money) .. " more")
-			end
-			if pearls < pack.pearlCost then
-				table.insert(missing, string.format("Needs %d %s (%d/%d)", pack.pearlCost, if pack.pearlCost == 1 then "Pearl" else "Pearls", pearls, pack.pearlCost))
-			end
-			local canAfford = (#missing == 0) and (not atMaxCap)
-			local sub = if atMaxCap
-				then "Already maxed at 4h 00m — check back once time runs down!"
-				elseif #missing > 0 then table.concat(missing, " • ")
-				else pack.description
-
-			if atMaxCap then
-				createShopRow(
-					cKey,
-					shopScroll,
-					order,
-					pack.displayName,
-					sub,
-					"4H MAX",
-					disabledCol,
-					function()
-						showClientError("2× Cash Boost is already maxed at 4 hours!")
-					end,
-					nil,
-					pSpec,
-					pAcc
-				)
-			else
-				local btnTxt = string.format("%s\n+%d🦪", Format.money(pack.price), pack.pearlCost)
-				createShopRow(
-					cKey,
-					shopScroll,
-					order,
-					pack.displayName,
-					sub,
-					btnTxt,
-					if canAfford then Palette.Colors.HeaderGold else disabledCol,
-					function()
-						if not canAfford then
-							Net.get("BuyItem"):FireServer("DoubleCashPass", pack.id)
-							return
-						end
-						local actualAdd = math.min(pack.durationSeconds, maxSec - remSec)
-						local newTotal = remSec + actualAdd
-						local capWarn = if actualAdd < pack.durationSeconds
-							then string.format("\n(Caps at 4h MAX: +%dh %02dm added -> %dh %02dm)", math.floor(actualAdd / 3600), math.floor((actualAdd % 3600) / 60), math.floor(newTotal / 3600), math.floor((newTotal % 3600) / 60))
-							else string.format("\n(Total active time: %dh %02dm / 4h MAX)", math.floor(newTotal / 3600), math.floor((newTotal % 3600) / 60))
-						local confirmMsg = string.format("Buy %s for %s + %d Pearls?%s", pack.displayName, Format.money(pack.price), pack.pearlCost, capWarn)
-						requestShopBuy("DoubleCashPass", pack.id, pack.displayName, pack.price, confirmMsg)
-					end,
-					nil,
-					pSpec,
-					pAcc
-				)
-			end
-		end
-	elseif activeShopTab == "Boats" then
-		stopShopHoverSpin()
-		local idxCount = countDiscoveredFish(state)
-		for _, boat in ipairs(BoatsConfig.List) do
-			order += 1
-			local owned = state.boats and state.boats[boat.id]
-			local equipped = state.equippedBoat == boat.id
-			local reqLvl = Progression.getRequiredLevel("Boat", boat.id)
-			local lockMsg = Progression.describeLock("Boat", boat.id, playerLevel)
-			local pSpec: ShopPreviewBuilder.PreviewSpec = { kind = "Boat", id = boat.id }
-			local pAcc = boat.color or Palette.Colors.Success
-			local cKey = "Boat_" .. boat.id
-
-			local missing = {}
-			if lockMsg then
-				table.insert(missing, "🔒 " .. lockMsg)
-			end
-			if money < boat.price then
-				table.insert(missing, Format.money(boat.price - money) .. " more")
-			end
-			if boat.pearlCost > 0 and pearls < boat.pearlCost then
-				table.insert(missing, string.format("Needs %d Pearls (%d/%d)", boat.pearlCost, pearls, boat.pearlCost))
-			end
-			if boat.indexRequired > 0 and idxCount < boat.indexRequired then
-				table.insert(missing, string.format("Needs %d Index (%d/%d)", boat.indexRequired, idxCount, boat.indexRequired))
-			end
-			local canAfford = (#missing == 0)
-			local sub = if owned or canAfford then boat.description else table.concat(missing, " • ")
-
-			if equipped then
-				createShopRow(cKey, shopScroll, order, boat.displayName, boat.description, "DOCKED", disabledCol, function()
-					showClientError(boat.displayName .. " is already docked at your pier!")
-				end, nil, pSpec, pAcc)
-			elseif owned then
-				createShopRow(cKey, shopScroll, order, boat.displayName, boat.description, "EQUIP", Palette.Colors.HeaderSky, function()
-					Net.get("EquipBoat"):FireServer(boat.id)
-				end, nil, pSpec, pAcc)
-			elseif lockMsg then
-				createShopRow(
-					cKey,
-					shopScroll,
-					order,
-					boat.displayName,
-					sub,
-					string.format("🔒 LV.%d", reqLvl),
-					disabledCol,
-					function()
-						showClientError(lockMsg .. "!")
-					end,
-					nil,
-					pSpec,
-					pAcc
-				)
-			else
-				local btnTxt = Format.money(boat.price) .. (if boat.pearlCost > 0 then ("\n+" .. tostring(boat.pearlCost) .. "🦪") else "")
-				createShopRow(
-					cKey,
-					shopScroll,
-					order,
-					boat.displayName,
-					sub,
-					btnTxt,
-					if canAfford then Palette.Colors.Success else disabledCol,
-					function()
-						requestShopBuy("Boat", boat.id, boat.displayName, boat.price)
-					end,
-					nil,
-					pSpec,
-					pAcc
-				)
-			end
-		end
-	elseif activeShopTab == "Nets" then
-		stopShopHoverSpin()
-		local netLvls = if type(state.netLevels) == "table" then state.netLevels else {}
-		for _, netInfo in ipairs(NetsConfig.List) do
-			order += 1
-			local owned = state.nets and state.nets[netInfo.id]
-			local pSpec: ShopPreviewBuilder.PreviewSpec = { kind = "Net", id = netInfo.id }
-			local pAcc = netInfo.color or Palette.Colors.HeaderGold
-			local cKey = "Net_" .. netInfo.id
-			if owned then
-				local curScoop = NetsConfig.clampScoopLevel(netLvls[netInfo.id])
-				local curHaul = NetsConfig.getEffectiveCatchesPerHaul(netInfo.id, curScoop)
-				local curIv = NetsConfig.getEffectiveInterval(netInfo.id, curScoop)
-				local nextPrice = NetsConfig.getNextScoopPrice(netInfo.id, curScoop)
-				local capTag = string.format("Fixed %dh Cap", netInfo.capHours or 4)
-				if nextPrice then
-					local nextScoop = curScoop + 1
-					local nextHaul = NetsConfig.getEffectiveCatchesPerHaul(netInfo.id, nextScoop)
-					local nextIv = NetsConfig.getEffectiveInterval(netInfo.id, nextScoop)
-					local nextScoopInfo = NetsConfig.getScoopInfo(nextScoop)
-					local rarHint = if (nextScoopInfo.rareChance or 0) > 0
-						then " • Rare+ chances!"
-						elseif (nextScoopInfo.uncommonChance or 0) > 0 then string.format(" • %d%% Uncommon!", math.floor((nextScoopInfo.uncommonChance or 0) * 100 + 0.5))
-						else ""
-					local title = string.format("%s (Scoop Lv.%d/%d)", netInfo.displayName, curScoop, NetsConfig.MaxScoopLevel)
-					local sub = string.format(
-						"%s • Now: %d every %.1fs → Next: %d every %.1fs%s",
-						capTag,
-						curHaul,
-						curIv,
-						nextHaul,
-						nextIv,
-						rarHint
-					)
-					createShopRow(
-						cKey,
-						shopScroll,
-						order,
-						title,
-						sub,
-						"UPG " .. Format.money(nextPrice),
-						if money >= nextPrice then Palette.Colors.Success else disabledCol,
-						function()
-							requestShopBuy("NetUpgrade", netInfo.id, netInfo.displayName .. " Scoop Lv." .. tostring(nextScoop), nextPrice)
-						end,
-						nil,
-						pSpec,
-						pAcc
-					)
-				else
-					local title = string.format("%s (★ MAX SCOOP Lv.%d)", netInfo.displayName, NetsConfig.MaxScoopLevel)
-					local sub = string.format("%s • MAX Scoop: %d fish every %.1fs (incl. Uncommon & Rare!) into your Bucket!", capTag, curHaul, curIv)
-					createShopRow(cKey, shopScroll, order, title, sub, "MAX SCOOP", disabledCol, function()
-						showClientError(netInfo.displayName .. " scooping is already maxed out (Lv.5)!")
-					end, nil, pSpec, Palette.Colors.HeaderGold)
-				end
-			else
-				local reqLvl = Progression.getRequiredLevel("Net", netInfo.id)
-				local lockMsg = Progression.describeLock("Net", netInfo.id, playerLevel)
-				if lockMsg then
-					createShopRow(
-						cKey,
-						shopScroll,
-						order,
-						netInfo.displayName,
-						"🔒 " .. lockMsg .. " • " .. Format.money(netInfo.price),
-						string.format("🔒 LV.%d", reqLvl),
-						disabledCol,
-						function()
-							showClientError(lockMsg .. "!")
-						end,
-						nil,
-						pSpec,
-						pAcc
-					)
-				else
-					createShopRow(
-						cKey,
-						shopScroll,
-						order,
-						netInfo.displayName,
-						netInfo.description,
-						Format.money(netInfo.price),
-						if money >= netInfo.price then Palette.Colors.Success else disabledCol,
-						function()
-							requestShopBuy("Net", netInfo.id, netInfo.displayName, netInfo.price)
-						end,
-						nil,
-						pSpec,
-						pAcc
-					)
-				end
-			end
-		end
-
-		order += 1
-		local currentCap = tonumber(state.offlineCapHours) or 2
-		local nextCap = nil
-		for _, upg in ipairs(NetsConfig.OfflineCapUpgrades) do
-			if upg.hours == currentCap + 1 then
-				nextCap = upg
-				break
-			end
-		end
-		local capSpec: ShopPreviewBuilder.PreviewSpec = { kind = "OfflineCap", id = tostring(currentCap + 1) }
-		if nextCap then
-			createShopRow(
-				"OfflineCap",
-				shopScroll,
-				order,
-				"Offline Cap: " .. nextCap.label,
-				string.format("Raise max offline fishing cap to %dh!", nextCap.hours),
-				Format.money(nextCap.price),
-				if money >= nextCap.price then Palette.Colors.HeaderSky else disabledCol,
-				function()
-					requestShopBuy("OfflineCap", tostring(nextCap.hours), "Offline Cap " .. nextCap.label, nextCap.price)
-				end,
-				nil,
-				capSpec,
-				Palette.Colors.HeaderSky
-			)
-		else
-			createShopRow("OfflineCap", shopScroll, order, "Offline Cap (MAX 4h)", "Your offline cap is maxed out!", "MAXED", disabledCol, function()
-				showClientError("Your offline fishing cap is already maxed at 4 hours!")
-			end, nil, capSpec, Palette.Colors.HeaderGold)
-		end
-	elseif activeShopTab == "VIP" then
-		stopShopHoverSpin()
-		local cdRem = math.max(0, MonetizationConfig.CallVipCooldownSeconds - (os.time() - (tonumber(state.lastVipCall) or 0)))
-		local cdTxt = if cdRem > 0 then string.format(" (Cooldown: %ds)", cdRem) else ""
-
-		order += 1
-		local vipPrice = MonetizationConfig.CallVipCashPrice
-		local canVipCash = money >= vipPrice and cdRem == 0
-		createShopRow(
-			"VIP_Call",
-			shopScroll,
-			order,
-			"⭐ Call VIP Buyer",
-			"Summon a guaranteed VIP Buyer (+25% tip on your best stocked fish!)" .. cdTxt,
-			if cdRem > 0 then (tostring(cdRem) .. "s") else Format.money(vipPrice),
-			if canVipCash then Palette.Colors.HeaderGold else disabledCol,
-			function()
-				Net.get("CallVipCash"):FireServer()
-			end,
-			nil,
-			{ kind = "VIP", id = "CallVip" },
-			Palette.Colors.HeaderGold
-		)
-	end
-
-	shopScroll.CanvasPosition = prevCanvasPos
-	refreshUiTutorialArrow()
-end
-
-local function buildShopSidePanel()
-	shopPanel = SidePanel.create({
-		menuId = "Shop",
-		title = "Harbor Shop",
-		headerColor = Palette.Colors.HeaderGold,
-		icon = "⚓",
-		parent = menusGui,
-		layout = "Center",
-		widthScale = 0.68,
-		heightScale = 0.80,
-		maxWidth = 660,
-		maxHeight = 476,
-	})
-
-	-- Left vertical category rail (hidden automatically when opened at the plot's Bag Merchant NPC!)
-	shopTabCol = Instance.new("Frame")
-	shopTabCol.Name = "LeftShopTabs"
-	shopTabCol.Size = UDim2.new(0, 96, 1, 0)
-	shopTabCol.Position = UDim2.new(0, 0, 0, 0)
-	shopTabCol.BackgroundTransparency = 1
-	shopTabCol.ZIndex = 26
-	shopTabCol.Parent = shopPanel.body
-
-	local tabLayout = Instance.new("UIListLayout")
-	tabLayout.FillDirection = Enum.FillDirection.Vertical
-	tabLayout.Padding = UDim.new(0, 6)
-	tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	tabLayout.Parent = shopTabCol
-
-	local tabs = {
-		{ id = "Rods", label = "🎣 Rods", color = Palette.Colors.HeaderSky },
-		{ id = "Bags", label = "🎒 Bags", color = Palette.Colors.DockWood },
-		{ id = "AutoCollect", label = "⚡ Auto", color = Palette.Colors.HarborBrass },
-		{ id = "DoubleCash", label = "💰 2× Cash", color = Palette.Colors.HeaderGold },
-		{ id = "Boats", label = "⛵ Boats", color = Palette.Colors.Success },
-		{ id = "Nets", label = "🕸 Net", color = Palette.Colors.HeaderGold },
-		{ id = "VIP", label = "⭐ VIP", color = Palette.Colors.HeaderPurple },
-	}
-	for _, tab in ipairs(tabs) do
-		local btn = ChunkyUI.createGlossyButton({
-			name = "Tab_" .. tab.id,
-			text = tab.label,
-			size = UDim2.new(1, 0, 0, 44),
-			color = tab.color,
-			textSize = 13,
-			parent = shopTabCol,
-			zIndex = 27,
-			onClick = function()
-				if activeShopTab ~= tab.id then
-					EffectsController.playSound("TabSwitch")
-				end
-				activeShopTab = tab.id
-				shopConfirmBox.Visible = false
-				rebuildShopItems()
-			end,
-		})
-		shopTabButtons[tab.id] = btn
-		shopTabColors[tab.id] = tab.color
-		if tab.id == "Bags" then
-			UiArrowTutorial.registerTarget("ShopTab_Bags", btn, "Right", "BAGS!")
-		end
-	end
-
-	shopScroll = Instance.new("ScrollingFrame")
-	shopScroll.Size = UDim2.new(1, -104, 1, 0)
-	shopScroll.Position = UDim2.new(0, 104, 0, 0)
-	shopScroll.BackgroundTransparency = 1
-	shopScroll.BorderSizePixel = 0
-	shopScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	shopScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-	shopScroll.ZIndex = 26
-	shopScroll.Parent = shopPanel.body
-	ChunkyUI.styleScrollFrame(shopScroll)
-
-	local listLayout = Instance.new("UIListLayout")
-	listLayout.Padding = UDim.new(0, 8)
-	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	listLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	listLayout.Parent = shopScroll
-
-	-- Expensive-purchase Confirm overlay (>= $2,000)
-	shopConfirmBox = ChunkyUI.createPanel({
-		name = "ShopConfirmOverlay",
-		size = UDim2.new(1, -24, 0, 168),
-		position = UDim2.fromScale(0.5, 0.5),
-		anchorPoint = Vector2.new(0.5, 0.5),
-		bgColor = Palette.Colors.DarkPanelBg,
-		parent = shopPanel.body,
-		zIndex = 32,
-	})
-	shopConfirmBox.Visible = false
-
-	shopConfirmLabel = ChunkyUI.createLabel({
-		name = "ConfirmText",
-		text = "Confirm purchase?",
-		size = UDim2.new(1, -20, 0, 74),
-		position = UDim2.new(0, 10, 0, 16),
-		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 18,
-		parent = shopConfirmBox,
-		zIndex = 33,
-		stroke = true,
-	})
-
-	ChunkyUI.createGlossyButton({
-		name = "CancelBtn",
-		text = "CANCEL",
-		size = UDim2.fromOffset(118, 46),
-		position = UDim2.new(0, 14, 1, -14),
-		anchorPoint = Vector2.new(0, 1),
-		color = Palette.Colors.PanelDark,
-		textSize = 16,
-		parent = shopConfirmBox,
-		zIndex = 33,
-		onClick = function()
-			shopConfirmBox.Visible = false
-			pendingShopBuy = nil
-		end,
-	})
-
-	ChunkyUI.createGlossyButton({
-		name = "ConfirmBtn",
-		text = "BUY NOW",
-		size = UDim2.new(1, -152, 0, 46),
-		position = UDim2.new(1, -14, 1, -14),
-		anchorPoint = Vector2.new(1, 1),
-		color = Palette.Colors.Success,
-		textSize = 16,
-		parent = shopConfirmBox,
-		zIndex = 33,
-		onClick = function()
-			if pendingShopBuy then
-				Net.get("BuyItem"):FireServer(pendingShopBuy.category, pendingShopBuy.itemId)
-			end
-			shopConfirmBox.Visible = false
-			pendingShopBuy = nil
-		end,
-	})
-
-	-- Interactive 360° Drag-to-Rotate Showroom Overlay (inspect Boat interiors, decks, rods & gear from any angle!)
-	shopShowroomBox = ChunkyUI.createPanel({
-		name = "ShopShowroomOverlay",
-		size = UDim2.new(1, -8, 1, -8),
-		position = UDim2.fromScale(0.5, 0.5),
-		anchorPoint = Vector2.new(0.5, 0.5),
-		bgColor = Color3.fromRGB(18, 26, 40),
-		rimColor = Palette.Colors.HeaderSky,
-		parent = shopPanel.body,
-		zIndex = 34,
-	})
-	shopShowroomBox.Visible = false
-
-	shopShowroomTitle = ChunkyUI.createLabel({
-		name = "ShowroomTitle",
-		text = "🔍 360° SHOWROOM",
-		size = UDim2.new(1, -110, 0, 26),
-		position = UDim2.new(0, 12, 0, 8),
-		textColor = Color3.fromRGB(255, 232, 124),
-		textSize = 15,
-		xAlign = Enum.TextXAlignment.Left,
-		parent = shopShowroomBox,
-		zIndex = 36,
-		stroke = true,
-	})
-
-	ChunkyUI.createGlossyButton({
-		name = "ShowroomCloseBtn",
-		text = "CLOSE",
-		size = UDim2.fromOffset(86, 30),
-		position = UDim2.new(1, -10, 0, 7),
-		anchorPoint = Vector2.new(1, 0),
-		color = Palette.Colors.DangerAlert,
-		textSize = 13,
-		parent = shopShowroomBox,
-		zIndex = 37,
-		onClick = closeShopShowroom,
-	})
-
-	local stageFrame = Instance.new("Frame")
-	stageFrame.Name = "ShowroomStage"
-	stageFrame.Size = UDim2.new(1, -20, 1, -94)
-	stageFrame.Position = UDim2.new(0, 10, 0, 42)
-	stageFrame.BackgroundColor3 = Color3.fromRGB(12, 20, 34)
-	stageFrame.BorderSizePixel = 0
-	stageFrame.ClipsDescendants = true
-	stageFrame.ZIndex = 35
-	stageFrame.Parent = shopShowroomBox
-	ChunkyUI.addStroke(stageFrame, 2.0, Palette.Colors.HeaderSky)
-
-	shopShowroomVp = Instance.new("ViewportFrame")
-	shopShowroomVp.Name = "ShowroomViewport"
-	shopShowroomVp.Size = UDim2.fromScale(1, 1)
-	shopShowroomVp.BackgroundTransparency = 1
-	shopShowroomVp.ZIndex = 36
-	shopShowroomVp.Parent = stageFrame
-
-	local dragArea = Instance.new("TextButton")
-	dragArea.Name = "ShowroomDragArea"
-	dragArea.Size = UDim2.fromScale(1, 1)
-	dragArea.BackgroundTransparency = 1
-	dragArea.Text = ""
-	dragArea.ZIndex = 37
-	dragArea.Parent = stageFrame
-	dragArea.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			showroomDragging = true
-			showroomLastDragPos = Vector2.new(input.Position.X, input.Position.Y)
-		end
-	end)
-
-	ChunkyUI.createLabel({
-		name = "ShowroomHint",
-		text = "↔ Drag to orbit 360° • Drag ↑↓ to peek inside cabins & upper decks!",
-		size = UDim2.new(1, -210, 0, 26),
-		position = UDim2.new(0, 12, 1, -38),
-		textColor = Palette.Colors.DarkMutedText,
-		textSize = 11,
-		xAlign = Enum.TextXAlignment.Left,
-		parent = shopShowroomBox,
-		zIndex = 36,
-	})
-
-	ChunkyUI.createGlossyButton({
-		name = "ZoomOutBtn",
-		text = "−",
-		size = UDim2.fromOffset(38, 32),
-		position = UDim2.new(1, -152, 1, -10),
-		anchorPoint = Vector2.new(1, 1),
-		color = Palette.Colors.PanelDark,
-		textSize = 18,
-		parent = shopShowroomBox,
-		zIndex = 37,
-		onClick = function()
-			showroomZoom = math.clamp(showroomZoom + 0.18, 0.55, 1.85)
-			updateShowroomCamera()
-		end,
-	})
-	ChunkyUI.createGlossyButton({
-		name = "ResetViewBtn",
-		text = "RESET",
-		size = UDim2.fromOffset(66, 32),
-		position = UDim2.new(1, -80, 1, -10),
-		anchorPoint = Vector2.new(1, 1),
-		color = Palette.Colors.HeaderSky,
-		textSize = 12,
-		parent = shopShowroomBox,
-		zIndex = 37,
-		onClick = function()
-			showroomZoom = 1.0
-			showroomPitch = 0.42
-			updateShowroomCamera()
-		end,
-	})
-	ChunkyUI.createGlossyButton({
-		name = "ZoomInBtn",
-		text = "+",
-		size = UDim2.fromOffset(38, 32),
-		position = UDim2.new(1, -10, 1, -10),
-		anchorPoint = Vector2.new(1, 1),
-		color = Palette.Colors.Success,
-		textSize = 18,
-		parent = shopShowroomBox,
-		zIndex = 37,
-		onClick = function()
-			showroomZoom = math.clamp(showroomZoom - 0.18, 0.55, 1.85)
-			updateShowroomCamera()
-		end,
-	})
-
-	local wasShopOpen = false
-	UIState.onChanged(function(snap)
-		local isOpen = (snap.activeMenu == "Shop")
-		if isOpen and not wasShopOpen then
-			shopConfirmBox.Visible = false
-			closeShopShowroom()
-			if computeShopSignature(State.get()) ~= lastShopSignature then
-				rebuildShopItems()
-			end
-		elseif not isOpen and wasShopOpen then
-			closeShopShowroom()
-		end
-		wasShopOpen = isOpen
-	end)
 end
 
 -- Compact signature so background Auto-Rod / Customer-Sale StateSyncs NEVER destroy Claim buttons mid-click!
@@ -2719,7 +1321,7 @@ local function rebuildMissionsPanel(state: any)
 		if missionsPanel.headerBadgeLabel then
 			missionsPanel.headerBadgeLabel.Text = string.format("  Resets in %dh %02dm  ", rHrs, rMins)
 		end
-		mState.missionLeftHeaderLbl.Text = "DAILY HARBOR MISSIONS (3×/DAY)"
+		mState.missionLeftHeaderLbl.Text = "DAILY HARBOR MISSIONS (3Ã—/DAY)"
 
 		local totalDailyDone = 0
 		local totalDailyCap = #QuestConfig.RepeatableMissions * maxDaily
@@ -2754,7 +1356,7 @@ local function rebuildMissionsPanel(state: any)
 			name = "MasterySub",
 			text = if allDailyDone
 				then string.format("All %d/%d complete! (+%s + %d Pearls claimed)", totalDailyCap, totalDailyCap, Format.money(bonusCfg.money), bonusCfg.pearls)
-				else string.format("Finish all 3×3 missions for +%s + %d Pearls!", Format.money(bonusCfg.money), bonusCfg.pearls),
+				else string.format("Finish all 3Ã—3 missions for +%s + %d Pearls!", Format.money(bonusCfg.money), bonusCfg.pearls),
 			size = UDim2.new(1, -60, 0, 16),
 			position = UDim2.new(0, 54, 0, 24),
 			textColor = Color3.new(1, 1, 1),
@@ -2962,7 +1564,7 @@ local function rebuildMissionsPanel(state: any)
 		})
 		ChunkyUI.createLabel({
 			name = "EmptyTxt",
-			text = string.format('No quests match "%s".\nClick × in the search bar to clear.', searchQ),
+			text = string.format('No quests match "%s".\nClick Ã— in the search bar to clear.', searchQ),
 			size = UDim2.new(1, -16, 1, -8),
 			position = UDim2.fromOffset(8, 4),
 			textColor = Palette.HarborModal.MutedSlate,
@@ -3578,6 +2180,47 @@ local function buildSettingsSidePanel()
 		end,
 	})
 
+	-- 4B. APPEARANCE Section: Show Rod on Back (Default: ON)
+	local appHdr = Instance.new("TextLabel")
+	appHdr.Name = "AppearanceSectionHeader"
+	appHdr.Size = UDim2.new(1, 0, 0, 20)
+	appHdr.BackgroundTransparency = 1
+	appHdr.FontFace = Palette.Fonts.Body
+	appHdr.TextSize = 11
+	appHdr.TextColor3 = Palette.HarborModal.MutedSlate
+	appHdr.TextXAlignment = Enum.TextXAlignment.Left
+	appHdr.Text = "APPEARANCE"
+	appHdr.LayoutOrder = 5
+	appHdr.ZIndex = 27
+	appHdr.Parent = leftCol
+
+	local backRodCard = makeSettingCard({
+		name = "ShowBackRodCard",
+		parent = leftCol,
+		order = 6,
+		height = 72,
+		icon3D = "RodTab",
+		title = "Show Rod on Back",
+		subtitle = "Wear rod diagonally when holstered",
+	})
+	showBackRodSwitch = ChunkyUI.createToggleSwitch({
+		name = "ShowBackRodToggle",
+		initialOn = true,
+		position = UDim2.new(1, -12, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
+		parent = backRodCard,
+		zIndex = 29,
+		onToggle = function()
+			local s = State.get().settings or { showBackRod = true }
+			local nextVal = not (s.showBackRod ~= false)
+			EffectsController.playSound(if nextVal then "SettingsOn" else "SettingsOff")
+			if showBackRodSwitch then
+				showBackRodSwitch.setState(nextVal)
+			end
+			Net.get("UpdateSettings"):FireServer({ showBackRod = nextVal })
+		end,
+	})
+
 	-- 5. Auto-Fish (All Tiers)
 	local autoFishCard = makeSettingCard({
 		name = "AutoFishCard",
@@ -3794,14 +2437,14 @@ local function buildSettingsSidePanel()
 	steerCard.Visible = InputMode.isTouch()
 
 	local STEER_SENS_LEVELS = {
-		{ mult = 0.65, label = "LOW (0.65×)", color = Palette.Colors.HeaderSky },
-		{ mult = 1.00, label = "NORM (1.0×)", color = Palette.Colors.Success },
-		{ mult = 1.35, label = "HIGH (1.35×)", color = Palette.Colors.HeaderGold },
-		{ mult = 1.70, label = "ULTRA (1.7×)", color = Palette.Colors.CatchGold },
+		{ mult = 0.65, label = "LOW (0.65Ã—)", color = Palette.Colors.HeaderSky },
+		{ mult = 1.00, label = "NORM (1.0Ã—)", color = Palette.Colors.Success },
+		{ mult = 1.35, label = "HIGH (1.35Ã—)", color = Palette.Colors.HeaderGold },
+		{ mult = 1.70, label = "ULTRA (1.7Ã—)", color = Palette.Colors.CatchGold },
 	}
 	steerSensBtn = ChunkyUI.createGlossyButton({
 		name = "MobileSteerSensToggle",
-		text = "NORM (1.0×)",
+		text = "NORM (1.0Ã—)",
 		size = UDim2.fromOffset(110, 32),
 		position = UDim2.new(1, -12, 0.5, 0),
 		anchorPoint = Vector2.new(1, 0.5),
@@ -3862,54 +2505,44 @@ local function buildOfflineOverlay()
 	offlineBackdrop.ZIndex = 35
 	offlineBackdrop.Parent = offlineGui
 
-	offlineModal = ChunkyUI.createPanel({
+	local offPop = ChunkyUI.createWoodBrassPopup({
 		name = "OfflineModal",
-		size = UDim2.fromOffset(436, 294),
-		position = UDim2.fromScale(0.5, 0.5),
-		anchorPoint = Vector2.new(0.5, 0.5),
-		bgColor = Palette.Colors.DarkPanelBg,
-		rimColor = Palette.Colors.HarborBrass,
-		cornerDots = true,
+		size = UDim2.fromOffset(448, 304),
+		title = "WHILE YOU WERE AWAY!",
+		icon3D = "Daily",
+		showClose = true,
+		accentColor = Palette.HarborModal.BrassGold,
 		parent = offlineBackdrop,
 		zIndex = 36,
+		onClose = claimOfflineModal,
 	})
-	local offlineModalScale = Instance.new("UIScale")
-	offlineModalScale.Scale = 1
-	offlineModalScale.Parent = offlineModal
-	ChunkyUI.bindViewportFit(offlineModal, offlineModalScale, 436, 294, {
+	offlineModal = offPop.frame
+	local offlineModalScale = offPop.scale
+	ChunkyUI.bindViewportFit(offlineModal, offlineModalScale, 448, 304, {
 		minScale = 0.54,
 		maxScale = 0.88,
 	})
-
-	ChunkyUI.createStripedHeader({
-		parent = offlineModal,
-		title = "While You Were Away!",
-		icon = "🌙",
-		headerColor = Palette.Colors.HeaderGold,
-		height = 48,
-		zIndex = 37,
-		onClose = claimOfflineModal,
-	})
+	local offBody = offPop.body
 
 	offlineTimeLabel = ChunkyUI.createLabel({
 		name = "AwayPill",
 		text = "Away 1h 0m  •  2h Cap",
-		size = UDim2.new(1, -24, 0, 24),
-		position = UDim2.new(0, 12, 0, 56),
+		size = UDim2.new(1, -12, 0, 22),
+		position = UDim2.new(0, 6, 0, 2),
 		textColor = Palette.Colors.SeafoamRim,
 		textSize = 13,
-		parent = offlineModal,
-		zIndex = 37,
+		parent = offBody,
+		zIndex = 38,
 		stroke = true,
 	})
 
 	local statsRow = Instance.new("Frame")
 	statsRow.Name = "OfflineStatsRow"
-	statsRow.Size = UDim2.new(1, -24, 0, 76)
-	statsRow.Position = UDim2.new(0, 12, 0, 86)
+	statsRow.Size = UDim2.new(1, -12, 0, 76)
+	statsRow.Position = UDim2.new(0, 6, 0, 30)
 	statsRow.BackgroundTransparency = 1
-	statsRow.ZIndex = 37
-	statsRow.Parent = offlineModal
+	statsRow.ZIndex = 38
+	statsRow.Parent = offBody
 
 	local sLayout = Instance.new("UIListLayout")
 	sLayout.FillDirection = Enum.FillDirection.Horizontal
@@ -3918,25 +2551,29 @@ local function buildOfflineOverlay()
 	sLayout.Parent = statsRow
 
 	local function makeStatBox(name: string, titleTxt: string, accent: Color3): TextLabel
-		local box = ChunkyUI.createPanel({
-			name = name,
-			size = UDim2.new(1 / 3, -6, 1, 0),
-			position = UDim2.new(0, 0, 0, 0),
-			bgColor = Palette.Colors.DarkInnerBg,
-			rimColor = accent,
-			strokeThickness = 2.0,
-			parent = statsRow,
-			zIndex = 37,
+		local box = Instance.new("Frame")
+		box.Name = name
+		box.Size = UDim2.new(1 / 3, -6, 1, 0)
+		box.BackgroundColor3 = Palette.HarborModal.CardDark
+		box.BorderSizePixel = 0
+		box.ZIndex = 38
+		box.Parent = statsRow
+		ChunkyUI.applyPixelChrome(box, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = Palette.HarborModal.CardDark,
+			borderColor = accent,
+			borderTransparency = 0.2,
 		})
 		ChunkyUI.createLabel({
 			name = "Hdr",
 			text = titleTxt,
 			size = UDim2.new(1, -8, 0, 22),
 			position = UDim2.new(0, 4, 0, 6),
-			textColor = Palette.Colors.DarkMutedText,
+			textColor = Palette.HarborModal.MutedSlate,
 			textSize = 11,
 			parent = box,
-			zIndex = 38,
+			zIndex = 39,
 		})
 		return ChunkyUI.createLabel({
 			name = "Val",
@@ -3947,7 +2584,7 @@ local function buildOfflineOverlay()
 			textSize = 16,
 			font = Palette.Fonts.Heading,
 			parent = box,
-			zIndex = 38,
+			zIndex = 39,
 			stroke = true,
 		})
 	end
@@ -3959,37 +2596,36 @@ local function buildOfflineOverlay()
 	offlineSummaryLabel = ChunkyUI.createLabel({
 		name = "SummaryLine",
 		text = "Est. Total Value: $0",
-		size = UDim2.new(1, -24, 0, 24),
-		position = UDim2.new(0, 12, 0, 170),
+		size = UDim2.new(1, -12, 0, 24),
+		position = UDim2.new(0, 6, 0, 114),
 		textColor = Color3.fromRGB(168, 248, 194),
 		textSize = 14,
-		parent = offlineModal,
-		zIndex = 37,
+		parent = offBody,
+		zIndex = 38,
 		stroke = true,
 	})
 
 	offlineCapHintLabel = ChunkyUI.createLabel({
 		name = "CapHint",
 		text = "",
-		size = UDim2.new(1, -24, 0, 20),
-		position = UDim2.new(0, 12, 0, 196),
-		textColor = Palette.Colors.HarborBrass,
+		size = UDim2.new(1, -12, 0, 20),
+		position = UDim2.new(0, 6, 0, 140),
+		textColor = Palette.HarborModal.BrassGold,
 		textSize = 11,
-		parent = offlineModal,
-		zIndex = 37,
+		parent = offBody,
+		zIndex = 38,
 	})
 
-	local claimBtn = ChunkyUI.createGlossyButton({
+	local claimBtn = ChunkyUI.createActionButton({
 		name = "ClaimBtn",
 		text = "CLAIM REWARDS!",
-		size = UDim2.new(1, -24, 0, 46),
-		position = UDim2.new(0.5, 0, 1, -22),
+		variant = "Primary",
+		size = UDim2.new(1, -12, 0, 44),
+		position = UDim2.new(0.5, 0, 1, -10),
 		anchorPoint = Vector2.new(0.5, 1),
-		color = Palette.Colors.Success,
-		font = Palette.Fonts.Body,
-		textSize = 17,
-		parent = offlineModal,
-		zIndex = 37,
+		textSize = 16,
+		parent = offBody,
+		zIndex = 39,
 		onClick = claimOfflineModal,
 	})
 
@@ -4225,7 +2861,7 @@ local function updateHud(state: any)
 			local p = math.min(stepDef.target, tonumber(state.questProgress) or 0)
 			return string.format("⭐ Tutorial: %s (%d/%d) ▼", stepDef.title, p, stepDef.target)
 		end
-		if sideMainQuestTargetId == "MessinaCompany" then
+		if sideMainRot.questTargetId == "MessinaCompany" then
 			local cqIdx = math.max(1, math.floor(tonumber(state.companyQuestIndex) or 1))
 			local cq = QuestConfig.CompanyQuests[cqIdx]
 			if cq then
@@ -4427,35 +3063,35 @@ local function updateHud(state: any)
 					readySig ..= slot.id .. ";"
 				end
 			end
-			if readySig ~= "" and readySig ~= sideMainLastReadySig then
+			if readySig ~= "" and readySig ~= sideMainRot.lastReadySig then
 				for sIdx, slot in ipairs(mainSlots) do
 					if slot.ready then
-						sideMainSlotIndex = sIdx
+						sideMainRot.slotIndex = sIdx
 						break
 					end
 				end
 			end
-			sideMainLastReadySig = readySig
-			if sideMainSlotIndex > #mainSlots or sideMainSlotIndex < 1 then
-				sideMainSlotIndex = 1
+			sideMainRot.lastReadySig = readySig
+			if sideMainRot.slotIndex > #mainSlots or sideMainRot.slotIndex < 1 then
+				sideMainRot.slotIndex = 1
 			end
-			local chosenMain = mainSlots[sideMainSlotIndex]
-			sideMainQuestTargetId = chosenMain.questlineId
-			if sideMainHdrLabel then
-				sideMainHdrLabel.Text = chosenMain.headerText
-				sideMainHdrLabel.TextColor3 = chosenMain.headerColor
+			local chosenMain = mainSlots[sideMainRot.slotIndex]
+			sideMainRot.questTargetId = chosenMain.questlineId
+			if sideMainRot.hdrLabel then
+				sideMainRot.hdrLabel.Text = chosenMain.headerText
+				sideMainRot.hdrLabel.TextColor3 = chosenMain.headerColor
 			end
 			local multi = (#mainSlots > 1)
-			if sideMainPrevBtn then
-				sideMainPrevBtn.Visible = multi
+			if sideMainRot.prevBtn then
+				sideMainRot.prevBtn.Visible = multi
 			end
-			if sideMainNextBtn then
-				sideMainNextBtn.Visible = multi
+			if sideMainRot.nextBtn then
+				sideMainRot.nextBtn.Visible = multi
 			end
-			if sideMainDotsLabel then
-				sideMainDotsLabel.Visible = multi
+			if sideMainRot.dotsLabel then
+				sideMainRot.dotsLabel.Visible = multi
 				if multi then
-					sideMainDotsLabel.Text = if sideMainSlotIndex == 1 then "● ○" else "○ ●"
+					sideMainRot.dotsLabel.Text = if sideMainRot.slotIndex == 1 then "● ○" else "○ ●"
 				end
 			end
 			table.insert(entries, chosenMain)
@@ -4538,7 +3174,7 @@ local function updateHud(state: any)
 
 	-- Unified Menu Badges (Index claimables + Mission claimables + Daily Reward ready + active tutorial indicator!)
 	-- Helper so HUD update + manual/auto rotation both call the same tracker updater
-	refreshSideQuestTrackerFn = updateSideQuestTracker
+	sideMainRot.refreshFn = updateSideQuestTracker
 	updateSideQuestTracker(state)
 	local claimableIdx = IndexController.getClaimableCount(state)
 	local claimableMiss = HudController.getClaimableMissionCount(state)
@@ -4609,6 +3245,9 @@ local function updateHud(state: any)
 		if shakeToggleSwitch then
 			shakeToggleSwitch.setState(shakeOn)
 		end
+		if showBackRodSwitch then
+			showBackRodSwitch.setState(s.showBackRod ~= false)
+		end
 		local perfMode = if s.perfMode == "Max" or s.perfMode == "Medium" or s.perfMode == "High"
 			then s.perfMode
 			elseif s.lowVfx == true then "Max"
@@ -4625,13 +3264,13 @@ local function updateHud(state: any)
 		end
 		if steerSensBtn then
 			local sensVal = if type(s.mobileSteerSens) == "number" then math.clamp(s.mobileSteerSens, 0.5, 1.8) else 1.0
-			local matchedText = "NORM (1.0×)"
+			local matchedText = "NORM (1.0Ã—)"
 			local matchedColor = Palette.Colors.Success
 			local presets = {
-				{ mult = 0.65, label = "LOW (0.65×)", color = Palette.Colors.HeaderSky },
-				{ mult = 1.00, label = "NORM (1.0×)", color = Palette.Colors.Success },
-				{ mult = 1.35, label = "HIGH (1.35×)", color = Palette.Colors.HeaderGold },
-				{ mult = 1.70, label = "ULTRA (1.7×)", color = Palette.Colors.CatchGold },
+				{ mult = 0.65, label = "LOW (0.65Ã—)", color = Palette.Colors.HeaderSky },
+				{ mult = 1.00, label = "NORM (1.0Ã—)", color = Palette.Colors.Success },
+				{ mult = 1.35, label = "HIGH (1.35Ã—)", color = Palette.Colors.HeaderGold },
+				{ mult = 1.70, label = "ULTRA (1.7Ã—)", color = Palette.Colors.CatchGold },
 			}
 			local bestD = 99
 			for _, pr in ipairs(presets) do
@@ -4690,10 +3329,7 @@ local function updateHud(state: any)
 	end
 
 	if UIState.isMenuOpen("Shop") then
-		local shopSig = computeShopSignature(state)
-		if shopSig ~= lastShopSignature then
-			rebuildShopItems()
-		end
+		ShopController.refresh(state)
 	end
 	if UIState.isMenuOpen("Quests") then
 		local missSig = computeMissionsSignature(state)
@@ -4706,53 +3342,7 @@ local function updateHud(state: any)
 end
 
 function HudController.openShop(initialTab: string?, bagsOnly: boolean?)
-	shopBagsOnly = (bagsOnly == true)
-	if shopBagsOnly then
-		-- Harbor Quartermaster on player plot: shows Bags + Auto-Idle + 2× Cash Boosts!
-		activeShopTab = if initialTab == "AutoCollect"
-			then "AutoCollect"
-			elseif initialTab == "DoubleCash" then "DoubleCash"
-			else "Bags"
-		if shopTabCol then
-			shopTabCol.Visible = true
-		end
-		for tId, btn in pairs(shopTabButtons) do
-			btn.Visible = (tId == "Bags" or tId == "AutoCollect" or tId == "DoubleCash")
-		end
-		if shopScroll then
-			shopScroll.Position = UDim2.new(0, 104, 0, 0)
-			shopScroll.Size = UDim2.new(1, -104, 1, 0)
-		end
-		if shopPanel then
-			shopPanel.titleLabel.Text = "Harbor Quartermaster"
-			shopPanel.setHeaderColor(Palette.Colors.HarborBrass)
-		end
-	else
-		if type(initialTab) == "string" and shopTabButtons[initialTab] and initialTab ~= "AutoCollect" and initialTab ~= "DoubleCash" then
-			activeShopTab = initialTab
-		elseif activeShopTab == "AutoCollect" or activeShopTab == "DoubleCash" then
-			activeShopTab = "Rods"
-		end
-		if shopTabCol then
-			shopTabCol.Visible = true
-		end
-		for tId, btn in pairs(shopTabButtons) do
-			btn.Visible = (tId ~= "AutoCollect" and tId ~= "DoubleCash")
-		end
-		if shopScroll then
-			shopScroll.Position = UDim2.new(0, 104, 0, 0)
-			shopScroll.Size = UDim2.new(1, -104, 1, 0)
-		end
-		if shopPanel then
-			shopPanel.titleLabel.Text = "⚓ Harbor Shop"
-			shopPanel.setHeaderColor(Palette.Colors.HeaderGold)
-		end
-	end
-	shopConfirmBox.Visible = false
-	rebuildShopItems()
-	if not UIState.isMenuOpen("Shop") then
-		UIState.openMenu("Shop")
-	end
+	ShopController.open(initialTab, bagsOnly)
 end
 
 local function wirePrompt(prompt: ProximityPrompt)
@@ -4990,7 +3580,7 @@ function HudController.Init()
 	})
 	levelLabel.TextTruncate = Enum.TextTruncate.AtEnd
 
-	-- Celebratory Animated Level-Up Banner Overlay (non-blocking upper-center golden VFX card!)
+	-- Celebratory Wood-and-Brass Level-Up Banner Overlay (w/ 3D TitleCrown!)
 	local lvlGui = Instance.new("ScreenGui")
 	lvlGui.Name = "HarborLevelUpGui"
 	lvlGui.ResetOnSpawn = false
@@ -4998,19 +3588,20 @@ function HudController.Init()
 	lvlGui.DisplayOrder = 33
 	lvlGui.Parent = playerGui
 
-	levelUpBanner = ChunkyUI.createPanel({
+	local lvlPop = ChunkyUI.createWoodBrassPopup({
 		name = "LevelUpBanner",
-		size = UDim2.fromOffset(440, 114),
+		size = UDim2.fromOffset(456, 148),
 		position = UDim2.new(0.5, 0, 0.16, 0),
 		anchorPoint = Vector2.new(0.5, 0),
-		bgColor = Palette.Colors.DarkPanelBg,
-		rimColor = Palette.Colors.HarborBrass,
-		strokeColor = Palette.Colors.HarborBrass,
-		strokeThickness = 3.2,
-		cornerDots = true,
+		title = "LEVEL UP!",
+		icon3D = "TitleCrown",
+		badgeText = "RANK UP",
+		headerHeight = 40,
+		accentColor = Palette.HarborModal.BrassGold,
 		parent = lvlGui,
 		zIndex = 34,
 	})
+	levelUpBanner = lvlPop.frame
 	levelUpBanner.Visible = false
 	ChunkyUI.addCardAura(levelUpBanner, Palette.Colors.HeaderGold, {
 		sunburst = true,
@@ -5019,9 +3610,7 @@ function HudController.Init()
 		zIndex = 34,
 	})
 
-	levelUpBannerScale = Instance.new("UIScale")
-	levelUpBannerScale.Scale = 1
-	levelUpBannerScale.Parent = levelUpBanner
+	levelUpBannerScale = lvlPop.scale
 
 	-- Tap-to-dismiss hit overlay on Level-Up Banner so players on phones can clear it instantly if desired!
 	local levelUpDismissHit = Instance.new("TextButton")
@@ -5030,7 +3619,7 @@ function HudController.Init()
 	levelUpDismissHit.BackgroundTransparency = 1
 	levelUpDismissHit.Text = ""
 	levelUpDismissHit.AutoButtonColor = false
-	levelUpDismissHit.ZIndex = 38
+	levelUpDismissHit.ZIndex = 44
 	levelUpDismissHit.Parent = levelUpBanner
 	levelUpDismissHit.Activated:Connect(function()
 		levelUpToken += 1
@@ -5040,25 +3629,25 @@ function HudController.Init()
 	levelUpTitleLbl = ChunkyUI.createLabel({
 		name = "LevelUpTitle",
 		text = "⭐ LEVEL UP!  LV.2 ⭐",
-		size = UDim2.new(1, -24, 0, 38),
-		position = UDim2.new(0, 12, 0, 12),
-		textColor = Palette.Colors.HarborBrass,
-		textSize = 24,
+		size = UDim2.new(1, -12, 0, 32),
+		position = UDim2.new(0, 6, 0, 2),
+		textColor = Palette.HarborModal.BrassGold,
+		textSize = 21,
 		font = Palette.Fonts.Banner,
-		parent = levelUpBanner,
-		zIndex = 36,
+		parent = lvlPop.body,
+		zIndex = 38,
 		stroke = true,
 	})
 
 	levelUpSubLbl = ChunkyUI.createLabel({
 		name = "LevelUpSub",
 		text = "+$50 Coins",
-		size = UDim2.new(1, -24, 0, 50),
-		position = UDim2.new(0, 12, 0, 54),
+		size = UDim2.new(1, -12, 0, 50),
+		position = UDim2.new(0, 6, 0, 36),
 		textColor = Palette.Colors.SailCream,
-		textSize = 14,
-		parent = levelUpBanner,
-		zIndex = 36,
+		textSize = 13,
+		parent = lvlPop.body,
+		zIndex = 38,
 		stroke = true,
 	})
 	levelUpSubLbl.TextWrapped = true
@@ -5094,7 +3683,7 @@ function HudController.Init()
 		stroke = true,
 	})
 
-	-- Passive non-clickable 2× Cash countdown chip (strictly display-only while active; buy exclusively at plot Harbor Quartermaster!)
+	-- Passive non-clickable 2Ã— Cash countdown chip (strictly display-only while active; buy exclusively at plot Harbor Quartermaster!)
 	doubleCashPill = ChunkyUI.createGlassPill({
 		name = "DoubleCashPill",
 		size = UDim2.fromOffset(112, 36),
@@ -5466,53 +4055,66 @@ function HudController.Init()
 		UIState.openMenu("Bag")
 	end)
 
-	-- LIVE TUTORIAL PROGRESS BAR (Steps 1-5) / NEXT GOAL BOX (VERY TOP CENTER!)
+	-- LIVE TUTORIAL PROGRESS BAR (Steps 1-5) / NEXT GOAL RIBBON (VERY TOP CENTER, Wood-and-Brass Chrome!)
 	nextGoalBtn = Instance.new("TextButton")
 	nextGoalBtn.Name = "NextGoalChip"
-	nextGoalBtn.Size = UDim2.fromOffset(338, 30)
+	nextGoalBtn.Size = UDim2.fromOffset(348, 34)
 	nextGoalBtn.Position = UDim2.new(0.5, 0, 0, 6)
 	nextGoalBtn.AnchorPoint = Vector2.new(0.5, 0)
-	nextGoalBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
+	nextGoalBtn.BackgroundColor3 = Palette.HarborModal.CardDark
 	nextGoalBtn.BorderSizePixel = 0
 	nextGoalBtn.Text = ""
 	nextGoalBtn.AutoButtonColor = false
-	nextGoalBtn.ClipsDescendants = true
+	nextGoalBtn.ClipsDescendants = false
 	nextGoalBtn.Visible = false
 	nextGoalBtn.ZIndex = 10
 	nextGoalBtn.Parent = hudRoot
-	ChunkyUI.addStroke(nextGoalBtn, 2.4, Palette.Colors.OutlineDark)
+	ChunkyUI.applyPixelChrome(nextGoalBtn, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.HarborModal.CardDark,
+		borderColor = Palette.HarborModal.BrassGold,
+		borderTransparency = 0.08,
+		topInnerHighlight = true,
+	})
+	ChunkyUI.addBrassCornerBrackets(nextGoalBtn, 15)
 
 	local nextGoalScale = Instance.new("UIScale")
 	nextGoalScale.Scale = 1
 	nextGoalScale.Parent = nextGoalBtn
 
-	local goalInner = Instance.new("Frame")
-	goalInner.Name = "PixelInner"
-	goalInner.Size = UDim2.new(1, -4, 1, -4)
-	goalInner.Position = UDim2.fromOffset(2, 2)
-	goalInner.BackgroundTransparency = 1
-	goalInner.ZIndex = 13
-	goalInner.Parent = nextGoalBtn
-	ChunkyUI.addStroke(goalInner, 1.4, Palette.Colors.HarborBrass)
+	ChunkyUI.attachHudIcon3D(nextGoalBtn, "Quests", UDim2.fromOffset(22, 22), UDim2.new(0, 8, 0.5, -1), Vector2.new(0, 0.5), 13)
+
+	local goalTrack = Instance.new("Frame")
+	goalTrack.Name = "GoalProgressTrack"
+	goalTrack.Size = UDim2.new(1, -16, 0, 4)
+	goalTrack.Position = UDim2.new(0.5, 0, 1, -6)
+	goalTrack.AnchorPoint = Vector2.new(0.5, 1)
+	goalTrack.BackgroundColor3 = Color3.fromRGB(16, 22, 34)
+	goalTrack.BorderSizePixel = 0
+	goalTrack.ClipsDescendants = true
+	goalTrack.ZIndex = 12
+	goalTrack.Parent = nextGoalBtn
 
 	nextGoalFill = Instance.new("Frame")
 	nextGoalFill.Name = "TutorialFill"
 	nextGoalFill.Size = UDim2.fromScale(0, 1)
 	nextGoalFill.BackgroundColor3 = Palette.Colors.HeaderGold
 	nextGoalFill.BorderSizePixel = 0
-	nextGoalFill.ZIndex = 11
-	nextGoalFill.Parent = nextGoalBtn
+	nextGoalFill.ZIndex = 13
+	nextGoalFill.Parent = goalTrack
 
 	nextGoalText = ChunkyUI.createLabel({
 		name = "GoalLabel",
 		text = "⭐ Step 1/5: Catch 5 Fish (0/5)",
-		size = UDim2.new(1, -16, 1, 0),
-		position = UDim2.new(0, 8, 0, 0),
+		size = UDim2.new(1, -42, 1, -8),
+		position = UDim2.new(0, 34, 0, 2),
 		textColor = Palette.Colors.SailCream,
 		textSize = 12,
-		font = Palette.Fonts.Body,
+		font = Palette.Fonts.Title,
+		xAlign = Enum.TextXAlignment.Left,
 		parent = nextGoalBtn,
-		zIndex = 12,
+		zIndex = 13,
 		stroke = true,
 	})
 	nextGoalText.TextWrapped = false
@@ -5658,7 +4260,7 @@ function HudController.Init()
 	mainHdrLbl.ZIndex = 13
 	mainHdrLbl.Parent = mainHdrRow
 	ChunkyUI.addTextStroke(mainHdrLbl, 1.2, Color3.fromRGB(8, 12, 22))
-	sideMainHdrLabel = mainHdrLbl
+	sideMainRot.hdrLabel = mainHdrLbl
 
 	local function makeCycleBtn(name: string, txt: string, posX: number, delta: number): TextButton
 		local b = Instance.new("TextButton")
@@ -5678,16 +4280,16 @@ function HudController.Init()
 		b.Parent = mainHdrRow
 		b.Activated:Connect(function()
 			EffectsController.playSound("UiClick")
-			sideMainSlotIndex = if sideMainSlotIndex == 1 then 2 else 1
-			sideMainManualHoldUntil = os.clock() + 14.0
-			sideMainLastRotateAt = os.clock()
-			if refreshSideQuestTrackerFn then
-				refreshSideQuestTrackerFn(State.get())
+			sideMainRot.slotIndex = if sideMainRot.slotIndex == 1 then 2 else 1
+			sideMainRot.manualHoldUntil = os.clock() + 14.0
+			sideMainRot.lastRotateAt = os.clock()
+			if sideMainRot.refreshFn then
+				sideMainRot.refreshFn(State.get())
 			end
 		end)
 		return b
 	end
-	sideMainPrevBtn = makeCycleBtn("PrevQuestBtn", "◀", -44, -1)
+	sideMainRot.prevBtn = makeCycleBtn("PrevQuestBtn", "◀", -44, -1)
 	local dotsLbl = Instance.new("TextLabel")
 	dotsLbl.Name = "QuestRotateDots"
 	dotsLbl.Size = UDim2.fromOffset(26, 15)
@@ -5701,8 +4303,8 @@ function HudController.Init()
 	dotsLbl.Visible = false
 	dotsLbl.ZIndex = 14
 	dotsLbl.Parent = mainHdrRow
-	sideMainDotsLabel = dotsLbl
-	sideMainNextBtn = makeCycleBtn("NextQuestBtn", "▶", 0, 1)
+	sideMainRot.dotsLabel = dotsLbl
+	sideMainRot.nextBtn = makeCycleBtn("NextQuestBtn", "▶", 0, 1)
 
 	local function makeSectionHdr(name: string, text: string, col: Color3, layOrder: number)
 		local hdr = Instance.new("TextLabel")
@@ -5728,15 +4330,15 @@ function HudController.Init()
 			local now = os.clock()
 			if (not sideQuestCollapsed)
 				and (not UIState.get().hudDimmed)
-				and (now >= sideMainManualHoldUntil)
-				and ((now - sideMainLastRotateAt) >= 7.0)
-				and sideMainNextBtn
-				and sideMainNextBtn.Visible
+				and (now >= sideMainRot.manualHoldUntil)
+				and ((now - sideMainRot.lastRotateAt) >= 7.0)
+				and sideMainRot.nextBtn
+				and sideMainRot.nextBtn.Visible
 			then
-				sideMainLastRotateAt = now
-				sideMainSlotIndex = if sideMainSlotIndex == 1 then 2 else 1
-				if refreshSideQuestTrackerFn then
-					refreshSideQuestTrackerFn(State.get())
+				sideMainRot.lastRotateAt = now
+				sideMainRot.slotIndex = if sideMainRot.slotIndex == 1 then 2 else 1
+				if sideMainRot.refreshFn then
+					sideMainRot.refreshFn(State.get())
 				end
 			end
 		end
@@ -5858,7 +4460,7 @@ function HudController.Init()
 				EffectsController.playSound("UiClick")
 				if i == 1 then
 					mState.activeMissionTab = "Questlines"
-					mState.selectedQuestlineId = sideMainQuestTargetId
+					mState.selectedQuestlineId = sideMainRot.questTargetId
 					mState.selectedMissionKey = nil
 				end
 				UIState.openMenu("Quests")
@@ -5967,7 +4569,7 @@ function HudController.Init()
 	menusGui.DisplayOrder = 25
 	menusGui.Parent = playerGui
 
-	buildShopSidePanel()
+	ShopController.mount(menusGui)
 	buildMissionsPanel()
 	buildSettingsSidePanel()
 	buildOfflineOverlay()
@@ -6043,26 +4645,6 @@ function HudController.Init()
 
 	local function applyInputLayout()
 		local snap = UIState.get()
-		if snap.activeMenu ~= "Shop" and shopBagsOnly then
-			shopBagsOnly = false
-			if shopTabCol then
-				shopTabCol.Visible = true
-			end
-			for tId, btn in pairs(shopTabButtons) do
-				btn.Visible = (tId ~= "AutoCollect")
-			end
-			if activeShopTab == "AutoCollect" then
-				activeShopTab = "Rods"
-			end
-			if shopScroll then
-				shopScroll.Position = UDim2.new(0, 104, 0, 0)
-				shopScroll.Size = UDim2.new(1, -104, 1, 0)
-			end
-			if shopPanel then
-				shopPanel.titleLabel.Text = "⚓ Harbor Shop"
-				shopPanel.setHeaderColor(Palette.Colors.HeaderGold)
-			end
-		end
 		local isPC = InputMode.isPC()
 		if steerSensCard then
 			steerSensCard.Visible = InputMode.isTouch()
@@ -6472,3 +5054,4 @@ function HudController.Init()
 end
 
 return HudController
+

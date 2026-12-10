@@ -56,6 +56,8 @@ local SFX: { [string]: SfxDef } = {
 	CastPower = { id = "rbxassetid://9126015484", pitch = 0.96, volume = 0.50, jitter = 0.04, lowPass = true, minGap = 0.12 },
 	CastRadiant = { id = "rbxassetid://9126015484", pitch = 1.18, volume = 0.48, jitter = 0.03, reverb = true, tailDelay = 0.09, tailKey = "PearlDrop", minGap = 0.12 },
 	CastPrismatic = { id = "rbxassetid://9126015484", pitch = 1.28, volume = 0.50, jitter = 0.03, reverb = true, chorus = true, tailDelay = 0.08, tailKey = "CatchRare", minGap = 0.12 },
+	RodDraw = { id = "rbxasset://sounds/swordslash.wav", pitch = 1.62, volume = 0.22, jitter = 0.05, minGap = 0.14 },
+	RodSheathe = { id = "rbxasset://sounds/action_footsteps_plastic.mp3", pitch = 1.38, volume = 0.24, jitter = 0.04, minGap = 0.14 },
 
 	-- 2. Water, Splashes, Aquarium & Poseidon's Whirlpool
 	Splash = { id = "rbxassetid://9117822127", pitch = 1.05, volume = 0.54, jitter = 0.08, waterOnly = true, minGap = 0.08, rollOffMax = 110 },
@@ -205,7 +207,7 @@ type RigPoseAngles = {
 type FishingRigState = {
 	character: Model,
 	motors: RigMotorMap,
-	phase: "None" | "Cast" | "Hold" | "Biting" | "Land",
+	phase: "None" | "Cast" | "Hold" | "Biting" | "Land" | "Escape" | "DrawRod" | "SheatheRod",
 	castStyle: "Classic" | "Power" | "Prismatic",
 	rodId: string?,
 	phaseStart: number,
@@ -213,6 +215,7 @@ type FishingRigState = {
 	crankPhase: number,
 	curPose: RigPoseAngles,
 	celebrateRarity: string,
+	escapeReason: string?,
 	bobber: Model?,
 	bobberRoot: Part?,
 	line: Beam?,
@@ -1026,16 +1029,25 @@ local function updateRodFlex(rig: FishingRigState, now: number)
 	local elapsed = now - rig.phaseStart
 
 	if rig.phase == "Cast" then
-		if elapsed < 0.16 then
-			local f = elapsed / 0.16
-			totalPitchDeg = 16 * math.sin(f * math.pi * 0.5)
-		elseif elapsed < 0.30 then
-			local f = (elapsed - 0.16) / 0.14
-			totalPitchDeg = 16 - 38 * math.sin(f * math.pi * 0.5)
+		local style = rig.castStyle or "Classic"
+		local isHeavy = (style == "Power" or style == "Prismatic" or rig.rodId == "CoralStriker")
+		local loadAmp = if isHeavy then 24 else 18
+		if elapsed < 0.22 then
+			local f = elapsed / 0.22
+			totalPitchDeg = loadAmp * math.sin(f * math.pi * 0.5)
+		elseif elapsed < 0.34 then
+			local f = (elapsed - 0.22) / 0.12
+			totalPitchDeg = loadAmp - (loadAmp + 24) * math.sin(f * math.pi * 0.5)
 		else
-			local tRing = elapsed - 0.30
-			totalPitchDeg = -22 * math.exp(-7.5 * tRing) * math.cos(22 * tRing)
+			local tRing = elapsed - 0.34
+			totalPitchDeg = -24 * math.exp(-6.5 * tRing) * math.cos(21 * tRing)
 		end
+	elseif rig.phase == "Escape" then
+		local tEsc = elapsed
+		totalPitchDeg = 28 * math.exp(-5.2 * tEsc) * math.cos(26 * tEsc)
+	elseif rig.phase == "DrawRod" then
+		local f = math.clamp(elapsed / 0.38, 0, 1)
+		totalPitchDeg = -10 * math.sin(f * math.pi)
 	elseif rig.phase == "Hold" then
 		totalPitchDeg = -3.0 + math.sin(now * 2.6) * 2.2
 		totalYawDeg = math.cos(now * 1.7) * 1.4
@@ -1114,141 +1126,92 @@ local function stepFishingRig(rig: FishingRigState, dt: number): boolean
 	local allowLowerBody = (hum == nil) or (not hum.Sit and hum.MoveDirection.Magnitude < 0.15)
 
 	if rig.phase == "Cast" then
-		-- Choreographed Full-Body Athletic Rod Throw (Back-Foot Coil -> Explosive Forward Lunge / Tier 4 Hop-Twist -> Cushioned Recovery)!
+		-- Realistic 4-Stage Angler Cast:
+		-- 1) Two-handed backswing rod load (0.00-0.22s) -> 2) Hip-to-wrist whip + crisp 11-o'clock stop (0.22-0.34s) ->
+		-- 3) Tip follow-through & left hand to reel (0.34-0.58s) -> 4) Living Hold stance!
 		local style = rig.castStyle or "Classic"
+		local isHeavy = (style == "Power" or style == "Prismatic" or rig.rodId == "CoralStriker")
+		local loadScale = if isHeavy then 1.12 else 0.96
 		blendRate = 28
-		if elapsed < 0.16 then
-			-- Stage 1: Full-body back-foot weight coil, knee drop & open hip load!
-			local f = math.sin((elapsed / 0.16) * math.pi * 0.5)
-			if style == "Prismatic" then
-				-- Tier 4 Signature: Deep 45-deg side-coiled celestial wind-up!
-				tRootY = -0.42 * f
-				tRootZ = 0.58 * f
-				tRootPitch = -16 * f
-				tRootYaw = 44 * f
-				tRootRoll = 10 * f
-				tLHipPitch = 28 * f; tLHipRoll = -8 * f; tLKnee = -26 * f; tLAnkle = 14 * f
-				tRHipPitch = -24 * f; tRHipRoll = 10 * f; tRKnee = -42 * f; tRAnkle = 20 * f
+		if elapsed < 0.22 then
+			-- Stage 1: Backswing load with two-handed butt brace & back-foot weight shift
+			local f = math.sin((elapsed / 0.22) * math.pi * 0.5)
+			tRootY = -0.22 * f * loadScale
+			tRootZ = 0.38 * f
+			tRootPitch = -10 * f * loadScale
+			tRootYaw = 30 * f * loadScale
+			tRootRoll = 5 * f
+			tLHipPitch = 18 * f; tLKnee = -18 * f; tLAnkle = 8 * f
+			tRHipPitch = -16 * f; tRKnee = -28 * f; tRAnkle = 14 * f
 
-				tRPitch = 138 * f
-				tRYaw = -32 * f
-				tRRoll = 40 * f
-				tRElbow = 50 * f
-				tRWrist = 30 * f
-				tLPitch = 66 * f
-				tLYaw = -14 * f
-				tLRoll = -28 * f
-				tLElbow = 36 * f
-				tWaistYaw = 42 * f
-				tWaistPitch = -16 * f
-				tNeckPitch = 18 * f
-				tNeckYaw = -16 * f
-			elseif style == "Power" then
-				-- Heavy athletic two-hand overhead power coil
-				tRootY = -0.38 * f
-				tRootZ = 0.54 * f
-				tRootPitch = -15 * f
-				tRootYaw = 32 * f
-				tRootRoll = 8 * f
-				tLHipPitch = 26 * f; tLHipRoll = -6 * f; tLKnee = -24 * f; tLAnkle = 12 * f
-				tRHipPitch = -22 * f; tRHipRoll = 8 * f; tRKnee = -38 * f; tRAnkle = 18 * f
-
-				tRPitch = 152 * f
-				tRElbow = 54 * f
-				tRWrist = 28 * f
-				tLPitch = 86 * f
-				tLYaw = 22 * f
-				tLElbow = 42 * f
-				tWaistYaw = 30 * f
-				tWaistPitch = -15 * f
-				tNeckPitch = 16 * f
-			else
-				-- Crisp athletic pier overhead coil
-				tRootY = -0.30 * f
-				tRootZ = 0.44 * f
-				tRootPitch = -12 * f
-				tRootYaw = 28 * f
-				tRootRoll = 6 * f
-				tLHipPitch = 22 * f; tLHipRoll = -5 * f; tLKnee = -20 * f; tLAnkle = 10 * f
-				tRHipPitch = -18 * f; tRHipRoll = 6 * f; tRKnee = -34 * f; tRAnkle = 16 * f
-
-				tRPitch = 142 * f
-				tRElbow = 48 * f
-				tRWrist = 26 * f
-				tLPitch = 48 * f
-				tLElbow = 30 * f
-				tWaistYaw = 28 * f
-				tWaistPitch = -12 * f
-				tNeckPitch = 14 * f
-			end
-		elseif elapsed < 0.30 then
-			-- Stage 2: Explosive forward body lunge & hip snap (Tier 4 performs a buoyant Celestial Hop-Twist Whip!)
-			local f = (elapsed - 0.16) / 0.14
+			tRPitch = 122 * f * (if isHeavy then 1.05 else 0.98)
+			tRYaw = -16 * f
+			tRRoll = 14 * f
+			tRElbow = 56 * f
+			tRWrist = 34 * f
+			tLPitch = 82 * f
+			tLYaw = 34 * f
+			tLElbow = 52 * f
+			tWaistYaw = 28 * f * loadScale
+			tWaistPitch = -11 * f
+			tNeckPitch = 12 * f
+			tNeckYaw = -12 * f
+		elseif elapsed < 0.34 then
+			-- Stage 2: Progressive hip-to-wrist whip halting cleanly at 11 o'clock (48 deg)!
+			local f = (elapsed - 0.22) / 0.12
 			local ease = 1 - (1 - f) ^ 3
-			local startPitch = if style == "Power" then 152 elseif style == "Prismatic" then 138 else 142
-			local startYaw = if style == "Prismatic" then 42 elseif style == "Power" then 30 else 28
-			local startLPitch = if style == "Power" then 86 elseif style == "Prismatic" then 66 else 48
-
+			local startRPitch = 122 * (if isHeavy then 1.05 else 0.98)
 			if style == "Prismatic" then
-				-- Tier 4 Celestial Hop-Twist Whip: launches +0.58 studs off the deck while twisting hips through 74 deg!
 				local hopArc = math.sin(f * math.pi)
-				tRootY = -0.42 * (1 - ease) + hopArc * 0.58
-				tRootZ = 0.58 - 1.18 * ease
-				tRootPitch = -16 + 34 * ease
-				tRootYaw = 44 - 74 * ease
-				tRootRoll = 10 - 22 * ease
-				tLHipPitch = 28 + 14 * ease; tLKnee = -26 - 24 * hopArc; tLAnkle = -14 * hopArc
-				tRHipPitch = -24 - 16 * ease; tRKnee = -42 + 12 * ease; tRAnkle = -22 * ease
+				tRootY = -0.24 * (1 - ease) + hopArc * 0.36
+				tRootZ = 0.38 - 0.82 * ease
+				tRootPitch = -11 + 24 * ease
+				tRootYaw = 32 - 54 * ease
 			else
-				-- Classic & Power: Grounded athletic forward lunge pouring full body momentum into the rod!
-				local lungeZ = if style == "Power" then 0.68 else 0.56
-				tRootY = -0.34 + 0.14 * math.sin(f * math.pi) + 0.12 * ease
-				tRootZ = 0.48 - (0.48 + lungeZ) * ease
-				tRootPitch = -13 + 31 * ease
-				tRootYaw = startYaw - (startYaw + 26) * ease
-				tRootRoll = 7 - 15 * ease
-				tLHipPitch = 24 + 14 * ease; tLHipRoll = -6; tLKnee = -22 - 22 * ease; tLAnkle = 16 * ease
-				tRHipPitch = -20 - 16 * ease; tRHipRoll = 6; tRKnee = -36 + 22 * ease; tRAnkle = -20 * ease
+				tRootY = -0.22 + 0.10 * math.sin(f * math.pi) + 0.08 * ease
+				tRootZ = 0.38 - 0.78 * ease
+				tRootPitch = -10 + 22 * ease
+				tRootYaw = 30 - 50 * ease
 			end
+			tLHipPitch = 18 + 10 * ease; tLKnee = -18 - 14 * ease; tLAnkle = 12 * ease
+			tRHipPitch = -16 - 10 * ease; tRKnee = -28 + 14 * ease; tRAnkle = -14 * ease
 
-			tRPitch = startPitch - (startPitch - 32) * ease
-			tRYaw = if style == "Prismatic" then (-32 + 56 * ease) else 0
-			tRRoll = if style == "Prismatic" then (40 - 68 * ease) else 0
-			tRElbow = 48 * (1 - ease) + 8 * ease
-			tRWrist = 28 - 70 * ease
-			tLPitch = startLPitch - (startLPitch + 18) * ease
-			tLElbow = 34 * (1 - ease) + 18 * ease
-			tWaistYaw = startYaw - (startYaw + 24) * ease
-			tWaistPitch = -14 + 28 * ease
-			tNeckPitch = 14 - 22 * ease
-		elseif elapsed < 0.56 then
-			-- Stage 3: Cushioned knee-absorption recovery gliding smoothly back upright into fishing Hold!
-			local f = (elapsed - 0.30) / 0.26
-			local bounce = math.sin(f * math.pi) * 7
-			local absorbDip = -math.sin(f * math.pi) * (if style == "Prismatic" then 0.24 else 0.16)
-			tRootY = absorbDip
-			tRootZ = -0.58 * (1 - f)
-			tRootPitch = 18 * (1 - f)
-			tRootYaw = -26 * (1 - f)
-			tRootRoll = -8 * (1 - f)
-			tLHipPitch = 36 * (1 - f); tLKnee = (-42 + absorbDip * 80) * (1 - f); tLAnkle = 14 * (1 - f)
-			tRHipPitch = -34 * (1 - f); tRKnee = (-14 + absorbDip * 80) * (1 - f); tRAnkle = -18 * (1 - f)
+			-- Crisp 11-o'clock arm stop (48 deg) + wrist snap (+34 -> -28)
+			tRPitch = startRPitch - (startRPitch - 48) * ease
+			tRYaw = -16 * (1 - ease)
+			tRRoll = 14 * (1 - ease)
+			tRElbow = 56 * (1 - ease) + 14 * ease
+			tRWrist = 34 - 62 * ease
+			tLPitch = 82 - 34 * ease
+			tLYaw = 34 - 8 * ease
+			tLElbow = 52
+			tWaistYaw = 28 - 44 * ease
+			tWaistPitch = -11 + 21 * ease
+			tNeckPitch = 12 - 18 * ease
+		elseif elapsed < 0.58 then
+			-- Stage 3: Natural follow-through lowering tip toward bobber while left hand glides onto reel crank
+			local f = (elapsed - 0.34) / 0.24
+			local ease = 1 - (1 - f) ^ 2
+			tRootY = -0.10 * math.sin(f * math.pi) - 0.06 * ease
+			tRootZ = -0.40 * (1 - ease)
+			tRootPitch = 12 * (1 - ease)
+			tRootYaw = -20 * (1 - ease) + 8 * ease
+			tLHipPitch = 28 * (1 - ease) + 8 * ease; tLKnee = -32 * (1 - ease) - 12 * ease
+			tRHipPitch = -26 * (1 - ease) - 6 * ease; tRKnee = -14 * (1 - ease) - 10 * ease
 
-			tRPitch = 32 + 28 * f + bounce
-			tRYaw = if style == "Prismatic" then (24 * (1 - f)) else 0
-			tRRoll = if style == "Prismatic" then (-28 * (1 - f)) else 0
-			tRElbow = 8 + 10 * f
-			tRWrist = -42 * (1 - f)
-			tLPitch = -18 + 60 * f
-			tLYaw = 28 * f
-			tLElbow = 18 + 34 * f
-			tWaistYaw = -24 * (1 - f)
-			tWaistPitch = 14 * (1 - f)
+			tRPitch = 48 + 8 * ease + math.sin(f * math.pi) * 4
+			tRElbow = 14 + 4 * ease
+			tRWrist = -28 * (1 - ease)
+			tLPitch = 48 - 6 * ease
+			tLYaw = 28
+			tLElbow = 52
+			tWaistYaw = -16 * (1 - ease)
+			tWaistPitch = 10 * (1 - ease)
 			tNeckPitch = -8
 		else
 			rig.phase = "Hold"
 			rig.phaseStart = now
-			tRPitch = 60
+			tRPitch = 56
 			tRElbow = 18
 			tLPitch = 42
 			tLYaw = 28
@@ -1554,6 +1517,65 @@ local function stepFishingRig(rig: FishingRigState, dt: number): boolean
 		tLPitch *= fadeMult; tLYaw *= fadeMult; tLRoll *= fadeMult; tLElbow *= fadeMult; tLWrist *= fadeMult
 		tWaistPitch *= fadeMult; tWaistYaw *= fadeMult; tWaistRoll *= fadeMult
 		tNeckPitch *= fadeMult; tNeckYaw *= fadeMult
+	elseif rig.phase == "Escape" then
+		-- Tension-release rod recoil + stumble back + defeated tip drop!
+		local escDur = 0.76
+		if elapsed >= escDur then
+			restoreRigMotors(m)
+			resetRodFlex(rig.character)
+			clearPrismaticPalmAura(rig.character)
+			return false
+		end
+		blendRate = 30
+		local isTooEarly = (rig.escapeReason == "TooEarly")
+		if elapsed < 0.22 then
+			local f = math.sin((elapsed / 0.22) * math.pi * 0.5)
+			if isTooEarly then
+				tRPitch = 104 * f
+				tRElbow = 36 * f
+				tRWrist = 20 * f
+				tWaistPitch = -8 * f
+			else
+				tRootY = -0.18 * f
+				tRootZ = 0.42 * f
+				tRootPitch = -14 * f
+				tRPitch = 118 * f
+				tRRoll = 12 * f
+				tRElbow = 44 * f
+				tRWrist = 28 * f
+				tLPitch = 40 * (1 - f)
+				tWaistPitch = -16 * f
+				tWaistYaw = 12 * f
+				tNeckPitch = 14 * f
+			end
+		else
+			local f = (elapsed - 0.22) / (escDur - 0.22)
+			local fade = 1 - f
+			tRootZ = 0.42 * fade
+			tRootPitch = -14 * fade
+			tRPitch = (if isTooEarly then 46 else 28) * fade
+			tRElbow = 16 * fade
+			tWaistPitch = 8 * math.sin(f * math.pi)
+			tNeckPitch = -22 * math.sin(f * math.pi)
+		end
+	elseif rig.phase == "DrawRod" or rig.phase == "SheatheRod" then
+		-- Upper-body safe over-the-shoulder Draw / Sheathe animation (works while walking or standing!)
+		local dur = 0.38
+		if elapsed >= dur then
+			restoreRigMotors(m)
+			resetRodFlex(rig.character)
+			return false
+		end
+		blendRate = 28
+		local isDraw = (rig.phase == "DrawRod")
+		local reach = math.sin(math.clamp(elapsed / dur, 0, 1) * math.pi)
+		tRPitch = 152 * reach + (if isDraw and elapsed >= 0.16 then (1 - (elapsed - 0.16) / 0.22) * 32 else 0)
+		tRYaw = -18 * reach
+		tRRoll = 16 * reach
+		tRElbow = 72 * reach
+		tRWrist = 14 * reach
+		tWaistYaw = 14 * reach
+		tNeckYaw = -8 * reach
 	else
 		restoreRigMotors(m)
 		resetRodFlex(rig.character)
@@ -3551,13 +3573,10 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, _r
 	end
 	attachFishingLine(realTipAtt)
 
-	-- 4-Stage Choreographed Cast:
-	-- 1) Wind-Up Dangle (0.00-0.16s) -> 2) Whip Release Air-Cut Ring (0.16s) ->
-	-- 3) Velocity-Aligned Flight Arc + Whipping S-Wave String (0.16-0.56s) ->
-	-- 4) Damped Plunge + Rod-Tiered Splashdown Bloom + Continuous Living Wave Bobbing!
+	-- 4-Stage Choreographed Cast (aligned with 0.22s wind-up -> 0.42s parabolic flight):
 	local castStart = os.clock()
-	local windupDur = 0.16
-	local flightDur = 0.40
+	local windupDur = 0.22
+	local flightDur = 0.42
 	local released = false
 	local landed = false
 	local launchPos = startPos
@@ -4130,15 +4149,64 @@ function EffectsController.onCatch(result: any)
 	end
 end
 
-function EffectsController.onEscape(wasInWater: boolean?)
+function EffectsController.onEscape(wasInWater: boolean?, reason: string?, splashPosOverride: Vector3?, rarityHint: string?, isGiant: boolean?)
+	local escPos = splashPosOverride or (if activeBobberRoot then activeBobberRoot.Position else bobberLandPos)
+	local char = localPlayer.Character
+	local tipAtt = getRodTipAttachment(false)
+	local tipPos = if tipAtt then tipAtt.WorldPosition else nil
+
 	clearBobber()
-	clearRodBiteCharge(localPlayer.Character)
-	clearPrismaticPalmAura(localPlayer.Character)
-	setFishingArmPhase("None")
-	if wasInWater then
-		playSound("Escape")
-		playSound("BiteSplash")
+	clearRodBiteCharge(char)
+	clearPrismaticPalmAura(char)
+
+	local r = reason or ""
+	local isWaterEscape = wasInWater or r == "LostTension" or r == "TooSlow" or r == "LineSnapped" or r == "TooEarly"
+	if isWaterEscape and escPos ~= Vector3.zero then
+		setFishingArmPhase("Escape", rarityHint, activeCastRodId)
+		if localRigState then
+			localRigState.escapeReason = r
+		end
+
+		if r == "LineSnapped" then
+			playSound("LineSnap")
+			EffectsController.triggerShake(0.48, 0.26)
+		elseif r == "TooEarly" then
+			playSound("Escape")
+		else
+			playSound("Escape")
+			playSound("BiteSplash")
+			EffectsController.triggerShake(0.32, 0.20)
+		end
+
+		-- Snapping slack line whip-back from water to rod tip!
+		if tipPos and r ~= "TooEarly" then
+			spawnLineTensionSpark(escPos, tipPos, Color3.fromRGB(255, 112, 92))
+		end
+
+		-- Escaping fish tail-slap splash + swim-away wake + world callout!
+		if r == "TooEarly" then
+			spawnSplash(escPos, 0.85)
+			EffectsController.spawnFloatingText(escPos + Vector3.new(0, 2.2, 0), "⚡ TOO EARLY!", Color3.fromRGB(255, 214, 92))
+		else
+			local wakeScale = if isGiant then 2.2 else 1.5
+			spawnSplash(escPos, wakeScale)
+			spawnShockwaveRing(escPos + Vector3.new(0, 0.16, 0), Color3.fromRGB(255, 118, 92), 1.0, 6.2, 0.45)
+			local labelTxt = if r == "LineSnapped" then "💥 LINE SNAPPED!" else "🐟 GOT AWAY!"
+			EffectsController.spawnFloatingText(escPos + Vector3.new(0, 2.6, 0), labelTxt, Color3.fromRGB(255, 118, 96))
+
+			-- Animate escaping fish swim-away wake streaking outward into open water
+			local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+			local outDir = if hrp then Vector3.new(escPos.X - hrp.Position.X, 0, escPos.Z - hrp.Position.Z) else Vector3.new(0, 0, -1)
+			local dirUnit = if outDir.Magnitude > 0.2 then outDir.Unit else Vector3.new(0, 0, -1)
+			for stepIdx = 1, 3 do
+				task.delay(stepIdx * 0.18, function()
+					local wakeP = escPos + dirUnit * (stepIdx * 3.8)
+					spawnSplash(wakeP, math.max(0.65, wakeScale - stepIdx * 0.25))
+				end)
+			end
+		end
 	else
+		setFishingArmPhase("None")
 		playSound("UiError")
 	end
 end
@@ -4764,6 +4832,17 @@ function EffectsController.Init()
 				rf.yankImpulse = 1.0
 				rf.pullFrac = math.clamp(tonumber(payload.progressFrac) or 0, 0, 1)
 			end
+		elseif ph == "Escape" then
+			local rf = remoteFishers[uid]
+			local rSplash = if typeof(payload.splashPos) == "Vector3" then payload.splashPos else (hrp.Position + hrp.CFrame.LookVector * 10)
+			if rf then
+				if rf.line then rf.line:Destroy(); rf.line = nil end
+				if rf.bobber then rf.bobber:Destroy(); rf.bobber = nil end
+				rf.phase = "Escape"
+				rf.phaseStart = os.clock()
+				rf.escapeReason = tostring(payload.reason or "LostTension")
+			end
+			spawnSplash(rSplash, 1.35)
 		elseif ph == "Catch" then
 			local rf = remoteFishers[uid]
 			local rar = tostring(payload.rarity or "Common")
@@ -4800,6 +4879,162 @@ function EffectsController.Init()
 
 	Players.PlayerRemoving:Connect(function(plr)
 		cleanupRemoteFisher(plr.UserId)
+	end)
+
+	-- Diagonal Back-Holster Draw/Sheathe Animation Watcher + Living Footstep Sway
+	local function setClientHolsterHidden(char: Model, hide: boolean)
+		local holster = char:FindFirstChild("BackHolsteredRod")
+		if not holster or not holster:IsA("Model") then
+			return
+		end
+		local shouldShow = (holster:GetAttribute("ShouldShow") ~= false) and (not hide)
+		for _, d in ipairs(holster:GetDescendants()) do
+			if d:IsA("BasePart") then
+				if d.Name == "Handle" then
+					d.Transparency = 1
+				else
+					local baseT = d:GetAttribute("_BaseTrans")
+					d.Transparency = if shouldShow then (if type(baseT) == "number" then baseT else 0) else 1
+				end
+			elseif d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Trail") or d:IsA("PointLight") then
+				d.Enabled = shouldShow
+			end
+		end
+	end
+
+	local function watchCharacterRodHolster(plr: Player, char: Model)
+		local armedAt = os.clock() + 1.0
+		char.ChildAdded:Connect(function(ch)
+			if os.clock() < armedAt or not ch:IsA("Tool") or ch:GetAttribute("RodId") == nil then
+				return
+			end
+			local rid = tostring(ch:GetAttribute("RodId"))
+			if plr == localPlayer then
+				if localRigState and (localRigState.phase == "Cast" or localRigState.phase == "Biting" or localRigState.phase == "Escape") then
+					return
+				end
+				playSound("RodDraw")
+				setFishingArmPhase("DrawRod", nil, rid)
+				setClientHolsterHidden(char, false)
+				task.delay(0.16, function()
+					if char.Parent then
+						setClientHolsterHidden(char, false)
+					end
+				end)
+			else
+				local rf = remoteFishers[plr.UserId]
+				if not rf then
+					local m = captureRigMotors(char)
+					if m then
+						remoteFishers[plr.UserId] = {
+							character = char,
+							motors = m,
+							phase = "DrawRod",
+							castStyle = resolveCastStyle(rid),
+							rodId = rid,
+							phaseStart = os.clock(),
+							yankImpulse = 0,
+							crankPhase = 0,
+							curPose = makeZeroPose(),
+							celebrateRarity = "Common",
+							landPos = Vector3.zero,
+							pullFrac = 0,
+							isBiting = false,
+							biteRarity = "Common",
+							castStartTime = os.clock(),
+							castStartPos = Vector3.zero,
+						}
+						ensureRigAnimLoop()
+					end
+				end
+			end
+		end)
+		char.ChildRemoved:Connect(function(ch)
+			if os.clock() < armedAt or not ch:IsA("Tool") or ch:GetAttribute("RodId") == nil then
+				return
+			end
+			local rid = tostring(ch:GetAttribute("RodId"))
+			if plr == localPlayer then
+				if localRigState and (localRigState.phase == "Cast" or localRigState.phase == "Biting" or localRigState.phase == "Escape" or localRigState.phase == "Land") then
+					return
+				end
+				playSound("RodSheathe")
+				setFishingArmPhase("SheatheRod", nil, rid)
+				setClientHolsterHidden(char, true)
+				task.delay(0.16, function()
+					if char.Parent then
+						setClientHolsterHidden(char, false)
+					end
+				end)
+			else
+				local rf = remoteFishers[plr.UserId]
+				if not rf then
+					local m = captureRigMotors(char)
+					if m then
+						remoteFishers[plr.UserId] = {
+							character = char,
+							motors = m,
+							phase = "SheatheRod",
+							castStyle = resolveCastStyle(rid),
+							rodId = rid,
+							phaseStart = os.clock(),
+							yankImpulse = 0,
+							crankPhase = 0,
+							curPose = makeZeroPose(),
+							celebrateRarity = "Common",
+							landPos = Vector3.zero,
+							pullFrac = 0,
+							isBiting = false,
+							biteRarity = "Common",
+							castStartTime = os.clock(),
+							castStartPos = Vector3.zero,
+						}
+						ensureRigAnimLoop()
+					end
+				end
+			end
+		end)
+	end
+
+	local function bindPlayerHolster(plr: Player)
+		if plr.Character then
+			watchCharacterRodHolster(plr, plr.Character)
+		end
+		plr.CharacterAdded:Connect(function(ch)
+			watchCharacterRodHolster(plr, ch)
+		end)
+	end
+	for _, p in ipairs(Players:GetPlayers()) do
+		bindPlayerHolster(p)
+	end
+	Players.PlayerAdded:Connect(bindPlayerHolster)
+
+	RunService.RenderStepped:Connect(function()
+		local cam = workspace.CurrentCamera
+		local camPos = if cam then cam.CFrame.Position else nil
+		local tNow = os.clock()
+		for _, plr in ipairs(Players:GetPlayers()) do
+			local ch = plr.Character
+			if ch and ch.Parent then
+				local holster = ch:FindFirstChild("BackHolsteredRod")
+				if holster and holster:GetAttribute("ShouldShow") ~= false then
+					local torso = ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso")
+					local joint = if torso then torso:FindFirstChild("BackRodJoint") else nil
+					local hrp = ch:FindFirstChild("HumanoidRootPart") :: BasePart?
+					if joint and joint:IsA("Motor6D") and hrp and (not camPos or (camPos - hrp.Position).Magnitude <= 90) then
+						local hum = ch:FindFirstChildOfClass("Humanoid")
+						local moving = hum ~= nil and (not hum.Sit) and hum.MoveDirection.Magnitude > 0.1
+						if moving then
+							local swayX = math.sin(tNow * 10.5) * 3.2
+							local swayZ = math.cos(tNow * 5.25) * 2.4
+							joint.Transform = CFrame.Angles(math.rad(swayX), 0, math.rad(swayZ))
+						else
+							joint.Transform = CFrame.new()
+						end
+					end
+				end
+			end
+		end
 	end)
 
 	-- Active Luck Potion Rod-Tip Shimmer (strictly on Rod Tools only; cleans both Character & Backpack when expired!)

@@ -464,8 +464,10 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 			task.delay(current.biteWindow + LATENCY_TOLERANCE, function()
 				local stillBiting = states[player]
 				if stillBiting and stillBiting.generation == gen and stillBiting.phase == "Biting" then
+					local wp = stillBiting.waterPoint
 					clearState(player)
-					Net.get("FishEscaped"):FireClient(player, { reason = "LostTension", rarity = roll.rarity, isGiant = roll.sizeTier ~= nil })
+					broadcastFishingFx(player, { phase = "Escape", reason = "LostTension", splashPos = wp })
+					Net.get("FishEscaped"):FireClient(player, { reason = "LostTension", splashPos = wp, rarity = roll.rarity, isGiant = roll.sizeTier ~= nil })
 				end
 			end)
 		end)
@@ -484,8 +486,10 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 	local isAuto = (isAutoArg == true)
 	if current.phase ~= "Biting" then
 		if not isAuto then
+			local wp = current.waterPoint
 			clearState(player)
-			Net.get("FishEscaped"):FireClient(player, { reason = "TooEarly" })
+			broadcastFishingFx(player, { phase = "Escape", reason = "TooEarly", splashPos = wp })
+			Net.get("FishEscaped"):FireClient(player, { reason = "TooEarly", splashPos = wp })
 		end
 		return
 	end
@@ -581,12 +585,14 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 	local extraPearlChance = current.extraPearlChance
 	local streakBonus = if not isAuto then RodsConfig.getStreakHoldBonus(current.manualStreak) else 0
 	local effectiveHold = if isFirstCatch then 1.0 else math.clamp((current.holdChance or 0.92) + streakBonus, 0.15, 0.98)
+	local wp = current.waterPoint
 	clearState(player, true)
 
 	if not isFirstCatch and effectiveHold < 0.999 and rng:NextNumber() > effectiveHold then
-		broadcastFishingFx(player, { phase = "End" })
+		broadcastFishingFx(player, { phase = "Escape", reason = "LineSnapped", splashPos = wp })
 		Net.get("FishEscaped"):FireClient(player, {
 			reason = "LineSnapped",
+			splashPos = wp,
 			rarity = if roll then roll.rarity else "Rare",
 			isGiant = if roll then (roll.sizeTier ~= nil) else false,
 			holdChancePct = math.floor(effectiveHold * 100 + 0.5),
@@ -777,8 +783,10 @@ function FishingService.Start()
 					if proj <= 0.0005 then
 						local r = if st.hookedRoll then st.hookedRoll.rarity else "Common"
 						local g = if st.hookedRoll then (st.hookedRoll.sizeTier ~= nil) else false
+						local wp = st.waterPoint
 						clearState(player)
-						Net.get("FishEscaped"):FireClient(player, { reason = "LostTension", rarity = r, isGiant = g })
+						broadcastFishingFx(player, { phase = "Escape", reason = "LostTension", splashPos = wp })
+						Net.get("FishEscaped"):FireClient(player, { reason = "LostTension", splashPos = wp, rarity = r, isGiant = g })
 					end
 				end
 			end

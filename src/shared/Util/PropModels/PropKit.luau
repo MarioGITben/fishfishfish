@@ -2,6 +2,10 @@
 
 -- Shared helper kit for reusable MagicaVoxel Harbor Prop Models (World Plots + 3D UI Previews)
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Palette = require(Shared.Config.Palette)
+
 local PropKit = {}
 
 export type PartProps = {
@@ -74,6 +78,108 @@ function PropKit.sanitizeForPreview(model: Model): Model
 		end
 	end
 	return model
+end
+
+export type WorldSignboardProps = {
+	name: string?,
+	parent: Instance,
+	size: UDim2?,
+	studsOffset: Vector3?,
+	maxDistance: number?,
+	text: string,
+	textColor: Color3?,
+	textSize: number?,
+	textScaled: boolean?,
+	accentColor: Color3?,
+	font: Font?,
+	enabled: boolean?,
+}
+
+function PropKit.createWorldSignboard(props: WorldSignboardProps): {
+	billboard: BillboardGui,
+	bg: Frame,
+	accentStroke: UIStroke,
+	label: TextLabel,
+}
+	local bb = Instance.new("BillboardGui")
+	bb.Name = props.name or "WorldSignboard"
+	bb.Size = props.size or UDim2.fromOffset(180, 44)
+	bb.StudsOffset = props.studsOffset or Vector3.new(0, 3.6, 0)
+	bb.MaxDistance = props.maxDistance or 32
+	bb.AlwaysOnTop = false
+	bb.LightInfluence = 0
+	if props.enabled ~= nil then
+		bb.Enabled = props.enabled
+	end
+	bb.Parent = props.parent
+
+	local bg = Instance.new("Frame")
+	bg.Name = "Bg"
+	bg.Size = UDim2.fromScale(1, 1)
+	bg.BackgroundColor3 = Color3.fromRGB(20, 32, 52)
+	bg.BackgroundTransparency = 0.06
+	bg.BorderSizePixel = 0
+	bg.Parent = bb
+
+	local outerStroke = Instance.new("UIStroke")
+	outerStroke.Thickness = 2.4
+	outerStroke.Color = Color3.fromRGB(16, 20, 28)
+	outerStroke.LineJoinMode = Enum.LineJoinMode.Miter
+	outerStroke.Parent = bg
+
+	local inner = Instance.new("Frame")
+	inner.Name = "PixelInner"
+	inner.Size = UDim2.new(1, -6, 1, -6)
+	inner.Position = UDim2.fromOffset(3, 3)
+	inner.BackgroundTransparency = 1
+	inner.Parent = bg
+
+	local accentStroke = Instance.new("UIStroke")
+	accentStroke.Thickness = 1.6
+	accentStroke.Color = props.accentColor or Palette.HarborModal.BrassGold
+	accentStroke.LineJoinMode = Enum.LineJoinMode.Miter
+	accentStroke.Parent = inner
+
+	for _, pt in ipairs({ { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } }) do
+		local dot = Instance.new("Frame")
+		dot.Name = "BrassRivet"
+		dot.Size = UDim2.fromOffset(4, 4)
+		dot.Position = UDim2.new(pt[1], if pt[1] == 0 then 2 else -2, pt[2], if pt[2] == 0 then 2 else -2)
+		dot.AnchorPoint = Vector2.new(pt[1], pt[2])
+		dot.BackgroundColor3 = Color3.fromRGB(242, 184, 48)
+		dot.BorderSizePixel = 0
+		dot.ZIndex = 3
+		dot.Parent = bg
+	end
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Name = "Label"
+	lbl.Size = UDim2.new(1, -12, 1, -6)
+	lbl.Position = UDim2.fromOffset(6, 3)
+	lbl.BackgroundTransparency = 1
+	lbl.FontFace = props.font or Palette.Fonts.Heading
+	lbl.Text = props.text
+	lbl.TextColor3 = props.textColor or Color3.fromRGB(246, 248, 255)
+	if props.textScaled then
+		lbl.TextScaled = true
+	else
+		lbl.TextSize = props.textSize or 13
+	end
+	lbl.TextWrapped = true
+	lbl.ZIndex = 2
+	lbl.Parent = bg
+
+	local tStroke = Instance.new("UIStroke")
+	tStroke.Thickness = 1.6
+	tStroke.Color = Color3.fromRGB(16, 20, 28)
+	tStroke.Parent = lbl
+
+	return {
+		billboard = bb,
+		bg = bg,
+		accentStroke = accentStroke,
+		label = lbl,
+	}
 end
 
 return PropKit

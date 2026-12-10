@@ -371,50 +371,25 @@ function HarborPropBuilder.buildCashPile(registerCFrame: CFrame): {
 		table.insert(stacks, stack)
 	end
 
-	local bb = Instance.new("BillboardGui")
-	bb.Name = "CashStatus"
-	bb.Size = UDim2.fromScale(6.0, 2.4)
-	bb.StudsOffset = Vector3.new(0, 3.8, 0)
-	bb.MaxDistance = 30
-	bb.AlwaysOnTop = false
-	bb.LightInfluence = 0
-	bb.Enabled = false
-	bb.Parent = anchor
-
-	local bg = Instance.new("Frame")
-	bg.Size = UDim2.fromScale(1, 1)
-	bg.BackgroundColor3 = Palette.Colors.Success
-	bg.BorderSizePixel = 0
-	bg.Parent = bb
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 12)
-	corner.Parent = bg
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 3
-	stroke.Color = Palette.Colors.OutlineDark
-	stroke.Parent = bg
-
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.fromScale(1, 1)
-	lbl.BackgroundTransparency = 1
-	lbl.FontFace = Palette.Fonts.Banner
-	lbl.Text = "CASHOUT\n$0"
-	lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-	lbl.TextScaled = true
-	lbl.Parent = bg
-
-	local tStroke = Instance.new("UIStroke")
-	tStroke.Thickness = 2
-	tStroke.Color = Palette.Colors.OutlineDark
-	tStroke.Parent = lbl
+	local sign = PropKit.createWorldSignboard({
+		name = "CashStatus",
+		parent = anchor,
+		size = UDim2.fromOffset(172, 46),
+		studsOffset = Vector3.new(0, 3.8, 0),
+		maxDistance = 30,
+		text = "CASHOUT\n$0",
+		textColor = Color3.fromRGB(162, 248, 192),
+		textScaled = true,
+		accentColor = Palette.Colors.Success,
+		font = Palette.Fonts.Banner,
+		enabled = false,
+	})
 
 	return {
 		model = model,
 		stacks = stacks,
-		billboard = bb,
-		billboardLabel = lbl,
+		billboard = sign.billboard,
+		billboardLabel = sign.label,
 	}
 end
 
@@ -448,47 +423,20 @@ function HarborPropBuilder.buildRadiusRing(centerCF: CFrame, radius: number, sho
 	local lbl: TextLabel? = nil
 
 	if showBillboard then
-		local gui = Instance.new("BillboardGui")
-		gui.Name = "UpgradeTag"
-		gui.Size = UDim2.fromScale(6.6, 2.5)
-		gui.StudsOffset = Vector3.new(0, 3.2, 0)
-		gui.MaxDistance = 32
-		gui.AlwaysOnTop = false
-		gui.LightInfluence = 0
-		gui.Parent = ringPart
-
-		local frame = Instance.new("Frame")
-		frame.Size = UDim2.fromScale(1, 1)
-		frame.BackgroundColor3 = Palette.Colors.Highlight
-		frame.BorderSizePixel = 0
-		frame.Parent = gui
-
-		local c = Instance.new("UICorner")
-		c.CornerRadius = UDim.new(0, 10)
-		c.Parent = frame
-
-		local s = Instance.new("UIStroke")
-		s.Thickness = 3
-		s.Color = Palette.Colors.OutlineDark
-		s.Parent = frame
-
-		local text = Instance.new("TextLabel")
-		text.Size = UDim2.fromScale(1, 1)
-		text.BackgroundTransparency = 1
-		text.FontFace = Palette.Fonts.Heading
-		text.Text = "AUTO ROD\n$75"
-		text.TextColor3 = Color3.fromRGB(255, 255, 255)
-		text.TextScaled = true
-		text.Parent = frame
-
-		local ts = Instance.new("UIStroke")
-		ts.Thickness = 2
-		ts.Color = Palette.Colors.OutlineDark
-		ts.Parent = text
-
-		bb = gui
-		bg = frame
-		lbl = text
+		local sign = PropKit.createWorldSignboard({
+			name = "UpgradeTag",
+			parent = ringPart,
+			size = UDim2.fromOffset(196, 48),
+			studsOffset = Vector3.new(0, 3.2, 0),
+			maxDistance = 32,
+			text = "AUTO ROD\n$75",
+			textColor = Palette.HarborModal.BrassGold,
+			textScaled = true,
+			accentColor = Palette.Colors.Highlight,
+		})
+		bb = sign.billboard
+		bg = sign.bg
+		lbl = sign.label
 	end
 
 	return {
@@ -598,36 +546,17 @@ function HarborPropBuilder.buildBagMerchantStand(anchorCF: CFrame): { model: Mod
 		parent = model,
 	})
 
-	-- Compact close-range friendly greeting tag
-	local bb = Instance.new("BillboardGui")
-	bb.Name = "BagMerchantGreeting"
-	bb.Size = UDim2.fromOffset(186, 42)
-	bb.StudsOffset = Vector3.new(0, 4.6, 0)
-	bb.MaxDistance = 24
-	bb.AlwaysOnTop = false
-	bb.Parent = crate
-
-	local bg = Instance.new("Frame")
-	bg.Size = UDim2.fromScale(1, 1)
-	bg.BackgroundColor3 = Color3.fromRGB(26, 29, 38)
-	bg.BorderSizePixel = 0
-	bg.Parent = bb
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, 8)
-	c.Parent = bg
-	local s = Instance.new("UIStroke")
-	s.Thickness = 2.2
-	s.Color = Color3.fromRGB(255, 204, 48)
-	s.Parent = bg
-
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.fromScale(1, 1)
-	lbl.BackgroundTransparency = 1
-	lbl.FontFace = Palette.Fonts.Heading
-	lbl.Text = "⚓ Harbor Quartermaster\nBags & Auto-Collect!"
-	lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-	lbl.TextSize = 11
-	lbl.Parent = bg
+	-- Close-range Wood-and-Brass signboard
+	PropKit.createWorldSignboard({
+		name = "BagMerchantGreeting",
+		parent = crate,
+		size = UDim2.fromOffset(196, 46),
+		studsOffset = Vector3.new(0, 4.6, 0),
+		maxDistance = 24,
+		text = "⚓ Harbor Quartermaster\nBags & Auto-Collect!",
+		textSize = 11,
+		accentColor = Color3.fromRGB(255, 204, 48),
+	})
 
 	return {
 		model = model,
@@ -907,30 +836,17 @@ function HarborPropBuilder.buildPlazaRodPedestal(anchorCF: CFrame, rodId: string
 	CollectionService:AddTag(rodShowcase, "FusionSpinner")
 
 	if labelText and compiled.PrimaryPart then
-		local bb = Instance.new("BillboardGui")
-		bb.Size = UDim2.fromOffset(156, 30)
-		bb.StudsOffset = Vector3.new(0, 9.6, 0)
-		bb.MaxDistance = 32
-		bb.AlwaysOnTop = false
-		bb.Parent = compiled.PrimaryPart
-
-		local lbl = Instance.new("TextLabel")
-		lbl.Size = UDim2.fromScale(1, 1)
-		lbl.BackgroundColor3 = Color3.fromRGB(20, 26, 38)
-		lbl.BackgroundTransparency = 0.12
-		lbl.FontFace = Palette.Fonts.Heading
-		lbl.Text = labelText
-		lbl.TextColor3 = rodInfo.accentColor
-		lbl.TextSize = 12
-		lbl.Parent = bb
-		local c = Instance.new("UICorner")
-		c.CornerRadius = UDim.new(0, 8)
-		c.Parent = lbl
-		local s = Instance.new("UIStroke")
-		s.Thickness = 2
-		s.Color = rodInfo.color
-		s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		s.Parent = lbl
+		PropKit.createWorldSignboard({
+			name = "RodPedestalSign",
+			parent = compiled.PrimaryPart,
+			size = UDim2.fromOffset(168, 34),
+			studsOffset = Vector3.new(0, 9.6, 0),
+			maxDistance = 32,
+			text = labelText,
+			textColor = rodInfo.accentColor,
+			textSize = 12,
+			accentColor = rodInfo.color,
+		})
 	end
 
 	return model
@@ -1385,32 +1301,17 @@ function HarborPropBuilder.buildTeleportPad(anchorCF: CFrame, accentColor: Color
 	sp.LightEmission = 0.85
 	sp.Parent = glowRing
 
-	-- Close-range floating station waypoint tag (max 24 studs per design.md!)
-	local bb = Instance.new("BillboardGui")
-	bb.Name = "TeleportPadSign"
-	bb.Size = UDim2.fromOffset(150, 28)
-	bb.StudsOffset = Vector3.new(0, 4.2, 0)
-	bb.MaxDistance = 24
-	bb.AlwaysOnTop = false
-	bb.Parent = outer
-
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.fromScale(1, 1)
-	lbl.BackgroundColor3 = Color3.fromRGB(20, 26, 38)
-	lbl.BackgroundTransparency = 0.16
-	lbl.FontFace = Palette.Fonts.Heading
-	lbl.Text = "🧭 " .. labelText
-	lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-	lbl.TextSize = 12
-	lbl.Parent = bb
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, 8)
-	c.Parent = lbl
-	local s = Instance.new("UIStroke")
-	s.Thickness = 2
-	s.Color = accentColor
-	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	s.Parent = lbl
+	-- Close-range floating Wood-and-Brass station waypoint tag (max 24 studs per design.md!)
+	PropKit.createWorldSignboard({
+		name = "TeleportPadSign",
+		parent = outer,
+		size = UDim2.fromOffset(162, 32),
+		studsOffset = Vector3.new(0, 4.2, 0),
+		maxDistance = 24,
+		text = "🧭 " .. labelText,
+		textSize = 12,
+		accentColor = accentColor,
+	})
 
 	return {
 		model = model,

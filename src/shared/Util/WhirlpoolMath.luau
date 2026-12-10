@@ -69,13 +69,26 @@ end
 function WhirlpoolMath.getWeatherWaveScale(weatherId: string?): (number, number, number)
 	local id = weatherId or tostring(workspace:GetAttribute("WeatherId") or "Clear")
 	if id == "Storm" then
-		return 2.25, 1.88, 1.48
+		return 2.45, 1.95, 1.55
 	elseif id == "Rain" then
 		return 1.68, 1.48, 1.28
 	elseif id == "Windy" then
 		return 1.38, 1.28, 1.16
 	end
-	return 1.0, 1.0, 1.0
+	return 0.68, 0.72, 0.80
+end
+
+-- Weather-driven 3D breaking wave crest density (0 in Clear -> 1.0 in Storm)
+function WhirlpoolMath.getWeatherCrestDensity(weatherId: string?): number
+	local id = weatherId or tostring(workspace:GetAttribute("WeatherId") or "Clear")
+	if id == "Storm" then
+		return 1.0
+	elseif id == "Rain" then
+		return 0.55
+	elseif id == "Windy" then
+		return 0.45
+	end
+	return 0.0
 end
 
 -- Single source of truth: checks whether world (x, z) lies inside ANY actual Harbor, Coral, Mythic, or Messina island land footprint

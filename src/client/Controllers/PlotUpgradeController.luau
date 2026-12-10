@@ -94,10 +94,17 @@ local function styleRing(ringObj: any, affordable: boolean, tagText: string?)
 	ringObj.ringPart.Color = col
 	ringObj.ringPart.Transparency = if affordable then 0.45 else 0.72
 	if ringObj.billboardBg then
-		ringObj.billboardBg.BackgroundColor3 = if affordable then Palette.Colors.Success else Palette.Colors.HighlightDark
+		local inner = ringObj.billboardBg:FindFirstChild("PixelInner")
+		local st = if inner then inner:FindFirstChildOfClass("UIStroke") else nil
+		if st then
+			st.Color = if affordable then Palette.Colors.Success else Palette.HarborModal.BrassGold
+		end
 	end
-	if ringObj.billboardLabel and tagText then
-		ringObj.billboardLabel.Text = tagText
+	if ringObj.billboardLabel then
+		ringObj.billboardLabel.TextColor3 = if affordable then Color3.fromRGB(142, 246, 178) else Palette.HarborModal.BrassGold
+		if tagText then
+			ringObj.billboardLabel.Text = tagText
+		end
 	end
 end
 
@@ -445,13 +452,22 @@ function PlotUpgradeController.Init()
 
 	cardFrame = ChunkyUI.createPanel({
 		name = "RadiusUpgradeCard",
-		size = UDim2.fromOffset(372, 68),
-		position = UDim2.new(0.5, 0, 1, -112),
+		size = UDim2.fromOffset(384, 68),
+		position = UDim2.new(0.5, 0, 1, -138),
 		anchorPoint = Vector2.new(0.5, 1),
-		bgColor = Palette.Colors.DarkPanelBg or Palette.Colors.PanelDark,
+		bgColor = Palette.HarborModal.CardDark,
+		rimColor = Palette.HarborModal.BrassGold,
 		parent = gui,
 		zIndex = 12,
 	})
+	ChunkyUI.applyPixelChrome(cardFrame, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.HarborModal.CardDark,
+		borderColor = Palette.HarborModal.BrassGold,
+		topInnerHighlight = true,
+	})
+	ChunkyUI.addBrassCornerBrackets(cardFrame, 16)
 	cardFrame.Visible = false
 	localPlayer:SetAttribute("_RadiusUpgradeVisible", false)
 
@@ -468,7 +484,7 @@ function PlotUpgradeController.Init()
 			then math.clamp(math.min(vpW / 1040, vpH / 520), 0.62, 0.76)
 			else math.clamp(math.min(vpW / 960, vpH / 560), 0.78, 0.96)
 		cardScale.Scale = targetCardScale
-		cardFrame.Position = UDim2.new(0.5, 0, 1, if isCompact then -88 else -114)
+		cardFrame.Position = UDim2.new(0.5, 0, 1, if isCompact then -106 else -138)
 	end
 	local function hookUpgradeCam()
 		local cam = workspace.CurrentCamera

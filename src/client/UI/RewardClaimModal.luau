@@ -71,9 +71,8 @@ function RewardClaimModal.showClaimed(title: string, rewardText: string, icon: s
 	if not backdrop then
 		return
 	end
-	headerBar.BackgroundColor3 = Palette.Colors.Success
-	headerTitle.Text = title
-	iconLabel.Text = icon or "🎁"
+	headerTitle.Text = string.upper(title)
+	iconLabel.Text = icon or "★"
 	rewardLabel.Text = rewardText
 	subLabel.Text = subtitle or "Added directly to your Harbor account!"
 	popIn()
@@ -109,62 +108,43 @@ function RewardClaimModal.Init()
 	dismissBg.Parent = backdrop
 	dismissBg.Activated:Connect(hide)
 
-	card = ChunkyUI.createPanel({
+	local pop = ChunkyUI.createWoodBrassPopup({
 		name = "RewardClaimCard",
-		size = UDim2.fromOffset(396, 248),
-		position = UDim2.fromScale(0.5, 0.5),
-		anchorPoint = Vector2.new(0.5, 0.5),
-		bgColor = Palette.Colors.DarkPanelBg,
+		size = UDim2.fromOffset(412, 256),
+		title = "REWARD CLAIMED!",
+		icon3D = "TitleCrown",
+		showClose = true,
+		accentColor = Palette.HarborModal.BrassGold,
 		parent = backdrop,
 		zIndex = 42,
+		onClose = hide,
 	})
-	ChunkyUI.addStroke(card, 3.2, Color3.fromRGB(255, 212, 72))
-
-	cardScale = Instance.new("UIScale")
-	cardScale.Scale = 1
-	cardScale.Parent = card
-
-	headerBar = Instance.new("Frame")
-	headerBar.Name = "Header"
-	headerBar.Size = UDim2.new(1, 0, 0, 46)
-	headerBar.BackgroundColor3 = Palette.Colors.Success
-	headerBar.BorderSizePixel = 0
-	headerBar.ZIndex = 43
-	headerBar.Parent = card
-	ChunkyUI.addCorner(headerBar, UDim.new(0, 12))
-	ChunkyUI.addVerticalGradient(headerBar, Palette.Colors.Success)
-
-	headerTitle = ChunkyUI.createLabel({
-		name = "Title",
-		text = "Reward Claimed!",
-		size = UDim2.new(1, -24, 1, 0),
-		position = UDim2.new(0, 12, 0, 0),
-		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 18,
-		parent = headerBar,
-		zIndex = 44,
-		stroke = true,
-	})
+	card = pop.frame
+	cardScale = pop.scale
+	headerBar = pop.header
+	headerTitle = pop.titleLabel
+	local body = pop.body
 
 	iconLabel = ChunkyUI.createLabel({
 		name = "Icon",
-		text = "🎁",
-		size = UDim2.new(1, 0, 0, 48),
-		position = UDim2.new(0, 0, 0, 56),
-		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 38,
-		parent = card,
+		text = "★",
+		size = UDim2.new(1, 0, 0, 44),
+		position = UDim2.new(0, 0, 0, 4),
+		textColor = Palette.HarborModal.BrassGold,
+		textSize = 34,
+		parent = body,
 		zIndex = 43,
+		stroke = true,
 	})
 
 	rewardLabel = ChunkyUI.createLabel({
 		name = "RewardText",
 		text = "$1,000 + 2× Mega Luck Potions",
-		size = UDim2.new(1, -28, 0, 34),
-		position = UDim2.new(0, 14, 0, 106),
+		size = UDim2.new(1, -16, 0, 36),
+		position = UDim2.new(0, 8, 0, 52),
 		textColor = Color3.fromRGB(255, 232, 112),
-		textSize = 19,
-		parent = card,
+		textSize = 18,
+		parent = body,
 		zIndex = 43,
 		stroke = true,
 	})
@@ -173,24 +153,24 @@ function RewardClaimModal.Init()
 	subLabel = ChunkyUI.createLabel({
 		name = "SubText",
 		text = "Added directly to your Harbor account!",
-		size = UDim2.new(1, -28, 0, 34),
-		position = UDim2.new(0, 14, 0, 142),
-		textColor = Palette.Colors.DarkMutedText,
+		size = UDim2.new(1, -16, 0, 34),
+		position = UDim2.new(0, 8, 0, 92),
+		textColor = Palette.HarborModal.MutedSlate,
 		textSize = 13,
-		parent = card,
+		parent = body,
 		zIndex = 43,
 	})
 	subLabel.TextWrapped = true
 
-	closeBtn = ChunkyUI.createGlossyButton({
+	closeBtn = ChunkyUI.createActionButton({
 		name = "CloseBtn",
-		text = "CLOSE",
-		size = UDim2.fromOffset(224, 46),
-		position = UDim2.new(0.5, 0, 1, -16),
+		text = "COLLECT",
+		variant = "Secondary",
+		size = UDim2.fromOffset(224, 44),
+		position = UDim2.new(0.5, 0, 1, -12),
 		anchorPoint = Vector2.new(0.5, 1),
-		color = Palette.Colors.HeaderSky,
 		textSize = 16,
-		parent = card,
+		parent = body,
 		zIndex = 44,
 		onClick = hide,
 	})

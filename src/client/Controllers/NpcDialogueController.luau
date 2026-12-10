@@ -310,6 +310,56 @@ local function computeQuestStateForNpc(npcId: string, st: any): (string, string?
 	return "", nil, nil, nil
 end
 
+local function isNpcStoryCompleted(npcId: string, st: any): boolean
+	if type(st) ~= "table" then
+		return false
+	end
+	local tutDone = (tonumber(st.questStep) or 1) > #QuestConfig.Steps
+	if not tutDone then
+		return false
+	end
+	local sqIdx = math.max(1, math.floor(tonumber(st.storyQuestIndex) or 1))
+	local cqIdx = math.max(1, math.floor(tonumber(st.companyQuestIndex) or 1))
+	-- Check if this NPC has any remaining story or company quest at or after the player's current index
+	for i = sqIdx, #QuestConfig.StoryQuests do
+		if QuestConfig.StoryQuests[i].npcId == npcId then
+			return false
+		end
+	end
+	for i = cqIdx, #QuestConfig.CompanyQuests do
+		if QuestConfig.CompanyQuests[i].npcId == npcId then
+			return false
+		end
+	end
+	return true
+end
+
+local function pickWeatherSmallTalk(npcId: string): string?
+	local wId = tostring(workspace:GetAttribute("WeatherId") or "Clear")
+	local isNight = workspace:GetAttribute("IsNightTide") == true
+	if wId == "Storm" then
+		if npcId == "OldAnglerSal" then
+			return "Hear that thunder rolling across the bay? Stormy water wakes up the rarest trophy fish!"
+		elseif npcId == "KeeperElena" then
+			return "Torre Faro's beam is running at full power through this gale — keep your bow steady!"
+		end
+		return "Quite a squall blowing in! Mind the swell if you're taking a boat past the breakwater."
+	elseif wId == "Rain" then
+		if npcId == "HarbormasterBarnaby" then
+			return "Harbor lanterns look cozy in the rain — and the fish always bite faster in a drizzle!"
+		end
+		return "Steady coastal rain out there. Good weather for patient casting off the pier."
+	elseif wId == "Windy" then
+		if npcId == "CaptainMaris" then
+			return "Brisk tailwinds today! Boats slice through the outer channel with extra speed."
+		end
+		return "Feel that sea breeze! Great wind in the sails if you're heading toward Coral Bay."
+	elseif isNight then
+		return "Night Tide's settled over the harbor — glowing lanterns and quiet moonlit waters."
+	end
+	return nil
+end
+
 local function refreshNpcMarkers()
 	local folder = workspace:FindFirstChild("StoryNpcs")
 	if not folder then
@@ -322,8 +372,8 @@ local function refreshNpcMarkers()
 			local hrp = rig:FindFirstChild("HumanoidRootPart")
 			local prompt = if hrp then hrp:FindFirstChild("TalkNpcPrompt") else nil
 			if prompt and prompt:IsA("ProximityPrompt") then
-				prompt.Enabled = canTalk
-				prompt.ActionText = if isExportOnly then "Export Desk" else "Talk"
+				prompt.Enabled = true
+				prompt.ActionText = if isExportOnly then "Export Desk" elseif canTalk then "Talk" else "Chat"
 			end
 			local bb = if hrp then hrp:FindFirstChild("NpcOverhead") else nil
 			local mk = if bb then bb:FindFirstChild("QuestMarker") else nil
@@ -480,11 +530,13 @@ local function openDialogue(npcId: string)
 	local spec = NpcsConfig.ById[npcId]
 	local st = State.get()
 	local canTalk = NpcDialogueController.isNpcActiveForPlayer(npcId, st)
-	if not spec or not modalCard or not canTalk then
+	if not spec or not modalCard then
 		return
 	end
 	activeNpcId = npcId
-	Net.get("TalkToNpc"):FireServer(npcId)
+	if canTalk then
+		Net.get("TalkToNpc"):FireServer(npcId)
+	end
 	EffectsController.playSound("SettingsOn")
 
 	local qSymbol, qText, claimKind, qTarget = computeQuestStateForNpc(npcId, st)
@@ -493,7 +545,9 @@ local function openDialogue(npcId: string)
 	activeQuestPrompt = qText
 
 	speakerNameLbl.Text = string.upper(spec.name)
-	speakerTitleLbl.Text = "  " .. string.upper(spec.title) .. "  "
+	speakerTitleLbl.Text = if canTalk
+		then ("  " .. string.upper(spec.title) .. "  ")
+		else ("  " .. string.upper(spec.title) .. " • CASUAL CHAT  ")
 	mountNpcPortrait(npcId)
 
 	activeBubbleMsg = spec.greeting
@@ -511,6 +565,18 @@ local function openDialogue(npcId: string)
 			weatherTip = string.format("\n\nCurrent sky: %s%s", curW, nightNote)
 		end
 		fullLine = spec.greeting .. "\n\n" .. qText .. weatherTip
+	elseif not canTalk then
+		local finishedStory = isNpcStoryCompleted(npcId, st)
+		local pool = if finishedStory and #spec.postStoryLines > 0 then spec.postStoryLines else spec.idleLines
+		local weatherNote = pickWeatherSmallTalk(npcId)
+		if weatherNote and math.random() < 0.38 then
+			fullLine = weatherNote
+		elseif #pool > 0 then
+			fullLine = pool[math.random(1, #pool)]
+		else
+			fullLine = spec.greeting
+		end
+		activeBubbleMsg = fullLine
 	else
 		fullLine = spec.greeting
 		if #spec.loreLines > 0 then

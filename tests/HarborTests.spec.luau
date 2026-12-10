@@ -2946,6 +2946,115 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			end
 		end
 		tool:Destroy()
+
+		-- Back-holstered rod models & showBackRod setting reconciliation
+		local defData = DataService.reconcile({ schemaVersion = 9 })
+		assert(defData.settings.showBackRod == true, "showBackRod must default to true")
+		local hiddenData = DataService.reconcile({ schemaVersion = 9, settings = { showBackRod = false } })
+		assert(hiddenData.settings.showBackRod == false, "showBackRod=false must be preserved")
+		for _, rodId in ipairs({ "StarterRod", "TealSpinner", "CoralStriker", "CaptainRod", "GoldenBrickRod", "PrismaticIndexRod" }) do
+			local backM = RodModelBuilder.buildBackHolsterModel(rodId, 5)
+			assert(backM.Name == "BackHolsteredRod" and backM.PrimaryPart ~= nil, "BackHolsteredRod must have PrimaryPart for " .. rodId)
+			for _, d in ipairs(backM:GetDescendants()) do
+				if d:IsA("BasePart") then
+					assert(d.Anchored == false and d.Massless == true and d.CanCollide == false and d.CanQuery == false and d.CanTouch == false, "BackHolsteredRod parts must be unanchored/massless/non-colliding")
+				end
+			end
+			backM:Destroy()
+		end
+	end)
+
+	test("Modular ShopPedestal, Shop Props (VipCrown, OfflineHourglass, TrawlNetProp) & buildWithPedestal", function()
+		local PropModels = Shared.Util:WaitForChild("PropModels")
+		local ShopPedestal = require(PropModels:WaitForChild("ShopPedestal"))
+		local VipCrown = require(PropModels:WaitForChild("VipCrown"))
+		local OfflineHourglass = require(PropModels:WaitForChild("OfflineHourglass"))
+		local TrawlNetProp = require(PropModels:WaitForChild("TrawlNetProp"))
+		local ShopPreviewBuilder = require(Shared.Util.ShopPreviewBuilder)
+
+		local function verifyCleanProp(m: Model, label: string)
+			local count = 0
+			for _, d in ipairs(m:GetDescendants()) do
+				if d:IsA("BasePart") then
+					count += 1
+					assert(d.TopSurface ~= Enum.SurfaceType.Studs, label .. " must not have Studs surface")
+					assert(d.CanCollide == false and d.CanQuery == false and d.CanTouch == false and d.CastShadow == false, label .. " parts must be non-colliding/query/touch/shadow")
+				end
+			end
+			assert(count > 0, label .. " must have at least one BasePart")
+			m:Destroy()
+		end
+
+		verifyCleanProp(ShopPedestal.build("Stone"), "ShopPedestal_Stone")
+		verifyCleanProp(ShopPedestal.build("Water"), "ShopPedestal_Water")
+		verifyCleanProp(VipCrown.build(), "VipCrown")
+		verifyCleanProp(OfflineHourglass.build(), "OfflineHourglass")
+		verifyCleanProp(TrawlNetProp.build("HarborTrawlNet"), "TrawlNetProp")
+
+		for _, spec in ipairs({
+			{ kind = "Bag", id = "CanvasSack" },
+			{ kind = "Boat", id = "HarborMotorboat" },
+			{ kind = "Net", id = "HarborTrawlNet" },
+			{ kind = "OfflineCap", id = "3" },
+			{ kind = "Rod", id = "StarterRod", level = 1 },
+			{ kind = "VIP", id = "CallVip" },
+			{ kind = "AutoCollect", id = "AutoCollect2h" },
+			{ kind = "DoubleCash", id = "DoubleCash30m" },
+		}) do
+			local mounted = ShopPreviewBuilder.buildWithPedestal(spec :: any)
+			assert(mounted ~= nil and mounted:IsA("Model"), "buildWithPedestal must return a Model for " .. spec.kind)
+			verifyCleanProp(mounted, "PedestalPreview_" .. spec.kind)
+		end
+	end)
+
+	test("NPC Casual Dialogue Pools, Weather Wave Density & Stepped-Pixel Billboards", function()
+		local NpcsConfig = require(Shared.Config.Npcs)
+		for _, spec in ipairs(NpcsConfig.List) do
+			assert(type(spec.idleLines) == "table" and #spec.idleLines > 0, spec.id .. " must have idleLines")
+			assert(type(spec.postStoryLines) == "table" and #spec.postStoryLines > 0, spec.id .. " must have postStoryLines")
+		end
+
+		local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
+		assert(WhirlpoolMath.getWeatherCrestDensity("Clear") == 0, "Clear weather must have 0 crest density")
+		assert(WhirlpoolMath.getWeatherCrestDensity("Windy") > 0, "Windy must have >0 crest density")
+		assert(WhirlpoolMath.getWeatherCrestDensity("Storm") == 1.0, "Storm must have 1.0 crest density")
+
+		local PropModels = Shared.Util:WaitForChild("PropModels")
+		local AquariumTank = require(PropModels:WaitForChild("AquariumTank"))
+		local HarborBucket = require(PropModels:WaitForChild("HarborBucket"))
+		local StorageChest = require(PropModels:WaitForChild("StorageChest"))
+		local aq = AquariumTank.build(CFrame.new(), 1)
+		local bk = HarborBucket.build(CFrame.new(), 1)
+		local ch = StorageChest.build(CFrame.new(), 1)
+		for _, res in ipairs({ aq.model, bk.model, ch.model }) do
+			assert(res:FindFirstChildOfClass("UICorner") == nil, res.Name .. " must not have UICorner")
+			for _, d in ipairs(res:GetDescendants()) do
+				if d:IsA("BillboardGui") then
+					assert(d:FindFirstChildOfClass("UICorner") == nil, res.Name .. " billboard must use 0px stepped pixel chrome")
+				end
+			end
+			res:Destroy()
+		end
+
+		local PropKit = require(PropModels:WaitForChild("PropKit"))
+		local HarborPropBuilder = require(Shared.Util.HarborPropBuilder)
+		local host = Instance.new("Part")
+		local sb = PropKit.createWorldSignboard({ parent = host, text = "TEST SIGN" })
+		assert(sb.billboard:IsA("BillboardGui") and sb.bg:FindFirstChildOfClass("UICorner") == nil, "PropKit.createWorldSignboard must be 0-UICorner")
+		host:Destroy()
+
+		local ring = HarborPropBuilder.buildRadiusRing(CFrame.new(), 8, true)
+		local reg = HarborPropBuilder.buildCashPile(CFrame.new())
+		local merch = HarborPropBuilder.buildBagMerchantStand(CFrame.new())
+		local tpad = HarborPropBuilder.buildTeleportPad(CFrame.new(), Color3.new(1, 1, 1), "Harbor Plaza")
+		for _, m in ipairs({ ring.model, reg.model, merch.model, tpad.model }) do
+			for _, d in ipairs(m:GetDescendants()) do
+				if d:IsA("BillboardGui") then
+					assert(d:FindFirstChildOfClass("UICorner") == nil, m.Name .. " signboard must not have UICorner")
+				end
+			end
+			m:Destroy()
+		end
 	end)
 
 	return {

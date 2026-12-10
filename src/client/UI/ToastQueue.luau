@@ -33,15 +33,15 @@ local ToastQueue = {}
 local toastGui: ScreenGui
 
 -- Center Channel (Necessary Gameplay Messages)
+local centerRibbon: any
 local centerCard: Frame
-local centerStroke: UIStroke
 local centerScale: UIScale
 local centerLabel: TextLabel
 local centerToken = 0
 
 -- Side Channel (Minor Info / Common Catches)
+local sideRibbon: any
 local sideCard: Frame
-local sideStroke: UIStroke
 local sideScale: UIScale
 local sideLabel: TextLabel
 local sideToken = 0
@@ -74,9 +74,20 @@ local function refreshToastScale()
 	end
 end
 
+local function resolveGlyph(accent: Color3): string
+	if accent == Palette.Colors.DangerAlert then
+		return "!"
+	elseif accent == Palette.Colors.Success then
+		return "✓"
+	elseif accent == Palette.Colors.Highlight or accent == Palette.Colors.HeaderGold then
+		return "★"
+	end
+	return "ℹ"
+end
+
 local function showOnChannel(
+	ribbon: any,
 	card: Frame?,
-	stroke: UIStroke?,
 	scale: UIScale?,
 	label: TextLabel?,
 	isCenter: boolean,
@@ -96,9 +107,8 @@ local function showOnChannel(
 	end
 
 	local accent = item.color or Palette.Colors.HeaderSky
-	card.BackgroundColor3 = Palette.Colors.DarkPanelBg
-	if stroke then
-		stroke.Color = accent
+	if ribbon and ribbon.setAccent then
+		ribbon.setAccent(accent, resolveGlyph(accent))
 	end
 	label.Text = item.text
 	label.TextColor3 = if accent == Palette.Colors.DangerAlert
@@ -115,6 +125,9 @@ local function showOnChannel(
 	}):Play()
 
 	local dur = item.duration or (if isCenter then 2.3 else 1.8)
+	if isCenter and ribbon and ribbon.startDrain then
+		ribbon.startDrain(dur)
+	end
 	task.delay(dur, function()
 		local stillMine = if isCenter then (centerToken == token) else (sideToken == token)
 		if not stillMine then
@@ -151,9 +164,9 @@ function ToastQueue.push(item: ToastItem)
 	end
 	local chan: ToastChannel = item.channel or (if item.priority == "High" then "Center" else "Center")
 	if chan == "Side" then
-		showOnChannel(sideCard, sideStroke, sideScale, sideLabel, false, item)
+		showOnChannel(sideRibbon, sideCard, sideScale, sideLabel, false, item)
 	else
-		showOnChannel(centerCard, centerStroke, centerScale, centerLabel, true, item)
+		showOnChannel(centerRibbon, centerCard, centerScale, centerLabel, true, item)
 	end
 end
 
@@ -167,70 +180,39 @@ function ToastQueue.Init()
 	toastGui.DisplayOrder = 22
 	toastGui.Parent = playerGui
 
-	-- 1. CENTER-SCREEN NECESSARY TOAST BANNER (Sold, Collected, Stocked, Higher Fish, Upgrades, Errors!)
-	centerCard = Instance.new("Frame")
-	centerCard.Name = "CenterToastCard"
-	centerCard.Size = UDim2.fromOffset(370, 50)
-	centerCard.Position = UDim2.new(0.5, 0, 0.19, 0)
-	centerCard.AnchorPoint = Vector2.new(0.5, 0.5)
-	centerCard.BackgroundColor3 = Palette.Colors.DarkPanelBg
-	centerCard.BackgroundTransparency = 0.06
-	centerCard.BorderSizePixel = 0
-	centerCard.Visible = false
-	centerCard.ZIndex = 24
-	centerCard.Parent = toastGui
-	ChunkyUI.addCorner(centerCard, UDim.new(0, 12))
-	centerStroke = ChunkyUI.addStroke(centerCard, 3.0, Palette.Colors.HeaderSky)
-
-	centerScale = Instance.new("UIScale")
-	centerScale.Scale = 1
-	centerScale.Parent = centerCard
-
-	centerLabel = ChunkyUI.createLabel({
-		name = "CenterToastText",
-		text = "",
-		size = UDim2.new(1, -24, 1, -8),
-		position = UDim2.new(0, 12, 0, 4),
-		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 16,
-		parent = centerCard,
-		zIndex = 25,
-		stroke = true,
+	-- 1. CENTER-SCREEN NECESSARY TOAST BANNER (Wood-and-Brass Stepped-Pixel Ribbon w/ Glyph + 2px Drain Bar!)
+	centerRibbon = ChunkyUI.createToastRibbon({
+		name = "CenterToastCard",
+		size = UDim2.fromOffset(396, 54),
+		position = UDim2.new(0.5, 0, 0.19, 0),
+		anchorPoint = Vector2.new(0.5, 0.5),
+		textSize = 15,
+		xAlign = Enum.TextXAlignment.Left,
+		showStatusGlyph = true,
+		showDrainBar = true,
+		parent = toastGui,
+		zIndex = 24,
 	})
-	centerLabel.TextWrapped = true
+	centerCard = centerRibbon.frame
+	centerScale = centerRibbon.scale
+	centerLabel = centerRibbon.label
 
-	-- 2. COMPACT SIDE TOAST (Minor Common Catches / Tips — sits cleanly below Top-Left Coins/Pearls so it NEVER overlaps Right-Side Quests!)
-	sideCard = Instance.new("Frame")
-	sideCard.Name = "SideToastCard"
-	sideCard.Size = UDim2.fromOffset(250, 40)
-	sideCard.Position = UDim2.new(0, 12, 0, 106)
-	sideCard.AnchorPoint = Vector2.new(0, 0)
-	sideCard.BackgroundColor3 = Palette.Colors.DarkPanelBg
-	sideCard.BackgroundTransparency = 0.12
-	sideCard.BorderSizePixel = 0
-	sideCard.Visible = false
-	sideCard.ZIndex = 22
-	sideCard.Parent = toastGui
-	ChunkyUI.addCorner(sideCard, UDim.new(0, 10))
-	sideStroke = ChunkyUI.addStroke(sideCard, 2.2, Palette.Colors.Water)
-
-	sideScale = Instance.new("UIScale")
-	sideScale.Scale = 1
-	sideScale.Parent = sideCard
-
-	sideLabel = ChunkyUI.createLabel({
-		name = "SideToastText",
-		text = "",
-		size = UDim2.new(1, -16, 1, -6),
-		position = UDim2.new(0, 8, 0, 3),
-		textColor = Color3.fromRGB(240, 246, 255),
+	-- 2. COMPACT SIDE TOAST (Minor Common Catches / Tips)
+	sideRibbon = ChunkyUI.createToastRibbon({
+		name = "SideToastCard",
+		size = UDim2.fromOffset(264, 42),
+		position = UDim2.new(0, 12, 0, 106),
+		anchorPoint = Vector2.new(0, 0),
 		textSize = 13,
 		xAlign = Enum.TextXAlignment.Left,
-		parent = sideCard,
-		zIndex = 23,
-		stroke = true,
+		showStatusGlyph = false,
+		showDrainBar = false,
+		parent = toastGui,
+		zIndex = 22,
 	})
-	sideLabel.TextWrapped = true
+	sideCard = sideRibbon.frame
+	sideScale = sideRibbon.scale
+	sideLabel = sideRibbon.label
 end
 
 return ToastQueue

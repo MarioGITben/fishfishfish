@@ -16,6 +16,8 @@ export type NpcSpec = {
 	hairId: number?,
 	greeting: string,
 	loreLines: { string },
+	idleLines: { string },
+	postStoryLines: { string },
 }
 
 local List: { NpcSpec } = {
@@ -36,6 +38,15 @@ local List: { NpcSpec } = {
 			"Tip: Watch the Hot Demand board at the plaza — stocked matching species sell for bonus cash!",
 			"Once you reach Level 12 and own a boat, speak with Captain Maris at the East Dock about the Messina Trading Company.",
 		},
+		idleLines = {
+			"Ahoy! Keep your lines wet and your Market Stall stocked — the harbor rushes in waves!",
+			"Morning tide's gentle on the pier. Whenever you're looking for work, check your Quests log.",
+			"Nothing beats seeing crates of fresh catch lined up along the wooden boardwalk.",
+		},
+		postStoryLines = {
+			"From a wooden bucket to a flagship harbor operation — fine work, Captain!",
+			"The whole pier talks about your catch ledger now. Keep ruling the tides!",
+		},
 	},
 	{
 		id = "CaptainMaris",
@@ -53,6 +64,15 @@ local List: { NpcSpec } = {
 		loreLines = {
 			"The Straits of Messina lie far to the northeast — follow your cyan compass pip once your hull is ready.",
 			"Here's my Messina Company Letter of Passage! Show it to Director Lorenzo at Capo Peloro.",
+		},
+		idleLines = {
+			"Just checking the northeast wind charts. You'll want a sturdy hull before crossing open ocean.",
+			"Keep leveling your seamanship at the harbor — the deep strait isn't going anywhere!",
+			"I've sailed past Coral Bay a hundred times, and every voyage still teaches something new.",
+		},
+		postStoryLines = {
+			"You've got true salt in your veins now, Captain. Smooth sailing out in the strait!",
+			"My crew says your yacht cuts through Messina swell like a razor!",
 		},
 	},
 	{
@@ -72,6 +92,15 @@ local List: { NpcSpec } = {
 			"Fill out your Fish Index to unlock permanent perks and rare rods — every new species counts.",
 			"When the sky turns stormy, cast deep! Even the quietest cove hides a 1-in-a-Million trophy.",
 		},
+		idleLines = {
+			"Listen to the gulls, kid. When they dip low over the pilings, the minnows are schooling.",
+			"Patience catches more big fish than fancy brass ever will — though a good rod sure helps!",
+			"I remember pulling a Giant Marlin off this very dock before half these stalls were built.",
+		},
+		postStoryLines = {
+			"Heh! You've outfished even my tallest tales. A true Master Angler of the Harbor!",
+			"Save a spot in your Aquarium for whatever mystery swims up next!",
+		},
 	},
 	{
 		id = "DirectorLorenzo",
@@ -89,6 +118,15 @@ local List: { NpcSpec } = {
 		loreLines = {
 			"Complete Company Contracts to earn huge Coin, XP, and Pearl payouts — plus access to our +10% Export Desk!",
 			"Keep an eye on Charybdis's swirling currents and the Boiling Trench out in the channel.",
+		},
+		idleLines = {
+			"Buongiorno! Our Messina ledger stays balanced thanks to disciplined harbor captains.",
+			"Bring Captain Maris's charter papers once you're ready for official Trading Company contracts.",
+			"Capo Peloro's currents reward steady hands and brave hulls.",
+		},
+		postStoryLines = {
+			"Our finest partner in the Strait! Use our +10% Export Desk whenever your hold is brimming.",
+			"From Messina to Fishing Harbor, your trading fleet sets the gold standard!",
 		},
 	},
 	{
@@ -109,6 +147,15 @@ local List: { NpcSpec } = {
 			"Use your Boat Boost (`Shift` or Boost button) if the current ever pulls too hard.",
 			"Rumor has it the mountain behind town hides a narrow stone crevice on its far southwestern rocks...",
 		},
+		idleLines = {
+			"I polish Torre Faro's brass lens every morning so no captain loses sight of the strait.",
+			"Hear that low hum across the water? The tide changes every ten seconds between Surge and Lull.",
+			"Storm or sunshine, the lighthouse beam never sleeps.",
+		},
+		postStoryLines = {
+			"Torre Faro's beam shines brighter with a fearless captain crossing the strait!",
+			"Keep an eye on the swells out there — and thanks for keeping the sea lanes lively.",
+		},
 	},
 	{
 		id = "ExplorerSofia",
@@ -127,6 +174,15 @@ local List: { NpcSpec } = {
 			"Three chests rotate across the island — two Relic Chests and the Aeolian Grand Vault!",
 			"Weave past the lava rocks and look for the golden glow.",
 			"Watch the southeastern volcanic flank — explorers say a tight basalt fissure leads deep beneath the caldera.",
+		},
+		idleLines = {
+			"Careful around the basalt ridges — the volcanic stone stays warm even under ocean spray!",
+			"I've mapped half these palm coves, and the tide still washes up new brass relics.",
+			"Enjoying the island breeze? Keep your eyes peeled for golden glints between the boulders.",
+		},
+		postStoryLines = {
+			"You've conquered the Aeolian coves like a seasoned treasure hunter!",
+			"If you ever spot another shimmer near the caldera rocks, don't hesitate to investigate!",
 		},
 	},
 }

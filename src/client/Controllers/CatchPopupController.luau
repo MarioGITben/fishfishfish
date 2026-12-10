@@ -343,22 +343,23 @@ function CatchPopupController.Init()
 	gui.DisplayOrder = 34
 	gui.Parent = playerGui
 
-	popupFrame = ChunkyUI.createPanel({
+	local pop = ChunkyUI.createWoodBrassPopup({
 		name = "CatchPopup",
-		size = UDim2.fromOffset(382, 294),
-		position = UDim2.new(0.5, 0, 0.34, 0),
+		size = UDim2.fromOffset(396, 320),
+		position = UDim2.new(0.5, 0, 0.35, 0),
 		anchorPoint = Vector2.new(0.5, 0.5),
-		bgColor = Palette.Colors.DarkPanelBg,
-		cornerDots = true,
+		title = "NICE CATCH!",
+		icon3D = "Fish",
 		parent = gui,
 		zIndex = 10,
 	})
+	popupFrame = pop.frame
 	popupFrame.Visible = false
 	popupStroke = popupFrame:FindFirstChildOfClass("UIStroke")
+	popupScale = pop.scale
+	bannerLabel = pop.titleLabel
 
-	popupScale = Instance.new("UIScale")
-	popupScale.Scale = 1
-	popupScale.Parent = popupFrame
+	local body = pop.body
 
 	-- Tap-to-dismiss overlay on Catch Popup so mobile & PC players can dismiss immediately when rapid-fishing!
 	local dismissCatchHit = Instance.new("TextButton")
@@ -375,58 +376,56 @@ function CatchPopupController.Init()
 		popupFrame.Visible = false
 	end)
 
-	-- Sleek Tier 4 Prismatic Rod prestige pill (shown on Rare+ catches landed with PrismaticIndexRod!)
+	-- Stepped-pixel Tier 4 Prismatic Rod prestige ribbon (0 UICorner!)
 	local pPill = Instance.new("Frame")
 	pPill.Name = "PrismaticRodBadge"
-	pPill.Size = UDim2.fromOffset(174, 20)
-	pPill.Position = UDim2.new(0.5, 0, 0, -11)
+	pPill.Size = UDim2.fromOffset(180, 20)
+	pPill.Position = UDim2.new(0.5, 0, 0, -10)
 	pPill.AnchorPoint = Vector2.new(0.5, 0.5)
 	pPill.BackgroundColor3 = Color3.fromRGB(112, 240, 255)
 	pPill.BorderSizePixel = 0
-	pPill.ZIndex = 16
+	pPill.ZIndex = 19
 	pPill.Visible = false
 	pPill.Parent = popupFrame
-	ChunkyUI.addCorner(pPill, UDim.new(1, 0))
-	ChunkyUI.addStroke(pPill, 2, Palette.Colors.OutlineDark)
+	ChunkyUI.applyPixelChrome(pPill, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Color3.fromRGB(112, 240, 255),
+		borderColor = Palette.Colors.OutlineDark,
+	})
 	ChunkyUI.addRainbowGradient(pPill)
 
 	ChunkyUI.createLabel({
 		name = "Label",
-		text = "🌈 PRISMATIC ROD CATCH",
+		text = "★ PRISMATIC ROD CATCH",
 		size = UDim2.fromScale(1, 1),
 		textColor = Color3.fromRGB(255, 255, 255),
 		textSize = 11,
 		font = Palette.Fonts.Banner,
 		parent = pPill,
-		zIndex = 17,
+		zIndex = 20,
 		stroke = true,
 	})
 	prismaticPill = pPill
 
-	bannerLabel = ChunkyUI.createLabel({
-		name = "Banner",
-		text = "NICE CATCH!",
-		size = UDim2.new(1, -20, 0, 28),
-		position = UDim2.new(0, 10, 0, 10),
-		textColor = Palette.Colors.Highlight,
-		textSize = 17,
-		font = Palette.Fonts.Banner,
-		parent = popupFrame,
-		zIndex = 12,
-		stroke = true,
-	})
-
-	-- Generous Upscaled 3D Fish Preview Model inside the Catch Popup + Polished Layered Aura VFX!
-	local vpFrame = ChunkyUI.createPanel({
-		name = "FishThumbFrame",
-		size = UDim2.fromOffset(150, 102),
-		position = UDim2.new(0.5, 0, 0, 42),
-		anchorPoint = Vector2.new(0.5, 0),
-		bgColor = Palette.Colors.DarkInnerBg,
-		parent = popupFrame,
-		zIndex = 11,
-	})
+	-- Recessed Dark-Navy Stepped-Pixel 3D Fish Preview Frame + Layered Aura VFX!
+	local vpFrame = Instance.new("Frame")
+	vpFrame.Name = "FishThumbFrame"
+	vpFrame.Size = UDim2.fromOffset(162, 106)
+	vpFrame.Position = UDim2.new(0.5, 0, 0, 4)
+	vpFrame.AnchorPoint = Vector2.new(0.5, 0)
+	vpFrame.BackgroundColor3 = Palette.HarborModal.CardDark
+	vpFrame.BorderSizePixel = 0
 	vpFrame.ClipsDescendants = true
+	vpFrame.ZIndex = 11
+	vpFrame.Parent = body
+	ChunkyUI.applyPixelChrome(vpFrame, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.HarborModal.CardDark,
+		borderColor = Palette.HarborModal.BrassGold,
+		borderTransparency = 0.2,
+	})
 	fishThumbFrame = vpFrame
 	ChunkyUI.addCardAura(vpFrame, Palette.Colors.HeaderSky, {
 		sunburst = true,
@@ -443,27 +442,34 @@ function CatchPopupController.Init()
 	fishViewport.ZIndex = 13
 	fishViewport.Parent = vpFrame
 
-	-- Crisp WHITE outlined Fish Name (fixes dark-on-dark bug!)
+	-- Crisp WHITE outlined Fish Name
 	nameLabel = ChunkyUI.createLabel({
 		name = "FishName",
 		text = "Sunny Minnow",
-		size = UDim2.new(1, -20, 0, 32),
-		position = UDim2.new(0, 10, 0, 148),
+		size = UDim2.new(1, -12, 0, 30),
+		position = UDim2.new(0, 6, 0, 114),
 		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 25,
-		parent = popupFrame,
+		textSize = 23,
+		parent = body,
 		zIndex = 12,
 		stroke = true,
 	})
 
-	rarityBadge = ChunkyUI.createPanel({
-		name = "RarityBadge",
-		size = UDim2.fromOffset(168, 28),
-		position = UDim2.new(0.5, 0, 0, 184),
-		anchorPoint = Vector2.new(0.5, 0),
+	rarityBadge = Instance.new("Frame")
+	rarityBadge.Name = "RarityBadge"
+	rarityBadge.Size = UDim2.fromOffset(176, 26)
+	rarityBadge.Position = UDim2.new(0.5, 0, 0, 148)
+	rarityBadge.AnchorPoint = Vector2.new(0.5, 0)
+	rarityBadge.BackgroundColor3 = Palette.Colors.Water
+	rarityBadge.BorderSizePixel = 0
+	rarityBadge.ZIndex = 12
+	rarityBadge.Parent = body
+	ChunkyUI.applyPixelChrome(rarityBadge, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
 		bgColor = Palette.Colors.Water,
-		parent = popupFrame,
-		zIndex = 12,
+		borderColor = Palette.Colors.OutlineDark,
+		topInnerHighlight = true,
 	})
 	local rbs = Instance.new("UIScale")
 	rbs.Scale = 1
@@ -475,7 +481,7 @@ function CatchPopupController.Init()
 		text = "COMMON",
 		size = UDim2.fromScale(1, 1),
 		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 15,
+		textSize = 14,
 		parent = rarityBadge,
 		zIndex = 13,
 		stroke = true,
@@ -484,24 +490,23 @@ function CatchPopupController.Init()
 	mutationLabel = ChunkyUI.createLabel({
 		name = "Mutation",
 		text = "",
-		size = UDim2.new(1, -20, 0, 22),
-		position = UDim2.new(0, 10, 0, 216),
+		size = UDim2.new(1, -12, 0, 22),
+		position = UDim2.new(0, 6, 0, 178),
 		textColor = Palette.Colors.Highlight,
-		textSize = 15,
-		parent = popupFrame,
+		textSize = 14,
+		parent = body,
 		zIndex = 12,
 		stroke = true,
 	})
 
-	-- Crisp bright light-mint Stats line (fixes dark-on-dark bug!)
 	statsLabel = ChunkyUI.createLabel({
 		name = "Stats",
 		text = "1.2 kg • Worth $15",
-		size = UDim2.new(1, -20, 0, 24),
-		position = UDim2.new(0, 10, 0, 242),
+		size = UDim2.new(1, -12, 0, 24),
+		position = UDim2.new(0, 6, 0, 204),
 		textColor = Color3.fromRGB(216, 244, 228),
-		textSize = 17,
-		parent = popupFrame,
+		textSize = 16,
+		parent = body,
 		zIndex = 12,
 		stroke = true,
 	})
@@ -510,11 +515,11 @@ function CatchPopupController.Init()
 	ChunkyUI.createLabel({
 		name = "DismissHint",
 		text = "Tap card or cast to close",
-		size = UDim2.new(1, -20, 0, 16),
-		position = UDim2.new(0, 10, 1, -18),
-		textColor = Palette.Colors.DarkMutedText,
+		size = UDim2.new(1, -12, 0, 16),
+		position = UDim2.new(0, 6, 1, -18),
+		textColor = Palette.HarborModal.MutedSlate,
 		textSize = 11,
-		parent = popupFrame,
+		parent = body,
 		zIndex = 12,
 	})
 

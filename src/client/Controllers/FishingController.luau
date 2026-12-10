@@ -471,8 +471,14 @@ refreshBiteBarProgress = function()
 	end
 
 	local pct = math.floor(frac * 100 + 0.5)
+	local remFight = math.max(0, biteWindowEnd - os.clock())
 	if biteIsThrashing then
 		bitePromptLabel.Text = string.format("🔥 THRASHING! TAP FAST! (%d%%)", pct)
+	elseif frac < 0.18 or remFight <= 2.5 then
+		bitePromptLabel.Text = string.format("⚠ REEL FASTER! (%d%%)", pct)
+		if biteBarStroke then
+			biteBarStroke.Color = Palette.Colors.DangerAlert
+		end
 	elseif biteIsTelegraph then
 		bitePromptLabel.Text = string.format("⚠ SURGE INCOMING! (%d%%)", pct)
 	elseif biteStreakActive then
@@ -484,6 +490,9 @@ refreshBiteBarProgress = function()
 		bitePromptLabel.Text = string.format("🤖 AUTO-FISHING... (%d%%)", pct)
 	else
 		bitePromptLabel.Text = string.format("🎣 TAP TO REEL IN! (%d%%)", pct)
+	end
+	if biteBarStroke and not (frac < 0.18 or remFight <= 2.5) and biteBarStroke.Color == Palette.Colors.DangerAlert then
+		biteBarStroke.Color = Palette.Colors.OutlineDark
 	end
 end
 
@@ -556,7 +565,56 @@ local function applyReelTap(isAuto: boolean)
 	Net.get("Reel"):FireServer(tok, isAuto)
 end
 
+local escapeFlashToken = 0
+
+local function flashBiteBarEscape(reason: string, holdChancePct: number?)
+	escapeFlashToken += 1
+	local myTok = escapeFlashToken
+	if biteConn then
+		biteConn:Disconnect()
+		biteConn = nil
+	end
+	if not biteBarGui or not biteBarBtn then
+		return
+	end
+	biteBarGui.Enabled = true
+	if biteBarStroke then
+		biteBarStroke.Color = Palette.Colors.DangerAlert
+	end
+	if biteProgressFill then
+		biteProgressFill.BackgroundColor3 = Palette.Colors.DangerAlert
+		biteProgressFill.Size = UDim2.fromScale(0.02, 1)
+	end
+	if biteFishRider then
+		biteFishRider.Position = UDim2.new(0.04, 0, 0.5, 0)
+	end
+	if reason == "LineSnapped" then
+		local holdNote = if holdChancePct then string.format(" (%d%% Hold)", math.floor(holdChancePct + 0.5)) else ""
+		biteHeaderLabel.Text = "💥 LINE SNAPPED" .. holdNote .. "!"
+		bitePromptLabel.Text = "UPGRADE YOUR ROD IN INVENTORY → RODS!"
+	elseif reason == "TooEarly" then
+		biteHeaderLabel.Text = "⚡ PULLED TOO EARLY!"
+		bitePromptLabel.Text = "WAIT FOR THE ! BITE BEFORE REELING!"
+	else
+		biteHeaderLabel.Text = "🐟 FISH PULLED FREE — TOO SLOW!"
+		bitePromptLabel.Text = "KEEP TAPPING TO FILL THE BAR TO 100%!"
+	end
+	local bs = getBiteBaseScale()
+	if biteBarScale then
+		biteBarScale.Scale = bs * 1.06
+		TweenService:Create(biteBarScale, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Scale = bs,
+		}):Play()
+	end
+	task.delay(0.72, function()
+		if escapeFlashToken == myTok and phase ~= "Biting" then
+			hideBiteBar()
+		end
+	end)
+end
+
 local function showBiteBar(payload: any)
+	escapeFlashToken += 1
 	hideBiteBar()
 	if not biteBarBtn then
 		return
@@ -1266,17 +1324,20 @@ function FishingController.Init()
 	Net.get("FishEscaped").OnClientEvent:Connect(function(payload)
 		local wasInWater = (phase == "Casting" or phase == "Biting")
 		activeBiteToken = nil
-		hideBiteBar()
 		setPhase("Idle")
 
-		local reason = if type(payload) == "table" then payload.reason else ""
-		if reason == "LineSnapped" then
-			EffectsController.onEscape(false)
-			EffectsController.playSound("LineSnap")
-			EffectsController.triggerShake(0.45, 0.25)
+		local reason = if type(payload) == "table" then tostring(payload.reason or "") else ""
+		local escSplash = if type(payload) == "table" and typeof(payload.splashPos) == "Vector3" then payload.splashPos else biteSplashPos
+		local escRarity = if type(payload) == "table" and type(payload.rarity) == "string" then payload.rarity else biteRarity
+		local escGiant = if type(payload) == "table" and payload.isGiant == true then true else biteIsGiant
+
+		if reason == "LostTension" or reason == "TooSlow" or reason == "LineSnapped" or reason == "TooEarly" then
+			flashBiteBarEscape(reason, if type(payload) == "table" then tonumber(payload.holdChancePct) else nil)
 		else
-			EffectsController.onEscape(wasInWater)
+			hideBiteBar()
 		end
+
+		EffectsController.onEscape(wasInWater, reason, escSplash, escRarity, escGiant)
 		if reason == "Teleported" and autoFishEnabled then
 			setAutoFishEnabled(false, true)
 		end

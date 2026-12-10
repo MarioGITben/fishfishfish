@@ -9,7 +9,6 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 
 local BagsConfig = require(Shared.Config.Bags)
 local BoatsConfig = require(Shared.Config.Boats)
-local NetsConfig = require(Shared.Config.Nets)
 local RodModelBuilder = require(Shared.Util.RodModelBuilder)
 local BoatBuilder = require(Shared.Util.BoatBuilder)
 local PropModels = script.Parent:WaitForChild("PropModels")
@@ -22,6 +21,10 @@ local ChampionsPodiumModel = require(PropModels:WaitForChild("ChampionsPodium"))
 local TitleCrestModel = require(PropModels:WaitForChild("TitleCrest"))
 local FishTankStageModel = require(PropModels:WaitForChild("FishTankStage"))
 local QuestDioramaModel = require(PropModels:WaitForChild("QuestDiorama"))
+local ShopPedestalModel = require(PropModels:WaitForChild("ShopPedestal"))
+local VipCrownModel = require(PropModels:WaitForChild("VipCrown"))
+local OfflineHourglassModel = require(PropModels:WaitForChild("OfflineHourglass"))
+local TrawlNetPropModel = require(PropModels:WaitForChild("TrawlNetProp"))
 
 local ShopPreviewBuilder = {}
 
@@ -122,69 +125,7 @@ local function part(
 	return p
 end
 
--- Bags, Buckets, Chests, and Aquariums are delegated to reusable PropModels/ modules!
-
-local function buildNetModel(netId: string): Model
-	local info = NetsConfig.ById[netId] or NetsConfig.List[1]
-	local col = info.color or Color3.fromRGB(236, 148, 62)
-	local accent = info.accentColor or Color3.fromRGB(255, 224, 96)
-
-	local m = Instance.new("Model")
-	m.Name = "PreviewNet_" .. netId
-
-	-- Wooden trawl beam + woven rope lattice + bright floating buoys
-	part(m, "TopBeam", Vector3.new(3.0, 0.28, 0.28), CFrame.new(0, 1.1, 0), Color3.fromRGB(168, 104, 48))
-	part(m, "BotBeam", Vector3.new(2.4, 0.24, 0.24), CFrame.new(0, -1.0, 0.35), Color3.fromRGB(142, 86, 38))
-	for i = -3, 3 do
-		part(m, "StrandV_" .. tostring(i), Vector3.new(0.10, 2.15, 0.10), CFrame.new(i * 0.38, 0.05, 0.16) * CFrame.Angles(math.rad(-10), 0, 0), col)
-	end
-	for _, y in ipairs({ -0.55, 0.05, 0.62 }) do
-		part(m, "StrandH", Vector3.new(2.65, 0.10, 0.10), CFrame.new(0, y, 0.18), col)
-	end
-	for _, x in ipairs({ -1.15, 0, 1.15 }) do
-		part(m, "Float", Vector3.new(0.46, 0.46, 0.46), CFrame.new(x, 1.32, 0), accent, Enum.Material.Neon)
-	end
-	if netId == "HarborTrawlNet" then
-		part(m, "SideWingL", Vector3.new(0.24, 1.9, 0.72), CFrame.new(-1.42, 0.05, 0.24), Color3.fromRGB(48, 196, 214))
-		part(m, "SideWingR", Vector3.new(0.24, 1.9, 0.72), CFrame.new(1.42, 0.05, 0.24), Color3.fromRGB(48, 196, 214))
-	end
-	return m
-end
-
-local function buildOfflineClockModel(): Model
-	local m = Instance.new("Model")
-	m.Name = "PreviewOfflineCap"
-	part(m, "Base", Vector3.new(1.9, 0.32, 1.9), CFrame.new(0, -1.25, 0), Color3.fromRGB(232, 174, 48), Enum.Material.Metal)
-	part(m, "Top", Vector3.new(1.9, 0.32, 1.9), CFrame.new(0, 1.25, 0), Color3.fromRGB(232, 174, 48), Enum.Material.Metal)
-	for _, x in ipairs({ -0.76, 0.76 }) do
-		part(m, "Pillar", Vector3.new(0.18, 2.3, 0.18), CFrame.new(x, 0, 0), Color3.fromRGB(186, 128, 36), Enum.Material.Metal)
-	end
-	part(m, "GlassTop", Vector3.new(1.3, 0.95, 1.3), CFrame.new(0, 0.58, 0), Color3.fromRGB(118, 232, 255), Enum.Material.Neon, 0.32)
-	part(m, "GlassMid", Vector3.new(0.46, 0.42, 0.46), CFrame.new(0, 0, 0), Color3.fromRGB(255, 224, 96), Enum.Material.Neon)
-	part(m, "GlassBot", Vector3.new(1.3, 0.95, 1.3), CFrame.new(0, -0.58, 0), Color3.fromRGB(255, 212, 72), Enum.Material.Neon, 0.20)
-	return m
-end
-
-local function buildVipCrownModel(): Model
-	local m = Instance.new("Model")
-	m.Name = "PreviewVipCrown"
-	local gold = Color3.fromRGB(255, 204, 46)
-	part(m, "Band", Vector3.new(2.4, 0.65, 2.4), CFrame.new(0, -0.55, 0), gold, Enum.Material.Metal)
-	part(m, "Velvet", Vector3.new(1.9, 0.82, 1.9), CFrame.new(0, 0.05, 0), Color3.fromRGB(168, 48, 224))
-	local spikes = {
-		Vector3.new(-1.05, 0.25, -1.05),
-		Vector3.new(1.05, 0.25, -1.05),
-		Vector3.new(-1.05, 0.25, 1.05),
-		Vector3.new(1.05, 0.25, 1.05),
-		Vector3.new(0, 0.42, -1.1),
-		Vector3.new(0, 0.42, 1.1),
-	}
-	for i, pos in ipairs(spikes) do
-		part(m, "Spike_" .. tostring(i), Vector3.new(0.38, 0.95, 0.38), CFrame.new(pos), gold, Enum.Material.Neon)
-	end
-	part(m, "GemFront", Vector3.new(0.46, 0.46, 0.22), CFrame.new(0, -0.52, -1.24), Color3.fromRGB(78, 242, 255), Enum.Material.Neon)
-	return m
-end
+-- Bags, Buckets, Chests, Aquariums, Nets, OfflineHourglass & VIP Crown are delegated to reusable PropModels/ modules!
 
 local function buildAutoCollectPassModel(packId: string): Model
 	local m = Instance.new("Model")
@@ -331,7 +272,7 @@ function ShopPreviewBuilder.build(spec: PreviewSpec): (Model, Vector3, number)
 	elseif spec.kind == "Bag" then
 		return getOrBuildCached("Bag::" .. spec.id, function() return BagPackModel.buildPreview(spec.id) end), Vector3.new(0.68, 0.44, -0.72).Unit, 1.20
 	elseif spec.kind == "Net" then
-		return getOrBuildCached("Net::" .. spec.id, function() return buildNetModel(spec.id) end), Vector3.new(0.46, 0.28, -0.84).Unit, 1.18
+		return getOrBuildCached("Net::" .. spec.id, function() return TrawlNetPropModel.build(spec.id) end), Vector3.new(0.56, 0.34, -0.76).Unit, 1.18
 	elseif spec.kind == "Stall" then
 		return getOrBuildCached("Stall::" .. spec.id, function() return buildStallModel(spec.id) end), Vector3.new(0.56, 0.38, -0.74).Unit, 1.22
 	elseif spec.kind == "Bucket" then
@@ -353,14 +294,24 @@ function ShopPreviewBuilder.build(spec: PreviewSpec): (Model, Vector3, number)
 	elseif spec.kind == "QuestDiorama" then
 		return QuestDioramaModel.build(spec.id)
 	elseif spec.kind == "OfflineCap" then
-		return getOrBuildCached("OfflineCap", buildOfflineClockModel), Vector3.new(0.58, 0.34, -0.74).Unit, 1.18
+		return getOrBuildCached("OfflineCap", function() return OfflineHourglassModel.build() end), Vector3.new(0.58, 0.34, -0.74).Unit, 1.18
 	elseif spec.kind == "AutoCollect" then
 		return getOrBuildCached("AutoCollect::" .. spec.id, function() return buildAutoCollectPassModel(spec.id) end), Vector3.new(0.62, 0.38, -0.74).Unit, 1.18
 	elseif spec.kind == "DoubleCash" then
 		return getOrBuildCached("DoubleCash::" .. spec.id, function() return buildDoubleCashModel(spec.id) end), Vector3.new(0.60, 0.38, -0.72).Unit, 1.20
 	else
-		return getOrBuildCached("VIP", buildVipCrownModel), Vector3.new(0.58, 0.42, -0.72).Unit, 1.18
+		return getOrBuildCached("VIP", function() return VipCrownModel.build() end), Vector3.new(0.58, 0.42, -0.72).Unit, 1.18
 	end
+end
+
+function ShopPreviewBuilder.buildWithPedestal(
+	spec: PreviewSpec,
+	pedestalStyle: ("Stone" | "Water")?
+): (Model, Vector3, number)
+	local itemModel, dir, dist = ShopPreviewBuilder.build(spec)
+	local style: "Stone" | "Water" = pedestalStyle or (if spec.kind == "Boat" then "Water" else "Stone")
+	local mounted = ShopPedestalModel.mountOnPedestal(itemModel, style)
+	return mounted, dir, dist * 1.06
 end
 
 return ShopPreviewBuilder

@@ -295,39 +295,18 @@ function AquariumTank.build(anchorCF: CFrame, level: number)
 		table.insert(tankEmitters, sparkles)
 	end
 
-	local bb = Instance.new("BillboardGui")
-	bb.Name = "AquariumSign"
-	bb.Size = UDim2.fromOffset(220, 42)
-	bb.StudsOffset = Vector3.new(0, topY + 2.0, 0)
-	bb.MaxDistance = 56
-	bb.AlwaysOnTop = false
-	bb.Parent = base
-
-	local bg = Instance.new("Frame")
-	bg.Size = UDim2.fromScale(1, 1)
-	bg.BackgroundColor3 = Color3.fromRGB(20, 26, 38)
-	bg.BackgroundTransparency = 0.08
-	bg.BorderSizePixel = 0
-	bg.Parent = bb
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, 10)
-	c.Parent = bg
-	local s = Instance.new("UIStroke")
-	s.Thickness = 2.4
-	s.Color = if lvl >= 4 then Color3.fromRGB(255, 204, 48) else Color3.fromRGB(58, 212, 246)
-	s.Parent = bg
-
-	local signLabel = Instance.new("TextLabel")
-	signLabel.Name = "AquariumLabel"
-	signLabel.Size = UDim2.new(1, -12, 1, 0)
-	signLabel.Position = UDim2.new(0, 6, 0, 0)
-	signLabel.BackgroundTransparency = 1
-	signLabel.FontFace = Palette.Fonts.Heading
-	signLabel.Text = "🐠 AQUARIUM Lv." .. tostring(lvl)
-	signLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-	signLabel.TextSize = 13
-	signLabel.TextWrapped = true
-	signLabel.Parent = bg
+	local sign = PropKit.createWorldSignboard({
+		name = "AquariumSign",
+		parent = base,
+		size = UDim2.fromOffset(224, 44),
+		studsOffset = Vector3.new(0, topY + 2.0, 0),
+		maxDistance = 56,
+		text = "🐠 AQUARIUM Lv." .. tostring(lvl),
+		textSize = 13,
+		accentColor = if lvl >= 4 then Color3.fromRGB(255, 204, 48) else Color3.fromRGB(70, 224, 255),
+	})
+	sign.label.Name = "AquariumLabel"
+	local signLabel = sign.label
 
 	local interior = Vector3.new(cfg.w - 0.5, cfg.h - 0.6, cfg.d - 0.5)
 	return {

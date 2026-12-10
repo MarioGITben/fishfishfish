@@ -45,7 +45,7 @@ local bgImageScale: UIScale? = nil
 local bgScrim: Frame? = nil
 local card: Frame? = nil
 local cardScale: UIScale? = nil
-local emblemLabel: TextLabel? = nil
+local emblemBox: Frame? = nil
 local stageLabel: TextLabel? = nil
 local pctLabel: TextLabel? = nil
 local progressFill: Frame? = nil
@@ -217,29 +217,27 @@ function LoadingScreenController.show()
 	})
 	bgGrad.Parent = scrim
 
-	-- Sleek Lower-Third Loading Bar Card (leaves the center key art & character 100% unobstructed!)
-	local c = ChunkyUI.createPanel({
-		name = "LoadingCard",
-		size = UDim2.fromOffset(540, 174),
-		position = UDim2.new(0.5, 0, 1, -24),
-		anchorPoint = Vector2.new(0.5, 1),
-		bgColor = Palette.Colors.DarkPanelBg,
-		rimColor = Palette.Colors.HarborBrass,
-		strokeColor = Palette.Colors.HarborBrass,
-		strokeThickness = 3.0,
-		cornerDots = true,
-		parent = bg,
-		zIndex = 102,
-	})
-	c.BackgroundTransparency = 0.12
+	-- Sleek Wood-and-Brass Lower-Third Loading Bar Card (leaves center sunset key art 100% unobstructed!)
+	local M = Palette.HarborModal
+	local c = Instance.new("Frame")
+	c.Name = "LoadingCard"
+	c.Size = UDim2.fromOffset(564, 186)
+	c.Position = UDim2.new(0.5, 0, 1, -22)
+	c.AnchorPoint = Vector2.new(0.5, 1)
+	c.BackgroundColor3 = M.FrameBg
+	c.BackgroundTransparency = 0.08
+	c.BorderSizePixel = 0
+	c.ZIndex = 102
+	c.Parent = bg
 	card = c
-
-	ChunkyUI.addCardAura(c, Palette.Colors.HeaderSky, {
-		sunburst = false,
-		slash = true,
-		rarity = "Rare",
-		zIndex = 102,
+	ChunkyUI.applyPixelChrome(c, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStepLarge,
+		bgColor = M.FrameBg,
+		borderColor = M.BrassGold,
+		topInnerHighlight = true,
 	})
+	ChunkyUI.addBrassCornerBrackets(c, 110)
 
 	local sc = Instance.new("UIScale")
 	sc.Scale = 1
@@ -249,61 +247,132 @@ function LoadingScreenController.show()
 	local function updateCardScale()
 		local cam = workspace.CurrentCamera
 		local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
-		local s = math.min(vp.X / 580, vp.Y / 380)
-		sc.Scale = math.clamp(s, 0.74, 1.06)
+		local s = math.min(vp.X / 600, vp.Y / 390)
+		sc.Scale = math.clamp(s, 0.74, 1.05)
 	end
 	updateCardScale()
 
-	emblemLabel = ChunkyUI.createLabel({
-		name = "HarborEmblem",
-		text = "⚓",
-		size = UDim2.fromOffset(34, 34),
-		position = UDim2.new(0, 14, 0, 10),
-		anchorPoint = Vector2.new(0, 0),
-		textColor = Palette.Colors.HarborBrass,
-		textSize = 26,
-		font = Palette.Fonts.Banner,
-		parent = c,
-		zIndex = 106,
-		stroke = true,
+	-- Wood-plank top header bar
+	local woodHeader = Instance.new("Frame")
+	woodHeader.Name = "WoodHeader"
+	woodHeader.Size = UDim2.new(1, -6, 0, 44)
+	woodHeader.Position = UDim2.fromOffset(3, 3)
+	woodHeader.BackgroundColor3 = M.WoodMid
+	woodHeader.BorderSizePixel = 0
+	woodHeader.ZIndex = 103
+	woodHeader.Parent = c
+	ChunkyUI.applyPixelChrome(woodHeader, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = M.WoodMid,
+		borderColor = M.BrassDark,
+		borderTransparency = 0.2,
 	})
+
+	local anchorWell = Instance.new("Frame")
+	anchorWell.Name = "AnchorWell"
+	anchorWell.Size = UDim2.fromOffset(34, 34)
+	anchorWell.Position = UDim2.new(0, 8, 0.5, 0)
+	anchorWell.AnchorPoint = Vector2.new(0, 0.5)
+	anchorWell.BackgroundColor3 = M.CardDark
+	anchorWell.BorderSizePixel = 0
+	anchorWell.ZIndex = 104
+	anchorWell.Parent = woodHeader
+	ChunkyUI.applyPixelChrome(anchorWell, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = M.CardDark,
+		borderColor = M.BrassGold,
+		borderTransparency = 0.15,
+	})
+	ChunkyUI.attachHudIcon3D(anchorWell, "ZoneMessinaAnchor", UDim2.fromOffset(30, 30), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), 105)
+	emblemBox = anchorWell
 
 	ChunkyUI.createLabel({
 		name = "GameTitle",
-		text = "RUN A FISHING HARBOR",
-		size = UDim2.new(1, -236, 0, 32),
-		position = UDim2.new(0, 52, 0, 11),
+		text = "RUN A HARBOR",
+		size = UDim2.fromOffset(178, 30),
+		position = UDim2.new(0, 50, 0.5, 0),
+		anchorPoint = Vector2.new(0, 0.5),
 		textColor = Color3.fromRGB(255, 246, 214),
 		textSize = 18,
 		font = Palette.Fonts.Banner,
 		xAlign = Enum.TextXAlignment.Left,
-		parent = c,
+		parent = woodHeader,
 		zIndex = 106,
 		stroke = true,
 	})
 
-	-- Prominent SKIP button tucked neatly on the top-right of the lower-third bar (always clickable!)
-	local skipText = if InputMode.isPC() then "SKIP  [SPACE]" else "SKIP  ⏭"
-	skipBtn = ChunkyUI.createGlossyButton({
-		name = "SkipLoadingBtn",
-		text = skipText,
-		size = UDim2.fromOffset(156, 30),
-		position = UDim2.new(1, -14, 0, 11),
-		anchorPoint = Vector2.new(1, 0),
-		color = Palette.Colors.HeaderSky,
-		textSize = 12,
-		parent = c,
-		zIndex = 108,
-		onClick = function()
-			LoadingScreenController.dismiss()
-		end,
+	local edBadge = Instance.new("Frame")
+	edBadge.Name = "EditionBadge"
+	edBadge.Size = UDim2.fromOffset(118, 22)
+	edBadge.Position = UDim2.new(0, 228, 0.5, 0)
+	edBadge.AnchorPoint = Vector2.new(0, 0.5)
+	edBadge.BackgroundColor3 = Color3.fromRGB(48, 34, 18)
+	edBadge.BorderSizePixel = 0
+	edBadge.ZIndex = 105
+	edBadge.Parent = woodHeader
+	ChunkyUI.applyPixelChrome(edBadge, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Color3.fromRGB(48, 34, 18),
+		borderColor = M.BrassGold,
+		borderTransparency = 0.2,
 	})
+	ChunkyUI.createLabel({
+		name = "BadgeTxt",
+		text = "HARBOR EDITION",
+		size = UDim2.fromScale(1, 1),
+		textColor = Color3.fromRGB(255, 224, 128),
+		textSize = 10,
+		font = Palette.Fonts.Title,
+		parent = edBadge,
+		zIndex = 106,
+	})
+
+	-- Prominent stepped-pixel SKIP button
+	local skipText = if InputMode.isPC() then "SKIP  [SPACE]" else "TAP TO SKIP"
+	local skipBtnInst = Instance.new("TextButton")
+	skipBtnInst.Name = "SkipLoadingBtn"
+	skipBtnInst.Size = UDim2.fromOffset(136, 30)
+	skipBtnInst.Position = UDim2.new(1, -10, 0.5, 0)
+	skipBtnInst.AnchorPoint = Vector2.new(1, 0.5)
+	skipBtnInst.BackgroundColor3 = Color3.fromRGB(42, 122, 198)
+	skipBtnInst.BorderSizePixel = 0
+	skipBtnInst.AutoButtonColor = false
+	skipBtnInst.Text = ""
+	skipBtnInst.ZIndex = 107
+	skipBtnInst.Parent = woodHeader
+	ChunkyUI.applyPixelChrome(skipBtnInst, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Color3.fromRGB(42, 122, 198),
+		borderColor = M.ActiveTabBorder,
+		borderTransparency = 0.15,
+		topInnerHighlight = true,
+	})
+	ChunkyUI.createLabel({
+		name = "SkipLbl",
+		text = skipText,
+		size = UDim2.fromScale(1, 1),
+		textColor = Color3.new(1, 1, 1),
+		textSize = 12,
+		font = Palette.Fonts.Title,
+		parent = skipBtnInst,
+		zIndex = 108,
+		stroke = true,
+	})
+	skipBtnInst.Activated:Connect(function()
+		EffectsController.playSound("UiClick")
+		LoadingScreenController.dismiss()
+	end)
+	skipBtn = skipBtnInst
 
 	stageLabel = ChunkyUI.createLabel({
 		name = "StageText",
 		text = "Loading Harbor World & Assets...",
-		size = UDim2.new(1, -96, 0, 20),
-		position = UDim2.new(0, 18, 0, 50),
+		size = UDim2.new(1, -104, 0, 20),
+		position = UDim2.new(0, 18, 0, 54),
 		textColor = Color3.fromRGB(162, 224, 255),
 		textSize = 12,
 		font = Palette.Fonts.Heading,
@@ -317,9 +386,9 @@ function LoadingScreenController.show()
 		name = "PercentText",
 		text = "0%",
 		size = UDim2.fromOffset(64, 20),
-		position = UDim2.new(1, -18, 0, 50),
+		position = UDim2.new(1, -18, 0, 54),
 		anchorPoint = Vector2.new(1, 0),
-		textColor = Palette.Colors.HarborBrass,
+		textColor = M.BrassGold,
 		textSize = 13,
 		font = Palette.Fonts.Banner,
 		xAlign = Enum.TextXAlignment.Right,
@@ -328,22 +397,27 @@ function LoadingScreenController.show()
 		stroke = true,
 	})
 
-	-- Segmented 20-block pixel golden progress bar
+	-- Segmented 20-block Ocean-to-Gold pixel progress bar
 	local track = Instance.new("Frame")
 	track.Name = "ProgressTrack"
 	track.Size = UDim2.new(1, -36, 0, 24)
-	track.Position = UDim2.new(0, 18, 0, 74)
-	track.BackgroundColor3 = Palette.Colors.DarkInnerBg
+	track.Position = UDim2.new(0, 18, 0, 78)
+	track.BackgroundColor3 = M.CardDark
 	track.BorderSizePixel = 0
 	track.ClipsDescendants = true
 	track.ZIndex = 105
 	track.Parent = c
-	ChunkyUI.addStroke(track, 2.2, Palette.Colors.OutlineDark)
+	ChunkyUI.applyPixelChrome(track, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = M.CardDark,
+		borderColor = M.CardBorder,
+	})
 
 	local fill = Instance.new("Frame")
 	fill.Name = "ProgressFill"
 	fill.Size = UDim2.fromScale(0.02, 1)
-	fill.BackgroundColor3 = Palette.Colors.HarborBrass
+	fill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	fill.BorderSizePixel = 0
 	fill.ZIndex = 106
 	fill.Parent = track
@@ -351,23 +425,28 @@ function LoadingScreenController.show()
 
 	local grad = Instance.new("UIGradient")
 	grad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(232, 152, 28)),
-		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(255, 214, 62)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 248, 168)),
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(48, 178, 228)),
+		ColorSequenceKeypoint.new(0.45, Color3.fromRGB(82, 228, 168)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 214, 62)),
 	})
 	grad.Parent = fill
 	ChunkyUI.addPixelProgressSegments(track, 20, 108)
 
-	-- Compact Rotating Harbor Tip box along the bottom edge
-	local tipBox = ChunkyUI.createPanel({
-		name = "TipBox",
-		size = UDim2.new(1, -36, 0, 50),
-		position = UDim2.new(0, 18, 0, 108),
-		bgColor = Palette.Colors.DarkInnerBg,
-		rimColor = Palette.Colors.HeaderSky,
-		strokeThickness = 1.6,
-		parent = c,
-		zIndex = 105,
+	-- Brass-framed Rotating Harbor Tip strip along the bottom edge
+	local tipBox = Instance.new("Frame")
+	tipBox.Name = "TipBox"
+	tipBox.Size = UDim2.new(1, -36, 0, 56)
+	tipBox.Position = UDim2.new(0, 18, 0, 112)
+	tipBox.BackgroundColor3 = M.CardDark
+	tipBox.BorderSizePixel = 0
+	tipBox.ZIndex = 105
+	tipBox.Parent = c
+	ChunkyUI.applyPixelChrome(tipBox, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = M.CardDark,
+		borderColor = M.BrassGold,
+		borderTransparency = 0.25,
 	})
 
 	tipLabel = ChunkyUI.createLabel({
@@ -394,8 +473,8 @@ function LoadingScreenController.show()
 		if bgImageScale then
 			bgImageScale.Scale = 1.0 + math.min(0.075, elapsed * 0.008)
 		end
-		if emblemLabel then
-			emblemLabel.Rotation = math.sin(elapsed * 3.0) * 10
+		if emblemBox then
+			emblemBox.Rotation = math.sin(elapsed * 2.6) * 8
 		end
 		if tipLabel and (now - lastTipAt) >= 3.2 then
 			lastTipAt = now

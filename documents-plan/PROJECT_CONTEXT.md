@@ -14,6 +14,7 @@
 | All questlines, Story NPCs, Dailies & future chapter expansion | [QUESTLINES.md](QUESTLINES.md) | Master reference for Tutorial Steps 1–5, Island 1 (`Harbor Island Story` Ch.1–14), Island 2 (`Messina Trading Co.` Co.1–6), Story NPC directory & strict gating rules, Daily Missions, Bounties, and Future Island/Chapter expansion playbook. |
 | Pre-launch deploy, private IDs, security & future patches | [DEPLOY_PLAN.md](DEPLOY_PLAN.md) | Creator Dashboard IDs checklist (`Monetization.luau`, `Badges.luau`), Studio API settings, security hardening status, QA checklist, Patch 1.1 Trading System roadmap. |
 | UX principles & mobile/PC visual rules | [design.md](design.md) | Existing harbor UX/UI design principles (3 UI layers, world-first clutter rules, thumb zones, safe areas). |
+| Reusable UI components, popups, toasts, world signboards | [UI_COMPONENTS_ARCHITECTURE.md](UI_COMPONENTS_ARCHITECTURE.md) | Wood-and-Brass component registry (`SidePanel`, `createWoodBrassPopup`, `createActionButton`, `createToastRibbon`, `PropKit.createWorldSignboard`), layering map & anti-patterns. |
 
 ---
 
@@ -22,12 +23,12 @@
 - **Game**: *Run a Fishing Harbor* (Roblox Studio PlaceId `70466078919256`, UniverseId `10780718902`).
 - **Language**: Strict Luau (`--!strict`) synced live via **Rojo 7.7.1**.
 - **Rojo Tree (`default.project.json`)**:
-  - `src/shared` → `ReplicatedStorage.Shared` (`Config/`, `Util/`, `Util/FishModels/`, `Util/HudIconModels/` [44 modular 3D icons incl. `Bag`/`Index`/`Quests`/`Plot`/`Ranks`/`Setup` + `SolarSurgeBolt`], `Util/PropModels/` [10 reusable prop modules incl. `TitleCrest`, `FishTankStage`, `QuestDiorama` + `PropKit`], `Net.luau`)
+  - `src/shared` → `ReplicatedStorage.Shared` (`Config/`, `Util/`, `Util/FishModels/`, `Util/HudIconModels/` [44 modular 3D icons incl. `Bag`/`Index`/`Quests`/`Plot`/`Ranks`/`Setup` + `SolarSurgeBolt`], `Util/PropModels/` [14 reusable prop modules incl. `ShopPedestal`, `VipCrown`, `OfflineHourglass`, `TrawlNetProp`, `TitleCrest`, `FishTankStage`, `QuestDiorama` + `PropKit`], `Net.luau`)
   - `src/server` → `ServerScriptService.Server` (`init.server.luau`, `Services/`, `Util/RateLimiter.luau`)
   - `src/client` → `StarterPlayer.StarterPlayerScripts.Client` (`init.client.luau`, `State.luau`, `Controllers/`, `UI/`)
   - `tests/HarborTests.spec.luau` → `ServerStorage.Tests` (via `test.project.json`)
 - **Workspace Settings**: `StreamingEnabled = true`, `Lighting.Technology = ShadowMap`.
-- **Module Counts**: `26` server services (`25` booted incl. `ChestService`, `MessinaService` + `RollService`; `FusionService` retired — mutated fish are strictly sea-only!), `23` client controllers (incl. `ChestController`), `8` UI helpers, `20` shared configs (incl. `Progression.luau`, `Stations.luau`), **`36` MagicaVoxel fish blueprints (`37` creatures incl. Ocean/Stalker Great White Shark — 100% complete!)**, `15` shared utils (incl. `IconVoxelKit.luau`, `MarketStallBuilder.luau`, `WorldCycleMath.luau`, `WhirlpoolMath.luau`), plus `tools/pacing_sim.py` economy simulator & `tests/HarborTests.spec.luau`.
+- **Module Counts**: `26` server services (`25` booted incl. `ChestService`, `MessinaService` + `RollService`; `FusionService` retired — mutated fish are strictly sea-only!), `24` client controllers (incl. `ShopController`, `ChestController`), `8` UI helpers, `20` shared configs (incl. `Progression.luau`, `Stations.luau`), **`36` MagicaVoxel fish blueprints (`37` creatures incl. Ocean/Stalker Great White Shark — 100% complete!)**, `15` shared utils (incl. `IconVoxelKit.luau`, `MarketStallBuilder.luau`, `WorldCycleMath.luau`, `WhirlpoolMath.luau`), plus `tools/pacing_sim.py` economy simulator & `tests/HarborTests.spec.luau`.
 
 ---
 

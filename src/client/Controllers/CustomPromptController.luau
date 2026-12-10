@@ -18,6 +18,7 @@ local Format = require(Shared.Util.Format)
 local Palette = require(Shared.Config.Palette)
 
 local State = require(script.Parent.Parent.State)
+local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local InputMode = require(script.Parent.Parent.UI.InputMode)
 local UIState = require(script.Parent.Parent.UI.UIState)
 
@@ -265,7 +266,7 @@ local function pulseKeycap(pressed: boolean)
 		TweenService:Create(
 			activeKeyBox,
 			TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ BackgroundColor3 = if pressed then Palette.Colors.CardHoverBg else Palette.Colors.DarkCardBg }
+			{ BackgroundColor3 = if pressed then Color3.fromRGB(242, 184, 48) else Palette.HarborModal.CardDark }
 		):Play()
 	end
 end
@@ -293,12 +294,12 @@ local function showCustomPrompt(prompt: ProximityPrompt, inputType: Enum.Proximi
 		elseif isTouch then "TAP"
 		else (prompt.KeyboardKeyCode.Name ~= "" and prompt.KeyboardKeyCode.Name or "E")
 
-	-- Compact Dark Voxel 0px double-bordered interaction box projected cleanly into ScreenGui
+	-- Wood-and-Brass Stepped-Pixel Interaction Tag projected cleanly into ScreenGui
 	local card = Instance.new("TextButton")
 	card.Name = "ModernPromptCard"
-	card.Size = UDim2.fromOffset(196, 50)
+	card.Size = UDim2.fromOffset(208, 54)
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
-	card.BackgroundColor3 = Palette.Colors.DarkPanelBg
+	card.BackgroundColor3 = Palette.HarborModal.CardDark
 	card.BackgroundTransparency = 0
 	card.BorderSizePixel = 0
 	card.Text = ""
@@ -307,62 +308,49 @@ local function showCustomPrompt(prompt: ProximityPrompt, inputType: Enum.Proximi
 	card.Parent = promptScreenGui
 	positionPromptCard(card, adornee)
 
-	local cardStroke = Instance.new("UIStroke")
-	cardStroke.Thickness = 2.4
-	cardStroke.Color = Palette.Colors.OutlineDark
-	cardStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	cardStroke.LineJoinMode = Enum.LineJoinMode.Miter
-	cardStroke.Parent = card
-
-	local innerCard = Instance.new("Frame")
-	innerCard.Name = "PixelInner"
-	innerCard.Size = UDim2.new(1, -6, 1, -6)
-	innerCard.Position = UDim2.fromOffset(3, 3)
-	innerCard.BackgroundTransparency = 1
-	innerCard.ZIndex = 16
-	innerCard.Parent = card
-	local innerStroke = Instance.new("UIStroke")
-	innerStroke.Thickness = 1.4
-	innerStroke.Color = Palette.Colors.PixelBorder
-	innerStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	innerStroke.LineJoinMode = Enum.LineJoinMode.Miter
-	innerStroke.Parent = innerCard
+	ChunkyUI.applyPixelChrome(card, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.HarborModal.CardDark,
+		borderColor = Palette.HarborModal.BrassGold,
+		topInnerHighlight = true,
+	})
+	ChunkyUI.addBrassCornerBrackets(card, 20)
 
 	-- Crisp compact square voxel keycap well on left
 	local circle = Instance.new("Frame")
 	circle.Name = "KeyCircle"
-	circle.Size = UDim2.fromOffset(34, 34)
-	circle.Position = UDim2.new(0, 8, 0.5, 0)
+	circle.Size = UDim2.fromOffset(36, 36)
+	circle.Position = UDim2.new(0, 9, 0.5, 0)
 	circle.AnchorPoint = Vector2.new(0, 0.5)
-	circle.BackgroundColor3 = Palette.Colors.DarkInnerBg
+	circle.BackgroundColor3 = Color3.fromRGB(16, 22, 34)
 	circle.BorderSizePixel = 0
 	circle.ZIndex = 17
 	circle.Parent = card
-
-	local circleStroke = Instance.new("UIStroke")
-	circleStroke.Thickness = 1.8
-	circleStroke.Color = Palette.Colors.OutlineDark
-	circleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	circleStroke.LineJoinMode = Enum.LineJoinMode.Miter
-	circleStroke.Parent = circle
+	ChunkyUI.applyPixelChrome(circle, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Color3.fromRGB(16, 22, 34),
+		borderColor = Palette.Colors.OutlineDark,
+	})
 
 	-- Crisp gold-framed square keycap inside the well
 	local keyBox = Instance.new("Frame")
 	keyBox.Name = "KeyCap"
-	keyBox.Size = UDim2.fromOffset(if isTouch then 28 else 24, 24)
+	keyBox.Size = UDim2.fromOffset(if isTouch then 30 else 26, 26)
 	keyBox.Position = UDim2.fromScale(0.5, 0.5)
 	keyBox.AnchorPoint = Vector2.new(0.5, 0.5)
-	keyBox.BackgroundColor3 = Palette.Colors.DarkCardBg
+	keyBox.BackgroundColor3 = Palette.HarborModal.CardDark
 	keyBox.BorderSizePixel = 0
 	keyBox.ZIndex = 18
 	keyBox.Parent = circle
-
-	local keyStroke = Instance.new("UIStroke")
-	keyStroke.Thickness = 1.8
-	keyStroke.Color = Palette.Colors.HarborBrass
-	keyStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	keyStroke.LineJoinMode = Enum.LineJoinMode.Miter
-	keyStroke.Parent = keyBox
+	ChunkyUI.applyPixelChrome(keyBox, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.HarborModal.CardDark,
+		borderColor = Palette.HarborModal.BrassGold,
+		topInnerHighlight = true,
+	})
 
 	local keyScale = Instance.new("UIScale")
 	keyScale.Scale = 1

@@ -80,6 +80,96 @@ function RodToolService.buildRodTool(rodId: string, rodLevel: number?): Tool
 	return RodModelBuilder.buildRodTool(rodId, rodLevel or 1)
 end
 
+local function setBackHolsterVisible(holster: Model, visible: boolean)
+	holster:SetAttribute("ShouldShow", visible)
+	for _, d in ipairs(holster:GetDescendants()) do
+		if d:IsA("BasePart") then
+			if d.Name == "Handle" then
+				d.Transparency = 1
+			else
+				local baseT = d:GetAttribute("_BaseTrans")
+				if type(baseT) ~= "number" then
+					baseT = d.Transparency
+					d:SetAttribute("_BaseTrans", baseT)
+				end
+				d.Transparency = if visible then (baseT :: number) else 1
+			end
+		elseif d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Trail") then
+			d.Enabled = visible
+		elseif d:IsA("PointLight") then
+			d.Enabled = visible
+		end
+	end
+end
+
+function RodToolService.syncBackHolsterRod(player: Player)
+	local character = player.Character
+	if not character then
+		return
+	end
+	local data = DataService.get(player)
+	if not data then
+		return
+	end
+
+	local showSetting = (data.settings == nil) or (data.settings.showBackRod ~= false)
+	local existing = character:FindFirstChild("BackHolsteredRod")
+	if not showSetting then
+		if existing then
+			existing:Destroy()
+		end
+		return
+	end
+
+	local torso = (character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso")) :: BasePart?
+	if not torso then
+		return
+	end
+
+	local rodId = tostring(data.equippedRod or "StarterRod")
+	local rodLevel = DataService.getRodLevel(data, rodId)
+	local heldTool = character:FindFirstChildOfClass("Tool")
+	local holdingRod = (heldTool ~= nil and heldTool:GetAttribute("RodId") ~= nil)
+
+	local holster: Model? = if existing and existing:IsA("Model") then existing else nil
+	if holster then
+		if holster:GetAttribute("RodId") ~= rodId or holster:GetAttribute("RodLevel") ~= rodLevel then
+			holster:Destroy()
+			holster = nil
+		end
+	end
+
+	if not holster then
+		local built = RodModelBuilder.buildBackHolsterModel(rodId, rodLevel)
+		local primary = built.PrimaryPart
+		if not primary then
+			built:Destroy()
+			return
+		end
+		-- Diagonal sword-style back mount: grip rises behind right shoulder (+X, +Y), tip angles past left hip (-X, -Y)
+		-- Note: rod blank extends along local -Z from Handle, so pitching -90° + rolling/yawing angles it diagonally!
+		local backOffset = CFrame.new(0.18, 0.32, 0.60)
+			* CFrame.Angles(0, 0, math.rad(-36))
+			* CFrame.Angles(math.rad(-82), math.rad(10), 0)
+		built:PivotTo(torso.CFrame * backOffset)
+		built.Parent = character
+
+		local joint = Instance.new("Motor6D")
+		joint.Name = "BackRodJoint"
+		joint.Part0 = torso
+		joint.Part1 = primary
+		joint.C0 = backOffset
+		joint.C1 = CFrame.new()
+		joint.Parent = torso
+
+		holster = built
+	end
+
+	if holster then
+		setBackHolsterVisible(holster, not holdingRod)
+	end
+end
+
 local function clearHandTools(player: Player)
 	local character = player.Character
 	local backpack = player:FindFirstChildOfClass("Backpack")
@@ -375,6 +465,7 @@ function RodToolService.giveEquippedRod(player: Player, playUpgradeBurst: boolea
 					end)
 				end
 			end
+			RodToolService.syncBackHolsterRod(player)
 			return
 		end
 	end
@@ -382,6 +473,11 @@ function RodToolService.giveEquippedRod(player: Player, playUpgradeBurst: boolea
 	if backpack then
 		tool.Parent = backpack
 	end
+end
+
+function RodToolService.giveEquippedRodAndSync(player: Player, playUpgradeBurst: boolean?)
+	RodToolService.giveEquippedRod(player, playUpgradeBurst)
+	RodToolService.syncBackHolsterRod(player)
 end
 
 function RodToolService.equipFlexFish(player: Player, fishUid: string): boolean
@@ -413,12 +509,14 @@ function RodToolService.equipFlexFish(player: Player, fishUid: string): boolean
 		if humanoid then
 			tool.Parent = backpack or player
 			humanoid:EquipTool(tool)
+			RodToolService.syncBackHolsterRod(player)
 			return true
 		end
 	end
 	if backpack then
 		tool.Parent = backpack
 	end
+	RodToolService.syncBackHolsterRod(player)
 	return true
 end
 
@@ -429,6 +527,7 @@ function RodToolService.unequipHandTools(player: Player)
 		hum:UnequipTools()
 	end
 	clearHandTools(player)
+	RodToolService.syncBackHolsterRod(player)
 end
 
 function RodToolService.Init()
@@ -458,6 +557,7 @@ function RodToolService.Init()
 				task.defer(RodToolService.giveEquippedRod, player)
 			end
 		end
+		task.defer(RodToolService.syncBackHolsterRod, player)
 	end)
 
 	Net.get("EquipFlexItem").OnServerEvent:Connect(function(player, slotKind, fishUid)
@@ -580,6 +680,7 @@ function RodToolService.Start()
 			task.wait(0.25)
 			if DataService.get(player) then
 				RodToolService.giveEquippedRod(player)
+				RodToolService.syncBackHolsterRod(player)
 			end
 		end)
 	end

@@ -365,6 +365,9 @@ function PcHotbarController.Init()
 				cur.execute()
 			end
 		elseif kc == Enum.KeyCode.Escape then
+			if Players.LocalPlayer and Players.LocalPlayer:GetAttribute("_ShopOverlayOpen") == true then
+				return
+			end
 			UIState.closeMenu()
 		end
 	end)
