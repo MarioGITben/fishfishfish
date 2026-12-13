@@ -33,6 +33,7 @@ local FishConfig = require(Shared.Config.Fish)
 local RarityConfig = require(Shared.Config.Rarity)
 local QuestConfig = require(Shared.Config.Quest)
 local NpcsConfig = require(Shared.Config.Npcs)
+local ItemsConfig = require(Shared.Config.Items)
 local Progression = require(Shared.Config.Progression)
 local PerfConfig = require(Shared.Config.PerfConfig)
 local WeatherConfig = require(Shared.Config.Weather)
@@ -1063,6 +1064,7 @@ local function rebuildMissionsPanel(state: any)
 		DirectorLorenzo = "Director Lorenzo",
 		KeeperElena = "Keeper Elena",
 		ExplorerSofia = "Explorer Sofia",
+		OldExplorerRemo = "Old Explorer Remo",
 	}
 	local function matchesMissionQuery(haystack: string): boolean
 		if searchQ == "" then
@@ -1373,6 +1375,14 @@ local function rebuildMissionsPanel(state: any)
 					{ label = "⭐ XP", value = tostring(q.rewardXp) .. " XP", color = Color3.fromRGB(168, 226, 255) },
 					{ label = "🦪 Pearls", value = "+" .. tostring(q.rewardPearls), color = Color3.fromRGB(224, 182, 255) },
 				}
+				if type(q.rewardItemId) == "string" and ItemsConfig.ById[q.rewardItemId] then
+					local itemDef = ItemsConfig.ById[q.rewardItemId]
+					table.insert(rwList, {
+						label = "🔥 Item",
+						value = itemDef.displayName,
+						color = Color3.fromRGB(255, 198, 92),
+					})
+				end
 				local lockHint = if storyBlockedByTut
 					then "Complete Beginner Tutorial first"
 					elseif idx > curIdx then string.format("Complete %s.%d first", if isStory then "Ch" else "Co", idx - 1)
@@ -3567,10 +3577,15 @@ local function updateHud(state: any)
 		if not sideQuestFrame or #sideQuestRows < 4 then
 			return
 		end
-		if not State.isSynced() then
+		local syncedNow = State.isSynced()
+		local snapNow = UIState.get()
+		local hudHiddenNow = snapNow.hudHidden or (Players.LocalPlayer:GetAttribute("_DrivingHudHidden") == true)
+		local mobileReelingFocus = (not InputMode.isPC()) and snapNow.isFishing
+		if not syncedNow then
 			sideQuestFrame.Visible = false
 			return
 		end
+		sideQuestFrame.Visible = (not mobileReelingFocus) and (not hudHiddenNow)
 		local claimReadyCount = HudController.getClaimableMissionCount(state)
 		if sideQuestClaimBadge then
 			sideQuestClaimBadge.Visible = sideQuestCollapsed and (claimReadyCount > 0)
@@ -3683,7 +3698,7 @@ local function updateHud(state: any)
 						headerText = "HARBOR QUEST",
 						headerColor = Palette.HudGlass.QuestMainGold,
 						id = "sq_talk_" .. sq.id,
-						objRich = string.format('<font color="#FFE066"><b>💬 Talk to %s</b></font>', npcName),
+						objRich = string.format('<font color="#FFE066"><b>Ch.%d.1 Talk to %s</b></font>', sq.chapter, npcName),
 						rewardRichOverride = string.format('<font color="#9FE3FF">Ch.%d: <b>%s</b></font>', sq.chapter, sq.shortTitle),
 						barColor = Palette.HarborModal.BrassGold,
 						frac = 0.08,
@@ -3696,12 +3711,15 @@ local function updateHud(state: any)
 						progressKey = sq.id .. ":Talk",
 					})
 				else
+					local sqCode = if (sq.requiresNpcTalkFirst ~= false and type(sq.npcId) == "string")
+						then string.format("Ch.%d.2", sq.chapter)
+						else string.format("Ch.%d", sq.chapter)
 					table.insert(mainSlots, {
 						questlineId = "HarborStory",
 						headerText = "HARBOR QUEST",
 						headerColor = Palette.HudGlass.QuestMainGold,
 						id = "sq_" .. sq.id,
-						objRich = string.format('<font color="#FFD44A"><b>Ch.%d %s</b></font> (%d/%d)', sq.chapter, sq.shortTitle, sqProg, sqTarget),
+						objRich = string.format('<font color="#FFD44A"><b>%s %s</b></font> (%d/%d)', sqCode, sq.shortTitle, sqProg, sqTarget),
 						barColor = if sqReady then Color3.fromRGB(78, 236, 126) else Color3.fromRGB(255, 206, 74),
 						frac = math.clamp(sqProg / math.max(1, sqTarget), 0, 1),
 						ready = sqReady,
@@ -3763,7 +3781,7 @@ local function updateHud(state: any)
 						headerText = "MESSINA QUEST",
 						headerColor = Color3.fromRGB(84, 220, 255),
 						id = "cq_talk_" .. cq.id,
-						objRich = string.format('<font color="#FFE066"><b>💬 Talk to %s</b></font>', npcName),
+						objRich = string.format('<font color="#FFE066"><b>Co.%d.1 Talk to %s</b></font>', cq.chapter, npcName),
 						rewardRichOverride = string.format('<font color="#9FE3FF">Co.%d: <b>%s</b></font>', cq.chapter, cq.shortTitle),
 						barColor = Palette.HarborModal.BrassGold,
 						frac = 0.08,
@@ -3776,12 +3794,15 @@ local function updateHud(state: any)
 						progressKey = cq.id .. ":Talk",
 					})
 				else
+					local cqCode = if (cq.requiresNpcTalkFirst ~= false and type(cq.npcId) == "string")
+						then string.format("Co.%d.2", cq.chapter)
+						else string.format("Co.%d", cq.chapter)
 					table.insert(mainSlots, {
 						questlineId = "MessinaCompany",
 						headerText = "MESSINA QUEST",
 						headerColor = Color3.fromRGB(84, 220, 255),
 						id = "cq_" .. cq.id,
-						objRich = string.format('<font color="#54DCFF"><b>Co.%d %s</b></font> (%d/%d)', cq.chapter, cq.shortTitle, cqProg, cqTarget),
+						objRich = string.format('<font color="#54DCFF"><b>%s %s</b></font> (%d/%d)', cqCode, cq.shortTitle, cqProg, cqTarget),
 						barColor = if cqReady then Color3.fromRGB(78, 236, 126) else Color3.fromRGB(72, 212, 255),
 						frac = math.clamp(cqProg / math.max(1, cqTarget), 0, 1),
 						ready = cqReady,
@@ -3866,7 +3887,7 @@ local function updateHud(state: any)
 					frac = math.clamp(frac, 0, 1),
 					ready = ready,
 					money = QuestConfig.getScaledMissionMoney(m.rewardMoney, curLvlMiss),
-					xp = m.rewardXp or 0,
+					xp = QuestConfig.getScaledMissionXp(m.rewardXp or 0, curLvlMiss),
 					pearls = m.rewardPearls,
 					rewardRichOverride = if dailyFinished then '<font color="#FFD44A"><b>Daily Done!</b></font>' else nil,
 					barColor = if dailyFinished then Palette.Colors.HeaderGold else nil,
@@ -4530,9 +4551,8 @@ function HudController.Init()
 			end
 			local acRem = math.max(0, (tonumber(st.autoCollectExpiresAt) or 0) - State.getServerNow())
 			if acRem <= 0 then
-				QuestController.showQuartermasterGuide()
 				ToastQueue.push({
-					text = "⚡ No active Auto-Idle Pass! Follow the gold arrow to your Harbor Quartermaster to buy a 1h / 4h / 8h pass.",
+					text = "⚡ No active Auto-Idle Boost! Visit your Harbor Quartermaster on your plot to buy a 1h / 4h / 12h boost.",
 					color = Palette.Colors.HarborBrass,
 					duration = 3.2,
 					mergeKey = "AutoIdleInfo",
@@ -4572,12 +4592,9 @@ function HudController.Init()
 		onClick = function()
 			local st = State.get()
 			local offCap = math.max(2, math.floor(tonumber(st.offlineCapHours) or 2))
-			if offCap < 4 then
-				QuestController.showShopGuide()
-			end
 			local msg = if offCap >= 4
 				then "⏱ Offline Cap: 4h (MAX) — Auto Rods & Harbor Trawl Net earn up to 4h while you're offline!"
-				else string.format("⏱ Offline Cap: %dh — Follow the green arrow to the Harbor Shop (Net & Offline tab) to upgrade!", offCap)
+				else string.format("⏱ Offline Cap: %dh — Visit the Harbor Shop (Net & Offline tab) to upgrade!", offCap)
 			ToastQueue.push({
 				text = msg,
 				color = Palette.Colors.HeaderSky,
@@ -5591,6 +5608,7 @@ function HudController.Init()
 
 	local function applyInputLayout()
 		local snap = UIState.get()
+		local synced = State.isSynced()
 		local isPC = InputMode.isPC()
 		if steerSensCard then
 			steerSensCard.Visible = InputMode.isTouch()

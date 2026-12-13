@@ -5540,6 +5540,52 @@ function EffectsController.Init()
 	for _, inst in ipairs(CollectionService:GetTagged("RodBodyPulseRing")) do trackRodPulseRing(inst) end
 	for _, inst in ipairs(CollectionService:GetTagged("RodBodyArc")) do trackRodBodyArc(inst) end
 
+	local torchLightSet: { [PointLight]: { part: BasePart, baseB: number, baseRange: number, mazeRange: number, phase: number } } = {}
+	local torchEmberSet: { [ParticleEmitter]: { part: BasePart } } = {}
+	local torchFlameTipSet: { [Motor6D]: { baseC0: CFrame, phase: number } } = {}
+
+	local function trackTorchLight(inst: Instance)
+		if inst:IsA("PointLight") and inst.Parent and inst.Parent:IsA("BasePart") then
+			torchLightSet[inst] = {
+				part = inst.Parent,
+				baseB = tonumber(inst:GetAttribute("BaseBrightness")) or inst.Brightness,
+				baseRange = tonumber(inst:GetAttribute("BaseRange")) or inst.Range,
+				mazeRange = tonumber(inst:GetAttribute("MazeRange")) or 38,
+				phase = math.random() * math.pi * 2,
+			}
+		end
+	end
+	local function trackTorchEmbers(inst: Instance)
+		if inst:IsA("ParticleEmitter") then
+			local p = inst:FindFirstAncestorWhichIsA("BasePart")
+			if p then
+				torchEmberSet[inst] = { part = p }
+			end
+		end
+	end
+	local function trackTorchFlameTip(inst: Instance)
+		if inst:IsA("Motor6D") then
+			torchFlameTipSet[inst] = { baseC0 = inst.C0, phase = math.random() * math.pi * 2 }
+		end
+	end
+
+	for _, inst in ipairs(CollectionService:GetTagged("HeldTorchLight")) do trackTorchLight(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("HeldTorchEmbers")) do trackTorchEmbers(inst) end
+	for _, inst in ipairs(CollectionService:GetTagged("HeldTorchFlameTip")) do trackTorchFlameTip(inst) end
+
+	CollectionService:GetInstanceAddedSignal("HeldTorchLight"):Connect(trackTorchLight)
+	CollectionService:GetInstanceRemovedSignal("HeldTorchLight"):Connect(function(inst)
+		if inst:IsA("PointLight") then torchLightSet[inst] = nil end
+	end)
+	CollectionService:GetInstanceAddedSignal("HeldTorchEmbers"):Connect(trackTorchEmbers)
+	CollectionService:GetInstanceRemovedSignal("HeldTorchEmbers"):Connect(function(inst)
+		if inst:IsA("ParticleEmitter") then torchEmberSet[inst] = nil end
+	end)
+	CollectionService:GetInstanceAddedSignal("HeldTorchFlameTip"):Connect(trackTorchFlameTip)
+	CollectionService:GetInstanceRemovedSignal("HeldTorchFlameTip"):Connect(function(inst)
+		if inst:IsA("Motor6D") then torchFlameTipSet[inst] = nil end
+	end)
+
 	CollectionService:GetInstanceAddedSignal("PrismaticRodNeon"):Connect(trackPrismNeon)
 	CollectionService:GetInstanceRemovedSignal("PrismaticRodNeon"):Connect(function(inst)
 		if inst:IsA("BasePart") then prismNeonSet[inst] = nil end
@@ -5869,6 +5915,79 @@ function EffectsController.Init()
 						if info.starRoot and info.starRoot.Parent then
 							info.starRoot.Rotation = (tNow * (if isLocalRod and bobberIsBiting then 78 else 28) + info.phase * 40) % 360
 						end
+					end
+				end
+			end
+		end
+
+		-- 2C. Optimized PerfTier-Scaled Held Torch Lighting, Flicker & Embers
+		local inMaze = tostring(Lighting:GetAttribute("_ActiveMaze") or "") ~= ""
+		local isNight = workspace:GetAttribute("IsNightTide") == true
+		local isFP = Lighting:GetAttribute("_FirstPersonView") == true
+		local lightMaxDist = perfSpec.lightMaxDist or 145
+		local rangeScale = if perfTier >= 3 then 0.75 elseif perfTier == 2 then 0.88 else 1.0
+		local emberRate = if perfTier >= 3 then 0 elseif perfTier == 2 then 3 elseif perfTier == 1 then 6 else 8
+
+		for light, info in pairs(torchLightSet) do
+			if not light.Parent or not info.part.Parent then
+				torchLightSet[light] = nil
+			elseif light:IsDescendantOf(workspace) then
+				local isLocal = localChar ~= nil and light:IsDescendantOf(localChar)
+				local d = if camPos and not isLocal then (camPos - info.part.Position).Magnitude else 0
+				if not isLocal and d > lightMaxDist then
+					if light.Enabled then
+						light.Enabled = false
+					end
+				else
+					if not light.Enabled then
+						light.Enabled = true
+					end
+					if isLocal or d <= 60 or halfRatePass then
+						local tgtRange = (if inMaze or isNight then info.mazeRange else info.baseRange) * rangeScale
+						local tgtBright = info.baseB * (if inMaze then 1.18 elseif isNight then 1.08 else 0.92)
+						if perfTier < 3 then
+							local flicker = 1 + math.sin(tNow * 11.5 + info.phase) * 0.05 + math.sin(tNow * 19.3 + info.phase * 1.7) * 0.03
+							tgtBright *= flicker
+						end
+						light.Range = tgtRange
+						light.Brightness = tgtBright
+					end
+				end
+			end
+		end
+
+		for emitter, info in pairs(torchEmberSet) do
+			if not emitter.Parent or not info.part.Parent then
+				torchEmberSet[emitter] = nil
+			elseif emitter:IsDescendantOf(workspace) then
+				local isLocal = localChar ~= nil and emitter:IsDescendantOf(localChar)
+				local d = if camPos and not isLocal then (camPos - info.part.Position).Magnitude else 0
+				if (isLocal and isFP) or (not isLocal and d > maxFxDist) then
+					if emitter.Rate ~= 0 then
+						emitter.Rate = 0
+					end
+				elseif emitter.Rate ~= emberRate then
+					emitter.Rate = emberRate
+				end
+			end
+		end
+
+		if perfTier < 3 then
+			for joint, info in pairs(torchFlameTipSet) do
+				if not joint.Parent then
+					torchFlameTipSet[joint] = nil
+				elseif joint:IsDescendantOf(workspace) then
+					local isLocal = localChar ~= nil and joint:IsDescendantOf(localChar)
+					local p0 = joint.Part0
+					local d = if camPos and p0 and not isLocal then (camPos - p0.Position).Magnitude else 0
+					if isLocal or (d <= maxFxDist and (d <= 60 or halfRatePass)) then
+						joint.C0 = info.baseC0
+							* CFrame.new(
+								math.sin(tNow * 9 + info.phase) * 0.025,
+								math.sin(tNow * 13 + info.phase) * 0.04,
+								math.cos(tNow * 8 + info.phase) * 0.025
+							)
+							* CFrame.Angles(0, tNow * 2.2 + info.phase, 0)
 					end
 				end
 			end

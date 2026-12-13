@@ -11,14 +11,12 @@ local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
 local StationsConfig = require(Shared.Config.Stations)
 local ShopPreviewBuilder = require(Shared.Util.ShopPreviewBuilder)
-local WaypointsConfig = require(Shared.Config.Waypoints)
 
 local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local SidePanel = require(script.Parent.Parent.UI.SidePanel)
 local UIState = require(script.Parent.Parent.UI.UIState)
 local EffectsController = require(script.Parent.EffectsController)
-local QuestController = require(script.Parent.QuestController)
 
 local localPlayer = Players.LocalPlayer
 
@@ -26,19 +24,14 @@ local TeleportController = {}
 
 local panel: SidePanel.SidePanelHandle
 local listScroll: ScrollingFrame
-local merchantScroll: ScrollingFrame
 local distLabels: { [string]: TextLabel } = {}
-local merchantDistLabels: { [string]: TextLabel } = {}
 local stationCards: { [string]: { frame: GuiObject, setSelected: (boolean) -> (), goBtn: TextButton, lockPill: TextLabel } } = {}
-local merchantCards: { [string]: { frame: Frame, hay: string, minLevel: number, category: string } } = {}
 local selectedStationId = "MyPlot"
 local activeRegion: StationsConfig.RegionId = "Harbor"
-local activeTravelTab: "Stations" | "Merchants" = "Stations"
 local searchQuery = ""
 
 local stationsHdrLbl: TextLabel? = nil
 local noteTextLbl: TextLabel? = nil
-local tabStationsBtnRef: TextButton? = nil
 local previewActivePill: TextLabel? = nil
 local previewVp: ViewportFrame? = nil
 local previewTitleLbl: TextLabel? = nil
@@ -66,58 +59,6 @@ local function getStationWorldPos(stationId: string): Vector3
 		end
 	end
 	return info.fallbackPos
-end
-
-local function getWaypointWorldPos(wp: WaypointsConfig.WaypointSpec): Vector3
-	local tName = wp.targetName
-	if string.sub(tName, 1, 5) == "Plot:" then
-		local pName = string.sub(tName, 6)
-		local ownPlot = State.getOwnPlotModel()
-		if pName == "BagMerchant" then
-			local ownId = State.getPlotId()
-			local visRoot = workspace:FindFirstChild("ClientPlotVisuals")
-			local plotVis = if visRoot and ownId > 0 then visRoot:FindFirstChild("PlotVisual_" .. tostring(ownId)) else nil
-			local bm = if plotVis then plotVis:FindFirstChild("BagMerchantNpc") else nil
-			if bm then
-				local pp = bm:FindFirstChild("MerchantPromptAnchor", true) or bm:FindFirstChildWhichIsA("BasePart", true)
-				if pp and pp:IsA("BasePart") then
-					return pp.Position
-				end
-			end
-		end
-		if ownPlot then
-			local found = ownPlot:FindFirstChild(pName, true)
-			if found and found:IsA("BasePart") then
-				return found.Position
-			elseif found and found:IsA("Model") then
-				return found:GetPivot().Position
-			end
-		end
-	elseif string.sub(tName, 1, 11) == "Shipwright:" then
-		local dockId = string.sub(tName, 12)
-		local swFolder = workspace:FindFirstChild("ShipwrightNpcs")
-		local m = if swFolder then swFolder:FindFirstChild(dockId) else nil
-		if m and m:IsA("Model") then
-			return m:GetPivot().Position
-		end
-	elseif string.sub(tName, 1, 4) == "Npc:" then
-		local npcId = string.sub(tName, 5)
-		for _, fn in ipairs({ "HarborNpcs", "MessinaNpcs" }) do
-			local f = workspace:FindFirstChild(fn)
-			local m = if f then f:FindFirstChild(npcId) else nil
-			if m and m:IsA("Model") then
-				return m:GetPivot().Position
-			end
-		end
-	else
-		local lm = workspace:FindFirstChild(tName, true)
-		if lm and lm:IsA("BasePart") then
-			return lm.Position
-		elseif lm and lm:IsA("Model") then
-			return lm:GetPivot().Position
-		end
-	end
-	return wp.fallbackPos
 end
 
 local function getStationLockReason(st: StationsConfig.StationInfo): ("Level" | "Discovery" | nil)
@@ -171,26 +112,6 @@ local function refreshDistances()
 				local d = math.floor((getStationWorldPos(st.id) - hrp.Position).Magnitude)
 				lbl.Text = if d < 18 then ("📍 Nearby • " .. tostring(d) .. "m") else string.format("📍 %dm away", d)
 				lbl.TextColor3 = if d < 18 then Color3.fromRGB(116, 236, 146) else Color3.fromRGB(134, 218, 255)
-			else
-				lbl.Text = "📍 Ready"
-			end
-		end
-	end
-	for _, wp in ipairs(WaypointsConfig.List) do
-		local card = merchantCards[wp.id]
-		if card then
-			card.frame.Visible = (pLvl >= wp.minLevel) and (searchQuery == "" or string.find(card.hay, searchQuery, 1, true) ~= nil)
-			if activeRegion == "Messina" then
-				card.frame.LayoutOrder = if card.category == "MessinaNpc" then 1 else 20
-			else
-				card.frame.LayoutOrder = if card.category == "MessinaNpc" then 20 else 1
-			end
-		end
-		local lbl = merchantDistLabels[wp.id]
-		if lbl then
-			if hrp then
-				local d = math.floor((getWaypointWorldPos(wp) - hrp.Position).Magnitude)
-				lbl.Text = if d < 18 then ("📍 Nearby (" .. tostring(d) .. "m)") elseif d >= 1000 then string.format("📍 %.1fkm", d / 1000) else string.format("📍 %dm away", d)
 			else
 				lbl.Text = "📍 Ready"
 			end
@@ -278,17 +199,8 @@ local function filterStations()
 	if panel and panel.headerBadgeLabel then
 		panel.headerBadgeLabel.Text = "Fast Travel • " .. tostring(activeCount) .. " Stations"
 	end
-	if tabStationsBtnRef then
-		tabStationsBtnRef.Text = "🏝 STATIONS (" .. tostring(activeCount) .. ")"
-	end
 	if stationsHdrLbl then
 		stationsHdrLbl.Text = "CONNECTED STATIONS (" .. tostring(activeCount) .. ")"
-	end
-	for _, wp in ipairs(WaypointsConfig.List) do
-		local card = merchantCards[wp.id]
-		if card then
-			card.frame.Visible = (pLvl >= wp.minLevel) and (searchQuery == "" or string.find(card.hay, searchQuery, 1, true) ~= nil)
-		end
 	end
 end
 
@@ -344,169 +256,21 @@ function TeleportController.mount(menusGui: ScreenGui)
 		parent = menusGui,
 	})
 
-	-- Top 2-Tab Pill Switch: STATIONS (Fast Travel) | MERCHANTS & NPCs (3D Wayfinder)
-	local tabBar = Instance.new("Frame")
-	tabBar.Name = "TravelTabBar"
-	tabBar.Size = UDim2.new(1, 0, 0, 32)
-	tabBar.BackgroundTransparency = 1
-	tabBar.ZIndex = 27
-	tabBar.Parent = panel.body
-
 	local leftCol = Instance.new("Frame")
 	leftCol.Name = "StationsCol"
-	leftCol.Size = UDim2.new(0.56, -6, 1, -38)
-	leftCol.Position = UDim2.new(0, 0, 0, 38)
+	leftCol.Size = UDim2.new(0.56, -6, 1, 0)
+	leftCol.Position = UDim2.new(0, 0, 0, 0)
 	leftCol.BackgroundTransparency = 1
 	leftCol.ZIndex = 26
 	leftCol.Parent = panel.body
 
 	local rightCol = Instance.new("Frame")
 	rightCol.Name = "PreviewCol"
-	rightCol.Size = UDim2.new(0.44, -6, 1, -38)
-	rightCol.Position = UDim2.new(0.56, 6, 0, 38)
+	rightCol.Size = UDim2.new(0.44, -6, 1, 0)
+	rightCol.Position = UDim2.new(0.56, 6, 0, 0)
 	rightCol.BackgroundTransparency = 1
 	rightCol.ZIndex = 26
 	rightCol.Parent = panel.body
-
-	merchantScroll = Instance.new("ScrollingFrame")
-	merchantScroll.Name = "MerchantsList"
-	merchantScroll.Size = UDim2.new(1, 0, 1, -38)
-	merchantScroll.Position = UDim2.new(0, 0, 0, 38)
-	merchantScroll.BackgroundTransparency = 1
-	merchantScroll.BorderSizePixel = 0
-	merchantScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	merchantScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-	merchantScroll.Visible = false
-	merchantScroll.ZIndex = 26
-	merchantScroll.Parent = panel.body
-	ChunkyUI.styleScrollFrame(merchantScroll)
-
-	local mLayout = Instance.new("UIListLayout")
-	mLayout.Padding = UDim.new(0, 8)
-	mLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	mLayout.Parent = merchantScroll
-
-	for idx, wp in ipairs(WaypointsConfig.List) do
-		local card = ChunkyUI.createModalCard({
-			name = "WaypointRow_" .. wp.id,
-			size = UDim2.new(1, -6, 0, 68),
-			bgColor = Palette.HarborModal.CardDark,
-			borderColor = Color3.fromRGB(58, 86, 122),
-			parent = merchantScroll,
-			zIndex = 27,
-		})
-		card.frame.LayoutOrder = idx
-		merchantCards[wp.id] = {
-			frame = card.frame,
-			hay = string.lower(wp.displayName .. " " .. wp.subtitle .. " " .. wp.category),
-			minLevel = wp.minLevel,
-			category = wp.category,
-		}
-
-		local accentBar = Instance.new("Frame")
-		accentBar.Size = UDim2.new(0, 4, 1, -12)
-		accentBar.Position = UDim2.fromOffset(6, 6)
-		accentBar.BackgroundColor3 = wp.color
-		accentBar.BorderSizePixel = 0
-		accentBar.ZIndex = 28
-		accentBar.Parent = card.frame
-
-		ChunkyUI.attachHudIcon3D(card.frame, wp.icon3D, UDim2.fromOffset(40, 40), UDim2.new(0, 16, 0.5, 0), Vector2.new(0, 0.5), 28)
-
-		ChunkyUI.createLabel({
-			name = "WpTitle",
-			text = wp.displayName,
-			size = UDim2.new(1, -240, 0, 20),
-			position = UDim2.new(0, 64, 0, 10),
-			textColor = Palette.Colors.SailCream,
-			textSize = 14,
-			font = Palette.Fonts.Body,
-			xAlign = Enum.TextXAlignment.Left,
-			parent = card.frame,
-			zIndex = 28,
-			stroke = true,
-		})
-		local wpSub = ChunkyUI.createLabel({
-			name = "WpSub",
-			text = wp.subtitle,
-			size = UDim2.new(1, -240, 0, 16),
-			position = UDim2.new(0, 64, 0, 32),
-			textColor = Palette.HarborModal.MutedSlate,
-			textSize = 11,
-			font = Palette.Fonts.Body,
-			xAlign = Enum.TextXAlignment.Left,
-			parent = card.frame,
-			zIndex = 28,
-		})
-		wpSub.TextTruncate = Enum.TextTruncate.AtEnd
-
-		local wpDist = ChunkyUI.createLabel({
-			name = "WpDist",
-			text = "📍 Ready",
-			size = UDim2.fromOffset(92, 18),
-			position = UDim2.new(1, -128, 0.5, 0),
-			anchorPoint = Vector2.new(1, 0.5),
-			textColor = Color3.fromRGB(134, 218, 255),
-			textSize = 11,
-			font = Palette.Fonts.Body,
-			xAlign = Enum.TextXAlignment.Right,
-			parent = card.frame,
-			zIndex = 28,
-		})
-		merchantDistLabels[wp.id] = wpDist
-
-		local guideBtn = ChunkyUI.createActionButton({
-			name = "GuideBtn",
-			text = "🧭 GUIDE",
-			variant = "Primary",
-			size = UDim2.fromOffset(108, 36),
-			position = UDim2.new(1, -12, 0.5, 0),
-			anchorPoint = Vector2.new(1, 0.5),
-			parent = card.frame,
-			zIndex = 29,
-			onClick = function()
-				UIState.closeMenu()
-				EffectsController.playSound("TabSwitch")
-				QuestController.guideToWaypoint(wp.id)
-			end,
-		})
-		guideBtn.TextSize = 12
-	end
-
-	local tabStationsBtn = ChunkyUI.createActionButton({
-		name = "TabStationsBtn",
-		text = "🏝 STATIONS (" .. tostring(#StationsConfig.List) .. ")",
-		variant = "Gold",
-		size = UDim2.new(0.5, -4, 1, 0),
-		position = UDim2.fromOffset(0, 0),
-		parent = tabBar,
-		zIndex = 28,
-	})
-	tabStationsBtn.TextSize = 12
-	tabStationsBtnRef = tabStationsBtn
-	local tabMerchantsBtn = ChunkyUI.createActionButton({
-		name = "TabMerchantsBtn",
-		text = "🧭 MERCHANTS & NPCs",
-		variant = "Muted",
-		size = UDim2.new(0.5, -4, 1, 0),
-		position = UDim2.new(0.5, 4, 0, 0),
-		parent = tabBar,
-		zIndex = 28,
-	})
-	tabMerchantsBtn.TextSize = 12
-
-	local function setTravelTab(tab: "Stations" | "Merchants")
-		activeTravelTab = tab
-		local isSt = (tab == "Stations")
-		leftCol.Visible = isSt
-		rightCol.Visible = isSt
-		merchantScroll.Visible = not isSt
-		tabStationsBtn.BackgroundColor3 = if isSt then Palette.HarborModal.CardGold else Palette.HarborModal.CardDark
-		tabMerchantsBtn.BackgroundColor3 = if not isSt then Palette.HarborModal.CardBlue else Palette.HarborModal.CardDark
-		EffectsController.playSound("TabSwitch")
-	end
-	tabStationsBtn.Activated:Connect(function() setTravelTab("Stations") end)
-	tabMerchantsBtn.Activated:Connect(function() setTravelTab("Merchants") end)
 
 	stationsHdrLbl = ChunkyUI.createLabel({
 		name = "StationsHdr",

@@ -1196,28 +1196,12 @@ function BoatAndSharkController.Init()
 	sharkPopupBody.TextWrapped = true
 
 	ChunkyUI.createActionButton({
-		name = "ShopPathBtn",
-		text = "🧭 SHOP PATH",
-		variant = "Primary",
-		size = UDim2.fromOffset(176, 44),
-		position = UDim2.new(0, 8, 1, -10),
-		anchorPoint = Vector2.new(0, 1),
-		textSize = 15,
-		parent = sharkPop.body,
-		zIndex = 38,
-		onClick = function()
-			sharkPopup.Visible = false
-			QuestController.showShopGuide()
-		end,
-	})
-
-	ChunkyUI.createActionButton({
 		name = "OkBtn",
 		text = "GOT IT",
 		variant = "Secondary",
-		size = UDim2.fromOffset(176, 44),
-		position = UDim2.new(1, -8, 1, -10),
-		anchorPoint = Vector2.new(1, 1),
+		size = UDim2.fromOffset(196, 44),
+		position = UDim2.new(0.5, 0, 1, -10),
+		anchorPoint = Vector2.new(0.5, 1),
 		textSize = 15,
 		parent = sharkPop.body,
 		zIndex = 38,

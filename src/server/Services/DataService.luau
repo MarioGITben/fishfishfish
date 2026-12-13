@@ -17,6 +17,7 @@ local BagsConfig = require(Shared.Config.Bags)
 local HarborConfig = require(Shared.Config.Harbor)
 local BoatsConfig = require(Shared.Config.Boats)
 local BadgesConfig = require(Shared.Config.Badges)
+local ItemsConfig = require(Shared.Config.Items)
 local RodsConfig = require(Shared.Config.Rods)
 local NetsConfig = require(Shared.Config.Nets)
 local BaitConfig = require(Shared.Config.Bait)
@@ -105,6 +106,7 @@ export type PlayerData = {
 	equippedRod: string,
 	boats: { [string]: boolean },
 	equippedBoat: string?,
+	items: { [string]: boolean },
 	sharkWarned: boolean,
 	sharkDeaths: number,
 	badges: { [string]: boolean },
@@ -170,7 +172,7 @@ export type PlayerData = {
 local STORE_NAME = "RunAFishingHarbor_v1"
 local OnboardingHints = require(Shared.Config.OnboardingHints)
 
-local CURRENT_SCHEMA_VERSION = 11
+local CURRENT_SCHEMA_VERSION = 12
 local SESSION_LOCK_TIMEOUT = 180
 local AUTOSAVE_INTERVAL = 60
 local MIN_SAVE_INTERVAL = 6.2 -- Respects Roblox's 6s per-key DataStore write cooldown
@@ -252,6 +254,7 @@ function DataService.createDefaultData(): PlayerData
 		equippedRod = "StarterRod",
 		boats = {},
 		equippedBoat = nil,
+		items = {},
 		sharkWarned = false,
 		sharkDeaths = 0,
 		badges = {},
@@ -395,17 +398,26 @@ function DataService.pruneHotbarSlots(data: any): { [string]: string }
 			end
 		end
 	end
+	local ownedItems: { [string]: boolean } = if type(data.items) == "table" then data.items else {}
 	local raw = if type(data.hotbarSlots) == "table" then data.hotbarSlots else {}
-	local seenUid: { [string]: boolean } = {}
+	local seenToken: { [string]: boolean } = {}
 	for slotIdx = 2, 5 do
 		local key = tostring(slotIdx)
-		local uid = raw[key]
-		if type(uid) ~= "string" then
-			uid = raw[slotIdx]
+		local token = raw[key]
+		if type(token) ~= "string" then
+			token = raw[slotIdx]
 		end
-		if type(uid) == "string" and ownedByUid[uid] and not seenUid[uid] then
-			clean[key] = uid
-			seenUid[uid] = true
+		if type(token) == "string" and not seenToken[token] then
+			local itemId = ItemsConfig.parseHotbarToken(token)
+			if itemId ~= nil then
+				if ownedItems[itemId] == true then
+					clean[key] = ItemsConfig.toHotbarToken(itemId)
+					seenToken[token] = true
+				end
+			elseif ownedByUid[token] then
+				clean[key] = token
+				seenToken[token] = true
+			end
 		end
 	end
 	data.hotbarSlots = clean
@@ -690,6 +702,18 @@ function DataService.reconcile(saved: any): PlayerData
 		cleanAccepted[curCq.id] = true
 	end
 	merged.acceptedChapters = cleanAccepted
+	local cleanItems: { [string]: boolean } = {}
+	if type(merged.items) == "table" then
+		for itemId, owned in pairs(merged.items) do
+			if type(itemId) == "string" and owned == true and ItemsConfig.ById[itemId] ~= nil then
+				cleanItems[itemId] = true
+			end
+		end
+	end
+	if merged.companyQuestIndex >= QuestConfig.AllCompanyCompleteIndex then
+		cleanItems.MessinaTorch = true
+	end
+	merged.items = cleanItems
 	merged.lastVipCall = math.max(0, math.floor(tonumber(merged.lastVipCall) or 0))
 	merged.pearls = math.max(0, math.floor(tonumber(merged.pearls) or 0))
 	-- Legacy consumable Bait replaced by permanent Per-Rod Upgrades (clear equippedBait cleanly)
@@ -1689,6 +1713,7 @@ local function flushSyncClient(player: Player)
 		equippedRod = data.equippedRod,
 		boats = data.boats,
 		equippedBoat = data.equippedBoat,
+		items = data.items or {},
 		boatCoolerBonus = DataService.getBoatCoolerBonus(data),
 		onCoralBay = onIsland,
 		badges = data.badges,

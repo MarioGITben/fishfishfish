@@ -15,6 +15,7 @@ Four legacy builders currently account for **16,383 lines** of monolithic code, 
 | **Rods** | `RodModelBuilder.luau` | 1,370 | `src/shared/Util/RodModels/` | `RodModelBuilder.luau` (facade) |
 | **Boats** | `BoatBuilder.luau` | 4,881 | `src/shared/Util/BoatModels/` | `BoatBuilder.luau` + `BoatKit.luau` |
 | **Market Stalls** | `MarketStallBuilder.luau` | 7,537 | `src/shared/Util/StallModels/` | `MarketStallBuilder.luau` + `StallKit.luau` |
+| **Items (New)** | `ItemModelBuilder.luau` | — | `src/shared/Util/ItemModels/` (`MessinaTorch`) | `ItemModelBuilder.luau` (facade) |
 | **Harbor Props** | `HarborPropBuilder.luau` | 2,595 | `src/shared/Util/PropModels/` | `HarborPropBuilder.luau` + `MagicaVoxelKit.luau` |
 
 ```text

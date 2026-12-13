@@ -50,6 +50,7 @@ export type StoryQuest = {
 	rewardPearls: number,
 	rewardPotionId: string?,
 	rewardPotionCount: number?,
+	rewardItemId: string?,
 }
 
 -- Strict sequential 5-step starter tutorial:
@@ -468,7 +469,7 @@ local CompanyQuests: { StoryQuest } = {
 		shortTitle = "Trawler+ & Report",
 		prompt = "Own a Captain's Trawler (or higher) & report to Director Lorenzo at Messina HQ!",
 		briefingPrompt = "Speak with Director Lorenzo at Messina HQ about full Company Partnership!",
-		npcBriefingDialogue = "Only a heavy hull can conquer the outer Maelstrom. Commission a Captain's Trawler (or flagship) and report back to seal your Partnership!",
+		npcBriefingDialogue = "Only a heavy hull can conquer the outer Maelstrom. Commission a Captain's Trawler (or flagship) and report back to seal your Partnership and claim the Messina Torch!",
 		target = 1,
 		npcId = "DirectorLorenzo",
 		rewardMoney = 95000,
@@ -476,6 +477,7 @@ local CompanyQuests: { StoryQuest } = {
 		rewardPearls = 10,
 		rewardPotionId = "MegaLuckPotion",
 		rewardPotionCount = 1,
+		rewardItemId = "MessinaTorch",
 	},
 }
 

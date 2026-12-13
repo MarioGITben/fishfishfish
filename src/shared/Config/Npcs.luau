@@ -1,6 +1,6 @@
 --!strict
 
--- Shared config for the 6 Interactive Harbor & Straits of Messina Story NPCs.
+-- Shared config for the Harbor & Straits of Messina Story NPCs + retired explorer guide.
 
 export type NpcSpec = {
 	id: string,
@@ -14,6 +14,9 @@ export type NpcSpec = {
 	pantsColor: Color3,
 	hatId: number?,
 	hairId: number?,
+	isAmbientGuide: boolean?,
+	promptActionText: string?,
+	ambientMarker: string?,
 	greeting: string,
 	loreLines: { string },
 	idleLines: { string },
@@ -183,6 +186,37 @@ local List: { NpcSpec } = {
 		postStoryLines = {
 			"You've conquered the Aeolian coves like a seasoned treasure hunter!",
 			"If you ever spot another shimmer near the caldera rocks, don't hesitate to investigate!",
+		},
+	},
+	{
+		id = "OldExplorerRemo",
+		name = "Old Explorer Remo",
+		title = "Retired Explorer",
+		zone = "Harbor",
+		position = Vector3.new(-414.2, 3.70, 9.2),
+		lookAt = Vector3.new(-402.0, 3.70, 0.0),
+		yawDeg = 128,
+		shirtColor = Color3.fromRGB(118, 96, 68),
+		pantsColor = Color3.fromRGB(54, 62, 74),
+		hatId = 0,
+		hairId = 0,
+		isAmbientGuide = true,
+		promptActionText = "Chat",
+		ambientMarker = "🧭",
+		greeting = "Heh... pull up a plank, young captain. My sea legs finally retired, so I spend my days resting by this Harbor Map!",
+		loreLines = {
+			"If you're searching for the Straits of Messina, point your bow far to the NORTHEAST across the open ocean — about 5,500 meters past Fishing Harbor!",
+			"You won't spot Messina on your compass at first. Sail northeast past the three glowing Voyage Buoys once you've got a sturdy boat — Captain Maris at East Dock handles the Lv.12 Charter.",
+			"Old explorer's tip: when you finally land at Capo Peloro in Messina, climb Monte Peloro and peek through the Summit Spyglass. That'll mark Messina on your compass forever!",
+		},
+		idleLines = {
+			"Ah, my knees ache when the northeast wind blows... reminds me of my old voyages to the Straits of Messina.",
+			"Funny how the Harbor Map stops at Coral Bay — the real adventure lies way out to the NORTHEAST!",
+			"Follow the northeast Voyage Buoys past the breakwater when your hull is ready. You can't miss Capo Peloro's cliffs!",
+		},
+		postStoryLines = {
+			"Well I'll be — you actually charted the Straits of Messina! Better eyes than these old bones ever had.",
+			"Heard Director Lorenzo still gifts the Messina Torch to full Trading Company Partners. Sure wish I had one in those dark Stromboli tunnels!",
 		},
 	},
 }

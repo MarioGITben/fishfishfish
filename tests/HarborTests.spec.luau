@@ -533,6 +533,21 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		freshStep2.hasEverCollectedCash = true
 		assert(QuestService.computeReconciledStep(freshStep2) == 4, "Collecting register cash must advance cleanly to Step 4!")
 
+		-- Boosted new player (2x Cash / 2x EXP / Day 1 $250) finishing Step 3 with Lv.4, $900 earned & 6 index fish must NOT skip Step 4 or Step 5!
+		local boostedNewbie = DataService.createDefaultData()
+		boostedNewbie.questStep = 4
+		boostedNewbie.level = 4
+		boostedNewbie.hasEverStocked = true
+		boostedNewbie.hasEverCollectedCash = true
+		boostedNewbie.stats.totalCatches = 6
+		boostedNewbie.stats.totalEarned = 900
+		boostedNewbie.index = { A = {}, B = {}, C = {}, D = {}, E = {}, F = {} }
+		assert(QuestService.computeReconciledStep(boostedNewbie) == 4, "Boosted newbie after Step 3 must stay on Step 4 (BuyBag)!")
+		boostedNewbie.bag = "CanvasSack"
+		assert(QuestService.computeReconciledStep(boostedNewbie) == 5, "Boosted newbie with CanvasSack must land on Step 5 (BuyAutoRod)!")
+		boostedNewbie.autoRods = 1
+		assert(QuestService.computeReconciledStep(boostedNewbie) == 6, "Completing AutoRod #1 advances to Step 6!")
+
 		local Progression = require(Shared.Config.Progression)
 		assert(Progression.getRequiredLevel("Bag", "CanvasSack") == 1, "CanvasSack must be Lv.1 for Tutorial Step 4")
 		assert(Progression.getRequiredLevel("AutoRod", 1) == 1, "AutoRodSpot #1 must be Lv.1 for Tutorial Step 5")
@@ -2997,14 +3012,102 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 
 	test("Story NPCs & Messina Trading Company quest progression", function()
 		local NpcsConfig = require(Shared.Config.Npcs)
-		assert(#NpcsConfig.List == 6, "Expected 6 Story NPCs across Harbor & Messina")
+		assert(#NpcsConfig.List == 7, "Expected 7 NPCs (6 Story NPCs + OldExplorerRemo)")
 		assert(NpcsConfig.ById.DirectorLorenzo ~= nil and NpcsConfig.ById.CaptainMaris ~= nil, "Missing key NPCs")
+		local remo = NpcsConfig.ById.OldExplorerRemo
+		assert(remo ~= nil and remo.isAmbientGuide == true and remo.zone == "Harbor", "OldExplorerRemo must be Harbor ambient guide")
+		for _, sq in ipairs(QuestConfig.StoryQuests) do
+			assert(sq.npcId ~= "OldExplorerRemo", "OldExplorerRemo must not be tied to any StoryQuest")
+		end
+		for _, cq in ipairs(QuestConfig.CompanyQuests) do
+			assert(cq.npcId ~= "OldExplorerRemo", "OldExplorerRemo must not be tied to any CompanyQuest")
+		end
 
 		local d = DataService.reconcile({ schemaVersion = 9, level = 12, talkedNpcs = { CaptainMaris = true } })
 		local cq1 = QuestConfig.CompanyQuests[1]
 		local prog1, target1, ready1, locked1 = QuestConfig.getCompanyProgress(cq1, d)
 		assert(prog1 == 1 and target1 == 1 and ready1 == true and locked1 == false, "Talking to CaptainMaris at Lv.12 must ready Company_Charter")
 		assert(QuestConfig.RepeatableById.MessinaCatch5 ~= nil, "Missing MessinaCatch5 daily mission")
+	end)
+
+	test("Items Inventory, MessinaTorch Model & Unified Hotbar Slots", function()
+		local ItemsConfig = require(Shared.Config.Items)
+		local ItemModelBuilder = require(Shared.Util.ItemModelBuilder)
+		local HudIconBuilder = require(Shared.Util.HudIconBuilder)
+
+		assert(ItemsConfig.ById.MessinaTorch ~= nil, "Missing MessinaTorch in ItemsConfig")
+		assert(ItemsConfig.toHotbarToken("MessinaTorch") == "item:MessinaTorch")
+		assert(ItemsConfig.parseHotbarToken("item:MessinaTorch") == "MessinaTorch")
+		assert(ItemsConfig.parseHotbarToken("fish-uid-123") == nil)
+
+		local cq6 = QuestConfig.CompanyQuests[6]
+		assert(cq6.id == "Company_Partner" and cq6.rewardItemId == "MessinaTorch", "Company Ch.6 must reward MessinaTorch")
+
+		local showcase = ItemModelBuilder.buildShowcaseModel("MessinaTorch")
+		local tool = ItemModelBuilder.buildItemTool("MessinaTorch")
+		assert(tool:GetAttribute("ItemId") == "MessinaTorch", "Tool must carry ItemId attribute")
+		assert(tool:FindFirstChild("Handle") ~= nil, "Torch tool must have Handle")
+
+		local light = tool:FindFirstChild("TorchFlameLight", true)
+		assert(light ~= nil and light:IsA("PointLight") and light.Shadows == false, "TorchFlameLight must have Shadows=false")
+
+		for _, m in ipairs({ showcase, tool }) do
+			local parts = 0
+			for _, desc in ipairs(m:GetDescendants()) do
+				if desc:IsA("Highlight") then
+					error("Torch must have zero Highlight outlines")
+				elseif desc:IsA("BasePart") then
+					parts += 1
+					assert(desc.TopSurface == Enum.SurfaceType.Smooth and desc.BottomSurface == Enum.SurfaceType.Smooth, "Torch must have 0 Studs")
+					assert(not desc.CanCollide and not desc.CanQuery and not desc.CanTouch and not desc.CastShadow, "Torch parts must be non-colliding/non-shadow")
+				end
+			end
+			assert(parts >= 18 and parts < 45, "Torch part count must be 18..44, got " .. tostring(parts))
+		end
+		showcase:Destroy()
+		tool:Destroy()
+
+		local iconModel = HudIconBuilder.build("ItemsTab")
+		local iconParts = 0
+		for _, desc in ipairs(iconModel:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				iconParts += 1
+				assert(desc.TopSurface == Enum.SurfaceType.Smooth, "ItemsTab icon must have 0 Studs")
+			end
+		end
+		assert(iconParts >= 8 and iconParts <= 48, "ItemsTab icon must be 8..48 parts")
+		iconModel:Destroy()
+
+		local fresh = DataService.reconcile({ schemaVersion = 11, companyQuestIndex = 1 })
+		assert(fresh.items.MessinaTorch == nil, "Fresh player must not own MessinaTorch")
+
+		local vet = DataService.reconcile({
+			schemaVersion = 11,
+			companyQuestIndex = QuestConfig.AllCompanyCompleteIndex,
+			hotbarSlots = {},
+		})
+		assert(vet.items.MessinaTorch == true, "Veteran Ch.6 completer must retroactively receive MessinaTorch")
+		assert(vet.hotbarSlots["2"] == nil, "MessinaTorch must go to Item Inventory first (no hotbar auto-fill)")
+
+		local slotted = DataService.reconcile({
+			schemaVersion = 12,
+			items = { MessinaTorch = true },
+			bagContents = {
+				{ uid = "f1", fishId = "SunnyMinnow", rarity = "Common", weight = 1, value = 12, source = "Rod" },
+			},
+			hotbarSlots = {
+				["1"] = "item:MessinaTorch",
+				["2"] = "f1",
+				["3"] = "item:MessinaTorch",
+				["4"] = "item:MessinaTorch",
+				["5"] = "item:UnknownItem",
+			},
+		})
+		assert(slotted.hotbarSlots["1"] == nil, "Slot 1 must never hold an item")
+		assert(slotted.hotbarSlots["2"] == "f1", "Slot 2 fish must persist")
+		assert(slotted.hotbarSlots["3"] == "item:MessinaTorch", "Slot 3 owned item must persist")
+		assert(slotted.hotbarSlots["4"] == nil, "Duplicate item token must be pruned")
+		assert(slotted.hotbarSlots["5"] == nil, "Unknown item token must be pruned")
 	end)
 
 	test("MessinaVoxelBuilder builds matte MagicaVoxel town & trees with 0 Studs", function()
@@ -3345,6 +3448,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		for _, spec in ipairs(OnboardingHints.List) do
 			assert(DataService.isValidHintId(spec.hintId), "Missing VALID_HINT_IDS entry for " .. spec.hintId)
 			assert(#spec.bullets == 3, spec.menuId .. " onboarding must have 3 concise bullets")
+			assert(spec.guideTargetId == nil, spec.menuId .. " must NOT have post-tutorial 3D guide buttons")
 		end
 
 		assert(#Waypoints.List >= 12, "Expected >= 12 Harbor & Messina Waypoints")

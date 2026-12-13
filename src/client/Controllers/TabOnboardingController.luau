@@ -19,7 +19,6 @@ local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local UIState = require(script.Parent.Parent.UI.UIState)
 local EffectsController = require(script.Parent.EffectsController)
-local QuestController = require(script.Parent.QuestController)
 
 local localPlayer = Players.LocalPlayer
 
@@ -95,8 +94,7 @@ function TabOnboardingController.showForMenu(menuId: string, force: boolean?)
 	end
 
 	currentSpec = spec
-	local hasGuideBtn = (type(spec.guideTargetId) == "string" and spec.guideTargetId ~= "")
-	local popH = if hasGuideBtn then 318 else 274
+	local popH = 274
 	local popW = 424
 
 	local pop = ChunkyUI.createWoodBrassPopup({
@@ -120,7 +118,7 @@ function TabOnboardingController.showForMenu(menuId: string, force: boolean?)
 	})
 
 	local function closeAndMark()
-		EffectsController.playSound("Click")
+		EffectsController.playSound("UiClick")
 		Net.get("MarkHintSeen"):FireServer(spec.hintId)
 		hideCard()
 	end
@@ -171,33 +169,6 @@ function TabOnboardingController.showForMenu(menuId: string, force: boolean?)
 		})
 		lbl.TextWrapped = true
 		yCursor += 50
-	end
-
-	-- Optional 1-Tap Merchant Wayfinder Shortcut
-	if hasGuideBtn and spec.guideTargetId then
-		local guideBtn = ChunkyUI.createActionButton({
-			name = "GuideMeThereBtn",
-			text = spec.guideButtonText or "🧭 Guide Me There",
-			variant = "Gold",
-			size = UDim2.new(1, -12, 0, 36),
-			position = UDim2.new(0.5, 0, 0, yCursor + 4),
-			anchorPoint = Vector2.new(0.5, 0),
-			parent = pop.body,
-			zIndex = 45,
-			onClick = function()
-				EffectsController.playSound("TabSwitch")
-				Net.get("MarkHintSeen"):FireServer(spec.hintId)
-				hideCard()
-				UIState.closeMenu()
-				QuestController.showCustomGuide(
-					spec.guideTargetId :: string,
-					"🧭 Follow the 3D arrow to " .. (spec.guideButtonText and string.gsub(spec.guideButtonText, "^🧭 Guide to ", "") or "your destination") .. "!",
-					Palette.HarborModal.BrassGold
-				)
-			end,
-		})
-		guideBtn.TextSize = 13
-		yCursor += 44
 	end
 
 	-- Primary GOT IT! Button + Subtle Skip All Tips Link

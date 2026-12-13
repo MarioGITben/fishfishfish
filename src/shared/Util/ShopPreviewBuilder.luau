@@ -11,6 +11,7 @@ local BagsConfig = require(Shared.Config.Bags)
 local BoatsConfig = require(Shared.Config.Boats)
 local RodModelBuilder = require(Shared.Util.RodModelBuilder)
 local BoatBuilder = require(Shared.Util.BoatBuilder)
+local ItemModelBuilder = require(Shared.Util.ItemModelBuilder)
 local PropModels = script.Parent:WaitForChild("PropModels")
 local BagPackModel = require(PropModels:WaitForChild("BagPack"))
 local HarborBucketModel = require(PropModels:WaitForChild("HarborBucket"))
@@ -260,7 +261,7 @@ local function buildPotionModel(potionId: string): Model
 end
 
 export type PreviewSpec = {
-	kind: "Rod" | "Bag" | "Boat" | "Net" | "OfflineCap" | "VIP" | "AutoCollect" | "DoubleCash" | "DoubleXp" | "Stall" | "Bucket" | "Chest" | "Aquarium" | "Potion" | "Title" | "Station" | "Podium" | "FishTank" | "QuestDiorama" | "AutoRodRig" | "AutoRodDiorama",
+	kind: "Rod" | "Bag" | "Boat" | "Net" | "OfflineCap" | "VIP" | "AutoCollect" | "DoubleCash" | "DoubleXp" | "Stall" | "Bucket" | "Chest" | "Aquarium" | "Potion" | "Title" | "Item" | "Station" | "Podium" | "FishTank" | "QuestDiorama" | "AutoRodRig" | "AutoRodDiorama",
 	id: string,
 	level: number?,
 	silhouette: boolean?,
@@ -307,6 +308,10 @@ function ShopPreviewBuilder.build(spec: PreviewSpec): (Model, Vector3, number)
 		return getOrBuildCached("Potion::" .. spec.id, function() return buildPotionModel(spec.id) end), Vector3.new(0.58, 0.36, -0.74).Unit, 1.20
 	elseif spec.kind == "Title" then
 		return TitleCrestModel.buildPreview(spec.id), Vector3.new(0.46, 0.32, -0.84).Unit, 1.22
+	elseif spec.kind == "Item" then
+		return getOrBuildCached("Item::" .. spec.id, function()
+			return ItemModelBuilder.buildShowcaseModel(spec.id)
+		end), Vector3.new(0.68, 0.28, -0.68).Unit, 1.12
 	elseif spec.kind == "FishTank" then
 		return FishTankStageModel.buildWithFish(spec.id, spec.silhouette == true)
 	elseif spec.kind == "QuestDiorama" then

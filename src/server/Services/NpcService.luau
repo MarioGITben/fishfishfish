@@ -94,6 +94,21 @@ local function attachNpcSignatureGear(rig: Model, npcId: string)
 		if hand and hand:IsA("BasePart") then
 			attachNpcPart(rig, hand, "RelicCrystal", Vector3.new(0.44, 0.64, 0.44), CFrame.new(0, -0.15, -0.35) * CFrame.Angles(math.rad(18), 0, math.rad(15)), Color3.fromRGB(196, 118, 255), Enum.Material.Neon)
 		end
+	elseif npcId == "OldExplorerRemo" then
+		attachNpcPart(rig, head, "ExpBrim", Vector3.new(2.15, 0.14, 2.15), CFrame.new(0, 0.55, 0), Color3.fromRGB(134, 102, 68))
+		attachNpcPart(rig, head, "ExpCrown", Vector3.new(1.36, 0.44, 1.36), CFrame.new(0, 0.77, 0), Color3.fromRGB(116, 86, 56))
+		attachNpcPart(rig, head, "ExpBand", Vector3.new(1.40, 0.12, 1.40), CFrame.new(0, 0.64, 0), C_GOLD, Enum.Material.Metal)
+		attachNpcPart(rig, head, "CompassPin", Vector3.new(0.24, 0.24, 0.10), CFrame.new(0, 0.78, -0.71), C_GOLD, Enum.Material.Metal)
+		attachNpcPart(rig, head, "Beard", Vector3.new(0.92, 0.46, 0.34), CFrame.new(0, -0.32, -0.44), Color3.fromRGB(214, 214, 220))
+		if hand and hand:IsA("BasePart") then
+			attachNpcPart(rig, hand, "WalkingStaff", Vector3.new(0.18, 4.4, 0.18), CFrame.new(0, -0.45, -0.38) * CFrame.Angles(math.rad(10), 0, 0), C_WOOD)
+			attachNpcPart(rig, hand, "StaffCap", Vector3.new(0.24, 0.22, 0.24), CFrame.new(0, 1.72, -0.76) * CFrame.Angles(math.rad(10), 0, 0), C_GOLD, Enum.Material.Metal)
+		end
+		local lHand = rig:FindFirstChild("LeftHand") or rig:FindFirstChild("Left Arm")
+		if lHand and lHand:IsA("BasePart") then
+			attachNpcPart(rig, lHand, "RolledMap", Vector3.new(0.28, 0.28, 1.15), CFrame.new(0, -0.18, -0.32) * CFrame.Angles(math.rad(15), 0, 0), Color3.fromRGB(238, 224, 186))
+			attachNpcPart(rig, lHand, "MapRibbon", Vector3.new(0.32, 0.32, 0.14), CFrame.new(0, -0.18, -0.32) * CFrame.Angles(math.rad(15), 0, 0), Color3.fromRGB(186, 48, 48))
+		end
 	elseif string.sub(npcId, 1, 11) == "Shipwright_" then
 		attachNpcPart(rig, head, "CapBrim", Vector3.new(1.5, 0.14, 1.8), CFrame.new(0, 0.56, -0.18), Color3.fromRGB(48, 72, 108))
 		attachNpcPart(rig, head, "CapCrown", Vector3.new(1.38, 0.42, 1.38), CFrame.new(0, 0.78, 0), Color3.fromRGB(48, 72, 108))
@@ -316,7 +331,7 @@ function NpcService.Init()
 			return
 		end
 		local spec = NpcsConfig.ById[npcId]
-		if not spec then
+		if not spec or spec.isAmbientGuide == true then
 			return
 		end
 		local char = player.Character

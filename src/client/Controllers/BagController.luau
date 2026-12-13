@@ -23,6 +23,7 @@ local NetsConfig = require(Shared.Config.Nets)
 local HarborConfig = require(Shared.Config.Harbor)
 local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 local TitlesConfig = require(Shared.Config.Titles)
+local ItemsConfig = require(Shared.Config.Items)
 local CatchRates = require(Shared.Util.CatchRates)
 local TitleBadgeBuilder = require(Shared.Util.TitleBadgeBuilder)
 local Progression = require(Shared.Config.Progression)
@@ -42,7 +43,7 @@ local UiArrowTutorial = require(script.Parent.Parent.UI.UiArrowTutorial)
 local RareSaleGuard = require(script.Parent.Parent.UI.RareSaleGuard)
 local EffectsController = require(script.Parent.EffectsController)
 
-type InvTab = "Fish" | "Rods" | "Boats" | "Gear" | "Titles"
+type InvTab = "Fish" | "Rods" | "Boats" | "Gear" | "Items" | "Titles"
 type SortMode = "Value" | "Rarity" | "Weight ↓" | "Weight ↑"
 type BagWeightFilter = "All" | "5kg+" | "15kg+" | "50kg+" | "Giants"
 type StallMode = "None" | "Market" | "Coral" | "Offshore"
@@ -62,6 +63,19 @@ type FishCardEntry = {
 	isSelected: boolean,
 	hasMut: boolean,
 	mutSource: any,
+}
+
+type ItemCardEntry = {
+	itemId: string,
+	card: TextButton,
+	stroke: UIStroke,
+	hotbarBadge: TextLabel,
+	stackBadge: TextLabel,
+	nameLbl: TextLabel,
+	metaLbl: TextLabel,
+	vp: ViewportFrame,
+	accentColor: Color3,
+	isSelected: boolean,
 }
 
 type HotbarSlotUI = {
@@ -114,7 +128,7 @@ local inspectorActionFn: (() -> ())? = nil
 local subHeaderBar: Frame
 local subStatusPill: TextLabel
 local subSortBtn: TextButton
-local nonFishSortModes: { [InvTab]: number } = { Rods = 1, Boats = 1, Gear = 1, Titles = 1 }
+local nonFishSortModes: { [InvTab]: number } = { Rods = 1, Boats = 1, Gear = 1, Items = 1, Titles = 1 }
 local inspectedRows: { { key: string, card: { frame: GuiObject, setSelected: (boolean) -> () }, data: any } } = {}
 local selectedInspectKey: string? = nil
 
@@ -143,6 +157,11 @@ local catchFilterToggleBtn: TextButton
 local fishGridScroll: ScrollingFrame
 local listScroll: ScrollingFrame
 local recalcFishGrid: (() -> ())? = nil
+local itemsGridScroll: ScrollingFrame
+local recalcItemsGrid: (() -> ())? = nil
+local itemsFooterBar: Frame
+local itemsFooterLbl: TextLabel
+local itemsQuickSlotBtn: TextButton
 local emptyLbl: TextLabel
 local fishFooterHolder: Frame
 local totalValueLbl: TextLabel
@@ -155,9 +174,13 @@ local hotbarTray: Frame
 local hotbarHintLbl: TextLabel
 local hotbarSlotsUI: { HotbarSlotUI } = {}
 local fishCardCache: { [string]: FishCardEntry } = {}
+local itemCardCache: { [string]: ItemCardEntry } = {}
 local selectedUid: string? = nil
 local selectedHotbarSlot: number? = nil
 local selectedRodId: string? = nil
+local selectedItemId: string? = nil
+local lastItemClickId: string? = nil
+local lastItemClickAt = 0
 local hotbarErrorFlashUntil = 0
 local hotbarErrorMsg = ""
 local lastStallMode: StallMode = "None"
@@ -232,7 +255,7 @@ local function flashHotbarHint(msg: string)
 	end
 	task.delay(2.25, function()
 		if os.clock() >= hotbarErrorFlashUntil and UIState.isMenuOpen("Bag") then
-			if activeTab == "Fish" or activeTab == "Rods" then
+			if activeTab == "Fish" or activeTab == "Rods" or activeTab == "Items" then
 				-- Refresh hint cleanly without touching any 3D cards
 				local st = State.get()
 				if hotbarHintLbl then
@@ -241,6 +264,17 @@ local function flashHotbarHint(msg: string)
 							then "Tap Slot [1] (or EQUIP) to place Rod in Slot 1!"
 							else "Slot [1] is locked to your Fishing Rod • Equip any Rod above!"
 						hotbarHintLbl.TextColor3 = Palette.Colors.SeafoamRim
+					elseif activeTab == "Items" then
+						if selectedItemId then
+							hotbarHintLbl.Text = "Tap Slot [2–5] (or press 2–5) to place item on Hotbar!"
+							hotbarHintLbl.TextColor3 = Palette.Colors.HarborBrass
+						elseif selectedHotbarSlot then
+							hotbarHintLbl.Text = string.format("Slot [%d] selected — tap another Slot [2–5] to swap, or × to clear!", selectedHotbarSlot)
+							hotbarHintLbl.TextColor3 = Palette.Colors.HarborBrass
+						else
+							hotbarHintLbl.Text = "Slot [1] Rod 🔒 • Tap an owned Item then Slot [2–5] to assign!"
+							hotbarHintLbl.TextColor3 = Palette.Colors.DarkMutedText
+						end
 					elseif selectedUid then
 						hotbarHintLbl.Text = "Tap Slot [2–5] (or press 2–5) to assign fish!"
 						hotbarHintLbl.TextColor3 = Palette.Colors.HarborBrass
@@ -273,7 +307,7 @@ local function computeBagSignature(state: any): string
 		tostring(state.autoRods or 0),
 		computeStallMode(state),
 	}
-	if activeTab == "Fish" or activeTab == "Rods" then
+	if activeTab == "Fish" or activeTab == "Rods" or activeTab == "Items" then
 		local hb = if type(state.hotbarSlots) == "table" then state.hotbarSlots else {}
 		table.insert(parts, "HB:" .. tostring(hb["2"] or "") .. "," .. tostring(hb["3"] or "") .. "," .. tostring(hb["4"] or "") .. "," .. tostring(hb["5"] or ""))
 	end
@@ -328,6 +362,11 @@ local function computeBagSignature(state: any): string
 		local pots = if type(state.potions) == "table" then state.potions else {}
 		for _, pDef in ipairs(DailyRewardsConfig.Potions) do
 			table.insert(parts, pDef.id .. ":" .. tostring(tonumber(pots[pDef.id]) or 0))
+		end
+	elseif activeTab == "Items" then
+		local itemsMap = if type(state.items) == "table" then state.items else {}
+		for _, itemDef in ipairs(ItemsConfig.List) do
+			table.insert(parts, itemDef.id .. ":" .. (if itemsMap[itemDef.id] == true then "1" else "0"))
 		end
 	elseif activeTab == "Titles" then
 		local unlockedBits = {}
@@ -991,6 +1030,17 @@ local function refreshHotbarTray(state: any)
 		elseif activeTab == "Gear" then
 			hotbarHintLbl.Text = "Slot [1] Rod • Gear passive effects active on plot & bag!"
 			hotbarHintLbl.TextColor3 = Palette.HarborModal.MutedSlate
+		elseif activeTab == "Items" then
+			if selectedItemId then
+				hotbarHintLbl.Text = "Tap Slot [2–5] (or press 2–5) to place item on Hotbar!"
+				hotbarHintLbl.TextColor3 = Palette.Colors.HarborBrass
+			elseif selectedHotbarSlot then
+				hotbarHintLbl.Text = string.format("Slot [%d] selected — tap another Slot [2–5] to swap, or × to clear!", selectedHotbarSlot)
+				hotbarHintLbl.TextColor3 = Palette.Colors.HarborBrass
+			else
+				hotbarHintLbl.Text = "Slot [1] Rod 🔒 • Tap an owned Item then Slot [2–5] to assign!"
+				hotbarHintLbl.TextColor3 = Palette.Colors.DarkMutedText
+			end
 		elseif activeTab == "Titles" then
 			hotbarHintLbl.Text = "Slot [1] Rod • Equip or unequip titles to display overhead!"
 			hotbarHintLbl.TextColor3 = Palette.HarborModal.MutedSlate
@@ -1076,17 +1126,42 @@ local function refreshHotbarTray(state: any)
 		end
 	end
 	local assigned = if type(state.hotbarSlots) == "table" then state.hotbarSlots else {}
-	local isTargetingFishSlot = (not isRodsTab) and (selectedUid ~= nil)
+	local isTargetingFishSlot = (activeTab == "Fish" and selectedUid ~= nil) or (activeTab == "Items" and selectedItemId ~= nil)
 
 	for idx = 2, 5 do
 		local slot = hotbarSlotsUI[idx]
 		local uid = assigned[tostring(idx)]
-		local fish = if type(uid) == "string" then fishByUid[uid] else nil
+		local parsedItemId = ItemsConfig.parseHotbarToken(uid)
+		local itemInfo = if parsedItemId and type(state.items) == "table" and state.items[parsedItemId] == true
+			then ItemsConfig.ById[parsedItemId]
+			else nil
+		local fish = if not itemInfo and type(uid) == "string" then fishByUid[uid] else nil
 		local isPickedSlot = (not isRodsTab) and (selectedHotbarSlot == idx)
 
 		slot.dimOverlay.Visible = isRodsTab
 
-		if fish then
+		if itemInfo then
+			local itemKey = "Item::" .. itemInfo.id
+			slot.fishUid = uid
+			slot.btn.BackgroundColor3 = Palette.Colors.DarkCardBg
+			ChunkyUI.clearMutationGradient(slot.innerRimStroke)
+			ChunkyUI.clearMutationGradient(slot.subLbl)
+			slot.innerRimStroke.Color = itemInfo.accentColor
+			slot.innerRimStroke.Thickness = 1.6
+			slot.innerRimStroke.Transparency = 0.12
+			slot.iconLbl.Visible = false
+			slot.vp.Visible = true
+			if slot.lastFishKey ~= itemKey then
+				slot.lastFishKey = itemKey
+				local model, viewDir, zoomMult = ShopPreviewBuilder.build({ kind = "Item", id = itemInfo.id })
+				ChunkyUI.setViewportModel(slot.vp, model, viewDir, zoomMult * 0.96)
+			end
+			slot.subLbl.Text = itemInfo.shortName
+			slot.subLbl.TextColor3 = itemInfo.accentColor
+			if slot.clearBtn then
+				slot.clearBtn.Visible = not isRodsTab
+			end
+		elseif fish then
 			local tier = RarityConfig.Tiers[fish.rarity] or RarityConfig.Tiers.Common
 			local mutId = getPrimaryMutationId(fish)
 			local mutSource: any = if type(fish.mutations) == "table" and #fish.mutations > 0 then fish.mutations else mutId
@@ -1398,6 +1473,255 @@ local function createCachedFishCard(item: any): FishCardEntry
 	return entry
 end
 
+local function findHotbarSlotForItem(state: any, itemId: string): number?
+	local assigned = if type(state) == "table" and type(state.hotbarSlots) == "table" then state.hotbarSlots else {}
+	for sIdx = 2, 5 do
+		if ItemsConfig.parseHotbarToken(assigned[tostring(sIdx)]) == itemId then
+			return sIdx
+		end
+	end
+	return nil
+end
+
+local function applyItemCardVisualState(entry: ItemCardEntry)
+	if entry.isSelected then
+		entry.stroke.Color = Palette.Colors.HarborBrass
+		entry.stroke.Thickness = 3.0
+		entry.card.BackgroundColor3 = Color3.fromRGB(36, 46, 66)
+	else
+		entry.stroke.Color = entry.accentColor
+		entry.stroke.Thickness = 2.0
+		entry.card.BackgroundColor3 = Palette.Colors.DarkInnerBg
+	end
+end
+
+local function updateItemsFooter(state: any)
+	if not itemsFooterLbl or not itemsQuickSlotBtn then
+		return
+	end
+	local itemsMap = if type(state) == "table" and type(state.items) == "table" then state.items else {}
+	local ownedCount = 0
+	for _, itemDef in ipairs(ItemsConfig.List) do
+		if itemsMap[itemDef.id] == true then
+			ownedCount += 1
+		end
+	end
+
+	local selDef = if selectedItemId and itemsMap[selectedItemId] == true then ItemsConfig.ById[selectedItemId] else nil
+	if selDef then
+		local slottedIdx = findHotbarSlotForItem(state, selDef.id)
+		itemsFooterLbl.Text = string.format("🔥 %s — %s", selDef.displayName, selDef.footerTip or selDef.description)
+		itemsFooterLbl.TextColor3 = Palette.Colors.SailCream
+		itemsQuickSlotBtn.Visible = true
+		itemsQuickSlotBtn.Text = if slottedIdx then ("× Unslot [#" .. tostring(slottedIdx) .. "]") else "⚡ Quick Slot"
+		itemsQuickSlotBtn.BackgroundColor3 = if slottedIdx then Palette.HarborModal.BrassGold else Palette.Colors.Success
+	else
+		itemsFooterLbl.Text = if ownedCount > 0
+			then string.format("🔥 Owned: %d %s  •  Tap a card, then Slot [2–5] (or double-tap)", ownedCount, if ownedCount == 1 then "Item" else "Items")
+			else "🔥 Owned: 0 Items  •  Unlock special items from quests & exploration!"
+		itemsFooterLbl.TextColor3 = Palette.Colors.DarkMutedText
+		itemsQuickSlotBtn.Visible = false
+	end
+end
+
+local function updateItemSelectionInPlace(state: any)
+	for itemId, entry in pairs(itemCardCache) do
+		local nextSel = (selectedItemId ~= nil and itemId == selectedItemId)
+		if entry.isSelected ~= nextSel then
+			entry.isSelected = nextSel
+			applyItemCardVisualState(entry)
+		end
+	end
+	updateItemsFooter(state)
+	refreshHotbarTray(state)
+end
+
+local function quickSlotOrClearItem(itemId: string)
+	local stNow = State.get()
+	local itemsMap = if type(stNow.items) == "table" then stNow.items else {}
+	if itemsMap[itemId] ~= true then
+		return
+	end
+	local slottedIdx = findHotbarSlotForItem(stNow, itemId)
+	if slottedIdx then
+		EffectsController.playSound("TabSwitch")
+		selectedItemId = nil
+		Net.get("SetHotbarSlot"):FireServer("Clear", slottedIdx)
+		updateItemSelectionInPlace(stNow)
+		return
+	end
+	local hbNow = if type(stNow.hotbarSlots) == "table" then stNow.hotbarSlots else {}
+	local freeSlot: number? = nil
+	for sIdx = 2, 5 do
+		if hbNow[tostring(sIdx)] == nil then
+			freeSlot = sIdx
+			break
+		end
+	end
+	if freeSlot then
+		EffectsController.playSound("TabSwitch")
+		selectedItemId = nil
+		Net.get("SetHotbarSlot"):FireServer("Assign", freeSlot, ItemsConfig.toHotbarToken(itemId))
+		updateItemSelectionInPlace(stNow)
+	else
+		selectedItemId = itemId
+		selectedHotbarSlot = nil
+		updateItemSelectionInPlace(stNow)
+		flashHotbarHint("Hotbar full! Tap any Slot [2–5] below to replace it.")
+	end
+end
+
+local function createCachedItemCard(itemDef: ItemsConfig.ItemInfo): ItemCardEntry
+	local card = Instance.new("TextButton")
+	card.Name = "ItemCard_" .. itemDef.id
+	card.Size = UDim2.fromOffset(112, 124)
+	card.BackgroundColor3 = Palette.Colors.DarkInnerBg
+	card.BorderSizePixel = 0
+	card.Text = ""
+	card.AutoButtonColor = false
+	card.ZIndex = 27
+	card.Parent = itemsGridScroll
+	local cardStroke = ChunkyUI.addStroke(card, 2.0, itemDef.accentColor)
+
+	ChunkyUI.addCardAura(card, itemDef.accentColor, {
+		sunburst = true,
+		slash = true,
+		rarity = itemDef.rarity,
+		spinSpeed = 24,
+		zIndex = 27,
+	})
+
+	local hotbarBadge = ChunkyUI.createLabel({
+		name = "HotbarBadge",
+		text = "HB #2",
+		size = UDim2.fromOffset(42, 16),
+		position = UDim2.new(0, 5, 0, 5),
+		textColor = Palette.Colors.DarkPanelBg,
+		textSize = 8,
+		font = Palette.Fonts.Heading,
+		parent = card,
+		zIndex = 31,
+		stroke = false,
+	})
+	hotbarBadge.BackgroundTransparency = 0
+	hotbarBadge.BackgroundColor3 = Palette.Colors.HarborBrass
+	ChunkyUI.addStroke(hotbarBadge, 1.4, Palette.Colors.OutlineDark)
+	hotbarBadge.Visible = false
+
+	local stackBadge = ChunkyUI.createLabel({
+		name = "StackBadge",
+		text = "x1",
+		size = UDim2.fromOffset(30, 16),
+		position = UDim2.new(1, -5, 0, 5),
+		anchorPoint = Vector2.new(1, 0),
+		textColor = Palette.Colors.SailCream,
+		textSize = 9,
+		font = Palette.Fonts.Heading,
+		parent = card,
+		zIndex = 31,
+		stroke = true,
+	})
+	stackBadge.BackgroundTransparency = 0.15
+	stackBadge.BackgroundColor3 = Palette.Colors.DarkPanelBg
+	ChunkyUI.addStroke(stackBadge, 1.4, Palette.Colors.OutlineDark)
+	stackBadge.Visible = false
+
+	local vp = Instance.new("ViewportFrame")
+	vp.Name = "ItemViewport"
+	vp.Size = UDim2.fromScale(0.92, 0.64)
+	vp.Position = UDim2.fromScale(0.5, 0.38)
+	vp.AnchorPoint = Vector2.new(0.5, 0.5)
+	vp.BackgroundTransparency = 1
+	vp.ZIndex = 29
+	vp.Parent = card
+	local model, viewDir, zoomMult = ShopPreviewBuilder.build({ kind = "Item", id = itemDef.id })
+	ChunkyUI.setViewportModel(vp, model, viewDir, (zoomMult or 1.1) * 1.05)
+
+	local scrim = Instance.new("Frame")
+	scrim.Name = "CardScrim"
+	scrim.Size = UDim2.new(1, -8, 0, 40)
+	scrim.Position = UDim2.new(0, 4, 1, -44)
+	scrim.BackgroundColor3 = Palette.Colors.DarkInnerBg
+	scrim.BackgroundTransparency = 0.14
+	scrim.BorderSizePixel = 0
+	scrim.ZIndex = 30
+	scrim.Parent = card
+	ChunkyUI.addStroke(scrim, 1.4, Palette.Colors.OutlineDark)
+
+	local nameLbl = ChunkyUI.createLabel({
+		name = "ItemName",
+		text = itemDef.displayName,
+		size = UDim2.new(1, -6, 0, 20),
+		position = UDim2.new(0, 3, 0, 1),
+		textColor = Palette.Colors.SailCream,
+		textSize = 11,
+		parent = scrim,
+		zIndex = 31,
+		stroke = true,
+	})
+	nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+	local metaLbl = ChunkyUI.createLabel({
+		name = "ItemMeta",
+		text = itemDef.cardMeta or itemDef.category,
+		size = UDim2.new(1, -6, 0, 17),
+		position = UDim2.new(0, 3, 0, 21),
+		textColor = itemDef.accentColor,
+		textSize = 10,
+		parent = scrim,
+		zIndex = 31,
+		stroke = true,
+	})
+	metaLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+	local entry: ItemCardEntry = {
+		itemId = itemDef.id,
+		card = card,
+		stroke = cardStroke,
+		hotbarBadge = hotbarBadge,
+		stackBadge = stackBadge,
+		nameLbl = nameLbl,
+		metaLbl = metaLbl,
+		vp = vp,
+		accentColor = itemDef.accentColor,
+		isSelected = false,
+	}
+
+	local cardScale = Instance.new("UIScale")
+	cardScale.Scale = 1
+	cardScale.Parent = card
+	card.MouseEnter:Connect(function()
+		TweenService:Create(cardScale, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1.03 }):Play()
+		if not entry.isSelected then
+			cardStroke.Color = Palette.Colors.PixelCorner
+		end
+	end)
+	card.MouseLeave:Connect(function()
+		TweenService:Create(cardScale, TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
+		applyItemCardVisualState(entry)
+	end)
+
+	card.Activated:Connect(function()
+		local now = os.clock()
+		local isDouble = (lastItemClickId == itemDef.id and (now - lastItemClickAt) <= 0.35)
+		if isDouble then
+			lastItemClickId = nil
+			lastItemClickAt = 0
+			quickSlotOrClearItem(itemDef.id)
+			return
+		end
+		lastItemClickId = itemDef.id
+		lastItemClickAt = now
+		EffectsController.playSound("TabSwitch")
+		selectedHotbarSlot = nil
+		selectedItemId = if selectedItemId == itemDef.id then nil else itemDef.id
+		updateItemSelectionInPlace(State.get())
+	end)
+
+	applyItemCardVisualState(entry)
+	return entry
+end
+
 function BagController.refresh(state: any)
 	if not panelHandle or not fishGridScroll or not listScroll then
 		return
@@ -1419,21 +1743,31 @@ function BagController.refresh(state: any)
 	end
 
 	local isFishTab = (activeTab == "Fish")
+	local isItemsTab = (activeTab == "Items")
+	local isGridTab = isFishTab or isItemsTab
 	fishControlsRow.Visible = isFishTab
 	if fishActionRow then
 		fishActionRow.Visible = isFishTab
 	end
 	fishFooterHolder.Visible = isFishTab
 	fishGridScroll.Visible = isFishTab
-	listScroll.Visible = not isFishTab
+	if itemsGridScroll then
+		itemsGridScroll.Visible = isItemsTab
+	end
+	if itemsFooterBar then
+		itemsFooterBar.Visible = isItemsTab
+	end
+	listScroll.Visible = not isGridTab
 	if subHeaderBar then
-		subHeaderBar.Visible = not isFishTab
+		subHeaderBar.Visible = not isGridTab
 	end
 
-	if isFishTab then
-		local topOffset = 66
-		fishGridScroll.Position = UDim2.new(0, 0, 0, topOffset)
-		fishGridScroll.Size = UDim2.new(1, 0, 1, -(topOffset + 132))
+	if isGridTab then
+		if isFishTab then
+			local topOffset = 66
+			fishGridScroll.Position = UDim2.new(0, 0, 0, topOffset)
+			fishGridScroll.Size = UDim2.new(1, 0, 1, -(topOffset + 132))
+		end
 		if inspectorPanel then
 			inspectorPanel.Visible = false
 		end
@@ -1448,9 +1782,10 @@ function BagController.refresh(state: any)
 	end
 
 	local prevFishScroll = fishGridScroll.CanvasPosition
+	local prevItemsScroll = if itemsGridScroll then itemsGridScroll.CanvasPosition else Vector2.zero
 	local prevListScroll = listScroll.CanvasPosition
-	-- Zero-Reload Fish Cache: NEVER destroy fishGridScroll cards here! Only clear listScroll when rendering non-Fish tabs.
-	if not isFishTab then
+	-- Zero-Reload Grid Caches: NEVER destroy fishGridScroll or itemsGridScroll cards here!
+	if not isGridTab then
 		stopInvHoverSpin()
 		table.clear(inspectedRows)
 		clearContainerChildren(listScroll)
@@ -2126,6 +2461,73 @@ function BagController.refresh(state: any)
 			emptyLbl.Visible = true
 			emptyLbl.Text = "No matching gear found."
 		end
+	elseif activeTab == "Items" then
+		local itemsMap = if type(state.items) == "table" then state.items else {}
+		local ownedList: { ItemsConfig.ItemInfo } = {}
+		local filteredItems: { ItemsConfig.ItemInfo } = {}
+		for _, itemDef in ipairs(ItemsConfig.List) do
+			if itemsMap[itemDef.id] == true then
+				table.insert(ownedList, itemDef)
+				if matchesSearch(itemDef.displayName .. " " .. itemDef.category .. " " .. (itemDef.footerTip or "") .. " " .. itemDef.description) then
+					table.insert(filteredItems, itemDef)
+				end
+			end
+		end
+
+		if selectedItemId and itemsMap[selectedItemId] ~= true then
+			selectedItemId = nil
+		end
+
+		if #ownedList == 0 then
+			emptyLbl.Visible = true
+			emptyLbl.Text = "Your Items inventory is empty!\nComplete island quests & exploration milestones to earn special items."
+		elseif #filteredItems == 0 then
+			emptyLbl.Visible = true
+			emptyLbl.Text = "No items match your search."
+		else
+			emptyLbl.Visible = false
+		end
+
+		local keepIds: { [string]: boolean } = {}
+		for _, itemDef in ipairs(filteredItems) do
+			keepIds[itemDef.id] = true
+		end
+		for cachedId, cachedEntry in pairs(itemCardCache) do
+			if not keepIds[cachedId] then
+				if cachedEntry.card and cachedEntry.card.Parent then
+					cachedEntry.card:Destroy()
+				end
+				itemCardCache[cachedId] = nil
+			end
+		end
+
+		for i, itemDef in ipairs(filteredItems) do
+			local entry = itemCardCache[itemDef.id]
+			if not entry or not entry.card.Parent then
+				if entry and entry.card and entry.card.Parent then
+					entry.card:Destroy()
+				end
+				entry = createCachedItemCard(itemDef)
+				itemCardCache[itemDef.id] = entry
+			end
+			entry.card.Visible = true
+			entry.card.LayoutOrder = i
+			entry.isSelected = (selectedItemId ~= nil and itemDef.id == selectedItemId)
+
+			local hbSlot = findHotbarSlotForItem(state, itemDef.id)
+			if hbSlot then
+				entry.hotbarBadge.Visible = true
+				entry.hotbarBadge.Text = "HB #" .. tostring(hbSlot)
+			else
+				entry.hotbarBadge.Visible = false
+			end
+			applyItemCardVisualState(entry)
+		end
+
+		updateItemsFooter(state)
+		if recalcItemsGrid then
+			recalcItemsGrid()
+		end
 	elseif activeTab == "Titles" then
 		emptyLbl.Visible = false
 		local order = 0
@@ -2213,7 +2615,7 @@ function BagController.refresh(state: any)
 			emptyLbl.Text = "No matching titles found."
 		end
 	end
-	if not isFishTab and inspectorPanel then
+	if not isGridTab and inspectorPanel then
 		if #inspectedRows > 0 then
 			inspectorPanel.Visible = true
 			listScroll.Size = UDim2.new(0.58, -6, 1, -110)
@@ -2225,6 +2627,9 @@ function BagController.refresh(state: any)
 	end
 	refreshHotbarTray(state)
 	fishGridScroll.CanvasPosition = prevFishScroll
+	if itemsGridScroll then
+		itemsGridScroll.CanvasPosition = prevItemsScroll
+	end
 	listScroll.CanvasPosition = prevListScroll
 end
 
@@ -2264,6 +2669,7 @@ function BagController.mount(menusGui: ScreenGui)
 			{ id = "Rods", label = "RODS", icon3D = "RodTab" },
 			{ id = "Boats", label = "BOATS", icon3D = "BoatTab" },
 			{ id = "Gear", label = "GEAR", icon3D = "GearToolbox" },
+			{ id = "Items", label = "ITEMS", icon3D = "ItemsTab" },
 			{ id = "Titles", label = "TITLES", icon3D = "TitleCrown" },
 		}
 		for i, t in ipairs(tabDefs) do
@@ -2279,6 +2685,7 @@ function BagController.mount(menusGui: ScreenGui)
 						EffectsController.playSound("TabSwitch")
 						selectedHotbarSlot = nil
 						selectedRodId = nil
+						selectedItemId = nil
 						selectedInspectKey = nil
 					end
 					activeTab = t.id
@@ -2456,6 +2863,87 @@ function BagController.mount(menusGui: ScreenGui)
 		padX = 7,
 		padY = 7,
 	})
+
+	-- Items 3D Card Grid Container (Owned Items Only — Fish-Style Square Slot Grid!)
+	itemsGridScroll = Instance.new("ScrollingFrame")
+	itemsGridScroll.Name = "ItemsCardGrid"
+	ChunkyUI.styleScrollFrame(itemsGridScroll)
+	itemsGridScroll.Size = UDim2.new(1, 0, 1, -110)
+	itemsGridScroll.Position = UDim2.new(0, 0, 0, 0)
+	itemsGridScroll.BackgroundColor3 = Palette.Colors.DarkInnerBg
+	itemsGridScroll.BackgroundTransparency = 0.45
+	itemsGridScroll.BorderSizePixel = 0
+	itemsGridScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	itemsGridScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	itemsGridScroll.Visible = false
+	itemsGridScroll.ZIndex = 26
+	itemsGridScroll.Parent = panelHandle.body
+	ChunkyUI.addCorner(itemsGridScroll, UDim.new(0, 10))
+
+	local itemsGridPad = Instance.new("UIPadding")
+	itemsGridPad.PaddingTop = UDim.new(0, 6)
+	itemsGridPad.PaddingBottom = UDim.new(0, 6)
+	itemsGridPad.PaddingLeft = UDim.new(0, 6)
+	itemsGridPad.PaddingRight = UDim.new(0, 6)
+	itemsGridPad.Parent = itemsGridScroll
+
+	local itemsGridLayout = Instance.new("UIGridLayout")
+	itemsGridLayout.CellSize = UDim2.fromOffset(124, 140)
+	itemsGridLayout.CellPadding = UDim2.fromOffset(7, 7)
+	itemsGridLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	itemsGridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	itemsGridLayout.Parent = itemsGridScroll
+
+	recalcItemsGrid = ChunkyUI.bindResponsiveGrid(itemsGridScroll, itemsGridLayout, {
+		minCols = 3,
+		maxCols = 5,
+		targetCellWidth = 124,
+		aspectRatio = 1.14,
+		padX = 7,
+		padY = 7,
+	})
+
+	itemsFooterBar = Instance.new("Frame")
+	itemsFooterBar.Name = "ItemsFooterBar"
+	itemsFooterBar.Size = UDim2.new(1, 0, 0, 28)
+	itemsFooterBar.Position = UDim2.new(0, 0, 1, -104)
+	itemsFooterBar.BackgroundTransparency = 1
+	itemsFooterBar.Visible = false
+	itemsFooterBar.ZIndex = 27
+	itemsFooterBar.Parent = panelHandle.body
+
+	itemsFooterLbl = ChunkyUI.createLabel({
+		name = "ItemsFooterLbl",
+		text = "",
+		size = UDim2.new(1, -124, 1, 0),
+		position = UDim2.new(0, 4, 0, 0),
+		textColor = Palette.Colors.DarkMutedText,
+		textSize = 12,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = itemsFooterBar,
+		zIndex = 27,
+		stroke = true,
+	})
+	itemsFooterLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+	itemsQuickSlotBtn = ChunkyUI.createGlossyButton({
+		name = "ItemsQuickSlotBtn",
+		text = "⚡ Quick Slot",
+		size = UDim2.fromOffset(116, 26),
+		position = UDim2.new(1, 0, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
+		color = Palette.Colors.Success,
+		textSize = 11,
+		cornerRadius = UDim.new(0, 7),
+		parent = itemsFooterBar,
+		zIndex = 28,
+		onClick = function()
+			if selectedItemId then
+				quickSlotOrClearItem(selectedItemId)
+			end
+		end,
+	})
+	itemsQuickSlotBtn.Visible = false
 
 	-- Top Sub-Header Strip (Rods / Boats / Gear / Titles)
 	subHeaderBar = Instance.new("Frame")
@@ -2906,12 +3394,19 @@ function BagController.mount(menusGui: ScreenGui)
 			end
 
 			-- Slots 2..5
-			if activeTab ~= "Fish" then
-				flashHotbarHint("Switch to the 🐟 Fish tab to edit Fish Hotbar slots [2–5]!")
+			if activeTab ~= "Fish" and activeTab ~= "Items" then
+				flashHotbarHint("Switch to 🐟 Fish or 🔥 Items tab to edit Hotbar slots [2–5]!")
 				return
 			end
 
-			if selectedUid then
+			if activeTab == "Items" and selectedItemId then
+				EffectsController.playSound("TabSwitch")
+				local token = ItemsConfig.toHotbarToken(selectedItemId)
+				selectedItemId = nil
+				selectedHotbarSlot = nil
+				Net.get("SetHotbarSlot"):FireServer("Assign", slotIdx, token)
+				refreshHotbarTray(curState)
+			elseif selectedUid then
 				-- 2-tap assign: Fish card -> Hotbar Slot [2..5]
 				EffectsController.playSound("TabSwitch")
 				local uidToAssign = selectedUid
@@ -2921,7 +3416,7 @@ function BagController.mount(menusGui: ScreenGui)
 				updateFishSelectionInPlace(curState)
 			elseif selectedHotbarSlot then
 				if selectedHotbarSlot == slotIdx then
-					-- Double-tap same slot clears it without deleting the fish
+					-- Double-tap same slot clears it without deleting the fish/item
 					EffectsController.playSound("TabSwitch")
 					selectedHotbarSlot = nil
 					Net.get("SetHotbarSlot"):FireServer("Clear", slotIdx)
@@ -2941,7 +3436,9 @@ function BagController.mount(menusGui: ScreenGui)
 					selectedHotbarSlot = slotIdx
 					refreshHotbarTray(curState)
 				else
-					flashHotbarHint("Tap any Fish card above first, then tap Slot [" .. tostring(slotIdx) .. "]!")
+					flashHotbarHint(if activeTab == "Items"
+						then ("Tap an owned Item above first, then tap Slot [" .. tostring(slotIdx) .. "]!")
+						else ("Tap any Fish card above first, then tap Slot [" .. tostring(slotIdx) .. "]!"))
 				end
 			end
 		end)
@@ -3143,7 +3640,7 @@ function BagController.mount(menusGui: ScreenGui)
 		if UserInputService:GetFocusedTextBox() ~= nil then
 			return
 		end
-		if not UIState.isMenuOpen("Bag") or activeTab ~= "Fish" then
+		if not UIState.isMenuOpen("Bag") or (activeTab ~= "Fish" and activeTab ~= "Items") then
 			return
 		end
 		for idx, kc in ipairs(HOTBAR_KEY_CODES) do
@@ -3152,7 +3649,14 @@ function BagController.mount(menusGui: ScreenGui)
 					flashHotbarHint("Slot [1] is permanently locked to your Fishing Rod!")
 					return
 				end
-				if selectedUid then
+				if activeTab == "Items" and selectedItemId then
+					EffectsController.playSound("TabSwitch")
+					local token = ItemsConfig.toHotbarToken(selectedItemId)
+					selectedItemId = nil
+					selectedHotbarSlot = nil
+					Net.get("SetHotbarSlot"):FireServer("Assign", idx, token)
+					updateItemSelectionInPlace(State.get())
+				elseif activeTab == "Fish" and selectedUid then
 					EffectsController.playSound("TabSwitch")
 					local uidToAssign = selectedUid
 					selectedUid = nil
@@ -3189,6 +3693,7 @@ function BagController.mount(menusGui: ScreenGui)
 			wasBagOpen = true
 			selectedHotbarSlot = nil
 			selectedRodId = nil
+			selectedItemId = nil
 			local st = State.get()
 			lastBagSignature = computeBagSignature(st)
 			BagController.refresh(st)
@@ -3200,12 +3705,19 @@ function BagController.mount(menusGui: ScreenGui)
 					end
 				end
 				table.clear(fishCardCache)
+				for _, cachedItem in pairs(itemCardCache) do
+					if cachedItem.card and cachedItem.card.Parent then
+						cachedItem.card:Destroy()
+					end
+				end
+				table.clear(itemCardCache)
 				lastBagSignature = ""
 			end
 			wasBagOpen = false
 			stopInvHoverSpin()
 			selectedHotbarSlot = nil
 			selectedRodId = nil
+			selectedItemId = nil
 			if pendingCoachLockUid then
 				pendingCoachLockUid = nil
 				UiArrowTutorial.pointAt(nil)

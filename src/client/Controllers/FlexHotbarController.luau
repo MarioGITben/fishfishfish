@@ -13,10 +13,12 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local RodsConfig = require(Shared.Config.Rods)
+local ItemsConfig = require(Shared.Config.Items)
 local RarityConfig = require(Shared.Config.Rarity)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
 local RodModelBuilder = require(Shared.Util.RodModelBuilder)
+local ShopPreviewBuilder = require(Shared.Util.ShopPreviewBuilder)
 local SizeTiers = require(Shared.Config.SizeTiers)
 
 local State = require(script.Parent.Parent.State)
@@ -34,6 +36,7 @@ type SlotUI = {
 	subLbl: TextLabel,
 	lockBadge: ViewportFrame,
 	fishUid: string?,
+	itemId: string?,
 	lastFishKey: string?,
 	lastStyleSig: string?,
 	isActiveHighlighted: boolean?,
@@ -143,7 +146,7 @@ local function selectSlot(index: number)
 	if not slot then
 		return
 	end
-	if activeSlotIndex == index and (index == 1 or slot.fishUid ~= nil) then
+	if activeSlotIndex == index and (index == 1 or slot.fishUid ~= nil or slot.itemId ~= nil) then
 		activeSlotIndex = nil
 		Net.get("EquipFlexItem"):FireServer("Empty")
 		highlightActiveSlot()
@@ -153,6 +156,8 @@ local function selectSlot(index: number)
 	activeSlotIndex = index
 	if index == 1 then
 		Net.get("EquipFlexItem"):FireServer("Rod")
+	elseif slot.itemId then
+		Net.get("EquipFlexItem"):FireServer("Item", slot.itemId)
 	elseif slot.fishUid then
 		Net.get("EquipFlexItem"):FireServer("Fish", slot.fishUid)
 	else
@@ -218,8 +223,42 @@ local function refreshSlots(state: any)
 	for i = 2, 5 do
 		local slot = slots[i]
 		local assignedUid = assignedSlots[tostring(i)]
-		local fish = if type(assignedUid) == "string" then fishByUid[assignedUid] else nil
-		if fish then
+		local parsedItemId = ItemsConfig.parseHotbarToken(assignedUid)
+		local itemInfo = if parsedItemId and type(state.items) == "table" and state.items[parsedItemId] == true
+			then ItemsConfig.ById[parsedItemId]
+			else nil
+		local fish = if not itemInfo and type(assignedUid) == "string" then fishByUid[assignedUid] else nil
+		if itemInfo then
+			local itemKey = "Item::" .. itemInfo.id
+			local styleSig = "ITEM::" .. itemInfo.id
+			slot.itemId = itemInfo.id
+			slot.fishUid = nil
+			if slot.lastStyleSig ~= styleSig then
+				slot.lastStyleSig = styleSig
+				slot.mutSource = nil
+				slot.baseBorderColor = itemInfo.accentColor
+				ChunkyUI.clearMutationGradient(slot.subLbl)
+				slot.subLbl.TextColor3 = itemInfo.accentColor
+				applySlotBorder(slot, activeSlotIndex == i)
+				slot.emptyDot.Visible = false
+				slot.vp.Visible = true
+				if slot.lastFishKey ~= itemKey then
+					slot.lastFishKey = itemKey
+					local model, viewDir, zoomMult = ShopPreviewBuilder.build({ kind = "Item", id = itemInfo.id })
+					ChunkyUI.setViewportModel(slot.vp, model, viewDir, zoomMult * 0.96)
+				end
+			end
+			if slot.subLbl.Text ~= itemInfo.shortName then
+				slot.subLbl.Text = itemInfo.shortName
+			end
+			if slot.lockBadge.Visible then
+				slot.lockBadge.Visible = false
+			end
+			if i == activeSlotIndex then
+				activeStillPresent = true
+			end
+		elseif fish then
+			slot.itemId = nil
 			local tier = RarityConfig.Tiers[fish.rarity] or RarityConfig.Tiers.Common
 			local mutId: string? = if type(fish.mutations) == "table" and type(fish.mutations[1]) == "string"
 				then fish.mutations[1]
@@ -266,6 +305,7 @@ local function refreshSlots(state: any)
 				activeStillPresent = true
 			end
 		else
+			slot.itemId = nil
 			slot.fishUid = nil
 			slot.lastFishKey = nil
 			if slot.lastStyleSig ~= "EMPTY" then
@@ -284,7 +324,7 @@ local function refreshSlots(state: any)
 
 	if not activeStillPresent and activeSlotIndex ~= nil then
 		local curSlot = slots[activeSlotIndex]
-		if curSlot and curSlot.fishUid == nil and activeSlotIndex ~= 1 then
+		if curSlot and curSlot.fishUid == nil and curSlot.itemId == nil and activeSlotIndex ~= 1 then
 			-- Stay highlighted on empty slot cleanly
 		else
 			activeSlotIndex = 1
@@ -558,9 +598,22 @@ function FlexHotbarController.Init()
 	local lp = Players.LocalPlayer
 	local function watchChar(char: Model)
 		char.ChildAdded:Connect(function(ch)
-			if ch:IsA("Tool") and ch:GetAttribute("RodId") ~= nil then
-				activeSlotIndex = 1
-				highlightActiveSlot()
+			if ch:IsA("Tool") then
+				if ch:GetAttribute("RodId") ~= nil then
+					activeSlotIndex = 1
+					highlightActiveSlot()
+				else
+					local heldItemId = ch:GetAttribute("ItemId")
+					if type(heldItemId) == "string" then
+						for idx = 2, 5 do
+							if slots[idx] and slots[idx].itemId == heldItemId then
+								activeSlotIndex = idx
+								highlightActiveSlot()
+								break
+							end
+						end
+					end
+				end
 			end
 		end)
 		char:GetAttributeChangedSignal("DrivingBoat"):Connect(refreshLayout)

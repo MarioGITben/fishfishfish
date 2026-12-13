@@ -64,6 +64,7 @@ local NPC_VOICE_PITCH: { [string]: number } = {
 	DirectorLorenzo = 0.96,
 	KeeperElena = 1.18,
 	ExplorerSofia = 1.22,
+	OldExplorerRemo = 0.84,
 }
 
 local voiceBlipSound: Sound? = nil
@@ -369,19 +370,30 @@ local function refreshNpcMarkers()
 	local st = State.get()
 	for _, rig in ipairs(folder:GetChildren()) do
 		if rig:IsA("Model") then
+			local spec = NpcsConfig.ById[rig.Name]
+			local isAmbientGuide = spec ~= nil and spec.isAmbientGuide == true
 			local canTalk, isExportOnly = NpcDialogueController.isNpcActiveForPlayer(rig.Name, st)
 			local hrp = rig:FindFirstChild("HumanoidRootPart")
 			local prompt = if hrp then hrp:FindFirstChild("TalkNpcPrompt") else nil
 			if prompt and prompt:IsA("ProximityPrompt") then
 				prompt.Enabled = true
-				prompt.ActionText = if isExportOnly then "Export Desk" elseif canTalk then "Talk" else "Chat"
+				prompt.ActionText = if isAmbientGuide
+					then (spec.promptActionText or "Chat")
+					elseif isExportOnly then "Export Desk"
+					elseif canTalk then "Talk"
+					else "Chat"
 			end
 			local bb = if hrp then hrp:FindFirstChild("NpcOverhead") else nil
 			local mk = if bb then bb:FindFirstChild("QuestMarker") else nil
 			if mk and mk:IsA("TextLabel") then
-				local symbol = computeQuestStateForNpc(rig.Name, st)
-				mk.Text = symbol
-				mk.TextColor3 = if symbol == "★" then Color3.fromRGB(92, 255, 138) else Color3.fromRGB(255, 224, 72)
+				if isAmbientGuide then
+					mk.Text = spec.ambientMarker or "🧭"
+					mk.TextColor3 = Color3.fromRGB(142, 226, 255)
+				else
+					local symbol = computeQuestStateForNpc(rig.Name, st)
+					mk.Text = symbol
+					mk.TextColor3 = if symbol == "★" then Color3.fromRGB(92, 255, 138) else Color3.fromRGB(255, 224, 72)
+				end
 			end
 		end
 	end
@@ -530,7 +542,8 @@ end
 local function openDialogue(npcId: string)
 	local spec = NpcsConfig.ById[npcId]
 	local st = State.get()
-	local canTalk = NpcDialogueController.isNpcActiveForPlayer(npcId, st)
+	local isAmbientGuide = spec ~= nil and spec.isAmbientGuide == true
+	local canTalk = (not isAmbientGuide) and NpcDialogueController.isNpcActiveForPlayer(npcId, st)
 	if not spec or not modalCard then
 		return
 	end
@@ -546,14 +559,29 @@ local function openDialogue(npcId: string)
 	activeQuestPrompt = qText
 
 	speakerNameLbl.Text = string.upper(spec.name)
-	speakerTitleLbl.Text = if canTalk
+	speakerTitleLbl.Text = if isAmbientGuide or canTalk
 		then ("  " .. string.upper(spec.title) .. "  ")
 		else ("  " .. string.upper(spec.title) .. " • CASUAL CHAT  ")
 	mountNpcPortrait(npcId)
 
 	activeBubbleMsg = spec.greeting
 	local fullLine: string
-	if claimKind ~= nil and qText then
+	if isAmbientGuide then
+		local chartedMessina = type(st) == "table" and type(st.discoveredLandmarks) == "table" and st.discoveredLandmarks.Messina == true
+		if chartedMessina and #spec.postStoryLines > 0 then
+			local ownsTorch = type(st.items) == "table" and st.items.MessinaTorch == true
+			local extra = if ownsTorch
+				then "Ah, and I see you've earned the Messina Torch too — nothing's keeping you out of those dark caverns now!"
+				else spec.postStoryLines[math.random(1, #spec.postStoryLines)]
+			fullLine = spec.greeting .. "\n\n" .. extra
+		else
+			local parts = { spec.greeting }
+			for _, lore in ipairs(spec.loreLines) do
+				table.insert(parts, lore)
+			end
+			fullLine = table.concat(parts, "\n\n")
+		end
+	elseif claimKind ~= nil and qText then
 		fullLine = "Splendid work, Captain! Your quest reward is ready — press the Claim button below!"
 		activeBubbleMsg = "Quest complete! Claim your reward!"
 	elseif qSymbol == "!" and qText then
@@ -1006,7 +1034,7 @@ function NpcDialogueController.Init()
 			local closestSpec: any = nil
 			local closestDist = 22
 			for _, spec in ipairs(NpcsConfig.List) do
-				local canTalk = NpcDialogueController.isNpcActiveForPlayer(spec.id, st)
+				local canTalk = NpcDialogueController.isNpcActiveForPlayer(spec.id, st) or spec.isAmbientGuide == true
 				local d = (lpHrp.Position - spec.position).Magnitude
 				if canTalk and d <= closestDist and (now - (lastAmbientByNpc[spec.id] or 0)) >= 18 then
 					closestDist = d
@@ -1018,7 +1046,10 @@ function NpcDialogueController.Init()
 				lastAmbientByNpc[closestSpec.id] = now
 				local bb, bbLbl = ensureStorySpeechBubble(closestSpec.id)
 				if bb and bbLbl then
-					bbLbl.Text = closestSpec.greeting
+					local bubbleText = if closestSpec.isAmbientGuide == true and #closestSpec.idleLines > 0
+						then closestSpec.idleLines[math.random(1, #closestSpec.idleLines)]
+						else closestSpec.greeting
+					bbLbl.Text = bubbleText
 					bbLbl.MaxVisibleGraphemes = -1
 					bb.Enabled = true
 					task.delay(3.4, function()

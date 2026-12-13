@@ -414,21 +414,26 @@ local function setArrowTarget(targetName: string?, color: Color3?)
 	end)
 end
 
+local function isStarterTutorialActive(state: any?): boolean
+	local st = state or State.get()
+	local stepIndex = tonumber(st and st.questStep) or 1
+	return QuestConfig.Steps[stepIndex] ~= nil
+end
+
 local function refreshGuide(state: any)
 	local stepIndex = tonumber(state.questStep) or 1
+	local step = QuestConfig.Steps[stepIndex]
+	if not step then
+		manualGuideTarget = nil
+		clearArrow()
+		return
+	end
 	if stepIndex ~= lastAnnouncedStep and manualGuideTarget then
 		manualGuideTarget = nil
 	end
 	if manualGuideTarget then
 		local col = if manualGuideTarget == "ShopStall" then Palette.Colors.Success else Palette.Colors.Water
 		setArrowTarget(manualGuideTarget, col)
-		return
-	end
-
-	local stepIndex = tonumber(state.questStep) or 1
-	local step = QuestConfig.Steps[stepIndex]
-	if not step then
-		clearArrow()
 		return
 	end
 
@@ -445,8 +450,13 @@ local function refreshGuide(state: any)
 	setArrowTarget(step.arrowTarget, Palette.Colors.Highlight)
 end
 
--- "Where's the Shop?" — attaches green 3D guide arrow to player pointing straight to physical Harbor Shop (NO teleport!)
+-- 3D guide arrows are strictly reserved for the 5-step Starter Tutorial;
+-- post-tutorial calls act as safe no-ops and ensure any lingering arrow is cleared.
 function QuestController.showShopGuide()
+	if not isStarterTutorialActive() then
+		QuestController.clearManualGuide()
+		return
+	end
 	manualGuideTarget = "ShopStall"
 	manualGuideLabel = resolveTargetLabel("ShopStall")
 	setArrowTarget("ShopStall", Palette.Colors.Success)
@@ -459,6 +469,10 @@ function QuestController.showShopGuide()
 end
 
 function QuestController.showPlotGuide()
+	if not isStarterTutorialActive() then
+		QuestController.clearManualGuide()
+		return
+	end
 	manualGuideTarget = "Plot:MarketCounter"
 	manualGuideLabel = resolveTargetLabel("Plot:MarketCounter")
 	setArrowTarget("Plot:MarketCounter", Palette.Colors.Water)
@@ -471,6 +485,10 @@ function QuestController.showPlotGuide()
 end
 
 function QuestController.showQuartermasterGuide()
+	if not isStarterTutorialActive() then
+		QuestController.clearManualGuide()
+		return
+	end
 	manualGuideTarget = "Plot:BagMerchant"
 	manualGuideLabel = resolveTargetLabel("Plot:BagMerchant")
 	setArrowTarget("Plot:BagMerchant", Palette.Colors.Highlight)
@@ -483,6 +501,10 @@ function QuestController.showQuartermasterGuide()
 end
 
 function QuestController.showCustomGuide(targetName: string, toastMessage: string, color: Color3?)
+	if not isStarterTutorialActive() then
+		QuestController.clearManualGuide()
+		return
+	end
 	local col = color or Palette.Colors.Success
 	manualGuideTarget = targetName
 	manualGuideLabel = resolveTargetLabel(targetName)
@@ -496,6 +518,10 @@ function QuestController.showCustomGuide(targetName: string, toastMessage: strin
 end
 
 function QuestController.guideToWaypoint(waypointId: string)
+	if not isStarterTutorialActive() then
+		QuestController.clearManualGuide()
+		return
+	end
 	local wp = WaypointsConfig.ById[waypointId]
 	if wp then
 		QuestController.showCustomGuide(wp.targetName, "🧭 Follow the arrow to " .. wp.displayName .. "!", wp.color)

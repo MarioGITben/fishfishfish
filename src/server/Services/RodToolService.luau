@@ -11,12 +11,14 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local RodsConfig = require(Shared.Config.Rods)
 local FishConfig = require(Shared.Config.Fish)
+local ItemsConfig = require(Shared.Config.Items)
 local RarityConfig = require(Shared.Config.Rarity)
 local MutationsConfig = require(Shared.Config.Mutations)
 local SizeTiers = require(Shared.Config.SizeTiers)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
+local ItemModelBuilder = require(Shared.Util.ItemModelBuilder)
 local RodModelBuilder = require(Shared.Util.RodModelBuilder)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
@@ -185,14 +187,14 @@ local function clearHandTools(player: Player)
 	local backpack = player:FindFirstChildOfClass("Backpack")
 	if backpack then
 		for _, child in ipairs(backpack:GetChildren()) do
-			if child:IsA("Tool") and (child:GetAttribute("RodId") ~= nil or child:GetAttribute("FlexFishUid") ~= nil) then
+			if child:IsA("Tool") and (child:GetAttribute("RodId") ~= nil or child:GetAttribute("FlexFishUid") ~= nil or child:GetAttribute("ItemId") ~= nil) then
 				child:Destroy()
 			end
 		end
 	end
 	if character then
 		for _, child in ipairs(character:GetChildren()) do
-			if child:IsA("Tool") and (child:GetAttribute("RodId") ~= nil or child:GetAttribute("FlexFishUid") ~= nil) then
+			if child:IsA("Tool") and (child:GetAttribute("RodId") ~= nil or child:GetAttribute("FlexFishUid") ~= nil or child:GetAttribute("ItemId") ~= nil) then
 				child:Destroy()
 			end
 		end
@@ -530,6 +532,39 @@ function RodToolService.equipFlexFish(player: Player, fishUid: string): boolean
 	return true
 end
 
+function RodToolService.equipItem(player: Player, itemId: string): boolean
+	if isDrivingBoat(player) then
+		return false
+	end
+	if type(itemId) ~= "string" or ItemsConfig.ById[itemId] == nil then
+		return false
+	end
+	local data = DataService.get(player)
+	if not data or type(data.items) ~= "table" or data.items[itemId] ~= true then
+		RodToolService.giveEquippedRod(player)
+		return false
+	end
+
+	clearHandTools(player)
+	local character = player.Character
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	local tool = ItemModelBuilder.buildItemTool(itemId)
+	if character then
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			tool.Parent = backpack or player
+			humanoid:EquipTool(tool)
+			RodToolService.syncBackHolsterRod(player)
+			return true
+		end
+	end
+	if backpack then
+		tool.Parent = backpack
+	end
+	RodToolService.syncBackHolsterRod(player)
+	return true
+end
+
 function RodToolService.unequipHandTools(player: Player)
 	local char = player.Character
 	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
@@ -555,6 +590,7 @@ function RodToolService.Init()
 		end
 		local held = char:FindFirstChildOfClass("Tool")
 		local flexUid = if held then held:GetAttribute("FlexFishUid") else nil
+		local heldItemId = if held then held:GetAttribute("ItemId") else nil
 		if type(flexUid) == "string" then
 			local stillOwned = false
 			for _, f in ipairs(data.bagContents) do
@@ -564,6 +600,10 @@ function RodToolService.Init()
 				end
 			end
 			if not stillOwned then
+				task.defer(RodToolService.giveEquippedRod, player)
+			end
+		elseif type(heldItemId) == "string" then
+			if type(data.items) ~= "table" or data.items[heldItemId] ~= true then
 				task.defer(RodToolService.giveEquippedRod, player)
 			end
 		end
@@ -586,6 +626,9 @@ function RodToolService.Init()
 		elseif slotKind == "Fish" and type(fishUid) == "string" then
 			notifyUnequipRod(player)
 			RodToolService.equipFlexFish(player, fishUid)
+		elseif slotKind == "Item" and type(fishUid) == "string" then
+			notifyUnequipRod(player)
+			RodToolService.equipItem(player, fishUid)
 		end
 	end)
 
@@ -609,12 +652,17 @@ function RodToolService.Init()
 			if slotIdx < 2 or slotIdx > 5 or type(argB) ~= "string" or argB == "" then
 				return
 			end
-			-- Verify player owns this fish in their bag
+			-- Verify player owns this fish in their bag OR owns this equippable Item
 			local owned = false
-			for _, f in ipairs(data.bagContents) do
-				if type(f) == "table" and f.uid == argB then
-					owned = true
-					break
+			local parsedItemId = ItemsConfig.parseHotbarToken(argB)
+			if parsedItemId ~= nil then
+				owned = type(data.items) == "table" and data.items[parsedItemId] == true
+			else
+				for _, f in ipairs(data.bagContents) do
+					if type(f) == "table" and f.uid == argB then
+						owned = true
+						break
+					end
 				end
 			end
 			if not owned then
@@ -672,10 +720,11 @@ function RodToolService.Init()
 				return
 			end
 			slots[key] = nil
-			-- If player is currently flexing the fish they just unassigned from hotbar, swap cleanly back to Rod
+			-- If player is currently flexing the fish/item they just unassigned from hotbar, swap cleanly back to Rod
 			local char = player.Character
 			local held = if char then char:FindFirstChildOfClass("Tool") else nil
-			if held and held:GetAttribute("FlexFishUid") == prevUid then
+			local clearedItemId = ItemsConfig.parseHotbarToken(prevUid)
+			if held and (held:GetAttribute("FlexFishUid") == prevUid or (clearedItemId ~= nil and held:GetAttribute("ItemId") == clearedItemId)) then
 				task.defer(RodToolService.giveEquippedRod, player)
 			end
 			DataService.syncClient(player)

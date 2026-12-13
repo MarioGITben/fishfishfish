@@ -25,6 +25,7 @@ local currentState: any = {
 	equippedRod = "StarterRod",
 	boats = {},
 	equippedBoat = nil,
+	items = {},
 	boatCoolerBonus = 0,
 	onCoralBay = false,
 	badges = {},

@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local QuestConfig = require(Shared.Config.Quest)
 local FishConfig = require(Shared.Config.Fish)
+local ItemsConfig = require(Shared.Config.Items)
 local RarityConfig = require(Shared.Config.Rarity)
 local RetentionConfig = require(Shared.Config.Retention)
 local Net = require(Shared.Net)
@@ -37,36 +38,21 @@ function QuestService.isStepAlreadySatisfied(stepId: string, data: any): boolean
 
 	local lvl = math.max(1, math.floor(tonumber(data.level) or 1))
 	local hasAnyBoat = type(data.boats) == "table" and next(data.boats) ~= nil
-	local hasUpgradedRod = false
-	if type(data.rods) == "table" then
-		for rodId, owned in pairs(data.rods) do
-			if owned == true and rodId ~= "StarterRod" then
-				hasUpgradedRod = true
-				break
-			end
-		end
-	end
 	local hasAnyNet = type(data.nets) == "table" and next(data.nets) ~= nil
-	local hasStationProgress = (tonumber(data.chestLevel) or 0) >= 1
-		or (tonumber(data.customerLevel) or 1) >= 2
+	local hasPostTutorialStation = (tonumber(data.chestLevel) or 0) >= 1
+		or (tonumber(data.customerLevel) or 1) >= 3
 		or (tonumber(data.aquariumLevel) or 1) >= 2
-		or (tonumber(data.bucketLevel) or 1) >= 2
 	local hasStoryProgress = (tonumber(data.storyQuestIndex) or 1) > 1
 		or (tonumber(data.companyQuestIndex) or 1) > 1
-	local indexCount = 0
-	if type(data.index) == "table" then
-		for _ in pairs(data.index) do
-			indexCount += 1
-		end
-	end
-	local isVeteran = lvl >= 4
+
+	-- Only genuine post-tutorial veteran milestones auto-complete all 5 tutorial steps!
+	-- Never use early catches (indexCount), early coins (totalEarned), low levels (Lv.4), or starter rods,
+	-- which new players with 2x Cash / 2x EXP / Daily Rewards easily reach during Steps 1-3.
+	local isVeteran = lvl >= 10
 		or hasAnyBoat
-		or hasUpgradedRod
 		or hasAnyNet
-		or hasStationProgress
+		or hasPostTutorialStation
 		or hasStoryProgress
-		or totalEarned >= 500
-		or indexCount >= 5
 		or (tonumber(data.volcanoMazeClears) or 0) >= 1
 		or (tonumber(data.mountainMazeClears) or 0) >= 1
 
@@ -430,20 +416,30 @@ function QuestService.claimStoryQuest(player: Player): (boolean, string)
 		data.potions[sq.rewardPotionId] = (tonumber(data.potions[sq.rewardPotionId]) or 0) + cnt
 		pearlTxt ..= " + " .. tostring(cnt) .. "🧪"
 	end
+	local grantedItemName: string? = nil
+	if type(sq.rewardItemId) == "string" and ItemsConfig.ById[sq.rewardItemId] ~= nil then
+		if type(data.items) ~= "table" then
+			data.items = {}
+		end
+		data.items[sq.rewardItemId] = true
+		grantedItemName = ItemsConfig.ById[sq.rewardItemId].displayName
+		pearlTxt ..= " + 🔥 " .. grantedItemName
+	end
 	DataService.syncClient(player)
 	DataService.saveNow(player)
 
 	local nextSq = QuestConfig.StoryQuests[data.storyQuestIndex]
-	local nextSubtitle = if nextSq
-		then string.format("Next Quest: Ch.%d — %s!", nextSq.chapter, nextSq.title)
+	local nextSubtitle = if grantedItemName
+		then string.format("Unlocked %s! Check Inventory → ITEMS to equip it on your Hotbar!", grantedItemName)
+		elseif nextSq then string.format("Next Quest: Ch.%d — %s!", nextSq.chapter, nextSq.title)
 		else "All Harbor Quests Complete! Next Quest: ???"
 
 	Net.get("RewardClaimed"):FireClient(player, {
 		kind = "StoryQuest",
 		title = string.format("Chapter %d Complete!", sq.chapter),
 		rewardText = string.format("+$%d%s%s", sq.rewardMoney, xpTxt, pearlTxt),
-		icon = "📜",
-		icon3D = "QuestScroll",
+		icon = if grantedItemName then "🔥" else "📜",
+		icon3D = if grantedItemName then "ItemsTab" else "QuestScroll",
 		subtitle = nextSubtitle,
 	})
 	return true, "Claimed " .. sq.id
@@ -581,20 +577,30 @@ function QuestService.claimCompanyQuest(player: Player): (boolean, string)
 		data.potions[cq.rewardPotionId] = (tonumber(data.potions[cq.rewardPotionId]) or 0) + cnt
 		pearlTxt ..= " + " .. tostring(cnt) .. "🧪"
 	end
+	local grantedItemName: string? = nil
+	if type(cq.rewardItemId) == "string" and ItemsConfig.ById[cq.rewardItemId] ~= nil then
+		if type(data.items) ~= "table" then
+			data.items = {}
+		end
+		data.items[cq.rewardItemId] = true
+		grantedItemName = ItemsConfig.ById[cq.rewardItemId].displayName
+		pearlTxt ..= " + 🔥 " .. grantedItemName
+	end
 	DataService.syncClient(player)
 	DataService.saveNow(player)
 
 	local nextCq = QuestConfig.CompanyQuests[data.companyQuestIndex]
-	local nextSubtitle = if nextCq
-		then string.format("Next Contract: %s!", nextCq.title)
+	local nextSubtitle = if grantedItemName
+		then string.format("Unlocked %s! Check Inventory → ITEMS to equip it on your Hotbar!", grantedItemName)
+		elseif nextCq then string.format("Next Contract: %s!", nextCq.title)
 		else "Messina Company Partner! +10% Export Desk Unlocked!"
 
 	Net.get("RewardClaimed"):FireClient(player, {
 		kind = "CompanyQuest",
 		title = string.format("⚓ Messina Contract %d Complete!", cq.chapter),
 		rewardText = string.format("+$%d%s%s", cq.rewardMoney, xpTxt, pearlTxt),
-		icon = "⚓",
-		icon3D = "ZoneMessinaAnchor",
+		icon = if grantedItemName then "🔥" else "⚓",
+		icon3D = if grantedItemName then "ItemsTab" else "ZoneMessinaAnchor",
 		subtitle = nextSubtitle,
 	})
 	return true, "Claimed " .. cq.id

@@ -94,7 +94,7 @@ Parallel company questline (`QuestConfig.CompanyQuests`), unlocking at **Lv.12+*
 | **3** | `Company_TameStrait` | `14` | Taming the Strait | Speak with Keeper Elena & catch 5 Straits of Messina fish | `KeeperElena` | `$12,000`, `850 XP`, `+4 Pearls` |
 | **4** | `Company_AeolianRelic` | `16` | Aeolian Expedition | Meet Explorer Sofia on Aeolian Island & claim 1 Aeolian Relic Chest or Grand Vault | `ExplorerSofia` | `$22,000`, `1,300 XP`, `+5 Pearls`, `1× LuckPotion` |
 | **5** | `Company_BoilingRare` | `18` | Boiling Current Manifest | Catch 3 Rare or better fish in the Straits of Messina | `DirectorLorenzo` | `$42,000`, `2,000 XP`, `+6 Pearls` |
-| **6** | `Company_Partner` | `22` | Messina Company Partner | Own a `Trawler` (or higher boat) & report to Director Lorenzo | `DirectorLorenzo` | `$95,000`, `3,600 XP`, `+10 Pearls`, `1× MegaLuckPotion` |
+| **6** | `Company_Partner` | `22` | Messina Company Partner | Own a `Trawler` (or higher boat) & report to Director Lorenzo | `DirectorLorenzo` | `$95,000`, `3,600 XP`, `+10 Pearls`, `1× MegaLuckPotion`, **`MessinaTorch`** |
 
 > **Permanent Perk (`Co.3+`)**: Once `companyQuestIndex >= 3`, `DirectorLorenzo`'s prompt becomes `"Export Desk"` and offers the `+10%` Messina Export Desk alongside quest dialogue.
 
@@ -113,6 +113,7 @@ Defined in `src/shared/Config/Npcs.luau`. Both `NpcDialogueController` (client p
 | `DirectorLorenzo` | Director Lorenzo | `Messina` | `(3825, 10.80, -4378)` | Messina Co.2, Co.5, Co.6 (+ Export Desk at `Co.3+`) |
 | `KeeperElena` | Keeper Elena | `Messina` | `(3955, 6.30, -4188)` | Messina Co.3 |
 | `ExplorerSofia` | Explorer Sofia | `Messina` | `(4530, 5.80, -5350)` | Harbor Ch.14; Messina Co.4 |
+| `OldExplorerRemo` | Old Explorer Remo | `Harbor` (`WestSpawnPlaza`) | `(-414.2, 3.70, 9.2)` | *None — Retired explorer giving Messina NE hints* |
 
 ---
 

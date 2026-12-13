@@ -28,8 +28,6 @@ local List: { OnboardingGuideSpec } = {
 			"Upgrade your Fishing Rods directly inside the Rods tab for stronger reels.",
 			"Tap the Lock icon on rare fish so you never sell trophies by accident!",
 		},
-		guideTargetId = "Plot:BagMerchant",
-		guideButtonText = "🧭 Guide to Quartermaster",
 	},
 	{
 		menuId = "Index",
@@ -52,10 +50,8 @@ local List: { OnboardingGuideSpec } = {
 		bullets = {
 			"Select between Harbor Story and Messina Company chapters at the top.",
 			"Complete 12 Daily Mission rounds in a day to claim the Daily Mastery Bonus!",
-			"Use the Find NPC button on any chapter card for live 3D walking directions.",
+			"Explore Harbor and Messina to speak with marked (!) NPCs and expand chapters to view sub-steps.",
 		},
-		guideTargetId = "Npc:HarbormasterBarnaby",
-		guideButtonText = "🧭 Guide to Barnaby",
 	},
 	{
 		menuId = "Shop",
@@ -66,10 +62,8 @@ local List: { OnboardingGuideSpec } = {
 		bullets = {
 			"Browse Rods, Boats, Bags, and Harbor Trawl Nets / Offline Cap.",
 			"Stronger rods unlock faster reeling and higher-rarity catches.",
-			"Visit your Quartermaster pad for Luck Potions and Auto-Idle Passes!",
+			"Visit your plot's Harbor Quartermaster for Bags, Auto-Idle Boosts, and 2× Passes!",
 		},
-		guideTargetId = "ShopStall",
-		guideButtonText = "🧭 Guide to Harbor Shop",
 	},
 	{
 		menuId = "AutoRods",
@@ -82,18 +76,16 @@ local List: { OnboardingGuideSpec } = {
 			"Assign stronger owned rods so your pier hauls rarer fish automatically.",
 			"Collect catches anytime from your Auto-Catch Bucket—or while offline!",
 		},
-		guideTargetId = "Plot:AutoRod_1",
-		guideButtonText = "🧭 Guide to Auto-Rod Pier",
 	},
 	{
 		menuId = "Teleport",
 		hintId = "TabOnboard_Teleport",
-		title = "TRAVEL & WAYFINDER",
+		title = "HARBOR & ISLAND TRAVEL",
 		icon3D = "Travel",
 		badgeText = "BEGINNER GUIDE",
 		bullets = {
 			"Fast-travel instantly between My Harbor Plot and Harbor Plaza.",
-			"Switch to Merchants & NPCs for live 3D directions to any shopkeeper or quest NPC.",
+			"Unlock Messina fast-travel docks by reaching Lv.12 and stepping onto each island!",
 			"Need open sea? Board your boat at your pier and steer out past the harbor!",
 		},
 	},
@@ -120,8 +112,6 @@ local List: { OnboardingGuideSpec } = {
 			"Displayed fish earn passive Coins over time based on rarity & mutations.",
 			"Upgrade your Aquarium level to unlock more display slots!",
 		},
-		guideTargetId = "Plot:Aquarium",
-		guideButtonText = "🧭 Guide to Aquarium",
 	},
 	{
 		menuId = "Chest",
@@ -134,8 +124,6 @@ local List: { OnboardingGuideSpec } = {
 			"Out at sea on a Trawler+? Tap COURIER to send catches straight to your chest!",
 			"Upgrade your Chest capacity to stockpile fish for Hot Market Demand.",
 		},
-		guideTargetId = "Plot:StorageChest",
-		guideButtonText = "🧭 Guide to Storage Chest",
 	},
 	{
 		menuId = "Daily",
