@@ -396,4 +396,57 @@ function WhirlpoolMath.getEjectionTarget(vortex: VortexSpec?, boatPos: Vector3?)
 	return Vector3.new(math.floor(mc.X + dirOut.X * safeR + 0.5), 0.85, math.floor(mc.Z + dirOut.Z * safeR + 0.5))
 end
 
+export type WindCurrentSample = {
+	windHeadingDeg: number,
+	windCardinal: string,
+	windKnots: number,
+	windTier: "Calm" | "Breeze" | "Fresh" | "Gale",
+	currentHeadingDeg: number,
+	currentCardinal: string,
+	currentKnots: number,
+	currentIntensity: number,
+	tidalSurge: "Lull" | "Rising" | "Surge",
+	inMaelstrom: boolean,
+	hasCurrent: boolean,
+}
+
+local CARDINALS = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" }
+local function headingToCardinal(deg: number): string
+	local idx = (math.floor(((deg % 360) + 22.5) / 45) % 8) + 1
+	return CARDINALS[idx]
+end
+
+function WhirlpoolMath.sampleWindAndCurrent(pos: Vector3, boatId: string?, isBoosting: boolean, timeSec: number?): WindCurrentSample
+	local windDeg = tonumber(workspace:GetAttribute("WindHeadingDeg")) or 55
+	local windKts = math.max(0, math.floor((tonumber(workspace:GetAttribute("WindKnots")) or 6) + 0.5))
+	local windTier: "Calm" | "Breeze" | "Fresh" | "Gale" = if windKts >= 25 then "Gale"
+		elseif windKts >= 15 then "Fresh"
+		elseif windKts >= 9 then "Breeze"
+		else "Calm"
+
+	local cf = WhirlpoolMath.computeCurrentForce(pos, boatId, isBoosting, timeSec)
+	local horiz = Vector3.new(cf.velocity.X, 0, cf.velocity.Z)
+	local spd = horiz.Magnitude
+	local curDeg = if spd > 0.1 then (math.deg(math.atan2(horiz.X, -horiz.Z)) % 360) else 227
+	local curKts = math.floor(spd + 0.5)
+	local surge: "Lull" | "Rising" | "Surge" = if cf.surgePhase >= 0.68 then "Surge"
+		elseif cf.surgePhase >= 0.34 then "Rising"
+		else "Lull"
+	local hasCurrent = (cf.openSeaMask > 0.05) or (cf.messinaMask > 0.05) or (cf.intensity > 0.02) or (spd >= 1.0)
+
+	return {
+		windHeadingDeg = windDeg % 360,
+		windCardinal = headingToCardinal(windDeg),
+		windKnots = windKts,
+		windTier = windTier,
+		currentHeadingDeg = curDeg,
+		currentCardinal = headingToCardinal(curDeg),
+		currentKnots = curKts,
+		currentIntensity = cf.intensity,
+		tidalSurge = surge,
+		inMaelstrom = cf.insideEye or (cf.intensity >= 0.35),
+		hasCurrent = hasCurrent,
+	}
+end
+
 return WhirlpoolMath

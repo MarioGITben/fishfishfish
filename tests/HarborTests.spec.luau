@@ -3159,6 +3159,43 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			end
 		end
 		ghost:Destroy()
+
+		-- 7. Procedural MazeGenerator BFS zero-bypass & perimeter verification (5 seeds each)
+		local MazeGenerator = require(Shared.Util.MazeGenerator)
+		for i = 1, 5 do
+			local mLay = MazeGenerator.generate("Mountain", MazeGenerator.getMountainDailySeed(i * 86400))
+			local mOk, mErr = MazeGenerator.verifyLayout(mLay)
+			assert(mOk == true, "Mountain layout verify failed: " .. tostring(mErr))
+			assert(mLay.shortestPathLen >= 48, "Mountain shortestPathLen too short: " .. tostring(mLay.shortestPathLen))
+
+			local vLay = MazeGenerator.generate("Volcano", MazeGenerator.getVolcanoShiftSeed(i))
+			local vOk, vErr = MazeGenerator.verifyLayout(vLay)
+			assert(vOk == true, "Volcano layout verify failed: " .. tostring(vErr))
+			assert(vLay.shortestPathLen >= 56, "Volcano shortestPathLen too short: " .. tostring(vLay.shortestPathLen))
+		end
+	end)
+
+	test("Two-Phase Talk-First Chapters & Wind/Current Telemetry", function()
+		local ch2 = QuestConfig.StoryById.Story_RareCatch3
+		local p, tgt, ready, locked, needsTalk = QuestConfig.getStoryProgress(ch2, { level = 5, storyQuestProgress = { Story_RareCatch3 = 3 } })
+		assert(not locked and needsTalk == true and ready == false and p == 0 and tgt == 3, "Ch.2 must require NPC talk before progress unlocks")
+
+		local p2, _, ready2, _, needsTalk2 = QuestConfig.getStoryProgress(ch2, { level = 5, acceptedChapters = { Story_RareCatch3 = true }, storyQuestProgress = { Story_RareCatch3 = 3 } })
+		assert(needsTalk2 == false and ready2 == true and p2 == 3, "Ch.2 must unlock after acceptedChapters.Story_RareCatch3 = true")
+
+		local ch14 = QuestConfig.StoryById.Story_AncientVault
+		local _, _, r14a, _, nt14a = QuestConfig.getStoryProgress(ch14, { level = 25, volcanoMazeClears = 2 })
+		assert(nt14a == true and r14a == false, "Ch.14 must still require talking to Sofia first")
+		local _, _, r14b, _, nt14b = QuestConfig.getStoryProgress(ch14, { level = 25, volcanoMazeClears = 2, acceptedChapters = { Story_AncientVault = true } })
+		assert(nt14b == false and r14b == true, "Ch.14 must credit prior volcanoMazeClears once Sofia is spoken to")
+
+		local mig = DataService.reconcile({ schemaVersion = 10, storyQuestIndex = 2, storyQuestProgress = { Story_RareCatch3 = 1 } })
+		assert(mig.acceptedChapters.Story_RareCatch3 == true, "Active in-progress chapter must auto-accept on reconcile")
+
+		local wcHarbor = WhirlpoolMath.sampleWindAndCurrent(Vector3.new(0, 5, 0), nil, false, 0)
+		assert(wcHarbor.windHeadingDeg >= 0 and wcHarbor.windHeadingDeg < 360 and wcHarbor.windKnots >= 0)
+		local wcMessina = WhirlpoolMath.sampleWindAndCurrent(Vector3.new(4300, 1, -1680), "Rowboat", false, 0)
+		assert(wcMessina.hasCurrent == true and wcMessina.inMaelstrom == true, "Messina vortex ring must flag hasCurrent & inMaelstrom")
 	end)
 
 	test("Tip-Up BackRod CFrame Clearance & DataService sfxVolume Migration", function()

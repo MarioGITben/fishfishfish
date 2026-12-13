@@ -52,6 +52,8 @@ local currentState: any = {
 	index = {},
 	questStep = 1,
 	questProgress = 0,
+	acceptedChapters = {},
+	talkedNpcs = {},
 	missions = { Catch10 = 0, Sell10 = 0, CatchRare = 0 },
 	missionCompletions = { Catch10 = 0, Sell10 = 0, CatchRare = 0 },
 	missionResetDay = 0,
@@ -125,6 +127,9 @@ function State.init()
 			end
 			if payload.index == nil then
 				payload.index = currentState.index
+			end
+			if payload.acceptedChapters == nil then
+				payload.acceptedChapters = currentState.acceptedChapters
 			end
 		end
 		currentState = payload

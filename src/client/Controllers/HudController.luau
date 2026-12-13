@@ -1251,11 +1251,12 @@ local function rebuildMissionsPanel(state: any)
 				local isDone = idx < curIdx
 				local isActive = (idx == curIdx) and (not storyBlockedByTut)
 				local prog, tgt, ready, lvlLocked = 0, q.target, false, (curLvl < q.minLevel)
+				local needsBriefing = false
 				if isActive then
 					if isStory then
-						prog, tgt, ready, lvlLocked = QuestConfig.getStoryProgress(q, state)
+						prog, tgt, ready, lvlLocked, needsBriefing = QuestConfig.getStoryProgress(q, state)
 					else
-						prog, tgt, ready, lvlLocked = QuestConfig.getCompanyProgress(q, state)
+						prog, tgt, ready, lvlLocked, needsBriefing = QuestConfig.getCompanyProgress(q, state)
 					end
 				elseif isDone then
 					prog = q.target
@@ -1271,8 +1272,9 @@ local function rebuildMissionsPanel(state: any)
 					then "Complete Beginner Tutorial first"
 					elseif idx > curIdx then string.format("Complete %s.%d first", if isStory then "Ch" else "Co", idx - 1)
 					else ("Unlocks at Player Level " .. tostring(q.minLevel))
-				local ctaTxt = if isDone then "COMPLETED" elseif ready then "CLAIM REWARD" elseif isActive and not lvlLocked then (if q.npcId then "🧭 FIND NPC" else "TRACK WAYPOINT") else lockHint
-				local ctaCol = if ready then Palette.Colors.Success elseif isActive and not lvlLocked then Palette.Colors.HeaderSky else Palette.HarborModal.SlatePanel
+				local activePrompt = if needsBriefing and q.briefingPrompt then q.briefingPrompt else q.prompt
+				local ctaTxt = if isDone then "COMPLETED" elseif ready then "CLAIM REWARD" elseif isActive and not lvlLocked then (if needsBriefing then "💬 TALK TO NPC" elseif q.npcId then "🧭 FIND NPC" else "TRACK WAYPOINT") else lockHint
+				local ctaCol = if ready then Palette.Colors.Success elseif isActive and not lvlLocked then (if needsBriefing then Palette.HarborModal.BrassGold else Palette.Colors.HeaderSky) else Palette.HarborModal.SlatePanel
 				local ctaFn: (() -> ())? = nil
 				if ready then
 					ctaFn = function()
@@ -1285,7 +1287,7 @@ local function rebuildMissionsPanel(state: any)
 					end
 				elseif isActive and not lvlLocked then
 					ctaFn = function()
-						trackGuideTarget(guideTarget, "🧭 Tracking: " .. q.prompt, Palette.Colors.Highlight)
+						trackGuideTarget(guideTarget, "🧭 Tracking: " .. activePrompt, Palette.Colors.Highlight)
 					end
 				end
 
@@ -1296,10 +1298,10 @@ local function rebuildMissionsPanel(state: any)
 					bgColor = if isDone then Color3.fromRGB(24, 48, 38) else Palette.HarborModal.CardBg,
 					borderColor = if ready then Palette.Colors.Success elseif isActive then Palette.HarborModal.BrassGold else Palette.HarborModal.CardBorder,
 					iconSpec = if isActive then { kind = "QuestDiorama", id = qDiorama } else nil,
-					pillText = if isDone then "✓ COMPLETED" elseif ready then "READY TO CLAIM" elseif isActive then "IN PROGRESS" else "LOCKED",
-					pillColor = if isDone then Palette.Colors.Success elseif ready then Palette.Colors.Success elseif isActive then Color3.fromRGB(36, 118, 128) else Palette.HarborModal.SlatePanel,
+					pillText = if isDone then "✓ COMPLETED" elseif ready then "READY TO CLAIM" elseif needsBriefing then "STEP 1/2 • BRIEFING" elseif isActive then "STEP 2/2 • ACTIVE" else "LOCKED",
+					pillColor = if isDone then Palette.Colors.Success elseif ready then Palette.Colors.Success elseif needsBriefing then Palette.HarborModal.BrassGold elseif isActive then Color3.fromRGB(36, 118, 128) else Palette.HarborModal.SlatePanel,
 					title = string.format("%s.%d: %s", if isStory then "Ch" else "Co", q.chapter, q.title),
-					sub = if isDone then "Completed" elseif isActive then q.prompt else lockHint,
+					sub = if isDone then "Completed" elseif isActive then activePrompt else lockHint,
 					progCur = if isActive then prog else nil,
 					progTgt = if isActive then tgt else nil,
 					btnText = if ready then "CLAIM!" elseif isDone then "DONE" elseif isActive then ">" else "🔒",
@@ -1310,7 +1312,7 @@ local function rebuildMissionsPanel(state: any)
 						inspHeader = string.format("DETAILS - %s.%d", if isStory then "CH" else "CO", q.chapter),
 						title = q.title,
 						badgeText = string.format("%s • %s %d", if isStory then "HARBOR ISLAND" else "MESSINA CO.", if isStory then "CHAPTER" else "CONTRACT", q.chapter),
-						desc = if isActive or isDone then q.prompt else (lockHint .. " — " .. q.prompt),
+						desc = if isActive or isDone then activePrompt else (lockHint .. " — " .. activePrompt),
 						progCur = prog,
 						progTgt = tgt,
 						rewards = rwList,
@@ -2263,47 +2265,6 @@ local function buildSettingsSidePanel()
 		end,
 	})
 
-	-- 4B. APPEARANCE Section: Show Rod on Back (Default: ON)
-	local appHdr = Instance.new("TextLabel")
-	appHdr.Name = "AppearanceSectionHeader"
-	appHdr.Size = UDim2.new(1, 0, 0, 20)
-	appHdr.BackgroundTransparency = 1
-	appHdr.FontFace = Palette.Fonts.Body
-	appHdr.TextSize = 11
-	appHdr.TextColor3 = Palette.HarborModal.MutedSlate
-	appHdr.TextXAlignment = Enum.TextXAlignment.Left
-	appHdr.Text = "APPEARANCE"
-	appHdr.LayoutOrder = 5
-	appHdr.ZIndex = 27
-	appHdr.Parent = leftCol
-
-	local backRodCard = makeSettingCard({
-		name = "ShowBackRodCard",
-		parent = leftCol,
-		order = 6,
-		height = 72,
-		icon3D = "RodTab",
-		title = "Show Rod on Back",
-		subtitle = "Wear rod diagonally when holstered",
-	})
-	showBackRodSwitch = ChunkyUI.createToggleSwitch({
-		name = "ShowBackRodToggle",
-		initialOn = true,
-		position = UDim2.new(1, -12, 0.5, 0),
-		anchorPoint = Vector2.new(1, 0.5),
-		parent = backRodCard,
-		zIndex = 29,
-		onToggle = function()
-			local s = State.get().settings or { showBackRod = true }
-			local nextVal = not (s.showBackRod ~= false)
-			EffectsController.playSound(if nextVal then "SettingsOn" else "SettingsOff")
-			if showBackRodSwitch then
-				showBackRodSwitch.setState(nextVal)
-			end
-			Net.get("UpdateSettings"):FireServer({ showBackRod = nextVal })
-		end,
-	})
-
 	-- 5. Auto-Fish (All Tiers)
 	local autoFishCard = makeSettingCard({
 		name = "AutoFishCard",
@@ -2444,11 +2405,12 @@ local function buildSettingsSidePanel()
 	local perfRowLayout = Instance.new("UIListLayout")
 	perfRowLayout.FillDirection = Enum.FillDirection.Horizontal
 	perfRowLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	perfRowLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	perfRowLayout.Padding = UDim.new(0, 6)
 	perfRowLayout.Parent = perfPillRow
 
 	perfModeBtns = {}
-	for _, d in ipairs(PERF_PILL_DEFS) do
+	for i, d in ipairs(PERF_PILL_DEFS) do
 		local pillBtn = ChunkyUI.createGlossyButton({
 			name = "PerfPill_" .. d.label,
 			text = d.label,
@@ -2474,6 +2436,7 @@ local function buildSettingsSidePanel()
 				Net.get("UpdateSettings"):FireServer({ perfMode = nextMode, lowVfx = (nextTier >= 2) })
 			end,
 		})
+		pillBtn.LayoutOrder = i
 		perfModeBtns[d.mode] = pillBtn
 	end
 
@@ -2578,6 +2541,7 @@ local function buildSettingsSidePanel()
 	local ctrlLayout = Instance.new("UIListLayout")
 	ctrlLayout.FillDirection = Enum.FillDirection.Horizontal
 	ctrlLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	ctrlLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	ctrlLayout.Padding = UDim.new(0, 6)
 	ctrlLayout.Parent = ctrlRow
 
@@ -2597,7 +2561,7 @@ local function buildSettingsSidePanel()
 		end
 	end
 	boatControlBtns = {}
-	for _, cd in ipairs(CTRL_DEFS) do
+	for i, cd in ipairs(CTRL_DEFS) do
 		local b = ChunkyUI.createGlossyButton({
 			name = "BoatCtrl_" .. cd.label,
 			text = cd.label,
@@ -2619,6 +2583,7 @@ local function buildSettingsSidePanel()
 				Net.get("UpdateSettings"):FireServer({ boatControlMode = cd.mode })
 			end,
 		})
+		b.LayoutOrder = i
 		boatControlBtns[cd.mode] = b
 	end
 
@@ -2677,7 +2642,7 @@ local function buildSettingsSidePanel()
 	})
 	compassToggleSwitch = ChunkyUI.createToggleSwitch({
 		name = "ShowCompassToggle",
-		initialState = true,
+		initialOn = true,
 		position = UDim2.new(1, -10, 0.5, 0),
 		anchorPoint = Vector2.new(1, 0.5),
 		parent = compassCard,
@@ -2689,6 +2654,34 @@ local function buildSettingsSidePanel()
 			end
 			EffectsController.playSound(if nextState then "SettingsOn" else "SettingsOff")
 			Net.get("UpdateSettings"):FireServer({ showCompass = nextState })
+		end,
+	})
+
+	-- 8D. Show Rod on Back Toggle (Moved into PREFERENCES)
+	local backRodCard = makeSettingCard({
+		name = "ShowBackRodCard",
+		parent = rightCol,
+		order = 8,
+		height = 72,
+		icon3D = "RodTab",
+		title = "Show Rod on Back",
+		subtitle = "Wear rod diagonally when holstered",
+	})
+	showBackRodSwitch = ChunkyUI.createToggleSwitch({
+		name = "ShowBackRodToggle",
+		initialOn = true,
+		position = UDim2.new(1, -12, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
+		parent = backRodCard,
+		zIndex = 29,
+		onToggle = function()
+			local s = State.get().settings or { showBackRod = true }
+			local nextVal = not (s.showBackRod ~= false)
+			EffectsController.playSound(if nextVal then "SettingsOn" else "SettingsOff")
+			if showBackRodSwitch then
+				showBackRodSwitch.setState(nextVal)
+			end
+			Net.get("UpdateSettings"):FireServer({ showBackRod = nextVal })
 		end,
 	})
 end
@@ -3188,7 +3181,7 @@ local function updateHud(state: any)
 			local sqIdx = math.max(1, math.floor(tonumber(state.storyQuestIndex) or 1))
 			local sq = QuestConfig.StoryQuests[sqIdx]
 			if sq then
-				local sqProg, sqTarget, sqReady, sqLocked = QuestConfig.getStoryProgress(sq, state)
+				local sqProg, sqTarget, sqReady, sqLocked, sqNeedsTalk = QuestConfig.getStoryProgress(sq, state)
 				if sqLocked then
 					table.insert(mainSlots, {
 						questlineId = "HarborStory",
@@ -3206,6 +3199,26 @@ local function updateHud(state: any)
 						actionKind = "OpenQuests",
 						missionId = nil,
 						progressKey = sq.id .. ":L" .. tostring(curLvl),
+					})
+				elseif sqNeedsTalk and sq.npcId then
+					local npcSpec = NpcsConfig.ById[sq.npcId]
+					local npcName = if npcSpec then npcSpec.displayName else tostring(sq.npcId)
+					table.insert(mainSlots, {
+						questlineId = "HarborStory",
+						headerText = "HARBOR QUEST",
+						headerColor = Palette.HudGlass.QuestMainGold,
+						id = "sq_talk_" .. sq.id,
+						objRich = string.format('<font color="#FFE066"><b>💬 Talk to %s</b></font>', npcName),
+						rewardRichOverride = string.format('<font color="#9FE3FF">Ch.%d: <b>%s</b></font>', sq.chapter, sq.shortTitle),
+						barColor = Palette.HarborModal.BrassGold,
+						frac = 0.08,
+						ready = false,
+						money = sq.rewardMoney,
+						xp = sq.rewardXp,
+						pearls = sq.rewardPearls,
+						actionKind = "OpenQuests",
+						missionId = "Npc:" .. sq.npcId,
+						progressKey = sq.id .. ":Talk",
 					})
 				else
 					table.insert(mainSlots, {
@@ -3248,7 +3261,7 @@ local function updateHud(state: any)
 			local cqIdx = math.max(1, math.floor(tonumber(state.companyQuestIndex) or 1))
 			local cq = QuestConfig.CompanyQuests[cqIdx]
 			if cq then
-				local cqProg, cqTarget, cqReady, cqLocked = QuestConfig.getCompanyProgress(cq, state)
+				local cqProg, cqTarget, cqReady, cqLocked, cqNeedsTalk = QuestConfig.getCompanyProgress(cq, state)
 				if cqLocked then
 					table.insert(mainSlots, {
 						questlineId = "MessinaCompany",
@@ -3266,6 +3279,26 @@ local function updateHud(state: any)
 						actionKind = "OpenQuests",
 						missionId = nil,
 						progressKey = cq.id .. ":L" .. tostring(curLvl),
+					})
+				elseif cqNeedsTalk and cq.npcId then
+					local npcSpec = NpcsConfig.ById[cq.npcId]
+					local npcName = if npcSpec then npcSpec.displayName else tostring(cq.npcId)
+					table.insert(mainSlots, {
+						questlineId = "MessinaCompany",
+						headerText = "MESSINA QUEST",
+						headerColor = Color3.fromRGB(84, 220, 255),
+						id = "cq_talk_" .. cq.id,
+						objRich = string.format('<font color="#FFE066"><b>💬 Talk to %s</b></font>', npcName),
+						rewardRichOverride = string.format('<font color="#9FE3FF">Co.%d: <b>%s</b></font>', cq.chapter, cq.shortTitle),
+						barColor = Palette.HarborModal.BrassGold,
+						frac = 0.08,
+						ready = false,
+						money = cq.rewardMoney,
+						xp = cq.rewardXp,
+						pearls = cq.rewardPearls,
+						actionKind = "OpenQuests",
+						missionId = "Npc:" .. cq.npcId,
+						progressKey = cq.id .. ":Talk",
 					})
 				else
 					table.insert(mainSlots, {
@@ -4849,6 +4882,9 @@ function HudController.Init()
 				rowEntry.rewardLabel.Text = '<font color="#56E878"><b>CLAIMING...</b></font>'
 				EffectsController.playSound("MilestoneClaim")
 				Net.get("ClaimMission"):FireServer(rowEntry.missionId)
+			elseif type(rowEntry.missionId) == "string" and string.sub(rowEntry.missionId, 1, 4) == "Npc:" then
+				EffectsController.playSound("UiClick")
+				trackGuideTarget(rowEntry.missionId, "🧭 Follow the arrow to speak with your quest NPC!", Palette.Colors.Highlight)
 			else
 				EffectsController.playSound("UiClick")
 				if i == 1 then

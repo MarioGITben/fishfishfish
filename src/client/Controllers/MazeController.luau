@@ -6,6 +6,7 @@
 -- • Floating Skull Ghost Death VFX, Tripwire Dart & Stranded Castaway Cannibal lunge animations.
 -- • Compact In-Maze Wood-and-Brass Progress Pill & 6 Interactive Wood-and-Brass Puzzle Modals.
 
+local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -79,7 +80,8 @@ local function applyPerPlayerDoors()
 					then (currentSync.volcanoGates[gateId] == true)
 					else (currentSync.mountainGates[gateId] == true)
 				local forkSide = desc:GetAttribute("ForkSide")
-				local targetY = if unlocked then (closedY + 13.5) else closedY
+				local openY = tonumber(desc:GetAttribute("OpenY")) or (closedY - 13.5)
+				local targetY = if unlocked then openY else closedY
 				local targetPos = Vector3.new(desc.Position.X, targetY, desc.Position.Z)
 				if (desc.Position - targetPos).Magnitude > 0.25 then
 					TweenService:Create(desc, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
@@ -222,7 +224,18 @@ local function playTrapVfx(payload: any)
 		end)
 	elseif payload.kind == "WindGust" then
 		EffectsController.playSound("TeleportWhoosh")
+		local char = localPlayer and localPlayer.Character
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if hrp and typeof(payload.dir) == "Vector3" then
+			hrp.AssemblyLinearVelocity = payload.dir * 42 + Vector3.new(0, 14, 0)
+		end
 		ToastQueue.push({ text = "💨 Mountain wind gust pushed you back!", color = Palette.Colors.HeaderSky, duration = 2.0, channel = "Center" })
+	elseif payload.kind == "TileCrack" then
+		EffectsController.playSound("UiError")
+		local tile = payload.tile
+		if tile and tile:IsA("BasePart") then
+			tile.Color = Color3.fromRGB(255, 168, 84)
+		end
 	elseif payload.kind == "MountainDart" then
 		EffectsController.playSound("UiError")
 		ToastQueue.push({ text = "⚠️ Pressure-plate dart! Sent back to corridor start.", color = Palette.Colors.HarborBrass, duration = 2.4, channel = "Center" })
@@ -270,6 +283,16 @@ local function playCannibalEvent(payload: any)
 			npcModel:PivotTo(spawnCF * CFrame.new(0, 3, 0))
 		end
 	end)
+end
+
+local function playNpcMazeEvent(payload: any)
+	if type(payload) ~= "table" then return end
+	if payload.kind == "PatrolAggro" then
+		EffectsController.playSound("Chomp")
+		ToastQueue.push({ text = "⚠️ Castaway spotted you — RUN!", color = Palette.Colors.DangerAlert, duration = 1.6, channel = "Center" })
+		return
+	end
+	playCannibalEvent(payload)
 end
 
 -- ============================================================================
@@ -829,7 +852,7 @@ function MazeController.Init()
 	progressPill = Instance.new("Frame")
 	progressPill.Name = "MazeProgressPill"
 	progressPill.Size = UDim2.fromOffset(276, 52)
-	progressPill.Position = UDim2.new(0.5, 0, 0, 74)
+	progressPill.Position = UDim2.new(0.5, 0, 0, 76)
 	progressPill.AnchorPoint = Vector2.new(0.5, 0)
 	progressPill.BackgroundColor3 = Palette.HarborModal.FrameBg
 	progressPill.BorderSizePixel = 0
@@ -920,7 +943,7 @@ function MazeController.Init()
 	end)
 
 	Net.get("MazeTrapTriggered").OnClientEvent:Connect(playTrapVfx)
-	Net.get("MazeNpcEvent").OnClientEvent:Connect(playCannibalEvent)
+	Net.get("MazeNpcEvent").OnClientEvent:Connect(playNpcMazeEvent)
 
 	Net.get("MazeShiftWarning").OnClientEvent:Connect(function(payload)
 		local sec = if type(payload) == "table" then tonumber(payload.seconds) or 30 else 30
@@ -937,61 +960,204 @@ function MazeController.Init()
 
 	local cachedVLab: Instance? = nil
 	local cachedMagmaVeins: { BasePart } = {}
+	local cachedGeysers: { Model } = {}
+	local cachedBlades: { Model } = {}
+	local cachedPatrols: { Model } = {}
 	local cachedMLab: Instance? = nil
 	local cachedLanternRibbons: { BasePart } = {}
+	local cachedBoulders: { Model } = {}
+	local cachedFrosts: { BasePart } = {}
+	local prevMaxZoom: number? = nil
+	local lastMazeZone: string = ""
+	local frostSlideVel = Vector3.zero
 
-	-- Cavern atmosphere detection + Traveling Conduit Pulse Wave + Lantern sway (~10 Hz)
+	workspace:GetAttributeChangedSignal("VolcanoShiftEpoch"):Connect(function()
+		cachedVLab = nil
+		table.clear(cachedMagmaVeins)
+		table.clear(cachedGeysers)
+		table.clear(cachedBlades)
+		table.clear(cachedPatrols)
+		task.delay(0.35, applyPerPlayerDoors)
+	end)
+
+	-- Cavern atmosphere detection + MazeLight culling + Client Trap Motion + Frost Physics
 	local accum = 0
 	RunService.Heartbeat:Connect(function(dt)
 		accum += dt
-		if accum < 0.10 then return end
-		accum = 0
 		local zone = detectInsideMaze()
+
+		-- Smooth slick FrostPatch momentum slide (every frame while in Mountain)
+		if zone == "Mountain" and localPlayer and localPlayer.Character then
+			local hrp = localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if hrp then
+				local onFrost = false
+				for _, fp in ipairs(cachedFrosts) do
+					if fp.Parent and math.abs(hrp.Position.X - fp.Position.X) <= fp.Size.X * 0.5 and math.abs(hrp.Position.Z - fp.Position.Z) <= fp.Size.Z * 0.5 and math.abs(hrp.Position.Y - fp.Position.Y) <= 5.5 then
+						onFrost = true
+						break
+					end
+				end
+				if onFrost then
+					local vel = hrp.AssemblyLinearVelocity
+					local horiz = Vector3.new(vel.X, 0, vel.Z)
+					if frostSlideVel.Magnitude > horiz.Magnitude then
+						local blended = frostSlideVel:Lerp(horiz, math.clamp(dt * 1.4, 0, 1))
+						hrp.AssemblyLinearVelocity = Vector3.new(blended.X, vel.Y, blended.Z)
+					end
+					frostSlideVel = Vector3.new(hrp.AssemblyLinearVelocity.X, 0, hrp.AssemblyLinearVelocity.Z)
+				else
+					frostSlideVel = Vector3.zero
+				end
+			end
+		end
+
+		if accum < 0.08 then return end
+		accum = 0
 		if Lighting:GetAttribute("_ActiveMazeZone") ~= zone then
 			Lighting:SetAttribute("_ActiveMazeZone", zone)
 		end
 		updateProgressPill(zone)
 
+		-- Camera zoom cap inside mazes (prevents wall/ceiling sky clipping, preserves First-Person 0.5)
+		if zone ~= lastMazeZone then
+			if zone ~= "" and lastMazeZone == "" and localPlayer then
+				prevMaxZoom = localPlayer.CameraMaxZoomDistance
+				localPlayer.CameraMaxZoomDistance = 14
+			elseif zone == "" and lastMazeZone ~= "" and localPlayer and prevMaxZoom then
+				localPlayer.CameraMaxZoomDistance = prevMaxZoom
+				prevMaxZoom = nil
+			end
+			lastMazeZone = zone
+		end
+
+		-- Cull MazeLights strictly to active maze & PerfTier distance
 		local tier = getPerfTier()
+		local lightMaxDist = if tier == 0 then 75 elseif tier == 1 then 60 elseif tier == 2 then 45 else 30
+		local lpChar = if localPlayer then localPlayer.Character else nil
+		local lpHrp = if lpChar then lpChar:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		for _, inst in ipairs(CollectionService:GetTagged("MazeLight")) do
+			if inst:IsA("PointLight") then
+				if zone == "" or inst:GetAttribute("MazeId") ~= zone or not lpHrp then
+					inst.Enabled = false
+				else
+					local par = inst.Parent
+					local pos = if par and par:IsA("BasePart") then par.Position else nil
+					inst.Enabled = pos ~= nil and (pos - lpHrp.Position).Magnitude <= lightMaxDist
+				end
+			end
+		end
+
 		local t = os.clock()
-		if zone == "Volcano" and tier < 3 then
+		if zone == "Volcano" then
 			local messina = workspace:FindFirstChild("MessinaStraitsZone")
 			local vLab = if messina then messina:FindFirstChild("VolcanoLabyrinth", true) else nil
 			if vLab then
 				if cachedVLab ~= vLab then
 					cachedVLab = vLab
 					table.clear(cachedMagmaVeins)
+					table.clear(cachedGeysers)
+					table.clear(cachedBlades)
+					table.clear(cachedPatrols)
 					for _, d in ipairs(vLab:GetDescendants()) do
 						if d:IsA("BasePart") and d.Name == "MagmaVein" then
 							table.insert(cachedMagmaVeins, d)
+						elseif d:IsA("Model") and d.Name == "MagmaGeyserVent" then
+							table.insert(cachedGeysers, d)
+						elseif d:IsA("Model") and d.Name == "ObsidianSweeperBlade" then
+							table.insert(cachedBlades, d)
+						elseif d:IsA("Model") and string.sub(d.Name, 1, 15) == "CannibalPatrol_" then
+							table.insert(cachedPatrols, d)
 						end
 					end
 				end
-				local pulseWave = (t * 0.4) % 1
-				for _, d in ipairs(cachedMagmaVeins) do
-					if d.Parent then
-						local b = 0.5 + 0.5 * math.sin((pulseWave * math.pi * 2) - (d.Position.X + d.Position.Z) * 0.04)
-						d.Color = Color3.fromRGB(255, math.floor(105 + b * 110), math.floor(24 + b * 64))
+				if tier < 3 then
+					local pulseWave = (t * 0.4) % 1
+					for _, d in ipairs(cachedMagmaVeins) do
+						if d.Parent then
+							local b = 0.5 + 0.5 * math.sin((pulseWave * math.pi * 2) - (d.Position.X + d.Position.Z) * 0.04)
+							d.Color = Color3.fromRGB(255, math.floor(105 + b * 110), math.floor(24 + b * 64))
+						end
+					end
+				end
+				-- Magma Geysers
+				local gPeriod = MazeConfig.Volcano.GeyserPeriodSec or 4.6
+				local gTele = MazeConfig.Volcano.GeyserTelegraphSec or 1.0
+				local gAct = MazeConfig.Volcano.GeyserActiveSec or 1.4
+				for _, gm in ipairs(cachedGeysers) do
+					local ph = (t + (tonumber(gm:GetAttribute("PhaseOffset")) or 0)) % gPeriod
+					local core = gm:FindFirstChild("GeyserCore") :: BasePart?
+					local plume = gm:FindFirstChild("GeyserPlume") :: BasePart?
+					if ph < gTele then
+						if core then core.Color = Color3.fromRGB(255, 196, 62) end
+						if plume then plume.Transparency = 0.85 end
+					elseif ph < gTele + gAct then
+						if core then core.Color = Color3.fromRGB(255, 72, 20) end
+						if plume then plume.Transparency = 0.12 end
+					else
+						if core then core.Color = Color3.fromRGB(168, 62, 24) end
+						if plume then plume.Transparency = 1.0 end
+					end
+				end
+				-- Sweeping Blades
+				local blPeriod = MazeConfig.Volcano.BladePeriodSec or 3.2
+				for _, bm in ipairs(cachedBlades) do
+					local baseCF = bm:GetAttribute("BaseCF")
+					local off = tonumber(bm:GetAttribute("PhaseOffset")) or 0
+					if typeof(baseCF) == "CFrame" then
+						local ang = math.sin((t + off) / blPeriod * math.pi * 2) * math.rad(48)
+						bm:PivotTo(baseCF * CFrame.new(0, 13.0, 0) * CFrame.Angles(0, 0, ang) * CFrame.new(0, -13.0, 0))
+					end
+				end
+				-- Patrolling Cannibals
+				for _, pm in ipairs(cachedPatrols) do
+					local wpA = pm:GetAttribute("WpA")
+					local wpB = pm:GetAttribute("WpB")
+					if typeof(wpA) == "Vector3" and typeof(wpB) == "Vector3" then
+						local alpha = 0.5 - 0.5 * math.cos(t * 0.75)
+						local curPos = wpA:Lerp(wpB, alpha)
+						local dir = if math.sin(t * 0.75) >= 0 then (wpB - wpA) else (wpA - wpB)
+						if dir.Magnitude > 0.1 then
+							pm:PivotTo(CFrame.lookAt(curPos + Vector3.new(0, 3, 0), curPos + Vector3.new(0, 3, 0) + dir.Unit))
+						end
 					end
 				end
 			end
-		elseif zone == "Mountain" and tier < 3 then
+		elseif zone == "Mountain" then
 			local messina = workspace:FindFirstChild("MessinaStraitsZone")
 			local mLab = if messina then messina:FindFirstChild("MountainLabyrinth", true) else nil
 			if mLab then
 				if cachedMLab ~= mLab then
 					cachedMLab = mLab
 					table.clear(cachedLanternRibbons)
+					table.clear(cachedBoulders)
+					table.clear(cachedFrosts)
 					for _, d in ipairs(mLab:GetDescendants()) do
 						if d:IsA("BasePart") and d:GetAttribute("IsLanternRibbon") == true then
 							table.insert(cachedLanternRibbons, d)
+						elseif d:IsA("Model") and d.Name == "RollingBoulder" then
+							table.insert(cachedBoulders, d)
+						elseif d:IsA("BasePart") and d:GetAttribute("IsFrostPatch") == true then
+							table.insert(cachedFrosts, d)
 						end
 					end
 				end
-				for _, d in ipairs(cachedLanternRibbons) do
-					if d.Parent then
-						local sway = math.sin(t * 2.2 + d.Position.X * 0.1) * math.rad(14)
-						d.CFrame = CFrame.new(d.Position) * CFrame.Angles(sway, 0, sway * 0.6)
+				if tier < 3 then
+					for _, d in ipairs(cachedLanternRibbons) do
+						if d.Parent then
+							local sway = math.sin(t * 2.2 + d.Position.X * 0.1) * math.rad(14)
+							d.CFrame = CFrame.new(d.Position) * CFrame.Angles(sway, 0, sway * 0.6)
+						end
+					end
+				end
+				-- Rolling Boulders
+				local bPeriod = MazeConfig.Mountain.BoulderPeriodSec or 5.5
+				for _, bm in ipairs(cachedBoulders) do
+					local sPos = bm:GetAttribute("StartPos")
+					local ePos = bm:GetAttribute("EndPos")
+					if typeof(sPos) == "Vector3" and typeof(ePos) == "Vector3" then
+						local alpha = 0.5 - 0.5 * math.cos((t / bPeriod) * math.pi * 2)
+						local pos = sPos:Lerp(ePos, alpha)
+						bm:PivotTo(CFrame.new(pos) * CFrame.Angles(0, 0, -alpha * math.pi * 4))
 					end
 				end
 			end

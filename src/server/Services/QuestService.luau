@@ -312,6 +312,17 @@ local function bumpStoryProgress(player: Player, questId: string, delta: number)
 	if not data or not sq or delta <= 0 then
 		return
 	end
+	if (tonumber(data.questStep) or 1) <= #QuestConfig.Steps then
+		return
+	end
+	local activeSq = QuestConfig.StoryQuests[math.max(1, math.floor(tonumber(data.storyQuestIndex) or 1))]
+	if not activeSq or activeSq.id ~= questId then
+		return
+	end
+	local _, _, _, levelLocked, needsBriefing = QuestConfig.getStoryProgress(sq, data)
+	if levelLocked or needsBriefing then
+		return
+	end
 	if type(data.storyQuestProgress) ~= "table" then
 		data.storyQuestProgress = {}
 	end
@@ -400,6 +411,14 @@ local function bumpCompanyProgress(player: Player, questId: string, delta: numbe
 	if not data or not cq or delta <= 0 then
 		return
 	end
+	local activeCq = QuestConfig.CompanyQuests[math.max(1, math.floor(tonumber(data.companyQuestIndex) or 1))]
+	if not activeCq or activeCq.id ~= questId then
+		return
+	end
+	local _, _, _, levelLocked, needsBriefing = QuestConfig.getCompanyProgress(cq, data)
+	if levelLocked or needsBriefing then
+		return
+	end
 	if type(data.companyQuestProgress) ~= "table" then
 		data.companyQuestProgress = {}
 	end
@@ -437,9 +456,35 @@ function QuestService.onNpcTalked(player: Player, npcId: string)
 	if type(data.talkedNpcs) ~= "table" then
 		data.talkedNpcs = {}
 	end
+	if type(data.acceptedChapters) ~= "table" then
+		data.acceptedChapters = {}
+	end
+	local changed = false
 	if data.talkedNpcs[npcId] ~= true then
 		data.talkedNpcs[npcId] = true
+		changed = true
+	end
+	local acceptedTitle: string? = nil
+	if matchesStory and sq and sq.requiresNpcTalkFirst ~= false and data.acceptedChapters[sq.id] ~= true then
+		data.acceptedChapters[sq.id] = true
+		acceptedTitle = sq.title
+		changed = true
+	end
+	if matchesCompany and cq and cq.requiresNpcTalkFirst ~= false and data.acceptedChapters[cq.id] ~= true then
+		data.acceptedChapters[cq.id] = true
+		acceptedTitle = acceptedTitle or cq.title
+		changed = true
+	end
+	if changed then
 		DataService.syncClient(player)
+		DataService.saveNow(player)
+		if acceptedTitle then
+			Net.get("UpgradeFeedback"):FireClient(player, {
+				category = "QuestAccepted",
+				itemId = npcId,
+				displayName = "📜 Quest Started: " .. acceptedTitle,
+			})
+		end
 	end
 end
 

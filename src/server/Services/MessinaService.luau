@@ -293,8 +293,10 @@ function MessinaService.handleClaimTreasure(player: Player, chestId: any)
 	if type(data.companyQuestProgress) ~= "table" then
 		data.companyQuestProgress = {}
 	end
-	data.companyQuestProgress.Company_AeolianRelic = 1
-	if meta.kind == "GrandVault" then
+	if data.acceptedChapters and data.acceptedChapters.Company_AeolianRelic then
+		data.companyQuestProgress.Company_AeolianRelic = 1
+	end
+	if meta.kind == "GrandVault" and data.acceptedChapters and data.acceptedChapters.Story_AncientVault then
 		if type(data.storyQuestProgress) ~= "table" then
 			data.storyQuestProgress = {}
 		end

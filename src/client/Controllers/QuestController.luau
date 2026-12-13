@@ -168,7 +168,7 @@ end
 local function findTargetPart(targetName: string): BasePart?
 	if string.sub(targetName, 1, 4) == "Npc:" then
 		local npcId = string.sub(targetName, 5)
-		for _, folderName in ipairs({ "HarborNpcs", "MessinaNpcs" }) do
+		for _, folderName in ipairs({ "StoryNpcs", "HarborNpcs", "MessinaNpcs" }) do
 			local f = workspace:FindFirstChild(folderName)
 			local m = if f then f:FindFirstChild(npcId) else nil
 			if m and m:IsA("Model") then

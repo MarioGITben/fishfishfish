@@ -28,6 +28,7 @@ flowchart TD
 - `companyQuestIndex` (`number`, `1..7`): Active contract index in `QuestConfig.CompanyQuests` (`7` = `AllCompanyCompleteIndex`).
 - `companyQuestProgress` (`{ [string]: number }`): Per-contract progress counters keyed by `CompanyQuest.id`.
 - `talkedNpcs` (`{ [string]: boolean }`): Tracks Story NPCs spoken to while connected to an active unlocked questline.
+- `acceptedChapters` (`{ [string]: boolean }`): **Two-Phase Chapter Gate** — tracks which Story/Company chapters have had their Phase 1 NPC Briefing completed (auto-migrated for active in-progress chapters; Ch.14 honors prior `volcanoMazeClears >= 1` once Sofia is spoken to).
 - `missions` / `missionCompletions` / `dailyMissionDay` / `dailyAllMissionsBonusClaimed`: Daily repeatable missions (`MaxDailyRepeats = 3`, UTC midnight reset).
 - `bounty`: Current active Rare+ catch bounty (`fishId`, `reward`).
 

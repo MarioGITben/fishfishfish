@@ -2893,7 +2893,8 @@ function BoatAndSharkController.Init()
 		local hideAll = ui.hudHidden
 		local isTouch = InputMode.isTouch()
 		local showCompassPref = (localPlayer:GetAttribute("ShowCompass") ~= false)
-		local compassVisible = showCompassPref and (not hideAll) and (not ui.hudDimmed) and (not ui.isCutscene)
+		local inMaze = tostring(Lighting:GetAttribute("_ActiveMazeZone") or "") ~= ""
+		local compassVisible = showCompassPref and (not hideAll) and (not ui.hudDimmed) and (not ui.isCutscene) and (not inMaze)
 		compassOrbitContainer.Visible = compassVisible
 		localPlayer:SetAttribute("_CompassDialVisible", compassVisible)
 		updateCompassPosition()
@@ -3017,6 +3018,91 @@ function BoatAndSharkController.Init()
 
 	boatLightToggleBtn.Activated:Connect(toggleBoatLights)
 
+	-- ALWAYS-VISIBLE MARITIME WIND & OCEAN CURRENT WIDGET (Top-Left below Currency Bar)
+	local windCurrFrame = Instance.new("Frame")
+	windCurrFrame.Name = "WindCurrentHud"
+	windCurrFrame.Size = UDim2.fromOffset(186, 30)
+	windCurrFrame.Position = UDim2.new(0, 12, 0, 104)
+	windCurrFrame.BackgroundColor3 = Palette.HudGlass.Bg
+	windCurrFrame.BackgroundTransparency = 0.18
+	windCurrFrame.BorderSizePixel = 0
+	windCurrFrame.ZIndex = 28
+	windCurrFrame.Parent = overlayGui
+	local windCurrStroke = ChunkyUI.applyPixelChrome(windCurrFrame, {
+		steps = 2,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.HudGlass.Bg,
+		bgTransparency = 0.18,
+		borderColor = Palette.HudGlass.Border,
+		strokeThickness = 1.4,
+	})
+	local windCurrScale = Instance.new("UIScale")
+	windCurrScale.Scale = 1
+	windCurrScale.Parent = windCurrFrame
+
+	local windRow = Instance.new("Frame")
+	windRow.Size = UDim2.new(1, -12, 0, 22)
+	windRow.Position = UDim2.fromOffset(6, 4)
+	windRow.BackgroundTransparency = 1
+	windRow.ZIndex = 29
+	windRow.Parent = windCurrFrame
+
+	local windArrowLbl = Instance.new("TextLabel")
+	windArrowLbl.Size = UDim2.fromOffset(18, 18)
+	windArrowLbl.Position = UDim2.fromOffset(0, 2)
+	windArrowLbl.BackgroundTransparency = 1
+	windArrowLbl.FontFace = Palette.Fonts.Body
+	windArrowLbl.TextSize = 14
+	windArrowLbl.TextColor3 = Palette.HarborModal.BrassGold
+	windArrowLbl.Text = "➤"
+	windArrowLbl.ZIndex = 30
+	windArrowLbl.Parent = windRow
+
+	local windTextLbl = Instance.new("TextLabel")
+	windTextLbl.Size = UDim2.new(1, -22, 1, 0)
+	windTextLbl.Position = UDim2.fromOffset(22, 0)
+	windTextLbl.BackgroundTransparency = 1
+	windTextLbl.FontFace = Palette.Fonts.Body
+	windTextLbl.TextSize = 11
+	windTextLbl.TextColor3 = Color3.new(1, 1, 1)
+	windTextLbl.TextXAlignment = Enum.TextXAlignment.Left
+	windTextLbl.Text = "WIND  NE • 6 KTS"
+	windTextLbl.ZIndex = 30
+	windTextLbl.Parent = windRow
+
+	local currRow = Instance.new("Frame")
+	currRow.Size = UDim2.new(1, -12, 0, 22)
+	currRow.Position = UDim2.fromOffset(6, 28)
+	currRow.BackgroundTransparency = 1
+	currRow.Visible = false
+	currRow.ZIndex = 29
+	currRow.Parent = windCurrFrame
+
+	local currArrowLbl = Instance.new("TextLabel")
+	currArrowLbl.Size = UDim2.fromOffset(18, 18)
+	currArrowLbl.Position = UDim2.fromOffset(0, 2)
+	currArrowLbl.BackgroundTransparency = 1
+	currArrowLbl.FontFace = Palette.Fonts.Body
+	currArrowLbl.TextSize = 14
+	currArrowLbl.TextColor3 = Color3.fromRGB(92, 232, 255)
+	currArrowLbl.Text = "➤"
+	currArrowLbl.ZIndex = 30
+	currArrowLbl.Parent = currRow
+
+	local currTextLbl = Instance.new("TextLabel")
+	currTextLbl.Size = UDim2.new(1, -22, 1, 0)
+	currTextLbl.Position = UDim2.fromOffset(22, 0)
+	currTextLbl.BackgroundTransparency = 1
+	currTextLbl.FontFace = Palette.Fonts.Body
+	currTextLbl.TextSize = 11
+	currTextLbl.TextColor3 = Color3.fromRGB(162, 238, 255)
+	currTextLbl.TextXAlignment = Enum.TextXAlignment.Left
+	currTextLbl.Text = "CURR  SW • 4 KTS"
+	currTextLbl.ZIndex = 30
+	currTextLbl.Parent = currRow
+
+	local lastWindUiAt = 0
+
 	-- Keep 💡 button indicator synced whenever Night Tide auto-toggles own boat lights!
 	local function watchOwnBoatLights(m: Instance)
 		if m:IsA("Model") and m.Name == "Boat_" .. tostring(localPlayer.UserId) then
@@ -3046,6 +3132,7 @@ function BoatAndSharkController.Init()
 	end
 
 	UIState.onChanged(applyDrivingHudVisibility)
+	Lighting:GetAttributeChangedSignal("_ActiveMazeZone"):Connect(applyDrivingHudVisibility)
 
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if gameProcessed or UserInputService:GetFocusedTextBox() ~= nil then
@@ -3872,6 +3959,54 @@ function BoatAndSharkController.Init()
 		if pcSpeedoPill and pcSpeedoPill.Visible then
 			pcSpeedoLbl.Text = string.format("%d KTS", liveSpd)
 			pcSpeedoStroke.Color = if wpIntSpd >= 0.25 then Color3.fromRGB(72, 228, 255) else Palette.HudGlass.Border
+		end
+
+		if (tNow - lastWindUiAt) >= 0.20 then
+			lastWindUiAt = tNow
+			local showComp = if localPlayer then (localPlayer:GetAttribute("ShowCompass") ~= false) else true
+			local uiSnap = UIState.get()
+			local hudOff = uiSnap.hudHidden or uiSnap.hudDimmed
+			windCurrFrame.Visible = showComp and (not hudOff)
+			if windCurrFrame.Visible then
+				local camVP = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+				local isTouch = InputMode.isTouch()
+				local topSc = if isTouch
+					then math.clamp(math.min(camVP.X / 1080, camVP.Y / 520), 0.56, 0.78)
+					else math.clamp(math.min(camVP.X / 860, camVP.Y / 440), 0.64, 1.0)
+				local topInset = GuiService:GetGuiInset()
+				local sY = math.clamp(math.floor(topInset.Y) + 4, 46, 68)
+				local posX = if isTouch and uiSnap.isInBoat then 58 else 12
+				windCurrFrame.Position = UDim2.new(0, posX, 0, sY + math.floor(38 * topSc) + 8)
+				windCurrScale.Scale = math.clamp(topSc * 0.96, 0.66, 0.96)
+
+				local lpHrpW = if localPlayer and localPlayer.Character then localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+				local samplePos = if lpHrpW then lpHrpW.Position else Vector3.zero
+				local wc = WhirlpoolMath.sampleWindAndCurrent(samplePos, if isSeatedInBoat then currentBoatId else nil, isBoosting, nil)
+				windArrowLbl.Rotation = wc.windHeadingDeg - 90
+				windTextLbl.Text = string.format("WIND  %s • %d KTS", wc.windCardinal, wc.windKnots)
+				windTextLbl.TextColor3 = if wc.windTier == "Gale" then Color3.fromRGB(255, 138, 86)
+					elseif wc.windTier == "Fresh" then Palette.HarborModal.BrassGold
+					elseif wc.windTier == "Breeze" then Color3.fromRGB(168, 232, 255)
+					else Color3.new(1, 1, 1)
+
+				local showCurr = wc.hasCurrent or isSeatedInBoat
+				currRow.Visible = showCurr
+				windCurrFrame.Size = UDim2.fromOffset(if wc.inMaelstrom then 204 else 186, if showCurr then 54 else 30)
+				if showCurr then
+					currArrowLbl.Rotation = wc.currentHeadingDeg - 90
+					if wc.inMaelstrom then
+						currTextLbl.Text = string.format("⚠ MAELSTROM %d KTS", wc.currentKnots)
+						currTextLbl.TextColor3 = Color3.fromRGB(255, 108, 92)
+						windCurrStroke.Color = Color3.fromRGB(255, 84, 72)
+					else
+						currTextLbl.Text = string.format("CURR  %s • %d KTS (%s)", wc.currentCardinal, wc.currentKnots, string.upper(wc.tidalSurge))
+						currTextLbl.TextColor3 = Color3.fromRGB(142, 236, 255)
+						windCurrStroke.Color = Palette.HudGlass.Border
+					end
+				else
+					windCurrStroke.Color = Palette.HudGlass.Border
+				end
+			end
 		end
 
 		if mobileDriveHud.Visible and isBoatDriver then

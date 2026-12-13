@@ -144,6 +144,7 @@ export type PlayerData = {
 	companyQuestIndex: number,
 	companyQuestProgress: { [string]: number },
 	talkedNpcs: { [string]: boolean },
+	acceptedChapters: { [string]: boolean },
 	missions: { [string]: number },
 	missionCompletions: { [string]: number },
 	missionResetDay: number,
@@ -294,6 +295,7 @@ function DataService.createDefaultData(): PlayerData
 		companyQuestIndex = 1,
 		companyQuestProgress = {},
 		talkedNpcs = {},
+		acceptedChapters = {},
 		missions = {
 			Catch10 = 0,
 			Sell10 = 0,
@@ -653,6 +655,24 @@ function DataService.reconcile(saved: any): PlayerData
 		end
 	end
 	merged.talkedNpcs = cleanTalked
+	local cleanAccepted: { [string]: boolean } = {}
+	if type(merged.acceptedChapters) == "table" then
+		for k, v in pairs(merged.acceptedChapters) do
+			if type(k) == "string" and v == true and (QuestConfig.StoryById[k] ~= nil or QuestConfig.CompanyById[k] ~= nil) then
+				cleanAccepted[k] = true
+			end
+		end
+	end
+	-- Save-safe migration: if active chapter already has progress > 0, preserve it as accepted
+	local curSq = QuestConfig.StoryQuests[merged.storyQuestIndex]
+	if curSq and (cleanStoryProg[curSq.id] or 0) > 0 then
+		cleanAccepted[curSq.id] = true
+	end
+	local curCq = QuestConfig.CompanyQuests[merged.companyQuestIndex]
+	if curCq and (cleanCompanyProg[curCq.id] or 0) > 0 then
+		cleanAccepted[curCq.id] = true
+	end
+	merged.acceptedChapters = cleanAccepted
 	merged.lastVipCall = math.max(0, math.floor(tonumber(merged.lastVipCall) or 0))
 	merged.pearls = math.max(0, math.floor(tonumber(merged.pearls) or 0))
 	-- Legacy consumable Bait replaced by permanent Per-Rod Upgrades (clear equippedBait cleanly)
@@ -1573,6 +1593,7 @@ local function flushSyncClient(player: Player)
 		companyQuestIndex = data.companyQuestIndex or 1,
 		companyQuestProgress = data.companyQuestProgress or {},
 		talkedNpcs = data.talkedNpcs or {},
+		acceptedChapters = data.acceptedChapters or {},
 		missions = data.missions,
 		missionCompletions = data.missionCompletions,
 		missionResetDay = data.missionResetDay,
@@ -1670,6 +1691,11 @@ function DataService.addXp(player: Player, amount: number): boolean
 		for _, sq in ipairs(QuestConfig.StoryQuests) do
 			if sq.minLevel > prevLevel and sq.minLevel <= data.level and sq.chapter >= (data.storyQuestIndex or 1) then
 				table.insert(unlocks, "📜 Quest: " .. sq.title)
+			end
+		end
+		for _, cq in ipairs(QuestConfig.CompanyQuests) do
+			if cq.minLevel > prevLevel and cq.minLevel <= data.level and cq.chapter >= (data.companyQuestIndex or 1) then
+				table.insert(unlocks, "⚓ Messina: " .. cq.title)
 			end
 		end
 		Net.get("LevelUp"):FireClient(player, {

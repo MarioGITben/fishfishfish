@@ -50,12 +50,36 @@ local function pickNextWeather(prevId: WeatherConfig.WeatherId): WeatherConfig.W
 	return "Clear"
 end
 
+local windHeadingDeg = 55
+local windKnots = 6
+local lastWindDriftAt = 0
+
+local function resolveWindForWeather(id: WeatherConfig.WeatherId, shiftAngle: boolean): (number, number)
+	if shiftAngle then
+		windHeadingDeg = (windHeadingDeg + math.random(-35, 35)) % 360
+	end
+	if id == "Clear" then
+		return windHeadingDeg, math.random(4, 8)
+	elseif id == "Windy" then
+		return windHeadingDeg, math.random(14, 22)
+	elseif id == "Rain" then
+		return windHeadingDeg, math.random(12, 18)
+	else
+		return windHeadingDeg, math.random(26, 38)
+	end
+end
+
 local function applyWeatherAttributes(id: WeatherConfig.WeatherId, startedAt: number, endsAt: number)
 	local spec = WeatherConfig.getSpec(id)
+	local hd, kts = resolveWindForWeather(id, true)
+	windHeadingDeg = hd
+	windKnots = kts
 	workspace:SetAttribute("WeatherId", spec.id)
 	workspace:SetAttribute("WeatherLabel", spec.label)
 	workspace:SetAttribute("WeatherStartedAt", startedAt)
 	workspace:SetAttribute("WeatherEndsAt", endsAt)
+	workspace:SetAttribute("WindHeadingDeg", windHeadingDeg)
+	workspace:SetAttribute("WindKnots", windKnots)
 end
 
 function WorldCycleService.getCurrentWeather(): WeatherConfig.WeatherSpec
@@ -242,6 +266,14 @@ function WorldCycleService.Start()
 
 			-- Dynamic 4-State Weather Scheduler
 			local nowSrv = workspace:GetServerTimeNow()
+			if nowSrv - lastWindDriftAt >= 10 then
+				lastWindDriftAt = nowSrv
+				windHeadingDeg = (windHeadingDeg + math.random(-6, 6)) % 360
+				local _, kts = resolveWindForWeather(currentWeatherId, false)
+				windKnots = math.clamp(math.floor((windKnots * 0.6 + kts * 0.4) + 0.5), 3, 42)
+				workspace:SetAttribute("WindHeadingDeg", windHeadingDeg)
+				workspace:SetAttribute("WindKnots", windKnots)
+			end
 			local forceW = workspace:GetAttribute("_DebugForceWeather")
 			if type(forceW) == "string" and WeatherConfig.ById[forceW :: WeatherConfig.WeatherId] then
 				if lastForcedWeather ~= forceW then

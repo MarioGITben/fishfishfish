@@ -31,6 +31,9 @@ export type StoryQuest = {
 	prompt: string,
 	target: number,
 	npcId: string?,
+	requiresNpcTalkFirst: boolean?,
+	briefingPrompt: string?,
+	npcBriefingDialogue: string?,
 	rewardMoney: number,
 	rewardXp: number,
 	rewardPearls: number,
@@ -145,6 +148,8 @@ local StoryQuests: { StoryQuest } = {
 		title = "Harbor Briefing & Rod Upgrade",
 		shortTitle = "Upgrade Rod",
 		prompt = "Speak with Harbormaster Barnaby at the Plaza & upgrade any Rod to Lv.2+!",
+		briefingPrompt = "Talk to Harbormaster Barnaby at Harbor Plaza for your first briefing!",
+		npcBriefingDialogue = "Welcome to the guild, Captain! Upgrade your gear at the Harbor Shop or boost your rod to Lv.2+ in your Bag to bring in steadier catches.",
 		target = 1,
 		npcId = "HarbormasterBarnaby",
 		rewardMoney = 350,
@@ -158,6 +163,8 @@ local StoryQuests: { StoryQuest } = {
 		title = "Chasing Shimmer",
 		shortTitle = "Catch 3 Rare+",
 		prompt = "Catch 3 Rare or better fish (visit Old Angler Sal on the Harbor Plaza Promenade for tips)!",
+		briefingPrompt = "Talk to Old Angler Sal on the Plaza Promenade to learn about Rare fish!",
+		npcBriefingDialogue = "See that glimmer out past the pilings? Upgrade your rod's Luck and cast into deeper water — bring back 3 Rare or better catches for me!",
 		target = 3,
 		npcId = "OldAnglerSal",
 		rewardMoney = 650,
@@ -171,6 +178,8 @@ local StoryQuests: { StoryQuest } = {
 		title = "Growing Harbor Market",
 		shortTitle = "Stall Lv.3",
 		prompt = "Upgrade your Market Stall to Level 3!",
+		briefingPrompt = "Check in with Harbormaster Barnaby at the Plaza to expand your Stall!",
+		npcBriefingDialogue = "Your fish are the talk of the pier! Upgrade your Market Stall to Level 3 so bigger buyers and bulk shoppers can visit your counter.",
 		target = 3,
 		npcId = "HarbormasterBarnaby",
 		rewardMoney = 1500,
@@ -184,6 +193,8 @@ local StoryQuests: { StoryQuest } = {
 		title = "Set Sail with Captain Maris!",
 		shortTitle = "Own a Boat",
 		prompt = "Talk to Captain Maris at East Dock & unlock your first Boat at the Harbor Shop!",
+		briefingPrompt = "Talk to Captain Maris at East Dock to earn your sea legs!",
+		npcBriefingDialogue = "Tired of casting from shore, rookie? Pick up your first Rowboat at the Harbor Shop — the open sea holds treasures you can't reach on foot!",
 		target = 1,
 		npcId = "CaptainMaris",
 		rewardMoney = 3500,
@@ -197,6 +208,8 @@ local StoryQuests: { StoryQuest } = {
 		title = "Coral Bay Explorer",
 		shortTitle = "Coral Bay Fish",
 		prompt = "Sail to Coral Bay Island and catch 8 Coral Bay fish!",
+		briefingPrompt = "Talk to Captain Maris at East Dock for charts to Coral Bay Island!",
+		npcBriefingDialogue = "Now that you have a vessel, steer toward the warm reefs of Coral Bay Island and reel in 8 tropical Coral Bay species!",
 		target = 8,
 		npcId = "CaptainMaris",
 		rewardMoney = 8000,
@@ -212,6 +225,8 @@ local StoryQuests: { StoryQuest } = {
 		title = "Master Naturalist",
 		shortTitle = "10 Index Fish",
 		prompt = "Discover 10 unique fish species in your Fish Index (report to Old Angler Sal)!",
+		briefingPrompt = "Report to Old Angler Sal on the Promenade for your Naturalist log!",
+		npcBriefingDialogue = "A true angler knows every fin in the sea. Chart at least 10 unique species in your Fish Index and report back to me!",
 		target = 10,
 		npcId = "OldAnglerSal",
 		rewardMoney = 18000,
@@ -225,6 +240,8 @@ local StoryQuests: { StoryQuest } = {
 		title = "Deep-Sea Trophy",
 		shortTitle = "Catch Epic+",
 		prompt = "Reel in an Epic or better fish for Old Angler Sal!",
+		briefingPrompt = "Talk to Old Angler Sal about hunting an Epic deep-sea trophy!",
+		npcBriefingDialogue = "Heard the big ones tugging hard out there? Watch for Thrash Surges, hold steady on the reel, and land an Epic or better catch!",
 		target = 1,
 		npcId = "OldAnglerSal",
 		rewardMoney = 35000,
@@ -240,6 +257,8 @@ local StoryQuests: { StoryQuest } = {
 		title = "Oceanic Bazaar",
 		shortTitle = "Stall Lv.6",
 		prompt = "Upgrade your Market Stall to the 2-Story Oceanic Bazaar (Lv.6) for Barnaby!",
+		briefingPrompt = "Talk to Harbormaster Barnaby to plan your 2-Story Oceanic Bazaar!",
+		npcBriefingDialogue = "Merchants from across the sea are docking here now. Expand your Market Stall to Level 6 — the 2-Story Oceanic Bazaar!",
 		target = 6,
 		npcId = "HarbormasterBarnaby",
 		rewardMoney = 75000,
@@ -253,6 +272,8 @@ local StoryQuests: { StoryQuest } = {
 		title = "Enter the Mythic Zone",
 		shortTitle = "Mythic Zone",
 		prompt = "Voyage with Captain Maris's charts to the Mythic Zone and catch 5 fish!",
+		briefingPrompt = "Talk to Captain Maris at East Dock to unlock your Mythic Zone voyage!",
+		npcBriefingDialogue = "You're ready for the deep trenches, Captain. Take these Mythic Zone charts — stay in your boat away from Poseidon's whirlpools and catch 5 fish!",
 		target = 5,
 		npcId = "CaptainMaris",
 		rewardMoney = 160000,
@@ -268,6 +289,8 @@ local StoryQuests: { StoryQuest } = {
 		title = "Harbor Legend",
 		shortTitle = "Legendary+",
 		prompt = "Catch a Legendary or Mythic trophy fish for Old Angler Sal!",
+		briefingPrompt = "Speak with Old Angler Sal to begin the hunt for a Harbor Legend!",
+		npcBriefingDialogue = "Only a handful of captains ever tame a true Leviathan. Bring back a Legendary or Mythic trophy and your name will echo across the harbor!",
 		target = 1,
 		npcId = "OldAnglerSal",
 		rewardMoney = 400000,
@@ -283,6 +306,8 @@ local StoryQuests: { StoryQuest } = {
 		title = "Fleet Admiral",
 		shortTitle = "Flagship Yacht",
 		prompt = "Own the Solar Flybridge Yacht or Pirate Schooner (report to Captain Maris)!",
+		briefingPrompt = "Talk to Captain Maris at East Dock about commanding a Flagship!",
+		npcBriefingDialogue = "A Fleet Admiral needs a flagship worthy of the Straits. Commission the Solar Flybridge Yacht or Royal Schooner at the Harbor Shop!",
 		target = 1,
 		npcId = "CaptainMaris",
 		rewardMoney = 900000,
@@ -296,6 +321,8 @@ local StoryQuests: { StoryQuest } = {
 		title = "Storm & Night Angler",
 		shortTitle = "Weather/Night 5",
 		prompt = "Catch 5 fish during Rain, Storm, Windy seas, or Night Tide for Old Angler Sal!",
+		briefingPrompt = "Talk to Old Angler Sal about braving Storms and Night Tides!",
+		npcBriefingDialogue = "Fair-weather fishers stay on the porch. Cast out during Rain, Storm, Windy seas, or Night Tide and land 5 catches for me!",
 		target = 5,
 		npcId = "OldAnglerSal",
 		rewardMoney = 25000,
@@ -311,6 +338,8 @@ local StoryQuests: { StoryQuest } = {
 		title = "Harbor Vault & Logistics",
 		shortTitle = "Storage Chest",
 		prompt = "Build a Harbor Storage Chest (Lv.1+) on your plot for Harbormaster Barnaby!",
+		briefingPrompt = "Talk to Harbormaster Barnaby about building a plot Storage Chest!",
+		npcBriefingDialogue = "Your pockets must be bursting! Build a Storage Chest on your plot so our Ghost Courier skiffs can ferry your catches straight from sea.",
 		target = 1,
 		npcId = "HarbormasterBarnaby",
 		rewardMoney = 35000,
@@ -324,6 +353,8 @@ local StoryQuests: { StoryQuest } = {
 		title = "Secrets Beneath the Volcano",
 		shortTitle = "Aeolian Vault",
 		prompt = "Explore Aeolian Island's hidden tunnel & claim the Aeolian Grand Vault for Explorer Sofia!",
+		briefingPrompt = "Talk to Explorer Sofia on Aeolian Island to start the Volcano Vault quest!",
+		npcBriefingDialogue = "Beneath Stromboli's obsidian ridges lies a shifting volcanic labyrinth full of traps and ancient seals. Brave its depths and claim the Grand Vault!",
 		target = 1,
 		npcId = "ExplorerSofia",
 		rewardMoney = 150000,
@@ -348,6 +379,8 @@ local CompanyQuests: { StoryQuest } = {
 		title = "Messina Charter",
 		shortTitle = "Talk to Maris",
 		prompt = "Speak with Captain Maris at Harbor East Dock to receive your Messina Company Charter!",
+		requiresNpcTalkFirst = false,
+		npcBriefingDialogue = "You've earned your sea legs, Captain! Take these sealed Messina Charter papers northeast to Capo Peloro and show Director Lorenzo you mean business.",
 		target = 1,
 		npcId = "CaptainMaris",
 		rewardMoney = 2500,
@@ -361,6 +394,8 @@ local CompanyQuests: { StoryQuest } = {
 		title = "Welcome to Messina Co.",
 		shortTitle = "Meet Lorenzo",
 		prompt = "Sail northeast to Capo Peloro and report to Director Lorenzo at Messina Trading Co. HQ!",
+		requiresNpcTalkFirst = false,
+		npcBriefingDialogue = "Ah, Maris's newest charter captain! Welcome to Capo Peloro. Our Export Desk is nearly ready for your hauls — check in with Keeper Elena next!",
 		target = 1,
 		npcId = "DirectorLorenzo",
 		rewardMoney = 5000,
@@ -374,6 +409,8 @@ local CompanyQuests: { StoryQuest } = {
 		title = "Taming the Strait",
 		shortTitle = "Messina Catch",
 		prompt = "Speak with Keeper Elena at Torre Faro & catch 5 Straits of Messina fish!",
+		briefingPrompt = "Speak with Keeper Elena at Torre Faro lighthouse first!",
+		npcBriefingDialogue = "Mind the Charybdis whirlpools out there, Captain! Cast between the surging currents and bring in 5 Straits of Messina fish.",
 		target = 5,
 		npcId = "KeeperElena",
 		rewardMoney = 12000,
@@ -387,6 +424,8 @@ local CompanyQuests: { StoryQuest } = {
 		title = "Aeolian Expedition",
 		shortTitle = "Aeolian Chest",
 		prompt = "Meet Explorer Sofia on Aeolian Island & claim 1 Aeolian Relic Chest or Grand Vault!",
+		briefingPrompt = "Meet Explorer Sofia on Aeolian Island to receive your relic survey!",
+		npcBriefingDialogue = "Treasure chests keep washing ashore on Aeolian Island! Search the rocky coves or Stromboli's fissure and recover 1 Aeolian Relic Chest or Vault.",
 		target = 1,
 		npcId = "ExplorerSofia",
 		rewardMoney = 22000,
@@ -402,6 +441,8 @@ local CompanyQuests: { StoryQuest } = {
 		title = "Boiling Current Manifest",
 		shortTitle = "3 Messina Rare+",
 		prompt = "Catch 3 Rare or better fish in the Straits of Messina for the Trading Company!",
+		briefingPrompt = "Report to Director Lorenzo at Messina HQ for the Boiling Current contract!",
+		npcBriefingDialogue = "Our mainland buyers are paying top coin for rare Messina species. Watch the Boiling Current trench and land 3 Rare or better Messina catches!",
 		target = 3,
 		npcId = "DirectorLorenzo",
 		rewardMoney = 42000,
@@ -415,6 +456,8 @@ local CompanyQuests: { StoryQuest } = {
 		title = "Messina Company Partner",
 		shortTitle = "Trawler+ & Report",
 		prompt = "Own a Captain's Trawler (or higher) & report to Director Lorenzo at Messina HQ!",
+		briefingPrompt = "Speak with Director Lorenzo at Messina HQ about full Company Partnership!",
+		npcBriefingDialogue = "Only a heavy hull can conquer the outer Maelstrom. Commission a Captain's Trawler (or flagship) and report back to seal your Partnership!",
 		target = 1,
 		npcId = "DirectorLorenzo",
 		rewardMoney = 95000,
@@ -430,13 +473,24 @@ for _, cq in ipairs(CompanyQuests) do
 	CompanyById[cq.id] = cq
 end
 
+local function needsChapterBriefing(quest: StoryQuest, data: any): boolean
+	if quest.requiresNpcTalkFirst == false or type(quest.npcId) ~= "string" then
+		return false
+	end
+	local accepted = if type(data) == "table" and type(data.acceptedChapters) == "table" then data.acceptedChapters else nil
+	return not (accepted ~= nil and accepted[quest.id] == true)
+end
+
 -- Pure shared progress evaluator for StoryQuests (used identically by Server QuestService & Client HudController!)
-local function getStoryProgress(quest: StoryQuest, data: any): (number, number, boolean, boolean)
+local function getStoryProgress(quest: StoryQuest, data: any): (number, number, boolean, boolean, boolean)
 	if type(data) ~= "table" then
-		return 0, quest.target, false, true
+		return 0, quest.target, false, true, false
 	end
 	local curLevel = math.max(1, math.floor(tonumber(data.level) or 1))
 	local levelLocked = curLevel < quest.minLevel
+	if not levelLocked and needsChapterBriefing(quest, data) then
+		return 0, quest.target, false, false, true
+	end
 	local savedMap = if type(data.storyQuestProgress) == "table" then data.storyQuestProgress else {}
 	local prog = math.max(0, math.floor(tonumber(savedMap[quest.id]) or 0))
 
@@ -490,19 +544,26 @@ local function getStoryProgress(quest: StoryQuest, data: any): (number, number, 
 		if (tonumber(data.chestLevel) or 0) >= 1 then
 			prog = 1
 		end
+	elseif quest.id == "Story_AncientVault" then
+		if (tonumber(data.volcanoMazeClears) or 0) >= 1 then
+			prog = 1
+		end
 	end
 
 	prog = math.min(quest.target, prog)
 	local ready = (not levelLocked) and (prog >= quest.target)
-	return prog, quest.target, ready, levelLocked
+	return prog, quest.target, ready, levelLocked, false
 end
 
-local function getCompanyProgress(quest: StoryQuest, data: any): (number, number, boolean, boolean)
+local function getCompanyProgress(quest: StoryQuest, data: any): (number, number, boolean, boolean, boolean)
 	if type(data) ~= "table" then
-		return 0, quest.target, false, true
+		return 0, quest.target, false, true, false
 	end
 	local curLevel = math.max(1, math.floor(tonumber(data.level) or 1))
 	local levelLocked = curLevel < quest.minLevel
+	if not levelLocked and needsChapterBriefing(quest, data) then
+		return 0, quest.target, false, false, true
+	end
 	local savedMap = if type(data.companyQuestProgress) == "table" then data.companyQuestProgress else {}
 	local prog = math.max(0, math.floor(tonumber(savedMap[quest.id]) or 0))
 	local talked = if type(data.talkedNpcs) == "table" then data.talkedNpcs else {}
@@ -525,7 +586,7 @@ local function getCompanyProgress(quest: StoryQuest, data: any): (number, number
 
 	prog = math.min(quest.target, prog)
 	local ready = (not levelLocked) and (prog >= quest.target)
-	return prog, quest.target, ready, levelLocked
+	return prog, quest.target, ready, levelLocked, false
 end
 
 -- Pure sequential tutorial gate helper (shared by server MarketService/ShopService & client UI):

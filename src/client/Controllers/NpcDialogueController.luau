@@ -278,20 +278,21 @@ function NpcDialogueController.isNpcActiveForPlayer(npcId: string, st: any): (bo
 	return false, false
 end
 
-local function computeQuestStateForNpc(npcId: string, st: any): (string, string?, "Story" | "Company" | nil, string?)
+local function computeQuestStateForNpc(npcId: string, st: any): (string, string?, "Story" | "Company" | nil, string?, string?)
 	if type(st) ~= "table" then
-		return "", nil, nil, nil
+		return "", nil, nil, nil, nil
 	end
 	local tutDone = (tonumber(st.questStep) or 1) > #QuestConfig.Steps
 	if tutDone then
 		local sqIdx = math.max(1, math.floor(tonumber(st.storyQuestIndex) or 1))
 		local sq = QuestConfig.StoryQuests[sqIdx]
 		if sq and sq.npcId == npcId then
-			local prog, target, ready, locked = QuestConfig.getStoryProgress(sq, st)
+			local prog, target, ready, locked, needsBriefing = QuestConfig.getStoryProgress(sq, st)
 			if ready then
-				return "★", string.format("Harbor Ch.%d Ready: %s (%d/%d)", sq.chapter, sq.title, prog, target), "Story", sq.targetName
+				return "★", string.format("Harbor Ch.%d Ready: %s (%d/%d)", sq.chapter, sq.title, prog, target), "Story", sq.targetName, sq.npcBriefingDialogue
 			elseif not locked then
-				return "!", string.format("Harbor Ch.%d: %s (%d/%d)", sq.chapter, sq.prompt, prog, target), nil, sq.targetName
+				local pTxt = if needsBriefing and sq.briefingPrompt then sq.briefingPrompt else sq.prompt
+				return "!", string.format("Harbor Ch.%d: %s (%d/%d)", sq.chapter, pTxt, prog, target), nil, sq.targetName, sq.npcBriefingDialogue
 			end
 		end
 	end
@@ -299,15 +300,16 @@ local function computeQuestStateForNpc(npcId: string, st: any): (string, string?
 	local cqIdx = math.max(1, math.floor(tonumber(st.companyQuestIndex) or 1))
 	local cq = QuestConfig.CompanyQuests[cqIdx]
 	if cq and cq.npcId == npcId then
-		local prog, target, ready, locked = QuestConfig.getCompanyProgress(cq, st)
+		local prog, target, ready, locked, needsBriefing = QuestConfig.getCompanyProgress(cq, st)
 		if ready then
-			return "★", string.format("Company Ch.%d Ready: %s (%d/%d)", cq.chapter, cq.title, prog, target), "Company", cq.targetName
+			return "★", string.format("Company Ch.%d Ready: %s (%d/%d)", cq.chapter, cq.title, prog, target), "Company", cq.targetName, cq.npcBriefingDialogue
 		elseif not locked then
-			return "!", string.format("Company Ch.%d: %s (%d/%d)", cq.chapter, cq.prompt, prog, target), nil, cq.targetName
+			local pTxt = if needsBriefing and cq.briefingPrompt then cq.briefingPrompt else cq.prompt
+			return "!", string.format("Company Ch.%d: %s (%d/%d)", cq.chapter, pTxt, prog, target), nil, cq.targetName, cq.npcBriefingDialogue
 		end
 	end
 
-	return "", nil, nil, nil
+	return "", nil, nil, nil, nil
 end
 
 local function isNpcStoryCompleted(npcId: string, st: any): boolean
@@ -539,7 +541,7 @@ local function openDialogue(npcId: string)
 	end
 	EffectsController.playSound("SettingsOn")
 
-	local qSymbol, qText, claimKind, qTarget = computeQuestStateForNpc(npcId, st)
+	local qSymbol, qText, claimKind, qTarget, qBriefingDialogue = computeQuestStateForNpc(npcId, st)
 	activeClaimKind = claimKind
 	activeQuestTarget = qTarget
 	activeQuestPrompt = qText
@@ -564,7 +566,8 @@ local function openDialogue(npcId: string)
 			local nightNote = if workspace:GetAttribute("IsNightTide") == true then " (Night Tide active!)" else ""
 			weatherTip = string.format("\n\nCurrent sky: %s%s", curW, nightNote)
 		end
-		fullLine = spec.greeting .. "\n\n" .. qText .. weatherTip
+		local intro = if type(qBriefingDialogue) == "string" and qBriefingDialogue ~= "" then qBriefingDialogue else spec.greeting
+		fullLine = intro .. "\n\n" .. qText .. weatherTip
 	elseif not canTalk then
 		local finishedStory = isNpcStoryCompleted(npcId, st)
 		local pool = if finishedStory and #spec.postStoryLines > 0 then spec.postStoryLines else spec.idleLines
@@ -1058,6 +1061,17 @@ function NpcDialogueController.Init()
 			if qText then
 				questLineLbl.Text = "📜 " .. qText
 				questLineLbl.Visible = true
+			end
+			if claimKind == "Story" then
+				actionBtn.Visible = true
+				actionBtn.Text = "Claim Harbor!"
+				actionBtn.BackgroundColor3 = Palette.Colors.Success
+			elseif claimKind == "Company" then
+				actionBtn.Visible = true
+				actionBtn.Text = "Claim Contract!"
+				actionBtn.BackgroundColor3 = Palette.Colors.HeaderSky
+			else
+				actionBtn.Visible = false
 			end
 		end
 	end)

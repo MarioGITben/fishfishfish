@@ -5,6 +5,8 @@
 -- Server-authoritative: trivia answers, crossword solutions, disentanglement geometry, and rewards
 -- are validated exclusively on the server via MazeService.
 
+local MazeGenerator = require(script.Parent.Parent.Util.MazeGenerator)
+
 export type GridCoord = { col: number, row: number }
 
 export type TriviaQuestion = {
@@ -129,90 +131,47 @@ end
 --   'A' = Stranded Castaway Cannibal Alcove
 --   'W' = Tripwire Arrow Booby Trap Corridor
 
-local VOLCANO_GRID: { string } = {
-	"VV.Q...........",
-	"VV.###.#.#.###.",
-	"#.##.AL#R#.#A#.",
-	"#....#.T.#.#.#.",
-	"####.#3###.#.#.",
-	"#.W..+.....#.#.",
-	"#.##+#.###.###.",
-	"#.#.+..C...+#W#",
-	"#.#.+###+#.#.#.",
-	"#1#......#2#.#.",
-	"#.######.#.#.#.",
-	"#....W.#.#...#.",
-	"###.##.#.###.#.",
-	"#A..#....W...#.",
-	"#######E#######",
-}
+local defaultVolcanoLayout = MazeGenerator.generate("Volcano", MazeGenerator.getVolcanoShiftSeed(1))
+local vData = defaultVolcanoLayout.volcano :: MazeGenerator.VolcanoTrapLayout
 
 MazeConfig.Volcano = {
 	id = "Volcano",
 	displayName = "Stromboli Volcano Labyrinth",
-	cols = 15,
-	rows = 15,
-	cellSize = 16,
+	cols = defaultVolcanoLayout.cols,
+	rows = defaultVolcanoLayout.rows,
+	cellSize = 14,
 	wallHeight = 14,
-	origin = Vector3.new(5520, 8.6, -5614), -- North-West corner @ (5520, 8.6, -5614), South @ -5374
+	origin = Vector3.new(5521.0, 8.6, -5612.0),
 	entranceReturnCF = CFrame.new(5640, 11.0, -5004),
-	vaultCell = { col = 1, row = 1 }, -- Outer NW corner (never center!)
-	conduitCoreCell = { col = 8, row = 8 },
-	grid = VOLCANO_GRID,
+	entranceCell = defaultVolcanoLayout.entranceCell,
+	vaultCell = defaultVolcanoLayout.vaultCell,
+	conduitCoreCell = vData.ConduitCoreCell,
+	grid = defaultVolcanoLayout.grid,
+	layout = defaultVolcanoLayout,
 
 	StrictPerfectionAfterLastChance = false,
-	EnableDynamicPersonalQuestion = true, -- Market Stall level only (never active Bounty fish)
+	EnableDynamicPersonalQuestion = true,
 	VaultCooldownSec = 900,
-	TripwireTelegraphSec = 0.15,
+	TripwireTelegraphSec = 0.18,
 	TripwireCooldownSec = 3.5,
+	GeyserPeriodSec = 4.6,
+	GeyserTelegraphSec = 1.0,
+	GeyserActiveSec = 1.4,
+	BladePeriodSec = 3.2,
+	LavaBridgeTelegraphSec = 0.45,
 
-	-- True-path conduit pipe waypoints segmented by gate stage (bright/pulsing -> surges on unlock!)
-	ConduitSegments = {
-		Stage0 = {
-			{ col = 8, row = 8 }, { col = 8, row = 9 }, { col = 7, row = 9 }, { col = 6, row = 9 },
-			{ col = 5, row = 9 }, { col = 4, row = 9 }, { col = 3, row = 9 }, { col = 2, row = 9 },
-			{ col = 2, row = 10 },
-		},
-		Stage1 = {
-			{ col = 2, row = 10 }, { col = 2, row = 9 }, { col = 2, row = 8 }, { col = 2, row = 7 },
-			{ col = 2, row = 6 }, { col = 5, row = 6 }, { col = 5, row = 5 }, { col = 7, row = 5 },
-		},
-		Stage2 = {
-			{ col = 10, row = 9 }, { col = 10, row = 8 }, { col = 10, row = 7 }, { col = 9, row = 7 },
-			{ col = 8, row = 7 },
-		},
-		Stage3 = {
-			{ col = 7, row = 5 }, { col = 6, row = 5 }, { col = 5, row = 5 }, { col = 4, row = 4 },
-			{ col = 4, row = 1 },
-		},
-	},
-	-- Fractured dead-end conduit stubs (dim/cracked — warn players off wrong branches)
-	DeadEndStubs = {
-		{ { col = 8, row = 14 }, { col = 10, row = 14 }, { col = 12, row = 14 } },
-		{ { col = 12, row = 9 }, { col = 14, row = 9 }, { col = 14, row = 6 } },
-		{ { col = 12, row = 3 }, { col = 14, row = 3 } },
-	},
-
-	GateDefs = {
-		{ id = "Volcano_Math", label = "Basalt Math Lock", kind = "Math", cell = { col = 2, row = 10 }, stage = 1 },
-		{ id = "Volcano_Crossword", label = "Harbor Cipher Lock", kind = "Crossword", cell = { col = 10, row = 10 }, stage = 2 },
-		{ id = "Volcano_Untangle", label = "Conduit Alignment", kind = "Disentangle", cell = { col = 7, row = 5 }, stage = 3 },
-		{ id = "Volcano_TTT", label = "Trial of the Two Doors", kind = "TicTacToe", cell = { col = 8, row = 4 }, stage = 4 },
-		{ id = "Volcano_Worthiness", label = "Worthiness Seal", kind = "Worthiness", cell = { col = 4, row = 1 }, stage = 5 },
-	},
-
-	CannibalSpawns = {
-		{ id = "Castaway_SW", name = "Stranded Castaway", cell = { col = 2, row = 14 }, yawDeg = 90 },
-		{ id = "Castaway_NW", name = "Stranded Castaway", cell = { col = 6, row = 3 }, yawDeg = 180 },
-		{ id = "Castaway_NE", name = "Stranded Castaway", cell = { col = 14, row = 3 }, yawDeg = -90 },
-	},
-
-	Tripwires = {
-		{ id = "Trip_1", cell = { col = 4, row = 12 }, axis = "X" },
-		{ id = "Trip_2", cell = { col = 10, row = 14 }, axis = "Z" },
-		{ id = "Trip_3", cell = { col = 3, row = 6 }, axis = "X" },
-		{ id = "Trip_4", cell = { col = 14, row = 8 }, axis = "Z" },
-	},
+	ConduitSegments = vData.ConduitSegments,
+	DeadEndStubs = vData.DeadEndStubs,
+	GateDefs = defaultVolcanoLayout.gateDefs,
+	CannibalSpawns = vData.CannibalSpawns,
+	CannibalPatrols = vData.CannibalPatrols,
+	Tripwires = vData.Tripwires,
+	MagmaGeysers = vData.MagmaGeysers,
+	LavaBridges = vData.LavaBridges,
+	SweepingBlades = vData.SweepingBlades,
+	FinaleForkDoors = vData.FinaleForkDoors,
+	FinaleLavaCells = vData.FinaleLavaCells,
+	PitCells = vData.PitCells,
 
 	Rewards = {
 		coinsMin = 65000,
@@ -387,71 +346,46 @@ MazeConfig.Volcano = {
 --   'D' = Visible Pressure-Plate Dart Trap (pushes back to corridor start)
 --   'I' = Slick Moss / Frost Patch (low-friction momentum slide)
 
-local MOUNTAIN_GRID: { string } = {
-	"#.###....VV",
-	"#.....##QVV",
-	"#2#.I.##.##",
-	"#.#......##",
-	"#.##.###M##",
-	"#..G....D.#",
-	"###.###.#.#",
-	"#D..I...#.#",
-	"#.#.###1#.#",
-	"#.#..G....#",
-	"#####E#####",
-}
+local defaultMountainLayout = MazeGenerator.generate("Mountain", MazeGenerator.getMountainDailySeed())
+local mData = defaultMountainLayout.mountain :: MazeGenerator.MountainTrapLayout
 
 MazeConfig.Mountain = {
 	id = "Mountain",
 	displayName = "Capo Peloro Mountain Labyrinth",
-	cols = 11,
-	rows = 11,
-	cellSize = 24,
+	cols = defaultMountainLayout.cols,
+	rows = defaultMountainLayout.rows,
+	cellSize = 18,
 	wallHeight = 14,
-	origin = Vector3.new(2988, 6.0, -4651.4), -- South edge @ Z=-4387.4 aligned to SicilyFramedEntrance (X=3120)
+	origin = Vector3.new(2985.0, 6.0, -4657.4),
 	entranceReturnCF = CFrame.new(3120, 9.5, -4374),
-	vaultCell = { col = 10, row = 1 }, -- Outer NE corner (never center!)
-	grid = MOUNTAIN_GRID,
+	entranceCell = defaultMountainLayout.entranceCell,
+	vaultCell = defaultMountainLayout.vaultCell,
+	grid = defaultMountainLayout.grid,
+	layout = defaultMountainLayout,
 
 	VaultCooldownSec = 900,
+	BoulderPeriodSec = 5.5,
+	IceCollapseTelegraphSec = 0.55,
+	WindPeriodSec = 4.0,
+	WindTelegraphSec = 0.8,
 
-	-- True-path swaying Sea-Crystal Lantern trail leading to NE Corner Treasure Room
-	LanternTrail = {
-		{ col = 6, row = 10 }, { col = 8, row = 10 }, { col = 8, row = 8 }, { col = 6, row = 8 },
-		{ col = 4, row = 8 }, { col = 2, row = 8 }, { col = 2, row = 6 }, { col = 4, row = 6 },
-		{ col = 6, row = 6 }, { col = 8, row = 6 }, { col = 8, row = 4 }, { col = 6, row = 4 },
-		{ col = 4, row = 4 }, { col = 2, row = 4 }, { col = 2, row = 2 }, { col = 4, row = 2 },
-		{ col = 6, row = 2 }, { col = 9, row = 2 },
-	},
-
-	GateDefs = {
-		{ id = "Mountain_Math", label = "Alpine Math Pad", kind = "Math", cell = { col = 8, row = 9 }, stage = 1 },
-		{ id = "Mountain_Mirrors", label = "Crystal Mirror Seal", kind = "Mirror", cell = { col = 2, row = 3 }, stage = 2 },
-		{ id = "Mountain_Quiz", label = "Mountaineer's Check", kind = "MiniQuiz", cell = { col = 9, row = 2 }, stage = 3 },
-	},
-
+	LanternTrail = mData.LanternTrail,
+	DecoyLanterns = mData.DecoyLanterns,
+	GateDefs = defaultMountainLayout.gateDefs,
 	Mountaineer = {
 		id = "LostMountaineer",
 		name = "Beppe the Mountaineer",
-		cell = { col = 9, row = 5 },
-		yawDeg = -90,
-		greedyBacktrackCell = { col = 6, row = 6 },
+		cell = mData.MountaineerCell,
+		yawDeg = mData.MountaineerYaw,
+		greedyBacktrackCell = mData.GreedyBacktrackCell,
 	},
-
-	WindVents = {
-		{ id = "Wind_1", cell = { col = 6, row = 10 }, dir = Vector3.new(-1, 0, 0) },
-		{ id = "Wind_2", cell = { col = 4, row = 6 }, dir = Vector3.new(0, 0, 1) },
-	},
-
-	DartPlates = {
-		{ id = "Dart_1", cell = { col = 2, row = 8 }, pushBackCell = { col = 6, row = 8 } },
-		{ id = "Dart_2", cell = { col = 9, row = 6 }, pushBackCell = { col = 6, row = 6 } },
-	},
-
-	FrostPatches = {
-		{ id = "Frost_1", cell = { col = 5, row = 8 } },
-		{ id = "Frost_2", cell = { col = 5, row = 3 } },
-	},
+	WindVents = mData.WindVents,
+	DartPlates = mData.DartPlates,
+	FrostPatches = mData.FrostPatches,
+	IceCollapseTiles = mData.IceCollapseTiles,
+	RollingBoulders = mData.RollingBoulders,
+	DecoyChests = mData.DecoyChests,
+	PitCells = mData.PitCells,
 
 	Rewards = {
 		coinsMin = 15000,
@@ -524,6 +458,52 @@ function MazeConfig.buildDynamicStallQuestion(stallLevel: number?): TriviaQuesti
 		correct = "Level " .. tostring(lvl),
 		wrong = wrong,
 	}
+end
+
+function MazeConfig.applyLayout(kind: "Volcano" | "Mountain", layout: MazeGenerator.GeneratedLayout)
+	if kind == "Volcano" and layout.volcano then
+		local vd = layout.volcano
+		MazeConfig.Volcano.cols = layout.cols
+		MazeConfig.Volcano.rows = layout.rows
+		MazeConfig.Volcano.entranceCell = layout.entranceCell
+		MazeConfig.Volcano.vaultCell = layout.vaultCell
+		MazeConfig.Volcano.conduitCoreCell = vd.ConduitCoreCell
+		MazeConfig.Volcano.grid = layout.grid
+		MazeConfig.Volcano.layout = layout
+		MazeConfig.Volcano.ConduitSegments = vd.ConduitSegments
+		MazeConfig.Volcano.DeadEndStubs = vd.DeadEndStubs
+		MazeConfig.Volcano.GateDefs = layout.gateDefs
+		MazeConfig.Volcano.CannibalSpawns = vd.CannibalSpawns
+		MazeConfig.Volcano.CannibalPatrols = vd.CannibalPatrols
+		MazeConfig.Volcano.Tripwires = vd.Tripwires
+		MazeConfig.Volcano.MagmaGeysers = vd.MagmaGeysers
+		MazeConfig.Volcano.LavaBridges = vd.LavaBridges
+		MazeConfig.Volcano.SweepingBlades = vd.SweepingBlades
+		MazeConfig.Volcano.FinaleForkDoors = vd.FinaleForkDoors
+		MazeConfig.Volcano.FinaleLavaCells = vd.FinaleLavaCells
+		MazeConfig.Volcano.PitCells = vd.PitCells
+	elseif kind == "Mountain" and layout.mountain then
+		local md = layout.mountain
+		MazeConfig.Mountain.cols = layout.cols
+		MazeConfig.Mountain.rows = layout.rows
+		MazeConfig.Mountain.entranceCell = layout.entranceCell
+		MazeConfig.Mountain.vaultCell = layout.vaultCell
+		MazeConfig.Mountain.grid = layout.grid
+		MazeConfig.Mountain.layout = layout
+		MazeConfig.Mountain.LanternTrail = md.LanternTrail
+		MazeConfig.Mountain.DecoyLanterns = md.DecoyLanterns
+		MazeConfig.Mountain.GateDefs = layout.gateDefs
+		MazeConfig.Mountain.Mountaineer.cell = md.MountaineerCell
+		MazeConfig.Mountain.Mountaineer.yawDeg = md.MountaineerYaw
+		MazeConfig.Mountain.Mountaineer.greedyBacktrackCell = md.GreedyBacktrackCell
+		MazeConfig.Mountain.WindVents = md.WindVents
+		MazeConfig.Mountain.DartPlates = md.DartPlates
+		MazeConfig.Mountain.FrostPatches = md.FrostPatches
+		MazeConfig.Mountain.IceCollapseTiles = md.IceCollapseTiles
+		MazeConfig.Mountain.RollingBoulders = md.RollingBoulders
+		MazeConfig.Mountain.DecoyChests = md.DecoyChests
+		MazeConfig.Mountain.PitCells = md.PitCells
+	end
 end
 
 return MazeConfig

@@ -337,4 +337,59 @@ function MazeProps.buildEntranceLoreTablet(cf: CFrame, kind: "Volcano" | "Mounta
 	return m
 end
 
+function MazeProps.buildMagmaGeyserVent(cf: CFrame, parent: Instance?): Model
+	local m = Instance.new("Model")
+	m.Name = "MagmaGeyserVent"
+	local rim = part(m, "GeyserRim", Vector3.new(5.4, 0.45, 5.4), cf * CFrame.new(0, 0.22, 0), Color3.fromRGB(48, 36, 36), Enum.Material.Basalt, 0, false)
+	local core = part(m, "GeyserCore", Vector3.new(3.6, 0.35, 3.6), cf * CFrame.new(0, 0.3, 0), Color3.fromRGB(255, 110, 28), Enum.Material.Neon, 0.2, false)
+	local plume = part(m, "GeyserPlume", Vector3.new(3.2, 12.0, 3.2), cf * CFrame.new(0, 6.2, 0), Color3.fromRGB(255, 84, 18), Enum.Material.Neon, 1.0, false)
+	plume.CanCollide = false
+	m.PrimaryPart = rim
+	if parent then m.Parent = parent end
+	return m
+end
+
+function MazeProps.buildObsidianSweeperBlade(cf: CFrame, cellSize: number, parent: Instance?): Model
+	local m = Instance.new("Model")
+	m.Name = "ObsidianSweeperBlade"
+	local pivot = part(m, "BladePivot", Vector3.new(2.0, 1.2, 2.0), cf * CFrame.new(0, 13.0, 0), Color3.fromRGB(42, 36, 44), Enum.Material.Metal, 0, false)
+	local rod = part(m, "BladeArm", Vector3.new(0.45, 9.5, 0.45), cf * CFrame.new(0, 8.0, 0), Color3.fromRGB(72, 62, 68), Enum.Material.Metal, 0, false)
+	local blade = part(m, "BladeEdge", Vector3.new(cellSize * 0.58, 1.8, 0.55), cf * CFrame.new(0, 3.4, 0), Color3.fromRGB(255, 72, 26), Enum.Material.Neon, 0.15, false)
+	rod.CanCollide = false
+	blade.CanCollide = false
+	m.PrimaryPart = pivot
+	if parent then m.Parent = parent end
+	return m
+end
+
+function MazeProps.buildRollingBoulder(cf: CFrame, diameter: number, parent: Instance?): Model
+	local m = Instance.new("Model")
+	m.Name = "RollingBoulder"
+	local d = diameter
+	local core = part(m, "BoulderCore", Vector3.new(d, d, d), cf * CFrame.new(0, d * 0.5, 0), Color3.fromRGB(118, 126, 136), Enum.Material.Slate, 0, false)
+	part(m, "BoulderBandA", Vector3.new(d * 1.06, d * 0.72, d * 0.72), cf * CFrame.new(0, d * 0.5, 0), Color3.fromRGB(96, 104, 114), Enum.Material.Cobblestone, 0, false)
+	part(m, "BoulderBandB", Vector3.new(d * 0.72, d * 0.72, d * 1.06), cf * CFrame.new(0, d * 0.5, 0), Color3.fromRGB(142, 152, 164), Enum.Material.Limestone, 0, false)
+	m.PrimaryPart = core
+	if parent then m.Parent = parent end
+	return m
+end
+
+function MazeProps.buildCollapseTile(cf: CFrame, cellSize: number, kind: "Volcano" | "Mountain", parent: Instance?): BasePart
+	local col = if kind == "Volcano" then Color3.fromRGB(52, 38, 38) else Color3.fromRGB(164, 224, 244)
+	local mat = if kind == "Volcano" then Enum.Material.CrackedLava else Enum.Material.Glacier
+	local p = part(parent, "CollapseTile_" .. kind, Vector3.new(cellSize - 0.6, 1.2, cellSize - 0.6), cf * CFrame.new(0, -0.6, 0), col, mat, 0, true)
+	p.CanTouch = true
+	return p
+end
+
+function MazeProps.buildDecoyLantern(cf: CFrame, parent: Instance?): Model
+	return MazeProps.buildSeaCrystalLantern(cf, false, parent)
+end
+
+function MazeProps.buildDecoyMimicChest(cf: CFrame, parent: Instance?): Model
+	local m = MazeProps.buildMazeVaultChest(cf, "Mountain", parent)
+	m.Name = "DecoyMimicChest"
+	return m
+end
+
 return MazeProps

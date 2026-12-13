@@ -69,7 +69,7 @@ local function refreshToastScale()
 			centerCard.AnchorPoint = Vector2.new(0.5, 0.5)
 		end
 		if sideCard then
-			sideCard.Position = UDim2.new(0, 12, 0, 106)
+			sideCard.Position = UDim2.new(0, 12, 0, 156)
 		end
 	end
 end

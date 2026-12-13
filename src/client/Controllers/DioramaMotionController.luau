@@ -389,6 +389,19 @@ local function updateSmoothSkyAndLighting(instantSnap: boolean?)
 		local targetDensity = math.clamp((wSpec.atmoDensity + nightDens + altFrac * 0.07) * fogTierMult, 0.14, 0.68)
 		local targetHaze = math.clamp((wSpec.atmoHaze + nightHaze + altFrac * 1.1) * fogTierMult, 0.8, 7.5)
 		local targetOffset = math.clamp(wSpec.atmoOffset + nightOffset, 0.05, 0.35)
+		if activeMaze == "Volcano" then
+			targetColor = Color3.fromRGB(48, 26, 20)
+			targetDecay = Color3.fromRGB(28, 14, 12)
+			targetGlare = 0
+			targetDensity = 0.58
+			targetHaze = 1.6
+		elseif activeMaze == "Mountain" then
+			targetColor = Color3.fromRGB(32, 46, 62)
+			targetDecay = Color3.fromRGB(18, 28, 42)
+			targetGlare = 0
+			targetDensity = 0.55
+			targetHaze = 1.5
+		end
 
 		cachedAtmo.Color = cachedAtmo.Color:Lerp(targetColor, weatherAlpha)
 		cachedAtmo.Decay = cachedAtmo.Decay:Lerp(targetDecay, weatherAlpha)

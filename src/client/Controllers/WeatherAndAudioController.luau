@@ -421,7 +421,8 @@ function WeatherAndAudioController.Init()
 		local pos = if lpHrp then lpHrp.Position else nil
 
 		-- 1. Volcano / Mountain Maze Cavern
-		if (localPlayer and localPlayer:GetAttribute("InMaze") == true) or (pos and pos.Y < -5.5) then
+		local activeMazeZone = tostring(Lighting:GetAttribute("_ActiveMazeZone") or "")
+		if activeMazeZone ~= "" or (localPlayer and localPlayer:GetAttribute("InMaze") == true) or (pos and pos.Y < -5.5) then
 			return "Maze"
 		end
 		-- 2. Messina Straits / Aeolian Island
@@ -643,6 +644,11 @@ function WeatherAndAudioController.Init()
 
 		windEm.Enabled = wRounded > 0
 		if windEm.Rate ~= wRounded then windEm.Rate = wRounded end
+		local windDeg = tonumber(workspace:GetAttribute("WindHeadingDeg"))
+		if windDeg and windEm.Parent and windEm.Parent:IsA("BasePart") then
+			local wp = windEm.Parent :: BasePart
+			wp.CFrame = CFrame.new(wp.Position) * CFrame.Angles(0, math.rad(90 - windDeg), 0)
+		end
 
 		for _, st in ipairs(splashTiles) do
 			local tileSpOn = (sRounded > 0) and (not isSheltered)
