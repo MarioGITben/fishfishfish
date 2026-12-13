@@ -1144,23 +1144,6 @@ local function openMazeNpcDialogue(spec: {
 	activeNpcAnchorPos = spec.anchorPos
 	activeNpcDismissCb = spec.onDismiss
 
-	if InputMode.isPC() then
-		local escCap = Instance.new("TextLabel")
-		escCap.Name = "EscKeycap"
-		escCap.Size = UDim2.fromOffset(30, 14)
-		escCap.Position = UDim2.new(1, -38, 0.5, 0)
-		escCap.AnchorPoint = Vector2.new(1, 0.5)
-		escCap.BackgroundColor3 = M.CardDark
-		escCap.BorderSizePixel = 0
-		escCap.FontFace = Palette.Fonts.Body
-		escCap.TextSize = 9
-		escCap.TextColor3 = Color3.fromRGB(220, 228, 240)
-		escCap.Text = "ESC"
-		escCap.ZIndex = 44
-		escCap.Parent = pop.header
-		ChunkyUI.addStroke(escCap, 1, M.BrassDark)
-	end
-
 	-- Left-side 3D Portrait Card + Nameplate
 	local portBox = Instance.new("Frame")
 	portBox.Name = "PortraitFrame"

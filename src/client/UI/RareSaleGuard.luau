@@ -1,12 +1,15 @@
 --!strict
 
 -- High-Rarity Fish Sale Confirmation Modal + PC Keyboard Shortcuts (DisplayOrder = 36):
--- • Crisp rarity-colored fish chips with mini 3D fish icons (no verbose 2nd sentence!).
--- • Primary 1-click safe button ("Lock Rare+ & Continue") + side-by-side Inventory Guide & Proceed Anyway.
--- • Instant PC keyboard shortcuts: [L] Lock Rare+ & Continue, [I] Open Inventory, [F] Sell/Stock Anyway, [Esc] Cancel.
+-- • Caution-trimmed Wood-and-Brass popup with 3D WarningTriangle icon & "⚠ CAUTION • RARE FISH" sub-badge.
+-- • Featured 3D Pedestal Fish Showcase Card (360° drag-spin turntable, canonical Rarity.luau badge, weight & worth).
+-- • Multi-fish summary strip when >1 Rare+ fish is at risk.
+-- • Primary 1-click safe button ("🔒 Lock Rare+ & Continue") + side-by-side Inventory Lock & Proceed Anyway.
+-- • Instant PC keyboard shortcuts: [L] Lock Rare+ & Continue, [I] Open Inventory, [F] Sell/Stock Anyway, [Esc]/[C] Cancel.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -14,7 +17,12 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local FishConfig = require(Shared.Config.Fish)
 local RarityConfig = require(Shared.Config.Rarity)
+local MutationsConfig = require(Shared.Config.Mutations)
+local SizeTiers = require(Shared.Config.SizeTiers)
 local Palette = require(Shared.Config.Palette)
+local Format = require(Shared.Util.Format)
+local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
+local ShopPedestal = require(Shared.Util.PropModels.ShopPedestal)
 
 local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.ChunkyUI)
@@ -28,7 +36,8 @@ local backdrop: TextButton? = nil
 local modal: Frame? = nil
 local modalScale: UIScale? = nil
 local subtitleLabel: TextLabel? = nil
-local fishChipsHolder: Frame? = nil
+local showcaseCard: Frame? = nil
+local showcaseVp: ViewportFrame? = nil
 local lockAndRestBtn: TextButton? = nil
 local guideBtn: TextButton? = nil
 local continueBtn: TextButton? = nil
@@ -38,6 +47,17 @@ local pendingFirstRareUid: string? = nil
 local pendingAllowLockRest: boolean = true
 local openInventoryForLockCb: ((string) -> ())? = nil
 local keysHooked = false
+
+local function clearShowcaseViewport()
+	if not showcaseVp then
+		return
+	end
+	for _, ch in ipairs(showcaseVp:GetChildren()) do
+		if ch:IsA("WorldModel") or ch:IsA("Model") or ch:IsA("Camera") then
+			ch:Destroy()
+		end
+	end
+end
 
 function RareSaleGuard.setInventoryCoachOpener(cb: (string) -> ())
 	openInventoryForLockCb = cb
@@ -89,6 +109,7 @@ local function closeModal()
 	if backdrop then
 		backdrop.Visible = false
 	end
+	clearShowcaseViewport()
 	pendingConfirmCb = nil
 	pendingFirstRareUid = nil
 end
@@ -131,22 +152,29 @@ local function triggerProceedAnyway()
 end
 
 local function addKeycapBadge(btn: TextButton, keyText: string): TextLabel
+	local M = Palette.HarborModal
 	local cap = ChunkyUI.createLabel({
 		name = "KeycapBadge",
 		text = keyText,
 		size = UDim2.fromOffset(24, 22),
-		position = UDim2.new(0, 8, 0.5, 0),
+		position = UDim2.new(0, 10, 0.5, 0),
 		anchorPoint = Vector2.new(0, 0.5),
-		textColor = Palette.Colors.HarborBrass,
+		textColor = Palette.Colors.SailCream,
 		textSize = 11,
-		font = Palette.Fonts.Heading,
+		font = Palette.Fonts.Body,
 		parent = btn,
 		zIndex = btn.ZIndex + 3,
 		stroke = true,
 	})
-	cap.BackgroundTransparency = 0.08
-	cap.BackgroundColor3 = Palette.Colors.DarkInnerBg
-	ChunkyUI.addStroke(cap, 1.6, Palette.Colors.OutlineDark)
+	cap.BackgroundTransparency = 0.06
+	cap.BackgroundColor3 = M.CardDark
+	ChunkyUI.applyPixelChrome(cap, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = M.CardDark,
+		borderColor = Palette.Colors.OutlineDark,
+		proxyText = true,
+	})
 	return cap
 end
 
@@ -194,12 +222,17 @@ local function ensureGui()
 	bg.Parent = sg
 	backdrop = bg
 
+	local M = Palette.HarborModal
 	local pop = ChunkyUI.createWoodBrassPopup({
 		name = "HighRarityConfirmModal",
-		size = UDim2.fromOffset(472, 268),
+		size = UDim2.fromOffset(496, 368),
 		title = "HIGH-RARITY FISH WARNING!",
+		icon3D = "WarningTriangle",
+		subtitleBadgeText = "⚠ CAUTION • RARE FISH",
+		headerHeight = 56,
+		cautionTrim = true,
 		showClose = true,
-		accentColor = Palette.Colors.DangerAlert,
+		accentColor = M.BrassGold,
 		parent = bg,
 		zIndex = 37,
 		onClose = closeModal,
@@ -210,49 +243,50 @@ local function ensureGui()
 
 	subtitleLabel = ChunkyUI.createLabel({
 		name = "WarnSubtitle",
-		text = "You are about to stock/sell unlocked Rare+ fish:",
-		size = UDim2.new(1, -12, 0, 22),
-		position = UDim2.new(0, 6, 0, 2),
+		text = "You are about to stock 1 unlocked Rare+ fish:",
+		size = UDim2.new(1, -16, 0, 24),
+		position = UDim2.fromOffset(8, 4),
 		textColor = Palette.Colors.SailCream,
-		textSize = 13,
+		textSize = 14,
+		font = Palette.Fonts.Body,
 		parent = body,
 		zIndex = 38,
 		stroke = true,
 	})
 
-	-- Clean Rarity-Colored Stepped-Pixel Mini 3D Fish Chips Tray
-	local chipsTray = Instance.new("Frame")
-	chipsTray.Name = "EndangeredFishTray"
-	chipsTray.Size = UDim2.new(1, -12, 0, 64)
-	chipsTray.Position = UDim2.new(0, 6, 0, 28)
-	chipsTray.BackgroundColor3 = Palette.HarborModal.CardDark
-	chipsTray.BorderSizePixel = 0
-	chipsTray.ZIndex = 38
-	chipsTray.Parent = body
-	ChunkyUI.applyPixelChrome(chipsTray, {
-		steps = 1,
-		pixelSize = Palette.UI.PixelStep,
-		bgColor = Palette.HarborModal.CardDark,
-		borderColor = Palette.HarborModal.CardBorder,
-	})
-	fishChipsHolder = chipsTray
+	-- Featured 3D Pedestal Fish Showcase Card
+	local card = Instance.new("Frame")
+	card.Name = "ShowcaseCard"
+	card.Size = UDim2.new(0, 412, 0, 128)
+	card.Position = UDim2.new(0.5, 0, 0, 34)
+	card.AnchorPoint = Vector2.new(0.5, 0)
+	card.BackgroundColor3 = M.CardDark
+	card.BorderSizePixel = 0
+	card.ZIndex = 38
+	card.Parent = body
+	showcaseCard = card
 
-	local chipLayout = Instance.new("UIListLayout")
-	chipLayout.FillDirection = Enum.FillDirection.Horizontal
-	chipLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	chipLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	chipLayout.Padding = UDim.new(0, 6)
-	chipLayout.Parent = chipsTray
+	local vp = Instance.new("ViewportFrame")
+	vp.Name = "ShowcaseViewport"
+	vp.Size = UDim2.fromOffset(116, 112)
+	vp.Position = UDim2.fromOffset(10, 8)
+	vp.BackgroundTransparency = 1
+	vp.Ambient = Color3.fromRGB(165, 178, 198)
+	vp.LightColor = Color3.fromRGB(255, 246, 230)
+	vp.LightDirection = Vector3.new(-1, -1.2, 0.8)
+	vp.ZIndex = 40
+	vp.Parent = card
+	showcaseVp = vp
 
 	-- Primary Safe Action (Full-Width Green): 1-Click Lock Rare+ & Continue!
 	lockAndRestBtn = ChunkyUI.createActionButton({
 		name = "LockRareAndRestBtn",
 		text = "🔒 Lock Rare+ & Continue",
 		variant = "Primary",
-		size = UDim2.new(1, -12, 0, 44),
-		position = UDim2.new(0.5, 0, 0, 100),
+		size = UDim2.new(1, -16, 0, 48),
+		position = UDim2.new(0.5, 0, 0, 174),
 		anchorPoint = Vector2.new(0.5, 0),
-		textSize = 15,
+		textSize = 16,
 		parent = body,
 		zIndex = 39,
 		onClick = triggerLockAndContinue,
@@ -264,8 +298,8 @@ local function ensureGui()
 		name = "GuideToLockBtn",
 		text = "🔒 Lock in Inventory",
 		variant = "Secondary",
-		size = UDim2.new(0.48, 0, 0, 40),
-		position = UDim2.new(0, 6, 0, 152),
+		size = UDim2.new(0.5, -12, 0, 44),
+		position = UDim2.new(0, 8, 0, 232),
 		textSize = 13,
 		parent = body,
 		zIndex = 39,
@@ -278,8 +312,8 @@ local function ensureGui()
 		name = "ProceedAnywayBtn",
 		text = "Sell / Stock Anyway",
 		variant = "Danger",
-		size = UDim2.new(0.48, 0, 0, 40),
-		position = UDim2.new(1, -6, 0, 152),
+		size = UDim2.new(0.5, -12, 0, 44),
+		position = UDim2.new(1, -8, 0, 232),
 		anchorPoint = Vector2.new(1, 0),
 		textSize = 13,
 		parent = body,
@@ -301,7 +335,7 @@ local function ensureGui()
 			if gameProcessed or UserInputService:GetFocusedTextBox() ~= nil then
 				return
 			end
-			if input.KeyCode == Enum.KeyCode.C or input.KeyCode == Enum.KeyCode.Backspace then
+			if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.C or input.KeyCode == Enum.KeyCode.Backspace then
 				closeModal()
 			elseif input.KeyCode == Enum.KeyCode.L and pendingAllowLockRest then
 				triggerLockAndContinue()
@@ -314,109 +348,245 @@ local function ensureGui()
 	end
 end
 
-local function populateFishChips(endangered: { any })
-	if not fishChipsHolder then
+local function populateShowcaseCard(endangered: { any })
+	if not showcaseCard or not showcaseVp then
 		return
 	end
-	for _, ch in ipairs(fishChipsHolder:GetChildren()) do
-		if ch:IsA("Frame") then
+	local M = Palette.HarborModal
+
+	-- Clear previous dynamic children (keep ViewportFrame!)
+	for _, ch in ipairs(showcaseCard:GetChildren()) do
+		if ch ~= showcaseVp then
 			ch:Destroy()
 		end
 	end
+	clearShowcaseViewport()
 
-	local showCount = math.min(3, #endangered)
-	local hasMore = #endangered > 3
-	local slotCount = showCount + (if hasMore then 1 else 0)
-	local chipW = if slotCount == 1
-		then 240
-		elseif slotCount == 2 then 196
-		elseif slotCount == 3 then 134
-		else 108
+	-- Sort endangered fish by highest rarity tierIndex DESC, then highest value DESC
+	local sorted = table.clone(endangered)
+	table.sort(sorted, function(a, b)
+		local ta = RarityConfig.Tiers[a.rarity]
+		local tb = RarityConfig.Tiers[b.rarity]
+		local ia = if ta then ta.tierIndex else 0
+		local ib = if tb then tb.tierIndex else 0
+		if ia ~= ib then
+			return ia > ib
+		end
+		return (tonumber(a.value) or 0) > (tonumber(b.value) or 0)
+	end)
 
-	for i = 1, showCount do
-		local f = endangered[i]
-		local info = FishConfig.ById[f.fishId]
-		local tier = RarityConfig.Tiers[f.rarity] or RarityConfig.Tiers.Rare
-		local chip = Instance.new("Frame")
-		chip.Name = "FishChip_" .. tostring(i)
-		chip.Size = UDim2.fromOffset(chipW, 48)
-		chip.BackgroundColor3 = Palette.Colors.DarkCardBg
-		chip.BorderSizePixel = 0
-		chip.LayoutOrder = i
-		chip.ZIndex = 39
-		chip.Parent = fishChipsHolder
-		ChunkyUI.addStroke(chip, 1.8, tier.color)
-
-		local stripe = Instance.new("Frame")
-		stripe.Size = UDim2.new(0, 4, 1, 0)
-		stripe.BackgroundColor3 = tier.color
-		stripe.BorderSizePixel = 0
-		stripe.ZIndex = 40
-		stripe.Parent = chip
-
-		ChunkyUI.createFishViewport({
-			parent = chip,
-			fishId = f.fishId,
-			mutationId = if type(f.mutation) == "string" then f.mutation else nil,
-			size = UDim2.fromOffset(38, 38),
-			position = UDim2.new(0, 26, 0.5, 0),
-			anchorPoint = Vector2.new(0.5, 0.5),
-			silhouette = false,
-			zIndex = 40,
-			zoomMult = 1.24,
-		})
-
-		local nLbl = ChunkyUI.createLabel({
-			name = "Name",
-			text = if info then info.displayName else tostring(f.fishId),
-			size = UDim2.new(1, -50, 0, 20),
-			position = UDim2.new(0, 46, 0, 5),
-			textColor = Palette.Colors.SailCream,
-			textSize = 10,
-			xAlign = Enum.TextXAlignment.Left,
-			parent = chip,
-			zIndex = 40,
-			stroke = true,
-		})
-		nLbl.TextWrapped = false
-		nLbl.TextTruncate = Enum.TextTruncate.AtEnd
-
-		local rLbl = ChunkyUI.createLabel({
-			name = "Rarity",
-			text = string.upper(tier.displayName),
-			size = UDim2.new(1, -50, 0, 16),
-			position = UDim2.new(0, 46, 0, 26),
-			textColor = tier.color,
-			textSize = 9,
-			xAlign = Enum.TextXAlignment.Left,
-			parent = chip,
-			zIndex = 40,
-			stroke = true,
-		})
-		rLbl.TextWrapped = false
+	local hero = sorted[1]
+	local fInfo = FishConfig.ById[hero.fishId]
+	local rarityId = tostring(hero.rarity or (if fInfo then fInfo.rarity else "Rare"))
+	local heroTier = RarityConfig.Tiers[rarityId] or RarityConfig.Tiers.Rare
+	local mutName = ""
+	local primaryMut: string? = nil
+	if type(hero.mutations) == "table" and #hero.mutations > 0 then
+		primaryMut = hero.mutations[1]
+		local parts: { string } = {}
+		for _, m in ipairs(hero.mutations) do
+			local mi = MutationsConfig.ById[m]
+			if mi then
+				table.insert(parts, mi.displayName)
+			end
+		end
+		mutName = table.concat(parts, " + ")
+	elseif type(hero.mutation) == "string" and hero.mutation ~= "" then
+		primaryMut = hero.mutation
+		local mi = MutationsConfig.ById[hero.mutation]
+		if mi then
+			mutName = mi.displayName
+		end
 	end
 
-	if hasMore then
-		local moreChip = Instance.new("Frame")
-		moreChip.Name = "MoreChip"
-		moreChip.Size = UDim2.fromOffset(66, 48)
-		moreChip.BackgroundColor3 = Palette.Colors.DarkCardBg
-		moreChip.BorderSizePixel = 0
-		moreChip.LayoutOrder = 99
-		moreChip.ZIndex = 39
-		moreChip.Parent = fishChipsHolder
-		ChunkyUI.addStroke(moreChip, 1.8, Palette.Colors.HarborBrass)
+	local hasExtra = #sorted > 1
+	showcaseCard.Size = UDim2.new(0, if hasExtra then 456 else 412, 0, 128)
+	ChunkyUI.applyPixelChrome(showcaseCard, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = M.CardDark,
+		borderColor = heroTier.color,
+		borderTransparency = 0.12,
+	})
+	ChunkyUI.addMiniBrassCorners(showcaseCard, 41)
 
-		ChunkyUI.createLabel({
-			name = "MoreLbl",
-			text = string.format("+%d\nmore", #endangered - 3),
-			size = UDim2.fromScale(1, 1),
-			textColor = Palette.Colors.HarborBrass,
+	-- Subtle rarity glow gradient on left behind 3D pedestal
+	local glow = Instance.new("Frame")
+	glow.Name = "RarityGlow"
+	glow.Size = UDim2.new(1, -4, 1, -4)
+	glow.Position = UDim2.fromOffset(2, 2)
+	glow.BackgroundColor3 = heroTier.color
+	glow.BackgroundTransparency = 0.35
+	glow.BorderSizePixel = 0
+	glow.ZIndex = 38
+	glow.Parent = showcaseCard
+	local grad = Instance.new("UIGradient")
+	grad.Rotation = 0
+	grad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.72),
+		NumberSequenceKeypoint.new(0.45, 0.88),
+		NumberSequenceKeypoint.new(1, 0.96),
+	})
+	grad.Parent = glow
+
+	-- Mount 3D Fish atop ShopPedestal with drag-spin
+	local fishModel = BrickFishBuilder.build(hero.fishId, primaryMut)
+	for _, d in ipairs(fishModel:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanTouch = false
+			d.CanQuery = false
+			d.CastShadow = false
+		end
+	end
+	local mounted = ShopPedestal.mountOnPedestal(fishModel, "Stone")
+	local baseDir = Vector3.new(0.58, 0.34, -0.74).Unit
+	local center, dist = ChunkyUI.setViewportModel(showcaseVp, mounted, baseDir, 1.15)
+	if center and dist then
+		ChunkyUI.bindViewportDragSpin(showcaseVp, center, dist, baseDir)
+	end
+
+	-- Right Info Stack
+	local dispName = if fInfo then fInfo.displayName else tostring(hero.fishId)
+	local nameLbl = ChunkyUI.createLabel({
+		name = "FishName",
+		text = dispName,
+		size = UDim2.new(1, -148, 0, 28),
+		position = UDim2.fromOffset(136, if hasExtra then 10 else 18),
+		textColor = Color3.new(1, 1, 1),
+		textSize = 20,
+		font = Palette.Fonts.Body,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = showcaseCard,
+		zIndex = 40,
+		stroke = true,
+	})
+	nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+	local badgesRow = Instance.new("Frame")
+	badgesRow.Name = "RarityBadgesRow"
+	badgesRow.Size = UDim2.new(1, -148, 0, 24)
+	badgesRow.Position = UDim2.fromOffset(136, if hasExtra then 40 else 49)
+	badgesRow.BackgroundTransparency = 1
+	badgesRow.ZIndex = 40
+	badgesRow.Parent = showcaseCard
+
+	local bLayout = Instance.new("UIListLayout")
+	bLayout.FillDirection = Enum.FillDirection.Horizontal
+	bLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	bLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	bLayout.Padding = UDim.new(0, 6)
+	bLayout.Parent = badgesRow
+
+	local rarText = "★ " .. string.upper(heroTier.displayName)
+	local rarParams = Instance.new("GetTextBoundsParams")
+	rarParams.Text = rarText
+	rarParams.Font = Palette.Fonts.Body
+	rarParams.Size = 11
+	rarParams.Width = 300
+	local okR, rBounds = pcall(function()
+		return TextService:GetTextBoundsAsync(rarParams)
+	end)
+	local rarW = if okR and rBounds then math.clamp(math.ceil(rBounds.X) + 20, 60, 140) else math.clamp(#rarText * 8 + 18, 60, 140)
+
+	local rarPill = ChunkyUI.createLabel({
+		name = "RarityBadge",
+		text = rarText,
+		size = UDim2.fromOffset(rarW, 22),
+		textColor = Color3.new(1, 1, 1),
+		textSize = 11,
+		font = Palette.Fonts.Body,
+		parent = badgesRow,
+		zIndex = 41,
+		stroke = true,
+	})
+	rarPill.LayoutOrder = 1
+	rarPill.BackgroundTransparency = 0
+	rarPill.BackgroundColor3 = heroTier.strokeColor
+	ChunkyUI.applyPixelChrome(rarPill, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = heroTier.strokeColor,
+		borderColor = heroTier.color,
+		proxyText = true,
+	})
+
+	if mutName ~= "" then
+		local mutText = string.upper(mutName)
+		local mutParams = Instance.new("GetTextBoundsParams")
+		mutParams.Text = mutText
+		mutParams.Font = Palette.Fonts.Body
+		mutParams.Size = 10
+		mutParams.Width = 300
+		local okM, mBounds = pcall(function()
+			return TextService:GetTextBoundsAsync(mutParams)
+		end)
+		local mutW = if okM and mBounds then math.clamp(math.ceil(mBounds.X) + 18, 56, 150) else math.clamp(#mutText * 7 + 16, 56, 150)
+
+		local mutPill = ChunkyUI.createLabel({
+			name = "MutBadge",
+			text = mutText,
+			size = UDim2.fromOffset(mutW, 22),
+			textColor = Palette.Colors.SailCream,
+			textSize = 10,
+			font = Palette.Fonts.Body,
+			parent = badgesRow,
+			zIndex = 41,
+			stroke = true,
+		})
+		mutPill.LayoutOrder = 2
+		mutPill.BackgroundTransparency = 0
+		mutPill.BackgroundColor3 = Color3.fromRGB(36, 48, 72)
+		ChunkyUI.applyPixelChrome(mutPill, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = Color3.fromRGB(36, 48, 72),
+			borderColor = M.BrassGold,
+			proxyText = true,
+		})
+	end
+
+	local giantTier = SizeTiers.classify(hero.fishId, tonumber(hero.weight))
+	local statsStr = string.format(
+		"%s⚖ %s  •  Worth %s",
+		if giantTier then (string.upper(giantTier.displayName) .. " • ") else "",
+		Format.weight(tonumber(hero.weight) or 1),
+		Format.money(tonumber(hero.value) or 1)
+	)
+	local statsLbl = ChunkyUI.createLabel({
+		name = "StatsLine",
+		text = statsStr,
+		size = UDim2.new(1, -148, 0, 22),
+		position = UDim2.fromOffset(136, if hasExtra then 70 else 80),
+		textColor = Color3.fromRGB(204, 218, 236),
+		textSize = 13,
+		font = Palette.Fonts.Body,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = showcaseCard,
+		zIndex = 40,
+	})
+	statsLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+	if hasExtra then
+		local totalWorth = 0
+		for _, f in ipairs(sorted) do
+			totalWorth += tonumber(f.value) or 0
+		end
+		local extraLbl = ChunkyUI.createLabel({
+			name = "ExtraRareSummary",
+			text = string.format("+%d more Rare+ fish at risk  •  Total Worth %s", #sorted - 1, Format.money(totalWorth)),
+			size = UDim2.new(1, -148, 0, 20),
+			position = UDim2.fromOffset(136, 98),
+			textColor = M.BrassLight,
 			textSize = 11,
-			parent = moreChip,
+			font = Palette.Fonts.Body,
+			xAlign = Enum.TextXAlignment.Left,
+			parent = showcaseCard,
 			zIndex = 40,
 			stroke = true,
 		})
+		extraLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	end
 end
 
@@ -447,31 +617,26 @@ function RareSaleGuard.confirmOrExecute(
 		actionVerb,
 		#endangered
 	)
-	populateFishChips(endangered)
+	populateShowcaseCard(endangered)
 
 	if lockAndRestBtn then
 		lockAndRestBtn.Visible = pendingAllowLockRest
 	end
-	local modalH = if pendingAllowLockRest then 256 else 206
+	local modalH = if pendingAllowLockRest then 368 else 312
 	if guideBtn and continueBtn and modal then
-		if pendingAllowLockRest then
-			modal.Size = UDim2.fromOffset(456, 256)
-			guideBtn.Position = UDim2.new(0, 12, 0, 206)
-			continueBtn.Position = UDim2.new(1, -12, 0, 206)
-		else
-			modal.Size = UDim2.fromOffset(456, 206)
-			guideBtn.Position = UDim2.new(0, 12, 0, 156)
-			continueBtn.Position = UDim2.new(1, -12, 0, 156)
-		end
+		modal.Size = UDim2.fromOffset(496, modalH)
+		local secY = if pendingAllowLockRest then 232 else 174
+		guideBtn.Position = UDim2.new(0, 8, 0, secY)
+		continueBtn.Position = UDim2.new(1, -8, 0, secY)
 	end
 	refreshPcKeycapVisibility()
 
 	local cam = workspace.CurrentCamera
 	local vpH = if cam then cam.ViewportSize.Y else 720
 	local isCompact = vpH <= 500
-	local fitScale, safeCenterY = ChunkyUI.computeSafeFitScale(456, modalH, {
+	local fitScale, safeCenterY = ChunkyUI.computeSafeFitScale(496, modalH, {
 		minScale = 0.54,
-		maxScale = if isCompact then 0.76 else 0.94,
+		maxScale = if isCompact then 0.78 else 0.94,
 	})
 	if modal then
 		modal.Position = UDim2.new(0.5, 0, 0, safeCenterY)

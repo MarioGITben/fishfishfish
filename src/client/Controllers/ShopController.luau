@@ -10,6 +10,7 @@
 --   • Full-Modal Wood-and-Brass 360° Showroom (orbit, pitch, wheel zoom, Boat camera presets, direct CTA)
 --   • Wood-and-Brass Purchase Confirmation Overlay w/ scale-pop & layered Esc back-navigation
 
+local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -98,11 +99,15 @@ local TAB_META: { [string]: { badge: string, banner: string } } = {
 	},
 	AutoCollect = {
 		badge = "Quartermaster • Auto-Idle",
-		banner = "Timed Auto-Idle Passes automate stocking & cash collection while you fish in-game!",
+		banner = "Timed Auto-Idle Boosts automate stocking & cash collection while you fish in-game (stacks up to 12h)!",
 	},
 	DoubleCash = {
-		badge = "Quartermaster • 2× Cash Boost",
-		banner = "Stack up to 4 hours of DOUBLE cash on every Market Stall & Coral Bay fish sale!",
+		badge = "Quartermaster • 2× Cash",
+		banner = "Grab the Permanent 2× Cash Pass (∞) or stack a 1-Hour 2× Cash Boost at your Quartermaster!",
+	},
+	DoubleXp = {
+		badge = "Quartermaster • 2× EXP",
+		banner = "Unlock Permanent 2× EXP (∞) — double XP from every catch, sale, quest, bounty & mission!",
 	},
 }
 
@@ -113,6 +118,54 @@ local searchQuery = ""
 local selectedItemKey: string? = nil
 local lastSignature = ""
 local mounted = false
+
+-- Cached Roblox Marketplace product/pass availability & live price
+type MarketProductCacheEntry = {
+	available: boolean,
+	priceRobux: number?,
+}
+local productInfoCache: { [string]: MarketProductCacheEntry } = {}
+local productInfoFetching: { [string]: boolean } = {}
+local productInfoRevision = 0
+
+local function getMarketAvailability(id: number, infoType: Enum.InfoType, fallbackPrice: number): (boolean, number)
+	if id <= 0 then
+		return false, fallbackPrice
+	end
+	local cacheKey = tostring(infoType.Value) .. ":" .. tostring(id)
+	local cached = productInfoCache[cacheKey]
+	if cached then
+		return cached.available, cached.priceRobux or fallbackPrice
+	end
+	if not productInfoFetching[cacheKey] then
+		productInfoFetching[cacheKey] = true
+		task.spawn(function()
+			local ok, info = pcall(function()
+				return MarketplaceService:GetProductInfo(id, infoType)
+			end)
+			if ok and type(info) == "table" then
+				local onSale = (info.IsForSale == true)
+				local pRobux = tonumber(info.PriceInRobux)
+				productInfoCache[cacheKey] = {
+					available = onSale,
+					priceRobux = if pRobux and pRobux > 0 then pRobux else fallbackPrice,
+				}
+			else
+				-- Studio offline / API error fallback: still allow testing if ID > 0
+				productInfoCache[cacheKey] = {
+					available = true,
+					priceRobux = fallbackPrice,
+				}
+			end
+			productInfoFetching[cacheKey] = nil
+			productInfoRevision += 1
+			if mounted and UIState.isMenuOpen("Shop") then
+				ShopController.refresh(State.get())
+			end
+		end)
+	end
+	return true, fallbackPrice
+end
 
 -- Left Rail
 local tabButtons: { [string]: { btn: TextButton, setActive: (boolean) -> (), order: number, isQuartermaster: boolean } } = {}
@@ -413,6 +466,9 @@ local function computeSignature(state: any): string
 		tostring(countDiscoveredFish(state)),
 		tostring(math.floor(autoRem / 30)),
 		tostring(math.floor(dblRem / 30)),
+		tostring(state.hasDoubleCashPass == true),
+		tostring(state.hasDoubleXpPass == true),
+		tostring(productInfoRevision),
 		tostring(vipRem),
 	}, "|")
 end
@@ -969,117 +1025,244 @@ local function buildItemsForTab(state: any, tabId: string): { ShopItemData }
 		local expAt = tonumber(state.autoCollectExpiresAt) or 0
 		local maxSec = HarborConfig.AutoCollectPasses.maxDurationSeconds
 		local minBuf = HarborConfig.AutoCollectPasses.minAddBufferSeconds
+		local maxHrs = math.floor(maxSec / 3600)
 		local remSec = math.max(0, math.min(maxSec, expAt - os.time()))
 		local atMaxCap = remSec >= (maxSec - minBuf)
 
 		for _, pack in ipairs(HarborConfig.AutoCollectPasses.Packs) do
 			local spec: ShopPreviewBuilder.PreviewSpec = { kind = "AutoCollect", id = pack.id }
-			local canAfford = lvlUnlocked and (not atMaxCap) and money >= pack.price and pearls >= pack.pearlCost
-			local sub = if not lvlUnlocked
-				then string.format("Requires Level %d (You: Lv.%d)", reqLvl, playerLevel)
-				elseif atMaxCap then "Already maxed at 8h 00m!"
-				else pack.description
-			table.insert(items, {
-				key = "Auto_" .. pack.id,
-				category = "AutoCollectPass",
-				itemId = pack.id,
-				title = pack.displayName,
-				subtitle = sub,
-				badgeText = if not lvlUnlocked then ("LV. " .. tostring(reqLvl)) elseif atMaxCap then "8H MAX" else (Format.money(pack.price) .. "\n+" .. tostring(pack.pearlCost) .. " Pearls"),
-				badgeColor = if canAfford then Palette.Colors.Success else disabledCol,
-				statusText = if not lvlUnlocked then ("LOCKED • LV. " .. tostring(reqLvl)) elseif atMaxCap then "MAXED AT 8H" else "AVAILABLE",
-				statusColor = if canAfford then greenCol else Color3.fromRGB(255, 198, 92),
-				categoryPill = "AUTO-IDLE PASS",
-				categoryPillColor = Color3.fromRGB(54, 152, 206),
-				description = pack.description,
-				ctaText = if not lvlUnlocked then ("REQUIRES LEVEL " .. tostring(reqLvl)) elseif atMaxCap then "8H CAP REACHED" else string.format("BUY PASS • %s", Format.money(pack.price)),
-				ctaColor = if canAfford then Palette.Colors.Success else disabledCol,
-				ctaEnabled = lvlUnlocked and not atMaxCap,
-				spec = spec,
-				pedestalStyle = "Stone",
-				stats = {
-					{ label = "Duration", value = string.format("+%dh", math.floor(pack.durationSeconds / 3600)), valueColor = greenCol },
-					{ label = "Cash", value = Format.money(pack.price) },
-					{ label = "Pearls", value = string.format("%d Pearls", pack.pearlCost) },
-					{ label = "Active", value = if remSec > 0 then string.format("%dh %02dm", math.floor(remSec / 3600), math.floor((remSec % 3600) / 60)) else "Inactive" },
-				},
-				searchText = string.lower(pack.displayName .. " auto idle pass"),
-				isNextUpgrade = canAfford,
-				onAction = function()
-					if not canAfford then
-						Net.get("BuyItem"):FireServer("AutoCollectPass", pack.id)
-						return
-					end
-					local actualAdd = math.min(pack.durationSeconds, maxSec - remSec)
-					local newTotal = remSec + actualAdd
-					local confirmMsg = string.format(
-						"Buy %s for %s + %d Pearls?\n(Total active: %dh %02dm / 8h MAX)",
-						pack.displayName,
-						Format.money(pack.price),
-						pack.pearlCost,
-						math.floor(newTotal / 3600),
-						math.floor((newTotal % 3600) / 60)
-					)
-					requestShopBuy("AutoCollectPass", pack.id, pack.displayName, pack.price, spec, "Stone", confirmMsg)
-				end,
-			})
+			local isRobux = (pack.isRobux == true)
+			if isRobux then
+				local prodId = MonetizationConfig.AutoCollect12hProductId
+				local avail, rbxPrice = getMarketAvailability(prodId, Enum.InfoType.Product, MonetizationConfig.AutoCollect12hRobuxDisplay or 49)
+				local canBuy = avail and lvlUnlocked and (not atMaxCap)
+				local sub = if not avail
+					then "Currently unavailable — check back soon!"
+					elseif not lvlUnlocked then string.format("Requires Level %d (You: Lv.%d)", reqLvl, playerLevel)
+					elseif atMaxCap then string.format("Already maxed at %dh 00m!", maxHrs)
+					else pack.description
+				table.insert(items, {
+					key = "Auto_" .. pack.id,
+					category = "AutoCollectPass",
+					itemId = pack.id,
+					title = pack.displayName,
+					subtitle = sub,
+					badgeText = if not avail then "UNAVAILABLE" elseif not lvlUnlocked then ("LV. " .. tostring(reqLvl)) elseif atMaxCap then (tostring(maxHrs) .. "H MAX") else string.format("R$ %d", rbxPrice),
+					badgeColor = if canBuy then Palette.Colors.HeaderGold else disabledCol,
+					statusText = if not avail then "CURRENTLY UNAVAILABLE" elseif not lvlUnlocked then ("LOCKED • LV. " .. tostring(reqLvl)) elseif atMaxCap then ("MAXED AT " .. tostring(maxHrs) .. "H") else "REPEATABLE • 12H",
+					statusColor = if not avail then Palette.Colors.DarkMutedText elseif canBuy then goldCol else Color3.fromRGB(255, 198, 92),
+					categoryPill = "AUTO-IDLE BOOST",
+					categoryPillColor = Color3.fromRGB(54, 152, 206),
+					description = if not avail then "This Robux boost is currently unavailable." else pack.description,
+					ctaText = if not avail then "UNAVAILABLE" elseif not lvlUnlocked then ("REQUIRES LEVEL " .. tostring(reqLvl)) elseif atMaxCap then (tostring(maxHrs) .. "H CAP REACHED") else string.format("BUY • R$ %d", rbxPrice),
+					ctaColor = if canBuy then Palette.Colors.Success else disabledCol,
+					ctaEnabled = canBuy,
+					spec = spec,
+					pedestalStyle = "Stone",
+					stats = {
+						{ label = "Duration", value = string.format("+%dh", math.floor(pack.durationSeconds / 3600)), valueColor = greenCol },
+						{ label = "Type", value = "Repeatable" },
+						{ label = "Price", value = if avail then string.format("R$ %d", rbxPrice) else "Unavailable", valueColor = goldCol },
+						{ label = "Active", value = if remSec > 0 then string.format("%dh %02dm", math.floor(remSec / 3600), math.floor((remSec % 3600) / 60)) else "Inactive" },
+					},
+					searchText = string.lower(pack.displayName .. " auto idle boost robux 12h"),
+					isNextUpgrade = canBuy,
+					onAction = function()
+						Net.get("RequestAutoCollect12hRobux"):FireServer()
+					end,
+				})
+			else
+				local canAfford = lvlUnlocked and (not atMaxCap) and money >= pack.price and pearls >= pack.pearlCost
+				local sub = if not lvlUnlocked
+					then string.format("Requires Level %d (You: Lv.%d)", reqLvl, playerLevel)
+					elseif atMaxCap then string.format("Already maxed at %dh 00m!", maxHrs)
+					else pack.description
+				table.insert(items, {
+					key = "Auto_" .. pack.id,
+					category = "AutoCollectPass",
+					itemId = pack.id,
+					title = pack.displayName,
+					subtitle = sub,
+					badgeText = if not lvlUnlocked then ("LV. " .. tostring(reqLvl)) elseif atMaxCap then (tostring(maxHrs) .. "H MAX") else (Format.money(pack.price) .. "\n+" .. tostring(pack.pearlCost) .. " Pearls"),
+					badgeColor = if canAfford then Palette.Colors.Success else disabledCol,
+					statusText = if not lvlUnlocked then ("LOCKED • LV. " .. tostring(reqLvl)) elseif atMaxCap then ("MAXED AT " .. tostring(maxHrs) .. "H") else "AVAILABLE",
+					statusColor = if canAfford then greenCol else Color3.fromRGB(255, 198, 92),
+					categoryPill = "AUTO-IDLE BOOST",
+					categoryPillColor = Color3.fromRGB(54, 152, 206),
+					description = pack.description,
+					ctaText = if not lvlUnlocked then ("REQUIRES LEVEL " .. tostring(reqLvl)) elseif atMaxCap then (tostring(maxHrs) .. "H CAP REACHED") else string.format("BUY BOOST • %s", Format.money(pack.price)),
+					ctaColor = if canAfford then Palette.Colors.Success else disabledCol,
+					ctaEnabled = lvlUnlocked and not atMaxCap,
+					spec = spec,
+					pedestalStyle = "Stone",
+					stats = {
+						{ label = "Duration", value = string.format("+%dh", math.floor(pack.durationSeconds / 3600)), valueColor = greenCol },
+						{ label = "Cash", value = Format.money(pack.price) },
+						{ label = "Pearls", value = string.format("%d Pearls", pack.pearlCost) },
+						{ label = "Active", value = if remSec > 0 then string.format("%dh %02dm", math.floor(remSec / 3600), math.floor((remSec % 3600) / 60)) else "Inactive" },
+					},
+					searchText = string.lower(pack.displayName .. " auto idle boost"),
+					isNextUpgrade = canAfford,
+					onAction = function()
+						if not canAfford then
+							Net.get("BuyItem"):FireServer("AutoCollectPass", pack.id)
+							return
+						end
+						local actualAdd = math.min(pack.durationSeconds, maxSec - remSec)
+						local newTotal = remSec + actualAdd
+						local confirmMsg = string.format(
+							"Buy %s for %s + %d Pearls?\n(Total active: %dh %02dm / %dh MAX)",
+							pack.displayName,
+							Format.money(pack.price),
+							pack.pearlCost,
+							math.floor(newTotal / 3600),
+							math.floor((newTotal % 3600) / 60),
+							maxHrs
+						)
+						requestShopBuy("AutoCollectPass", pack.id, pack.displayName, pack.price, spec, "Stone", confirmMsg)
+					end,
+				})
+			end
 		end
 	elseif tabId == "DoubleCash" then
+		-- 1. Permanent 2x Cash Game Pass (One-Time = Infinite)
+		local hasPermCash = (state.hasDoubleCashPass == true)
+		local passId = MonetizationConfig.DoubleCashGamePassId
+		local avail, rbxPrice = getMarketAvailability(passId, Enum.InfoType.GamePass, MonetizationConfig.DoubleCashRobuxDisplay or 299)
+		local permSpec: ShopPreviewBuilder.PreviewSpec = { kind = "DoubleCash", id = "DoubleCashPermanent" }
+		table.insert(items, {
+			key = "2x_Permanent",
+			category = "DoubleCashGamePass",
+			itemId = "DoubleCashPermanent",
+			title = "Permanent 2× Cash Pass",
+			subtitle = if hasPermCash
+				then "∞ Permanently Owned — 2× Cash on all fish sales forever!"
+				elseif not avail then "Currently unavailable — check back soon!"
+				else "One-time purchase! Forever doubles (2×) all Market Stall & Coral Bay fish sale payouts.",
+			badgeText = if hasPermCash then "OWNED ∞" elseif not avail then "UNAVAILABLE" else string.format("R$ %d", rbxPrice),
+			badgeColor = if hasPermCash then Palette.Colors.Success elseif avail then Palette.Colors.HeaderGold else disabledCol,
+			statusText = if hasPermCash then "✓ OWNED (∞)" elseif not avail then "CURRENTLY UNAVAILABLE" else "∞ FOREVER • ONE-TIME",
+			statusColor = if hasPermCash then greenCol elseif avail then goldCol else Palette.Colors.DarkMutedText,
+			categoryPill = "PERMANENT PASS",
+			categoryPillColor = Color3.fromRGB(214, 156, 42),
+			description = "One-time Roblox Game Pass! Permanently doubles (2×) all fish sale payouts at your Market Stall and Coral Bay.",
+			ctaText = if hasPermCash then "PERMANENTLY OWNED ✓" elseif not avail then "UNAVAILABLE" else string.format("BUY PASS • R$ %d", rbxPrice),
+			ctaColor = if hasPermCash then Palette.Colors.Success elseif avail then Palette.Colors.HeaderGold else disabledCol,
+			ctaEnabled = avail and (not hasPermCash),
+			spec = permSpec,
+			pedestalStyle = "Stone",
+			stats = {
+				{ label = "Multiplier", value = "2× Cash", valueColor = goldCol },
+				{ label = "Duration", value = "Permanent (∞)", valueColor = greenCol },
+				{ label = "Scope", value = "All Fish Sales" },
+				{ label = "Price", value = if hasPermCash then "Owned" elseif avail then string.format("R$ %d", rbxPrice) else "Unavailable", valueColor = goldCol },
+			},
+			searchText = "permanent 2x cash pass gamepass infinite double",
+			isNextUpgrade = avail and (not hasPermCash),
+			onAction = function()
+				Net.get("RequestDoubleCashPass"):FireServer()
+			end,
+		})
+
+		-- 2. Timed 1-Hour 2x Cash Boost (Coins + Pearls)
 		local cfg = HarborConfig.DoubleCashPasses
 		local expAt = tonumber(state.doubleCashExpiresAt) or 0
 		local maxSec = cfg.maxDurationSeconds
 		local minBuf = cfg.minAddBufferSeconds
+		local maxHrs = math.floor(maxSec / 3600)
 		local remSec = math.max(0, math.min(maxSec, expAt - os.time()))
 		local atMaxCap = remSec >= (maxSec - minBuf)
 
 		for _, pack in ipairs(cfg.Packs) do
 			local spec: ShopPreviewBuilder.PreviewSpec = { kind = "DoubleCash", id = pack.id }
-			local canAfford = (not atMaxCap) and money >= pack.price and pearls >= pack.pearlCost
+			local canAfford = (not hasPermCash) and (not atMaxCap) and money >= pack.price and pearls >= pack.pearlCost
 			table.insert(items, {
 				key = "2x_" .. pack.id,
 				category = "DoubleCashPass",
 				itemId = pack.id,
 				title = pack.displayName,
-				subtitle = if atMaxCap then "Already maxed at 4h 00m!" else pack.description,
-				badgeText = if atMaxCap then "4H MAX" else (Format.money(pack.price) .. "\n+" .. tostring(pack.pearlCost) .. " Pearls"),
+				subtitle = if hasPermCash
+					then "Already covered by your Permanent 2× Cash Pass (∞)!"
+					elseif atMaxCap then string.format("Already maxed at %dh 00m!", maxHrs)
+					else pack.description,
+				badgeText = if hasPermCash then "∞ OWNED" elseif atMaxCap then (tostring(maxHrs) .. "H MAX") else (Format.money(pack.price) .. "\n+" .. tostring(pack.pearlCost) .. " Pearls"),
 				badgeColor = if canAfford then Palette.Colors.HeaderGold else disabledCol,
-				statusText = if atMaxCap then "MAXED AT 4H" else "2× CASH BOOST",
-				statusColor = goldCol,
+				statusText = if hasPermCash then "COVERED BY ∞ PASS" elseif atMaxCap then ("MAXED AT " .. tostring(maxHrs) .. "H") else "1H CASH BOOST",
+				statusColor = if hasPermCash then greenCol else goldCol,
 				categoryPill = "2× SALE BOOST",
 				categoryPillColor = Color3.fromRGB(214, 156, 42),
 				description = pack.description,
-				ctaText = if atMaxCap then "4H CAP REACHED" else string.format("BUY BOOST • %s", Format.money(pack.price)),
+				ctaText = if hasPermCash then "COVERED BY ∞ PASS" elseif atMaxCap then (tostring(maxHrs) .. "H CAP REACHED") else string.format("BUY BOOST • %s", Format.money(pack.price)),
 				ctaColor = if canAfford then Palette.Colors.Success else disabledCol,
-				ctaEnabled = not atMaxCap,
+				ctaEnabled = (not hasPermCash) and (not atMaxCap),
 				spec = spec,
 				pedestalStyle = "Stone",
 				stats = {
-					{ label = "Duration", value = string.format("+%dm", math.floor(pack.durationSeconds / 60)), valueColor = goldCol },
+					{ label = "Duration", value = string.format("+%dh", math.floor(pack.durationSeconds / 3600)), valueColor = goldCol },
 					{ label = "Cash", value = Format.money(pack.price) },
 					{ label = "Pearls", value = string.format("%d Pearls", pack.pearlCost) },
-					{ label = "Active", value = if remSec > 0 then string.format("%dh %02dm", math.floor(remSec / 3600), math.floor((remSec % 3600) / 60)) else "Inactive" },
+					{ label = "Active", value = if hasPermCash then "Permanent (∞)" elseif remSec > 0 then string.format("%dh %02dm", math.floor(remSec / 3600), math.floor((remSec % 3600) / 60)) else "Inactive" },
 				},
 				searchText = string.lower(pack.displayName .. " double 2x cash boost"),
 				isNextUpgrade = canAfford,
 				onAction = function()
-					if not canAfford then
+					if hasPermCash or not canAfford then
 						Net.get("BuyItem"):FireServer("DoubleCashPass", pack.id)
 						return
 					end
 					local actualAdd = math.min(pack.durationSeconds, maxSec - remSec)
 					local newTotal = remSec + actualAdd
 					local confirmMsg = string.format(
-						"Buy %s for %s + %d Pearls?\n(Total active: %dh %02dm / 4h MAX)",
+						"Buy %s for %s + %d Pearls?\n(Total active: %dh %02dm / %dh MAX)",
 						pack.displayName,
 						Format.money(pack.price),
 						pack.pearlCost,
 						math.floor(newTotal / 3600),
-						math.floor((newTotal % 3600) / 60)
+						math.floor((newTotal % 3600) / 60),
+						maxHrs
 					)
 					requestShopBuy("DoubleCashPass", pack.id, pack.displayName, pack.price, spec, "Stone", confirmMsg)
 				end,
 			})
 		end
+	elseif tabId == "DoubleXp" then
+		local hasPermXp = (state.hasDoubleXpPass == true)
+		local passId = MonetizationConfig.DoubleXpGamePassId
+		local avail, rbxPrice = getMarketAvailability(passId, Enum.InfoType.GamePass, MonetizationConfig.DoubleXpRobuxDisplay or 199)
+		local xpSpec: ShopPreviewBuilder.PreviewSpec = { kind = "DoubleXp", id = "DoubleXpPermanent" }
+		table.insert(items, {
+			key = "2x_XpPermanent",
+			category = "DoubleXpGamePass",
+			itemId = "DoubleXpPermanent",
+			title = "Permanent 2× EXP Pass",
+			subtitle = if hasPermXp
+				then "∞ Permanently Owned — 2× EXP on every source forever!"
+				elseif not avail then "Currently unavailable — check back soon!"
+				else "One-time Robux Game Pass! Permanently doubles (2×) all XP earned across the game.",
+			badgeText = if hasPermXp then "OWNED ∞" elseif not avail then "UNAVAILABLE" else string.format("R$ %d", rbxPrice),
+			badgeColor = if hasPermXp then Palette.Colors.Success elseif avail then Palette.Colors.HeaderPurple else disabledCol,
+			statusText = if hasPermXp then "✓ OWNED (∞)" elseif not avail then "CURRENTLY UNAVAILABLE" else "∞ FOREVER • ROBUX ONLY",
+			statusColor = if hasPermXp then greenCol elseif avail then Color3.fromRGB(214, 158, 255) else Palette.Colors.DarkMutedText,
+			categoryPill = "PERMANENT 2× EXP",
+			categoryPillColor = Color3.fromRGB(142, 86, 224),
+			description = "One-time Roblox Game Pass! Permanently doubles (2×) EXP from manual catches, auto-rods, sales, quests, bounties, and daily missions.",
+			ctaText = if hasPermXp then "PERMANENTLY OWNED ✓" elseif not avail then "UNAVAILABLE" else string.format("BUY PASS • R$ %d", rbxPrice),
+			ctaColor = if hasPermXp then Palette.Colors.Success elseif avail then Palette.Colors.HeaderPurple else disabledCol,
+			ctaEnabled = avail and (not hasPermXp),
+			spec = xpSpec,
+			pedestalStyle = "Stone",
+			stats = {
+				{ label = "Multiplier", value = "2× EXP", valueColor = Color3.fromRGB(214, 158, 255) },
+				{ label = "Duration", value = "Permanent (∞)", valueColor = greenCol },
+				{ label = "Applies To", value = "All XP Sources" },
+				{ label = "Price", value = if hasPermXp then "Owned" elseif avail then string.format("R$ %d", rbxPrice) else "Unavailable", valueColor = goldCol },
+			},
+			searchText = "permanent 2x exp xp pass gamepass infinite double level",
+			isNextUpgrade = avail and (not hasPermXp),
+			onAction = function()
+				Net.get("RequestDoubleXpPass"):FireServer()
+			end,
+		})
 	end
 
 	return items
@@ -1586,6 +1769,7 @@ function ShopController.mount(menusGui: ScreenGui)
 		{ id = "VIP", label = "VIP", icon3D = "TitleCrown", order = 5, qm = false },
 		{ id = "AutoCollect", label = "AUTO", icon3D = "AutoIdleBolt", order = 2, qm = true },
 		{ id = "DoubleCash", label = "2× CASH", icon3D = "CashStack", order = 3, qm = true },
+		{ id = "DoubleXp", label = "2× EXP", icon3D = "LevelMedal", order = 4, qm = true },
 	}
 	for _, t in ipairs(tabDefs) do
 		if shopPanel.leftRail then

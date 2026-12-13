@@ -63,6 +63,8 @@ local currentState: any = {
 	offlineCapHours = 2,
 	doubleCashExpiresAt = 0,
 	doubleCashRemainingSeconds = 0,
+	hasDoubleCashPass = false,
+	hasDoubleXpPass = false,
 	stats = { totalCatches = 0, totalEarned = 0 },
 }
 

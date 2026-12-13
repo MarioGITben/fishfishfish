@@ -328,7 +328,7 @@ function CoralBayService.handleIslandQuickSell(player: Player)
 		return
 	end
 
-	local isDouble = DataService.isDoubleCashActive(data)
+	local isDouble = DataService.isDoubleCashActiveForPlayer(player, data)
 	local payout = CoralBayService.computeIslandQuickSellValue(soldFish)
 	if isDouble then
 		payout = math.max(1, math.floor(payout * (HarborConfig.DoubleCashPasses.multiplier or 2.0) + 0.5))

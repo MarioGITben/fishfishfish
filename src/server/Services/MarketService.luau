@@ -246,7 +246,8 @@ function MarketService.executeCustomerPurchase(
 	overrideDemandId: string?,
 	overrideNow: number?,
 	isVip: boolean?,
-	forcedBigSale: boolean?
+	forcedBigSale: boolean?,
+	hasPermanentDoubleCash: boolean?
 ): ({ DataService.CaughtFish }, number, boolean, boolean)
 	local r = customRng or rng
 	if #data.marketStock == 0 then
@@ -302,7 +303,7 @@ function MarketService.executeCustomerPurchase(
 			if isVip then
 				mult *= MonetizationConfig.VipTipMultiplier
 			end
-			if DataService.isDoubleCashActive(data, nowTs) then
+			if hasPermanentDoubleCash == true or DataService.isDoubleCashActive(data, nowTs) then
 				mult *= (HarborConfig.DoubleCashPasses.multiplier or 2.0)
 			end
 			local val = math.max(1, math.floor((fish.value or 1) * mult + 0.5))
@@ -555,7 +556,8 @@ local function spawnCustomerForPlot(plotId: number, owner: Player, data: DataSer
 			nil,
 			nil,
 			isVip,
-			if isVip then nil else isBigBuyer
+			if isVip then nil else isBigBuyer,
+			DataService.hasDoubleCashPass(owner)
 		)
 		local uids = {}
 		local saleXp = 0
@@ -608,7 +610,7 @@ local function spawnCustomerForPlot(plotId: number, owner: Player, data: DataSer
 			leadMutation = if lead then lead.mutation else nil,
 			isVip = isVip,
 			isInDemand = isInDemand,
-			isDoubleCash = DataService.isDoubleCashActive(latestData),
+			isDoubleCash = DataService.isDoubleCashActiveForPlayer(owner, latestData),
 			totalValue = totalValue,
 			saleXp = saleXp,
 			autoCollected = autoCollected,

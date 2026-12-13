@@ -85,6 +85,8 @@ local doubleCashPill: Frame
 local doubleCashLabel: TextLabel
 local doubleCashLowWarned = false
 local doubleCashWasActive = false
+local doubleXpPill: Frame
+local doubleXpLabel: TextLabel
 local pearlsPill: Frame
 local pearlsLabel: TextLabel
 local potionPill: Frame
@@ -216,10 +218,20 @@ local offlineGui: ScreenGui
 local offlineBackdrop: TextButton
 local offlineModal: Frame
 local offlineTimeLabel: TextLabel
+local offlineRodVp: ViewportFrame
+local offlineNetVp: ViewportFrame
+local offlineStallVp: ViewportFrame
 local offlineRodValLabel: TextLabel
+local offlineRodSubLabel: TextLabel
 local offlineNetValLabel: TextLabel
+local offlineNetSubLabel: TextLabel
 local offlineStallValLabel: TextLabel
+local offlineStallSubLabel: TextLabel
 local offlineSummaryLabel: TextLabel
+local offlineFishChipLbl: TextLabel
+local offlineCashChipLbl: TextLabel
+local offlineXpChipFrame: Frame
+local offlineXpChipLbl: TextLabel
 local offlineCapHintLabel: TextLabel
 
 -- 10Hz throttled money counter + smooth HUD XP count-up & multi-level wraparound animation
@@ -2687,11 +2699,25 @@ local function buildSettingsSidePanel()
 	})
 end
 
+local function clearViewportChildren(vp: ViewportFrame?)
+	if not vp then
+		return
+	end
+	for _, ch in ipairs(vp:GetChildren()) do
+		if ch:IsA("WorldModel") or ch:IsA("Model") or ch:IsA("Camera") then
+			ch:Destroy()
+		end
+	end
+end
+
 local function claimOfflineModal()
 	if not offlineBackdrop or not offlineBackdrop.Visible then
 		return
 	end
 	offlineBackdrop.Visible = false
+	clearViewportChildren(offlineRodVp)
+	clearViewportChildren(offlineNetVp)
+	clearViewportChildren(offlineStallVp)
 	Net.get("ClaimOffline"):FireServer()
 end
 
@@ -2717,41 +2743,63 @@ local function buildOfflineOverlay()
 	offlineBackdrop.ZIndex = 35
 	offlineBackdrop.Parent = offlineGui
 
+	local M = Palette.HarborModal
 	local offPop = ChunkyUI.createWoodBrassPopup({
 		name = "OfflineModal",
-		size = UDim2.fromOffset(448, 304),
+		size = UDim2.fromOffset(548, 416),
 		title = "WHILE YOU WERE AWAY!",
 		icon3D = "Daily",
+		badgeText = "Offline Earnings Recap",
+		headerHeight = 48,
 		showClose = true,
-		accentColor = Palette.HarborModal.BrassGold,
+		accentColor = M.BrassGold,
 		parent = offlineBackdrop,
 		zIndex = 36,
 		onClose = claimOfflineModal,
 	})
 	offlineModal = offPop.frame
 	local offlineModalScale = offPop.scale
-	ChunkyUI.bindViewportFit(offlineModal, offlineModalScale, 448, 304, {
-		minScale = 0.54,
-		maxScale = 0.88,
+	ChunkyUI.bindViewportFit(offlineModal, offlineModalScale, 548, 416, {
+		minScale = 0.48,
+		maxScale = 0.94,
 	})
 	local offBody = offPop.body
 
+	-- 1. Centered Time & Cap Pill
+	local timePill = Instance.new("Frame")
+	timePill.Name = "AwayPillFrame"
+	timePill.Size = UDim2.fromOffset(300, 28)
+	timePill.Position = UDim2.new(0.5, 0, 0, 2)
+	timePill.AnchorPoint = Vector2.new(0.5, 0)
+	timePill.BackgroundColor3 = M.CardDark
+	timePill.BorderSizePixel = 0
+	timePill.ZIndex = 38
+	timePill.Parent = offBody
+	ChunkyUI.applyPixelChrome(timePill, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = M.CardDark,
+		borderColor = M.BrassGold,
+		borderTransparency = 0.28,
+	})
+
 	offlineTimeLabel = ChunkyUI.createLabel({
 		name = "AwayPill",
-		text = "Away 1h 0m  •  2h Cap",
-		size = UDim2.new(1, -12, 0, 22),
-		position = UDim2.new(0, 6, 0, 2),
-		textColor = Palette.Colors.SeafoamRim,
+		text = "⏱ Away 1h 0m  •  🔒 Max 2h Offline Cap",
+		size = UDim2.fromScale(1, 1),
+		textColor = Palette.Colors.SailCream,
 		textSize = 13,
-		parent = offBody,
-		zIndex = 38,
+		font = Palette.Fonts.Body,
+		parent = timePill,
+		zIndex = 39,
 		stroke = true,
 	})
 
+	-- 2. 3 Themed 3D Station Cards
 	local statsRow = Instance.new("Frame")
 	statsRow.Name = "OfflineStatsRow"
-	statsRow.Size = UDim2.new(1, -12, 0, 76)
-	statsRow.Position = UDim2.new(0, 6, 0, 30)
+	statsRow.Size = UDim2.new(1, -8, 0, 172)
+	statsRow.Position = UDim2.new(0, 4, 0, 38)
 	statsRow.BackgroundTransparency = 1
 	statsRow.ZIndex = 38
 	statsRow.Parent = offBody
@@ -2759,107 +2807,311 @@ local function buildOfflineOverlay()
 	local sLayout = Instance.new("UIListLayout")
 	sLayout.FillDirection = Enum.FillDirection.Horizontal
 	sLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	sLayout.Padding = UDim.new(0, 8)
+	sLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	sLayout.Padding = UDim.new(0, 10)
 	sLayout.Parent = statsRow
 
-	local function makeStatBox(name: string, titleTxt: string, accent: Color3): TextLabel
+	local function makeOfflineStationCard(
+		name: string,
+		order: number,
+		titleTxt: string,
+		accent: Color3,
+		tintTop: Color3
+	): (ViewportFrame, TextLabel, TextLabel)
 		local box = Instance.new("Frame")
 		box.Name = name
-		box.Size = UDim2.new(1 / 3, -6, 1, 0)
-		box.BackgroundColor3 = Palette.HarborModal.CardDark
+		box.LayoutOrder = order
+		box.Size = UDim2.new(1 / 3, -7, 1, 0)
+		box.BackgroundColor3 = M.CardDark
 		box.BorderSizePixel = 0
 		box.ZIndex = 38
 		box.Parent = statsRow
 		ChunkyUI.applyPixelChrome(box, {
 			steps = 1,
 			pixelSize = Palette.UI.PixelStep,
-			bgColor = Palette.HarborModal.CardDark,
+			bgColor = M.CardDark,
 			borderColor = accent,
-			borderTransparency = 0.2,
+			borderTransparency = 0.14,
 		})
+
+		local glowBg = Instance.new("Frame")
+		glowBg.Name = "GlowBg"
+		glowBg.Size = UDim2.new(1, -4, 1, -4)
+		glowBg.Position = UDim2.fromOffset(2, 2)
+		glowBg.BackgroundColor3 = tintTop
+		glowBg.BackgroundTransparency = 0.25
+		glowBg.BorderSizePixel = 0
+		glowBg.ZIndex = 38
+		glowBg.Parent = box
+		local grad = Instance.new("UIGradient")
+		grad.Rotation = 90
+		grad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.30),
+			NumberSequenceKeypoint.new(0.55, 0.72),
+			NumberSequenceKeypoint.new(1, 0.92),
+		})
+		grad.Parent = glowBg
+
+		local vp = Instance.new("ViewportFrame")
+		vp.Name = "Preview3D"
+		vp.Size = UDim2.new(1, -10, 0, 88)
+		vp.Position = UDim2.fromOffset(5, 6)
+		vp.BackgroundTransparency = 1
+		vp.Ambient = Color3.fromRGB(165, 178, 198)
+		vp.LightColor = Color3.fromRGB(255, 246, 230)
+		vp.LightDirection = Vector3.new(-1, -1.2, 0.8)
+		vp.ZIndex = 39
+		vp.Parent = box
+
+		local ribbon = Instance.new("Frame")
+		ribbon.Name = "TitleRibbon"
+		ribbon.Size = UDim2.new(1, -8, 0, 22)
+		ribbon.Position = UDim2.fromOffset(4, 96)
+		ribbon.BackgroundColor3 = accent
+		ribbon.BackgroundTransparency = 0.76
+		ribbon.BorderSizePixel = 0
+		ribbon.ZIndex = 39
+		ribbon.Parent = box
+
+		local topLine = Instance.new("Frame")
+		topLine.Size = UDim2.new(1, 0, 0, 1)
+		topLine.BackgroundColor3 = accent
+		topLine.BackgroundTransparency = 0.45
+		topLine.BorderSizePixel = 0
+		topLine.ZIndex = 39
+		topLine.Parent = ribbon
+
 		ChunkyUI.createLabel({
 			name = "Hdr",
 			text = titleTxt,
-			size = UDim2.new(1, -8, 0, 22),
-			position = UDim2.new(0, 4, 0, 6),
-			textColor = Palette.HarborModal.MutedSlate,
-			textSize = 11,
-			parent = box,
-			zIndex = 39,
-		})
-		return ChunkyUI.createLabel({
-			name = "Val",
-			text = "0",
-			size = UDim2.new(1, -8, 0, 34),
-			position = UDim2.new(0, 4, 0, 32),
-			textColor = accent,
-			textSize = 16,
-			font = Palette.Fonts.Heading,
-			parent = box,
-			zIndex = 39,
+			size = UDim2.fromScale(1, 1),
+			textColor = Color3.fromRGB(240, 246, 255),
+			textSize = 12,
+			font = Palette.Fonts.Body,
+			parent = ribbon,
+			zIndex = 40,
 			stroke = true,
 		})
+
+		local valLbl = ChunkyUI.createLabel({
+			name = "Val",
+			text = "0 FISH",
+			size = UDim2.new(1, -10, 0, 28),
+			position = UDim2.fromOffset(5, 121),
+			textColor = accent,
+			textSize = 18,
+			font = Palette.Fonts.Heading,
+			parent = box,
+			zIndex = 40,
+			stroke = true,
+		})
+		valLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+		local subLbl = ChunkyUI.createLabel({
+			name = "Sub",
+			text = "",
+			size = UDim2.new(1, -10, 0, 18),
+			position = UDim2.fromOffset(5, 149),
+			textColor = M.MutedSlate,
+			textSize = 11,
+			font = Palette.Fonts.Body,
+			parent = box,
+			zIndex = 40,
+		})
+		subLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+		return vp, valLbl, subLbl
 	end
 
-	offlineRodValLabel = makeStatBox("AutoRodBox", "🎣 Auto-Rods", Palette.Colors.HeaderSky)
-	offlineNetValLabel = makeStatBox("NetBox", "🕸 Nets", Palette.Colors.Success)
-	offlineStallValLabel = makeStatBox("StallBox", "🏪 Stall Sales", Palette.Colors.HarborBrass)
+	offlineRodVp, offlineRodValLabel, offlineRodSubLabel = makeOfflineStationCard(
+		"AutoRodBox",
+		1,
+		"🎣 Auto-Rods",
+		Palette.Colors.HeaderSky,
+		Color3.fromRGB(24, 62, 108)
+	)
+	offlineNetVp, offlineNetValLabel, offlineNetSubLabel = makeOfflineStationCard(
+		"NetBox",
+		2,
+		"🕸 Nets",
+		Color3.fromRGB(54, 212, 146),
+		Color3.fromRGB(18, 72, 58)
+	)
+	offlineStallVp, offlineStallValLabel, offlineStallSubLabel = makeOfflineStationCard(
+		"StallBox",
+		3,
+		"🏪 Stall Sales",
+		M.BrassGold,
+		Color3.fromRGB(86, 62, 22)
+	)
+
+	-- 3. Ornate Brass Summary Panel
+	local summaryPanel = Instance.new("Frame")
+	summaryPanel.Name = "OfflineSummaryPanel"
+	summaryPanel.Size = UDim2.new(1, -8, 0, 74)
+	summaryPanel.Position = UDim2.new(0, 4, 0, 218)
+	summaryPanel.BackgroundColor3 = M.CardDark
+	summaryPanel.BorderSizePixel = 0
+	summaryPanel.ZIndex = 38
+	summaryPanel.Parent = offBody
+	ChunkyUI.applyPixelChrome(summaryPanel, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = M.CardDark,
+		borderColor = M.BrassDark,
+		borderTransparency = 0.15,
+	})
+	ChunkyUI.addMiniBrassCorners(summaryPanel, 41)
 
 	offlineSummaryLabel = ChunkyUI.createLabel({
 		name = "SummaryLine",
-		text = "Est. Total Value: $0",
-		size = UDim2.new(1, -12, 0, 24),
-		position = UDim2.new(0, 6, 0, 114),
-		textColor = Color3.fromRGB(168, 248, 194),
-		textSize = 14,
-		parent = offBody,
-		zIndex = 38,
+		text = "Est. Total: ~$0",
+		size = UDim2.new(1, -24, 0, 26),
+		position = UDim2.fromOffset(12, 7),
+		textColor = Color3.fromRGB(255, 234, 168),
+		textSize = 18,
+		font = Palette.Fonts.Body,
+		parent = summaryPanel,
+		zIndex = 40,
 		stroke = true,
 	})
+
+	local chipRow = Instance.new("Frame")
+	chipRow.Name = "SummaryChipRow"
+	chipRow.Size = UDim2.new(1, -20, 0, 26)
+	chipRow.Position = UDim2.fromOffset(10, 39)
+	chipRow.BackgroundTransparency = 1
+	chipRow.ZIndex = 40
+	chipRow.Parent = summaryPanel
+
+	local chipLayout = Instance.new("UIListLayout")
+	chipLayout.FillDirection = Enum.FillDirection.Horizontal
+	chipLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	chipLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	chipLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	chipLayout.Padding = UDim.new(0, 8)
+	chipLayout.Parent = chipRow
+
+	local function makeSummaryChip(name: string, order: number, width: number, bg: Color3, border: Color3, txtCol: Color3): (Frame, TextLabel)
+		local chip = Instance.new("Frame")
+		chip.Name = name
+		chip.LayoutOrder = order
+		chip.Size = UDim2.fromOffset(width, 24)
+		chip.BackgroundColor3 = bg
+		chip.BorderSizePixel = 0
+		chip.ZIndex = 40
+		chip.Parent = chipRow
+		ChunkyUI.applyPixelChrome(chip, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = bg,
+			borderColor = border,
+			borderTransparency = 0.18,
+		})
+
+		local lbl = ChunkyUI.createLabel({
+			name = "Text",
+			text = "",
+			size = UDim2.fromScale(1, 1),
+			textColor = txtCol,
+			textSize = 12,
+			font = Palette.Fonts.Body,
+			parent = chip,
+			zIndex = 41,
+			stroke = true,
+		})
+		return chip, lbl
+	end
+
+	local _, fishChipLbl = makeSummaryChip("FishChip", 1, 96, Color3.fromRGB(22, 56, 92), Palette.Colors.HeaderSky, Color3.fromRGB(194, 236, 255))
+	local _, cashChipLbl = makeSummaryChip("CashChip", 2, 148, Color3.fromRGB(68, 52, 22), M.BrassGold, Color3.fromRGB(255, 226, 134))
+	local xpChipFrame, xpChipLbl = makeSummaryChip("XpChip", 3, 108, Color3.fromRGB(54, 34, 88), RarityConfig.Tiers.Mythic.color, Color3.fromRGB(224, 188, 255))
+	offlineFishChipLbl = fishChipLbl
+	offlineCashChipLbl = cashChipLbl
+	offlineXpChipFrame = xpChipFrame
+	offlineXpChipLbl = xpChipLbl
 
 	offlineCapHintLabel = ChunkyUI.createLabel({
 		name = "CapHint",
 		text = "",
-		size = UDim2.new(1, -12, 0, 20),
-		position = UDim2.new(0, 6, 0, 140),
-		textColor = Palette.HarborModal.BrassGold,
+		size = UDim2.new(1, -12, 0, 16),
+		position = UDim2.new(0, 6, 1, -56),
+		textColor = M.BrassGold,
 		textSize = 11,
+		font = Palette.Fonts.Body,
 		parent = offBody,
-		zIndex = 38,
+		zIndex = 39,
 	})
+	offlineCapHintLabel.Visible = false
 
+	-- 4. Full-Width Emerald Claim CTA
 	local claimBtn = ChunkyUI.createActionButton({
 		name = "ClaimBtn",
 		text = "CLAIM REWARDS!",
 		variant = "Primary",
-		size = UDim2.new(1, -12, 0, 44),
-		position = UDim2.new(0.5, 0, 1, -10),
+		size = UDim2.new(1, -8, 0, 46),
+		position = UDim2.new(0.5, 0, 1, -4),
 		anchorPoint = Vector2.new(0.5, 1),
-		textSize = 16,
+		textSize = 17,
 		parent = offBody,
 		zIndex = 39,
 		onClick = claimOfflineModal,
 	})
 
-	local keyBadge = ChunkyUI.createLabel({
-		name = "KeycapBadge",
-		text = "E / ENTER",
-		size = UDim2.fromOffset(72, 22),
-		position = UDim2.new(0, 10, 0.5, 0),
-		anchorPoint = Vector2.new(0, 0.5),
-		textColor = Palette.Colors.HarborBrass,
-		textSize = 10,
-		font = Palette.Fonts.Heading,
-		parent = claimBtn,
-		zIndex = 40,
-		stroke = true,
+	local keyHintRow = Instance.new("Frame")
+	keyHintRow.Name = "KeycapHintRow"
+	keyHintRow.AutomaticSize = Enum.AutomaticSize.X
+	keyHintRow.Size = UDim2.fromOffset(0, 24)
+	keyHintRow.Position = UDim2.new(0, 12, 0.5, 0)
+	keyHintRow.AnchorPoint = Vector2.new(0, 0.5)
+	keyHintRow.BackgroundTransparency = 1
+	keyHintRow.ZIndex = 41
+	keyHintRow.Parent = claimBtn
+
+	local kLayout = Instance.new("UIListLayout")
+	kLayout.FillDirection = Enum.FillDirection.Horizontal
+	kLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	kLayout.Padding = UDim.new(0, 4)
+	kLayout.Parent = keyHintRow
+
+	local function addOfflineKeycap(name: string, txt: string, w: number)
+		local cap = ChunkyUI.createLabel({
+			name = name,
+			text = txt,
+			size = UDim2.fromOffset(w, 22),
+			textColor = Palette.Colors.SailCream,
+			textSize = 10,
+			font = Palette.Fonts.Body,
+			parent = keyHintRow,
+			zIndex = 42,
+			stroke = true,
+		})
+		cap.BackgroundTransparency = 0.08
+		cap.BackgroundColor3 = M.CardDark
+		ChunkyUI.applyPixelChrome(cap, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = M.CardDark,
+			borderColor = Palette.Colors.OutlineDark,
+			proxyText = true,
+		})
+	end
+	addOfflineKeycap("KeyE", "E", 24)
+	ChunkyUI.createLabel({
+		name = "Slash",
+		text = "/",
+		size = UDim2.fromOffset(10, 22),
+		textColor = Color3.fromRGB(220, 250, 232),
+		textSize = 12,
+		font = Palette.Fonts.Body,
+		parent = keyHintRow,
+		zIndex = 42,
 	})
-	keyBadge.BackgroundTransparency = 0.08
-	keyBadge.BackgroundColor3 = Palette.Colors.DarkInnerBg
-	ChunkyUI.addStroke(keyBadge, 1.6, Palette.Colors.OutlineDark)
-	keyBadge.Visible = InputMode.isPC()
+	addOfflineKeycap("KeyEnter", "ENTER", 48)
+
+	keyHintRow.Visible = InputMode.isPC()
 	InputMode.onChanged(function()
-		keyBadge.Visible = InputMode.isPC()
+		keyHintRow.Visible = InputMode.isPC()
 	end)
 
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
@@ -2898,7 +3150,15 @@ local function updateDemandDisplays()
 end
 
 local function refreshDoubleCashPill(state: any)
+	if doubleXpPill then
+		doubleXpPill.Visible = (state ~= nil and state.hasDoubleXpPass == true)
+	end
 	if not doubleCashPill or not doubleCashLabel then
+		return
+	end
+	if state and state.hasDoubleCashPass == true then
+		doubleCashPill.Visible = true
+		doubleCashLabel.Text = "💰 2× CASH ∞"
 		return
 	end
 	local expAt = tonumber(state and state.doubleCashExpiresAt) or 0
@@ -3959,6 +4219,34 @@ function HudController.Init()
 		textSize = 13,
 		font = Palette.Fonts.Body,
 		parent = doubleCashPill,
+		zIndex = 12,
+		stroke = true,
+	})
+
+	-- Passive non-clickable Permanent 2x EXP badge (Robux Game Pass at plot Harbor Quartermaster)
+	doubleXpPill = ChunkyUI.createGlassPill({
+		name = "DoubleXpPill",
+		size = UDim2.fromOffset(108, 36),
+		position = UDim2.new(0, 0, 0, 0),
+		bgColor = Color3.fromRGB(48, 28, 78),
+		bgTransparency = 0.14,
+		borderColor = RarityConfig.Tiers.Mythic.color,
+		borderThickness = 1.6,
+		cornerRadius = G.RadiusPill,
+		parent = topLeftBar,
+		zIndex = 10,
+	})
+	doubleXpPill.LayoutOrder = 4
+	doubleXpPill.Visible = false
+
+	doubleXpLabel = ChunkyUI.createLabel({
+		name = "DoubleXpText",
+		text = "★ 2× EXP ∞",
+		size = UDim2.fromScale(1, 1),
+		textColor = Color3.fromRGB(228, 194, 255),
+		textSize = 13,
+		font = Palette.Fonts.Body,
+		parent = doubleXpPill,
 		zIndex = 12,
 		stroke = true,
 	})
@@ -5248,6 +5536,7 @@ function HudController.Init()
 		if fishCount <= 0 and stallSold <= 0 then
 			return
 		end
+		local st = State.get()
 		local rodCatches = tonumber(summary.rodCatches) or 0
 		local netCatches = tonumber(summary.netCatches) or 0
 		local stallCash = tonumber(summary.stallCashEarned) or 0
@@ -5257,22 +5546,50 @@ function HudController.Init()
 		local autoDest = if summary.autoCollectActive == true then "Wallet" else "Stall"
 
 		offlineTimeLabel.Text = string.format(
-			"Away %s  •  Max %dh Offline Cap",
+			"⏱ Away %s  •  🔒 Max %dh Offline Cap",
 			Format.duration(summary.cappedSeconds or 0),
 			capH
 		)
-		offlineRodValLabel.Text = string.format("%d fish", rodCatches)
-		offlineNetValLabel.Text = string.format("%d fish", netCatches)
-		offlineStallValLabel.Text = if stallSold > 0 then ("+" .. Format.money(stallCash)) else "$0"
-		local xpPart = if offSaleXp > 0 then string.format(" • +%d XP", offSaleXp) else ""
-		offlineSummaryLabel.Text = string.format(
-			"Est. Total: ~%s (%d Fish • %s → %s%s)",
-			Format.money(estFishVal + stallCash),
-			fishCount,
-			Format.money(stallCash),
-			autoDest,
-			xpPart
-		)
+
+		local capSec = tonumber(summary.capHours) and tonumber(summary.cappedSeconds) or 0
+		local isBucketFull = (summary.bucketFull == true)
+
+		local autoRodsCount = math.max(0, math.floor(tonumber(st and st.autoRods) or 0))
+		offlineRodValLabel.Text = string.format("%d FISH", rodCatches)
+		offlineRodSubLabel.Text = if autoRodsCount <= 0
+			then "No Active Rods"
+			elseif rodCatches <= 0 then (if isBucketFull then "Bucket Full!" elseif capSec < 210 then "Away < 4m" else "0 Caught")
+			else string.format("%d Active Rod%s", autoRodsCount, if autoRodsCount == 1 then "" else "s")
+
+		local hasAnyNet = type(st and st.nets) == "table" and next(st.nets) ~= nil
+		offlineNetValLabel.Text = string.format("%d FISH", netCatches)
+		offlineNetSubLabel.Text = if not hasAnyNet
+			then "No Nets Deployed"
+			elseif netCatches <= 0 then (if isBucketFull then "Bucket Full!" elseif capSec < 240 then "Away < 4m" else "0 Caught")
+			else "Pier Nets Active"
+
+		offlineStallValLabel.Text = if stallCash > 0 then ("+" .. Format.money(stallCash)) else "$0"
+		offlineStallSubLabel.Text = if stallSold > 0 then "Stall Earnings" else "No Stock Sold"
+
+		-- Populate 3D station card previews on open
+		local stallTier = math.clamp(math.floor(tonumber(st and st.customerLevel) or 1), 1, 10)
+		local rodModel, rodDir, rodDist = ShopPreviewBuilder.build({ kind = "AutoRodRig", id = "1" })
+		ChunkyUI.setViewportModel(offlineRodVp, rodModel, rodDir, rodDist)
+		local netModel, netDir, netDist = ShopPreviewBuilder.build({ kind = "Net", id = "HarborTrawlNet" })
+		ChunkyUI.setViewportModel(offlineNetVp, netModel, netDir, netDist)
+		local stallModel, stallDir, stallDist = ShopPreviewBuilder.build({ kind = "Stall", id = tostring(stallTier) })
+		ChunkyUI.setViewportModel(offlineStallVp, stallModel, stallDir, stallDist)
+
+		offlineSummaryLabel.Text = string.format("Est. Total: ~%s", Format.money(estFishVal + stallCash))
+		offlineFishChipLbl.Text = string.format("🐟 %d Fish", fishCount)
+		offlineCashChipLbl.Text = string.format("🪙 %s → %s", Format.money(stallCash), autoDest)
+		if offSaleXp > 0 then
+			offlineXpChipFrame.Visible = true
+			offlineXpChipLbl.Text = string.format("★ +%d XP", offSaleXp)
+		else
+			offlineXpChipFrame.Visible = false
+		end
+
 		if summary.hitCap == true and summary.canUpgradeCap == true then
 			offlineCapHintLabel.Text = string.format("⏱ Reached %dh Cap — Upgrade to %dh at the Harbor Shop!", capH, capH + 1)
 			offlineCapHintLabel.Visible = true
@@ -5406,7 +5723,10 @@ function HudController.Init()
 			refreshPassTimerChip(st)
 			refreshDoubleCashPill(st)
 			local dcRem = math.max(0, (tonumber(st.doubleCashExpiresAt) or 0) - nowSec)
-			if dcRem > 0 then
+			if st.hasDoubleCashPass == true then
+				doubleCashWasActive = false
+				doubleCashLowWarned = false
+			elseif dcRem > 0 then
 				doubleCashWasActive = true
 				if dcRem <= 300 and not doubleCashLowWarned then
 					doubleCashLowWarned = true

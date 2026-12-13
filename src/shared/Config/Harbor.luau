@@ -456,35 +456,38 @@ return {
 		},
 	},
 
-	-- Timed Auto-Collect Passes (unlocked at Lv.12, bought ONLY with Cash + Pearls at the Harbor Quartermaster, up to 8h cap — strictly for in-game idle Auto-Stock & Auto-Collect!)
+	-- Timed Auto-Idle Boosts (unlocked at Lv.12, bought ONLY at the Harbor Quartermaster, up to 12h cap — strictly for in-game idle Auto-Stock & Auto-Collect!)
 	AutoCollectPasses = (function()
 		local packs = {
 			{
 				id = "AutoCollect1h",
-				displayName = "1-Hour Auto-Idle Pass",
+				displayName = "1-Hour Auto-Idle Boost",
 				shortLabel = "+1 Hour",
 				durationSeconds = 3600,
 				price = 2500,
 				pearlCost = 1,
+				isRobux = false,
 				description = "In-game idle automation: Auto-Stocks bucket fish & Auto-Collects stall cash straight to Wallet for 1h!",
 			},
 			{
 				id = "AutoCollect4h",
-				displayName = "4-Hour Auto-Idle Pass",
+				displayName = "4-Hour Auto-Idle Boost",
 				shortLabel = "+4 Hours",
 				durationSeconds = 14400,
 				price = 8500,
 				pearlCost = 3,
-				description = "Best value! In-game idle Auto-Stock & Auto-Collect Cash straight to Wallet for 4 hours (stacks up to 8h).",
+				isRobux = false,
+				description = "Great value! In-game idle Auto-Stock & Auto-Collect Cash straight to Wallet for 4 hours (stacks up to 12h).",
 			},
 			{
-				id = "AutoCollect8h",
-				displayName = "8-Hour Auto-Idle Pass",
-				shortLabel = "+8 Hours (MAX)",
-				durationSeconds = 28800,
-				price = 15000,
-				pearlCost = 5,
-				description = "Full 8-hour in-game idle Auto-Stock & Auto-Collect Cash coverage! (Upgrade Offline Cap at the Harbor Shop.)",
+				id = "AutoCollect12h",
+				displayName = "12-Hour Auto-Idle Boost",
+				shortLabel = "+12 Hours",
+				durationSeconds = 12 * 3600,
+				price = 0,
+				pearlCost = 0,
+				isRobux = true,
+				description = "Repeatable 12-hour in-game idle Auto-Stock & Auto-Collect Cash straight to Wallet (stacks up to 12h MAX)!",
 			},
 		}
 		local byId: { [string]: any } = {}
@@ -492,42 +495,24 @@ return {
 			byId[p.id] = p
 		end
 		return {
-			maxDurationSeconds = 8 * 3600, -- Hard 8-hour ceiling (28,800s)
-			minAddBufferSeconds = 900, -- Prevent wasted buys when within 15m of the 8h cap
+			maxDurationSeconds = 12 * 3600, -- Hard 12-hour ceiling (43,200s)
+			minAddBufferSeconds = 900, -- Prevent wasted buys when within 15m of the 12h cap
 			Packs = packs,
 			ById = byId,
 		}
 	end)(),
 
-	-- Timed 2x Cash Boost Packs (sold EXCLUSIVELY at your plot's Harbor Quartermaster Merchant with Coins + Pearls, stackable up to 4h cap!)
+	-- Timed 2x Cash Boost (sold EXCLUSIVELY at your plot's Harbor Quartermaster Merchant with Coins + Pearls, stackable up to 3h cap!)
 	DoubleCashPasses = (function()
 		local packs = {
-			{
-				id = "DoubleCash30m",
-				displayName = "30-Min 2× Cash Boost",
-				shortLabel = "+30 Min",
-				durationSeconds = 1800,
-				price = 4000,
-				pearlCost = 2,
-				description = "Sold exclusively by your Harbor Quartermaster! Doubles (2×) all fish sale payouts for 30 minutes (stacks up to 4h).",
-			},
 			{
 				id = "DoubleCash1h",
 				displayName = "1-Hour 2× Cash Boost",
 				shortLabel = "+1 Hour",
 				durationSeconds = 3600,
-				price = 7500,
-				pearlCost = 4,
-				description = "Sold exclusively by your Harbor Quartermaster! Doubles (2×) all fish sale payouts for 1 hour (stacks up to 4h).",
-			},
-			{
-				id = "DoubleCash2h",
-				displayName = "2-Hour 2× Cash Boost",
-				shortLabel = "+2 Hours",
-				durationSeconds = 7200,
-				price = 14000,
-				pearlCost = 7,
-				description = "Best value at your Harbor Quartermaster! Doubles (2×) all fish sale payouts for 2 hours (hard 4h stackable cap).",
+				price = 20000,
+				pearlCost = 6,
+				description = "Sold exclusively by your Harbor Quartermaster! Doubles (2×) all fish sale payouts for 1 hour (stacks up to 3h).",
 			},
 		}
 		local byId: { [string]: any } = {}
@@ -536,8 +521,8 @@ return {
 		end
 		return {
 			multiplier = 2.0,
-			maxDurationSeconds = 4 * 3600, -- Hard 4-hour stackable limit (14,400s)
-			minAddBufferSeconds = 600, -- Prevent wasted buys when within 10m of the 4h cap
+			maxDurationSeconds = 3 * 3600, -- Hard 3-hour stackable limit (10,800s)
+			minAddBufferSeconds = 600, -- Prevent wasted buys when within 10m of the 3h cap
 			Packs = packs,
 			ById = byId,
 		}

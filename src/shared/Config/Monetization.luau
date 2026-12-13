@@ -17,4 +17,19 @@ return {
 	ExtraCounterGamePassId = 0, -- Replace with Roblox Game Pass ID from Creator Dashboard
 	BaseCounterSlots = 3,
 	PassCounterSlots = 4,
+
+	-- Developer Product: "12-Hour Auto-Idle Boost" (Quartermaster-only, repeatable, Lv.12+ gate)
+	AutoCollect12hProductId = 0, -- Replace with Creator Dashboard Developer Product ID
+	AutoCollect12hRobuxDisplay = 49,
+	AutoCollect12hDurationSeconds = 12 * 3600,
+
+	-- Game Pass: "Permanent 2x Cash Pass" (Quartermaster-only, one-time infinite 2x fish sales)
+	DoubleCashGamePassId = 0, -- Replace with Creator Dashboard Game Pass ID
+	DoubleCashRobuxDisplay = 299,
+	DoubleCashMultiplier = 2.0,
+
+	-- Game Pass: "Permanent 2x EXP Pass" (Quartermaster-only, Robux-only, one-time infinite 2x XP)
+	DoubleXpGamePassId = 0, -- Replace with Creator Dashboard Game Pass ID
+	DoubleXpRobuxDisplay = 199,
+	DoubleXpMultiplier = 2.0,
 }

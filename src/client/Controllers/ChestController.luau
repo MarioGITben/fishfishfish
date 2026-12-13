@@ -1,16 +1,16 @@
 --!strict
 
--- Harbor Storage Chest Management Modal (Clean Dark Voxel 0px Pixel-RPG Style):
+-- Harbor Storage Chest Management Modal (Wood-and-Brass 0px Stepped-Pixel Chrome):
 -- • Opened via [E] / TAP at your plot's Storage Chest Pad (rear-west patio, clear of Lv.1..10 stalls).
 -- • Lv.0 Unowned State: Buy Wooden Harbor Chest ($2,500, Lv.4) + clear Ghost Courier Boat unlock preview.
 -- • Lv.1..4 Owned State:
---     - Live capacity bar, Tier upgrade button, Ghost Courier status pill (requires Chest + Boat Tier 3+ Trawler+)
---     - Quick Actions: 📥 Store Bag (Unlocked), 🏪 Stock Stall Directly from Chest, 📤 Fill Bag
---     - Auto-Stock from Chest toggle (works when Quartermaster Auto-Idle Pass is active!)
---     - In-Chest vs From-Bag tabs with 3D ViewportFrame fish cards sorted by value.
+--     - Hero Vault Card with live 3D Chest preview, segmented pixel capacity bar, Tier upgrade button & Ghost Courier status pill
+--     - Quick Actions: ⚡ Auto-Stall toggle, 📤 Fill Bag, 🏪 Stock Stall Directly from Chest, 📥 Store Bag (Unlocked)
+--     - Integrated In-Chest vs Put-From-Bag tabs with rarity-tinted glowing 3D fish rows sorted by value & pagination bar
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -24,6 +24,7 @@ local SizeTiers = require(Shared.Config.SizeTiers)
 local Progression = require(Shared.Config.Progression)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
+local ShopPreviewBuilder = require(Shared.Util.ShopPreviewBuilder)
 
 local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
@@ -42,6 +43,8 @@ local pageNextBtn: TextButton
 local pageInfoLbl: TextLabel
 
 local heroCard: Frame
+local chestHeroVp: ViewportFrame
+local lastHeroChestLvl = -1
 local chestTitleLbl: TextLabel
 local chestTierPill: TextLabel
 local courierStatusPill: TextLabel
@@ -75,6 +78,31 @@ local rowCache: { [string]: ChestRowEntry } = {}
 local emptyCard: Frame? = nil
 local emptyLbl: TextLabel? = nil
 local lastSignature = ""
+
+local function clearViewportChildren(vp: ViewportFrame?)
+	if not vp then
+		return
+	end
+	for _, ch in ipairs(vp:GetChildren()) do
+		if ch:IsA("WorldModel") or ch:IsA("Model") or ch:IsA("Camera") then
+			ch:Destroy()
+		end
+	end
+end
+
+local function hasRainbowMutation(fish: any): boolean
+	if fish.mutation == "Rainbow" then
+		return true
+	end
+	if type(fish.mutations) == "table" then
+		for _, m in ipairs(fish.mutations) do
+			if m == "Rainbow" then
+				return true
+			end
+		end
+	end
+	return false
+end
 
 local function getPrimaryMutationId(fish: any): string?
 	if type(fish.mutations) == "table" and type(fish.mutations[1]) == "string" and fish.mutations[1] ~= "" then
@@ -125,28 +153,50 @@ local function formatFishStats(fish: any): string
 	)
 end
 
+local function styleFolderTab(btn: TextButton, isActive: boolean, activeCol: Color3)
+	local M = Palette.HarborModal
+	local bg = if isActive then activeCol else M.CardDark
+	local border = if isActive then M.BrassLight else M.CardBorder
+	btn.BackgroundColor3 = bg
+	btn.TextColor3 = if isActive then Color3.fromRGB(255, 252, 240) else M.MutedSlate
+	btn.ZIndex = if isActive then 28 else 27
+	local st = btn:FindFirstChildOfClass("UIStroke")
+	if st then
+		st.Color = border
+	end
+end
+
 local function ensureEmptyCard()
 	if emptyCard then
 		return
 	end
-	local card = ChunkyUI.createPanel({
-		name = "ChestEmptyCard",
-		size = UDim2.new(1, -8, 0, 118),
-		position = UDim2.new(0, 0, 0, 0),
-		bgColor = Color3.fromRGB(22, 30, 46),
-		parent = scroll,
-		zIndex = 27,
-	})
+	local M = Palette.HarborModal
+	local card = Instance.new("Frame")
+	card.Name = "ChestEmptyCard"
+	card.Size = UDim2.new(1, -8, 0, 122)
+	card.BackgroundColor3 = M.CardDark
+	card.BorderSizePixel = 0
 	card.LayoutOrder = 9999
 	card.Visible = false
-	ChunkyUI.addStroke(card, 2.0, Palette.Colors.HarborBrass)
+	card.ZIndex = 27
+	card.Parent = scroll
+	ChunkyUI.applyPixelChrome(card, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = M.CardDark,
+		borderColor = M.BrassGold,
+		borderTransparency = 0.2,
+	})
+	ChunkyUI.addMiniBrassCorners(card, 30)
+
 	local lbl = ChunkyUI.createLabel({
 		name = "EmptyText",
 		text = "",
 		size = UDim2.new(1, -28, 1, -16),
 		position = UDim2.new(0, 14, 0, 8),
-		textColor = Color3.fromRGB(214, 228, 246),
+		textColor = Color3.fromRGB(218, 232, 248),
 		textSize = 14,
+		font = Palette.Fonts.Body,
 		parent = card,
 		zIndex = 28,
 	})
@@ -156,6 +206,7 @@ local function ensureEmptyCard()
 end
 
 local function createFishRow(uid: string, fish: any, isInChest: boolean): ChestRowEntry
+	local M = Palette.HarborModal
 	local fInfo = FishConfig.ById[fish.fishId]
 	local rarity = tostring(fish.rarity or (if fInfo then fInfo.rarity else "Common"))
 	local tier = RarityConfig.Tiers[rarity] or RarityConfig.Tiers.Common
@@ -164,50 +215,78 @@ local function createFishRow(uid: string, fish: any, isInChest: boolean): ChestR
 	local dispName = if fInfo then fInfo.displayName else tostring(fish.fishId)
 	local titleStr = if mutName ~= "" then string.format("[%s] %s", mutName, dispName) else dispName
 
-	local row = ChunkyUI.createPanel({
-		name = "ChestRow_" .. uid,
-		size = UDim2.new(1, -8, 0, 68),
-		position = UDim2.new(0, 0, 0, 0),
-		bgColor = Palette.Colors.DarkInnerBg,
-		rimColor = tier.color,
-		parent = scroll,
-		zIndex = 27,
+	local row = Instance.new("Frame")
+	row.Name = "ChestRow_" .. uid
+	row.Size = UDim2.new(1, -8, 0, 68)
+	row.BackgroundColor3 = M.CardDark
+	row.BorderSizePixel = 0
+	row.ZIndex = 27
+	row.Parent = scroll
+	ChunkyUI.applyPixelChrome(row, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = M.CardDark,
+		borderColor = tier.color,
+		borderTransparency = 0.16,
 	})
+
+	-- Subtle horizontal rarity glow tint behind thumbnail & name
+	local glowOverlay = Instance.new("Frame")
+	glowOverlay.Name = "RarityGlowTint"
+	glowOverlay.Size = UDim2.new(1, -4, 1, -4)
+	glowOverlay.Position = UDim2.fromOffset(2, 2)
+	glowOverlay.BackgroundColor3 = tier.color
+	glowOverlay.BackgroundTransparency = 0.35
+	glowOverlay.BorderSizePixel = 0
+	glowOverlay.ZIndex = 27
+	glowOverlay.Parent = row
+	local glowGrad = Instance.new("UIGradient")
+	glowGrad.Rotation = 0
+	glowGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.72),
+		NumberSequenceKeypoint.new(0.45, 0.88),
+		NumberSequenceKeypoint.new(1, 0.96),
+	})
+	glowGrad.Parent = glowOverlay
 
 	local vp = ChunkyUI.createFishViewport({
 		name = "Thumb",
 		fishId = fish.fishId,
 		mutationId = primaryMut,
-		size = UDim2.fromOffset(54, 54),
-		position = UDim2.new(0, 8, 0.5, 0),
+		size = UDim2.fromOffset(56, 56),
+		position = UDim2.new(0, 10, 0.5, 0),
 		anchorPoint = Vector2.new(0, 0.5),
 		parent = row,
 		zIndex = 28,
-		bgColor = Color3.fromRGB(16, 22, 34),
+		bgTransparency = 1,
 	})
 
 	local nameLbl = ChunkyUI.createLabel({
 		name = "Name",
 		text = titleStr,
-		size = UDim2.new(1, -186, 0, 24),
-		position = UDim2.new(0, 72, 0, 10),
+		size = UDim2.new(1, -196, 0, 26),
+		position = UDim2.new(0, 74, 0, 9),
 		textColor = tier.color,
-		textSize = 15,
-		font = Palette.Fonts.Banner,
+		textSize = 16,
+		font = Palette.Fonts.Body,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = row,
 		zIndex = 28,
 		stroke = true,
 	})
 	nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	if hasRainbowMutation(fish) then
+		ChunkyUI.applyMutationGradient(nameLbl, "Rainbow")
+	end
 
 	local statsLbl = ChunkyUI.createLabel({
 		name = "Stats",
 		text = formatFishStats(fish),
-		size = UDim2.new(1, -186, 0, 22),
-		position = UDim2.new(0, 72, 0, 36),
-		textColor = Color3.fromRGB(204, 216, 234),
+		size = UDim2.new(1, -196, 0, 22),
+		position = UDim2.new(0, 74, 0, 36),
+		textColor = Color3.fromRGB(204, 218, 236),
 		textSize = 12,
+		font = Palette.Fonts.Body,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = row,
 		zIndex = 28,
@@ -215,13 +294,13 @@ local function createFishRow(uid: string, fish: any, isInChest: boolean): ChestR
 	statsLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
 	local entry: ChestRowEntry
-	local actionBtn = ChunkyUI.createGlossyButton({
+	local actionBtn = ChunkyUI.createActionButton({
 		name = "ActionBtn",
 		text = if isInChest then "📤 TAKE" else "📥 STORE",
-		size = UDim2.fromOffset(96, 38),
+		variant = if isInChest then "Secondary" else "Primary",
+		size = UDim2.fromOffset(102, 38),
 		position = UDim2.new(1, -10, 0.5, 0),
 		anchorPoint = Vector2.new(1, 0.5),
-		color = if isInChest then Palette.Colors.HeaderSky else Palette.Colors.Success,
 		textSize = 13,
 		parent = row,
 		zIndex = 29,
@@ -292,6 +371,7 @@ local function refreshChestUI(state: any, force: boolean?)
 	end
 	lastSignature = sig
 
+	local M = Palette.HarborModal
 	local chestLvl = math.clamp(math.floor(tonumber(state.chestLevel) or 0), 0, #HarborConfig.Chest.levels)
 	local chestList = if type(state.chestContents) == "table" then state.chestContents else {}
 	local bagList = if type(state.bagContents) == "table" then state.bagContents else {}
@@ -305,18 +385,40 @@ local function refreshChestUI(state: any, force: boolean?)
 	local hasCourierBoat = boatInfo ~= nil and (boatInfo.order or 0) >= (HarborConfig.Chest.minCourierBoatOrder or 3)
 	local courierUnlocked = (chestLvl >= 1) and hasCourierBoat
 
+	-- Update 3D Chest Preview when tier changes
+	local previewTier = math.max(1, chestLvl)
+	if previewTier ~= lastHeroChestLvl then
+		lastHeroChestLvl = previewTier
+		local chestModel, chestDir, chestDist = ShopPreviewBuilder.build({ kind = "Chest", id = tostring(previewTier) })
+		ChunkyUI.setViewportModel(chestHeroVp, chestModel, chestDir, chestDist)
+	end
+
+	local function sizePillToText(pill: TextLabel, txt: string, minW: number, maxW: number)
+		pill.Text = txt
+		local params = Instance.new("GetTextBoundsParams")
+		params.Text = txt
+		params.Font = Palette.Fonts.Body
+		params.Size = 11
+		params.Width = 400
+		local ok, bounds = pcall(function()
+			return TextService:GetTextBoundsAsync(params)
+		end)
+		local w = if ok and bounds then math.clamp(math.ceil(bounds.X) + 18, minW, maxW) else math.clamp(#txt * 7 + 16, minW, maxW)
+		pill.Size = UDim2.fromOffset(w, 22)
+	end
+
 	-- 1. Hero Header & Upgrade Strip
 	if chestLvl == 0 then
-		chestTitleLbl.Text = "📦 Storage Chest Pad (Unowned)"
-		chestTierPill.Text = "UNOWNED"
-		chestTierPill.BackgroundColor3 = Color3.fromRGB(72, 82, 98)
+		chestTitleLbl.Text = "Storage Chest Pad (Unowned)"
+		sizePillToText(chestTierPill, "UNOWNED", 68, 100)
+		chestTierPill.BackgroundColor3 = Color3.fromRGB(68, 78, 96)
 		capFill.Size = UDim2.fromScale(0, 1)
 		capFillText.Text = "Buy your Storage Chest to hold 40 → 450 extra fish on your plot!"
 	else
 		local curTier = HarborConfig.Chest.levels[chestLvl]
-		chestTitleLbl.Text = "📦 " .. (if curTier then curTier.label else "Storage Chest")
-		chestTierPill.Text = "LV." .. tostring(chestLvl)
-		chestTierPill.BackgroundColor3 = if chestLvl >= 4 then Palette.Colors.HeaderSky elseif chestLvl == 3 then Palette.Colors.HeaderGold else Palette.Colors.HarborBrass
+		chestTitleLbl.Text = if curTier then curTier.label else "Storage Chest"
+		sizePillToText(chestTierPill, "LV. " .. tostring(chestLvl), 52, 86)
+		chestTierPill.BackgroundColor3 = if chestLvl >= 4 then Palette.Colors.HeaderSky elseif chestLvl == 3 then Palette.Colors.HeaderGold else M.BrassGold
 		local fillFrac = if cap > 0 then math.clamp(count / cap, 0, 1) else 0
 		TweenService:Create(capFill, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 			Size = UDim2.fromScale(fillFrac, 1),
@@ -326,17 +428,23 @@ local function refreshChestUI(state: any, force: boolean?)
 	end
 
 	if courierUnlocked then
-		courierStatusPill.Text = "👻 Ghost Courier READY"
+		sizePillToText(courierStatusPill, "👻 Ghost Courier READY", 140, 210)
 		courierStatusPill.TextColor3 = Color3.fromRGB(168, 250, 255)
 		courierStatusPill.BackgroundColor3 = Color3.fromRGB(20, 62, 78)
+		local st = courierStatusPill:FindFirstChildOfClass("UIStroke")
+		if st then st.Color = Palette.Colors.HeaderSky end
 	elseif chestLvl < 1 then
-		courierStatusPill.Text = "👻 Courier: Buy Chest + Boat Lv.3+"
+		sizePillToText(courierStatusPill, "👻 Courier: Chest + Boat Lv.3+", 160, 224)
 		courierStatusPill.TextColor3 = Color3.fromRGB(224, 214, 178)
 		courierStatusPill.BackgroundColor3 = Color3.fromRGB(48, 42, 30)
+		local st = courierStatusPill:FindFirstChildOfClass("UIStroke")
+		if st then st.Color = M.BrassDark end
 	else
-		courierStatusPill.Text = "🔒 Courier Needs Boat Lv.3+ (Trawler)"
+		sizePillToText(courierStatusPill, "🔒 Courier Needs Boat Lv.3+", 156, 220)
 		courierStatusPill.TextColor3 = Color3.fromRGB(255, 212, 148)
 		courierStatusPill.BackgroundColor3 = Color3.fromRGB(56, 38, 28)
+		local st = courierStatusPill:FindFirstChildOfClass("UIStroke")
+		if st then st.Color = Palette.Colors.HeaderGold end
 	end
 
 	local nextTier = HarborConfig.Chest.levels[chestLvl + 1]
@@ -357,13 +465,16 @@ local function refreshChestUI(state: any, force: boolean?)
 			nextTier.capacity,
 			if not lvlOk then string.format(" • Needs Lv.%d", reqLvl) else ""
 		)
+		nextTierLbl.TextColor3 = Color3.fromRGB(234, 240, 252)
 		upgradeBtn.Visible = true
-		upgradeBtn.Text = if not lvlOk then string.format("🔒 LV.%d", reqLvl)
+		local upgLabel = if not lvlOk
+			then string.format("🔒 LV.%d", reqLvl)
 			elseif chestLvl == 0 then ("BUY " .. costStr)
 			else ("UPGRADE " .. costStr)
-		upgradeBtn.BackgroundColor3 = if canAfford then Palette.Colors.Success else Color3.fromRGB(58, 66, 82)
+		ChunkyUI.setActionButtonVariant(upgradeBtn, if canAfford then "Primary" else "Muted", upgLabel)
 	else
 		nextTierLbl.Text = "★ MAX TIER — Abyssal Relic Vault (450 fish capacity)!"
+		nextTierLbl.TextColor3 = M.BrassLight
 		upgradeBtn.Visible = false
 	end
 
@@ -389,23 +500,33 @@ local function refreshChestUI(state: any, force: boolean?)
 		local stockCap = math.max(1, tonumber(state.stockCapacity) or 6)
 		local stallFree = math.max(0, stockCap - stockCount)
 
-		storeAllBtn.Text = string.format("📥 STORE BAG (%d)", unlockedInBag)
-		storeAllBtn.BackgroundColor3 = if unlockedInBag > 0 and count < cap then Palette.Colors.Success else Color3.fromRGB(52, 60, 74)
-
-		stockStallBtn.Text = if stallFree <= 0 then "🏪 STALL FULL" else string.format("🏪 STOCK STALL (%d)", math.min(unlockedInChest, stallFree))
-		stockStallBtn.BackgroundColor3 = if unlockedInChest > 0 and stallFree > 0 then Palette.Colors.HeaderGold else Color3.fromRGB(52, 60, 74)
-
-		fillBagBtn.Text = "📤 FILL BAG"
-		fillBagBtn.BackgroundColor3 = if count > 0 then Palette.Colors.HeaderSky else Color3.fromRGB(52, 60, 74)
-
 		local autoChestOn = type(state.settings) == "table" and state.settings.autoStockChest == true
-		autoChestToggleBtn.Text = if autoChestOn then "⚡ AUTO-STALL: ON" else "⚡ AUTO-STALL: OFF"
-		autoChestToggleBtn.BackgroundColor3 = if autoChestOn then Palette.Colors.HeaderPurple else Color3.fromRGB(48, 54, 68)
+		ChunkyUI.setActionButtonVariant(
+			autoChestToggleBtn,
+			if autoChestOn then "Primary" else "Muted",
+			if autoChestOn then "⚡ AUTO-STALL: ON" else "⚡ AUTO-STALL: OFF"
+		)
+		ChunkyUI.setActionButtonVariant(
+			fillBagBtn,
+			if count > 0 then "Secondary" else "Muted",
+			"📤 FILL BAG"
+		)
+		ChunkyUI.setActionButtonVariant(
+			stockStallBtn,
+			if unlockedInChest > 0 and stallFree > 0 then "Gold" else "Muted",
+			if stallFree <= 0 then "🏪 STALL FULL" else string.format("🏪 STOCK STALL (%d)", math.min(unlockedInChest, stallFree))
+		)
+		ChunkyUI.setActionButtonVariant(
+			storeAllBtn,
+			if unlockedInBag > 0 and count < cap then "Primary" else "Muted",
+			string.format("📥 STORE BAG (%d)", unlockedInBag)
+		)
 
 		tabInChestBtn.Text = string.format("📦 IN CHEST (%d)", count)
-		tabInChestBtn.BackgroundColor3 = if activeTab == "InChest" then Palette.Colors.HarborBrass else Color3.fromRGB(40, 48, 64)
+		styleFolderTab(tabInChestBtn, activeTab == "InChest", Color3.fromRGB(224, 168, 48))
+
 		tabFromBagBtn.Text = string.format("🎒 PUT FROM BAG (%d)", #bagList)
-		tabFromBagBtn.BackgroundColor3 = if activeTab == "FromBag" then Palette.Colors.Success else Color3.fromRGB(40, 48, 64)
+		styleFolderTab(tabFromBagBtn, activeTab == "FromBag", Palette.Colors.Success)
 	end
 
 	-- 3. Rebuild / Diff Scrolling Fish List
@@ -413,6 +534,9 @@ local function refreshChestUI(state: any, force: boolean?)
 	local keepUids: { [string]: boolean } = {}
 
 	if not owned then
+		pageBar.Visible = false
+		scroll.Size = UDim2.new(1, 0, 1, -142)
+		scroll.Position = UDim2.new(0, 0, 0, 140)
 		for uid, entry in pairs(rowCache) do
 			if entry.row.Parent then
 				entry.row:Destroy()
@@ -425,6 +549,8 @@ local function refreshChestUI(state: any, force: boolean?)
 		end
 		return
 	end
+
+	scroll.Position = UDim2.new(0, 0, 0, 228)
 
 	local sourceList = if activeTab == "InChest" then chestList else bagList
 	local sorted = {}
@@ -452,13 +578,13 @@ local function refreshChestUI(state: any, force: boolean?)
 	local endIdx = math.min(totalItems, startIdx + CHEST_PAGE_SIZE - 1)
 
 	if pageBar then
-		local showPager = totalPages > 1
+		local showPager = totalItems > 0
 		pageBar.Visible = showPager
-		scroll.Size = if showPager then UDim2.new(1, 0, 1, -258) else UDim2.new(1, 0, 1, -220)
+		scroll.Size = if showPager then UDim2.new(1, 0, 1, -270) else UDim2.new(1, 0, 1, -230)
 		if showPager then
-			pageInfoLbl.Text = string.format("Page %d / %d (%d fish)", currentPage, totalPages, totalItems)
-			pagePrevBtn.BackgroundColor3 = if currentPage > 1 then Palette.Colors.HeaderSky else Color3.fromRGB(44, 50, 64)
-			pageNextBtn.BackgroundColor3 = if currentPage < totalPages then Palette.Colors.HeaderSky else Color3.fromRGB(44, 50, 64)
+			pageInfoLbl.Text = string.format("••  Page %d / %d (%d fish)  ••", currentPage, totalPages, totalItems)
+			ChunkyUI.setActionButtonVariant(pagePrevBtn, if currentPage > 1 then "Secondary" else "Muted")
+			ChunkyUI.setActionButtonVariant(pageNextBtn, if currentPage < totalPages then "Secondary" else "Muted")
 		end
 	end
 
@@ -506,6 +632,7 @@ end
 
 function ChestController.Init()
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+	local M = Palette.HarborModal
 
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "HarborChestGui"
@@ -516,83 +643,139 @@ function ChestController.Init()
 
 	local panel = SidePanel.create({
 		menuId = "Chest",
-		title = "Storage Chest",
-		icon = "📦",
-		headerColor = Palette.Colors.HarborBrass,
+		title = "STORAGE CHEST",
+		icon3D = "StorageChestIcon",
+		headerBadgeText = "Vault Management • Storage & Logistics",
+		headerColor = M.WoodMid,
+		theme = "WoodBrass",
 		parent = gui,
 		layout = "Center",
-		widthScale = 0.72,
-		heightScale = 0.86,
-		maxWidth = 700,
-		maxHeight = 560,
+		widthScale = 0.76,
+		heightScale = 0.88,
+		maxWidth = 740,
+		maxHeight = 580,
 	})
 
 	-- 1. Hero Summary + Upgrade Card
-	heroCard = ChunkyUI.createPanel({
-		name = "ChestHeroCard",
-		size = UDim2.new(1, 0, 0, 126),
-		position = UDim2.new(0, 0, 0, 0),
-		bgColor = Color3.fromRGB(26, 32, 46),
-		rimColor = Palette.Colors.HarborBrass,
-		parent = panel.body,
-		zIndex = 26,
+	heroCard = Instance.new("Frame")
+	heroCard.Name = "ChestHeroCard"
+	heroCard.Size = UDim2.new(1, 0, 0, 132)
+	heroCard.BackgroundColor3 = M.CardDark
+	heroCard.BorderSizePixel = 0
+	heroCard.ZIndex = 26
+	heroCard.Parent = panel.body
+	ChunkyUI.applyPixelChrome(heroCard, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = M.CardDark,
+		borderColor = M.BrassGold,
+		borderTransparency = 0.14,
 	})
+	ChunkyUI.addMiniBrassCorners(heroCard, 30)
+
+	chestHeroVp = Instance.new("ViewportFrame")
+	chestHeroVp.Name = "ChestHeroPreview"
+	chestHeroVp.Size = UDim2.fromOffset(78, 74)
+	chestHeroVp.Position = UDim2.fromOffset(10, 8)
+	chestHeroVp.BackgroundTransparency = 1
+	chestHeroVp.Ambient = Color3.fromRGB(165, 178, 198)
+	chestHeroVp.LightColor = Color3.fromRGB(255, 246, 230)
+	chestHeroVp.LightDirection = Vector3.new(-1, -1.2, 0.8)
+	chestHeroVp.ZIndex = 28
+	chestHeroVp.Parent = heroCard
 
 	chestTitleLbl = ChunkyUI.createLabel({
 		name = "ChestTitle",
-		text = "📦 Storage Chest",
-		size = UDim2.new(0.48, -12, 0, 26),
-		position = UDim2.new(0, 12, 0, 8),
+		text = "Storage Chest",
+		size = UDim2.new(1, -396, 0, 26),
+		position = UDim2.fromOffset(96, 10),
 		textColor = Color3.fromRGB(255, 255, 255),
-		textSize = 17,
-		font = Palette.Fonts.Banner,
+		textSize = 18,
+		font = Palette.Fonts.Body,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = heroCard,
 		zIndex = 27,
 		stroke = true,
 	})
+	chestTitleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+	local pillRow = Instance.new("Frame")
+	pillRow.Name = "HeroPills"
+	pillRow.Size = UDim2.new(0, 300, 0, 26)
+	pillRow.Position = UDim2.new(1, -12, 0, 10)
+	pillRow.AnchorPoint = Vector2.new(1, 0)
+	pillRow.BackgroundTransparency = 1
+	pillRow.ZIndex = 27
+	pillRow.Parent = heroCard
+
+	local pLayout = Instance.new("UIListLayout")
+	pLayout.FillDirection = Enum.FillDirection.Horizontal
+	pLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	pLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	pLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	pLayout.Padding = UDim.new(0, 6)
+	pLayout.Parent = pillRow
 
 	chestTierPill = ChunkyUI.createLabel({
 		name = "TierPill",
 		text = "UNOWNED",
-		size = UDim2.fromOffset(72, 22),
-		position = UDim2.new(0.49, 0, 0, 10),
+		size = UDim2.fromOffset(74, 22),
 		textColor = Color3.fromRGB(255, 255, 255),
 		textSize = 11,
-		parent = heroCard,
-		zIndex = 27,
+		font = Palette.Fonts.Body,
+		parent = pillRow,
+		zIndex = 28,
 		stroke = true,
 	})
+	chestTierPill.LayoutOrder = 1
 	chestTierPill.BackgroundTransparency = 0
-	chestTierPill.BackgroundColor3 = Palette.Colors.HarborBrass
-	ChunkyUI.addStroke(chestTierPill, 1.8, Palette.Colors.OutlineDark)
+	chestTierPill.BackgroundColor3 = M.BrassGold
+	ChunkyUI.applyPixelChrome(chestTierPill, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = M.BrassGold,
+		borderColor = Palette.Colors.OutlineDark,
+		proxyText = true,
+	})
 
 	courierStatusPill = ChunkyUI.createLabel({
 		name = "CourierPill",
-		text = "👻 Courier: Buy Chest + Boat Lv.3+",
-		size = UDim2.new(0.39, -12, 0, 24),
-		position = UDim2.new(1, -12, 0, 9),
-		anchorPoint = Vector2.new(1, 0),
+		text = "👻 Courier: Chest + Boat Lv.3+",
+		size = UDim2.fromOffset(186, 22),
 		textColor = Color3.fromRGB(168, 250, 255),
 		textSize = 11,
-		parent = heroCard,
-		zIndex = 27,
+		font = Palette.Fonts.Body,
+		parent = pillRow,
+		zIndex = 28,
 		stroke = true,
 	})
-	courierStatusPill.BackgroundTransparency = 0.1
+	courierStatusPill.LayoutOrder = 2
+	courierStatusPill.BackgroundTransparency = 0.08
 	courierStatusPill.BackgroundColor3 = Color3.fromRGB(20, 62, 78)
-	ChunkyUI.addStroke(courierStatusPill, 1.6, Palette.Colors.HeaderSky)
+	ChunkyUI.applyPixelChrome(courierStatusPill, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Color3.fromRGB(20, 62, 78),
+		bgTransparency = 0.08,
+		borderColor = Palette.Colors.HeaderSky,
+		proxyText = true,
+	})
 
 	local capTrack = Instance.new("Frame")
 	capTrack.Name = "CapacityTrack"
-	capTrack.Size = UDim2.new(1, -24, 0, 24)
-	capTrack.Position = UDim2.new(0, 12, 0, 42)
-	capTrack.BackgroundColor3 = Color3.fromRGB(12, 18, 30)
+	capTrack.Size = UDim2.new(1, -108, 0, 24)
+	capTrack.Position = UDim2.fromOffset(96, 44)
+	capTrack.BackgroundColor3 = Color3.fromRGB(10, 18, 30)
 	capTrack.BorderSizePixel = 0
 	capTrack.ClipsDescendants = true
 	capTrack.ZIndex = 27
 	capTrack.Parent = heroCard
-	ChunkyUI.addStroke(capTrack, 1.8, Color3.fromRGB(68, 84, 110))
+	ChunkyUI.applyPixelChrome(capTrack, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Color3.fromRGB(10, 18, 30),
+		borderColor = M.CardBorder,
+	})
 
 	capFill = Instance.new("Frame")
 	capFill.Name = "CapacityFill"
@@ -602,49 +785,58 @@ function ChestController.Init()
 	capFill.ZIndex = 28
 	capFill.Parent = capTrack
 
+	ChunkyUI.addPixelProgressSegments(capTrack, 14, 29)
+
 	capFillText = ChunkyUI.createLabel({
 		name = "CapacityText",
 		text = "0 / 40 Stored",
 		size = UDim2.fromScale(1, 1),
 		textColor = Color3.fromRGB(255, 255, 255),
 		textSize = 12,
+		font = Palette.Fonts.Body,
 		parent = capTrack,
-		zIndex = 29,
+		zIndex = 30,
 		stroke = true,
 	})
 
 	local upgStrip = Instance.new("Frame")
 	upgStrip.Name = "UpgradeStrip"
-	upgStrip.Size = UDim2.new(1, -24, 0, 42)
+	upgStrip.Size = UDim2.new(1, -24, 0, 36)
 	upgStrip.Position = UDim2.new(0, 12, 1, -8)
 	upgStrip.AnchorPoint = Vector2.new(0, 1)
-	upgStrip.BackgroundColor3 = Color3.fromRGB(16, 22, 36)
-	upgStrip.BackgroundTransparency = 0.15
+	upgStrip.BackgroundColor3 = Color3.fromRGB(12, 22, 36)
 	upgStrip.BorderSizePixel = 0
 	upgStrip.ZIndex = 27
 	upgStrip.Parent = heroCard
-	ChunkyUI.addStroke(upgStrip, 1.6, Palette.Colors.OutlineDark)
+	ChunkyUI.applyPixelChrome(upgStrip, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Color3.fromRGB(12, 22, 36),
+		borderColor = M.CardBorder,
+		borderTransparency = 0.35,
+	})
 
 	nextTierLbl = ChunkyUI.createLabel({
 		name = "NextTier",
 		text = "",
-		size = UDim2.new(1, -186, 1, 0),
-		position = UDim2.new(0, 10, 0, 0),
+		size = UDim2.new(1, -196, 1, 0),
+		position = UDim2.new(0, 12, 0, 0),
 		textColor = Color3.fromRGB(234, 240, 252),
 		textSize = 12,
+		font = Palette.Fonts.Body,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = upgStrip,
 		zIndex = 28,
 	})
 	nextTierLbl.TextWrapped = true
 
-	upgradeBtn = ChunkyUI.createGlossyButton({
+	upgradeBtn = ChunkyUI.createActionButton({
 		name = "UpgradeChestBtn",
 		text = "BUY $2.5K",
-		size = UDim2.fromOffset(168, 32),
+		variant = "Primary",
+		size = UDim2.fromOffset(176, 28),
 		position = UDim2.new(1, -6, 0.5, 0),
 		anchorPoint = Vector2.new(1, 0.5),
-		color = Palette.Colors.Success,
 		textSize = 12,
 		parent = upgStrip,
 		zIndex = 29,
@@ -654,66 +846,29 @@ function ChestController.Init()
 		end,
 	})
 
-	-- 2. Quick Action Row (Store Bag, Stock Stall directly from Chest, Fill Bag, Auto-Stock Chest toggle)
+	-- 2. Quick Action Row (Auto-Stall, Fill Bag, Stock Stall, Store Bag)
 	actionStrip = Instance.new("Frame")
 	actionStrip.Name = "ChestActionStrip"
 	actionStrip.Size = UDim2.new(1, 0, 0, 38)
-	actionStrip.Position = UDim2.new(0, 0, 0, 134)
+	actionStrip.Position = UDim2.new(0, 0, 0, 140)
 	actionStrip.BackgroundTransparency = 1
 	actionStrip.ZIndex = 26
 	actionStrip.Parent = panel.body
 
 	local actLayout = Instance.new("UIListLayout")
 	actLayout.FillDirection = Enum.FillDirection.Horizontal
-	actLayout.Padding = UDim.new(0, 6)
+	actLayout.Padding = UDim.new(0, 8)
 	actLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	actLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	actLayout.Parent = actionStrip
 
-	storeAllBtn = ChunkyUI.createGlossyButton({
-		name = "StoreAllBtn",
-		text = "📥 STORE BAG (0)",
-		size = UDim2.new(0.25, -4, 0, 34),
-		color = Palette.Colors.Success,
-		textSize = 11,
-		parent = actionStrip,
-		zIndex = 27,
-		onClick = function()
-			EffectsController.playSound("Click")
-			Net.get("ChestDeposit"):FireServer("AllUnlocked")
-		end,
-	})
-	stockStallBtn = ChunkyUI.createGlossyButton({
-		name = "StockStallBtn",
-		text = "🏪 STOCK STALL (0)",
-		size = UDim2.new(0.27, -4, 0, 34),
-		color = Palette.Colors.HeaderGold,
-		textSize = 11,
-		parent = actionStrip,
-		zIndex = 27,
-		onClick = function()
-			EffectsController.playSound("Click")
-			Net.get("ChestStockMarket"):FireServer()
-		end,
-	})
-	fillBagBtn = ChunkyUI.createGlossyButton({
-		name = "FillBagBtn",
-		text = "📤 FILL BAG",
-		size = UDim2.new(0.22, -4, 0, 34),
-		color = Palette.Colors.HeaderSky,
-		textSize = 11,
-		parent = actionStrip,
-		zIndex = 27,
-		onClick = function()
-			EffectsController.playSound("Click")
-			Net.get("ChestWithdraw"):FireServer("FillBag")
-		end,
-	})
-	autoChestToggleBtn = ChunkyUI.createGlossyButton({
+	autoChestToggleBtn = ChunkyUI.createActionButton({
 		name = "AutoChestToggleBtn",
 		text = "⚡ AUTO-STALL: OFF",
-		size = UDim2.new(0.26, -4, 0, 34),
-		color = Color3.fromRGB(48, 54, 68),
-		textSize = 10,
+		variant = "Muted",
+		size = UDim2.new(0.25, -6, 0, 36),
+		layoutOrder = 1,
+		textSize = 11,
 		parent = actionStrip,
 		zIndex = 27,
 		onClick = function()
@@ -723,83 +878,143 @@ function ChestController.Init()
 			Net.get("UpdateSettings"):FireServer({ autoStockChest = not curOn })
 		end,
 	})
+	fillBagBtn = ChunkyUI.createActionButton({
+		name = "FillBagBtn",
+		text = "📤 FILL BAG",
+		variant = "Secondary",
+		size = UDim2.new(0.22, -6, 0, 36),
+		layoutOrder = 2,
+		textSize = 12,
+		parent = actionStrip,
+		zIndex = 27,
+		onClick = function()
+			EffectsController.playSound("Click")
+			Net.get("ChestWithdraw"):FireServer("FillBag")
+		end,
+	})
+	stockStallBtn = ChunkyUI.createActionButton({
+		name = "StockStallBtn",
+		text = "🏪 STOCK STALL (0)",
+		variant = "Gold",
+		size = UDim2.new(0.28, -6, 0, 36),
+		layoutOrder = 3,
+		textSize = 12,
+		parent = actionStrip,
+		zIndex = 27,
+		onClick = function()
+			EffectsController.playSound("Click")
+			Net.get("ChestStockMarket"):FireServer()
+		end,
+	})
+	storeAllBtn = ChunkyUI.createActionButton({
+		name = "StoreAllBtn",
+		text = "📥 STORE BAG (0)",
+		variant = "Primary",
+		size = UDim2.new(0.25, -6, 0, 36),
+		layoutOrder = 4,
+		textSize = 12,
+		parent = actionStrip,
+		zIndex = 27,
+		onClick = function()
+			EffectsController.playSound("Click")
+			Net.get("ChestDeposit"):FireServer("AllUnlocked")
+		end,
+	})
 
-	-- 3. Tab Row (In Chest vs Put From Bag)
+	-- 3. Integrated Folder Tab Row (In Chest vs Put From Bag) + Brass Divider Rail
 	tabRow = Instance.new("Frame")
 	tabRow.Name = "ChestTabRow"
-	tabRow.Size = UDim2.new(1, 0, 0, 34)
-	tabRow.Position = UDim2.new(0, 0, 0, 178)
+	tabRow.Size = UDim2.new(1, 0, 0, 36)
+	tabRow.Position = UDim2.new(0, 0, 0, 186)
 	tabRow.BackgroundTransparency = 1
 	tabRow.ZIndex = 26
 	tabRow.Parent = panel.body
 
-	tabInChestBtn = ChunkyUI.createGlossyButton({
-		name = "TabInChest",
-		text = "📦 IN CHEST (0)",
-		size = UDim2.new(0.5, -4, 0, 32),
-		position = UDim2.new(0, 0, 0, 0),
-		color = Palette.Colors.HarborBrass,
-		textSize = 13,
-		parent = tabRow,
-		zIndex = 27,
-		onClick = function()
-			activeTab = "InChest"
-			currentPage = 1
-			refreshChestUI(State.get(), true)
-		end,
-	})
+	local tabRail = Instance.new("Frame")
+	tabRail.Name = "TabBrassRail"
+	tabRail.Size = UDim2.new(1, 0, 0, 2)
+	tabRail.Position = UDim2.new(0, 0, 1, -2)
+	tabRail.BackgroundColor3 = M.BrassGold
+	tabRail.BorderSizePixel = 0
+	tabRail.ZIndex = 29
+	tabRail.Parent = tabRow
 
-	tabFromBagBtn = ChunkyUI.createGlossyButton({
-		name = "TabFromBag",
-		text = "🎒 PUT FROM BAG (0)",
-		size = UDim2.new(0.5, -4, 0, 32),
-		position = UDim2.new(0.5, 4, 0, 0),
-		color = Color3.fromRGB(40, 48, 64),
-		textSize = 13,
-		parent = tabRow,
-		zIndex = 27,
-		onClick = function()
-			activeTab = "FromBag"
-			currentPage = 1
-			refreshChestUI(State.get(), true)
-		end,
-	})
+	local function makeFolderTab(name: string, text: string, pos: UDim2, onClick: () -> ()): TextButton
+		local btn = Instance.new("TextButton")
+		btn.Name = name
+		btn.Size = UDim2.new(0.5, -3, 0, 34)
+		btn.Position = pos
+		btn.BackgroundColor3 = M.CardDark
+		btn.BorderSizePixel = 0
+		btn.AutoButtonColor = false
+		btn.Text = text
+		btn.FontFace = Palette.Fonts.Body
+		btn.TextSize = 13
+		btn.TextColor3 = Color3.new(1, 1, 1)
+		btn.ZIndex = 27
+		btn.Parent = tabRow
+		ChunkyUI.applyPixelChrome(btn, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = M.CardDark,
+			borderColor = M.CardBorder,
+			topInnerHighlight = true,
+			proxyText = true,
+		})
+		btn.Activated:Connect(function()
+			EffectsController.playSound("Click")
+			onClick()
+		end)
+		return btn
+	end
+
+	tabInChestBtn = makeFolderTab("TabInChest", "📦 IN CHEST (0)", UDim2.new(0, 0, 0, 0), function()
+		activeTab = "InChest"
+		currentPage = 1
+		refreshChestUI(State.get(), true)
+	end)
+	tabFromBagBtn = makeFolderTab("TabFromBag", "🎒 PUT FROM BAG (0)", UDim2.new(0.5, 3, 0, 0), function()
+		activeTab = "FromBag"
+		currentPage = 1
+		refreshChestUI(State.get(), true)
+	end)
 
 	-- 4. Scrolling Fish List
 	scroll = Instance.new("ScrollingFrame")
 	scroll.Name = "ChestScroll"
-	scroll.Size = UDim2.new(1, 0, 1, -220)
-	scroll.Position = UDim2.new(0, 0, 0, 218)
+	scroll.Size = UDim2.new(1, 0, 1, -270)
+	scroll.Position = UDim2.new(0, 0, 0, 228)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
-	scroll.ScrollBarThickness = 6
-	scroll.ScrollBarImageColor3 = Palette.Colors.HarborBrass
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 	scroll.ZIndex = 26
 	scroll.Parent = panel.body
+	ChunkyUI.styleScrollFrame(scroll)
+	scroll.ScrollBarImageColor3 = M.BrassGold
 
 	local listLayout = Instance.new("UIListLayout")
 	listLayout.Padding = UDim.new(0, 8)
 	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	listLayout.Parent = scroll
 
+	-- 5. Bottom Pagination Bar
 	pageBar = Instance.new("Frame")
 	pageBar.Name = "ChestPageBar"
-	pageBar.Size = UDim2.new(1, 0, 0, 34)
-	pageBar.Position = UDim2.new(0, 0, 1, -34)
+	pageBar.Size = UDim2.new(1, 0, 0, 36)
+	pageBar.Position = UDim2.new(0, 0, 1, -36)
 	pageBar.BackgroundTransparency = 1
 	pageBar.Visible = false
 	pageBar.ZIndex = 27
 	pageBar.Parent = panel.body
 
-	pagePrevBtn = ChunkyUI.createGlossyButton({
+	pagePrevBtn = ChunkyUI.createActionButton({
 		name = "PagePrevBtn",
 		text = "◀ PREV",
-		size = UDim2.fromOffset(96, 30),
+		variant = "Muted",
+		size = UDim2.fromOffset(98, 32),
 		position = UDim2.new(0, 0, 0.5, 0),
 		anchorPoint = Vector2.new(0, 0.5),
-		color = Palette.Colors.HeaderSky,
 		textSize = 13,
 		parent = pageBar,
 		zIndex = 28,
@@ -813,21 +1028,23 @@ function ChestController.Init()
 	})
 	pageInfoLbl = ChunkyUI.createLabel({
 		name = "PageInfoLbl",
-		text = "Page 1 / 1",
-		size = UDim2.new(1, -204, 1, 0),
-		position = UDim2.new(0, 102, 0, 0),
+		text = "••  Page 1 / 1  ••",
+		size = UDim2.new(1, -208, 1, 0),
+		position = UDim2.new(0, 104, 0, 0),
 		textColor = Palette.Colors.SailCream,
 		textSize = 13,
+		font = Palette.Fonts.Body,
 		parent = pageBar,
 		zIndex = 28,
+		stroke = true,
 	})
-	pageNextBtn = ChunkyUI.createGlossyButton({
+	pageNextBtn = ChunkyUI.createActionButton({
 		name = "PageNextBtn",
 		text = "NEXT ▶",
-		size = UDim2.fromOffset(96, 30),
+		variant = "Secondary",
+		size = UDim2.fromOffset(98, 32),
 		position = UDim2.new(1, 0, 0.5, 0),
 		anchorPoint = Vector2.new(1, 0.5),
-		color = Palette.Colors.HeaderSky,
 		textSize = 13,
 		parent = pageBar,
 		zIndex = 28,
@@ -851,6 +1068,8 @@ function ChestController.Init()
 			refreshChestUI(st, true)
 		else
 			-- Free ViewportFrame render targets when Chest modal is closed!
+			clearViewportChildren(chestHeroVp)
+			lastHeroChestLvl = -1
 			for key, entry in pairs(rowCache) do
 				if entry.row.Parent then
 					entry.row:Destroy()

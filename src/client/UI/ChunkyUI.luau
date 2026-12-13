@@ -11,6 +11,7 @@ local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
+local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -380,9 +381,11 @@ function ChunkyUI.applyPixelChrome(inst: GuiObject, opts: PixelChromeOpts?): UIS
 		(holder :: any).Interactable = false
 	end)
 	if isAutoSized then
-		inst:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		local function syncAutoSize()
 			holder.Size = UDim2.fromOffset(inst.AbsoluteSize.X, inst.AbsoluteSize.Y)
-		end)
+		end
+		inst:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncAutoSize)
+		task.defer(syncAutoSize)
 	end
 
 	local fills: { Frame } = {}
@@ -2725,6 +2728,52 @@ function ChunkyUI.addBrassCornerBrackets(parent: GuiObject, zIndex: number?)
 	end
 end
 
+function ChunkyUI.addMiniBrassCorners(parent: GuiObject, zIndex: number?, color: Color3?)
+	local M = Palette.HarborModal
+	local z = zIndex or (parent.ZIndex + 4)
+	local lightCol = color or M.BrassLight
+	local darkCol = M.BrassDark
+	local corners = {
+		{ pos = UDim2.fromOffset(-2, -2), anc = Vector2.new(0, 0), hx = 0, hy = 0, vx = 0, vy = 0 },
+		{ pos = UDim2.new(1, 2, 0, -2), anc = Vector2.new(1, 0), hx = 1, hy = 0, vx = 1, vy = 0 },
+		{ pos = UDim2.new(0, -2, 1, 2), anc = Vector2.new(0, 1), hx = 0, hy = 1, vx = 0, vy = 1 },
+		{ pos = UDim2.new(1, 2, 1, 2), anc = Vector2.new(1, 1), hx = 1, hy = 1, vx = 1, vy = 1 },
+	}
+	for i, c in ipairs(corners) do
+		local holder = Instance.new("Frame")
+		holder.Name = "MiniBrassCorner_" .. tostring(i)
+		holder.Size = UDim2.fromOffset(12, 12)
+		holder.Position = c.pos
+		holder.AnchorPoint = c.anc
+		holder.BackgroundTransparency = 1
+		holder.Active = false
+		holder.ZIndex = z
+		holder.Parent = parent
+
+		local hArm = Instance.new("Frame")
+		hArm.Size = UDim2.fromOffset(12, 3)
+		hArm.Position = UDim2.fromScale(c.hx, c.hy)
+		hArm.AnchorPoint = Vector2.new(c.hx, c.hy)
+		hArm.BackgroundColor3 = lightCol
+		hArm.BorderSizePixel = 0
+		hArm.Active = false
+		hArm.ZIndex = z
+		hArm.Parent = holder
+		ChunkyUI.addStroke(hArm, 1, darkCol)
+
+		local vArm = Instance.new("Frame")
+		vArm.Size = UDim2.fromOffset(3, 12)
+		vArm.Position = UDim2.fromScale(c.vx, c.vy)
+		vArm.AnchorPoint = Vector2.new(c.vx, c.vy)
+		vArm.BackgroundColor3 = lightCol
+		vArm.BorderSizePixel = 0
+		vArm.Active = false
+		vArm.ZIndex = z
+		vArm.Parent = holder
+		ChunkyUI.addStroke(vArm, 1, darkCol)
+	end
+end
+
 function ChunkyUI.createHarborModalHeader(props: {
 	parent: Instance,
 	title: string,
@@ -2882,17 +2931,26 @@ function ChunkyUI.createHarborModalHeader(props: {
 		fg.Parent = fill
 		capFill = fill
 	elseif type(props.headerBadgeText) == "string" and props.headerBadgeText ~= "" then
+		local bParams = Instance.new("GetTextBoundsParams")
+		bParams.Text = props.headerBadgeText
+		bParams.Font = Palette.Fonts.Body
+		bParams.Size = 11
+		bParams.Width = 500
+		local okB, bBounds = pcall(function()
+			return TextService:GetTextBoundsAsync(bParams)
+		end)
+		local badgeW = if okB and bBounds then math.clamp(math.ceil(bBounds.X) + 22, 72, 280) else math.clamp(#props.headerBadgeText * 7 + 22, 72, 280)
+
 		local badgePill = Instance.new("TextLabel")
 		badgePill.Name = "HeaderBadgePill"
-		badgePill.AutomaticSize = Enum.AutomaticSize.X
-		badgePill.Size = UDim2.fromOffset(0, 22)
+		badgePill.Size = UDim2.fromOffset(badgeW, 22)
 		badgePill.Position = UDim2.new(0, titleLeft + 150, 0.5, -1)
 		badgePill.AnchorPoint = Vector2.new(0, 0.5)
 		badgePill.BackgroundColor3 = Color3.fromRGB(108, 72, 34)
 		badgePill.BackgroundTransparency = 0.14
 		badgePill.BorderSizePixel = 0
 		badgePill.FontFace = Palette.Fonts.Body
-		badgePill.Text = "  " .. props.headerBadgeText .. "  "
+		badgePill.Text = props.headerBadgeText
 		badgePill.TextColor3 = Color3.fromRGB(255, 232, 168)
 		badgePill.TextSize = 11
 		badgePill.ZIndex = z + 2
@@ -2907,12 +2965,22 @@ function ChunkyUI.createHarborModalHeader(props: {
 		})
 		badgeLabel = badgePill
 
-		-- Keep badge positioned cleanly right beside dynamic title text!
+		-- Keep badge positioned cleanly right beside dynamic title text (works even while modal is hidden)!
 		local function syncBadgePos()
-			local w = math.max(90, titleLabel.TextBounds.X)
-			badgePill.Position = UDim2.new(0, titleLeft + w + 12, 0.5, -1)
+			local tParams = Instance.new("GetTextBoundsParams")
+			tParams.Text = titleLabel.Text
+			tParams.Font = titleLabel.FontFace
+			tParams.Size = titleLabel.TextSize
+			tParams.Width = 600
+			local okT, tBounds = pcall(function()
+				return TextService:GetTextBoundsAsync(tParams)
+			end)
+			local measured = if okT and tBounds then math.ceil(tBounds.X) else (#titleLabel.Text * 11)
+			local w = math.max(90, titleLabel.TextBounds.X, measured)
+			badgePill.Position = UDim2.new(0, titleLeft + w + 14, 0.5, -1)
 		end
 		titleLabel:GetPropertyChangedSignal("TextBounds"):Connect(syncBadgePos)
+		titleLabel:GetPropertyChangedSignal("Text"):Connect(syncBadgePos)
 		task.defer(syncBadgePos)
 	end
 
@@ -3454,6 +3522,7 @@ function ChunkyUI.createActionButton(props: {
 	btn.Text = ""
 	btn.ZIndex = z
 	btn.Parent = props.parent
+	btn:SetAttribute("_ActionBaseBg", pal.bg)
 
 	ChunkyUI.applyPixelChrome(btn, {
 		steps = 1,
@@ -3471,7 +3540,7 @@ function ChunkyUI.createActionButton(props: {
 		position = UDim2.fromOffset(5, 2),
 		textColor = pal.text,
 		textSize = props.textSize or 14,
-		font = Palette.Fonts.Title,
+		font = Palette.Fonts.Body,
 		parent = btn,
 		zIndex = z + 2,
 		stroke = true,
@@ -3480,12 +3549,14 @@ function ChunkyUI.createActionButton(props: {
 
 	btn.MouseEnter:Connect(function()
 		if btn.Active then
-			btn.BackgroundColor3 = btn.BackgroundColor3:Lerp(Color3.new(1, 1, 1), 0.12)
+			local baseBg = (btn:GetAttribute("_ActionBaseBg") :: Color3?) or pal.bg
+			btn.BackgroundColor3 = baseBg:Lerp(Color3.new(1, 1, 1), 0.12)
 		end
 	end)
 	btn.MouseLeave:Connect(function()
 		if btn.Active then
-			btn.BackgroundColor3 = pal.bg
+			local baseBg = (btn:GetAttribute("_ActionBaseBg") :: Color3?) or pal.bg
+			btn.BackgroundColor3 = baseBg
 		end
 	end)
 	btn.Activated:Connect(function()
@@ -3498,6 +3569,23 @@ function ChunkyUI.createActionButton(props: {
 	return btn, lbl
 end
 
+function ChunkyUI.setActionButtonVariant(btn: TextButton, variant: ActionButtonVariant, textOverride: string?)
+	local pal = ACTION_VARIANT_COLORS[variant] or ACTION_VARIANT_COLORS.Primary
+	btn:SetAttribute("_ActionBaseBg", pal.bg)
+	btn.BackgroundColor3 = pal.bg
+	local st = btn:FindFirstChildOfClass("UIStroke")
+	if st then
+		st.Color = pal.border
+	end
+	local lbl = btn:FindFirstChild("Label")
+	if lbl and lbl:IsA("TextLabel") then
+		if textOverride ~= nil then
+			lbl.Text = textOverride
+		end
+		lbl.TextColor3 = pal.text
+	end
+end
+
 function ChunkyUI.createWoodBrassPopup(props: {
 	name: string?,
 	size: UDim2,
@@ -3506,6 +3594,8 @@ function ChunkyUI.createWoodBrassPopup(props: {
 	title: string,
 	icon3D: string?,
 	badgeText: string?,
+	subtitleBadgeText: string?,
+	cautionTrim: boolean?,
 	headerHeight: number?,
 	showClose: boolean?,
 	modal: boolean?,
@@ -3544,6 +3634,32 @@ function ChunkyUI.createWoodBrassPopup(props: {
 		topInnerHighlight = true,
 	})
 	ChunkyUI.addBrassCornerBrackets(frame, z + 8)
+
+	if props.cautionTrim then
+		local segCount = 14
+		local stripeRed = Palette.Colors.CloseRed
+		local stripeGold = M.BrassGold
+		for _, edgeY in ipairs({ UDim2.fromOffset(22, 0), UDim2.new(0, 22, 1, -4) }) do
+			local strip = Instance.new("Frame")
+			strip.Name = "CautionHazardStrip"
+			strip.Size = UDim2.new(1, -44, 0, 4)
+			strip.Position = edgeY
+			strip.BackgroundTransparency = 1
+			strip.Active = false
+			strip.ZIndex = z + 7
+			strip.Parent = frame
+			for i = 0, segCount - 1 do
+				local seg = Instance.new("Frame")
+				seg.Size = UDim2.fromScale(1 / segCount, 1)
+				seg.Position = UDim2.fromScale(i / segCount, 0)
+				seg.BackgroundColor3 = if i % 2 == 0 then stripeRed else stripeGold
+				seg.BorderSizePixel = 0
+				seg.Active = false
+				seg.ZIndex = z + 7
+				seg.Parent = strip
+			end
+		end
+	end
 
 	local scale = Instance.new("UIScale")
 	scale.Scale = 1
@@ -3608,7 +3724,15 @@ function ChunkyUI.createWoodBrassPopup(props: {
 	end
 	local badgeLabel: TextLabel? = nil
 	if props.badgeText and props.badgeText ~= "" then
-		local badgeW = math.clamp(#props.badgeText * 7 + 18, 72, 148)
+		local params = Instance.new("GetTextBoundsParams")
+		params.Text = props.badgeText
+		params.Font = Palette.Fonts.Body
+		params.Size = 11
+		params.Width = 400
+		local okBounds, bounds = pcall(function()
+			return TextService:GetTextBoundsAsync(params)
+		end)
+		local badgeW = if okBounds and bounds then math.clamp(math.ceil(bounds.X) + 22, 72, 210) else math.clamp(#props.badgeText * 7 + 24, 72, 210)
 		local badgeBox = Instance.new("Frame")
 		badgeBox.Name = "HeaderBadge"
 		badgeBox.Size = UDim2.fromOffset(badgeW, 22)
@@ -3630,21 +3754,22 @@ function ChunkyUI.createWoodBrassPopup(props: {
 			text = props.badgeText,
 			size = UDim2.fromScale(1, 1),
 			textColor = Color3.fromRGB(255, 224, 128),
-			textSize = 10,
-			font = Palette.Fonts.Title,
+			textSize = 11,
+			font = Palette.Fonts.Body,
 			parent = badgeBox,
 			zIndex = z + 3,
 		})
 		titleRightReserve += badgeW + 8
 	end
 
+	local hasSubBadge = (props.subtitleBadgeText ~= nil and props.subtitleBadgeText ~= "")
 	local titleLabel = ChunkyUI.createLabel({
 		name = "PopupTitle",
 		text = props.title,
-		size = UDim2.new(1, -(titleLeft + titleRightReserve), 1, 0),
-		position = UDim2.fromOffset(titleLeft, 0),
+		size = if hasSubBadge then UDim2.new(1, -(titleLeft + titleRightReserve), 0, 24) else UDim2.new(1, -(titleLeft + titleRightReserve), 1, 0),
+		position = if hasSubBadge then UDim2.fromOffset(titleLeft, 4) else UDim2.fromOffset(titleLeft, 0),
 		textColor = Color3.new(1, 1, 1),
-		textSize = 16,
+		textSize = if hasSubBadge then 15 else 16,
 		font = Palette.Fonts.Banner,
 		xAlign = Enum.TextXAlignment.Left,
 		parent = header,
@@ -3652,6 +3777,43 @@ function ChunkyUI.createWoodBrassPopup(props: {
 		stroke = true,
 	})
 	titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
+
+	if hasSubBadge and props.subtitleBadgeText then
+		local subParams = Instance.new("GetTextBoundsParams")
+		subParams.Text = props.subtitleBadgeText
+		subParams.Font = Palette.Fonts.Body
+		subParams.Size = 10
+		subParams.Width = 400
+		local okSub, subBounds = pcall(function()
+			return TextService:GetTextBoundsAsync(subParams)
+		end)
+		local subW = if okSub and subBounds then math.clamp(math.ceil(subBounds.X) + 20, 80, 260) else math.clamp(#props.subtitleBadgeText * 7 + 20, 80, 260)
+		local subBox = Instance.new("Frame")
+		subBox.Name = "HeaderSubtitleBadge"
+		subBox.Size = UDim2.fromOffset(subW, 19)
+		subBox.Position = UDim2.fromOffset(titleLeft, 29)
+		subBox.BackgroundColor3 = Color3.fromRGB(58, 38, 18)
+		subBox.BorderSizePixel = 0
+		subBox.ZIndex = z + 2
+		subBox.Parent = header
+		ChunkyUI.applyPixelChrome(subBox, {
+			steps = 1,
+			pixelSize = Palette.UI.PixelStep,
+			bgColor = Color3.fromRGB(58, 38, 18),
+			borderColor = M.BrassGold,
+			borderTransparency = 0.22,
+		})
+		ChunkyUI.createLabel({
+			name = "SubBadgeTxt",
+			text = props.subtitleBadgeText,
+			size = UDim2.fromScale(1, 1),
+			textColor = Color3.fromRGB(255, 224, 128),
+			textSize = 10,
+			font = Palette.Fonts.Body,
+			parent = subBox,
+			zIndex = z + 3,
+		})
+	end
 
 	if props.showClose then
 		local closeBtn = Instance.new("TextButton")

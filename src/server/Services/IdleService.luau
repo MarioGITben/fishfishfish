@@ -39,6 +39,7 @@ export type OfflineCatchSummary = {
 	autoCollectFraction: number?,
 	hitCap: boolean,
 	canUpgradeCap: boolean,
+	bucketFull: boolean,
 }
 
 local IdleService = {}
@@ -135,6 +136,7 @@ function IdleService.computeOfflineCatches(
 		autoCollectActive = false,
 		hitCap = safeElapsed >= maxSeconds,
 		canUpgradeCap = clampedCapHours < 4,
+		bucketFull = freeSpace <= 0,
 	}
 end
 

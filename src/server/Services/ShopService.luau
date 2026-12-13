@@ -80,6 +80,10 @@ local function isNearOwnQuartermaster(player: Player): boolean
 	return false
 end
 
+function ShopService.isNearOwnQuartermaster(player: Player): boolean
+	return isNearOwnQuartermaster(player)
+end
+
 local function sendError(player: Player, code: string, message: string)
 	Net.get("ActionError"):FireClient(player, {
 		code = code,
@@ -239,15 +243,19 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		return true, "Upgraded to " .. bag.displayName
 	elseif category == "AutoCollectPass" then
 		if type(itemId) ~= "string" then
-			return false, "Invalid Auto-Collect pass"
+			return false, "Invalid Auto-Idle boost"
 		end
 		local pack = HarborConfig.AutoCollectPasses.ById[itemId]
 		if not pack then
-			return false, "Unknown Auto-Collect pass"
+			return false, "Unknown Auto-Idle boost"
+		end
+		if pack.isRobux == true then
+			sendError(player, "RobuxOnly", "This 12-Hour Auto-Idle Boost is purchased with Robux at your Harbor Quartermaster!")
+			return false, "Robux-only boost"
 		end
 		-- Sold exclusively at the player's own plot Harbor Quartermaster NPC!
 		if not isNearOwnQuartermaster(player) then
-			sendError(player, "GoToQuartermaster", "Walk to your plot's Harbor Quartermaster to buy Auto-Collect Passes!")
+			sendError(player, "GoToQuartermaster", "Walk to your plot's Harbor Quartermaster to buy Auto-Idle Boosts!")
 			return false, "Must be at Harbor Quartermaster"
 		end
 		local lvlOk, lvlMsg = checkLevel(player, data, "Automation", "AutoCollectCash")
@@ -257,9 +265,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		local remSec = DataService.getAutoCollectRemaining(data)
 		local maxSec = HarborConfig.AutoCollectPasses.maxDurationSeconds
 		local minBuf = HarborConfig.AutoCollectPasses.minAddBufferSeconds
+		local maxHrs = math.floor(maxSec / 3600)
 		if remSec >= (maxSec - minBuf) then
-			sendError(player, "AlreadyMaxed", "Auto-Collect Cash is already maxed at 8 hours!")
-			return false, "Already at 8-hour Auto-Collect cap"
+			sendError(player, "AlreadyMaxed", string.format("Auto-Idle Boost is already maxed at %d hours!", maxHrs))
+			return false, "Already at Auto-Idle cap"
 		end
 		-- Validate BOTH Cash and Pearls atomically before deducting either!
 		if data.money < pack.price then
@@ -277,7 +286,7 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		DataService.saveNow(player)
 		local hrs = math.floor(newRem / 3600)
 		local mins = math.floor((newRem % 3600) / 60)
-		notifyPurchase(player, "AutoCollectPass", pack.id, string.format("Auto-Collect Cash Active (%dh %02dm / 8h MAX)", hrs, mins))
+		notifyPurchase(player, "AutoCollectPass", pack.id, string.format("Auto-Idle Boost Active (%dh %02dm / %dh MAX)", hrs, mins, maxHrs))
 		return true, "Purchased " .. pack.displayName
 	elseif category == "DoubleCashPass" then
 		if type(itemId) ~= "string" then
@@ -287,6 +296,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		if not pack then
 			return false, "Unknown 2x Cash boost"
 		end
+		if DataService.hasDoubleCashPass(player) then
+			sendError(player, "AlreadyPermanent", "You already own the Permanent 2× Cash Pass!")
+			return false, "Already owns Permanent 2x Cash Pass"
+		end
 		-- Sold exclusively at the player's own plot Harbor Quartermaster Merchant!
 		if not isNearOwnQuartermaster(player) then
 			sendError(player, "GoToQuartermaster", "Walk to your plot's Harbor Quartermaster to buy 2× Cash Boosts!")
@@ -295,9 +308,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		local remSec = DataService.getDoubleCashRemaining(data)
 		local maxSec = HarborConfig.DoubleCashPasses.maxDurationSeconds
 		local minBuf = HarborConfig.DoubleCashPasses.minAddBufferSeconds
+		local maxHrs = math.floor(maxSec / 3600)
 		if remSec >= (maxSec - minBuf) then
-			sendError(player, "AlreadyMaxed", "2× Cash Boost is already maxed at the 4-hour limit!")
-			return false, "Already at 4-hour 2x Cash cap"
+			sendError(player, "AlreadyMaxed", string.format("2× Cash Boost is already maxed at the %d-hour limit!", maxHrs))
+			return false, "Already at 2x Cash cap"
 		end
 		if data.money < pack.price then
 			sendError(player, "NeedCoins", string.format("Need %s (you have %s)!", Format.money(pack.price), Format.money(data.money)))
@@ -314,7 +328,7 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		DataService.saveNow(player)
 		local hrs = math.floor(newRem / 3600)
 		local mins = math.floor((newRem % 3600) / 60)
-		notifyPurchase(player, "DoubleCashPass", pack.id, string.format("💰 2× Cash Active (%dh %02dm / 4h MAX)!", hrs, mins))
+		notifyPurchase(player, "DoubleCashPass", pack.id, string.format("💰 2× Cash Active (%dh %02dm / %dh MAX)!", hrs, mins, maxHrs))
 		return true, "Purchased " .. pack.displayName
 	elseif category == "AutoRod" then
 		local nextSpot = data.autoRods + 1

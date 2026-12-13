@@ -12,6 +12,9 @@
 |---|---|---|---|
 | `src/shared/Config/Monetization.luau` | `CallVipProductId` | `0` | Create a **Developer Product** ("Call a VIP Buyer") on Creator Dashboard and paste its numeric Product ID. |
 | `src/shared/Config/Monetization.luau` | `ExtraCounterGamePassId` | `0` | Create a **Game Pass** ("Extra Counter Slot") on Creator Dashboard and paste its numeric Game Pass ID. |
+| `src/shared/Config/Monetization.luau` | `AutoCollect12hProductId` | `0` | Create a **Developer Product** ("12-Hour Auto-Idle Boost", recommended `49 R$`) and paste its numeric Product ID. |
+| `src/shared/Config/Monetization.luau` | `DoubleCashGamePassId` | `0` | Create a **Game Pass** ("Permanent 2x Cash Pass", recommended `299 R$`) and paste its numeric Game Pass ID. |
+| `src/shared/Config/Monetization.luau` | `DoubleXpGamePassId` | `0` | Create a **Game Pass** ("Permanent 2x EXP Pass", recommended `199 R$`) and paste its numeric Game Pass ID. |
 | `src/shared/Config/Badges.luau` | `FishFood.robloxBadgeId` | `0` | *(Optional)* Create Roblox Badge for shark chomp and paste Badge ID. Leave `0` to keep in-game toast only. |
 | `src/shared/Config/Badges.luau` | `FirstVoyage.robloxBadgeId` | `0` | *(Optional)* Create Roblox Badge for reaching Coral Bay and paste Badge ID. Leave `0` to keep in-game toast only. |
 

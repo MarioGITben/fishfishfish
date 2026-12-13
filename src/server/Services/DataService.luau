@@ -26,6 +26,7 @@ local SizeTiers = require(Shared.Config.SizeTiers)
 local TitlesConfig = require(Shared.Config.Titles)
 local Progression = require(Shared.Config.Progression)
 local QuestConfig = require(Shared.Config.Quest)
+local MonetizationConfig = require(Shared.Config.Monetization)
 local PerfConfig = require(Shared.Config.PerfConfig)
 local CompassLandmarks = require(Shared.Config.CompassLandmarks)
 local StationsConfig = require(Shared.Config.Stations)
@@ -195,6 +196,8 @@ local onCoralBayByPlayer: { [Player]: boolean } = {}
 local onMythicZoneByPlayer: { [Player]: boolean } = {}
 local onMessinaStraitsByPlayer: { [Player]: boolean } = {}
 local extraCounterPassByPlayer: { [Player]: boolean } = {}
+local doubleCashPassByPlayer: { [Player]: boolean } = {}
+local doubleXpPassByPlayer: { [Player]: boolean } = {}
 local onProfileLoadedCallbacks: { (Player, PlayerData) -> () } = {}
 local onStateSyncedCallbacks: { (Player, PlayerData) -> () } = {}
 local pendingSyncByPlayer: { [Player]: boolean } = {}
@@ -1193,6 +1196,28 @@ function DataService.hasExtraCounterSlot(player: Player): boolean
 	return extraCounterPassByPlayer[player] == true
 end
 
+function DataService.setHasDoubleCashPass(player: Player, owned: boolean)
+	doubleCashPassByPlayer[player] = owned == true
+	if profiles[player] then
+		DataService.syncClient(player)
+	end
+end
+
+function DataService.hasDoubleCashPass(player: Player): boolean
+	return doubleCashPassByPlayer[player] == true
+end
+
+function DataService.setHasDoubleXpPass(player: Player, owned: boolean)
+	doubleXpPassByPlayer[player] = owned == true
+	if profiles[player] then
+		DataService.syncClient(player)
+	end
+end
+
+function DataService.hasDoubleXpPass(player: Player): boolean
+	return doubleXpPassByPlayer[player] == true
+end
+
 function DataService.getBucketCapacity(data: PlayerData): number
 	local lvl = HarborConfig.Bucket.levels[data.bucketLevel] or HarborConfig.Bucket.levels[1]
 	return lvl.capacity
@@ -1507,31 +1532,7 @@ function DataService.isAutoCollectActive(data: PlayerData, nowSec: number?): boo
 	if not Progression.isUnlocked("Automation", "AutoCollectCash", math.max(1, math.floor(tonumber(data.level) or 1))) then
 		return false
 	end
-	function DataService.discoverStation(player: Player, stationId: string): boolean
-	local st = StationsConfig.ById[stationId]
-	if not st then
-		return false
-	end
-	local data = profiles[player]
-	if not data then
-		return false
-	end
-	data.discoveredStations = data.discoveredStations or {}
-	if data.discoveredStations[stationId] == true then
-		return false
-	end
-	data.discoveredStations[stationId] = true
-	DataService.queueSave(player)
-	DataService.syncClient(player)
-	Net.get("UpgradeFeedback"):FireClient(player, {
-		category = "StationUnlock",
-		itemId = stationId,
-		displayName = string.format("🗺️ Fast Travel Unlocked: %s!", st.displayName),
-	})
-	return true
-end
-
-return DataService.getAutoCollectRemaining(data, nowSec) > 0
+	return DataService.getAutoCollectRemaining(data, nowSec) > 0
 end
 
 function DataService.grantAutoCollectDuration(data: PlayerData, addSeconds: number, nowSec: number?): number
@@ -1543,7 +1544,7 @@ function DataService.grantAutoCollectDuration(data: PlayerData, addSeconds: numb
 	return math.max(0, nextExp - now)
 end
 
--- Pure, unit-testable Timed 2x Cash Boost helpers (purchasable in Harbor Shop with Coins + Pearls, hard 4-hour stackable cap!)
+-- Pure, unit-testable Timed 2x Cash Boost helpers (purchasable at Quartermaster with Coins + Pearls, hard 3-hour stackable cap!)
 function DataService.getDoubleCashRemaining(data: PlayerData, nowSec: number?): number
 	local now = nowSec or os.time()
 	local exp = math.floor(tonumber(data.doubleCashExpiresAt) or 0)
@@ -1554,32 +1555,21 @@ function DataService.getDoubleCashRemaining(data: PlayerData, nowSec: number?): 
 	return math.min(rem, HarborConfig.DoubleCashPasses.maxDurationSeconds)
 end
 
-function DataService.isDoubleCashActive(data: PlayerData, nowSec: number?): boolean
-	function DataService.discoverStation(player: Player, stationId: string): boolean
-	local st = StationsConfig.ById[stationId]
-	if not st then
-		return false
+function DataService.isDoubleCashActive(data: PlayerData, nowSec: number?, permanentOwned: boolean?): boolean
+	if permanentOwned == true then
+		return true
 	end
-	local data = profiles[player]
-	if not data then
-		return false
-	end
-	data.discoveredStations = data.discoveredStations or {}
-	if data.discoveredStations[stationId] == true then
-		return false
-	end
-	data.discoveredStations[stationId] = true
-	DataService.queueSave(player)
-	DataService.syncClient(player)
-	Net.get("UpgradeFeedback"):FireClient(player, {
-		category = "StationUnlock",
-		itemId = stationId,
-		displayName = string.format("🗺️ Fast Travel Unlocked: %s!", st.displayName),
-	})
-	return true
+	return DataService.getDoubleCashRemaining(data, nowSec) > 0
 end
 
-return DataService.getDoubleCashRemaining(data, nowSec) > 0
+function DataService.isDoubleCashActiveForPlayer(player: Player, data: PlayerData?, nowSec: number?): boolean
+	if doubleCashPassByPlayer[player] == true then
+		return true
+	end
+	if data then
+		return DataService.getDoubleCashRemaining(data, nowSec) > 0
+	end
+	return false
 end
 
 function DataService.grantDoubleCashDuration(data: PlayerData, addSeconds: number, nowSec: number?): number
@@ -1682,6 +1672,8 @@ local function flushSyncClient(player: Player)
 		seenHints = data.seenHints,
 		lastVipCall = data.lastVipCall,
 		hasExtraCounterSlot = extraCounterPassByPlayer[player] == true,
+		hasDoubleCashPass = doubleCashPassByPlayer[player] == true,
+		hasDoubleXpPass = doubleXpPassByPlayer[player] == true,
 		nextGoal = DataService.computeNextGoal(data),
 		xp = data.xp,
 		xpNeeded = DataService.getXpForNextLevel(data.level),
@@ -1802,7 +1794,12 @@ function DataService.addXp(player: Player, amount: number): boolean
 		data.xp = 0
 		return false
 	end
-	data.xp += math.floor(amount)
+	local xpMult = if doubleXpPassByPlayer[player] == true then (MonetizationConfig.DoubleXpMultiplier or 2.0) else 1.0
+	local finalAmount = math.floor(amount * xpMult + 0.5)
+	if finalAmount <= 0 then
+		return false
+	end
+	data.xp += finalAmount
 	local prevLevel = data.level
 	local leveledUp = false
 	local coinsTotal, pearlsTotal = 0, 0
@@ -1885,6 +1882,8 @@ local function handlePlayerRemoving(player: Player)
 	onMythicZoneByPlayer[player] = nil
 	onMessinaStraitsByPlayer[player] = nil
 	extraCounterPassByPlayer[player] = nil
+	doubleCashPassByPlayer[player] = nil
+	doubleXpPassByPlayer[player] = nil
 	if data then
 		saveWithLock(userId, data, true)
 	end

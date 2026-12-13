@@ -127,7 +127,7 @@ local List: { OnboardingGuideSpec } = {
 		menuId = "Chest",
 		hintId = "TabOnboard_Chest",
 		title = "STORAGE CHEST & COURIER",
-		icon3D = "Bag",
+		icon3D = "StorageChestIcon",
 		badgeText = "BEGINNER GUIDE",
 		bullets = {
 			"Safely store rare or high-value fish away from your active carrying bag.",

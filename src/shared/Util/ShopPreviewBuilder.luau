@@ -21,6 +21,7 @@ local ChampionsPodiumModel = require(PropModels:WaitForChild("ChampionsPodium"))
 local TitleCrestModel = require(PropModels:WaitForChild("TitleCrest"))
 local FishTankStageModel = require(PropModels:WaitForChild("FishTankStage"))
 local QuestDioramaModel = require(PropModels:WaitForChild("QuestDiorama"))
+local AutoRodRigModel = require(PropModels:WaitForChild("AutoRodRig"))
 local ShopPedestalModel = require(PropModels:WaitForChild("ShopPedestal"))
 local VipCrownModel = require(PropModels:WaitForChild("VipCrown"))
 local OfflineHourglassModel = require(PropModels:WaitForChild("OfflineHourglass"))
@@ -147,7 +148,7 @@ local function buildAutoCollectPassModel(packId: string): Model
 	part(m, "SandBot", Vector3.new(0.96, 0.62, 0.96), CFrame.new(0, -0.02, 0.12), emerald, Enum.Material.Neon)
 	part(m, "SandMid", Vector3.new(0.36, 0.30, 0.36), CFrame.new(0, 0.40, 0.12), Color3.fromRGB(255, 244, 152), Enum.Material.Neon)
 	part(m, "SandTop", Vector3.new(0.96, 0.62, 0.96), CFrame.new(0, 0.82, 0.12), pearlCol, Enum.Material.Neon)
-	if packId == "AutoCollect8h" then
+	if packId == "AutoCollect8h" or packId == "AutoCollect12h" then
 		part(m, "HaloRing", Vector3.new(1.95, 0.16, 1.95), CFrame.new(0, 1.44, 0.12), Color3.fromRGB(255, 224, 92), Enum.Material.Neon)
 	end
 	return m
@@ -174,12 +175,29 @@ local function buildDoubleCashModel(packId: string): Model
 			part(m, string.format("Coin_%d_%d", idx, c), Vector3.new(0.86, 0.18, 0.86), CFrame.new(s.x, y, s.z), if c % 2 == 0 then gold else goldRim)
 		end
 	end
-	-- Emerald & gold floating 2× boost crystal prism on top
+	-- Emerald & gold floating 2x boost crystal prism on top
 	part(m, "PrismCore", Vector3.new(0.84, 0.84, 0.84), CFrame.new(0, 1.08, 0) * CFrame.Angles(math.rad(45), math.rad(45), 0), emerald, Enum.Material.Neon)
 	part(m, "PrismBand", Vector3.new(1.16, 0.22, 1.16), CFrame.new(0, 1.08, 0) * CFrame.Angles(0, math.rad(25), 0), shine, Enum.Material.Neon)
-	if packId == "DoubleCash2h" then
+	if packId == "DoubleCash2h" or packId == "DoubleCashPermanent" then
 		part(m, "CrownRing", Vector3.new(1.92, 0.16, 1.92), CFrame.new(0, 1.64, 0), gold, Enum.Material.Neon)
 	end
+	return m
+end
+
+local function buildDoubleXpModel(packId: string): Model
+	local m = Instance.new("Model")
+	m.Name = "PreviewDoubleXp_" .. packId
+	local violet = Color3.fromRGB(168, 82, 255)
+	local violetDeep = Color3.fromRGB(98, 42, 176)
+	local gold = Color3.fromRGB(255, 214, 62)
+	local cyan = Color3.fromRGB(82, 236, 255)
+
+	-- Stepped golden star-medal plinth + floating glowing violet-cyan XP crystal
+	part(m, "BaseDisc", Vector3.new(2.2, 0.34, 2.2), CFrame.new(0, -1.02, 0), violetDeep)
+	part(m, "GoldRim", Vector3.new(1.95, 0.24, 1.95), CFrame.new(0, -0.74, 0), gold, Enum.Material.Metal)
+	part(m, "XpCore", Vector3.new(1.02, 1.38, 1.02), CFrame.new(0, 0.42, 0) * CFrame.Angles(0, math.rad(45), 0), violet, Enum.Material.Neon)
+	part(m, "XpCross", Vector3.new(1.36, 0.34, 0.34), CFrame.new(0, 0.42, 0), cyan, Enum.Material.Neon)
+	part(m, "XpHalo", Vector3.new(1.92, 0.16, 1.92), CFrame.new(0, 1.48, 0), gold, Enum.Material.Neon)
 	return m
 end
 
@@ -242,7 +260,7 @@ local function buildPotionModel(potionId: string): Model
 end
 
 export type PreviewSpec = {
-	kind: "Rod" | "Bag" | "Boat" | "Net" | "OfflineCap" | "VIP" | "AutoCollect" | "DoubleCash" | "Stall" | "Bucket" | "Chest" | "Aquarium" | "Potion" | "Title" | "Station" | "Podium" | "FishTank" | "QuestDiorama",
+	kind: "Rod" | "Bag" | "Boat" | "Net" | "OfflineCap" | "VIP" | "AutoCollect" | "DoubleCash" | "DoubleXp" | "Stall" | "Bucket" | "Chest" | "Aquarium" | "Potion" | "Title" | "Station" | "Podium" | "FishTank" | "QuestDiorama" | "AutoRodRig" | "AutoRodDiorama",
 	id: string,
 	level: number?,
 	silhouette: boolean?,
@@ -293,12 +311,20 @@ function ShopPreviewBuilder.build(spec: PreviewSpec): (Model, Vector3, number)
 		return FishTankStageModel.buildWithFish(spec.id, spec.silhouette == true)
 	elseif spec.kind == "QuestDiorama" then
 		return QuestDioramaModel.build(spec.id)
+	elseif spec.kind == "AutoRodRig" then
+		return getOrBuildCached("AutoRodRig", function() return AutoRodRigModel.build() end), Vector3.new(0.58, 0.38, -0.72).Unit, 1.16
+	elseif spec.kind == "AutoRodDiorama" then
+		local lvl = math.clamp(math.floor(tonumber(spec.level) or 1), 1, 5)
+		local key = "AutoRodDiorama::" .. tostring(spec.id or "StarterRod") .. "@" .. tostring(lvl)
+		return getOrBuildCached(key, function() return AutoRodRigModel.buildDiorama(spec.id, lvl) end), Vector3.new(0.62, 0.44, -0.65).Unit, 1.14
 	elseif spec.kind == "OfflineCap" then
 		return getOrBuildCached("OfflineCap", function() return OfflineHourglassModel.build() end), Vector3.new(0.58, 0.34, -0.74).Unit, 1.18
 	elseif spec.kind == "AutoCollect" then
 		return getOrBuildCached("AutoCollect::" .. spec.id, function() return buildAutoCollectPassModel(spec.id) end), Vector3.new(0.62, 0.38, -0.74).Unit, 1.18
 	elseif spec.kind == "DoubleCash" then
 		return getOrBuildCached("DoubleCash::" .. spec.id, function() return buildDoubleCashModel(spec.id) end), Vector3.new(0.60, 0.38, -0.72).Unit, 1.20
+	elseif spec.kind == "DoubleXp" then
+		return getOrBuildCached("DoubleXp::" .. spec.id, function() return buildDoubleXpModel(spec.id) end), Vector3.new(0.56, 0.36, -0.74).Unit, 1.20
 	else
 		return getOrBuildCached("VIP", function() return VipCrownModel.build() end), Vector3.new(0.58, 0.42, -0.72).Unit, 1.18
 	end

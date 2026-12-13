@@ -35,10 +35,10 @@
 
 | UI Need | Canonical Shared Factory | File |
 |---|---|---|
-| **Full Tabbed Modal** (`Bag`, `Shop`, `Index`, `Quests`, `CatchFilter`, `Settings`, `Daily`, `AutoRods`, `Leaderboard`, `Teleport`) | `SidePanel.create({ theme = "WoodBrass", ... })` | [SidePanel.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/SidePanel.luau) |
+| **Full Tabbed Modal** (`Bag`, `Shop`, `Index`, `Quests`, `CatchFilter`, `Settings`, `Daily`, `AutoRods`, `Chest`, `Leaderboard`, `Teleport`) | `SidePanel.create({ theme = "WoodBrass", ... })` | [SidePanel.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/SidePanel.luau) |
 | **Left Icon Tab Rail Button** | `ChunkyUI.createLeftNavTab(props)` | [ChunkyUI.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/ChunkyUI.luau) |
-| **Celebration / Dialog / Alert Popup** (`CatchPopup`, `LevelUp`, `RewardClaim`, `Offline`, `Shark`, `RareSaleGuard`, `Confirm`) | `ChunkyUI.createWoodBrassPopup(props)` | [ChunkyUI.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/ChunkyUI.luau) |
-| **Semantic Stepped-Pixel Button** (`"Primary"` / `"Gold"` / `"Secondary"` / `"Danger"` / `"Muted"`) | `ChunkyUI.createActionButton(props)` | [ChunkyUI.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/ChunkyUI.luau) |
+| **Celebration / Dialog / Alert Popup** (`CatchPopup`, `LevelUp`, `RewardClaim`, `Offline`, `Shark`, `RareSaleGuard`, `Confirm`) | `ChunkyUI.createWoodBrassPopup(props)` (supports `subtitleBadgeText`, `cautionTrim`) | [ChunkyUI.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/ChunkyUI.luau) |
+| **Semantic Stepped-Pixel Button** (`"Primary"` / `"Gold"` / `"Secondary"` / `"Danger"` / `"Muted"`) | `ChunkyUI.createActionButton(props)` + `ChunkyUI.setActionButtonVariant(...)` | [ChunkyUI.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/ChunkyUI.luau) |
 | **Stepped-Pixel Draggable Slider** (`SFX`, `Music`, `Steer Sensitivity`) | `ChunkyUI.createPixelSlider(props)` | [ChunkyUI.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/ChunkyUI.luau) |
 | **Toast / Notification Banner** (gameplay feedback, errors, catches) | `ToastQueue.push(item)` (built with `ChunkyUI.createToastRibbon`) | [ToastQueue.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/ToastQueue.luau) |
 | **Inspector Stat Tile** (2×2 or 2×3 grids) | `ChunkyUI.createInspectorStatTile(props)` | [ChunkyUI.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/ChunkyUI.luau) |
@@ -64,6 +64,7 @@ local pop = ChunkyUI.createWoodBrassPopup({
 	onClose = hideFn,
 })
 -- Mount content inside pop.body, tint dynamically with pop.setAccentColor(col), animate with pop.popIn(fitScale)
+-- Use ChunkyUI.addMiniBrassCorners(card) for inner showcase card brackets
 ```
 
 ### Semantic Action Button (`ChunkyUI.createActionButton`)

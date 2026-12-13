@@ -1544,6 +1544,8 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			{ kind = "Net", id = "HarborTrawlNet" },
 			{ kind = "OfflineCap", id = "3" },
 			{ kind = "VIP", id = "CallVip" },
+			{ kind = "AutoRodRig", id = "1" },
+			{ kind = "AutoRodDiorama", id = "StarterRod", level = 1 },
 		}
 		for _, sp in ipairs(specs) do
 			local m = ShopPreviewBuilder.build(sp)
@@ -1605,29 +1607,33 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(SharkService.isInMythicZoneWater(Vector3.new(190, 0.5, 760), false, true) == false, "Must be safe on Solid Land")
 		assert(SharkService.isInMythicZoneWater(Vector3.new(190, 6.0, 760), false, false) == false, "Must be safe at deck elevation Y >= 2.6")
 
-		-- 2. Timed Auto-Collect Cash passes config (Cash + Pearls, 1h / 4h / 8h, hard 8h cap)
+		-- 2. Timed Auto-Idle Boosts config (1h/4h Cash+Pearls, 12h Robux, hard 12h cap)
 		local acCfg = HarborConfig.AutoCollectPasses
-		assert(acCfg.maxDurationSeconds == 28800, "Max Auto-Collect cap must be 8 hours (28800s)")
-		assert(#acCfg.Packs == 3, "Expected 3 timed Auto-Collect packs (1h, 4h, 8h)")
+		assert(acCfg.maxDurationSeconds == 43200, "Max Auto-Idle cap must be 12 hours (43200s)")
+		assert(#acCfg.Packs == 3, "Expected 3 timed Auto-Idle packs (1h, 4h, 12h)")
 		for _, pk in ipairs(acCfg.Packs) do
-			assert(pk.price > 0 and pk.pearlCost > 0, pk.id .. " must require BOTH Cash and Pearls")
+			if pk.isRobux then
+				assert(pk.id == "AutoCollect12h" and pk.price == 0 and pk.pearlCost == 0, "12h Auto-Idle must be Robux-only")
+			else
+				assert(pk.price > 0 and pk.pearlCost > 0, pk.id .. " must require BOTH Cash and Pearls")
+			end
 		end
 
-		-- 3. Timed Auto-Collect is INACTIVE even at Lv.20 until time is purchased, and stacks strictly up to 8h cap!
+		-- 3. Timed Auto-Idle is INACTIVE even at Lv.20 until time is purchased, and stacks strictly up to 12h cap!
 		local nowSec = 1_700_000_000
 		local d = DataService.createDefaultData()
 		d.level = 20
 		assert(DataService.isAutoCollectActive(d, nowSec) == false, "Lv.20 without purchased time must NOT have free Auto-Collect")
 		local rem1 = DataService.grantAutoCollectDuration(d, 3600, nowSec)
 		assert(rem1 == 3600 and DataService.isAutoCollectActive(d, nowSec) == true, "1h purchase must activate Auto-Collect")
-		local remCapped = DataService.grantAutoCollectDuration(d, 36000, nowSec)
-		assert(remCapped == 28800, "Stacked Auto-Collect must strictly cap at 8h (28800s), got " .. tostring(remCapped))
-		assert(DataService.isAutoCollectActive(d, nowSec + 28801) == false, "Auto-Collect must expire cleanly after 8h")
+		local remCapped = DataService.grantAutoCollectDuration(d, 50000, nowSec)
+		assert(remCapped == 43200, "Stacked Auto-Idle must strictly cap at 12h (43200s), got " .. tostring(remCapped))
+		assert(DataService.isAutoCollectActive(d, nowSec + 43201) == false, "Auto-Idle must expire cleanly after 12h")
 
-		-- 4. Reconcile preserves autoCollectExpiresAt & 3D AutoCollect preview builds cleanly
+		-- 4. Reconcile preserves autoCollectExpiresAt & 3D AutoCollect12h preview builds cleanly
 		local rec = DataService.reconcile({ schemaVersion = 7, autoCollectExpiresAt = nowSec + 7200 })
 		assert(rec.autoCollectExpiresAt == nowSec + 7200, "Reconcile must preserve autoCollectExpiresAt")
-		local prevModel = ShopPreviewBuilder.build({ kind = "AutoCollect", id = "AutoCollect8h" })
+		local prevModel = ShopPreviewBuilder.build({ kind = "AutoCollect", id = "AutoCollect12h" })
 		assert(prevModel ~= nil and #prevModel:GetDescendants() >= 5, "AutoCollect 3D preview must build cleanly")
 		prevModel:Destroy()
 	end)
@@ -1977,15 +1983,17 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert((sc3.uncommonChance or 0) > 0 and (sc5.rareChance or 0) > 0, "Scoop Lv.3+ must roll Uncommon and Lv.5 must roll Rare")
 		assert(DailyRewards.Days[1].cash >= 250, "Day 1 Daily Reward cash must be buffed")
 
-		-- 2x Cash Boost stacking + 4-hour hard cap
+		-- 2x Cash Boost stacking + 3-hour hard cap + Permanent Pass override
 		local cfg = HarborConfig.DoubleCashPasses
-		assert(cfg.multiplier == 2.0 and cfg.maxDurationSeconds == 4 * 3600, "2x Cash config must define 2.0x multiplier and 4h cap")
+		assert(cfg.multiplier == 2.0 and cfg.maxDurationSeconds == 3 * 3600, "2x Cash config must define 2.0x multiplier and 3h cap")
+		assert(#cfg.Packs == 1 and cfg.Packs[1].id == "DoubleCash1h" and cfg.Packs[1].price == 20000 and cfg.Packs[1].pearlCost == 6, "2x Cash must only have 1h boost at $20K + 6 Pearls")
 		local rec = DataService.reconcile({ schemaVersion = 7, doubleCashExpiresAt = 0 })
 		assert(DataService.isDoubleCashActive(rec, 1000) == false, "Inactive 2x Cash must return false")
-		local rem1 = DataService.grantDoubleCashDuration(rec, 1800, 1000)
-		assert(rem1 == 1800 and DataService.isDoubleCashActive(rec, 1000) == true, "30m 2x Cash pack must activate cleanly")
+		assert(DataService.isDoubleCashActive(rec, 1000, true) == true, "Permanent 2x Cash Pass must always return true")
+		local rem1 = DataService.grantDoubleCashDuration(rec, 3600, 1000)
+		assert(rem1 == 3600 and DataService.isDoubleCashActive(rec, 1000) == true, "1h 2x Cash boost must activate cleanly")
 		local rem2 = DataService.grantDoubleCashDuration(rec, 5 * 3600, 1000)
-		assert(rem2 == cfg.maxDurationSeconds, "2x Cash duration must clamp strictly at 4h MAX")
+		assert(rem2 == cfg.maxDurationSeconds, "2x Cash duration must clamp strictly at 3h MAX")
 	end)
 
 	test("Unified Tug-of-War Reeling Guaranteed Catch & Tapered Boat Decks + Stripped Preview Cache", function()
@@ -2008,9 +2016,13 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(yachtPrev:FindFirstChildWhichIsA("Light", true) == nil, "Stripped boat preview must have zero Lights")
 		yachtPrev:Destroy()
 
-		local dcPrev = ShopPreviewBuilder.build({ kind = "DoubleCash", id = "DoubleCash2h" })
+		local dcPrev = ShopPreviewBuilder.build({ kind = "DoubleCash", id = "DoubleCashPermanent" })
 		assert(#dcPrev:GetChildren() >= 8, "DoubleCash preview model must build coin stacks + prism")
 		dcPrev:Destroy()
+
+		local dxpPrev = ShopPreviewBuilder.build({ kind = "DoubleXp", id = "DoubleXpPermanent" })
+		assert(#dxpPrev:GetChildren() >= 4, "DoubleXp preview model must build medal + prism")
+		dxpPrev:Destroy()
 
 		-- Watertight tapered deck WedgeParts across all 5 boats
 		for _, boatId in ipairs({ "Rowboat", "Motorboat", "Trawler", "SolarYacht", "RoyalSchooner" }) do
@@ -2081,7 +2093,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		testIcon:Destroy()
 
 		local ids = HudIconBuilder.getAllIds()
-		assert(#ids >= 48, "Expected >= 48 HudIconBuilder IDs (44 modular + 4 legacy aliases), got " .. tostring(#ids))
+		assert(#ids >= 50, "Expected >= 50 HudIconBuilder IDs (46 modular + 4 legacy aliases), got " .. tostring(#ids))
 		local requiredModular = {
 			"Bag",
 			"Index",
@@ -2127,6 +2139,8 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			"DailyMissionClock",
 			"BountyFlameTarget",
 			"MissionCrate",
+			"WarningTriangle",
+			"StorageChestIcon",
 		}
 		local idSet: { [string]: boolean } = {}
 		for _, id in ipairs(ids) do
@@ -3015,8 +3029,9 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			{ kind = "OfflineCap", id = "3" },
 			{ kind = "Rod", id = "StarterRod", level = 1 },
 			{ kind = "VIP", id = "CallVip" },
-			{ kind = "AutoCollect", id = "AutoCollect2h" },
-			{ kind = "DoubleCash", id = "DoubleCash30m" },
+			{ kind = "AutoCollect", id = "AutoCollect12h" },
+			{ kind = "DoubleCash", id = "DoubleCash1h" },
+			{ kind = "DoubleXp", id = "DoubleXpPermanent" },
 		}) do
 			local mounted = ShopPreviewBuilder.buildWithPedestal(spec :: any)
 			assert(mounted ~= nil and mounted:IsA("Model"), "buildWithPedestal must return a Model for " .. spec.kind)
