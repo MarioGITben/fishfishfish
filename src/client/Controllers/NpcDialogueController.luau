@@ -3,7 +3,7 @@
 -- Client-side Wood-and-Brass Story NPC Dialogue UI:
 -- • Stepped MagicaVoxel pixel borders + brass corners + live 3D NPC portrait with talking bob
 -- • Smart auto-pagination for long NPC wording + dedicated NEXT ▶ / ◀ / DONE buttons & [Space] skip/advance
--- • One-tap 📍 TRACK button, Claim Quest & Messina Export Desk actions + floating quest markers ('!' / '★')
+-- • Claim Quest & Messina Export Desk actions + floating quest markers ('!' / '★')
 
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -38,7 +38,6 @@ local questLineLbl: TextLabel
 local pagePillLbl: TextLabel
 local prevPageBtn: TextButton
 local nextBtn: TextButton
-local trackBtn: TextButton
 local actionBtn: TextButton
 local exportBtn: TextButton
 local modalScale: UIScale
@@ -620,8 +619,6 @@ local function openDialogue(npcId: string)
 		actionBtn.Visible = false
 	end
 
-	trackBtn.Visible = (claimKind == nil and qSymbol == "!" and type(qTarget) == "string" and qTarget ~= "")
-
 	local cqIdx = math.max(1, math.floor(tonumber(st and st.companyQuestIndex) or 1))
 	exportBtn.Visible = (npcId == "DirectorLorenzo") and (cqIdx >= 3)
 
@@ -924,25 +921,6 @@ function NpcDialogueController.Init()
 		end,
 	})
 	actionBtn.Visible = false
-
-	trackBtn = ChunkyUI.createGlossyButton({
-		name = "TrackDialogueQuestBtn",
-		text = "📍 TRACK",
-		size = UDim2.fromOffset(102, 32),
-		position = UDim2.new(1, -130, 1, -12),
-		anchorPoint = Vector2.new(1, 1),
-		color = Palette.Colors.HeaderSky,
-		textSize = 12,
-		parent = modalCard,
-		zIndex = 33,
-		onClick = function()
-			if activeQuestTarget and activeQuestTarget ~= "" then
-				QuestController.showCustomGuide(activeQuestTarget, activeQuestPrompt or "Follow the harbor guide beam!", Palette.Colors.HeaderSky)
-			end
-			closeDialogue()
-		end,
-	})
-	trackBtn.Visible = false
 
 	exportBtn = ChunkyUI.createGlossyButton({
 		name = "MessinaExportBtn",

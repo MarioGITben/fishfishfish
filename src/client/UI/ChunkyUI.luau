@@ -16,6 +16,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local AudioConfig = require(Shared.Config.Audio)
 local Palette = require(Shared.Config.Palette)
 local PerfConfig = require(Shared.Config.PerfConfig)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
@@ -245,7 +246,7 @@ local function playUiClick()
 	lastUiClickAt = now
 	pcall(function()
 		local s = Instance.new("Sound")
-		s.SoundId = "rbxassetid://74354585591493"
+		s.SoundId = AudioConfig.Sfx.UiClick
 		s.Volume = 0.24
 		s.PlaybackSpeed = 1.06 + (math.random() - 0.5) * 0.06
 		attachSfxGroup(s)
@@ -270,9 +271,9 @@ local function playUiHover()
 	lastUiHoverAt = now
 	pcall(function()
 		local s = Instance.new("Sound")
-		s.SoundId = "rbxassetid://92708987611847"
+		s.SoundId = AudioConfig.Sfx.UiHover
 		s.Volume = 0.08
-		s.PlaybackSpeed = 1.08 + (math.random() - 0.5) * 0.05
+		s.PlaybackSpeed = 1.48 + (math.random() - 0.5) * 0.05
 		attachSfxGroup(s)
 		s.Parent = SoundService
 		s:Play()
@@ -3623,8 +3624,23 @@ function ChunkyUI.createWoodBrassPopup(props: {
 	frame.AnchorPoint = props.anchorPoint or Vector2.new(0.5, 0.5)
 	frame.BackgroundColor3 = M.FrameBg
 	frame.BorderSizePixel = 0
+	frame.Active = true
 	frame.ZIndex = z
 	frame.Parent = props.parent
+
+	if props.modal ~= false then
+		local popupSink = Instance.new("TextButton")
+		popupSink.Name = "_PopupClickSink"
+		popupSink.Size = UDim2.fromScale(1, 1)
+		popupSink.BackgroundTransparency = 1
+		popupSink.BorderSizePixel = 0
+		popupSink.Text = ""
+		popupSink.AutoButtonColor = false
+		popupSink.Active = true
+		popupSink.Selectable = false
+		popupSink.ZIndex = z
+		popupSink.Parent = frame
+	end
 
 	local outerStroke = ChunkyUI.applyPixelChrome(frame, {
 		steps = 2,

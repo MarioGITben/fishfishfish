@@ -173,6 +173,20 @@ function SidePanel.create(props: {
 		animTarget = panel
 	end
 
+	-- Prevent clicks on non-button space inside the modal from leaking through to backdrop.MouseButton1Click
+	panel.Active = true
+	local clickSink = Instance.new("TextButton")
+	clickSink.Name = "_PanelClickSink"
+	clickSink.Size = UDim2.fromScale(1, 1)
+	clickSink.BackgroundTransparency = 1
+	clickSink.BorderSizePixel = 0
+	clickSink.Text = ""
+	clickSink.AutoButtonColor = false
+	clickSink.Active = true
+	clickSink.Selectable = false
+	clickSink.ZIndex = panel.ZIndex
+	clickSink.Parent = panel
+
 	local panelScale = Instance.new("UIScale")
 	panelScale.Scale = 1
 	panelScale.Parent = animTarget

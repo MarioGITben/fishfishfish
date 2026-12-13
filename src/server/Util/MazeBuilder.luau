@@ -221,13 +221,13 @@ local function buildOuterPerimeterShell(container: Instance, cfg: any, wallCol: 
 	local totalD = cfg.rows * cs
 	local wh = cfg.wallHeight
 	local origin: Vector3 = cfg.origin
-	local shellH = wh + 10
-	local shellY = origin.Y + (wh * 0.5) + 1.0
+	-- Cap perimeter shell top strictly 0.08 st BELOW MazeCeiling bottom (origin.Y + wh - 0.20) to prevent any coplanar Z-fighting!
+	local shellBottomY = origin.Y - 4.0
+	local shellTopY = origin.Y + wh - 0.28
+	local miterShellH = shellTopY - shellBottomY
+	local miterShellY = shellBottomY + miterShellH * 0.5
 	local entCol = cfg.entranceCell.col
 
-	-- North, West, East 8-stud solid perimeter walls (mitered corners & -0.06 st top clearance below MazeCeiling)
-	local miterShellH = shellH - 0.12
-	local miterShellY = shellY - 0.06
 	mkBlock(container, "OuterShell_N", Vector3.new(totalW + 16, miterShellH, 8), CFrame.new(origin.X + totalW * 0.5, miterShellY, origin.Z - 4), wallCol, wallMat, true)
 	mkBlock(container, "OuterShell_W", Vector3.new(8, miterShellH, totalD), CFrame.new(origin.X - 4, miterShellY, origin.Z + totalD * 0.5), wallCol, wallMat, true)
 	mkBlock(container, "OuterShell_E", Vector3.new(8, miterShellH, totalD), CFrame.new(origin.X + totalW + 4, miterShellY, origin.Z + totalD * 0.5), wallCol, wallMat, true)
@@ -241,8 +241,10 @@ local function buildOuterPerimeterShell(container: Instance, cfg: any, wallCol: 
 	if rightW > 0 then
 		mkBlock(container, "OuterShell_SE", Vector3.new(rightW + 8, miterShellH, 8), CFrame.new(origin.X + totalW - rightW * 0.5 + 4, miterShellY, origin.Z + totalD + 4), wallCol, wallMat, true)
 	end
-	-- Top lintel above entrance (+0.06 st clearance above MazeCeiling bottom & inset width)
-	mkBlock(container, "OuterShell_EntranceLintel", Vector3.new(cs - 0.12, 7.88, 8), CFrame.new(origin.X + (entCol - 0.5) * cs, origin.Y + wh + 4.06, origin.Z + totalD + 4), wallCol, wallMat, true)
+	-- Top lintel above entrance (+0.08 st clearance above MazeCeiling top & inset width)
+	local lintelBottomY = origin.Y + wh + 2.48
+	local lintelH = 5.4
+	mkBlock(container, "OuterShell_EntranceLintel", Vector3.new(cs - 0.16, lintelH, 8), CFrame.new(origin.X + (entCol - 0.5) * cs, lintelBottomY + lintelH * 0.5, origin.Z + totalD + 4), wallCol, wallMat, true)
 end
 
 local function buildGridWallsAndFloors(
@@ -267,8 +269,9 @@ local function buildGridWallsAndFloors(
 	local centerZ = origin.Z + totalD * 0.5
 	local pitCells: { [string]: boolean } = cfg.PitCells or {}
 
-	-- 6-stud thick MazeCeiling with +16 overhang so third-person camera never clips to sky
-	mkBlock(container, "MazeCeiling", Vector3.new(totalW + 16, 6.0, totalD + 16), CFrame.new(centerX, origin.Y + wh + 3.0, centerZ), ceilCol, wallMat, true)
+	-- 2.6-stud thick MazeCeiling dropped 0.20 st below Cave cap / Lava rock (0.00 coplanar faces!)
+	local ceilBottomY = origin.Y + wh - 0.20
+	mkBlock(container, "MazeCeiling", Vector3.new(totalW + 15.84, 2.6, totalD + 15.84), CFrame.new(centerX, ceilBottomY + 1.3, centerZ), ceilCol, wallMat, true)
 	buildOuterPerimeterShell(container, cfg, wallCol, wallMat)
 
 	-- Merged Floor slabs (skipping pitCells so real pits open beneath CollapseTiles!)
@@ -284,17 +287,18 @@ local function buildGridWallsAndFloors(
 		applyGrainTexture(fSlab, texCol, texTrans, 12, { Enum.NormalId.Top })
 	end
 
-	-- Merged Interior Wall blocks
+	-- Merged Interior Wall blocks (embed top 0.16 st into MazeCeiling: zero coplanar Z-fighting & zero light leaks!)
 	local wallRects = buildMergedRects(cols, rows, function(c, r)
 		local ch = string.sub(cfg.grid[r], c, c)
 		return not isCharOpen(ch)
 	end)
+	local embedWallH = wh - 0.04
 	for idx, rect in ipairs(wallRects) do
 		local w = rect.w * cs
 		local d = rect.h * cs
 		local x = origin.X + (rect.c1 - 1) * cs + w * 0.5
 		local z = origin.Z + (rect.r1 - 1) * cs + d * 0.5
-		local wall = mkBlock(container, "MazeWall_" .. idx, Vector3.new(w, wh, d), CFrame.new(x, origin.Y + wh * 0.5, z), wallCol, wallMat, true)
+		local wall = mkBlock(container, "MazeWall_" .. idx, Vector3.new(w, embedWallH, d), CFrame.new(x, origin.Y + embedWallH * 0.5, z), wallCol, wallMat, true)
 		applyGrainTexture(wall, texCol, texTrans, 10, { Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right })
 	end
 
@@ -310,7 +314,7 @@ local function buildGridWallsAndFloors(
 						container,
 						string.format("EmberSconce_%d_%d", c, r),
 						Vector3.new(1.2, 0.35, 1.2),
-						CFrame.new(cellPos.X, origin.Y + wh - 0.25, cellPos.Z),
+						CFrame.new(cellPos.X, ceilBottomY - 0.25, cellPos.Z),
 						Color3.fromRGB(255, 138, 48),
 						Enum.Material.Neon,
 						false
@@ -344,11 +348,12 @@ local function buildGateDoor(
 ): BuiltDoor
 	local cs = cfg.cellSize
 	local wh = cfg.wallHeight
-	local pos = MazeConfig.cellToWorld(cfg.origin, cs, gateDef.cell.col, gateDef.cell.row, wh * 0.5)
+	local doorH = wh - 0.28
+	local pos = MazeConfig.cellToWorld(cfg.origin, cs, gateDef.cell.col, gateDef.cell.row, doorH * 0.5)
 	local ew = isCorridorEastWest(cfg, gateDef.cell.col, gateDef.cell.row)
 	local closedCF = if ew then CFrame.new(pos) * CFrame.Angles(0, math.rad(90), 0) else CFrame.new(pos)
 
-	local door = mkBlock(parent, "MazeDoor_" .. gateDef.id, Vector3.new(cs - 0.10, wh - 0.08, 2.4), closedCF, doorColor, Enum.Material.Slate, true)
+	local door = mkBlock(parent, "MazeDoor_" .. gateDef.id, Vector3.new(cs - 0.10, doorH, 2.4), closedCF, doorColor, Enum.Material.Slate, true)
 	door:SetAttribute("MazeId", mazeId)
 	door:SetAttribute("GateId", gateDef.id)
 	door:SetAttribute("ClosedY", closedCF.Position.Y)
@@ -440,12 +445,12 @@ function MazeBuilder.buildVolcano(out: BuiltMazeData): Folder?
 		0.72
 	)
 
-	-- Entrance Vestibule Collar sealing Z=-5373.9..-5368.9 into VolcanoEntryTunnel (0.06 st clear of MazeFloor/OuterShell)
+	-- Entrance Vestibule Collar sealing Z=-5373.9..-5368.9 into VolcanoEntryTunnel (0.08 st clear of MazeFloor/OuterShell/MazeCeiling)
 	local entPos = MazeConfig.cellToWorld(vCfg.origin, vCfg.cellSize, vCfg.entranceCell.col, vCfg.entranceCell.row, 0)
-	mkBlock(vFolder, "VestibuleFloor", Vector3.new(vCfg.cellSize - 0.12, 2.0, 5.0), CFrame.new(entPos.X, vCfg.origin.Y - 1.0, -5371.4), Color3.fromRGB(28, 26, 32), Enum.Material.Slate, true)
-	mkBlock(vFolder, "VestibuleCeil", Vector3.new(vCfg.cellSize + 7.8, 3.8, 5.0), CFrame.new(entPos.X, vCfg.origin.Y + vCfg.wallHeight + 1.9, -5371.4), Color3.fromRGB(22, 20, 26), Enum.Material.Basalt, true)
-	mkBlock(vFolder, "VestibuleCheekL", Vector3.new(3.0, vCfg.wallHeight + 3.8, 5.0), CFrame.new(entPos.X - vCfg.cellSize * 0.5 - 1.56, vCfg.origin.Y + vCfg.wallHeight * 0.5, -5371.4), Color3.fromRGB(36, 32, 38), Enum.Material.Basalt, true)
-	mkBlock(vFolder, "VestibuleCheekR", Vector3.new(3.0, vCfg.wallHeight + 3.8, 5.0), CFrame.new(entPos.X + vCfg.cellSize * 0.5 + 1.56, vCfg.origin.Y + vCfg.wallHeight * 0.5, -5371.4), Color3.fromRGB(36, 32, 38), Enum.Material.Basalt, true)
+	mkBlock(vFolder, "VestibuleFloor", Vector3.new(vCfg.cellSize - 0.16, 2.0, 4.84), CFrame.new(entPos.X, vCfg.origin.Y - 1.0, -5371.4), Color3.fromRGB(28, 26, 32), Enum.Material.Slate, true)
+	mkBlock(vFolder, "VestibuleCeil", Vector3.new(vCfg.cellSize + 7.8, 2.4, 4.84), CFrame.new(entPos.X, vCfg.origin.Y + vCfg.wallHeight + 1.08, -5371.4), Color3.fromRGB(22, 20, 26), Enum.Material.Basalt, true)
+	mkBlock(vFolder, "VestibuleCheekL", Vector3.new(3.0, vCfg.wallHeight - 0.28, 4.84), CFrame.new(entPos.X - vCfg.cellSize * 0.5 - 1.58, vCfg.origin.Y + (vCfg.wallHeight - 0.28) * 0.5, -5371.4), Color3.fromRGB(36, 32, 38), Enum.Material.Basalt, true)
+	mkBlock(vFolder, "VestibuleCheekR", Vector3.new(3.0, vCfg.wallHeight - 0.28, 4.84), CFrame.new(entPos.X + vCfg.cellSize * 0.5 + 1.58, vCfg.origin.Y + (vCfg.wallHeight - 0.28) * 0.5, -5371.4), Color3.fromRGB(36, 32, 38), Enum.Material.Basalt, true)
 
 	-- Central Conduit Core
 	local corePos = MazeConfig.cellToWorld(vCfg.origin, vCfg.cellSize, vCfg.conduitCoreCell.col, vCfg.conduitCoreCell.row, 0)
@@ -645,12 +650,12 @@ function MazeBuilder.buildMountain(out: BuiltMazeData): Folder?
 		0.74
 	)
 
-	-- Entrance Vestibule Collar sealing Z=-4387.3..-4380.9 into SicilyFramedEntrance (0.06 st clear of MazeFloor/OuterShell)
+	-- Entrance Vestibule Collar sealing Z=-4387.3..-4380.9 into SicilyFramedEntrance (0.08 st clear of MazeFloor/OuterShell/MazeCeiling)
 	local entPos = MazeConfig.cellToWorld(mCfg.origin, mCfg.cellSize, mCfg.entranceCell.col, mCfg.entranceCell.row, 0)
-	mkBlock(mFolder, "VestibuleFloor", Vector3.new(mCfg.cellSize - 0.12, 2.0, 6.4), CFrame.new(entPos.X, mCfg.origin.Y - 1.0, -4384.1), Color3.fromRGB(96, 108, 102), Enum.Material.Cobblestone, true)
-	mkBlock(mFolder, "VestibuleCeil", Vector3.new(27.8, 3.8, 6.4), CFrame.new(entPos.X, mCfg.origin.Y + mCfg.wallHeight + 1.9, -4384.1), Color3.fromRGB(78, 86, 98), Enum.Material.Limestone, true)
-	mkBlock(mFolder, "VestibuleCheekL", Vector3.new(4.0, mCfg.wallHeight + 3.8, 6.4), CFrame.new(entPos.X - mCfg.cellSize * 0.5 - 2.06, mCfg.origin.Y + mCfg.wallHeight * 0.5, -4384.1), Color3.fromRGB(114, 122, 134), Enum.Material.Limestone, true)
-	mkBlock(mFolder, "VestibuleCheekR", Vector3.new(4.0, mCfg.wallHeight + 3.8, 6.4), CFrame.new(entPos.X + mCfg.cellSize * 0.5 + 2.06, mCfg.origin.Y + mCfg.wallHeight * 0.5, -4384.1), Color3.fromRGB(114, 122, 134), Enum.Material.Limestone, true)
+	mkBlock(mFolder, "VestibuleFloor", Vector3.new(mCfg.cellSize - 0.16, 2.0, 6.24), CFrame.new(entPos.X, mCfg.origin.Y - 1.0, -4384.1), Color3.fromRGB(96, 108, 102), Enum.Material.Cobblestone, true)
+	mkBlock(mFolder, "VestibuleCeil", Vector3.new(27.8, 2.4, 6.24), CFrame.new(entPos.X, mCfg.origin.Y + mCfg.wallHeight + 1.08, -4384.1), Color3.fromRGB(78, 86, 98), Enum.Material.Limestone, true)
+	mkBlock(mFolder, "VestibuleCheekL", Vector3.new(4.0, mCfg.wallHeight - 0.28, 6.24), CFrame.new(entPos.X - mCfg.cellSize * 0.5 - 2.08, mCfg.origin.Y + (mCfg.wallHeight - 0.28) * 0.5, -4384.1), Color3.fromRGB(114, 122, 134), Enum.Material.Limestone, true)
+	mkBlock(mFolder, "VestibuleCheekR", Vector3.new(4.0, mCfg.wallHeight - 0.28, 6.24), CFrame.new(entPos.X + mCfg.cellSize * 0.5 + 2.08, mCfg.origin.Y + (mCfg.wallHeight - 0.28) * 0.5, -4384.1), Color3.fromRGB(114, 122, 134), Enum.Material.Limestone, true)
 
 	local mEntryPos = MazeConfig.cellToWorld(mCfg.origin, mCfg.cellSize, mCfg.entranceCell.col, mCfg.entranceCell.row - 1, 0)
 	MazeProps.buildEntranceLoreTablet(CFrame.new(mEntryPos + Vector3.new(-4.8, 0, 2.5)), "Mountain", mFolder)

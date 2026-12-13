@@ -29,6 +29,8 @@ flowchart TD
 - `companyQuestProgress` (`{ [string]: number }`): Per-contract progress counters keyed by `CompanyQuest.id`.
 - `talkedNpcs` (`{ [string]: boolean }`): Tracks Story NPCs spoken to while connected to an active unlocked questline.
 - `acceptedChapters` (`{ [string]: boolean }`): **Two-Phase Chapter Gate** — tracks which Story/Company chapters have had their Phase 1 NPC Briefing completed (auto-migrated for active in-progress chapters; Ch.14 honors prior `volcanoMazeClears >= 1` once Sofia is spoken to).
+- **Chapter Subsections (`QuestConfig.getChapterSubSteps`)**: Multi-step Story & Company chapters automatically render indented collapsible subsection cards (`Ch.9 → Ch.9.1 Briefing, Ch.9.2 Objective`, auto-expanded for the active chapter with `▼ / ▶` toggle; extensible via optional `subSteps` arrays).
+- **Pure-Exploration Quest UX**: All NPC/Waypoint/Daily/Bounty `"TALK TO NPC"`, `"TRACK"`, and `"📍 TRACK"` helper buttons are removed outside the 5-step Starter Tutorial so players explore islands organically.
 - `missions` / `missionCompletions` / `dailyMissionDay` / `dailyAllMissionsBonusClaimed`: Daily repeatable missions (`MaxDailyRepeats = 3`, UTC midnight reset).
 - `bounty`: Current active Rare+ catch bounty (`fishId`, `reward`).
 

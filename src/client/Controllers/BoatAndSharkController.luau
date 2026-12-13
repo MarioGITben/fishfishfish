@@ -26,6 +26,7 @@ local ZonesConfig = require(Shared.Config.Zones)
 local Progression = require(Shared.Config.Progression)
 local PerfConfig = require(Shared.Config.PerfConfig)
 local CompassLandmarks = require(Shared.Config.CompassLandmarks)
+local ShipwrightsConfig = require(Shared.Config.Shipwrights)
 local Format = require(Shared.Util.Format)
 local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 local BoatBuilder = require(Shared.Util.BoatBuilder)
@@ -87,6 +88,8 @@ local compassHarborLbl: TextLabel
 local compassDeepLbl: TextLabel
 local compassMessinaLbl: TextLabel
 local compassPinsById: { [string]: { pin: Frame, lbl: TextLabel, info: CompassLandmarks.CompassLandmarkInfo } } = {}
+local compassShipwrightPin: Frame
+local compassShipwrightLbl: TextLabel
 local currentBoatLocation = "Home"
 local currentBoatName = "YOUR BOAT"
 local currentBoatId = "Rowboat"
@@ -1436,6 +1439,8 @@ function BoatAndSharkController.Init()
 			compassMessinaPin, compassMessinaLbl = pin, lbl
 		end
 	end
+	compassShipwrightPin, compassShipwrightLbl = makeLandmarkPin("ShipwrightPin", "⛵", Color3.fromRGB(98, 232, 255), 148)
+	compassShipwrightPin.Visible = false
 
 	local wpWarnFrame = Instance.new("Frame")
 	wpWarnFrame.Name = "WhirlpoolEyeWarnFrame"
@@ -4099,6 +4104,24 @@ function BoatAndSharkController.Init()
 					local rx = angleToRibbonX(ang)
 					entry.pin.Position = UDim2.fromOffset(math.floor(rx + 0.5), 50)
 					table.insert(pinOrder, { x = rx, prio = math.max(1, dist), lbl = entry.lbl })
+				end
+			end
+
+			-- Dynamic Current-Island Shipwright NPC Pin (visible while stepped onto Capo Peloro / Aeolian / Calabria!)
+			if compassShipwrightPin and compassShipwrightLbl then
+				local curDock = if not isSeatedInBoat then ShipwrightsConfig.findCurrentIslandDock(p) else nil
+				if curDock then
+					local delta = curDock.npcPosition - p
+					local dist = math.floor(Vector3.new(delta.X, 0, delta.Z).Magnitude + 0.5)
+					local ang = if dist >= 4 then math.atan2(delta.X, -delta.Z) else math.pi
+					local rx = angleToRibbonX(ang)
+					compassShipwrightPin.Visible = true
+					compassShipwrightPin.Position = UDim2.fromOffset(math.floor(rx + 0.5), 50)
+					compassShipwrightLbl.Text = string.format("%s • %dm", curDock.npcName, dist)
+					compassShipwrightLbl.TextTransparency = if dist < 16 then 0.25 else 0
+					table.insert(pinOrder, { x = rx, prio = 0, lbl = compassShipwrightLbl })
+				else
+					compassShipwrightPin.Visible = false
 				end
 			end
 

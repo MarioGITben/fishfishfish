@@ -14,6 +14,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
 
 local ChunkyUI = require(script.Parent.ChunkyUI)
+local UIState = require(script.Parent.UIState)
 
 export type ToastChannel = "Center" | "Side"
 
@@ -53,10 +54,11 @@ local function refreshToastScale()
 	local vpW = if cam then cam.ViewportSize.X else 1280
 	local vpH = if cam then cam.ViewportSize.Y else 720
 	local compact = (vpH <= 500)
+	local menuOpen = (UIState.get().activeMenu ~= nil)
 	if compact then
 		toastBaseScale = math.clamp(math.min(vpW / 1020, vpH / 520), 0.62, 0.80)
 		if centerCard then
-			centerCard.Position = UDim2.new(0.5, 0, 0, 108)
+			centerCard.Position = if menuOpen then UDim2.new(0.5, 0, 0, 10) else UDim2.new(0.5, 0, 0, 108)
 			centerCard.AnchorPoint = Vector2.new(0.5, 0)
 		end
 		if sideCard then
@@ -65,8 +67,13 @@ local function refreshToastScale()
 	else
 		toastBaseScale = math.clamp(math.min(vpW / 840, vpH / 440), 0.72, 1.0)
 		if centerCard then
-			centerCard.Position = UDim2.new(0.5, 0, 0.19, 0)
-			centerCard.AnchorPoint = Vector2.new(0.5, 0.5)
+			if menuOpen then
+				centerCard.Position = UDim2.new(0.5, 0, 0, 16)
+				centerCard.AnchorPoint = Vector2.new(0.5, 0)
+			else
+				centerCard.Position = UDim2.new(0.5, 0, 0.19, 0)
+				centerCard.AnchorPoint = Vector2.new(0.5, 0.5)
+			end
 		end
 		if sideCard then
 			sideCard.Position = UDim2.new(0, 12, 0, 156)
@@ -177,7 +184,7 @@ function ToastQueue.Init()
 	toastGui.Name = "HarborToastGui"
 	toastGui.ResetOnSpawn = false
 	toastGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-	toastGui.DisplayOrder = 22
+	toastGui.DisplayOrder = 38
 	toastGui.Parent = playerGui
 
 	-- 1. CENTER-SCREEN NECESSARY TOAST BANNER (Wood-and-Brass Stepped-Pixel Ribbon w/ Glyph + 2px Drain Bar!)

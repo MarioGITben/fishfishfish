@@ -22,6 +22,16 @@ export type RepeatableMission = {
 	rewardPearls: number,
 }
 
+export type ChapterSubStep = {
+	subIndex: number,
+	code: string,
+	title: string,
+	prompt: string,
+	prog: number,
+	target: number,
+	state: "Done" | "Active" | "Locked",
+}
+
 export type StoryQuest = {
 	id: string,
 	chapter: number,
@@ -34,6 +44,7 @@ export type StoryQuest = {
 	requiresNpcTalkFirst: boolean?,
 	briefingPrompt: string?,
 	npcBriefingDialogue: string?,
+	subSteps: { { title: string, prompt: string, target: number? } }?,
 	rewardMoney: number,
 	rewardXp: number,
 	rewardPearls: number,
@@ -653,6 +664,103 @@ local function getScaledMissionXp(baseXp: number, playerLevel: number?): number
 	return math.max(1, math.floor(baseXp * (1 + math.min(lvl - 1, 50) * 0.08) + 0.5))
 end
 
+local function getChapterSubSteps(
+	quest: StoryQuest,
+	data: any,
+	isStory: boolean,
+	isDone: boolean,
+	isActive: boolean,
+	levelLocked: boolean
+): { ChapterSubStep }
+	local prefix = if isStory then "Ch." else "Co."
+	local stepsOut: { ChapterSubStep } = {}
+
+	local prog = 0
+	local tgt = quest.target
+	if isDone then
+		prog = tgt
+	elseif isActive then
+		if isStory then
+			prog, tgt = getStoryProgress(quest, data)
+		else
+			prog, tgt = getCompanyProgress(quest, data)
+		end
+	end
+
+	-- Optional explicit multi-step list on future quests (Ch.X.1, Ch.X.2, Ch.X.3, ...)
+	if type(quest.subSteps) == "table" and #quest.subSteps > 0 then
+		for idx, raw in ipairs(quest.subSteps) do
+			local stepTgt = math.max(1, math.floor(tonumber(raw.target) or (if idx == #quest.subSteps then tgt else 1)))
+			local stepProg = 0
+			local stepState: "Done" | "Active" | "Locked" = "Locked"
+			if isDone then
+				stepProg = stepTgt
+				stepState = "Done"
+			elseif isActive and not levelLocked then
+				if idx == 1 and quest.requiresNpcTalkFirst ~= false and type(quest.npcId) == "string" then
+					local accepted = type(data) == "table" and type(data.acceptedChapters) == "table" and data.acceptedChapters[quest.id] == true
+					stepProg = if accepted then 1 else 0
+					stepState = if accepted then "Done" else "Active"
+				else
+					local prevDone = (#stepsOut == 0) or (stepsOut[#stepsOut].state == "Done")
+					if idx == #quest.subSteps then
+						stepProg = math.min(stepTgt, prog)
+						stepState = if stepProg >= stepTgt then "Done" elseif prevDone then "Active" else "Locked"
+					else
+						stepState = if prevDone then "Active" else "Locked"
+					end
+				end
+			end
+			table.insert(stepsOut, {
+				subIndex = idx,
+				code = string.format("%s%d.%d", prefix, quest.chapter, idx),
+				title = raw.title,
+				prompt = raw.prompt,
+				prog = stepProg,
+				target = stepTgt,
+				state = stepState,
+			})
+		end
+		return stepsOut
+	end
+
+	-- Default 2-step derivation for any chapter with an NPC Briefing + Objective
+	if quest.requiresNpcTalkFirst ~= false and type(quest.npcId) == "string" then
+		local accepted = type(data) == "table" and type(data.acceptedChapters) == "table" and data.acceptedChapters[quest.id] == true
+		local s1State: "Done" | "Active" | "Locked" = if isDone or accepted
+			then "Done"
+			elseif isActive and not levelLocked then "Active"
+			else "Locked"
+		local s1Prog = if s1State == "Done" then 1 else 0
+		table.insert(stepsOut, {
+			subIndex = 1,
+			code = string.format("%s%d.1", prefix, quest.chapter),
+			title = "Briefing",
+			prompt = quest.briefingPrompt or ("Speak with " .. tostring(quest.npcId)),
+			prog = s1Prog,
+			target = 1,
+			state = s1State,
+		})
+
+		local s2State: "Done" | "Active" | "Locked" = if isDone or (isActive and not levelLocked and accepted and prog >= tgt)
+			then "Done"
+			elseif isActive and not levelLocked and accepted then "Active"
+			else "Locked"
+		local s2Prog = if isDone then tgt elseif s1State == "Done" then math.min(tgt, prog) else 0
+		table.insert(stepsOut, {
+			subIndex = 2,
+			code = string.format("%s%d.2", prefix, quest.chapter),
+			title = "Objective",
+			prompt = quest.prompt,
+			prog = s2Prog,
+			target = tgt,
+			state = s2State,
+		})
+	end
+
+	return stepsOut
+end
+
 return {
 	Steps = Steps,
 	CompletedStepIndex = #Steps + 1,
@@ -672,5 +780,6 @@ return {
 	CompanyById = CompanyById,
 	AllCompanyCompleteIndex = #CompanyQuests + 1,
 	getCompanyProgress = getCompanyProgress,
+	getChapterSubSteps = getChapterSubSteps,
 	checkActionGate = checkActionGate,
 }

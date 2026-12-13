@@ -16,6 +16,7 @@ local TextChatService = game:GetService("TextChatService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local AudioConfig = require(Shared.Config.Audio)
 local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
 local RarityConfig = require(Shared.Config.Rarity)
@@ -35,6 +36,13 @@ local localPlayer = Players.LocalPlayer
 
 -- Distinct, rich 35+ cue unique SFX library with DSP layers, per-cue spam guards & 3D spatial falloff!
 -- Water sounds (Splash, BiteSplash, AquariumSplash, WhirlpoolRoar) play ONLY on water events — NEVER on UI errors!
+type SfxSequenceStep = {
+	delay: number,
+	key: string,
+	pitchMult: number?,
+	volumeScale: number?,
+}
+
 type SfxDef = {
 	id: string,
 	pitch: number,
@@ -48,11 +56,12 @@ type SfxDef = {
 	rollOffMax: number?,
 	tailDelay: number?,
 	tailKey: string?,
+	sequence: { SfxSequenceStep }?,
 }
 
 local SFX: { [string]: SfxDef } = {
 	-- 1. Rod-Tier Unique Casts
-	CastWindup = { id = "rbxassetid://114475771299615", pitch = 1.15, volume = 0.24, jitter = 0.04, minGap = 0.12 },
+	CastWindup = { id = AudioConfig.Sfx.ReelClick, pitch = 1.25, volume = 0.24, jitter = 0.04, minGap = 0.12 },
 	Cast = { id = "rbxassetid://9125959472", pitch = 1.48, volume = 0.40, jitter = 0.06, minGap = 0.12 },
 	CastSpinner = { id = "rbxassetid://9125959494", pitch = 1.32, volume = 0.44, jitter = 0.05, minGap = 0.12 },
 	CastPower = { id = "rbxassetid://9125959352", pitch = 0.94, volume = 0.52, jitter = 0.04, lowPass = true, minGap = 0.12 },
@@ -72,69 +81,144 @@ local SFX: { [string]: SfxDef } = {
 	WhirlpoolKill = { id = "rbxassetid://9125513296", pitch = 0.80, volume = 0.82, jitter = 0.03, waterOnly = true, reverb = true, minGap = 0.35, rollOffMax = 160 },
 
 	-- 3. Rarity-Escalating Bite Alerts & Tactile Reel Struggling
-	Bite = { id = "rbxassetid://82806802936489", pitch = 1.00, volume = 0.44, jitter = 0.04, minGap = 0.12 },
-	BiteRare = { id = "rbxassetid://82806802936489", pitch = 1.12, volume = 0.58, jitter = 0.03, minGap = 0.12 },
-	BiteEpic = { id = "rbxassetid://82806802936489", pitch = 1.32, volume = 0.64, jitter = 0.02, reverb = true, minGap = 0.12 },
-	BiteBoss = { id = "rbxassetid://100237334792227", pitch = 0.96, volume = 0.74, jitter = 0.02, reverb = true, tailDelay = 0.08, tailKey = "Horn", minGap = 0.20 },
-	ReelClick = { id = "rbxassetid://114475771299615", pitch = 1.05, volume = 0.38, jitter = 0.02, minGap = 0.045 },
-	ReelTapManual = { id = "rbxassetid://114475771299615", pitch = 1.00, volume = 0.40, jitter = 0.015, minGap = 0.045 },
-	ReelTapAuto = { id = "rbxassetid://89595070232351", pitch = 1.24, volume = 0.20, jitter = 0.02, minGap = 0.08 },
+	Bite = { id = AudioConfig.Sfx.Bite, pitch = 1.32, volume = 0.44, jitter = 0.04, minGap = 0.12 },
+	BiteRare = { id = AudioConfig.Sfx.Bite, pitch = 1.48, volume = 0.54, jitter = 0.03, minGap = 0.12 },
+	BiteEpic = { id = AudioConfig.Sfx.Bite, pitch = 1.66, volume = 0.62, jitter = 0.02, reverb = true, minGap = 0.12 },
+	BiteBoss = { id = AudioConfig.Sfx.CatchLegendary, pitch = 0.96, volume = 0.68, jitter = 0.02, reverb = true, tailDelay = 0.08, tailKey = "Horn", minGap = 0.20 },
+	ReelClick = { id = AudioConfig.Sfx.ReelClick, pitch = 1.28, volume = 0.34, jitter = 0.02, minGap = 0.045 },
+	ReelTapManual = { id = AudioConfig.Sfx.ReelClick, pitch = 1.22, volume = 0.36, jitter = 0.015, minGap = 0.045 },
+	ReelTapAuto = { id = AudioConfig.Sfx.TabSwitch, pitch = 1.36, volume = 0.18, jitter = 0.02, minGap = 0.08 },
 	DragStrain = { id = "rbxassetid://9125412528", pitch = 1.45, volume = 0.32, jitter = 0.05, minGap = 0.16 },
 	EarlyPull = { id = "rbxassetid://9113611449", pitch = 1.62, volume = 0.34, jitter = 0.05, minGap = 0.12 },
 	LineSnap = { id = "rbxassetid://9113612424", pitch = 1.38, volume = 0.56, jitter = 0.04, tailDelay = 0.03, tailKey = "LineSnapCrack", minGap = 0.15 },
 	LineSnapCrack = { id = "rbxassetid://9117818797", pitch = 1.65, volume = 0.34, jitter = 0.04, minGap = 0.05 },
-	Escape = { id = "rbxassetid://76139149036816", pitch = 0.82, volume = 0.44, jitter = 0.03, minGap = 0.15 },
+	Escape = { id = AudioConfig.Sfx.UiError, pitch = 0.78, volume = 0.34, jitter = 0.03, lowPass = true, minGap = 0.15 },
 
 	-- 4. Distinct Per-Rarity Catch Signatures + Giant Bass Impact
-	Catch = { id = "rbxassetid://7381723941", pitch = 1.04, volume = 0.52, jitter = 0.05, minGap = 0.08 },
-	CatchCommon = { id = "rbxassetid://7381723941", pitch = 1.04, volume = 0.52, jitter = 0.05, minGap = 0.08 },
-	UncommonChime = { id = "rbxassetid://8630860073", pitch = 1.08, volume = 0.54, jitter = 0.03, minGap = 0.08 },
-	CatchUncommon = { id = "rbxassetid://8630860073", pitch = 1.08, volume = 0.56, jitter = 0.03, minGap = 0.08 },
-	RareJingle = { id = "rbxassetid://4612374393", pitch = 1.04, volume = 0.66, jitter = 0.02, reverb = true, minGap = 0.10 },
-	CatchRare = { id = "rbxassetid://4612374393", pitch = 1.04, volume = 0.66, jitter = 0.02, reverb = true, minGap = 0.10 },
-	RareHarmonic = { id = "rbxassetid://4612374495", pitch = 1.08, volume = 0.68, jitter = 0.02, reverb = true, minGap = 0.10 },
-	CatchEpic = { id = "rbxassetid://4612374495", pitch = 1.06, volume = 0.72, jitter = 0.02, reverb = true, minGap = 0.12 },
-	LegendaryBell = { id = "rbxassetid://135848425992250", pitch = 1.00, volume = 0.78, jitter = 0.01, reverb = true, minGap = 0.15 },
-	CatchLegendary = { id = "rbxassetid://135848425992250", pitch = 1.00, volume = 0.78, jitter = 0.01, reverb = true, tailDelay = 0.18, tailKey = "CatchEpic", minGap = 0.15 },
-	MythicChord = { id = "rbxassetid://71491555548135", pitch = 1.00, volume = 0.84, jitter = 0.01, reverb = true, chorus = true, minGap = 0.20 },
-	CatchMythic = { id = "rbxassetid://71491555548135", pitch = 1.00, volume = 0.84, jitter = 0.01, reverb = true, chorus = true, tailDelay = 0.22, tailKey = "LegendaryBell", minGap = 0.20 },
+	Catch = { id = AudioConfig.Sfx.CatchCommon, pitch = 1.28, volume = 0.46, jitter = 0.05, minGap = 0.08 },
+	CatchCommon = { id = AudioConfig.Sfx.CatchCommon, pitch = 1.28, volume = 0.46, jitter = 0.05, minGap = 0.08 },
+	UncommonChime = { id = AudioConfig.Sfx.CatchUncommon, pitch = 1.12, volume = 0.50, jitter = 0.03, minGap = 0.08 },
+	CatchUncommon = { id = AudioConfig.Sfx.CatchUncommon, pitch = 1.12, volume = 0.52, jitter = 0.03, minGap = 0.08 },
+	RareJingle = { id = AudioConfig.Sfx.CatchRare, pitch = 1.08, volume = 0.58, jitter = 0.02, reverb = true, minGap = 0.10 },
+	CatchRare = { id = AudioConfig.Sfx.CatchRare, pitch = 1.08, volume = 0.58, jitter = 0.02, reverb = true, minGap = 0.10 },
+	RareHarmonic = { id = AudioConfig.Sfx.CatchEpic, pitch = 1.12, volume = 0.62, jitter = 0.02, reverb = true, minGap = 0.10 },
+	CatchEpic = { id = AudioConfig.Sfx.CatchEpic, pitch = 1.12, volume = 0.64, jitter = 0.02, reverb = true, minGap = 0.12 },
+	LegendaryBell = { id = AudioConfig.Sfx.CatchLegendary, pitch = 1.04, volume = 0.68, jitter = 0.01, reverb = true, minGap = 0.15 },
+	CatchLegendary = { id = AudioConfig.Sfx.CatchLegendary, pitch = 1.04, volume = 0.68, jitter = 0.01, reverb = true, tailDelay = 0.18, tailKey = "CatchEpic", minGap = 0.15 },
+	MythicChord = { id = AudioConfig.Sfx.CatchMythic, pitch = 1.02, volume = 0.66, jitter = 0.01, reverb = true, chorus = true, minGap = 0.20 },
+	CatchMythic = { id = AudioConfig.Sfx.CatchMythic, pitch = 1.02, volume = 0.68, jitter = 0.01, reverb = true, chorus = true, tailDelay = 0.20, tailKey = "LegendaryBell", minGap = 0.20 },
 	GiantImpact = { id = "rbxassetid://9125513296", pitch = 0.78, volume = 0.72, jitter = 0.03, lowPass = true, reverb = true, minGap = 0.20 },
 
-	-- 5. Economy, Shop, Quartermaster, Fusion, Level-Up & World
-	Coin = { id = "rbxassetid://131323304", pitch = 1.12, volume = 0.58, jitter = 0.05, minGap = 0.06 },
-	CashRegister = { id = "rbxassetid://134810204798705", pitch = 1.04, volume = 0.68, jitter = 0.02, reverb = true, tailDelay = 0.08, tailKey = "Coin", minGap = 0.14 },
-	ShopBuy = { id = "rbxassetid://120169096150455", pitch = 1.05, volume = 0.64, jitter = 0.02, tailDelay = 0.09, tailKey = "Stock", minGap = 0.12 },
-	PearlDrop = { id = "rbxassetid://106443875576213", pitch = 1.14, volume = 0.62, jitter = 0.03, reverb = true, minGap = 0.10 },
-	Upgrade = { id = "rbxassetid://100237334792227", pitch = 1.06, volume = 0.64, jitter = 0.02, reverb = true, tailDelay = 0.10, tailKey = "UpgradeTop", minGap = 0.10 },
-	UpgradeTop = { id = "rbxassetid://4612374495", pitch = 1.24, volume = 0.56, jitter = 0.02, reverb = true, minGap = 0.10 },
-	LevelUp = { id = "rbxassetid://72113358333237", pitch = 1.00, volume = 0.80, jitter = 0.01, reverb = true, tailDelay = 0.18, tailKey = "PearlDrop", minGap = 0.30 },
-	RewardSparkle = { id = "rbxassetid://106443875576213", pitch = 1.26, volume = 0.42, jitter = 0.05, reverb = true, minGap = 0.08 },
-	MilestoneClaim = { id = "rbxassetid://135848425992250", pitch = 1.12, volume = 0.66, jitter = 0.02, reverb = true, tailDelay = 0.14, tailKey = "PearlDrop", minGap = 0.15 },
-	DailyClaim = { id = "rbxassetid://8630860073", pitch = 1.16, volume = 0.64, jitter = 0.02, reverb = true, tailDelay = 0.11, tailKey = "PearlDrop", minGap = 0.15 },
-	FusionMutated = { id = "rbxassetid://71491555548135", pitch = 1.10, volume = 0.78, jitter = 0.02, reverb = true, chorus = true, minGap = 0.25 },
-	FusionNormal = { id = "rbxassetid://8630860073", pitch = 0.96, volume = 0.62, jitter = 0.03, reverb = true, minGap = 0.20 },
+	-- 5. Economy, Shop, Quartermaster, Claiming, Potions, Level-Up & World
+	Coin = { id = AudioConfig.Sfx.Coin, pitch = 1.24, volume = 0.46, jitter = 0.05, minGap = 0.06 },
+	CoinCascade = { id = AudioConfig.Sfx.CoinCascade, pitch = 1.14, volume = 0.48, jitter = 0.03, reverb = true, minGap = 0.12 },
+	CashRegister = { id = AudioConfig.Sfx.CashRegister, pitch = 1.06, volume = 0.56, jitter = 0.02, reverb = true, tailDelay = 0.08, tailKey = "Coin", minGap = 0.14 },
+	ShopBuy = { id = AudioConfig.Sfx.ShopBuy, pitch = 1.06, volume = 0.56, jitter = 0.02, tailDelay = 0.09, tailKey = "Coin", minGap = 0.12 },
+	PearlDrop = { id = AudioConfig.Sfx.PearlDrop, pitch = 1.42, volume = 0.46, jitter = 0.03, reverb = true, minGap = 0.10 },
+	Upgrade = { id = AudioConfig.Sfx.Upgrade, pitch = 1.08, volume = 0.54, jitter = 0.02, reverb = true, tailDelay = 0.10, tailKey = "UpgradeTop", minGap = 0.10 },
+	UpgradeTop = { id = AudioConfig.Sfx.CatchEpic, pitch = 1.26, volume = 0.48, jitter = 0.02, reverb = true, minGap = 0.10 },
+	LevelUp = { id = AudioConfig.Sfx.LevelUp, pitch = 1.02, volume = 0.64, jitter = 0.01, reverb = true, tailDelay = 0.18, tailKey = "PearlDrop", minGap = 0.30 },
+	RewardSparkle = { id = AudioConfig.Sfx.PearlDrop, pitch = 1.56, volume = 0.36, jitter = 0.05, reverb = true, minGap = 0.08 },
+	PotionGlug = { id = AudioConfig.Sfx.PotionGlug, pitch = 1.46, volume = 0.42, jitter = 0.03, minGap = 0.08 },
+	PotionDrink = {
+		id = AudioConfig.Sfx.PotionDrink,
+		pitch = 1.38,
+		volume = 0.48,
+		jitter = 0.02,
+		minGap = 0.15,
+		sequence = {
+			{ delay = 0.11, key = "PotionGlug", pitchMult = 1.0, volumeScale = 1.0 },
+			{ delay = 0.26, key = "PearlDrop", pitchMult = 1.06, volumeScale = 0.95 },
+			{ delay = 0.30, key = "Upgrade", pitchMult = 1.18, volumeScale = 0.72 },
+		},
+	},
+	MegaPotionDrink = {
+		id = AudioConfig.Sfx.MegaPotionDrink,
+		pitch = 1.30,
+		volume = 0.52,
+		jitter = 0.02,
+		chorus = true,
+		minGap = 0.15,
+		sequence = {
+			{ delay = 0.11, key = "PotionGlug", pitchMult = 0.94, volumeScale = 1.05 },
+			{ delay = 0.25, key = "PearlDrop", pitchMult = 1.02, volumeScale = 1.0 },
+			{ delay = 0.34, key = "CatchEpic", pitchMult = 1.24, volumeScale = 0.80 },
+		},
+	},
+	DailyClaim = {
+		id = AudioConfig.Sfx.DailyClaim,
+		pitch = 1.14,
+		volume = 0.54,
+		jitter = 0.02,
+		reverb = true,
+		minGap = 0.15,
+		sequence = {
+			{ delay = 0.09, key = "Coin", pitchMult = 1.04, volumeScale = 0.92 },
+			{ delay = 0.18, key = "UpgradeTop", pitchMult = 1.08, volumeScale = 0.95 },
+		},
+	},
+	DailyJackpotClaim = {
+		id = AudioConfig.Sfx.DailyJackpotClaim,
+		pitch = 1.04,
+		volume = 0.56,
+		jitter = 0.01,
+		reverb = true,
+		minGap = 0.25,
+		sequence = {
+			{ delay = 0.08, key = "CoinCascade", pitchMult = 1.0, volumeScale = 0.95 },
+			{ delay = 0.18, key = "CatchEpic", pitchMult = 1.12, volumeScale = 0.90 },
+			{ delay = 0.30, key = "Upgrade", pitchMult = 1.32, volumeScale = 0.85 },
+		},
+	},
+	MilestoneClaim = {
+		id = AudioConfig.Sfx.MilestoneClaim,
+		pitch = 1.16,
+		volume = 0.56,
+		jitter = 0.02,
+		reverb = true,
+		minGap = 0.15,
+		sequence = {
+			{ delay = 0.11, key = "Coin", pitchMult = 1.0, volumeScale = 0.88 },
+			{ delay = 0.21, key = "Upgrade", pitchMult = 1.24, volumeScale = 0.85 },
+		},
+	},
+	OfflineClaim = {
+		id = AudioConfig.Sfx.OfflineClaim,
+		pitch = 1.08,
+		volume = 0.56,
+		jitter = 0.02,
+		reverb = true,
+		minGap = 0.20,
+		sequence = {
+			{ delay = 0.10, key = "CoinCascade", pitchMult = 1.04, volumeScale = 0.92 },
+			{ delay = 0.22, key = "CatchUncommon", pitchMult = 1.10, volumeScale = 0.82 },
+		},
+	},
+	FusionMutated = { id = AudioConfig.Sfx.CatchMythic, pitch = 1.10, volume = 0.64, jitter = 0.02, reverb = true, chorus = true, minGap = 0.25 },
+	FusionNormal = { id = AudioConfig.Sfx.CatchUncommon, pitch = 0.96, volume = 0.56, jitter = 0.03, reverb = true, minGap = 0.20 },
 	TeleportWhoosh = { id = "rbxassetid://9126015484", pitch = 1.22, volume = 0.54, jitter = 0.03, reverb = true, tailDelay = 0.10, tailKey = "PearlDrop", minGap = 0.25 },
 	Stock = { id = "rbxasset://sounds/action_footsteps_plastic.mp3", pitch = 1.24, volume = 0.48, jitter = 0.06, minGap = 0.08 },
 	Horn = { id = "rbxassetid://12222200", pitch = 0.52, volume = 0.62, jitter = 0.02, reverb = true, minGap = 0.30, rollOffMax = 180 },
 	Chomp = { id = "rbxassetid://12222058", pitch = 0.85, volume = 0.78, jitter = 0.04, minGap = 0.25, rollOffMax = 120 },
+	BoulderCrush = { id = AudioConfig.Sfx.BoulderCrush, pitch = 0.78, volume = 0.84, jitter = 0.03, lowPass = true, reverb = true, tailDelay = 0.06, tailKey = "GiantImpact", minGap = 0.30, rollOffMax = 150 },
 
 	-- 6. Crisp Distinct UI Interaction Audio Palette
-	UiClick = { id = "rbxassetid://74354585591493", pitch = 1.06, volume = 0.26, jitter = 0.03, minGap = 0.04 },
-	UiHover = { id = "rbxassetid://92708987611847", pitch = 1.18, volume = 0.10, jitter = 0.04, minGap = 0.055 },
-	TabSwitch = { id = "rbxassetid://89595070232351", pitch = 1.14, volume = 0.28, jitter = 0.03, minGap = 0.05 },
+	UiClick = { id = AudioConfig.Sfx.UiClick, pitch = 1.06, volume = 0.26, jitter = 0.03, minGap = 0.04 },
+	UiHover = { id = AudioConfig.Sfx.UiHover, pitch = 1.48, volume = 0.09, jitter = 0.04, minGap = 0.055 },
+	TabSwitch = { id = AudioConfig.Sfx.TabSwitch, pitch = 1.18, volume = 0.24, jitter = 0.03, minGap = 0.05 },
 	MenuOpen = { id = "rbxassetid://9126015484", pitch = 1.58, volume = 0.18, jitter = 0.03, minGap = 0.08 },
 	MenuClose = { id = "rbxassetid://9126015484", pitch = 1.02, volume = 0.16, jitter = 0.03, minGap = 0.08 },
-	ToggleOn = { id = "rbxassetid://7381723941", pitch = 1.36, volume = 0.34, jitter = 0.02, minGap = 0.06 },
-	ToggleOff = { id = "rbxassetid://7381723941", pitch = 0.84, volume = 0.30, jitter = 0.02, minGap = 0.06 },
+	ToggleOn = { id = AudioConfig.Sfx.CatchCommon, pitch = 1.42, volume = 0.30, jitter = 0.02, minGap = 0.06 },
+	ToggleOff = { id = AudioConfig.Sfx.CatchCommon, pitch = 0.90, volume = 0.26, jitter = 0.02, minGap = 0.06 },
 	AutoFishOn = { id = "rbxassetid://9119717523", pitch = 1.18, volume = 0.44, jitter = 0.02, minGap = 0.06, tailDelay = 0.065, tailKey = "AutoFishEngageTail" },
-	AutoFishEngageTail = { id = "rbxassetid://106443875576213", pitch = 1.34, volume = 0.24, jitter = 0.02, reverb = true, minGap = 0.06 },
+	AutoFishEngageTail = { id = AudioConfig.Sfx.PearlDrop, pitch = 1.38, volume = 0.24, jitter = 0.02, reverb = true, minGap = 0.06 },
 	AutoFishOff = { id = "rbxassetid://9119717523", pitch = 0.78, volume = 0.36, jitter = 0.02, lowPass = true, minGap = 0.06, tailDelay = 0.055, tailKey = "AutoFishDisengageTail" },
 	AutoFishDisengageTail = { id = "rbxassetid://9125478705", pitch = 0.86, volume = 0.16, jitter = 0.02, minGap = 0.06 },
-	SettingsOn = { id = "rbxassetid://92708987611847", pitch = 1.26, volume = 0.22, jitter = 0.02, minGap = 0.05 },
-	SettingsOff = { id = "rbxassetid://92708987611847", pitch = 0.94, volume = 0.20, jitter = 0.02, minGap = 0.05 },
+	SettingsOn = { id = AudioConfig.Sfx.UiHover, pitch = 1.32, volume = 0.22, jitter = 0.02, minGap = 0.05 },
+	SettingsOff = { id = AudioConfig.Sfx.UiHover, pitch = 0.96, volume = 0.20, jitter = 0.02, minGap = 0.05 },
 	FishLock = { id = "rbxassetid://9125478705", pitch = 1.38, volume = 0.38, jitter = 0.03, minGap = 0.06 },
 	FishUnlock = { id = "rbxassetid://9125478705", pitch = 0.88, volume = 0.34, jitter = 0.03, minGap = 0.06 },
-	UiError = { id = "rbxassetid://76139149036816", pitch = 1.00, volume = 0.46, jitter = 0.02, minGap = 0.12 },
+	UiError = { id = AudioConfig.Sfx.UiError, pitch = 0.82, volume = 0.34, jitter = 0.02, lowPass = true, minGap = 0.12 },
 }
 
 local EffectsController = {}
@@ -360,7 +444,16 @@ function EffectsController.playSound(key: string, opts: PlaySoundOpts?)
 		end)
 	end)
 
-	if def.tailKey and def.tailDelay then
+	if def.sequence then
+		for _, step in ipairs(def.sequence) do
+			task.delay(step.delay, function()
+				EffectsController.playSound(step.key, {
+					pitchMult = step.pitchMult,
+					volumeScale = step.volumeScale,
+				})
+			end)
+		end
+	elseif def.tailKey and def.tailDelay then
 		local tKey = def.tailKey
 		task.delay(def.tailDelay, function()
 			EffectsController.playSound(tKey)
@@ -4334,14 +4427,16 @@ function EffectsController.onLevelUp(newLevel: number)
 	)
 end
 
-function EffectsController.onUpgrade(displayName: string, soundKey: string?)
-	if soundKey then
-		playSound(soundKey)
-	else
-		playSound("Upgrade")
-		task.delay(0.10, function()
-			playSound("UpgradeTop")
-		end)
+function EffectsController.onUpgrade(displayName: string, soundKey: string?, silent: boolean?)
+	if not silent then
+		if soundKey then
+			playSound(soundKey)
+		else
+			playSound("Upgrade")
+			task.delay(0.10, function()
+				playSound("UpgradeTop")
+			end)
+		end
 	end
 	local char = localPlayer.Character
 	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
@@ -4534,13 +4629,14 @@ function EffectsController.Init()
 			local sfxOverride: string? = if cat == "Market"
 				then "Stock"
 				elseif cat == "Teleport" then "TeleportWhoosh"
-				elseif cat == "Rod" or cat == "Bag" or cat == "Boat" or cat == "Net" or cat == "AutoCollectPass" or cat == "DoubleCashPass" or cat == "OfflineCap" then "ShopBuy"
+				elseif cat == "Rod" or cat == "Bag" or cat == "Boat" or cat == "Net" or cat == "AutoCollectPass" or cat == "DoubleCashPass" or cat == "OfflineCap" or cat == "GamePass" or cat == "VipBuyer" then "ShopBuy"
 				elseif cat == "Bucket" or cat == "Aquarium" then "AquariumSplash"
-				elseif cat == "Offline" then "CashRegister"
-				elseif cat == "Daily" then "DailyClaim"
-				elseif cat == "Index" or cat == "Mission" then "MilestoneClaim"
+				elseif cat == "Offline" then "OfflineClaim"
+				elseif cat == "Daily" or cat == "DailyReward" then "DailyClaim"
+				elseif cat == "Potion" then (if payload.itemId == "MegaLuckPotion" then "MegaPotionDrink" else "PotionDrink")
+				elseif cat == "Index" or cat == "Mission" or cat == "Quest" or cat == "Treasure" or cat == "Title" then "MilestoneClaim"
 				else nil
-			EffectsController.onUpgrade(payload.displayName, sfxOverride)
+			EffectsController.onUpgrade(payload.displayName, sfxOverride, payload.silent == true)
 			if cat == "Teleport" then
 				local ch = localPlayer.Character
 				local hrp = if ch then ch:FindFirstChild("HumanoidRootPart") :: BasePart? else nil

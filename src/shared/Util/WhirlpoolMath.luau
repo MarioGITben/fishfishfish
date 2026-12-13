@@ -44,10 +44,10 @@ local WhirlpoolMath = {}
 
 -- 4 Messina Pier calm-water pockets so docked boats stay peacefully moored beside town & island piers
 local MESSINA_PIER_POCKETS: { { x: number, z: number, radius: number } } = {
-	{ x = 3745, z = -3966, radius = 156 }, -- MessinaTownDock (aligned over deep water)
+	{ x = 3745, z = -3966, radius = 190 }, -- MessinaTownDock (aligned over deep water)
 	{ x = 3930, z = -3960, radius = 104 }, -- SicilyFishingPier (orthogonal over deep water)
 	{ x = 4320, z = -3100, radius = 224 }, -- CalabriaPier
-	{ x = 4520, z = -5350, radius = 200 }, -- AeolianPier
+	{ x = 4520, z = -5350, radius = 224 }, -- AeolianPier
 }
 
 -- Primary & cross travelling ocean swell wave vectors (shared by physics drift AND 3D visual wave crests!)

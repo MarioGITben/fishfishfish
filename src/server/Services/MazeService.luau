@@ -230,19 +230,34 @@ end
 
 local pendingMazeRespawn: { [Player]: "Volcano" | "Mountain" } = {}
 
-local function triggerVolcanoDeath(player: Player, deathPos: Vector3, reason: string)
+local function isInsideMazeAABB(pos: Vector3, cfg: any): boolean
+	local ox, oy, oz = cfg.origin.X, cfg.origin.Y, cfg.origin.Z
+	local tw = cfg.cols * cfg.cellSize
+	local td = cfg.rows * cfg.cellSize
+	return pos.X >= ox - 6 and pos.X <= ox + tw + 6
+		and pos.Z >= oz - 6 and pos.Z <= oz + td + 12
+		and pos.Y >= oy - 14 and pos.Y <= oy + cfg.wallHeight + 10
+end
+
+local function findGateDef(mazeId: "Volcano" | "Mountain", gateId: string): any?
+	local cfg = if mazeId == "Volcano" then MazeConfig.Volcano else MazeConfig.Mountain
+	for _, gd in ipairs(cfg.GateDefs) do
+		if gd.id == gateId then
+			return gd
+		end
+	end
+	return nil
+end
+
+local function triggerMazeDeath(player: Player, mazeId: "Volcano" | "Mountain", deathPos: Vector3, reason: string, impulseDir: Vector3?)
 	if pendingMazeRespawn[player] ~= nil then
 		return
 	end
 	local s = getSession(player)
-	s.activeMath = nil
-	s.activeCrossword = nil
-	s.activeUntangle = nil
-	s.activeTtt = nil
-	s.activeQuiz = nil
+	clearActivePuzzles(s)
 
-	pendingMazeRespawn[player] = "Volcano"
-	player:SetAttribute("_MazeRespawnPending", "Volcano")
+	pendingMazeRespawn[player] = mazeId
+	player:SetAttribute("_MazeRespawnPending", mazeId)
 	player:SetAttribute("_MazeRespawnGuardUntil", os.clock() + 4.5)
 
 	-- Broadcast Sudden Death VFX + Spectator Skull Ghost to all nearby clients
@@ -251,13 +266,18 @@ local function triggerVolcanoDeath(player: Player, deathPos: Vector3, reason: st
 		reason = reason,
 		victimUserId = player.UserId,
 		victimName = player.DisplayName,
+		impulseDir = impulseDir,
 	}, player)
 
 	local char = player.Character
 	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
 	if hrp then
-		if reason == "MagmaGeyser" or reason == "LavaTrap" or reason == "LavaBridge" then
+		if reason == "RollingBoulder" then
+			local dir = if impulseDir and impulseDir.Magnitude > 0.05 then impulseDir.Unit else -hrp.CFrame.LookVector
+			hrp.AssemblyLinearVelocity = dir * 46 + Vector3.new(0, 16, 0)
+			hrp.AssemblyAngularVelocity = Vector3.new(12, 8, 12)
+		elseif reason == "MagmaGeyser" or reason == "LavaTrap" or reason == "LavaBridge" then
 			hrp.AssemblyLinearVelocity = Vector3.new(0, 48, 0)
 		else
 			hrp.AssemblyLinearVelocity = -hrp.CFrame.LookVector * 36 + Vector3.new(0, 22, 0)
@@ -268,7 +288,7 @@ local function triggerVolcanoDeath(player: Player, deathPos: Vector3, reason: st
 	end
 
 	task.delay(1.65, function()
-		if player.Parent and pendingMazeRespawn[player] == "Volcano" then
+		if player.Parent and pendingMazeRespawn[player] == mazeId then
 			player:LoadCharacter()
 		end
 	end)
@@ -348,25 +368,6 @@ end
 -- ============================================================================
 -- PUZZLE OPEN & SUBMISSION HANDLERS
 -- ============================================================================
-
-local function isInsideMazeAABB(pos: Vector3, cfg: any): boolean
-	local ox, oy, oz = cfg.origin.X, cfg.origin.Y, cfg.origin.Z
-	local tw = cfg.cols * cfg.cellSize
-	local td = cfg.rows * cfg.cellSize
-	return pos.X >= ox - 6 and pos.X <= ox + tw + 6
-		and pos.Z >= oz - 6 and pos.Z <= oz + td + 12
-		and pos.Y >= oy - 14 and pos.Y <= oy + cfg.wallHeight + 10
-end
-
-local function findGateDef(mazeId: "Volcano" | "Mountain", gateId: string): any?
-	local cfg = if mazeId == "Volcano" then MazeConfig.Volcano else MazeConfig.Mountain
-	for _, gd in ipairs(cfg.GateDefs) do
-		if gd.id == gateId then
-			return gd
-		end
-	end
-	return nil
-end
 
 local function openGatePuzzle(player: Player, mazeId: "Volcano" | "Mountain", gateId: string)
 	local gatePos = getGateDoorPos(mazeId, gateId)
@@ -698,7 +699,7 @@ local function handleQuizSubmit(player: Player, choiceIdx: any)
 			local char = player.Character
 			local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 			if mazeId == "Volcano" then
-				triggerVolcanoDeath(player, if hrp then hrp.Position else Vector3.new(5568, 12, -5606), "Worthiness")
+				triggerMazeDeath(player, "Volcano", if hrp then hrp.Position else Vector3.new(5568, 12, -5606), "Worthiness")
 			else
 				-- Mountain non-lethal: warp 1 room back!
 				if char then
@@ -752,7 +753,7 @@ local function handleTttMove(player: Player, cellIdx: any)
 			gateId = gId,
 			board = ttt.board,
 			done = true,
-			status = "VICTORY! Choose your door — follow the faint conduit glow!",
+			status = "VICTORY! Choose your door wisely...",
 		})
 	elseif res == 2 or res == 3 then
 		-- Reset board cleanly for immediate rematch
@@ -1160,7 +1161,7 @@ function MazeService.Start()
 					if not plr.Parent or not plr.Character then return end
 					local h2 = plr.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 					if h2 and (h2.Position - tw.originCF.Position).Magnitude <= 10.5 then
-						triggerVolcanoDeath(plr, h2.Position, "Tripwire")
+						triggerMazeDeath(plr, "Volcano", h2.Position, "Tripwire")
 					end
 				end)
 			end)
@@ -1185,7 +1186,7 @@ function MazeService.Start()
 					if player.Parent and player.Character then
 						local h2 = player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 						if h2 and (h2.Position - npc.spawnCF.Position).Magnitude <= 22 then
-							triggerVolcanoDeath(player, h2.Position, "Cannibal")
+							triggerMazeDeath(player, "Volcano", h2.Position, "Cannibal")
 						end
 					end
 					npc.model:PivotTo(npc.spawnCF * CFrame.new(0, 3, 0))
@@ -1212,7 +1213,7 @@ function MazeService.Start()
 
 		for _, lb in ipairs(targetBd.lavaBridges) do
 			wireCollapsePit(lb.tile, lb.pitSensor, MazeConfig.Volcano.LavaBridgeTelegraphSec, function(plr)
-				triggerVolcanoDeath(plr, lb.pos + Vector3.new(0, 2, 0), "LavaBridge")
+				triggerMazeDeath(plr, "Volcano", lb.pos + Vector3.new(0, 2, 0), "LavaBridge")
 			end)
 		end
 
@@ -1230,7 +1231,7 @@ function MazeService.Start()
 					tile.CanCollide = false
 					tile.Transparency = 0.85
 					Net.fireNear("MazeTrapTriggered", tile.Position, 120, { kind = "LavaCollapse", pos = tile.Position }, plr)
-					triggerVolcanoDeath(plr, tile.Position + Vector3.new(0, 2, 0), "LavaTrap")
+					triggerMazeDeath(plr, "Volcano", tile.Position + Vector3.new(0, 2, 0), "LavaTrap")
 					task.delay(3.0, function()
 						if tile.Parent then
 							tile.CanCollide = true
@@ -1253,7 +1254,7 @@ function MazeService.Start()
 						local nowT = os.clock()
 						if (pitRescueCooldowns[plr] or 0) > nowT then return end
 						pitRescueCooldowns[plr] = nowT + 0.65
-						triggerVolcanoDeath(plr, pitB.Position + Vector3.new(0, 4, 0), "LavaTrap")
+						triggerMazeDeath(plr, "Volcano", pitB.Position + Vector3.new(0, 4, 0), "LavaTrap")
 					end)
 				end
 			end
@@ -1377,14 +1378,17 @@ function MazeService.Start()
 				end
 				local bPeriod = MazeConfig.Mountain.BoulderPeriodSec or 5.5
 				for _, rb in ipairs(curBd.rollingBoulders) do
-					local alpha = 0.5 - 0.5 * math.cos((nowS / bPeriod) * math.pi * 2)
+					local phase = (nowS / bPeriod) * math.pi * 2
+					local alpha = 0.5 - 0.5 * math.cos(phase)
 					local bPos = rb.startPos:Lerp(rb.endPos, alpha)
+					local delta = rb.endPos - rb.startPos
+					local rollDir = if delta.Magnitude > 0.05
+						then (if math.sin(phase) >= 0 then delta.Unit else -delta.Unit)
+						else Vector3.new(1, 0, 0)
 					for _, rec in ipairs(inMountain) do
 						if (trapHitCooldowns[rec.plr] or 0) <= nowT and (rec.hrp.Position - bPos).Magnitude <= 5.2 and (rec.hrp.Position - rb.dodgePos).Magnitude > 6.5 then
-							trapHitCooldowns[rec.plr] = nowT + 2.0
-							local entSafe = MazeConfig.cellToWorld(MazeConfig.Mountain.origin, MazeConfig.Mountain.cellSize, 8, 14, 3.0)
-							rec.plr.Character:PivotTo(CFrame.new(entSafe))
-							Net.get("ActionError"):FireClient(rec.plr, { code = "BoulderHit", message = "🪨 Crushed by a rolling boulder! Duck into side alcoves!" })
+							trapHitCooldowns[rec.plr] = nowT + 2.4
+							triggerMazeDeath(rec.plr, "Mountain", rec.hrp.Position, "RollingBoulder", rollDir)
 						end
 					end
 				end
@@ -1401,7 +1405,7 @@ function MazeService.Start()
 						for _, rec in ipairs(inVolcano) do
 							if (trapHitCooldowns[rec.plr] or 0) <= nowT and (rec.hrp.Position - mg.pos).Magnitude <= 4.2 then
 								trapHitCooldowns[rec.plr] = nowT + 2.4
-								triggerVolcanoDeath(rec.plr, rec.hrp.Position, "MagmaGeyser")
+								triggerMazeDeath(rec.plr, "Volcano", rec.hrp.Position, "MagmaGeyser")
 							end
 						end
 					end
@@ -1413,7 +1417,7 @@ function MazeService.Start()
 						for _, rec in ipairs(inVolcano) do
 							if (trapHitCooldowns[rec.plr] or 0) <= nowT and (rec.hrp.Position - sb.pos).Magnitude <= 5.0 and rec.hrp.Position.Y < (sb.pos.Y + 6.5) then
 								trapHitCooldowns[rec.plr] = nowT + 2.4
-								triggerVolcanoDeath(rec.plr, rec.hrp.Position, "SweepingBlade")
+								triggerMazeDeath(rec.plr, "Volcano", rec.hrp.Position, "SweepingBlade")
 							end
 						end
 					end
@@ -1437,7 +1441,7 @@ function MazeService.Start()
 										local h2 = targetPlr.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 										if h2 and (h2.Position - pPos).Magnitude <= 10.5 and (trapHitCooldowns[targetPlr] or 0) <= os.clock() then
 											trapHitCooldowns[targetPlr] = os.clock() + 2.4
-											triggerVolcanoDeath(targetPlr, h2.Position, "CannibalPatrol")
+											triggerMazeDeath(targetPlr, "Volcano", h2.Position, "CannibalPatrol")
 										end
 									end
 								end)

@@ -233,7 +233,7 @@ local function computePlayerEffectiveLuck(state: any): (number, number)
 	local eqLvl = math.clamp(math.floor(tonumber(rodLevels[eqRodId]) or 1), 1, RodsConfig.MaxUpgradeLevel)
 	local rodLuck = RodsConfig.getRodStats(eqRodId, eqLvl).luck
 	local boost = state.activeLuckBoost
-	local potBonus = if type(boost) == "table" and (tonumber(boost.expiresAt) or 0) > os.time()
+	local potBonus = if type(boost) == "table" and (tonumber(boost.expiresAt) or 0) > State.getServerNow()
 		then math.max(0, tonumber(boost.bonus) or 0)
 		else 0
 	return rodLuck + potBonus, potBonus
@@ -368,7 +368,7 @@ local function refreshInspector(state: any)
 	local baseProb = CatchRates.getFishChance(fish.id, zoneForRate, 1.0, isNightRate)
 	local liveOddsStr = CatchRates.formatOdds(liveProb, false)
 	local baseOddsStr = CatchRates.formatOdds(baseProb, false)
-	local oddsCol, oddsRainbow = CatchRates.getOddsTierColor(liveProb)
+	local oddsCol, oddsRainbow = CatchRates.getOddsTierColor(baseProb)
 
 	local modelKey = fish.id .. ":" .. (if discovered then "1" else "0")
 	if lastInspectorModelKey ~= modelKey then
@@ -388,7 +388,7 @@ local function refreshInspector(state: any)
 	previewRarityPill.BackgroundColor3 = tileCol
 	previewRarityLbl.Text = string.upper(tier.displayName)
 
-	chanceMainLbl.Text = string.format("🎯 %s", liveOddsStr)
+	chanceMainLbl.Text = string.format("🎯 %s", baseOddsStr)
 	ChunkyUI.clearMutationGradient(chanceMainLbl)
 	if oddsRainbow then
 		chanceMainLbl.TextColor3 = Color3.new(1, 1, 1)
@@ -396,7 +396,7 @@ local function refreshInspector(state: any)
 	else
 		chanceMainLbl.TextColor3 = oddsCol
 	end
-	chanceBaseLbl.Text = string.format("Base %s × Luck x%.2f", baseOddsStr, effLuck)
+	chanceBaseLbl.Text = string.format("Base Odds (1.00×) • With Luck x%.2f: %s", effLuck, liveOddsStr)
 	local chanceStroke = chancePill:FindFirstChildOfClass("UIStroke")
 	if chanceStroke then
 		chanceStroke.Color = if potBonus > 0 then Palette.Colors.Success else Palette.HarborModal.BrassGold
@@ -552,7 +552,7 @@ local function rebuildGrid(state: any, resetScroll: boolean?)
 
 	local effLuck, potBonus = computePlayerEffectiveLuck(state)
 	local potTag = if potBonus > 0 then string.format(" (+%.2f 🧪)", potBonus) else ""
-	luckStripLbl.Text = string.format("  🍀 Live Luck: x%.2f%s  ", effLuck, potTag)
+	luckStripLbl.Text = string.format("  🍀 Base Odds (x1.00) • Live: x%.2f%s  ", effLuck, potTag)
 	if rarityCycleBtn then
 		rarityCycleBtn.Text = "Rarity: " .. activeRarityId
 	end
@@ -597,7 +597,7 @@ local function rebuildGrid(state: any, resetScroll: boolean?)
 		local isSelected = (fish.id == selectedFishId)
 		local zoneHint = if activeZoneId == "AllZones" then fish.zone else activeZoneId
 		local zoneForRate, isNightRate = CatchRates.resolveZoneForFish(fish, zoneHint)
-		local tileProb = CatchRates.getFishChance(fish.id, zoneForRate, effLuck, isNightRate)
+		local tileProb = CatchRates.getFishChance(fish.id, zoneForRate, 1.0, isNightRate)
 		local tilePct = CatchRates.formatOdds(tileProb, true)
 		local tileOddsCol, tileOddsRainbow = CatchRates.getOddsTierColor(tileProb)
 
@@ -950,7 +950,7 @@ function IndexController.mount(menusGui: ScreenGui)
 	luckStripLbl.FontFace = Palette.Fonts.Body
 	luckStripLbl.TextSize = 11
 	luckStripLbl.TextColor3 = Color3.fromRGB(132, 246, 168)
-	luckStripLbl.Text = "  🍀 Live Luck: x1.00  "
+	luckStripLbl.Text = "  🍀 Base Odds (x1.00)  "
 	luckStripLbl.ZIndex = 28
 	luckStripLbl.Parent = subHdr
 	ChunkyUI.addCorner(luckStripLbl, UDim.new(0, 6))

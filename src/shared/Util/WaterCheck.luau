@@ -21,11 +21,11 @@ export type ValidationResult = {
 local WaterCheck = {}
 
 WaterCheck.MAX_PLAYER_TO_WATER_DIST = 26
-WaterCheck.MIN_CAST_DIST = 3.5
+WaterCheck.MIN_CAST_DIST = 2.4
 WaterCheck.MAX_CAST_DIST = 28
 WaterCheck.MIN_FACING_DOT = 0.20 -- ~78 degree cone in front of player (prevents casting backwards on [F]/Mobile!)
 
-local PROBE_DISTANCES = { 9, 13, 17, 6, 21, 25 }
+local PROBE_DISTANCES = { 5, 7.5, 10.5, 14, 18, 3.8, 22, 25 }
 local BOAT_PROBE_DISTANCES = { 9, 13, 17, 6, 21, 25, 29 }
 local PROBE_ANGLES = { 0, math.rad(16), math.rad(-16), math.rad(32), math.rad(-32) }
 
@@ -62,7 +62,76 @@ local function isInFishingAreaXZ(part: BasePart, worldPt: Vector3): boolean
 end
 
 -- Recognizes EVERY genuine open water surface in the world (PlotWater, ShallowHarborWater, MidOceanWater,
--- OuterOcean_NW/NE/SW/SE, CoralBayWater, CalmLagoonWater, etc.) while strictly excluding Aquariums & solid floors!
+-- OuterOcean_NW/NE/SW/SE, CoralBayWater, CalmLagoonWater, PeloroMiniLake, CalabriaSpring, Fountains, Wells, etc.)
+-- while strictly excluding Aquariums, decorative waterfalls/sprays, and solid floors!
+local function isExcludedDecorName(lowerName: string): boolean
+	return string.find(lowerName, "foam", 1, true) ~= nil
+		or string.find(lowerName, "spray", 1, true) ~= nil
+		or string.find(lowerName, "mist", 1, true) ~= nil
+		or string.find(lowerName, "ribbon", 1, true) ~= nil
+		or string.find(lowerName, "ambience", 1, true) ~= nil
+		or string.find(lowerName, "whitewater", 1, true) ~= nil
+		or string.find(lowerName, "rock pool", 1, true) ~= nil
+		or string.find(lowerName, "lilypad", 1, true) ~= nil
+		or string.find(lowerName, "lakebed", 1, true) ~= nil
+end
+
+function WaterCheck.isGenuineInlandWaterCandidate(inst: BasePart): boolean
+	if inst.CanCollide or inst.Name == "AquariumWater" then
+		return false
+	end
+	local clientVis = workspace:FindFirstChild("ClientPlotVisuals")
+	if clientVis and inst:IsDescendantOf(clientVis) then
+		return false
+	end
+	if inst.Size.X < 2.2 or inst.Size.Z < 2.2 or inst.Size.Y > 4.0 then
+		return false
+	end
+	local n = string.lower(inst.Name)
+	if isExcludedDecorName(n) then
+		return false
+	end
+	if string.find(n, "outerocean", 1, true) ~= nil or string.find(n, "midocean", 1, true) ~= nil or string.find(n, "shallowharbor", 1, true) ~= nil or n == "plotwater" then
+		return false
+	end
+	return string.find(n, "lakewater", 1, true) ~= nil
+		or string.find(n, "wellwater", 1, true) ~= nil
+		or string.find(n, "fountwater", 1, true) ~= nil
+		or string.find(n, "tidepoolwater", 1, true) ~= nil
+		or string.find(n, "cisternwater", 1, true) ~= nil
+		or string.find(n, "troughwater", 1, true) ~= nil
+		or string.find(n, "mv_water", 1, true) ~= nil
+		or n == "pool"
+		or n == "spring"
+		or string.find(n, "fountainwater", 1, true) ~= nil
+		or string.find(n, "pondwater", 1, true) ~= nil
+end
+
+function WaterCheck.registerInlandWaterParts()
+	local function tagPart(inst: Instance)
+		if inst:IsA("BasePart") and WaterCheck.isGenuineInlandWaterCandidate(inst) then
+			if inst.Name == "WellWater" and inst.Parent then
+				local curb = inst.Parent:FindFirstChild("WellCurb")
+				if curb and curb:IsA("BasePart") then
+					local curbTop = curb.Position.Y + curb.Size.Y * 0.5
+					local waterTop = inst.Position.Y + inst.Size.Y * 0.5
+					if waterTop <= curbTop + 0.02 then
+						inst.CFrame = inst.CFrame + Vector3.new(0, (curbTop - waterTop) + 0.08, 0)
+					end
+				end
+			end
+			inst.CanQuery = true
+			inst:SetAttribute("IsInlandWater", true)
+			CollectionService:AddTag(inst, "InlandWater")
+			CollectionService:AddTag(inst, "FishingArea")
+		end
+	end
+	for _, d in ipairs(workspace:GetDescendants()) do
+		tagPart(d)
+	end
+	workspace.DescendantAdded:Connect(tagPart)
+end
+
 local function isOpenWaterPart(inst: BasePart): boolean
 	if inst.Name == "AquariumWater" then
 		return false
@@ -71,17 +140,21 @@ local function isOpenWaterPart(inst: BasePart): boolean
 	if clientVis and inst:IsDescendantOf(clientVis) then
 		return false
 	end
-	if CollectionService:HasTag(inst, "FishingArea") then
+	if CollectionService:HasTag(inst, "FishingArea") or CollectionService:HasTag(inst, "InlandWater") or inst:GetAttribute("IsInlandWater") == true then
 		return true
 	end
 	if inst.CanCollide then
 		return false
 	end
 	local n = string.lower(inst.Name)
+	if isExcludedDecorName(n) then
+		return false
+	end
 	return string.find(n, "water", 1, true) ~= nil
 		or string.find(n, "ocean", 1, true) ~= nil
 		or string.find(n, "lagoon", 1, true) ~= nil
 		or string.find(n, "sharksurface", 1, true) ~= nil
+		or ((n == "pool" or n == "spring") and inst.Size.Y <= 4.0)
 end
 
 local function isPointInsideAnyBoatFootprint(x: number, z: number): boolean
@@ -157,7 +230,40 @@ end
 
 -- Top-down raycast: passes ONLY if the FIRST solid/water hit at (x, z) is genuine open water!
 -- Any pier plank, boat hull/deck, plot deck, island sand, rock, plaza, or wall above the water rejects immediately.
-local function checkOpenWaterAt(x: number, z: number, exclude: { Instance }): (BasePart?, Vector3?)
+local function traceDownForWater(startY: number, dropDist: number, x: number, z: number, params: RaycastParams): (BasePart?, Vector3?, BasePart?)
+	local origin = Vector3.new(x, startY, z)
+	local dir = Vector3.new(0, -dropDist, 0)
+
+	for _ = 1, 8 do
+		local hit = workspace:Raycast(origin, dir, params)
+		if not hit then
+			return nil, nil, nil
+		end
+		local inst = hit.Instance
+		if inst:IsA("BasePart") then
+			if isOpenWaterPart(inst) then
+				local topY = inst.Position.Y + inst.Size.Y * 0.5
+				return inst, Vector3.new(hit.Position.X, topY, hit.Position.Z), nil
+			end
+			-- Solid collidable geometry above water (pier, deck, land, island, plaza, wall) blocks open water!
+			if inst.CanCollide and inst.Transparency < 0.95 then
+				return nil, nil, inst
+			end
+			-- Ignore non-collidable trigger/decoration parts and keep tracing straight down
+			local nextExclude = table.clone(params.FilterDescendantsInstances)
+			table.insert(nextExclude, inst)
+			params.FilterDescendantsInstances = nextExclude
+			origin = hit.Position + Vector3.new(0, -0.05, 0)
+			dir = Vector3.new(0, -dropDist, 0)
+		else
+			return nil, nil, nil
+		end
+	end
+
+	return nil, nil, nil
+end
+
+local function checkOpenWaterAt(x: number, z: number, exclude: { Instance }, refY: number?): (BasePart?, Vector3?)
 	if isPointInsideAnyBoatFootprint(x, z) then
 		return nil, nil
 	end
@@ -166,57 +272,56 @@ local function checkOpenWaterAt(x: number, z: number, exclude: { Instance }): (B
 	params.FilterDescendantsInstances = table.clone(exclude)
 	params.IgnoreWater = true
 
-	local origin = Vector3.new(x, 18, z)
-	local dir = Vector3.new(0, -24, 0)
-
-	for _ = 1, 8 do
-		local hit = workspace:Raycast(origin, dir, params)
-		if not hit then
-			return nil, nil
-		end
-		local inst = hit.Instance
-		if inst:IsA("BasePart") then
-			if isOpenWaterPart(inst) then
-				local topY = inst.Position.Y + inst.Size.Y * 0.5
-				return inst, Vector3.new(hit.Position.X, topY, hit.Position.Z)
-			end
-			-- Solid collidable geometry above water (pier, deck, land, island, plaza, wall) blocks open water!
-			if inst.CanCollide and inst.Transparency < 0.95 then
-				return nil, nil
-			end
-			-- Ignore non-collidable trigger/decoration parts and keep tracing straight down
-			local nextExclude = table.clone(params.FilterDescendantsInstances)
-			table.insert(nextExclude, inst)
-			params.FilterDescendantsInstances = nextExclude
-			origin = hit.Position + Vector3.new(0, -0.05, 0)
-			dir = Vector3.new(0, -24, 0)
-		else
-			return nil, nil
-		end
+	local startY = math.max(18, (refY or 6) + 12)
+	local dropDist = math.max(32, startY + 14)
+	local area, hitPos, blocker = traceDownForWater(startY, dropDist, x, z, params)
+	if area and hitPos then
+		return area, hitPos
+	end
+	-- Covered well canopy support (e.g. WellRoof overhead while player stands beside the well below it):
+	if blocker and refY and (blocker.Position.Y - blocker.Size.Y * 0.5) >= (refY + 0.5) then
+		local underParams = RaycastParams.new()
+		underParams.FilterType = Enum.RaycastFilterType.Exclude
+		underParams.FilterDescendantsInstances = table.clone(exclude)
+		underParams.IgnoreWater = true
+		local uArea, uHit = traceDownForWater(refY + 2.5, 16, x, z, underParams)
+		return uArea, uHit
 	end
 
 	return nil, nil
 end
 
 -- 5-point open-water footprint check: guarantees the cast lands in genuine OPEN water
--- (prevents fishing through 1-stud gaps between wooden pier planks or clipping dock edges!)
+-- (prevents fishing through 1-stud gaps between wooden pier planks or clipping dock edges!),
+-- while adapting cleanly for compact inland fountains & wells!
 local OPEN_WATER_FOOTPRINT = 1.4
-local function checkWideOpenWaterAt(x: number, z: number, exclude: { Instance }): (BasePart?, Vector3?)
-	local centerArea, centerHit = checkOpenWaterAt(x, z, exclude)
+local COMPACT_WATER_FOOTPRINT = 0.55
+local function checkWideOpenWaterAt(x: number, z: number, exclude: { Instance }, refY: number?): (BasePart?, Vector3?)
+	local centerArea, centerHit = checkOpenWaterAt(x, z, exclude, refY)
 	if not centerArea or not centerHit then
 		return nil, nil
 	end
+	local isCompactInland = CollectionService:HasTag(centerArea, "InlandWater")
+		or centerArea:GetAttribute("IsInlandWater") == true
+		or (math.min(centerArea.Size.X, centerArea.Size.Z) < 16)
+	local fp = if isCompactInland then COMPACT_WATER_FOOTPRINT else OPEN_WATER_FOOTPRINT
 	local offsets = {
-		{ OPEN_WATER_FOOTPRINT, 0 },
-		{ -OPEN_WATER_FOOTPRINT, 0 },
-		{ 0, OPEN_WATER_FOOTPRINT },
-		{ 0, -OPEN_WATER_FOOTPRINT },
+		{ fp, 0 },
+		{ -fp, 0 },
+		{ 0, fp },
+		{ 0, -fp },
 	}
+	local okCount = 0
 	for _, off in ipairs(offsets) do
-		local a = checkOpenWaterAt(x + off[1], z + off[2], exclude)
-		if not a then
+		local a = checkOpenWaterAt(x + off[1], z + off[2], exclude, refY)
+		if a then
+			okCount += 1
+		elseif not isCompactInland then
 			return nil, nil
 		end
+	end
+	if isCompactInland and okCount < 2 then
+		return nil, nil
 	end
 	return centerArea, centerHit
 end
@@ -252,9 +357,9 @@ local function hasClearLineOfSight(hrpPos: Vector3, splashPos: Vector3, exclude:
 		local inst = hit.Instance
 		if inst:IsA("BasePart") then
 			if inst.CanCollide and inst.Transparency < 0.95 then
-				-- Allow casting smoothly over low pier handrails (< 3.2 studs tall and below shoulder height)
+				-- Allow casting smoothly over low pier handrails, fountain rims & well curbs (< 3.8 studs tall and below shoulder height)
 				local hitTop = inst.Position.Y + inst.Size.Y * 0.5
-				local isLowRail = (inst.Size.Y <= 3.2) and (hitTop <= hrpPos.Y + 3.0)
+				local isLowRail = (inst.Size.Y <= 3.8) and (hitTop <= hrpPos.Y + 3.0)
 				if not isLowRail then
 					return false
 				end
@@ -359,6 +464,9 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 			end
 		end
 		local mythicIsland = workspace:FindFirstChild("MythicZoneIsland")
+		if mythicIsland and areaPart:IsDescendantOf(mythicIsland) then
+			return "MythicZone"
+		end
 		local mythicBounds = if mythicIsland then mythicIsland:FindFirstChild("MythicZoneBounds", true) else nil
 		if mythicBounds and mythicBounds:IsA("BasePart") then
 			local rel = mythicBounds.CFrame:PointToObjectSpace(hitPos)
@@ -367,7 +475,14 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 				return "MythicZone"
 			end
 		end
+		local messinaZone = workspace:FindFirstChild("MessinaStraitsZone")
+		if messinaZone and areaPart:IsDescendantOf(messinaZone) then
+			return "MessinaStraits"
+		end
 		local island = workspace:FindFirstChild("CoralBayIsland")
+		if island and areaPart:IsDescendantOf(island) then
+			return "CoralBay"
+		end
 		local bounds = if island then island:FindFirstChild("CoralBayBounds", true) else nil
 		if bounds and bounds:IsA("BasePart") then
 			local rel = bounds.CFrame:PointToObjectSpace(hitPos)
@@ -385,7 +500,7 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 	-- 3A. Explicit aimed point (e.g. PC mouse click directly on ANY water surface!) — strictly re-validated!
 	if typeof(aimedWorldPos) == "Vector3" then
 		-- First verify the clicked target itself is genuine open water (clicking land/pier/building ALWAYS rejects!)
-		local rawWater = checkOpenWaterAt(aimedWorldPos.X, aimedWorldPos.Z, exclude)
+		local rawWater = checkOpenWaterAt(aimedWorldPos.X, aimedWorldPos.Z, exclude, rootPos.Y)
 		if not rawWater then
 			return { ok = false, reason = "NotOpenWater" }
 		end
@@ -411,7 +526,7 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 		for _, td in ipairs(testDists) do
 			local tx = rootPos.X + dir.X * td
 			local tz = rootPos.Z + dir.Z * td
-			local areaPart, waterHit = checkWideOpenWaterAt(tx, tz, exclude)
+			local areaPart, waterHit = checkWideOpenWaterAt(tx, tz, exclude, rootPos.Y)
 			if areaPart and waterHit then
 				if hasClearLineOfSight(rootPos, waterHit, exclude) then
 					return {
@@ -442,7 +557,7 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 		for _, dist in ipairs(probeDists) do
 			local cx = rootPos.X + dir.X * dist
 			local cz = rootPos.Z + dir.Z * dist
-			local areaPart, waterHit = checkWideOpenWaterAt(cx, cz, exclude)
+			local areaPart, waterHit = checkWideOpenWaterAt(cx, cz, exclude, rootPos.Y)
 			if areaPart and waterHit then
 				if hasClearLineOfSight(rootPos, waterHit, exclude) then
 					return {
@@ -465,8 +580,8 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 	for deg = 0, 315, 45 do
 		local rad = math.rad(deg)
 		local dir = Vector3.new(math.cos(rad), 0, math.sin(rad))
-		for _, d in ipairs({ 8, 15, 22 }) do
-			if checkOpenWaterAt(rootPos.X + dir.X * d, rootPos.Z + dir.Z * d, exclude) then
+		for _, d in ipairs({ 5, 8, 15, 22 }) do
+			if checkOpenWaterAt(rootPos.X + dir.X * d, rootPos.Z + dir.Z * d, exclude, rootPos.Y) then
 				return { ok = false, reason = "FaceWater" }
 			end
 		end

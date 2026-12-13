@@ -187,6 +187,7 @@ end
 local VALID_DAILY_BOOST_IDS: { [string]: boolean } = {
 	AutoCollect1h = true,
 	AutoCollect4h = true,
+	AutoCollect12h = true,
 	DoubleCash1h = true,
 }
 
@@ -632,6 +633,8 @@ function DataService.reconcile(saved: any): PlayerData
 		merged.missionResetDay = savedDay
 	end
 	merged.dailyAllMissionsBonusClaimed = (merged.dailyAllMissionsBonusClaimed == true)
+	merged.questStep = math.clamp(math.floor(tonumber(merged.questStep) or 1), 1, QuestConfig.CompletedStepIndex)
+	merged.questProgress = math.max(0, math.floor(tonumber(merged.questProgress) or 0))
 	merged.storyQuestIndex = math.clamp(
 		math.floor(tonumber(merged.storyQuestIndex) or 1),
 		1,
@@ -889,31 +892,7 @@ end
 local function loadWithLock(userId: number): (PlayerData?, boolean)
 	local store = getStore()
 	if not store then
-		function DataService.discoverStation(player: Player, stationId: string): boolean
-	local st = StationsConfig.ById[stationId]
-	if not st then
-		return false
-	end
-	local data = profiles[player]
-	if not data then
-		return false
-	end
-	data.discoveredStations = data.discoveredStations or {}
-	if data.discoveredStations[stationId] == true then
-		return false
-	end
-	data.discoveredStations[stationId] = true
-	DataService.queueSave(player)
-	DataService.syncClient(player)
-	Net.get("UpgradeFeedback"):FireClient(player, {
-		category = "StationUnlock",
-		itemId = stationId,
-		displayName = string.format("🗺️ Fast Travel Unlocked: %s!", st.displayName),
-	})
-	return true
-end
-
-return DataService.createDefaultData(), true
+		return DataService.createDefaultData(), true
 	end
 
 	local key = "player_" .. tostring(userId)
@@ -963,31 +942,7 @@ return DataService.createDefaultData(), true
 			then
 				useMemoryFallback = true
 				warn("[DataService] Studio API access disabled; falling back to in-memory session.")
-				function DataService.discoverStation(player: Player, stationId: string): boolean
-	local st = StationsConfig.ById[stationId]
-	if not st then
-		return false
-	end
-	local data = profiles[player]
-	if not data then
-		return false
-	end
-	data.discoveredStations = data.discoveredStations or {}
-	if data.discoveredStations[stationId] == true then
-		return false
-	end
-	data.discoveredStations[stationId] = true
-	DataService.queueSave(player)
-	DataService.syncClient(player)
-	Net.get("UpgradeFeedback"):FireClient(player, {
-		category = "StationUnlock",
-		itemId = stationId,
-		displayName = string.format("🗺️ Fast Travel Unlocked: %s!", st.displayName),
-	})
-	return true
-end
-
-return DataService.createDefaultData(), true
+				return DataService.createDefaultData(), true
 			end
 			warn("[DataService] Load attempt " .. tostring(attempt) .. " failed: " .. errStr)
 		end
@@ -1136,31 +1091,7 @@ function DataService.getPlayerBagCapacity(player: Player): number
 	local awayAtSea = (onCoralBayByPlayer[player] == true)
 		or (onMythicZoneByPlayer[player] == true)
 		or (onMessinaStraitsByPlayer[player] == true)
-	function DataService.discoverStation(player: Player, stationId: string): boolean
-	local st = StationsConfig.ById[stationId]
-	if not st then
-		return false
-	end
-	local data = profiles[player]
-	if not data then
-		return false
-	end
-	data.discoveredStations = data.discoveredStations or {}
-	if data.discoveredStations[stationId] == true then
-		return false
-	end
-	data.discoveredStations[stationId] = true
-	DataService.queueSave(player)
-	DataService.syncClient(player)
-	Net.get("UpgradeFeedback"):FireClient(player, {
-		category = "StationUnlock",
-		itemId = stationId,
-		displayName = string.format("🗺️ Fast Travel Unlocked: %s!", st.displayName),
-	})
-	return true
-end
-
-return DataService.getBagCapacity(data, awayAtSea)
+	return DataService.getBagCapacity(data, awayAtSea)
 end
 
 function DataService.setOnCoralBay(player: Player, onIsland: boolean)
@@ -1424,10 +1355,13 @@ end
 
 function DataService.addPearls(player: Player, amount: number): number
 	local data = profiles[player]
-	if not data or amount <= 0 then
+	if not data or type(amount) ~= "number" or amount ~= amount or amount == math.huge or amount <= 0 then
 		return 0
 	end
 	local whole = math.floor(amount)
+	if whole <= 0 then
+		return 0
+	end
 	data.pearls += whole
 	DataService.syncClient(player)
 	return whole
@@ -1435,7 +1369,7 @@ end
 
 function DataService.spendPearls(player: Player, amount: number): boolean
 	local data = profiles[player]
-	if not data or amount < 0 or data.pearls < amount then
+	if not data or type(amount) ~= "number" or amount ~= amount or amount == math.huge or amount < 0 or data.pearls < amount then
 		return false
 	end
 	data.pearls -= math.floor(amount)
@@ -1631,6 +1565,17 @@ function DataService.canBuyDailyAutoCollectCash(data: PlayerData, packId: string
 	return true, nil
 end
 
+function DataService.canBuyDailyAutoCollect12h(data: PlayerData, nowSec: number?): (boolean, string?)
+	local now = nowSec or os.time()
+	if DataService.hasBoughtDailyBoostToday(data, "AutoCollect12h", now) then
+		return false, "DailyLimitReached"
+	end
+	if DataService.getAutoCollectRemaining(data, now) > 0 then
+		return false, "AlreadyActive"
+	end
+	return true, nil
+end
+
 function DataService.canBuyDailyDoubleCash(data: PlayerData, packId: string, nowSec: number?): (boolean, string?)
 	local now = nowSec or os.time()
 	if DataService.hasBoughtDailyBoostToday(data, packId, now) then
@@ -1813,6 +1758,30 @@ local function flushSyncClient(player: Player)
 	Net.get("StateSync"):FireClient(player, payload)
 end
 
+function DataService.discoverStation(player: Player, stationId: string): boolean
+	local st = StationsConfig.ById[stationId]
+	if not st then
+		return false
+	end
+	local data = profiles[player]
+	if not data then
+		return false
+	end
+	data.discoveredStations = data.discoveredStations or {}
+	if data.discoveredStations[stationId] == true then
+		return false
+	end
+	data.discoveredStations[stationId] = true
+	DataService.saveNow(player)
+	DataService.syncClient(player)
+	Net.get("UpgradeFeedback"):FireClient(player, {
+		category = "StationUnlock",
+		itemId = stationId,
+		displayName = string.format("🗺️ Fast Travel Unlocked: %s!", st.displayName),
+	})
+	return true
+end
+
 -- Coalesces burst state updates within the same frame so each player receives at most 1 StateSync per tick!
 function DataService.syncClient(player: Player)
 	if not profiles[player] then
@@ -1827,10 +1796,13 @@ end
 
 function DataService.addMoney(player: Player, amount: number): number
 	local data = profiles[player]
-	if not data or amount <= 0 then
+	if not data or type(amount) ~= "number" or amount ~= amount or amount == math.huge or amount <= 0 then
 		return 0
 	end
 	local whole = math.floor(amount)
+	if whole <= 0 then
+		return 0
+	end
 	data.money += whole
 	data.stats.totalEarned += whole
 	DataService.syncClient(player)
@@ -1839,7 +1811,7 @@ end
 
 function DataService.spendMoney(player: Player, amount: number): boolean
 	local data = profiles[player]
-	if not data or amount < 0 or data.money < amount then
+	if not data or type(amount) ~= "number" or amount ~= amount or amount == math.huge or amount < 0 or data.money < amount then
 		return false
 	end
 	data.money -= math.floor(amount)
@@ -1849,7 +1821,7 @@ end
 
 function DataService.addXp(player: Player, amount: number): boolean
 	local data = profiles[player]
-	if not data or amount <= 0 then
+	if not data or type(amount) ~= "number" or amount ~= amount or amount == math.huge or amount <= 0 then
 		return false
 	end
 	if data.level >= Progression.MaxLevel then
@@ -2163,30 +2135,6 @@ function DataService.Start()
 			task.wait(0.1)
 		end
 	end)
-end
-
-function DataService.discoverStation(player: Player, stationId: string): boolean
-	local st = StationsConfig.ById[stationId]
-	if not st then
-		return false
-	end
-	local data = profiles[player]
-	if not data then
-		return false
-	end
-	data.discoveredStations = data.discoveredStations or {}
-	if data.discoveredStations[stationId] == true then
-		return false
-	end
-	data.discoveredStations[stationId] = true
-	DataService.queueSave(player)
-	DataService.syncClient(player)
-	Net.get("UpgradeFeedback"):FireClient(player, {
-		category = "StationUnlock",
-		itemId = stationId,
-		displayName = string.format("🗺️ Fast Travel Unlocked: %s!", st.displayName),
-	})
-	return true
 end
 
 return DataService

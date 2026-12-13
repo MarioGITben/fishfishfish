@@ -234,7 +234,8 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 		sendCastError(player, "NeedBoat", "Sail out on a Boat (yours or a friend's!) to fish Deep Ocean waters!")
 		return
 	end
-	if zoneId == "MessinaStraits" and not DataService.isOnMessinaStraits(player) and not onAnyBoat then
+	local isInsideMessinaRegion = root.Position.X >= 1800 and root.Position.X <= 5950 and root.Position.Z >= -5950 and root.Position.Z <= -2700
+	if zoneId == "MessinaStraits" and not DataService.isOnMessinaStraits(player) and not onAnyBoat and not isInsideMessinaRegion then
 		Net.get("FishEscaped"):FireClient(player, { reason = "NeedBoat" })
 		sendCastError(player, "NeedBoat", "Sail across the Charybdis Whirlpools to fish the Straits of Messina!")
 		return
@@ -720,6 +721,8 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 end
 
 function FishingService.Init()
+	WaterCheck.registerInlandWaterParts()
+
 	Net.get("Cast").OnServerEvent:Connect(function(player, aimedPos)
 		FishingService.handleCast(player, aimedPos)
 	end)

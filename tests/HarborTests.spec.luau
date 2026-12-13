@@ -547,6 +547,13 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		local recDone = QuestService.computeReconciledStep(stuckData)
 		assert(recDone == 6, "Player who already owns Bag + AutoRod must auto-complete tutorial, got " .. tostring(recDone))
 
+		-- Veteran returning player (e.g. Lv.15 + RoyalSchooner + questStep=1) must auto-complete tutorial immediately
+		local veteranData = DataService.createDefaultData()
+		veteranData.questStep = 1
+		veteranData.level = 15
+		veteranData.boats = { RoyalSchooner = true }
+		assert(QuestService.computeReconciledStep(veteranData) == 6, "Veteran player with boat/level must auto-complete tutorial!")
+
 		-- 4. Schema v4 -> v7 migration preserves data, initializes defaults & migrates legacy titles cleanly
 		local v4Legacy = { schemaVersion = 4, money = 777, bag = "CanvasSack", rods = { StarterRod = true }, customerLevel = 3, equippedTitle = "NoviceAngler" }
 		local migrated = DataService.reconcile(v4Legacy)
@@ -1643,9 +1650,29 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(remCapped == 43200, "Stacked Auto-Idle must strictly cap at 12h (43200s), got " .. tostring(remCapped))
 		assert(DataService.isAutoCollectActive(d, nowSec + 43201) == false, "Auto-Idle must expire cleanly after 12h")
 
-		-- 4. Reconcile preserves autoCollectExpiresAt & 3D AutoCollect12h preview builds cleanly
+		-- 4. Reconcile preserves autoCollectExpiresAt & 3D AutoCollect12h preview builds cleanly + 1/day 12h Robux guard
 		local rec = DataService.reconcile({ schemaVersion = 7, autoCollectExpiresAt = nowSec + 7200 })
 		assert(rec.autoCollectExpiresAt == nowSec + 7200, "Reconcile must preserve autoCollectExpiresAt")
+		local d12 = DataService.createDefaultData()
+		local ok12a = DataService.canBuyDailyAutoCollect12h(d12, nowSec)
+		assert(ok12a == true, "Fresh player must be able to buy 12h Robux Auto-Idle")
+		DataService.grantAutoCollectDuration(d12, 3600, nowSec)
+		local ok12b, rsn12b = DataService.canBuyDailyAutoCollect12h(d12, nowSec)
+		assert(ok12b == false and rsn12b == "AlreadyActive", "Must block 12h Robux while another Auto-Idle boost is active")
+		DataService.recordDailyBoostPurchase(d12, "AutoCollect12h", nowSec)
+		local ok12c, rsn12c = DataService.canBuyDailyAutoCollect12h(d12, nowSec + 45000)
+		assert(ok12c == false and rsn12c == "DailyLimitReached", "Must enforce 1/day limit on AutoCollect12h")
+		-- Cross-day unfinished 12h boost (bought Day 1 20:00 UTC -> Day 2 02:00 UTC still has 6h left) must NOT stack!
+		local dCross = DataService.createDefaultData()
+		local day1Late = 200 * 86400 + 20 * 3600
+		local day2Early = 201 * 86400 + 2 * 3600
+		local day2After = 201 * 86400 + 8 * 3600 + 60
+		DataService.grantAutoCollectDuration(dCross, 43200, day1Late)
+		DataService.recordDailyBoostPurchase(dCross, "AutoCollect12h", day1Late)
+		local okCrossDuring, rsnCrossDuring = DataService.canBuyDailyAutoCollect12h(dCross, day2Early)
+		assert(okCrossDuring == false and rsnCrossDuring == "AlreadyActive", "Cross-day unfinished 12h boost must block stacking!")
+		local okCrossAfter = DataService.canBuyDailyAutoCollect12h(dCross, day2After)
+		assert(okCrossAfter == true, "Day 2 12h boost must unlock once Day 1 timer expires!")
 		local prevModel = ShopPreviewBuilder.build({ kind = "AutoCollect", id = "AutoCollect12h" })
 		assert(prevModel ~= nil and #prevModel:GetDescendants() >= 5, "AutoCollect 3D preview must build cleanly")
 		prevModel:Destroy()
@@ -1731,8 +1758,12 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 				"FusionNormal", "FusionMutated", "TeleportWhoosh",
 				"WhirlpoolRoar", "WhirlpoolKill", "AquariumSplash", "AutoRodPlop",
 				"UiClick", "UiHover", "TabSwitch", "ToggleOn", "ToggleOff", "FishLock", "FishUnlock",
+				"DailyClaim", "DailyJackpotClaim", "PotionDrink", "MegaPotionDrink", "MilestoneClaim", "OfflineClaim",
 			}) do
 				assert(reg[reqKey] ~= nil, "Missing required unique SFX cue: " .. reqKey)
+			end
+			for sfxKey, sfxId in pairs(AudioConfig.Sfx) do
+				assert(type(sfxId) == "string" and string.sub(sfxId, 1, 13) == "rbxassetid://", "Invalid AudioConfig.Sfx ID for " .. sfxKey)
 			end
 		end
 	end)
@@ -3374,15 +3405,25 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(mLayout ~= nil and mLayout.mountain ~= nil, "Mountain layout must generate")
 		assert(mLayout.mountain.GreedyBacktrackCell.row ~= 12 and mLayout.mountain.GreedyBacktrackCell.row ~= 4, "GreedyBacktrackCell must not sit on boulder tracks")
 
-		-- All 3 Messina Shipwright docks have >= 3 berthSlots inside WhirlpoolMath calm pockets
+		-- All 3 Messina Shipwright docks have >= 3 berthSlots inside WhirlpoolMath calm pockets + boat-size-aware berth & island detection
 		assert(#Shipwrights.List == 3, "Expected 3 Messina Shipwright docks")
 		for _, dock in ipairs(Shipwrights.List) do
 			assert(#dock.berthSlots >= 3, dock.id .. " must have >= 3 berthSlots")
+			assert(Shipwrights.findCurrentIslandDock(dock.npcPosition) == dock, dock.id .. " findCurrentIslandDock must match NPC")
 			for _, cf in ipairs(dock.berthSlots) do
 				local w = WhirlpoolMath.sampleOceanWave(cf.Position, 0)
 				assert(w.pierCalmMask <= 0.25, dock.id .. " berthSlot must sit inside calm pocket")
 			end
+			for _, bId in ipairs({ "Rowboat", "Motorboat", "Trawler", "SolarYacht", "RoyalSchooner" }) do
+				local bcf = Shipwrights.getBoatBerthCFrame(dock, 1, bId)
+				local bw = WhirlpoolMath.sampleOceanWave(bcf.Position, 0)
+				assert(bw.pierCalmMask <= 0.25, dock.id .. " " .. bId .. " berth must sit inside calm pocket")
+				-- Broadside check: boat spawn heading must be perpendicular to sideOut (moored along pier flank!)
+				local slot1 = dock.sideBerths[1]
+				assert(math.abs(slot1.heading:Dot(slot1.sideOut)) < 0.01, dock.id .. " sideBerth heading must be broadside to pier!")
+			end
 		end
+		assert(Shipwrights.findCurrentIslandDock(Vector3.new(0, 6, 0)) == nil, "Harbor must not match Messina Shipwright island")
 
 		-- Dynamic Travel Stations & 3D Dioramas
 		assert(Stations.resolveRegion(Vector3.new(0, 6, 0)) == "Harbor", "Harbor region check")
@@ -3400,6 +3441,27 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		local resRoyal = WhirlpoolMath.computeCurrentForce(Vector3.new(v0.x, 0.85, v0.z), "RoyalSchooner", false, 0)
 		assert(resRoyal.inVortexEye == true, "inVortexEye must be true at vortex center for RoyalSchooner")
 		assert(resRoyal.insideEye == false, "insideEye must stay false for high-resistance RoyalSchooner")
+	end)
+
+	test("QuestConfig: getChapterSubSteps derives Ch.X.1 / Ch.X.2 states accurately", function()
+		local ch9 = QuestConfig.StoryById["Story_MythicVoyage"]
+		assert(ch9 ~= nil, "Story_MythicVoyage must exist")
+		-- Locked
+		local lockedSteps = QuestConfig.getChapterSubSteps(ch9, { level = 10, acceptedChapters = {}, storyQuestProgress = {} }, true, false, false, true)
+		assert(#lockedSteps == 2 and lockedSteps[1].code == "Ch.9.1" and lockedSteps[2].code == "Ch.9.2", "Expected Ch.9.1 & Ch.9.2")
+		assert(lockedSteps[1].state == "Locked" and lockedSteps[2].state == "Locked", "Both locked when chapter is locked")
+		-- Active, Briefing needed (Ch.9.1 Active, Ch.9.2 Locked)
+		local briefSteps = QuestConfig.getChapterSubSteps(ch9, { level = 25, acceptedChapters = {}, storyQuestProgress = {} }, true, false, true, false)
+		assert(briefSteps[1].state == "Active" and briefSteps[2].state == "Locked", "Ch.9.1 must be Active before NPC briefing")
+		-- Active, Briefing done (Ch.9.1 Done, Ch.9.2 Active 2/5)
+		local objSteps = QuestConfig.getChapterSubSteps(ch9, { level = 25, acceptedChapters = { Story_MythicVoyage = true }, storyQuestProgress = { Story_MythicVoyage = 2 } }, true, false, true, false)
+		assert(objSteps[1].state == "Done" and objSteps[2].state == "Active" and objSteps[2].prog == 2 and objSteps[2].target == 5, "Ch.9.2 must show 2/5 Active")
+		-- Ready (Ch.9.1 Done, Ch.9.2 Done 5/5)
+		local readySteps = QuestConfig.getChapterSubSteps(ch9, { level = 25, acceptedChapters = { Story_MythicVoyage = true }, storyQuestProgress = { Story_MythicVoyage = 5 } }, true, false, true, false)
+		assert(readySteps[1].state == "Done" and readySteps[2].state == "Done", "Both steps Done when objective met")
+		-- 1-step chapter without NPC briefing (Co.1)
+		local co1 = QuestConfig.CompanyById["Company_Charter"]
+		assert(#QuestConfig.getChapterSubSteps(co1, { level = 12 }, false, false, true, false) == 0, "1-step chapters without briefing have 0 sub-steps")
 	end)
 
 	return {

@@ -101,16 +101,18 @@ function DailyRewardService.claimDaily(player: Player): (boolean, string)
 	local rewardSummary = table.concat(parts, " + ")
 
 	Net.get("RewardClaimed"):FireClient(player, {
-		kind = "Daily",
+		kind = if nextDay == 7 then "DailyJackpot" else "Daily",
 		day = nextDay,
 		title = string.format("Day %d Daily Reward Claimed!", nextDay),
 		rewardText = rewardSummary,
 		icon = rewardDef.icon,
+		icon3D = rewardDef.icon3D,
 	})
 	Net.get("UpgradeFeedback"):FireClient(player, {
 		category = "DailyReward",
 		itemId = "Day_" .. tostring(nextDay),
 		displayName = string.format("Day %d Claimed: %s!", nextDay, rewardSummary),
+		silent = true,
 	})
 
 	return true, "Claimed Day " .. tostring(nextDay)

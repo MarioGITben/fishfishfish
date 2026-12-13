@@ -283,10 +283,79 @@ local DEATH_BANNER_TEXT: { [string]: string } = {
 	Cannibal = "🦴 AMBUSHED BY A CASTAWAY!",
 	CannibalPatrol = "🦴 CAUGHT BY A RAVENOUS CASTAWAY!",
 	Worthiness = "⚡ STRUCK DOWN BY THE WORTHINESS SEAL!",
+	RollingBoulder = "🪨 CRUSHED BY A ROLLING BOULDER!",
 	Fallen = "☠️ YOU FELL INSIDE THE LABYRINTH!",
 }
 
-local function spawnDeathBurstVfx(deathPos: Vector3, reason: string)
+local function spawnDeathBurstVfx(deathPos: Vector3, reason: string, impulseDir: Vector3?)
+	if reason == "RollingBoulder" then
+		-- Stone dust shockwave ring + flattened impact mark + flying voxel limestone debris
+		local dustRing = Instance.new("Part")
+		dustRing.Name = "BoulderCrushRing"
+		dustRing.Size = Vector3.new(2.2, 0.35, 2.2)
+		dustRing.CFrame = CFrame.new(deathPos + Vector3.new(0, -1.8, 0))
+		dustRing.Color = Color3.fromRGB(204, 212, 222)
+		dustRing.Material = Enum.Material.SmoothPlastic
+		dustRing.Transparency = 0.15
+		dustRing.Anchored = true
+		dustRing.CanCollide = false
+		dustRing.CanQuery = false
+		dustRing.CanTouch = false
+		dustRing.CastShadow = false
+		dustRing.Parent = workspace
+		TweenService:Create(dustRing, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.new(15.0, 0.18, 15.0),
+			Transparency = 1.0,
+		}):Play()
+		task.delay(0.62, function() if dustRing.Parent then dustRing:Destroy() end end)
+
+		local crushMark = Instance.new("Part")
+		crushMark.Name = "BoulderCrushMark"
+		crushMark.Size = Vector3.new(7.4, 0.14, 7.4)
+		crushMark.CFrame = CFrame.new(deathPos + Vector3.new(0, -2.6, 0))
+		crushMark.Color = Color3.fromRGB(68, 76, 88)
+		crushMark.Material = Enum.Material.SmoothPlastic
+		crushMark.Transparency = 0.25
+		crushMark.Anchored = true
+		crushMark.CanCollide = false
+		crushMark.CanQuery = false
+		crushMark.CanTouch = false
+		crushMark.CastShadow = false
+		crushMark.Parent = workspace
+		TweenService:Create(crushMark, TweenInfo.new(1.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			Transparency = 1.0,
+		}):Play()
+		task.delay(1.25, function() if crushMark.Parent then crushMark:Destroy() end end)
+
+		local tier = getPerfTier()
+		local chunkCount = if tier == 0 then 8 elseif tier == 1 then 5 else 2
+		local fwd = if typeof(impulseDir) == "Vector3" and impulseDir.Magnitude > 0.05 then impulseDir.Unit else Vector3.new(1, 0, 0)
+		for i = 1, chunkCount do
+			local chunk = Instance.new("Part")
+			chunk.Name = "BoulderDebris_" .. tostring(i)
+			local sz = 0.55 + (i % 3) * 0.35
+			chunk.Size = Vector3.new(sz, sz * 0.8, sz * 0.9)
+			chunk.Color = if i % 2 == 0 then Color3.fromRGB(118, 126, 136) else Color3.fromRGB(168, 178, 190)
+			chunk.Material = Enum.Material.SmoothPlastic
+			chunk.Anchored = true
+			chunk.CanCollide = false
+			chunk.CanQuery = false
+			chunk.CanTouch = false
+			chunk.CastShadow = false
+			local startPos = deathPos + Vector3.new((i % 3 - 1) * 1.1, 0.4, ((i + 1) % 3 - 1) * 1.1)
+			chunk.CFrame = CFrame.new(startPos)
+			chunk.Parent = workspace
+			local spread = Vector3.new((i - chunkCount * 0.5) * 2.2, 3.2 + (i % 3) * 1.6, ((i * 3) % 5 - 2) * 2.0)
+			local endPos = startPos + fwd * (6 + (i % 4) * 2.5) + spread
+			TweenService:Create(chunk, TweenInfo.new(0.62, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				CFrame = CFrame.new(endPos) * CFrame.Angles(i * 1.3, i * 2.1, i * 0.9),
+				Transparency = 1.0,
+			}):Play()
+			task.delay(0.7, function() if chunk.Parent then chunk:Destroy() end end)
+		end
+		return
+	end
+
 	local col = if reason == "Tripwire" or reason == "SweepingBlade"
 		then Color3.fromRGB(255, 68, 56)
 		elseif reason == "Worthiness" then Color3.fromRGB(196, 88, 255)
@@ -392,13 +461,19 @@ local function playDeathVfx(payload: any)
 	if type(payload) ~= "table" or typeof(payload.pos) ~= "Vector3" then return end
 	local reason = tostring(payload.reason or "Fallen")
 	local victimName = if type(payload.victimName) == "string" then payload.victimName else nil
-	spawnDeathBurstVfx(payload.pos, reason)
+	local impulseDir = if typeof(payload.impulseDir) == "Vector3" then payload.impulseDir else nil
+	spawnDeathBurstVfx(payload.pos, reason, impulseDir)
 	spawnSkullGhostVfx(payload.pos, victimName)
 
 	if localPlayer and tonumber(payload.victimUserId) == localPlayer.UserId then
 		closeActivePopup(false)
-		EffectsController.playSound("UiError")
-		pcall(function() EffectsController.triggerScreenShake(0.65, 0.35) end)
+		if reason == "RollingBoulder" then
+			EffectsController.playSound("BoulderCrush")
+			pcall(function() EffectsController.triggerScreenShake(1.0, 0.45) end)
+		else
+			EffectsController.playSound("UiError")
+			pcall(function() EffectsController.triggerScreenShake(0.65, 0.35) end)
+		end
 		if deathFlashOverlay then
 			deathFlashOverlay.Visible = true
 			deathFlashOverlay.BackgroundTransparency = 0.42

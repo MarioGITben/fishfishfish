@@ -32,6 +32,7 @@ local HarborConfig = require(Shared.Config.Harbor)
 local FishConfig = require(Shared.Config.Fish)
 local RarityConfig = require(Shared.Config.Rarity)
 local QuestConfig = require(Shared.Config.Quest)
+local NpcsConfig = require(Shared.Config.Npcs)
 local Progression = require(Shared.Config.Progression)
 local PerfConfig = require(Shared.Config.PerfConfig)
 local WeatherConfig = require(Shared.Config.Weather)
@@ -148,6 +149,8 @@ local mState: { [string]: any } = {
 	missionLeftHeaderLbl = nil,
 	missionRows = {},
 	selectedMissionKey = nil,
+	expandedChapters = {},
+	lastAutoExpandedChapterKey = nil,
 }
 
 -- Minimal Floating Right-Side "Quests" HUD Tracker (right-aligned text, thin progress bar, color-coded rewards, 1-tap claim!)
@@ -338,9 +341,12 @@ local function showPillDeltaPop(
 	end)
 end
 
--- Flying golden star orbs into LevelPill on big XP gains (>= 40 XP, i.e., Rare+ catches!)
+-- Flying golden star orbs into BottomXpBar on XP gains (>= 10 XP, skipped on PerfTier 2 Low!)
 local function spawnFlyingXpOrbs(xpGain: number)
-	if not hudGui or not levelPill or xpGain < 40 then
+	if not hudGui or not levelPill or xpGain < 10 then
+		return
+	end
+	if PerfConfig.getTier(localPlayer) >= 2 then
 		return
 	end
 	local guiPos = hudGui.AbsolutePosition
@@ -376,7 +382,7 @@ local function spawnFlyingXpOrbs(xpGain: number)
 	end
 end
 
-local function renderLevelDisplay(_isClimbing: boolean, _isWrapFlash: boolean)
+local function renderLevelDisplay(isClimbing: boolean, isWrapFlash: boolean)
 	if not levelLabel or not levelXpFill then
 		return
 	end
@@ -396,7 +402,10 @@ local function renderLevelDisplay(_isClimbing: boolean, _isWrapFlash: boolean)
 		local pct = math.clamp(math.floor((shownXp / need) * 100 + 0.5), 0, 100)
 		levelLabel.Text = string.format("%d%%", pct)
 		levelXpFill.Size = UDim2.fromScale(math.clamp(shownXp / need, 0, 1), 1)
-		levelXpFill.BackgroundColor3 = Palette.Colors.Highlight
+		levelXpFill.BackgroundColor3 = if isWrapFlash
+			then Color3.fromRGB(255, 236, 128)
+			elseif isClimbing then Color3.fromRGB(255, 206, 78)
+			else Palette.Colors.Highlight
 	end
 end
 
@@ -494,7 +503,7 @@ local function refreshPassTimerChip(state: any)
 	local curLvl = math.max(1, math.floor(tonumber(state.level) or 1))
 	local offCap = math.max(2, math.floor(tonumber(state.offlineCapHours) or 2))
 	local unlocked = Progression.isUnlocked("Automation", "AutoCollectCash", curLvl)
-	local nowSec = os.time()
+	local nowSec = State.getServerNow()
 	local acRem = math.max(0, (tonumber(state.autoCollectExpiresAt) or 0) - nowSec)
 	local maxSec = HarborConfig.AutoCollectPasses.maxDurationSeconds
 	local minBuf = HarborConfig.AutoCollectPasses.minAddBufferSeconds
@@ -620,15 +629,24 @@ local function computeMissionsSignature(state: any): string
 	local sq = QuestConfig.StoryQuests[sqIdx]
 	local sqSig = "DONE"
 	if sq then
-		local sp, st, sr, sl = QuestConfig.getStoryProgress(sq, state)
-		sqSig = string.format("%s:%d/%d:%s:%s", sq.id, sp, st, tostring(sr), tostring(sl))
+		local sp, st, sr, sl, sb = QuestConfig.getStoryProgress(sq, state)
+		sqSig = string.format("%s:%d/%d:%s:%s:%s", sq.id, sp, st, tostring(sr), tostring(sl), tostring(sb))
 	end
 	local cqIdx = math.max(1, math.floor(tonumber(state.companyQuestIndex) or 1))
 	local cq = QuestConfig.CompanyQuests[cqIdx]
 	local cqSig = "DONE"
 	if cq then
-		local cp, ct, cr, cl = QuestConfig.getCompanyProgress(cq, state)
-		cqSig = string.format("%s:%d/%d:%s:%s", cq.id, cp, ct, tostring(cr), tostring(cl))
+		local cp, ct, cr, cl, cb = QuestConfig.getCompanyProgress(cq, state)
+		cqSig = string.format("%s:%d/%d:%s:%s:%s", cq.id, cp, ct, tostring(cr), tostring(cl), tostring(cb))
+	end
+	local expParts = {}
+	if type(mState.expandedChapters) == "table" then
+		for k, v in pairs(mState.expandedChapters) do
+			if v == true then
+				table.insert(expParts, tostring(k))
+			end
+		end
+		table.sort(expParts)
 	end
 	local mMap = if type(state.missions) == "table" then state.missions else {}
 	local cMap = if type(state.missionCompletions) == "table" then state.missionCompletions else {}
@@ -640,7 +658,7 @@ local function computeMissionsSignature(state: any): string
 	local dId = tostring(workspace:GetAttribute("InDemandFishId") or "")
 	local bonusBit = if state.dailyAllMissionsBonusClaimed == true then "1" else "0"
 	return string.format(
-		"s%d:%d|L%d|q%d:%s|cq%d:%s|%s|dc%s|b%s|d%s|tab:%s:%s:%s",
+		"s%d:%d|L%d|q%d:%s|cq%d:%s|%s|dc%s|b%s|d%s|tab:%s:%s:%s|exp:%s",
 		curStepIdx,
 		curProg,
 		lvl,
@@ -654,7 +672,8 @@ local function computeMissionsSignature(state: any): string
 		dId,
 		tostring(mState.activeMissionTab),
 		tostring(mState.selectedQuestlineId or ""),
-		tostring(mState.missionSearchQuery)
+		tostring(mState.missionSearchQuery),
+		table.concat(expParts, ",")
 	)
 end
 
@@ -804,6 +823,28 @@ local function rebuildMissionsPanel(state: any)
 		QuestController.showCustomGuide(targetName, toastMsg, col or Palette.Colors.Success)
 	end
 
+	local function fireClaimAction(debounceKey: string, remoteName: string, missionArg: string?, btnRef: TextButton?)
+		local now = os.clock()
+		if (now - (claimDebounceAt[debounceKey] or 0)) < 0.6 then
+			return
+		end
+		claimDebounceAt[debounceKey] = now
+		if btnRef then
+			btnRef.Text = "CLAIMING..."
+			btnRef.Active = false
+		end
+		if mState.missionInspActionBtn then
+			mState.missionInspActionBtn.Text = "CLAIMING..."
+			mState.missionInspActionBtn.Active = false
+		end
+		UiArrowTutorial.pointAt(nil)
+		if missionArg ~= nil then
+			Net.get(remoteName):FireServer(missionArg)
+		else
+			Net.get(remoteName):FireServer()
+		end
+	end
+
 	local function addSelectableMissionCard(opts: {
 		key: string,
 		order: number,
@@ -820,24 +861,67 @@ local function rebuildMissionsPanel(state: any)
 		progTgt: number?,
 		btnText: string?,
 		btnColor: Color3?,
-		btnClick: (() -> ())?,
+		btnWidth: number?,
+		btnClick: ((TextButton?) -> ())?,
+		onRowClick: (() -> ())?,
+		indentPx: number?,
+		treeRailColor: Color3?,
 		registerTutorial: boolean?,
 		inspData: any,
 	})
+		local indentPx = opts.indentPx or 0
+		local cardParent: GuiObject = mState.missionsScroll
+		local rowWrapper: Frame? = nil
+		if indentPx > 0 then
+			local wrap = Instance.new("Frame")
+			wrap.Name = "MissionWrap_" .. opts.key
+			wrap.Size = UDim2.new(1, -4, 0, opts.height)
+			wrap.BackgroundTransparency = 1
+			wrap.BorderSizePixel = 0
+			wrap.LayoutOrder = opts.order
+			wrap.ZIndex = 26
+			wrap.Parent = mState.missionsScroll
+			local rail = Instance.new("Frame")
+			rail.Name = "TreeRail"
+			rail.Size = UDim2.new(0, 2, 1, 0)
+			rail.Position = UDim2.fromOffset(8, 0)
+			rail.BackgroundColor3 = opts.treeRailColor or Palette.HarborModal.CardBorder
+			rail.BorderSizePixel = 0
+			rail.ZIndex = 27
+			rail.Parent = wrap
+			local branch = Instance.new("Frame")
+			branch.Name = "TreeBranch"
+			branch.Size = UDim2.fromOffset(math.max(4, indentPx - 10), 2)
+			branch.Position = UDim2.new(0, 10, 0.5, 0)
+			branch.AnchorPoint = Vector2.new(0, 0.5)
+			branch.BackgroundColor3 = opts.treeRailColor or Palette.HarborModal.CardBorder
+			branch.BorderSizePixel = 0
+			branch.ZIndex = 27
+			branch.Parent = wrap
+			rowWrapper = wrap
+			cardParent = wrap
+		end
+
 		local card = ChunkyUI.createModalCard({
 			name = "MissionRow_" .. opts.key,
-			size = UDim2.new(1, -4, 0, opts.height),
+			size = if rowWrapper then UDim2.new(1, -indentPx, 1, 0) else UDim2.new(1, -4, 0, opts.height),
+			position = if rowWrapper then UDim2.fromOffset(indentPx, 0) else UDim2.fromOffset(0, 0),
 			bgColor = opts.bgColor or Palette.HarborModal.CardBg,
 			borderColor = opts.borderColor or Palette.HarborModal.CardBorder,
-			parent = mState.missionsScroll,
+			parent = cardParent,
 			zIndex = 27,
 			clickable = true,
 			onClick = function()
 				mState.selectedMissionKey = opts.key
 				applyMissionInspector(opts.key)
+				if opts.onRowClick then
+					opts.onRowClick()
+				end
 			end,
 		})
-		card.frame.LayoutOrder = opts.order
+		if not rowWrapper then
+			card.frame.LayoutOrder = opts.order
+		end
 		table.insert(mState.missionRows, { key = opts.key, card = card, data = opts.inspData })
 
 		local leftPad = 12
@@ -876,7 +960,8 @@ local function rebuildMissionsPanel(state: any)
 			leftPad = 62
 		end
 
-		local rightPad = if opts.btnText and opts.btnText ~= "" then 106 else 14
+		local btnW = opts.btnWidth or 92
+		local rightPad = if opts.btnText and opts.btnText ~= "" then (btnW + 14) else 14
 		local titleY = 8
 		if opts.pillText then
 			local pill = Instance.new("TextLabel")
@@ -943,10 +1028,11 @@ local function rebuildMissionsPanel(state: any)
 		end
 
 		if opts.btnText and opts.btnText ~= "" then
-			local actBtn = ChunkyUI.createGlossyButton({
+			local actBtn: TextButton
+			actBtn = ChunkyUI.createGlossyButton({
 				name = "ActionBtn",
 				text = opts.btnText,
-				size = UDim2.fromOffset(92, 32),
+				size = UDim2.fromOffset(btnW, 32),
 				position = UDim2.new(1, -10, 0.5, 0),
 				anchorPoint = Vector2.new(1, 0.5),
 				color = opts.btnColor or Palette.Colors.HeaderSky,
@@ -958,7 +1044,7 @@ local function rebuildMissionsPanel(state: any)
 					mState.selectedMissionKey = opts.key
 					applyMissionInspector(opts.key)
 					if opts.btnClick then
-						opts.btnClick()
+						opts.btnClick(actBtn)
 					end
 				end,
 			})
@@ -1112,8 +1198,7 @@ local function rebuildMissionsPanel(state: any)
 					ctaText = if sqReady then "CLAIM REWARD" elseif activeSq then "VIEW CHAPTERS >" else nil,
 					ctaColor = if sqReady then Palette.Colors.Success else Palette.Colors.HeaderSky,
 					ctaClick = if sqReady then function()
-						EffectsController.playSound("MilestoneClaim")
-						Net.get("ClaimStoryQuest"):FireServer()
+						fireClaimAction("StoryQuest", "ClaimStoryQuest", nil, nil)
 					end else function()
 						mState.selectedQuestlineId = "HarborStory"
 						mState.selectedMissionKey = nil
@@ -1173,8 +1258,7 @@ local function rebuildMissionsPanel(state: any)
 					ctaText = if cqReady then "CLAIM REWARD" elseif activeCq then "VIEW CONTRACTS >" else nil,
 					ctaColor = if cqReady then Palette.Colors.Success else Palette.Colors.HeaderSky,
 					ctaClick = if cqReady then function()
-						EffectsController.playSound("MilestoneClaim")
-						Net.get("ClaimCompanyQuest"):FireServer()
+						fireClaimAction("CompanyQuest", "ClaimCompanyQuest", nil, nil)
 					end else function()
 						mState.selectedQuestlineId = "MessinaCompany"
 						mState.selectedMissionKey = nil
@@ -1255,6 +1339,7 @@ local function rebuildMissionsPanel(state: any)
 			mState.missionBreadcrumbFill.Size = UDim2.fromScale(math.clamp((curIdx - 1) / math.max(1, totalN), 0, 1), 1)
 			mState.missionLeftHeaderLbl.Text = if isStory then "HARBOR CHAPTERS" else "MESSINA CONTRACTS"
 
+			local rowOrder = 0
 			for idx, q in ipairs(qList) do
 				local npcStr = if q.npcId then (NPC_NAMES[q.npcId] or q.npcId) else ""
 				local islandStr = if isStory then "harbor island" else "messina trading co"
@@ -1274,8 +1359,15 @@ local function rebuildMissionsPanel(state: any)
 				elseif isDone then
 					prog = q.target
 				end
+				local subSteps = QuestConfig.getChapterSubSteps(q, state, isStory, isDone, isActive, lvlLocked)
+				local hasSubSteps = #subSteps > 0
+				if isActive and hasSubSteps and mState.lastAutoExpandedChapterKey ~= q.id then
+					mState.expandedChapters[q.id] = true
+					mState.lastAutoExpandedChapterKey = q.id
+				end
+				local isExpanded = hasSubSteps and (mState.expandedChapters[q.id] == true)
+
 				local qDiorama = if not isStory then "MessinaCompany" elseif string.find(q.id, "Coral") then "CoralBayChapter" else "HarborStory"
-				local guideTarget = if q.npcId then ("Npc:" .. tostring(q.npcId)) elseif string.find(q.id, "Coral") then "CoralBayIsland" else "ShopStall"
 				local rwList = {
 					{ label = "💰 Coins", value = Format.money(q.rewardMoney), color = Color3.fromRGB(116, 236, 168) },
 					{ label = "⭐ XP", value = tostring(q.rewardXp) .. " XP", color = Color3.fromRGB(168, 226, 255) },
@@ -1286,40 +1378,88 @@ local function rebuildMissionsPanel(state: any)
 					elseif idx > curIdx then string.format("Complete %s.%d first", if isStory then "Ch" else "Co", idx - 1)
 					else ("Unlocks at Player Level " .. tostring(q.minLevel))
 				local activePrompt = if needsBriefing and q.briefingPrompt then q.briefingPrompt else q.prompt
-				local ctaTxt = if isDone then "COMPLETED" elseif ready then "CLAIM REWARD" elseif isActive and not lvlLocked then (if needsBriefing then "💬 TALK TO NPC" elseif q.npcId then "🧭 FIND NPC" else "TRACK WAYPOINT") else lockHint
-				local ctaCol = if ready then Palette.Colors.Success elseif isActive and not lvlLocked then (if needsBriefing then Palette.HarborModal.BrassGold else Palette.Colors.HeaderSky) else Palette.HarborModal.SlatePanel
-				local ctaFn: (() -> ())? = nil
+				local claimRemote = if isStory then "ClaimStoryQuest" else "ClaimCompanyQuest"
+				local claimKey = if isStory then "StoryQuest" else "CompanyQuest"
+				local ctaTxt = if isDone then "COMPLETED" elseif ready then "CLAIM REWARD" elseif isActive and not lvlLocked then nil else lockHint
+				local ctaCol = if ready then Palette.Colors.Success else Palette.HarborModal.SlatePanel
+				local ctaFn: ((TextButton?) -> ())? = nil
 				if ready then
-					ctaFn = function()
-						EffectsController.playSound("MilestoneClaim")
-						if isStory then
-							Net.get("ClaimStoryQuest"):FireServer()
-						else
-							Net.get("ClaimCompanyQuest"):FireServer()
-						end
-					end
-				elseif isActive and not lvlLocked then
-					ctaFn = function()
-						trackGuideTarget(guideTarget, "🧭 Tracking: " .. activePrompt, Palette.Colors.Highlight)
+					ctaFn = function(btnRef: TextButton?)
+						fireClaimAction(claimKey, claimRemote, nil, btnRef)
 					end
 				end
 
+				local doneSubCount = 0
+				for _, ss in ipairs(subSteps) do
+					if ss.state == "Done" then
+						doneSubCount += 1
+					end
+				end
+				local parentPill = if isDone
+					then "✓ COMPLETED"
+					elseif ready then "READY TO CLAIM"
+					elseif isActive and hasSubSteps then string.format("%d STEPS • %d/%d DONE", #subSteps, doneSubCount, #subSteps)
+					elseif isActive then "ACTIVE"
+					else "LOCKED"
+				local parentPillColor = if isDone
+					then Palette.Colors.Success
+					elseif ready then Palette.Colors.Success
+					elseif needsBriefing then Palette.HarborModal.BrassGold
+					elseif isActive then Color3.fromRGB(36, 118, 128)
+					else Palette.HarborModal.SlatePanel
+
+				local toggleExpandFn: (() -> ())? = nil
+				if hasSubSteps then
+					toggleExpandFn = function()
+						mState.expandedChapters[q.id] = not (mState.expandedChapters[q.id] == true)
+						rebuildMissionsPanel(State.get())
+					end
+				end
+
+				local parentBtnText: string? = nil
+				local parentBtnColor: Color3? = nil
+				local parentBtnWidth: number? = nil
+				local parentBtnClick: ((TextButton?) -> ())? = nil
+				if ready then
+					parentBtnText = "CLAIM!"
+					parentBtnColor = Palette.Colors.Success
+					parentBtnClick = ctaFn
+				elseif hasSubSteps then
+					parentBtnText = if isExpanded then "▼" else "▶"
+					parentBtnColor = if isActive then Palette.HarborModal.BrassGold else Palette.HarborModal.SlatePanel
+					parentBtnWidth = 38
+					parentBtnClick = function()
+						if toggleExpandFn then
+							toggleExpandFn()
+						end
+					end
+				elseif isDone then
+					parentBtnText = "DONE"
+					parentBtnColor = Color3.fromRGB(36, 98, 66)
+				else
+					parentBtnText = "🔒"
+					parentBtnColor = Palette.HarborModal.SlatePanel
+					parentBtnWidth = 42
+				end
+
+				rowOrder += 1
 				addSelectableMissionCard({
 					key = "Ch_" .. q.id,
-					order = idx,
+					order = rowOrder,
 					height = if isActive then 82 else 64,
 					bgColor = if isDone then Color3.fromRGB(24, 48, 38) else Palette.HarborModal.CardBg,
 					borderColor = if ready then Palette.Colors.Success elseif isActive then Palette.HarborModal.BrassGold else Palette.HarborModal.CardBorder,
 					iconSpec = if isActive then { kind = "QuestDiorama", id = qDiorama } else nil,
-					pillText = if isDone then "✓ COMPLETED" elseif ready then "READY TO CLAIM" elseif needsBriefing then "STEP 1/2 • BRIEFING" elseif isActive then "STEP 2/2 • ACTIVE" else "LOCKED",
-					pillColor = if isDone then Palette.Colors.Success elseif ready then Palette.Colors.Success elseif needsBriefing then Palette.HarborModal.BrassGold elseif isActive then Color3.fromRGB(36, 118, 128) else Palette.HarborModal.SlatePanel,
+					pillText = parentPill,
+					pillColor = parentPillColor,
 					title = string.format("%s.%d: %s", if isStory then "Ch" else "Co", q.chapter, q.title),
 					sub = if isDone then "Completed" elseif isActive then activePrompt else lockHint,
-					progCur = if isActive then prog else nil,
-					progTgt = if isActive then tgt else nil,
-					btnText = if ready then "CLAIM!" elseif isDone then "DONE" elseif isActive then ">" else "🔒",
-					btnColor = if ready then Palette.Colors.Success elseif isDone then Color3.fromRGB(36, 98, 66) else Palette.HarborModal.SlatePanel,
-					btnClick = ctaFn,
+					progCur = if isActive then (if hasSubSteps and not ready then doneSubCount else prog) else nil,
+					progTgt = if isActive then (if hasSubSteps and not ready then #subSteps else tgt) else nil,
+					btnText = parentBtnText,
+					btnColor = parentBtnColor,
+					btnWidth = parentBtnWidth,
+					btnClick = parentBtnClick,
 					registerTutorial = ready,
 					inspData = {
 						inspHeader = string.format("DETAILS - %s.%d", if isStory then "CH" else "CO", q.chapter),
@@ -1337,6 +1477,64 @@ local function rebuildMissionsPanel(state: any)
 				})
 				if isActive and mState.selectedMissionKey == nil then
 					mState.selectedMissionKey = "Ch_" .. q.id
+				elseif isActive and type(mState.selectedMissionKey) == "string" and (string.sub(mState.selectedMissionKey, 1, 3) == "Ch_" or string.sub(mState.selectedMissionKey, 1, 4) == "Sub_") then
+					-- Ensure stale selection from a just-claimed prior chapter resets to the new active chapter
+					local matchesCurrent = (mState.selectedMissionKey == ("Ch_" .. q.id)) or (string.sub(mState.selectedMissionKey, 1, 4 + #q.id) == ("Sub_" .. q.id))
+					if not matchesCurrent then
+						mState.selectedMissionKey = "Ch_" .. q.id
+					end
+				end
+
+				if isExpanded then
+					for _, ss in ipairs(subSteps) do
+						rowOrder += 1
+						local ssBorder = if ss.state == "Done"
+							then Palette.Colors.Success
+							elseif ss.state == "Active" then Palette.HarborModal.BrassGold
+							else Palette.HarborModal.CardBorder
+						local ssBg = if ss.state == "Done"
+							then Color3.fromRGB(20, 42, 34)
+							elseif ss.state == "Active" then Color3.fromRGB(32, 48, 70)
+							else Palette.HarborModal.CardDark
+						local ssPill = if ss.state == "Done"
+							then "✓ DONE"
+							elseif ss.state == "Active" then "ACTIVE"
+							else "LOCKED"
+						local ssPillCol = if ss.state == "Done"
+							then Palette.Colors.Success
+							elseif ss.state == "Active" then Palette.HarborModal.BrassGold
+							else Palette.HarborModal.SlatePanel
+						local ssKey = string.format("Sub_%s_%d", q.id, ss.subIndex)
+						addSelectableMissionCard({
+							key = ssKey,
+							order = rowOrder,
+							height = 58,
+							indentPx = 20,
+							treeRailColor = ssBorder,
+							bgColor = ssBg,
+							borderColor = ssBorder,
+							pillText = string.format("%s • %s", ss.code, ssPill),
+							pillColor = ssPillCol,
+							title = string.format("%s: %s", ss.code, ss.title),
+							sub = ss.prompt,
+							progCur = if ss.state ~= "Locked" then ss.prog else nil,
+							progTgt = if ss.state ~= "Locked" then ss.target else nil,
+							inspData = {
+								inspHeader = string.format("%s • %s", ss.code, string.upper(ss.title)),
+								title = string.format("%s — %s", ss.code, q.title),
+								badgeText = ssPill,
+								badgeBg = ssPillCol,
+								desc = ss.prompt,
+								progCur = ss.prog,
+								progTgt = ss.target,
+								rewards = rwList,
+								previewSpec = { kind = "QuestDiorama", id = qDiorama },
+								ctaText = if ready then "CLAIM REWARD" else nil,
+								ctaColor = Palette.Colors.Success,
+								ctaClick = if ready then ctaFn else nil,
+							},
+						})
+					end
 				end
 			end
 		end
@@ -1344,7 +1542,7 @@ local function rebuildMissionsPanel(state: any)
 		if missionsPanel.headerBadgeLabel then
 			missionsPanel.headerBadgeLabel.Text = string.format("  Resets in %dh %02dm  ", rHrs, rMins)
 		end
-		mState.missionLeftHeaderLbl.Text = "DAILY HARBOR MISSIONS (3Ã—/DAY)"
+		mState.missionLeftHeaderLbl.Text = string.format("DAILY HARBOR MISSIONS (%d×/DAY)", maxDaily)
 
 		local totalDailyDone = 0
 		local totalDailyCap = #QuestConfig.RepeatableMissions * maxDaily
@@ -1379,7 +1577,7 @@ local function rebuildMissionsPanel(state: any)
 			name = "MasterySub",
 			text = if allDailyDone
 				then string.format("All %d/%d complete! (+%s + %d Pearls claimed)", totalDailyCap, totalDailyCap, Format.money(bonusCfg.money), bonusCfg.pearls)
-				else string.format("Finish all 3Ã—3 missions for +%s + %d Pearls!", Format.money(bonusCfg.money), bonusCfg.pearls),
+				else string.format("Finish all %d×%d missions for +%s + %d Pearls!", #QuestConfig.RepeatableMissions, maxDaily, Format.money(bonusCfg.money), bonusCfg.pearls),
 			size = UDim2.new(1, -60, 0, 16),
 			position = UDim2.new(0, 54, 0, 24),
 			textColor = Color3.new(1, 1, 1),
@@ -1421,26 +1619,19 @@ local function rebuildMissionsPanel(state: any)
 			local prog = if dailyFinished then m.target else math.min(m.target, tonumber(mMap[m.id]) or 0)
 			local ready = (not dailyFinished) and (prog >= m.target)
 			local scaledMoney = QuestConfig.getScaledMissionMoney(m.rewardMoney, curLvl)
+			local scaledXp = QuestConfig.getScaledMissionXp(m.rewardXp, curLvl)
 			local roundStr = if dailyFinished then "DONE TODAY" else string.format("ROUND %d/%d", doneToday + 1, maxDaily)
 			local guideTgt = if m.id == "Sell10" then "Plot:MarketCounter" else "Plot:PlotWater"
 			local rwList = {
 				{ label = "💰 Coins", value = Format.money(scaledMoney), color = Color3.fromRGB(116, 236, 168) },
-				{ label = "⭐ XP", value = tostring(m.rewardXp) .. " XP", color = Color3.fromRGB(168, 226, 255) },
+				{ label = "⭐ XP", value = tostring(scaledXp) .. " XP", color = Color3.fromRGB(168, 226, 255) },
 			}
 			if m.rewardPearls > 0 then
 				table.insert(rwList, { label = "🦪 Pearls", value = "+" .. tostring(m.rewardPearls), color = Color3.fromRGB(224, 182, 255) })
 			end
 
-			local actClick = if ready then function()
-				local now = os.clock()
-				if (now - (claimDebounceAt[m.id] or 0)) < 0.45 then
-					return
-				end
-				claimDebounceAt[m.id] = now
-				EffectsController.playSound("MilestoneClaim")
-				Net.get("ClaimMission"):FireServer(m.id)
-			end elseif not dailyFinished then function()
-				trackGuideTarget(guideTgt, "🧭 " .. m.prompt, Palette.Colors.HeaderSky)
+			local actClick = if ready then function(btnRef: TextButton?)
+				fireClaimAction(m.id, "ClaimMission", m.id, btnRef)
 			end else nil
 
 			local rowKey = "Daily_" .. m.id
@@ -1461,7 +1652,7 @@ local function rebuildMissionsPanel(state: any)
 				sub = string.format("%s • %s", Format.money(scaledMoney), m.prompt),
 				progCur = prog,
 				progTgt = m.target,
-				btnText = if dailyFinished then "DONE ✓" elseif ready then "CLAIM!" else "TRACK",
+				btnText = if dailyFinished then "DONE ✓" elseif ready then "CLAIM!" else nil,
 				btnColor = if dailyFinished then Palette.HarborModal.BrassGold elseif ready then Palette.Colors.Success else Palette.Colors.HeaderSky,
 				btnClick = actClick,
 				registerTutorial = ready,
@@ -1474,7 +1665,7 @@ local function rebuildMissionsPanel(state: any)
 					progTgt = m.target,
 					rewards = rwList,
 					previewSpec = { kind = "QuestDiorama", id = if m.id == "MessinaCatch5" then "MessinaCompany" else "DailyPier" },
-					ctaText = if dailyFinished then "DONE FOR TODAY" elseif ready then "CLAIM REWARD" else "TRACK WAYPOINT",
+					ctaText = if dailyFinished then "DONE FOR TODAY" elseif ready then "CLAIM REWARD" else nil,
 					ctaColor = if dailyFinished then Palette.HarborModal.BrassGold elseif ready then Palette.Colors.Success else Palette.Colors.HeaderSky,
 					ctaClick = actClick,
 				},
@@ -1493,7 +1684,6 @@ local function rebuildMissionsPanel(state: any)
 			local f = FishConfig.ById[state.bounty.fishId]
 			if matchesMissionQuery("bounty " .. f.displayName .. " " .. tostring(f.rarity) .. " " .. tostring(f.zone)) then
 			local bMoney = state.bounty.reward or 150
-			local guideTgt = if f.zone == "CoralBay" then "CoralBayIsland" elseif f.zone == "MessinaStraits" then "MessinaIsland" else "Plot:PlotWater"
 			addSelectableMissionCard({
 				key = "Bounty_Active",
 				order = 1,
@@ -1507,11 +1697,6 @@ local function rebuildMissionsPanel(state: any)
 				sub = string.format("%s + 1 Pearl • %s", Format.money(bMoney), tostring(f.zone)),
 				progCur = 0,
 				progTgt = 1,
-				btnText = "TRACK",
-				btnColor = Palette.Colors.HeaderSky,
-				btnClick = function()
-					trackGuideTarget(guideTgt, "🎯 Hunt " .. f.displayName .. " in " .. tostring(f.zone) .. "!", Color3.fromRGB(182, 114, 255))
-				end,
 				inspData = {
 					inspHeader = "BOUNTY DETAILS - " .. string.upper(f.displayName),
 					title = f.displayName,
@@ -1525,11 +1710,6 @@ local function rebuildMissionsPanel(state: any)
 						{ label = "🦪 Pearls", value = "+1 Pearl", color = Color3.fromRGB(224, 182, 255) },
 					},
 					previewSpec = { kind = "FishTank", id = f.id, silhouette = false },
-					ctaText = "TRACK FISHING SPOT",
-					ctaColor = Palette.Colors.Success,
-					ctaClick = function()
-						trackGuideTarget(guideTgt, "🎯 Hunt " .. f.displayName .. " in " .. tostring(f.zone) .. "!", Color3.fromRGB(182, 114, 255))
-					end,
 				},
 			})
 			end
@@ -1549,11 +1729,6 @@ local function rebuildMissionsPanel(state: any)
 				pillColor = Color3.fromRGB(204, 92, 34),
 				title = fInfo.displayName,
 				sub = "Stock at your Market Stall for +50% Value!",
-				btnText = "MARKET STALL",
-				btnColor = Palette.HarborModal.BrassGold,
-				btnClick = function()
-					trackGuideTarget("Plot:MarketCounter", "🏪 Stock " .. fInfo.displayName .. " at your Market Stall for +50% Value!", Palette.HarborModal.BrassGold)
-				end,
 				inspData = {
 					inspHeader = "HOT MARKET DEMAND (+50%)",
 					title = fInfo.displayName,
@@ -1565,11 +1740,6 @@ local function rebuildMissionsPanel(state: any)
 						{ label = "🏪 Stall", value = "Home Plot", color = Color3.fromRGB(168, 226, 255) },
 					},
 					previewSpec = { kind = "FishTank", id = fInfo.id, silhouette = false },
-					ctaText = "GO TO MARKET STALL",
-					ctaColor = Palette.HarborModal.BrassGold,
-					ctaClick = function()
-						trackGuideTarget("Plot:MarketCounter", "🏪 Stock " .. fInfo.displayName .. " at your Market Stall for +50% Value!", Palette.HarborModal.BrassGold)
-					end,
 				},
 			})
 		end
@@ -1587,7 +1757,7 @@ local function rebuildMissionsPanel(state: any)
 		})
 		ChunkyUI.createLabel({
 			name = "EmptyTxt",
-			text = string.format('No quests match "%s".\nClick Ã— in the search bar to clear.', searchQ),
+			text = string.format('No quests match "%s".\nClick × in the search bar to clear.', searchQ),
 			size = UDim2.new(1, -16, 1, -8),
 			position = UDim2.fromOffset(8, 4),
 			textColor = Palette.HarborModal.MutedSlate,
@@ -2337,7 +2507,7 @@ local function buildSettingsSidePanel()
 				showClientError(string.format("Auto-Idle unlocks at Player Level %d!", reqLvl))
 				return
 			end
-			local acRem = math.max(0, (tonumber(st.autoCollectExpiresAt) or 0) - os.time())
+			local acRem = math.max(0, (tonumber(st.autoCollectExpiresAt) or 0) - State.getServerNow())
 			if acRem <= 0 then
 				showClientError("Buy an Auto-Idle Pass at your Harbor Quartermaster to toggle Auto-Idle!")
 				return
@@ -3162,7 +3332,7 @@ local function refreshDoubleCashPill(state: any)
 		return
 	end
 	local expAt = tonumber(state and state.doubleCashExpiresAt) or 0
-	local remSec = math.max(0, math.min(HarborConfig.DoubleCashPasses.maxDurationSeconds, expAt - os.time()))
+	local remSec = math.max(0, math.min(HarborConfig.DoubleCashPasses.maxDurationSeconds, expAt - State.getServerNow()))
 	if remSec > 0 then
 		doubleCashPill.Visible = true
 		if remSec >= 3600 then
@@ -3206,19 +3376,56 @@ local function updateHud(state: any)
 		end
 	end
 
-	-- Static %-only Player Level + EXP Progress Bar (zero climb animation, zero flash wave, zero orbs!)
+	-- Animated Player Level + EXP Progress Bar (floating +XP pop, flying star orbs & smooth bar climb!)
 	local pLvl = math.clamp(math.floor(tonumber(state.level) or 1), 1, Progression.MaxLevel)
 	local pXp = math.max(0, math.floor(tonumber(state.xp) or 0))
-	if synced and not xpInitialized then
-		xpInitialized = true
+	if not synced or not xpInitialized then
+		if synced then
+			xpInitialized = true
+		end
+		displayedLevel = pLvl
+		displayedXp = pXp
+		targetLevel = pLvl
+		targetXp = pXp
+		xpWrapFlashUntil = 0
+		xpWasClimbing = false
+		renderLevelDisplay(false, false)
+	else
+		local prevLvl = targetLevel
+		local prevXp = targetXp
+		local xpDelta = 0
+		if pLvl == prevLvl then
+			xpDelta = math.max(0, pXp - prevXp)
+		elseif pLvl > prevLvl then
+			local remCur = math.max(0, Progression.xpForNextLevel(prevLvl) - prevXp)
+			xpDelta = remCur
+			for l = prevLvl + 1, pLvl - 1 do
+				xpDelta += Progression.xpForNextLevel(l)
+			end
+			xpDelta += pXp
+		end
+		targetLevel = pLvl
+		targetXp = pXp
+		if pLvl < displayedLevel then
+			displayedLevel = pLvl
+			displayedXp = pXp
+			renderLevelDisplay(false, false)
+		elseif xpDelta > 0 then
+			local has2xXp = (state.hasDoubleXpPass == true)
+			showPillDeltaPop(
+				levelPill,
+				levelPillScale,
+				xpPopState,
+				xpDelta,
+				function(amt)
+					return if has2xXp then string.format("+%d XP (2×!)", amt) else string.format("+%d XP", amt)
+				end,
+				if has2xXp then Color3.fromRGB(214, 158, 255) else Palette.Colors.Highlight,
+				1.08
+			)
+			spawnFlyingXpOrbs(xpDelta)
+		end
 	end
-	displayedLevel = pLvl
-	displayedXp = pXp
-	targetLevel = pLvl
-	targetXp = pXp
-	xpWrapFlashUntil = 0
-	xpWasClimbing = false
-	renderLevelDisplay(false, false)
 
 	local pearls = tonumber(state.pearls) or 0
 	local showPearls = pearls > 0 or (tonumber(state.autoRods) or 0) >= 1 or (state.boats and state.boats.Rowboat == true)
@@ -3360,6 +3567,10 @@ local function updateHud(state: any)
 		if not sideQuestFrame or #sideQuestRows < 4 then
 			return
 		end
+		if not State.isSynced() then
+			sideQuestFrame.Visible = false
+			return
+		end
 		local claimReadyCount = HudController.getClaimableMissionCount(state)
 		if sideQuestClaimBadge then
 			sideQuestClaimBadge.Visible = sideQuestCollapsed and (claimReadyCount > 0)
@@ -3466,7 +3677,7 @@ local function updateHud(state: any)
 					})
 				elseif sqNeedsTalk and sq.npcId then
 					local npcSpec = NpcsConfig.ById[sq.npcId]
-					local npcName = if npcSpec then npcSpec.displayName else tostring(sq.npcId)
+					local npcName = if npcSpec then npcSpec.name else tostring(sq.npcId)
 					table.insert(mainSlots, {
 						questlineId = "HarborStory",
 						headerText = "HARBOR QUEST",
@@ -3546,7 +3757,7 @@ local function updateHud(state: any)
 					})
 				elseif cqNeedsTalk and cq.npcId then
 					local npcSpec = NpcsConfig.ById[cq.npcId]
-					local npcName = if npcSpec then npcSpec.displayName else tostring(cq.npcId)
+					local npcName = if npcSpec then npcSpec.name else tostring(cq.npcId)
 					table.insert(mainSlots, {
 						questlineId = "MessinaCompany",
 						headerText = "MESSINA QUEST",
@@ -3822,7 +4033,7 @@ local function updateHud(state: any)
 		end
 		local curLvl = math.max(1, math.floor(tonumber(state.level) or 1))
 		local acUnlocked = Progression.isUnlocked("Automation", "AutoCollectCash", curLvl)
-		local acActiveNow = acUnlocked and ((tonumber(state.autoCollectExpiresAt) or 0) > os.time())
+		local acActiveNow = acUnlocked and ((tonumber(state.autoCollectExpiresAt) or 0) > State.getServerNow())
 		local stockOn = s.autoStock ~= false
 		if autoStockSettingBtn then
 			if acActiveNow then
@@ -4195,7 +4406,7 @@ function HudController.Init()
 		stroke = true,
 	})
 
-	-- Passive non-clickable 2Ã— Cash countdown chip (strictly display-only while active; buy exclusively at plot Harbor Quartermaster!)
+	-- Passive non-clickable 2× Cash countdown chip (strictly display-only while active; buy exclusively at plot Harbor Quartermaster!)
 	doubleCashPill = ChunkyUI.createGlassPill({
 		name = "DoubleCashPill",
 		size = UDim2.fromOffset(112, 36),
@@ -4317,7 +4528,7 @@ function HudController.Init()
 				})
 				return
 			end
-			local acRem = math.max(0, (tonumber(st.autoCollectExpiresAt) or 0) - os.time())
+			local acRem = math.max(0, (tonumber(st.autoCollectExpiresAt) or 0) - State.getServerNow())
 			if acRem <= 0 then
 				QuestController.showQuartermasterGuide()
 				ToastQueue.push({
@@ -5149,45 +5360,39 @@ function HudController.Init()
 		rowBtn.Activated:Connect(function()
 			if rowEntry.actionKind == "ClaimStoryQuest" then
 				local now = os.clock()
-				if (now - (claimDebounceAt["StoryQuest"] or 0)) < 0.45 then
+				if (now - (claimDebounceAt["StoryQuest"] or 0)) < 0.6 then
 					return
 				end
 				claimDebounceAt["StoryQuest"] = now
 				rowEntry.rewardLabel.Text = '<font color="#56E878"><b>CLAIMING...</b></font>'
-				EffectsController.playSound("MilestoneClaim")
 				Net.get("ClaimStoryQuest"):FireServer()
 			elseif rowEntry.actionKind == "ClaimCompanyQuest" then
 				local now = os.clock()
-				if (now - (claimDebounceAt["CompanyQuest"] or 0)) < 0.45 then
+				if (now - (claimDebounceAt["CompanyQuest"] or 0)) < 0.6 then
 					return
 				end
 				claimDebounceAt["CompanyQuest"] = now
 				rowEntry.rewardLabel.Text = '<font color="#56E878"><b>CLAIMING...</b></font>'
-				EffectsController.playSound("MilestoneClaim")
 				Net.get("ClaimCompanyQuest"):FireServer()
 			elseif rowEntry.actionKind == "ClaimMission" and rowEntry.missionId then
 				local now = os.clock()
-				if (now - (claimDebounceAt[rowEntry.missionId] or 0)) < 0.45 then
+				if (now - (claimDebounceAt[rowEntry.missionId] or 0)) < 0.6 then
 					return
 				end
 				claimDebounceAt[rowEntry.missionId] = now
 				rowEntry.rewardLabel.Text = '<font color="#56E878"><b>CLAIMING...</b></font>'
-				EffectsController.playSound("MilestoneClaim")
 				Net.get("ClaimMission"):FireServer(rowEntry.missionId)
-			elseif type(rowEntry.missionId) == "string" and string.sub(rowEntry.missionId, 1, 4) == "Npc:" then
-				EffectsController.playSound("UiClick")
-				trackGuideTarget(rowEntry.missionId, "🧭 Follow the arrow to speak with your quest NPC!", Palette.Colors.Highlight)
 			else
 				EffectsController.playSound("UiClick")
 				if i == 1 then
 					mState.activeMissionTab = "Questlines"
 					mState.selectedQuestlineId = sideMainRot.questTargetId
 					mState.selectedMissionKey = nil
+				else
+					mState.activeMissionTab = "Dailies"
 				end
 				UIState.openMenu("Quests")
-				if i == 1 then
-					rebuildMissionsPanel(State.get())
-				end
+				rebuildMissionsPanel(State.get())
 			end
 		end)
 	end
@@ -5427,7 +5632,7 @@ function HudController.Init()
 		hudRoot.Visible = (not snap.hudDimmed) and (not hudHiddenNow)
 		menuBtn.Visible = (not isPC) and (not snap.hudDimmed) and (not hudHiddenNow) and (not mobileReelingFocus)
 		if sideQuestFrame then
-			sideQuestFrame.Visible = (not mobileReelingFocus) and (not hudHiddenNow)
+			sideQuestFrame.Visible = synced and (not mobileReelingFocus) and (not hudHiddenNow)
 		end
 		local wasDockVisible = menuDock.Visible
 		menuDock.Visible = showDock
@@ -5599,7 +5804,7 @@ function HudController.Init()
 		offlineBackdrop.Visible = true
 	end)
 
-	-- 10Hz throttled money counter (static EXP bar — zero per-frame XP animation!)
+	-- 10Hz throttled money & EXP climb animation
 	RunService.Heartbeat:Connect(function(dt)
 		moneyAccum += dt
 		if moneyAccum < 0.1 then
@@ -5615,6 +5820,33 @@ function HudController.Init()
 			moneyLabel.Text = Format.money(math.floor(displayedMoney + 0.5))
 		else
 			moneyLabel.Text = Format.money(targetMoney)
+		end
+
+		local nowClk = os.clock()
+		local isClimbing = (displayedLevel < targetLevel) or (math.abs(targetXp - displayedXp) > 0.5)
+		if isClimbing then
+			if displayedLevel < targetLevel then
+				local need = math.max(1, Progression.xpForNextLevel(displayedLevel))
+				displayedXp += math.max(2, (need - displayedXp) * 0.45)
+				if displayedXp >= need - 0.5 then
+					displayedLevel += 1
+					displayedXp = 0
+					xpWrapFlashUntil = nowClk + 0.35
+				end
+			else
+				local stepXp = (targetXp - displayedXp) * 0.42
+				displayedXp += stepXp
+				if math.abs(targetXp - displayedXp) < 0.8 then
+					displayedXp = targetXp
+				end
+			end
+			xpWasClimbing = true
+			renderLevelDisplay(true, nowClk < xpWrapFlashUntil)
+		elseif xpWasClimbing or nowClk < xpWrapFlashUntil then
+			if nowClk >= xpWrapFlashUntil then
+				xpWasClimbing = false
+			end
+			renderLevelDisplay(false, nowClk < xpWrapFlashUntil)
 		end
 	end)
 
@@ -5716,7 +5948,7 @@ function HudController.Init()
 		while true do
 			task.wait(1)
 			local st = State.get()
-			local nowSec = os.time()
+			local nowSec = State.getServerNow()
 			local curLvl = math.max(1, math.floor(tonumber(st.level) or 1))
 			local acRem = math.max(0, (tonumber(st.autoCollectExpiresAt) or 0) - nowSec)
 			local acActive = Progression.isUnlocked("Automation", "AutoCollectCash", curLvl) and acRem > 0
@@ -5779,7 +6011,7 @@ function HudController.Init()
 			if potionPill and potionLabel then
 				local st = State.get()
 				local boost = st.activeLuckBoost
-				local rem = if type(boost) == "table" then math.floor((tonumber(boost.expiresAt) or 0) - os.time()) else 0
+				local rem = if type(boost) == "table" then math.floor((tonumber(boost.expiresAt) or 0) - nowSec) else 0
 				if rem > 0 then
 					potionPill.Visible = true
 					potionLabel.Text = string.format("🧪 %s %d:%02d", tostring(boost.label or "+Luck"), math.floor(rem / 60), rem % 60)

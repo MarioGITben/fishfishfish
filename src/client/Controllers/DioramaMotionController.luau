@@ -2090,7 +2090,7 @@ function DioramaMotionController.Init()
 					local dirX, dirZ = -0.62, 0.7846
 					local perpX, perpZ = -dirZ, dirX
 					local baseYaw = math.atan2(-dirX, -dirZ)
-					local driftSpd = 18.0 * tgtSMult
+					local driftSpd = 18.0 * (wSMult or 1.0)
 					for idx, ws in ipairs(cachedWaveSets) do
 						local sw, sh, fm = ws.sw, ws.sh, ws.fm
 						if sw.Parent and sh.Parent and fm.Parent then

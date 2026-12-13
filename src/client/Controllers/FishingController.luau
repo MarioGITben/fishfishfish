@@ -5,6 +5,7 @@
 -- • Shows a BIG, thumb-friendly Bite Timing Bar at bottom-center ONLY during the active bite window
 -- • Routes common catches & feedback to ToastQueue (Rare+ / Mutated / First catches get full celebration!)
 
+local CollectionService = game:GetService("CollectionService")
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -858,9 +859,21 @@ local function raycastScreenPointToWorld(screenPos: Vector2): Vector3?
 	end
 	params.FilterDescendantsInstances = ignore
 	params.IgnoreWater = true
-	local hit = workspace:Raycast(unitRay.Origin, unitRay.Direction * 250, params)
-	if hit then
-		return hit.Position
+	local curOrigin = unitRay.Origin
+	for _ = 1, 5 do
+		local hit = workspace:Raycast(curOrigin, unitRay.Direction * 250, params)
+		if not hit then
+			break
+		end
+		local inst = hit.Instance
+		if inst:IsA("BasePart") and inst.Transparency >= 0.95 and not CollectionService:HasTag(inst, "FishingArea") then
+			local nextIgnore = table.clone(params.FilterDescendantsInstances)
+			table.insert(nextIgnore, inst)
+			params.FilterDescendantsInstances = nextIgnore
+			curOrigin = hit.Position + unitRay.Direction * 0.05
+		else
+			return hit.Position
+		end
 	end
 	if math.abs(unitRay.Direction.Y) > 0.02 then
 		local t = (0.5 - unitRay.Origin.Y) / unitRay.Direction.Y

@@ -332,12 +332,12 @@ function MazeProps.buildEntranceLoreTablet(cf: CFrame, kind: "Volcano" | "Mounta
 	PropKit.createWorldSignboard({
 		name = "LoreTabletSign",
 		parent = slab,
-		size = UDim2.fromOffset(220, 58),
+		size = UDim2.fromOffset(268, 66),
 		studsOffset = Vector3.new(0, 3.2, 0),
 		maxDistance = 30,
 		text = if kind == "Volcano"
-			then "STROMBOLI CONDUIT\nFollow lit magma veins. Beware castaways!"
-			else "MOUNTAIN PATH\nFollow swaying crystal lanterns to the NE corner!",
+			then "STROMBOLI LABYRINTH\nDANGER: Lethal traps & roaming\ncastaways — proceed with caution!"
+			else "MONTE PELORO LABYRINTH\nALERT: Shifting seals, icy chasms\n& rolling boulders ahead!",
 		accentColor = trimCol,
 	})
 

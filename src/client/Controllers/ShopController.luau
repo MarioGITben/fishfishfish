@@ -1033,7 +1033,16 @@ local function buildItemsForTab(state: any, tabId: string): { ShopItemData }
 		local maxSec = HarborConfig.AutoCollectPasses.maxDurationSeconds
 		local minBuf = HarborConfig.AutoCollectPasses.minAddBufferSeconds
 		local maxHrs = math.floor(maxSec / 3600)
-		local remSec = math.max(0, math.min(maxSec, expAt - os.time()))
+		local serverNow = tonumber(state.serverTime)
+		local serverRem = tonumber(state.autoCollectRemainingSeconds)
+		local remSec: number
+		if serverRem ~= nil then
+			remSec = math.max(0, math.min(maxSec, math.floor(serverRem)))
+		elseif serverNow ~= nil then
+			remSec = math.max(0, math.min(maxSec, expAt - math.floor(serverNow)))
+		else
+			remSec = math.max(0, math.min(maxSec, expAt - os.time()))
+		end
 		local atMaxCap = remSec >= (maxSec - minBuf)
 
 		for _, pack in ipairs(HarborConfig.AutoCollectPasses.Packs) do
@@ -1042,11 +1051,19 @@ local function buildItemsForTab(state: any, tabId: string): { ShopItemData }
 			if isRobux then
 				local prodId = MonetizationConfig.AutoCollect12hProductId
 				local avail, rbxPrice = getMarketAvailability(prodId, Enum.InfoType.Product, MonetizationConfig.AutoCollect12hRobuxDisplay or 49)
-				local canBuy = avail and lvlUnlocked and (not atMaxCap)
+				local nowRef = tonumber(state.serverTime) or os.time()
+				local todayKey = QuestConfig.getDailyMissionDayKey(nowRef)
+				local dailyMap = if type(state.dailyBoostPurchaseDays) == "table" then state.dailyBoostPurchaseDays else {}
+				local usedToday = (math.floor(tonumber(dailyMap[pack.id]) or 0) == todayKey)
+				local isActive = (remSec > 0)
+				local resetStr = Format.duration(QuestConfig.getSecondsUntilDailyMissionReset(nowRef))
+				local activeStr = string.format("%dh %02dm", math.floor(remSec / 3600), math.floor((remSec % 3600) / 60))
+				local canBuy = avail and lvlUnlocked and (not usedToday) and (not isActive)
 				local sub = if not avail
 					then "Currently unavailable — check back soon!"
 					elseif not lvlUnlocked then string.format("Requires Level %d (You: Lv.%d)", reqLvl, playerLevel)
-					elseif atMaxCap then string.format("Already maxed at %dh 00m!", maxHrs)
+					elseif usedToday then string.format("12-Hour Boost used today (1/day) — resets in %s!", resetStr)
+					elseif isActive then string.format("Auto-Idle Boost still active (%s left)! Wait for it to finish before buying today's boost.", activeStr)
 					else pack.description
 				table.insert(items, {
 					key = "Auto_" .. pack.id,
@@ -1054,23 +1071,23 @@ local function buildItemsForTab(state: any, tabId: string): { ShopItemData }
 					itemId = pack.id,
 					title = pack.displayName,
 					subtitle = sub,
-					badgeText = if not avail then "UNAVAILABLE" elseif not lvlUnlocked then ("LV. " .. tostring(reqLvl)) elseif atMaxCap then (tostring(maxHrs) .. "H MAX") else string.format("R$ %d", rbxPrice),
+					badgeText = if not avail then "UNAVAILABLE" elseif not lvlUnlocked then ("LV. " .. tostring(reqLvl)) elseif usedToday then "1/1 TODAY" elseif isActive then "ACTIVE" else string.format("R$ %d", rbxPrice),
 					badgeColor = if canBuy then Palette.Colors.HeaderGold else disabledCol,
-					statusText = if not avail then "CURRENTLY UNAVAILABLE" elseif not lvlUnlocked then ("LOCKED • LV. " .. tostring(reqLvl)) elseif atMaxCap then ("MAXED AT " .. tostring(maxHrs) .. "H") else "REPEATABLE • 12H",
-					statusColor = if not avail then Palette.Colors.DarkMutedText elseif canBuy then goldCol else Color3.fromRGB(255, 198, 92),
+					statusText = if not avail then "CURRENTLY UNAVAILABLE" elseif not lvlUnlocked then ("LOCKED • LV. " .. tostring(reqLvl)) elseif usedToday then "DAILY LIMIT (1/DAY)" elseif isActive then "ACTIVE • NO STACKING" else "1 / DAY • 12H ROBUX",
+					statusColor = if not avail or usedToday or isActive then Palette.Colors.DarkMutedText elseif canBuy then goldCol else Color3.fromRGB(255, 198, 92),
 					categoryPill = "AUTO-IDLE BOOST",
 					categoryPillColor = Color3.fromRGB(54, 152, 206),
 					description = if not avail then "This Robux boost is currently unavailable." else pack.description,
-					ctaText = if not avail then "UNAVAILABLE" elseif not lvlUnlocked then ("REQUIRES LEVEL " .. tostring(reqLvl)) elseif atMaxCap then (tostring(maxHrs) .. "H CAP REACHED") else string.format("BUY • R$ %d", rbxPrice),
+					ctaText = if not avail then "UNAVAILABLE" elseif not lvlUnlocked then ("REQUIRES LEVEL " .. tostring(reqLvl)) elseif usedToday then ("RESETS IN " .. resetStr) elseif isActive then ("ACTIVE (" .. activeStr .. ")") else string.format("BUY • R$ %d", rbxPrice),
 					ctaColor = if canBuy then Palette.Colors.Success else disabledCol,
 					ctaEnabled = canBuy,
 					spec = spec,
 					pedestalStyle = "Stone",
 					stats = {
 						{ label = "Duration", value = string.format("+%dh", math.floor(pack.durationSeconds / 3600)), valueColor = greenCol },
-						{ label = "Type", value = "Repeatable" },
+						{ label = "Daily Limit", value = if usedToday then ("Used (" .. resetStr .. ")") else "1 / Day (Ready)" },
 						{ label = "Price", value = if avail then string.format("R$ %d", rbxPrice) else "Unavailable", valueColor = goldCol },
-						{ label = "Active", value = if remSec > 0 then string.format("%dh %02dm", math.floor(remSec / 3600), math.floor((remSec % 3600) / 60)) else "Inactive" },
+						{ label = "Active", value = if remSec > 0 then activeStr else "Inactive" },
 					},
 					searchText = string.lower(pack.displayName .. " auto idle boost robux 12h"),
 					isNextUpgrade = canBuy,
@@ -1090,7 +1107,7 @@ local function buildItemsForTab(state: any, tabId: string): { ShopItemData }
 				local sub = if not lvlUnlocked
 					then string.format("Requires Level %d (You: Lv.%d)", reqLvl, playerLevel)
 					elseif usedToday then string.format("Used today (1/day) — resets in %s! Try another tier once idle, or grab the 12h Robux Boost!", resetStr)
-					elseif isActive then "Wait for your current Auto-Idle Boost to finish before activating this Cash boost!"
+					elseif isActive then string.format("Auto-Idle Boost still active (%s left)! Wait for it to finish before activating this Cash boost.", activeStr)
 					else pack.description
 				table.insert(items, {
 					key = "Auto_" .. pack.id,

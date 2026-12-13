@@ -13,6 +13,7 @@ local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
 
 local ChunkyUI = require(script.Parent.ChunkyUI)
+local EffectsController = require(script.Parent.Parent.Controllers.EffectsController)
 
 export type ConfirmOptions = {
 	title: string,
@@ -33,14 +34,27 @@ local cardScale: UIScale
 local headerBar: Frame
 local headerTitle: TextLabel
 local iconLabel: TextLabel
+local icon3DSlot: Frame
 local rewardLabel: TextLabel
 local subLabel: TextLabel
 local closeBtn: TextButton
+local setPopupAccent: ((Color3) -> ())? = nil
+
+local function clearIcon3D()
+	if icon3DSlot then
+		for _, ch in ipairs(icon3DSlot:GetChildren()) do
+			if ch:IsA("GuiObject") then
+				ch:Destroy()
+			end
+		end
+	end
+end
 
 local function hide()
 	if backdrop then
 		backdrop.Visible = false
 	end
+	clearIcon3D()
 end
 
 local function popIn()
@@ -67,12 +81,37 @@ function RewardClaimModal.confirm(opts: ConfirmOptions)
 	end
 end
 
-function RewardClaimModal.showClaimed(title: string, rewardText: string, icon: string?, subtitle: string?)
+function RewardClaimModal.showClaimed(title: string, rewardText: string, icon: string?, subtitle: string?, icon3D: string?, kind: string?)
 	if not backdrop then
 		return
 	end
+	local isRobux = (kind == "RobuxPurchase")
+	if setPopupAccent then
+		setPopupAccent(if isRobux then Palette.HarborModal.BrassLight else Palette.HarborModal.BrassGold)
+	end
+	if closeBtn then
+		ChunkyUI.setActionButtonVariant(closeBtn, if isRobux then "Gold" else "Secondary", if isRobux then "AWESOME!" else "COLLECT")
+	end
 	headerTitle.Text = string.upper(title)
-	iconLabel.Text = icon or "★"
+	clearIcon3D()
+	if icon3D and icon3D ~= "" and icon3DSlot then
+		iconLabel.Visible = false
+		icon3DSlot.Visible = true
+		ChunkyUI.attachHudIcon3D(
+			icon3DSlot,
+			icon3D,
+			UDim2.fromScale(1, 1),
+			UDim2.fromScale(0.5, 0.5),
+			Vector2.new(0.5, 0.5),
+			44
+		)
+	else
+		if icon3DSlot then
+			icon3DSlot.Visible = false
+		end
+		iconLabel.Visible = true
+		iconLabel.Text = icon or "★"
+	end
 	rewardLabel.Text = rewardText
 	subLabel.Text = subtitle or "Added directly to your Harbor account!"
 	popIn()
@@ -124,7 +163,18 @@ function RewardClaimModal.Init()
 	cardScale = pop.scale
 	headerBar = pop.header
 	headerTitle = pop.titleLabel
+	setPopupAccent = pop.setAccentColor
 	local body = pop.body
+
+	icon3DSlot = Instance.new("Frame")
+	icon3DSlot.Name = "Icon3DSlot"
+	icon3DSlot.Size = UDim2.fromOffset(64, 64)
+	icon3DSlot.Position = UDim2.new(0.5, 0, 0, 2)
+	icon3DSlot.AnchorPoint = Vector2.new(0.5, 0)
+	icon3DSlot.BackgroundTransparency = 1
+	icon3DSlot.Visible = false
+	icon3DSlot.ZIndex = 43
+	icon3DSlot.Parent = body
 
 	iconLabel = ChunkyUI.createLabel({
 		name = "Icon",
@@ -140,9 +190,9 @@ function RewardClaimModal.Init()
 
 	rewardLabel = ChunkyUI.createLabel({
 		name = "RewardText",
-		text = "$1,000 + 2× Mega Luck Potions",
+		text = "$2,500 + 2× Mega Luck!",
 		size = UDim2.new(1, -16, 0, 36),
-		position = UDim2.new(0, 8, 0, 52),
+		position = UDim2.new(0, 8, 0, 68),
 		textColor = Color3.fromRGB(255, 232, 112),
 		textSize = 18,
 		parent = body,
@@ -155,7 +205,7 @@ function RewardClaimModal.Init()
 		name = "SubText",
 		text = "Added directly to your Harbor account!",
 		size = UDim2.new(1, -16, 0, 34),
-		position = UDim2.new(0, 8, 0, 92),
+		position = UDim2.new(0, 8, 0, 106),
 		textColor = Palette.HarborModal.MutedSlate,
 		textSize = 13,
 		parent = body,
@@ -180,13 +230,23 @@ function RewardClaimModal.Init()
 		if type(payload) ~= "table" then
 			return
 		end
+		local kind = tostring(payload.kind or "")
+		if kind == "DailyJackpot" or kind == "RobuxPurchase" then
+			EffectsController.playSound("DailyJackpotClaim")
+		elseif kind == "Daily" then
+			EffectsController.playSound("DailyClaim")
+		else
+			EffectsController.playSound("MilestoneClaim")
+		end
 		RewardClaimModal.showClaimed(
 			tostring(payload.title or "Reward Claimed!"),
 			tostring(payload.rewardText or ""),
 			tostring(payload.icon or "🎁"),
 			if type(payload.subtitle) == "string" and payload.subtitle ~= ""
 				then payload.subtitle
-				else "Added directly to your Harbor account!"
+				else "Added directly to your Harbor account!",
+			if type(payload.icon3D) == "string" and payload.icon3D ~= "" then payload.icon3D else nil,
+			kind
 		)
 	end)
 end

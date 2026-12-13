@@ -9,12 +9,14 @@
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local HarborConfig = require(Shared.Config.Harbor)
 local MonetizationConfig = require(Shared.Config.Monetization)
 local Progression = require(Shared.Config.Progression)
+local QuestConfig = require(Shared.Config.Quest)
 local Format = require(Shared.Util.Format)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
@@ -171,14 +173,18 @@ function MonetizationService.handleRequestAutoCollect12hRobux(player: Player): (
 		sendError(player, "LevelLocked", lockMsg .. "!")
 		return false, lockMsg
 	end
-	local remSec = DataService.getAutoCollectRemaining(data)
-	local maxSec = HarborConfig.AutoCollectPasses.maxDurationSeconds
-	local minBuf = HarborConfig.AutoCollectPasses.minAddBufferSeconds
-	if remSec >= (maxSec - minBuf) then
-		local maxHrs = math.floor(maxSec / 3600)
-		local msg = string.format("Auto-Idle Boost is already maxed at %d hours!", maxHrs)
-		sendError(player, "AlreadyMaxed", msg)
-		return false, msg
+	local okDaily, denyReason = DataService.canBuyDailyAutoCollect12h(data)
+	if not okDaily then
+		if denyReason == "DailyLimitReached" then
+			local resetStr = Format.duration(QuestConfig.getSecondsUntilDailyMissionReset())
+			local msg = string.format("12-Hour Auto-Idle Boost already used today (1/day)! Resets in %s.", resetStr)
+			sendError(player, "DailyLimitReached", msg)
+			return false, msg
+		else
+			local msg = "Auto-Idle Boost is already active! Wait for it to finish before starting another boost."
+			sendError(player, "NoStacking", msg)
+			return false, msg
+		end
 	end
 	local prodId = MonetizationConfig.AutoCollect12hProductId
 	if prodId <= 0 then
@@ -231,51 +237,11 @@ end
 function MonetizationService.processReceipt(receiptInfo: any): Enum.ProductPurchaseDecision
 	local player = Players:GetPlayerByUserId(receiptInfo.PlayerId)
 	if not player then
-		if receiptInfo.ProductId == MonetizationConfig.AutoCollect12hProductId and MonetizationConfig.AutoCollect12hProductId > 0 then
-		local newRem = DataService.grantAutoCollectDuration(data, MonetizationConfig.AutoCollect12hDurationSeconds)
-		if purchaseId ~= "" then
-			MonetizationService.recordReceipt(data, purchaseId)
-		end
-		local savedOk = DataService.saveNowBlocking(player)
-		if not savedOk then
-			return Enum.ProductPurchaseDecision.NotProcessedYet
-		end
-		DataService.syncClient(player)
-		local hrs = math.floor(newRem / 3600)
-		local mins = math.floor((newRem % 3600) / 60)
-		Net.get("UpgradeFeedback"):FireClient(player, {
-			category = "AutoCollectPass",
-			itemId = "AutoCollect12h",
-			displayName = string.format("⚡ 12-Hour Auto-Idle Boost Activated (%dh %02dm / 12h MAX)!", hrs, mins),
-		})
-		return Enum.ProductPurchaseDecision.PurchaseGranted
-	end
-
-	return Enum.ProductPurchaseDecision.NotProcessedYet
+		return Enum.ProductPurchaseDecision.NotProcessedYet
 	end
 	local data = DataService.get(player)
 	if not data then
-		if receiptInfo.ProductId == MonetizationConfig.AutoCollect12hProductId and MonetizationConfig.AutoCollect12hProductId > 0 then
-		local newRem = DataService.grantAutoCollectDuration(data, MonetizationConfig.AutoCollect12hDurationSeconds)
-		if purchaseId ~= "" then
-			MonetizationService.recordReceipt(data, purchaseId)
-		end
-		local savedOk = DataService.saveNowBlocking(player)
-		if not savedOk then
-			return Enum.ProductPurchaseDecision.NotProcessedYet
-		end
-		DataService.syncClient(player)
-		local hrs = math.floor(newRem / 3600)
-		local mins = math.floor((newRem % 3600) / 60)
-		Net.get("UpgradeFeedback"):FireClient(player, {
-			category = "AutoCollectPass",
-			itemId = "AutoCollect12h",
-			displayName = string.format("⚡ 12-Hour Auto-Idle Boost Activated (%dh %02dm / 12h MAX)!", hrs, mins),
-		})
-		return Enum.ProductPurchaseDecision.PurchaseGranted
-	end
-
-	return Enum.ProductPurchaseDecision.NotProcessedYet
+		return Enum.ProductPurchaseDecision.NotProcessedYet
 	end
 
 	local purchaseId = tostring(receiptInfo.PurchaseId or "")
@@ -287,27 +253,7 @@ function MonetizationService.processReceipt(receiptInfo: any): Enum.ProductPurch
 		local spawned, spawnErr = MarketService.spawnGuaranteedVipForPlayer(player)
 		if not spawned then
 			sendError(player, "VipDeferred", spawnErr or "Stock 1 fish on your Market Stall to receive your VIP Buyer!")
-			if receiptInfo.ProductId == MonetizationConfig.AutoCollect12hProductId and MonetizationConfig.AutoCollect12hProductId > 0 then
-		local newRem = DataService.grantAutoCollectDuration(data, MonetizationConfig.AutoCollect12hDurationSeconds)
-		if purchaseId ~= "" then
-			MonetizationService.recordReceipt(data, purchaseId)
-		end
-		local savedOk = DataService.saveNowBlocking(player)
-		if not savedOk then
 			return Enum.ProductPurchaseDecision.NotProcessedYet
-		end
-		DataService.syncClient(player)
-		local hrs = math.floor(newRem / 3600)
-		local mins = math.floor((newRem % 3600) / 60)
-		Net.get("UpgradeFeedback"):FireClient(player, {
-			category = "AutoCollectPass",
-			itemId = "AutoCollect12h",
-			displayName = string.format("⚡ 12-Hour Auto-Idle Boost Activated (%dh %02dm / 12h MAX)!", hrs, mins),
-		})
-		return Enum.ProductPurchaseDecision.PurchaseGranted
-	end
-
-	return Enum.ProductPurchaseDecision.NotProcessedYet
 		end
 		data.lastVipCall = os.time()
 		if purchaseId ~= "" then
@@ -315,39 +261,28 @@ function MonetizationService.processReceipt(receiptInfo: any): Enum.ProductPurch
 		end
 		local savedOk = DataService.saveNowBlocking(player)
 		if not savedOk then
-			if receiptInfo.ProductId == MonetizationConfig.AutoCollect12hProductId and MonetizationConfig.AutoCollect12hProductId > 0 then
-		local newRem = DataService.grantAutoCollectDuration(data, MonetizationConfig.AutoCollect12hDurationSeconds)
-		if purchaseId ~= "" then
-			MonetizationService.recordReceipt(data, purchaseId)
-		end
-		local savedOk = DataService.saveNowBlocking(player)
-		if not savedOk then
 			return Enum.ProductPurchaseDecision.NotProcessedYet
 		end
 		DataService.syncClient(player)
-		local hrs = math.floor(newRem / 3600)
-		local mins = math.floor((newRem % 3600) / 60)
-		Net.get("UpgradeFeedback"):FireClient(player, {
-			category = "AutoCollectPass",
-			itemId = "AutoCollect12h",
-			displayName = string.format("⚡ 12-Hour Auto-Idle Boost Activated (%dh %02dm / 12h MAX)!", hrs, mins),
+		Net.get("RewardClaimed"):FireClient(player, {
+			kind = "RobuxPurchase",
+			title = "Robux Purchase Confirmed!",
+			rewardText = "⭐ VIP Buyer Summoned!",
+			subtitle = "Walking to your Market Stall now (+25% tip)! Thank you!",
+			icon3D = "TitleCrown",
 		})
-		return Enum.ProductPurchaseDecision.PurchaseGranted
-	end
-
-	return Enum.ProductPurchaseDecision.NotProcessedYet
-		end
-		DataService.syncClient(player)
 		Net.get("UpgradeFeedback"):FireClient(player, {
 			category = "VipBuyer",
 			itemId = "Robux",
 			displayName = "⭐ VIP Buyer is walking to your stall! (+25% tip!)",
+			silent = true,
 		})
 		return Enum.ProductPurchaseDecision.PurchaseGranted
 	end
 
 	if receiptInfo.ProductId == MonetizationConfig.AutoCollect12hProductId and MonetizationConfig.AutoCollect12hProductId > 0 then
 		local newRem = DataService.grantAutoCollectDuration(data, MonetizationConfig.AutoCollect12hDurationSeconds)
+		DataService.recordDailyBoostPurchase(data, "AutoCollect12h")
 		if purchaseId ~= "" then
 			MonetizationService.recordReceipt(data, purchaseId)
 		end
@@ -358,10 +293,18 @@ function MonetizationService.processReceipt(receiptInfo: any): Enum.ProductPurch
 		DataService.syncClient(player)
 		local hrs = math.floor(newRem / 3600)
 		local mins = math.floor((newRem % 3600) / 60)
+		Net.get("RewardClaimed"):FireClient(player, {
+			kind = "RobuxPurchase",
+			title = "Robux Purchase Confirmed!",
+			rewardText = "⚡ 12-Hour Auto-Idle Boost Activated!",
+			subtitle = string.format("Active Timer: %dh %02dm • 1/1 Daily Used • Thank you!", hrs, mins),
+			icon3D = "AutoIdleGear",
+		})
 		Net.get("UpgradeFeedback"):FireClient(player, {
 			category = "AutoCollectPass",
 			itemId = "AutoCollect12h",
 			displayName = string.format("⚡ 12-Hour Auto-Idle Boost Activated (%dh %02dm / 12h MAX)!", hrs, mins),
+			silent = true,
 		})
 		return Enum.ProductPurchaseDecision.PurchaseGranted
 	end
@@ -418,26 +361,59 @@ function MonetizationService.Init()
 		if not wasPurchased or passId <= 0 then
 			return
 		end
+		-- Live-server anti-spoof verification: confirm ownership via Roblox API before granting
+		if not RunService:IsStudio() then
+			local okOwn, owns = pcall(function()
+				return MarketplaceService:UserOwnsGamePassAsync(player.UserId, passId)
+			end)
+			if not okOwn or not owns or not player.Parent then
+				return
+			end
+		end
 		if passId == MonetizationConfig.ExtraCounterGamePassId then
 			DataService.setHasExtraCounterSlot(player, true)
+			Net.get("RewardClaimed"):FireClient(player, {
+				kind = "RobuxPurchase",
+				title = "Robux Pass Unlocked!",
+				rewardText = "★ 4th Customer Counter Slot",
+				subtitle = "Permanent ∞ Unlock • Thank you for supporting the Harbor!",
+				icon3D = "TitleCrown",
+			})
 			Net.get("UpgradeFeedback"):FireClient(player, {
 				category = "GamePass",
 				itemId = "ExtraCounterSlot",
 				displayName = "★ Unlocked 4th Customer Counter Slot!",
+				silent = true,
 			})
 		elseif passId == MonetizationConfig.DoubleCashGamePassId then
 			DataService.setHasDoubleCashPass(player, true)
+			Net.get("RewardClaimed"):FireClient(player, {
+				kind = "RobuxPurchase",
+				title = "Robux Pass Unlocked!",
+				rewardText = "💰 Permanent 2× Cash Pass (∞)",
+				subtitle = "2× Cash on ALL fish sales forever • Thank you!",
+				icon3D = "Boost2xCash",
+			})
 			Net.get("UpgradeFeedback"):FireClient(player, {
 				category = "GamePass",
 				itemId = "DoubleCashPermanent",
 				displayName = "💰 Unlocked Permanent 2× Cash Pass (∞)!",
+				silent = true,
 			})
 		elseif passId == MonetizationConfig.DoubleXpGamePassId then
 			DataService.setHasDoubleXpPass(player, true)
+			Net.get("RewardClaimed"):FireClient(player, {
+				kind = "RobuxPurchase",
+				title = "Robux Pass Unlocked!",
+				rewardText = "★ Permanent 2× EXP Pass (∞)",
+				subtitle = "2× EXP from all sources forever • Thank you!",
+				icon3D = "Boost2xExp",
+			})
 			Net.get("UpgradeFeedback"):FireClient(player, {
 				category = "GamePass",
 				itemId = "DoubleXpPermanent",
 				displayName = "★ Unlocked Permanent 2× EXP Pass (∞)!",
+				silent = true,
 			})
 		end
 	end)

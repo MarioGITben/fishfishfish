@@ -20,13 +20,13 @@
 4. **ScreenGui Layering Stack (`DeviceSafeInsets`)**:
    - `10` `HarborHudGui` (HUD pills, quest tracker, goal ribbon, XP bar)
    - `15` `HarborPromptsGui` & `HarborRadiusUpgradeGui`
-   - `22` `HarborToastGui` (Center & Side immediate non-queuing toasts)
    - `25` `HarborMenusGui` (All `UIState.openMenu` modals — strictly 1 open at a time)
    - `28` `HarborNpcDialogueGui`
    - `31` `HarborUiArrowGui`
    - `33` `HarborLevelUpGui`
    - `34` `HarborRewardClaimGui`
    - `36` `HarborRareSaleGuardGui`
+   - `38` `HarborToastGui` (Center & Side immediate non-queuing toasts — floats cleanly above open modals!)
    - `100` `HarborLoadingScreenGui` (`IgnoreGuiInset = true`)
 
 ---

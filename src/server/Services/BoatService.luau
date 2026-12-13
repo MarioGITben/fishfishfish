@@ -914,14 +914,17 @@ function BoatService.boardBoat(player: Player, targetRec: BoatRecord?)
 		return
 	end
 
-	-- Resolve target boat: explicit prompt boat -> player's own nearby boat (generous berth reach for East-facing open-water berths) -> nearest friend's boat within 34 studs!
-	local OWN_BOARD_DIST = 44
+	-- Resolve target boat: explicit prompt boat -> player's own nearby boat (scaled by boat size for open-water berths) -> nearest friend's boat within 34 studs!
+	local ownRec = boatByOwner[player]
+	local ownBoardDist = if ownRec and ownRec.boatId == "RoyalSchooner"
+		then 78
+		elseif ownRec and (ownRec.boatId == "SolarYacht" or ownRec.boatId == "Trawler") then 56
+		else 44
 	local FRIEND_BOARD_DIST = 34
 	local rec = targetRec
 	if not rec then
-		local ownRec = boatByOwner[player]
 		if ownRec and ownRec.model.Parent and ownRec.model.PrimaryPart then
-			if (hrp.Position - ownRec.model.PrimaryPart.Position).Magnitude <= OWN_BOARD_DIST then
+			if (hrp.Position - ownRec.model.PrimaryPart.Position).Magnitude <= ownBoardDist then
 				rec = ownRec
 			end
 		end
@@ -945,7 +948,7 @@ function BoatService.boardBoat(player: Player, targetRec: BoatRecord?)
 	end
 
 	local primary = rec.model.PrimaryPart
-	local maxBoardDist = if player == rec.owner then OWN_BOARD_DIST else FRIEND_BOARD_DIST
+	local maxBoardDist = if player == rec.owner then ownBoardDist else FRIEND_BOARD_DIST
 	if not primary or (hrp.Position - primary.Position).Magnitude > maxBoardDist then
 		Net.get("ActionError"):FireClient(player, { code = "TooFarBoat", message = "Walk closer to a Boat to board!" })
 		return
@@ -1472,13 +1475,14 @@ function BoatService.Init()
 				return
 			end
 
-			-- Pick first unoccupied open-water berth slot at this pier
-			local chosenSlot = dock.berthSlots[1]
-			for _, slotCF in ipairs(dock.berthSlots) do
+			-- Pick first unoccupied open-water berth slot sized cleanly for this boat!
+			local chosenSlot = ShipwrightsConfig.getBoatBerthCFrame(dock, 1, boatId)
+			for slotIdx = 1, #dock.berthSlots do
+				local slotCF = ShipwrightsConfig.getBoatBerthCFrame(dock, slotIdx, boatId)
 				local occupied = false
 				for owner, otherRec in pairs(boatByOwner) do
 					if owner ~= player and otherRec.model.Parent and otherRec.model.PrimaryPart then
-						if (otherRec.model.PrimaryPart.Position - slotCF.Position).Magnitude < 18 then
+						if (otherRec.model.PrimaryPart.Position - slotCF.Position).Magnitude < 36 then
 							occupied = true
 							break
 						end

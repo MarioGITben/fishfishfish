@@ -29,10 +29,50 @@ function QuestService.isStepAlreadySatisfied(stepId: string, data: any): boolean
 		return false
 	end
 	local totalCatches = tonumber(data.stats and data.stats.totalCatches) or 0
+	local totalEarned = tonumber(data.stats and data.stats.totalEarned) or 0
 	local hasUpgradedBag = type(data.bag) == "string" and data.bag ~= "" and data.bag ~= "PocketBucket"
 	local hasAutoRod = (tonumber(data.autoRods) or 0) >= 1
 	local hasEverStocked = data.hasEverStocked == true or (#(data.marketStock or {}) > 0) or ((tonumber(data.registerCash) or 0) > 0)
 	local hasEverCollectedCash = data.hasEverCollectedCash == true
+
+	local lvl = math.max(1, math.floor(tonumber(data.level) or 1))
+	local hasAnyBoat = type(data.boats) == "table" and next(data.boats) ~= nil
+	local hasUpgradedRod = false
+	if type(data.rods) == "table" then
+		for rodId, owned in pairs(data.rods) do
+			if owned == true and rodId ~= "StarterRod" then
+				hasUpgradedRod = true
+				break
+			end
+		end
+	end
+	local hasAnyNet = type(data.nets) == "table" and next(data.nets) ~= nil
+	local hasStationProgress = (tonumber(data.chestLevel) or 0) >= 1
+		or (tonumber(data.customerLevel) or 1) >= 2
+		or (tonumber(data.aquariumLevel) or 1) >= 2
+		or (tonumber(data.bucketLevel) or 1) >= 2
+	local hasStoryProgress = (tonumber(data.storyQuestIndex) or 1) > 1
+		or (tonumber(data.companyQuestIndex) or 1) > 1
+	local indexCount = 0
+	if type(data.index) == "table" then
+		for _ in pairs(data.index) do
+			indexCount += 1
+		end
+	end
+	local isVeteran = lvl >= 4
+		or hasAnyBoat
+		or hasUpgradedRod
+		or hasAnyNet
+		or hasStationProgress
+		or hasStoryProgress
+		or totalEarned >= 500
+		or indexCount >= 5
+		or (tonumber(data.volcanoMazeClears) or 0) >= 1
+		or (tonumber(data.mountainMazeClears) or 0) >= 1
+
+	if isVeteran then
+		return true
+	end
 
 	if stepId == "Catch5" then
 		return totalCatches >= 5 or hasEverStocked or hasEverCollectedCash or hasUpgradedBag or hasAutoRod
@@ -298,9 +338,11 @@ function QuestService.claimMission(player: Player, missionId: any): (boolean, st
 		else string.format("%s (%d/%d today) — Round %d/%d started!", mCfg.title, nextDone, maxDaily, nextDone + 1, maxDaily)
 
 	Net.get("RewardClaimed"):FireClient(player, {
+		kind = "Mission",
 		title = if earnedAllBonus then "🏆 Daily Mastery Complete!" else "Mission Reward Claimed!",
 		rewardText = string.format("+$%d%s%s", totalMoney, xpTxt, pearlTxt),
 		icon = if earnedAllBonus then "🏆" else "⭐",
+		icon3D = if earnedAllBonus then "TitleCrown" else "QuestCompassStar",
 		subtitle = subTxt,
 	})
 	return true, "Claimed " .. missionId
@@ -397,9 +439,11 @@ function QuestService.claimStoryQuest(player: Player): (boolean, string)
 		else "All Harbor Quests Complete! Next Quest: ???"
 
 	Net.get("RewardClaimed"):FireClient(player, {
+		kind = "StoryQuest",
 		title = string.format("Chapter %d Complete!", sq.chapter),
 		rewardText = string.format("+$%d%s%s", sq.rewardMoney, xpTxt, pearlTxt),
 		icon = "📜",
+		icon3D = "QuestScroll",
 		subtitle = nextSubtitle,
 	})
 	return true, "Claimed " .. sq.id
@@ -546,9 +590,11 @@ function QuestService.claimCompanyQuest(player: Player): (boolean, string)
 		else "Messina Company Partner! +10% Export Desk Unlocked!"
 
 	Net.get("RewardClaimed"):FireClient(player, {
+		kind = "CompanyQuest",
 		title = string.format("⚓ Messina Contract %d Complete!", cq.chapter),
 		rewardText = string.format("+$%d%s%s", cq.rewardMoney, xpTxt, pearlTxt),
 		icon = "⚓",
+		icon3D = "ZoneMessinaAnchor",
 		subtitle = nextSubtitle,
 	})
 	return true, "Claimed " .. cq.id

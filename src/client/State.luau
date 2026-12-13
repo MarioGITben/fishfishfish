@@ -71,6 +71,8 @@ local currentState: any = {
 
 local assignedPlotId = 0
 local hasSynced = false
+local lastSyncServerTime = 0
+local lastSyncClock = 0
 local listeners: { (any) -> () } = {}
 local plotListeners: { (number) -> () } = {}
 
@@ -80,6 +82,13 @@ end
 
 function State.isSynced(): boolean
 	return hasSynced
+end
+
+function State.getServerNow(): number
+	if lastSyncServerTime > 0 and lastSyncClock > 0 then
+		return lastSyncServerTime + math.max(0, os.clock() - lastSyncClock)
+	end
+	return os.time()
 end
 
 function State.getPlotId(): number
@@ -119,6 +128,11 @@ function State.init()
 			return
 		end
 		hasSynced = true
+		local srvTime = tonumber(payload.serverTime)
+		if srvTime and srvTime > 0 then
+			lastSyncServerTime = srvTime
+			lastSyncClock = os.clock()
+		end
 		if payload._isDelta == true and type(currentState) == "table" then
 			if payload.aquariumContents == nil then
 				payload.aquariumContents = currentState.aquariumContents

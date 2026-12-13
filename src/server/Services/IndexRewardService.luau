@@ -146,9 +146,11 @@ function IndexRewardService.claimMilestone(player: Player, milestoneId: any): (b
 		table.insert(rewardParts, RodsConfig.ById[targetMs.rewardRodId].displayName)
 	end
 	Net.get("RewardClaimed"):FireClient(player, {
+		kind = "Index",
 		title = "Fish Index Reward!",
 		rewardText = table.concat(rewardParts, " + "),
 		icon = "📖",
+		icon3D = "Index",
 		subtitle = targetMs.title .. " milestone completed!",
 	})
 	return true, "Claimed " .. targetMs.id
@@ -210,9 +212,11 @@ function IndexRewardService.claimAllMilestones(player: Player): (number, number,
 
 	local rodStr = if rodUnlocked then (" + " .. rodUnlocked) else ""
 	Net.get("RewardClaimed"):FireClient(player, {
+		kind = "Index",
 		title = string.format("Claimed %d Index Reward%s!", claimedCount, if claimedCount == 1 then "" else "s"),
 		rewardText = string.format("+$%d + %d Pearls%s", totalCoins, totalPearls, rodStr),
 		icon = "🏆",
+		icon3D = "TitleCrown",
 		subtitle = "All ready Fish Index milestones collected!",
 	})
 	return claimedCount, totalCoins, totalPearls

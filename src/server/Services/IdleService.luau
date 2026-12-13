@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local HarborConfig = require(Shared.Config.Harbor)
+local MonetizationConfig = require(Shared.Config.Monetization)
 local NetsConfig = require(Shared.Config.Nets)
 local RodsConfig = require(Shared.Config.Rods)
 local ZonesConfig = require(Shared.Config.Zones)
@@ -187,12 +188,13 @@ local function checkOfflineOnJoin(player: Player, data: DataService.PlayerData)
 
 	local soldCount = IdleService.computeOfflineSales(summary.cappedSeconds, data.customerLevel or 1, #availableToSell)
 	local aqBonus = 1 + DataService.getAquariumMarketBonus(data)
+	local cashMult = if DataService.hasDoubleCashPass(player) then (MonetizationConfig.DoubleCashMultiplier or 2.0) else 1.0
 	local stallCash = 0
 	local saleXp = 0
 	for i = 1, soldCount do
 		local item = availableToSell[i]
 		if type(item) == "table" then
-			stallCash += math.max(1, math.floor((tonumber(item.value) or 0) * aqBonus + 0.5))
+			stallCash += math.max(1, math.floor((tonumber(item.value) or 0) * aqBonus * cashMult + 0.5))
 			saleXp += DataService.computeSaleXp(tostring(item.rarity or "Common"))
 		end
 	end
@@ -271,6 +273,7 @@ function IdleService.Init()
 		local actualCash = 0
 		local actualSaleXp = 0
 		local aqBonus = 1 + DataService.getAquariumMarketBonus(data)
+		local cashMult = if DataService.hasDoubleCashPass(player) then (MonetizationConfig.DoubleCashMultiplier or 2.0) else 1.0
 		local canAutoStock = summary.autoStockActive == true
 			and Progression.isUnlocked("Automation", "AutoStock", data.level)
 			and (not data.settings or data.settings.autoStock ~= false)
@@ -302,7 +305,7 @@ function IdleService.Init()
 			if not soldFish then
 				break
 			end
-			local saleVal = math.max(1, math.floor((tonumber(soldFish.value) or 0) * aqBonus + 0.5))
+			local saleVal = math.max(1, math.floor((tonumber(soldFish.value) or 0) * aqBonus * cashMult + 0.5))
 			actualSold += 1
 			actualCash += saleVal
 			if saleIdx <= autoCollectSoldLimit then

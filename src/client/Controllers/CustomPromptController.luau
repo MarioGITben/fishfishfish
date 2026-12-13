@@ -144,7 +144,8 @@ local function convertPrompt(prompt: ProximityPrompt)
 	prompt.Style = Enum.ProximityPromptStyle.Custom
 	prompt.RequiresLineOfSight = false
 	prompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
-	local maxAllowed = WIDE_RANGE_PROMPTS[prompt.Name] or 13
+	local maxAllowed = WIDE_RANGE_PROMPTS[prompt.Name]
+		or (if string.sub(prompt.Name, 1, 15) == "MazeGatePrompt_" then 14 else 13)
 	if prompt.MaxActivationDistance > maxAllowed then
 		prompt.MaxActivationDistance = maxAllowed
 	elseif WIDE_RANGE_PROMPTS[prompt.Name] and prompt.MaxActivationDistance < maxAllowed then
