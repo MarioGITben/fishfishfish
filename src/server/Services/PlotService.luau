@@ -15,6 +15,7 @@ local NetsConfig = require(Shared.Config.Nets)
 local FishConfig = require(Shared.Config.Fish)
 local RarityConfig = require(Shared.Config.Rarity)
 local StationsConfig = require(Shared.Config.Stations)
+local MazeConfig = require(Shared.Config.MazeConfig)
 local MarketStallBuilder = require(Shared.Util.MarketStallBuilder)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
@@ -25,7 +26,7 @@ local PlotService = {}
 local plotsById: { [number]: Model } = {}
 local ownerByPlotId: { [number]: Player } = {}
 local plotIdByPlayer: { [Player]: number } = {}
-local onTeleportHomeCallbacks: { (Player) -> () } = {}
+local onTeleportHomeCallbacks: { (Player, string?) -> () } = {}
 local plotAttrSigCache: { [Model]: { stockSig: string?, aqSig: string?, rodsSig: string?, lastCustomerLvl: number? } } = {}
 
 local function setAttrIfChanged(inst: Instance, key: string, value: any)
@@ -34,7 +35,7 @@ local function setAttrIfChanged(inst: Instance, key: string, value: any)
 	end
 end
 
-function PlotService.onTeleportHome(cb: (Player) -> ())
+function PlotService.onTeleportHome(cb: (Player, string?) -> ())
 	table.insert(onTeleportHomeCallbacks, cb)
 end
 
@@ -252,6 +253,19 @@ function PlotService.resolveStationCFrame(player: Player, stationId: string): CF
 	return CFrame.new(targetPos)
 end
 
+local function isInsideMazeBox(pos: Vector3, cfg: any): boolean
+	local ox, oy, oz = cfg.origin.X, cfg.origin.Y, cfg.origin.Z
+	local tw = cfg.cols * cfg.cellSize
+	local td = cfg.rows * cfg.cellSize
+	return pos.X >= ox - 8 and pos.X <= ox + tw + 8
+		and pos.Z >= oz - 8 and pos.Z <= oz + td + 14
+		and pos.Y >= oy - 14 and pos.Y <= oy + cfg.wallHeight + 10
+end
+
+local function isInsideAnyMaze(pos: Vector3): boolean
+	return isInsideMazeBox(pos, MazeConfig.Volcano) or isInsideMazeBox(pos, MazeConfig.Mountain)
+end
+
 function PlotService.teleportToStation(player: Player, stationId: any): boolean
 	local id = StationsConfig.resolveStationId(stationId)
 	if not id then
@@ -262,28 +276,65 @@ function PlotService.teleportToStation(player: Player, stationId: any): boolean
 		return false
 	end
 
+	local info = StationsConfig.ById[id]
+	local char = player.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	if not hrp then
+		return false
+	end
+
+	if info.region == "Messina" then
+		local data = DataService.get(player)
+		local pLvl = if data then math.max(1, math.floor(tonumber(data.level) or 1)) else 1
+		if pLvl < (info.minLevel or 12) then
+			Net.get("ActionError"):FireClient(player, {
+				code = "MessinaLevelLocked",
+				message = string.format("Reach Lv. %d to unlock %s Fast Travel!", info.minLevel or 12, info.displayName),
+			})
+			return false
+		end
+		if StationsConfig.resolveRegion(hrp.Position) ~= "Messina" then
+			Net.get("ActionError"):FireClient(player, {
+				code = "NotInMessina",
+				message = "Sail into the Messina Straits first to travel between island piers!",
+			})
+			return false
+		end
+		if isInsideAnyMaze(hrp.Position) then
+			Net.get("ActionError"):FireClient(player, {
+				code = "MazeBlocked",
+				message = "Use the Return Waystone or exit the labyrinth before fast traveling!",
+			})
+			return false
+		end
+		if info.requiresDiscovery and (not data or not data.discoveredStations or data.discoveredStations[id] ~= true) then
+			Net.get("ActionError"):FireClient(player, {
+				code = "StationUndiscovered",
+				message = string.format("Sail and step onto %s first to unlock its pier!", info.displayName),
+			})
+			return false
+		end
+	end
+
 	local targetCF = PlotService.resolveStationCFrame(player, id)
 	if not targetCF then
 		return false
 	end
 
 	for _, cb in ipairs(onTeleportHomeCallbacks) do
-		cb(player)
+		cb(player, id)
 	end
 
-	local char = player.Character
-	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-	if not hrp then
-		return false
-	end
 	hrp.AssemblyLinearVelocity = Vector3.zero
 	hrp.CFrame = targetCF
 
-	local info = StationsConfig.ById[id]
+	local msg = if info.region == "Messina"
+		then string.format("⚓ Arrived at %s! Visit the Shipwright to launch your boat.", info.displayName)
+		else string.format("%s Arrived at %s!", info.icon, info.displayName)
 	Net.get("UpgradeFeedback"):FireClient(player, {
 		category = "Teleport",
 		itemId = id,
-		displayName = string.format("%s Arrived at %s!", info.icon, info.displayName),
+		displayName = msg,
 	})
 	return true
 end
@@ -577,6 +628,11 @@ function PlotService.Start()
 	local function hookRespawn(player: Player)
 		player.CharacterAdded:Connect(function()
 			task.wait(0.15)
+			local guardUntil = tonumber(player:GetAttribute("_MazeRespawnGuardUntil")) or 0
+			local wpGuardUntil = tonumber(player:GetAttribute("_WhirlpoolRespawnGuardUntil")) or 0
+			if player:GetAttribute("_MazeRespawnPending") ~= nil or player:GetAttribute("_WhirlpoolRespawnPending") ~= nil or os.clock() < guardUntil or os.clock() < wpGuardUntil then
+				return
+			end
 			if plotIdByPlayer[player] then
 				PlotService.teleportToPlot(player)
 			end
@@ -587,6 +643,38 @@ function PlotService.Start()
 	for _, player in ipairs(Players:GetPlayers()) do
 		hookRespawn(player)
 	end
+
+	-- 1 Hz Step-On Messina Island Discovery Tracker (unlocks each island's station on first visit)
+	task.spawn(function()
+		while true do
+			task.wait(1.0)
+			for _, player in ipairs(Players:GetPlayers()) do
+				local char = player.Character
+				local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+				if not hrp or hrp.Position.X <= 2000 or hrp.Position.Z >= -2000 or hrp.Position.Y < 4.2 then
+					continue
+				end
+				if isInsideAnyMaze(hrp.Position) then
+					continue
+				end
+				local data = DataService.get(player)
+				if not data then
+					continue
+				end
+				local pos = hrp.Position
+				for _, st in ipairs(StationsConfig.List) do
+					if st.requiresDiscovery and st.discoveryBounds and (not data.discoveredStations or not data.discoveredStations[st.id]) then
+						local b = st.discoveryBounds
+						if math.abs(pos.X - b.center.X) <= b.halfSize.X
+							and math.abs(pos.Y - b.center.Y) <= b.halfSize.Y
+							and math.abs(pos.Z - b.center.Z) <= b.halfSize.Z then
+							DataService.discoverStation(player, st.id)
+						end
+					end
+				end
+			end
+		end
+	end)
 end
 
 return PlotService

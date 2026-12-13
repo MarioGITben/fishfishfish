@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local NpcsConfig = require(Shared.Config.Npcs)
 local QuestConfig = require(Shared.Config.Quest)
+local ShipwrightsConfig = require(Shared.Config.Shipwrights)
 local Net = require(Shared.Net)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
@@ -92,6 +93,14 @@ local function attachNpcSignatureGear(rig: Model, npcId: string)
 		attachNpcPart(rig, head, "ExpBand", Vector3.new(1.38, 0.12, 1.38), CFrame.new(0, 0.64, 0), Color3.fromRGB(142, 92, 168))
 		if hand and hand:IsA("BasePart") then
 			attachNpcPart(rig, hand, "RelicCrystal", Vector3.new(0.44, 0.64, 0.44), CFrame.new(0, -0.15, -0.35) * CFrame.Angles(math.rad(18), 0, math.rad(15)), Color3.fromRGB(196, 118, 255), Enum.Material.Neon)
+		end
+	elseif string.sub(npcId, 1, 11) == "Shipwright_" then
+		attachNpcPart(rig, head, "CapBrim", Vector3.new(1.5, 0.14, 1.8), CFrame.new(0, 0.56, -0.18), Color3.fromRGB(48, 72, 108))
+		attachNpcPart(rig, head, "CapCrown", Vector3.new(1.38, 0.42, 1.38), CFrame.new(0, 0.78, 0), Color3.fromRGB(48, 72, 108))
+		attachNpcPart(rig, head, "CapBand", Vector3.new(1.42, 0.12, 1.42), CFrame.new(0, 0.64, 0), C_GOLD, Enum.Material.Metal)
+		if hand and hand:IsA("BasePart") then
+			attachNpcPart(rig, hand, "MalletHandle", Vector3.new(0.16, 0.16, 1.4), CFrame.new(0, -0.20, -0.35), C_WOOD)
+			attachNpcPart(rig, hand, "MalletHead", Vector3.new(0.46, 0.42, 0.72), CFrame.new(0, -0.20, -1.02), C_GOLD, Enum.Material.Metal)
 		end
 	end
 end
@@ -256,6 +265,50 @@ function NpcService.Init()
 	for _, spec in ipairs(NpcsConfig.List) do
 		local rig = buildNpcRig(spec)
 		rig.Parent = npcsFolder
+	end
+
+	-- Spawn Messina Island Shipwrights in workspace.ShipwrightNpcs with dedicated ShipwrightDockPrompt
+	local shipwrightFolder = Instance.new("Folder")
+	shipwrightFolder.Name = "ShipwrightNpcs"
+	shipwrightFolder.Parent = workspace
+	for _, dock in ipairs(ShipwrightsConfig.List) do
+		local swSpec: NpcsConfig.NpcSpec = {
+			id = "Shipwright_" .. dock.id,
+			name = dock.npcName,
+			title = dock.npcTitle,
+			zone = "Messina",
+			position = dock.npcPosition,
+			lookAt = dock.lookAt,
+			yawDeg = dock.yawDeg,
+			shirtColor = dock.shirtColor,
+			pantsColor = dock.pantsColor,
+			hatId = 0,
+			hairId = 0,
+			greeting = "",
+			loreLines = {},
+			idleLines = {},
+			postStoryLines = {},
+		}
+		local rig = buildNpcRig(swSpec)
+		rig.Name = dock.id
+		local hrp = rig:FindFirstChild("HumanoidRootPart")
+		local oldPrompt = if hrp then hrp:FindFirstChild("TalkNpcPrompt") else nil
+		if oldPrompt and oldPrompt:IsA("ProximityPrompt") then
+			oldPrompt:Destroy()
+		end
+		if hrp then
+			local swPrompt = Instance.new("ProximityPrompt")
+			swPrompt.Name = "ShipwrightDockPrompt"
+			swPrompt.ActionText = "Open Dockyard"
+			swPrompt.ObjectText = dock.islandName .. " Shipwright"
+			swPrompt.HoldDuration = 0
+			swPrompt.MaxActivationDistance = 14
+			swPrompt.RequiresLineOfSight = false
+			swPrompt.Style = Enum.ProximityPromptStyle.Custom
+			swPrompt:SetAttribute("DockId", dock.id)
+			swPrompt.Parent = hrp
+		end
+		rig.Parent = shipwrightFolder
 	end
 
 	Net.get("TalkToNpc").OnServerEvent:Connect(function(player, npcId)

@@ -29,12 +29,17 @@ local listScroll: ScrollingFrame
 local merchantScroll: ScrollingFrame
 local distLabels: { [string]: TextLabel } = {}
 local merchantDistLabels: { [string]: TextLabel } = {}
-local stationCards: { [string]: { frame: GuiObject, setSelected: (boolean) -> () } } = {}
-local merchantCards: { [string]: { frame: Frame, hay: string, minLevel: number } } = {}
+local stationCards: { [string]: { frame: GuiObject, setSelected: (boolean) -> (), goBtn: TextButton, lockPill: TextLabel } } = {}
+local merchantCards: { [string]: { frame: Frame, hay: string, minLevel: number, category: string } } = {}
 local selectedStationId = "MyPlot"
+local activeRegion: StationsConfig.RegionId = "Harbor"
 local activeTravelTab: "Stations" | "Merchants" = "Stations"
 local searchQuery = ""
 
+local stationsHdrLbl: TextLabel? = nil
+local noteTextLbl: TextLabel? = nil
+local tabStationsBtnRef: TextButton? = nil
+local previewActivePill: TextLabel? = nil
 local previewVp: ViewportFrame? = nil
 local previewTitleLbl: TextLabel? = nil
 local previewFeatureLbls: { TextLabel } = {}
@@ -88,6 +93,13 @@ local function getWaypointWorldPos(wp: WaypointsConfig.WaypointSpec): Vector3
 				return found:GetPivot().Position
 			end
 		end
+	elseif string.sub(tName, 1, 11) == "Shipwright:" then
+		local dockId = string.sub(tName, 12)
+		local swFolder = workspace:FindFirstChild("ShipwrightNpcs")
+		local m = if swFolder then swFolder:FindFirstChild(dockId) else nil
+		if m and m:IsA("Model") then
+			return m:GetPivot().Position
+		end
 	elseif string.sub(tName, 1, 4) == "Npc:" then
 		local npcId = string.sub(tName, 5)
 		for _, fn in ipairs({ "HarborNpcs", "MessinaNpcs" }) do
@@ -108,14 +120,54 @@ local function getWaypointWorldPos(wp: WaypointsConfig.WaypointSpec): Vector3
 	return wp.fallbackPos
 end
 
+local function getStationLockReason(st: StationsConfig.StationInfo): ("Level" | "Discovery" | nil)
+	local stState = State.get()
+	local pLvl = if stState then math.max(1, math.floor(tonumber(stState.level) or 1)) else 1
+	if st.minLevel and pLvl < st.minLevel then
+		return "Level"
+	end
+	if st.requiresDiscovery then
+		local disc = stState and stState.discoveredStations
+		if not disc or disc[st.id] ~= true then
+			return "Discovery"
+		end
+	end
+	return nil
+end
+
 local function refreshDistances()
 	local char = localPlayer.Character
 	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 	local pLvl = math.max(1, math.floor(tonumber(State.get().level) or 1))
 	for _, st in ipairs(StationsConfig.List) do
 		local lbl = distLabels[st.id]
+		local card = stationCards[st.id]
+		local lockReason = getStationLockReason(st)
+		if card then
+			if lockReason == "Level" then
+				card.lockPill.Visible = true
+				card.lockPill.Text = string.format("🔒 LV. %d", st.minLevel or 12)
+				card.goBtn.BackgroundColor3 = Palette.HarborModal.CardDark
+				card.goBtn.Text = "LOCKED"
+			elseif lockReason == "Discovery" then
+				card.lockPill.Visible = true
+				card.lockPill.Text = "🧭 VISIT FIRST"
+				card.goBtn.BackgroundColor3 = Palette.HarborModal.CardDark
+				card.goBtn.Text = "LOCKED"
+			else
+				card.lockPill.Visible = false
+				card.goBtn.BackgroundColor3 = Palette.Colors.Success
+				card.goBtn.Text = "GO →"
+			end
+		end
 		if lbl then
-			if hrp then
+			if lockReason == "Level" then
+				lbl.Text = string.format("🔒 Reach Lv. %d to unlock", st.minLevel or 12)
+				lbl.TextColor3 = Color3.fromRGB(255, 168, 132)
+			elseif lockReason == "Discovery" then
+				lbl.Text = "🧭 Sail & step onto island to unlock"
+				lbl.TextColor3 = Color3.fromRGB(255, 214, 128)
+			elseif hrp then
 				local d = math.floor((getStationWorldPos(st.id) - hrp.Position).Magnitude)
 				lbl.Text = if d < 18 then ("📍 Nearby • " .. tostring(d) .. "m") else string.format("📍 %dm away", d)
 				lbl.TextColor3 = if d < 18 then Color3.fromRGB(116, 236, 146) else Color3.fromRGB(134, 218, 255)
@@ -128,6 +180,11 @@ local function refreshDistances()
 		local card = merchantCards[wp.id]
 		if card then
 			card.frame.Visible = (pLvl >= wp.minLevel) and (searchQuery == "" or string.find(card.hay, searchQuery, 1, true) ~= nil)
+			if activeRegion == "Messina" then
+				card.frame.LayoutOrder = if card.category == "MessinaNpc" then 1 else 20
+			else
+				card.frame.LayoutOrder = if card.category == "MessinaNpc" then 20 else 1
+			end
 		end
 		local lbl = merchantDistLabels[wp.id]
 		if lbl then
@@ -162,6 +219,31 @@ local function selectStation(stationId: string)
 	if previewLocLbl then
 		previewLocLbl.Text = "📍 Location: " .. st.locationLabel
 	end
+	local lockReason = getStationLockReason(st)
+	if previewActivePill then
+		if lockReason == "Level" then
+			previewActivePill.Text = string.format("🔒 LV. %d REQUIRED", st.minLevel or 12)
+			previewActivePill.BackgroundColor3 = Color3.fromRGB(118, 42, 42)
+		elseif lockReason == "Discovery" then
+			previewActivePill.Text = "🧭 UNDISCOVERED"
+			previewActivePill.BackgroundColor3 = Color3.fromRGB(118, 76, 32)
+		else
+			previewActivePill.Text = "ACTIVE DESTINATION"
+			previewActivePill.BackgroundColor3 = Color3.fromRGB(124, 92, 34)
+		end
+	end
+	if travelNowBtn then
+		if lockReason == "Level" then
+			travelNowBtn.BackgroundColor3 = Palette.HarborModal.CardDark
+			travelNowBtn.Text = string.format("🔒 REACH LV. %d TO UNLOCK", st.minLevel or 12)
+		elseif lockReason == "Discovery" then
+			travelNowBtn.BackgroundColor3 = Palette.HarborModal.CardDark
+			travelNowBtn.Text = "🧭 STEP ON ISLAND TO UNLOCK"
+		else
+			travelNowBtn.BackgroundColor3 = Palette.Colors.Success
+			travelNowBtn.Text = "TRAVEL NOW →"
+		end
+	end
 	if previewVp then
 		local diorama = ShopPreviewBuilder.build({ kind = "Station", id = st.id })
 		if diorama then
@@ -173,22 +255,67 @@ end
 
 local function filterStations()
 	local pLvl = math.max(1, math.floor(tonumber(State.get().level) or 1))
+	local activeCount = 0
 	for _, st in ipairs(StationsConfig.List) do
 		local card = stationCards[st.id]
 		if card then
-			if searchQuery == "" then
+			local inReg = StationsConfig.isStationInRegion(st, activeRegion)
+			if not inReg then
+				card.frame.Visible = false
+			elseif searchQuery == "" then
 				card.frame.Visible = true
+				activeCount += 1
 			else
 				local hay = string.lower(st.displayName .. " " .. st.subtitle .. " " .. st.badgeText)
-				card.frame.Visible = (string.find(hay, searchQuery, 1, true) ~= nil)
+				local matches = (string.find(hay, searchQuery, 1, true) ~= nil)
+				card.frame.Visible = matches
+				if matches then
+					activeCount += 1
+				end
 			end
 		end
+	end
+	if panel and panel.headerBadgeLabel then
+		panel.headerBadgeLabel.Text = "Fast Travel • " .. tostring(activeCount) .. " Stations"
+	end
+	if tabStationsBtnRef then
+		tabStationsBtnRef.Text = "🏝 STATIONS (" .. tostring(activeCount) .. ")"
+	end
+	if stationsHdrLbl then
+		stationsHdrLbl.Text = "CONNECTED STATIONS (" .. tostring(activeCount) .. ")"
 	end
 	for _, wp in ipairs(WaypointsConfig.List) do
 		local card = merchantCards[wp.id]
 		if card then
 			card.frame.Visible = (pLvl >= wp.minLevel) and (searchQuery == "" or string.find(card.hay, searchQuery, 1, true) ~= nil)
 		end
+	end
+end
+
+local function refreshRegionLayout()
+	local char = localPlayer.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	local nextReg = StationsConfig.resolveRegion(if hrp then hrp.Position else nil)
+	activeRegion = nextReg
+	local regMeta = StationsConfig.Regions[nextReg]
+	if panel and regMeta then
+		panel.titleLabel.Text = regMeta.title
+	end
+	if noteTextLbl and regMeta then
+		noteTextLbl.Text = regMeta.noteText
+	end
+	filterStations()
+	refreshDistances()
+	local curInfo = StationsConfig.ById[selectedStationId]
+	if not curInfo or not StationsConfig.isStationInRegion(curInfo, activeRegion) then
+		for _, st in ipairs(StationsConfig.List) do
+			if StationsConfig.isStationInRegion(st, activeRegion) then
+				selectStation(st.id)
+				break
+			end
+		end
+	else
+		selectStation(selectedStationId)
 	end
 end
 
@@ -273,6 +400,7 @@ function TeleportController.mount(menusGui: ScreenGui)
 			frame = card.frame,
 			hay = string.lower(wp.displayName .. " " .. wp.subtitle .. " " .. wp.category),
 			minLevel = wp.minLevel,
+			category = wp.category,
 		}
 
 		local accentBar = Instance.new("Frame")
@@ -355,6 +483,7 @@ function TeleportController.mount(menusGui: ScreenGui)
 		zIndex = 28,
 	})
 	tabStationsBtn.TextSize = 12
+	tabStationsBtnRef = tabStationsBtn
 	local tabMerchantsBtn = ChunkyUI.createActionButton({
 		name = "TabMerchantsBtn",
 		text = "🧭 MERCHANTS & NPCs",
@@ -379,7 +508,7 @@ function TeleportController.mount(menusGui: ScreenGui)
 	tabStationsBtn.Activated:Connect(function() setTravelTab("Stations") end)
 	tabMerchantsBtn.Activated:Connect(function() setTravelTab("Merchants") end)
 
-	ChunkyUI.createLabel({
+	stationsHdrLbl = ChunkyUI.createLabel({
 		name = "StationsHdr",
 		text = "CONNECTED STATIONS (" .. tostring(#StationsConfig.List) .. ")",
 		size = UDim2.new(1, 0, 0, 18),
@@ -421,7 +550,21 @@ function TeleportController.mount(menusGui: ScreenGui)
 			end,
 		})
 		card.frame.LayoutOrder = idx
-		stationCards[st.id] = card
+		local lockPill = Instance.new("TextLabel")
+		lockPill.Name = "LockPill"
+		lockPill.Size = UDim2.fromOffset(82, 16)
+		lockPill.Position = UDim2.new(1, -12, 0, 10)
+		lockPill.AnchorPoint = Vector2.new(1, 0)
+		lockPill.BackgroundColor3 = Color3.fromRGB(118, 42, 42)
+		lockPill.FontFace = Palette.Fonts.Body
+		lockPill.TextSize = 9
+		lockPill.TextColor3 = Color3.fromRGB(255, 226, 212)
+		lockPill.Text = "🔒 LV. 12"
+		lockPill.Visible = false
+		lockPill.ZIndex = 29
+		lockPill.Parent = card.frame
+		ChunkyUI.addCorner(lockPill, UDim.new(0, 4))
+		ChunkyUI.addStroke(lockPill, 1, Color3.fromRGB(224, 96, 82))
 
 		-- 3D Station Diorama Thumbnail
 		local thumbFrame = Instance.new("Frame")
@@ -505,7 +648,7 @@ function TeleportController.mount(menusGui: ScreenGui)
 		})
 		distLabels[st.id] = distLbl
 
-		ChunkyUI.createGlossyButton({
+		local goBtn = ChunkyUI.createGlossyButton({
 			name = "GoBtn",
 			text = "GO →",
 			size = UDim2.fromOffset(78, 34),
@@ -520,6 +663,12 @@ function TeleportController.mount(menusGui: ScreenGui)
 				doTeleport(stationId)
 			end,
 		})
+		stationCards[st.id] = {
+			frame = card.frame,
+			setSelected = card.setSelected,
+			goBtn = goBtn,
+			lockPill = lockPill,
+		}
 	end
 
 	-- Footer note reminding players that Islands remain Boat-only
@@ -533,7 +682,7 @@ function TeleportController.mount(menusGui: ScreenGui)
 		parent = leftCol,
 		zIndex = 27,
 	})
-	ChunkyUI.createLabel({
+	noteTextLbl = ChunkyUI.createLabel({
 		name = "NoteTxt",
 		text = "⛵ Coral Bay & 🔱 Mythic Zone require sailing your Boat!",
 		size = UDim2.new(1, -16, 1, 0),
@@ -623,6 +772,7 @@ function TeleportController.mount(menusGui: ScreenGui)
 	activePill.Parent = previewCard.frame
 	ChunkyUI.addCorner(activePill, UDim.new(0, 5))
 	ChunkyUI.addStroke(activePill, 1, Palette.HarborModal.BrassGold)
+	previewActivePill = activePill
 
 	for i = 1, 3 do
 		local fLbl = ChunkyUI.createLabel({
@@ -669,13 +819,13 @@ function TeleportController.mount(menusGui: ScreenGui)
 		end,
 	})
 
-	selectStation("MyPlot")
+	refreshRegionLayout()
 
 	local wasTpOpen = false
 	UIState.onChanged(function(snap)
 		local isOpenNow = (snap.activeMenu == "Teleport")
 		if isOpenNow then
-			refreshDistances()
+			refreshRegionLayout()
 		elseif wasTpOpen then
 			searchQuery = ""
 			if panel and panel.searchBox then
@@ -684,6 +834,12 @@ function TeleportController.mount(menusGui: ScreenGui)
 			filterStations()
 		end
 		wasTpOpen = isOpenNow
+	end)
+
+	State.onChanged(function()
+		if UIState.get().activeMenu == "Teleport" then
+			refreshRegionLayout()
+		end
 	end)
 end
 

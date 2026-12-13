@@ -25,6 +25,7 @@ local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 local WorldCycleMath = require(Shared.Util.WorldCycleMath)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
+local InputMode = require(script.Parent.Parent.UI.InputMode)
 
 local DioramaMotionController = {}
 
@@ -176,7 +177,8 @@ local cachedClouds: Clouds? = nil
 local cachedWeatherDof: DepthOfFieldEffect? = nil
 local cachedWeatherCC: ColorCorrectionEffect? = nil
 local lastAtmoTick = os.clock()
-local currentCamMaxZoom = 46
+local currentCamMaxZoom = 28
+local spawnZoomFramesLeft = 0
 
 local function getPerfTier(): number
 	return PerfConfig.getTier(Players.LocalPlayer)
@@ -1344,7 +1346,8 @@ function DioramaMotionController.Init()
 		lpLocal:GetAttributeChangedSignal("PerfTier"):Connect(onPerfTierChanged)
 		lpLocal:GetAttributeChangedSignal("LowVfxMode"):Connect(onPerfTierChanged)
 		lpLocal.CameraMinZoomDistance = 0.5
-		lpLocal.CameraMaxZoomDistance = 46
+		lpLocal.CameraMaxZoomDistance = 28
+		spawnZoomFramesLeft = 3
 	end
 
 	local inFirstPersonView = false
@@ -1408,24 +1411,32 @@ function DioramaMotionController.Init()
 			end)
 		end
 		if lpLocal.Character then
+			spawnZoomFramesLeft = 3
 			task.spawn(bindHeadFirstPerson, lpLocal.Character)
 		end
-		lpLocal.CharacterAdded:Connect(bindHeadFirstPerson)
+		lpLocal.CharacterAdded:Connect(function(char)
+			spawnZoomFramesLeft = 3
+			bindHeadFirstPerson(char)
+		end)
 	end
 
 	local function resolveTargetMaxZoom(): number
 		if not lpLocal then
-			return 46
+			return 28
+		end
+		-- Maze zoom cap takes top priority (single authority so RenderStepped never fights MazeController)
+		if tostring(Lighting:GetAttribute("_ActiveMazeZone") or "") ~= "" then
+			return 14
 		end
 		local char = lpLocal.Character
 		if not char then
-			return 46
+			return 28
 		end
 		local onBoat = (char:GetAttribute("OnBoat") == true) or (char:GetAttribute("DrivingBoat") == true)
 		if not onBoat then
 			local hum = char:FindFirstChildOfClass("Humanoid")
 			if not (hum and hum.SeatPart) then
-				return 46
+				return 28
 			end
 		end
 		local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -1464,13 +1475,20 @@ function DioramaMotionController.Init()
 		end
 
 		if lpLocal then
-			local targetZoom = resolveTargetMaxZoom()
-			if math.abs(currentCamMaxZoom - targetZoom) > 0.05 then
-				currentCamMaxZoom += (targetZoom - currentCamMaxZoom) * math.min(1, dt * 5)
-				lpLocal.CameraMaxZoomDistance = currentCamMaxZoom
-			elseif lpLocal.CameraMaxZoomDistance ~= targetZoom then
-				currentCamMaxZoom = targetZoom
-				lpLocal.CameraMaxZoomDistance = targetZoom
+			if spawnZoomFramesLeft > 0 then
+				spawnZoomFramesLeft -= 1
+				local spawnDist = if InputMode.isTouch() then 9.0 else 9.5
+				currentCamMaxZoom = spawnDist
+				lpLocal.CameraMaxZoomDistance = spawnDist
+			else
+				local targetZoom = resolveTargetMaxZoom()
+				if math.abs(currentCamMaxZoom - targetZoom) > 0.05 then
+					currentCamMaxZoom += (targetZoom - currentCamMaxZoom) * math.min(1, dt * 5)
+					lpLocal.CameraMaxZoomDistance = currentCamMaxZoom
+				elseif lpLocal.CameraMaxZoomDistance ~= targetZoom then
+					currentCamMaxZoom = targetZoom
+					lpLocal.CameraMaxZoomDistance = targetZoom
+				end
 			end
 			if lpLocal.CameraMinZoomDistance ~= 0.5 then
 				lpLocal.CameraMinZoomDistance = 0.5

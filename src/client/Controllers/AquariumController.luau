@@ -468,7 +468,7 @@ local function refresh()
 				entry.actionBtn.Text = "TAKE OUT"
 				entry.actionBtn.BackgroundColor3 = Palette.Colors.HeaderSky
 				entry.onClick = function()
-					EffectsController.playSound("AquariumSplash", { pitch = 1.08 })
+					EffectsController.playSound("AquariumSplash", { pitchOverride = 1.08 })
 					Net.get("AquariumWithdraw"):FireServer(uid)
 				end
 			end

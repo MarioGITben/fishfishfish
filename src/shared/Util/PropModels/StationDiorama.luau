@@ -199,9 +199,86 @@ local function buildHarborPlazaDiorama(): Model
 	return m
 end
 
+local function buildCapoPeloroDiorama(): Model
+	local m = Instance.new("Model")
+	m.Name = "Diorama_CapoPeloroDock"
+
+	local water = Color3.fromRGB(38, 168, 214)
+	local wood = Color3.fromRGB(168, 108, 54)
+	local woodDark = Color3.fromRGB(108, 66, 32)
+	local cream = Color3.fromRGB(246, 242, 226)
+	local gold = Color3.fromRGB(250, 202, 68)
+	local beacon = Color3.fromRGB(255, 226, 128)
+
+	part(m, "BaseWater", Vector3.new(6.4, 0.45, 6.4), CFrame.new(0, -1.5, 0), water, Enum.Material.SmoothPlastic, 0.16)
+	part(m, "CobbleQuay", Vector3.new(5.4, 0.72, 2.2), CFrame.new(0, -0.92, 1.8), Color3.fromRGB(164, 174, 188))
+	part(m, "PierDeck", Vector3.new(2.2, 0.24, 3.6), CFrame.new(0, -0.78, -0.9), wood)
+	part(m, "PierTrimL", Vector3.new(0.24, 0.80, 0.24), CFrame.new(-0.96, -0.58, -2.5), woodDark)
+	part(m, "PierTrimR", Vector3.new(0.24, 0.80, 0.24), CFrame.new(0.96, -0.58, -2.5), woodDark)
+	-- Torre Faro mini lighthouse
+	part(m, "TowerBase", Vector3.new(1.5, 0.9, 1.5), CFrame.new(1.55, -0.1, 1.75), Color3.fromRGB(128, 138, 152))
+	part(m, "TowerShaft", Vector3.new(1.05, 1.8, 1.05), CFrame.new(1.55, 1.25, 1.75), cream)
+	part(m, "TowerBeacon", Vector3.new(0.75, 0.55, 0.75), CFrame.new(1.55, 2.42, 1.75), beacon, Enum.Material.Neon)
+	part(m, "TowerCap", Vector3.new(1.15, 0.24, 1.15), CFrame.new(1.55, 2.82, 1.75), gold, Enum.Material.Metal)
+	-- Harbor House
+	part(m, "TownHouse", Vector3.new(2.0, 1.2, 1.4), CFrame.new(-1.35, 0.04, 1.75), cream)
+	part(m, "TownRoof", Vector3.new(2.15, 0.30, 1.55), CFrame.new(-1.35, 0.78, 1.75), Color3.fromRGB(196, 86, 62))
+
+	PropKit.sanitizeForPreview(m)
+	return m
+end
+
+local function buildAeolianPierDiorama(): Model
+	local m = Instance.new("Model")
+	m.Name = "Diorama_AeolianPier"
+
+	local water = Color3.fromRGB(36, 154, 198)
+	local basalt = Color3.fromRGB(48, 44, 52)
+	local lava = Color3.fromRGB(255, 114, 34)
+	local wood = Color3.fromRGB(158, 98, 48)
+	local sand = Color3.fromRGB(234, 204, 136)
+
+	part(m, "BaseWater", Vector3.new(6.4, 0.45, 6.4), CFrame.new(0, -1.5, 0), water, Enum.Material.SmoothPlastic, 0.16)
+	part(m, "SandBank", Vector3.new(4.6, 0.52, 2.6), CFrame.new(0.6, -1.0, 1.4), sand)
+	part(m, "AeolianPier", Vector3.new(3.4, 0.24, 1.8), CFrame.new(-1.3, -0.78, 0.4), wood)
+	-- Mini Stromboli Volcano
+	part(m, "VolcanoBase", Vector3.new(2.8, 1.1, 2.8), CFrame.new(1.1, -0.22, 1.2), basalt)
+	part(m, "VolcanoMid", Vector3.new(2.0, 1.0, 2.0), CFrame.new(1.1, 0.82, 1.2), basalt)
+	part(m, "VolcanoPeak", Vector3.new(1.2, 0.7, 1.2), CFrame.new(1.1, 1.66, 1.2), Color3.fromRGB(62, 54, 62))
+	part(m, "CraterGlow", Vector3.new(0.75, 0.18, 0.75), CFrame.new(1.1, 2.06, 1.2), lava, Enum.Material.Neon)
+	buildMiniPalm(m, "AeolianPalm", Vector3.new(-1.0, -0.74, 2.0), 12)
+
+	PropKit.sanitizeForPreview(m)
+	return m
+end
+
+local function buildCalabriaPierDiorama(): Model
+	local m = Instance.new("Model")
+	m.Name = "Diorama_CalabriaPier"
+
+	local water = Color3.fromRGB(42, 174, 222)
+	local cliff = Color3.fromRGB(122, 112, 98)
+	local grass = Color3.fromRGB(96, 168, 86)
+	local wood = Color3.fromRGB(162, 104, 52)
+	local sand = Color3.fromRGB(236, 214, 158)
+
+	part(m, "BaseWater", Vector3.new(6.4, 0.45, 6.4), CFrame.new(0, -1.5, 0), water, Enum.Material.SmoothPlastic, 0.16)
+	part(m, "SandShore", Vector3.new(3.2, 0.48, 4.4), CFrame.new(1.2, -1.04, 0.4), sand)
+	part(m, "CalabriaPier", Vector3.new(3.4, 0.24, 1.8), CFrame.new(-1.2, -0.78, 0), wood)
+	part(m, "CliffTier1", Vector3.new(2.4, 1.4, 3.6), CFrame.new(1.6, -0.1, 0.6), cliff)
+	part(m, "CliffTier2", Vector3.new(1.8, 1.3, 2.6), CFrame.new(1.85, 1.25, 0.8), cliff)
+	part(m, "CliffGrass", Vector3.new(1.84, 0.22, 2.64), CFrame.new(1.85, 1.98, 0.8), grass)
+
+	PropKit.sanitizeForPreview(m)
+	return m
+end
+
 local BUILDERS: { [string]: () -> Model } = {
 	MyPlot = buildMyPlotDiorama,
 	HarborPlaza = buildHarborPlazaDiorama,
+	CapoPeloroDock = buildCapoPeloroDiorama,
+	AeolianPier = buildAeolianPierDiorama,
+	CalabriaPier = buildCalabriaPierDiorama,
 }
 
 function StationDiorama.build(stationId: string): (Model, Vector3, number)

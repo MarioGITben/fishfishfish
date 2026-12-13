@@ -56,6 +56,7 @@ local PROMPT_META: { [string]: { object: string, action: string } } = {
 	PlantAutoRodPrompt = { object = "Spring Auto Rod", action = "Plant Rod" },
 	UpgradeAutoRodPrompt = { object = "Spring Auto Rod", action = "Upgrade Rod" },
 	BoardBoatPrompt = { object = "Fishing Boat", action = "Board Boat" },
+	ShipwrightDockPrompt = { object = "Island Shipwright", action = "Open Dockyard" },
 	LeaderboardPrompt = { object = "Harbor Rankings", action = "View Leaderboard" },
 	TeleportPadPrompt = { object = "Station Waypoint", action = "Harbor Travel" },
 }

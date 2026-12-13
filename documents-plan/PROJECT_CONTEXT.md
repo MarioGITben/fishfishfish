@@ -28,7 +28,7 @@
   - `src/client` → `StarterPlayer.StarterPlayerScripts.Client` (`init.client.luau`, `State.luau`, `Controllers/`, `UI/`)
   - `tests/HarborTests.spec.luau` → `ServerStorage.Tests` (via `test.project.json`)
 - **Workspace Settings**: `StreamingEnabled = true`, `Lighting.Technology = ShadowMap`.
-- **Module Counts**: `26` server services (`25` booted incl. `ChestService`, `MessinaService` + `RollService`; `FusionService` retired — mutated fish are strictly sea-only!), `24` client controllers (incl. `ShopController`, `ChestController`), `8` UI helpers, `20` shared configs (incl. `Progression.luau`, `Stations.luau`), **`36` MagicaVoxel fish blueprints (`37` creatures incl. Ocean/Stalker Great White Shark — 100% complete!)**, `15` shared utils (incl. `IconVoxelKit.luau`, `MarketStallBuilder.luau`, `WorldCycleMath.luau`, `WhirlpoolMath.luau`), plus `tools/pacing_sim.py` economy simulator & `tests/HarborTests.spec.luau`.
+- **Module Counts**: `26` server services (`25` booted incl. `ChestService`, `MessinaService` + `RollService`; `FusionService` retired — mutated fish are strictly sea-only!), `25` client controllers (incl. `ShopController`, `ChestController`, `ShipwrightController`), `8` UI helpers, `21` shared configs (incl. `Progression.luau`, `Stations.luau`, `Shipwrights.luau`), **`36` MagicaVoxel fish blueprints (`37` creatures incl. Ocean/Stalker Great White Shark — 100% complete!)**, `15` shared utils (incl. `IconVoxelKit.luau`, `MarketStallBuilder.luau`, `WorldCycleMath.luau`, `WhirlpoolMath.luau`), plus `tools/pacing_sim.py` economy simulator & `tests/HarborTests.spec.luau`.
 
 ---
 

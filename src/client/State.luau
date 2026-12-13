@@ -30,6 +30,7 @@ local currentState: any = {
 	badges = {},
 	settings = { sfx = true, music = true, shake = true, lowVfx = false, perfMode = "High", boatControlMode = "Wheel", showCompass = true },
 	discoveredLandmarks = {},
+	discoveredStations = {},
 	autoRods = 0,
 	bucketLevel = 1,
 	bucketCount = 0,

@@ -52,17 +52,18 @@ type SfxDef = {
 
 local SFX: { [string]: SfxDef } = {
 	-- 1. Rod-Tier Unique Casts
-	Cast = { id = "rbxasset://sounds/swordslash.wav", pitch = 1.44, volume = 0.34, jitter = 0.06, minGap = 0.12 },
-	CastSpinner = { id = "rbxassetid://9126015484", pitch = 1.38, volume = 0.42, jitter = 0.05, minGap = 0.12 },
-	CastPower = { id = "rbxassetid://9126015484", pitch = 0.96, volume = 0.50, jitter = 0.04, lowPass = true, minGap = 0.12 },
-	CastRadiant = { id = "rbxassetid://9126015484", pitch = 1.18, volume = 0.48, jitter = 0.03, reverb = true, tailDelay = 0.09, tailKey = "PearlDrop", minGap = 0.12 },
-	CastPrismatic = { id = "rbxassetid://9126015484", pitch = 1.28, volume = 0.50, jitter = 0.03, reverb = true, chorus = true, tailDelay = 0.08, tailKey = "CatchRare", minGap = 0.12 },
-	RodDraw = { id = "rbxasset://sounds/swordslash.wav", pitch = 1.62, volume = 0.22, jitter = 0.05, minGap = 0.14 },
+	CastWindup = { id = "rbxassetid://114475771299615", pitch = 1.15, volume = 0.24, jitter = 0.04, minGap = 0.12 },
+	Cast = { id = "rbxassetid://9125959472", pitch = 1.48, volume = 0.40, jitter = 0.06, minGap = 0.12 },
+	CastSpinner = { id = "rbxassetid://9125959494", pitch = 1.32, volume = 0.44, jitter = 0.05, minGap = 0.12 },
+	CastPower = { id = "rbxassetid://9125959352", pitch = 0.94, volume = 0.52, jitter = 0.04, lowPass = true, minGap = 0.12 },
+	CastRadiant = { id = "rbxassetid://9125960206", pitch = 1.16, volume = 0.48, jitter = 0.03, reverb = true, tailDelay = 0.09, tailKey = "PearlDrop", minGap = 0.12 },
+	CastPrismatic = { id = "rbxassetid://9125960015", pitch = 1.24, volume = 0.50, jitter = 0.03, reverb = true, chorus = true, tailDelay = 0.08, tailKey = "CatchRare", minGap = 0.12 },
+	RodDraw = { id = "rbxassetid://9125959472", pitch = 1.72, volume = 0.24, jitter = 0.05, minGap = 0.14 },
 	RodSheathe = { id = "rbxasset://sounds/action_footsteps_plastic.mp3", pitch = 1.38, volume = 0.24, jitter = 0.04, minGap = 0.14 },
 
 	-- 2. Water, Splashes, Aquarium & Poseidon's Whirlpool
 	Splash = { id = "rbxassetid://9117822127", pitch = 1.05, volume = 0.56, jitter = 0.08, waterOnly = true, minGap = 0.08, rollOffMax = 110, tailDelay = 0.07, tailKey = "BiteSplash" },
-	CastSplash = { id = "rbxassetid://9117822127", pitch = 1.18, volume = 0.50, jitter = 0.08, waterOnly = true, minGap = 0.08, rollOffMax = 100 },
+	CastSplash = { id = "rbxassetid://9120588875", pitch = 1.22, volume = 0.52, jitter = 0.08, waterOnly = true, minGap = 0.08, rollOffMax = 95, tailDelay = 0.06, tailKey = "BiteSplash" },
 	BiteSplash = { id = "rbxassetid://9114455247", pitch = 1.16, volume = 0.44, jitter = 0.07, waterOnly = true, minGap = 0.08, rollOffMax = 90 },
 	AquariumSplash = { id = "rbxassetid://9114455247", pitch = 1.42, volume = 0.36, jitter = 0.06, waterOnly = true, minGap = 0.10, rollOffMax = 65 },
 	AutoRodPlop = { id = "rbxassetid://9114455247", pitch = 1.52, volume = 0.24, jitter = 0.08, waterOnly = true, minGap = 0.14, rollOffMax = 55 },
@@ -71,16 +72,18 @@ local SFX: { [string]: SfxDef } = {
 	WhirlpoolKill = { id = "rbxassetid://9125513296", pitch = 0.80, volume = 0.82, jitter = 0.03, waterOnly = true, reverb = true, minGap = 0.35, rollOffMax = 160 },
 
 	-- 3. Rarity-Escalating Bite Alerts & Tactile Reel Struggling
-	Bite = { id = "rbxasset://sounds/electronicpingshort.wav", pitch = 1.56, volume = 0.50, jitter = 0.04, minGap = 0.12 },
-	BiteRare = { id = "rbxassetid://82806802936489", pitch = 1.10, volume = 0.58, jitter = 0.03, minGap = 0.12 },
+	Bite = { id = "rbxassetid://82806802936489", pitch = 1.00, volume = 0.44, jitter = 0.04, minGap = 0.12 },
+	BiteRare = { id = "rbxassetid://82806802936489", pitch = 1.12, volume = 0.58, jitter = 0.03, minGap = 0.12 },
 	BiteEpic = { id = "rbxassetid://82806802936489", pitch = 1.32, volume = 0.64, jitter = 0.02, reverb = true, minGap = 0.12 },
 	BiteBoss = { id = "rbxassetid://100237334792227", pitch = 0.96, volume = 0.74, jitter = 0.02, reverb = true, tailDelay = 0.08, tailKey = "Horn", minGap = 0.20 },
 	ReelClick = { id = "rbxassetid://114475771299615", pitch = 1.05, volume = 0.38, jitter = 0.02, minGap = 0.045 },
 	ReelTapManual = { id = "rbxassetid://114475771299615", pitch = 1.00, volume = 0.40, jitter = 0.015, minGap = 0.045 },
 	ReelTapAuto = { id = "rbxassetid://89595070232351", pitch = 1.24, volume = 0.20, jitter = 0.02, minGap = 0.08 },
-	DragStrain = { id = "rbxassetid://114475771299615", pitch = 1.48, volume = 0.28, jitter = 0.08, minGap = 0.14 },
-	LineSnap = { id = "rbxassetid://117249211367175", pitch = 1.32, volume = 0.58, jitter = 0.04, minGap = 0.15 },
-	Escape = { id = "rbxassetid://76139149036816", pitch = 0.78, volume = 0.46, jitter = 0.03, tailDelay = 0.07, tailKey = "LineSnap", minGap = 0.15 },
+	DragStrain = { id = "rbxassetid://9125412528", pitch = 1.45, volume = 0.32, jitter = 0.05, minGap = 0.16 },
+	EarlyPull = { id = "rbxassetid://9113611449", pitch = 1.62, volume = 0.34, jitter = 0.05, minGap = 0.12 },
+	LineSnap = { id = "rbxassetid://9113612424", pitch = 1.38, volume = 0.56, jitter = 0.04, tailDelay = 0.03, tailKey = "LineSnapCrack", minGap = 0.15 },
+	LineSnapCrack = { id = "rbxassetid://9117818797", pitch = 1.65, volume = 0.34, jitter = 0.04, minGap = 0.05 },
+	Escape = { id = "rbxassetid://76139149036816", pitch = 0.82, volume = 0.44, jitter = 0.03, minGap = 0.15 },
 
 	-- 4. Distinct Per-Rarity Catch Signatures + Giant Bass Impact
 	Catch = { id = "rbxassetid://7381723941", pitch = 1.04, volume = 0.52, jitter = 0.05, minGap = 0.08 },
@@ -919,9 +922,11 @@ end
 
 -- Signature shimmering crystalline bell arpeggio for Tier 4 (PrismaticIndexRod) high-tier catches!
 local function playPrismaticChime(rarity: string)
-	if isMuted then
+	if isMuted or SoundService:GetAttribute("_HarborSfxMuted") == true then
 		return
 	end
+	local rawVol = SoundService:GetAttribute("_HarborSfxVolume")
+	local userMult = if type(rawVol) == "number" then math.clamp(rawVol, 0, 1) else 1.0
 	local pitches = if rarity == "Mythic"
 		then { 1.45, 1.72, 2.05, 2.38 }
 		elseif rarity == "Legendary" then { 1.42, 1.75, 2.12 }
@@ -931,9 +936,10 @@ local function playPrismaticChime(rarity: string)
 		task.delay((i - 1) * 0.085, function()
 			pcall(function()
 				local s = Instance.new("Sound")
-				s.SoundId = "rbxasset://sounds/electronicpingshort.wav"
-				s.Volume = 0.28
+				s.SoundId = "rbxassetid://106443875576213"
+				s.Volume = 0.28 * userMult
 				s.PlaybackSpeed = pitch
+				s.SoundGroup = getSfxGroup()
 				s.Parent = SoundService
 				s:Play()
 				task.delay(0.8, function()
@@ -3531,7 +3537,7 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, _r
 	local isGold = (activeCastRodId == "GoldenBrickRod")
 	local isPower = (activeCastRodId == "CaptainRod" or isGold)
 
-	playSound("Cast")
+	playSound("CastWindup")
 	smoothFaceCastTarget(localPlayer.Character, splashPos)
 	setFishingArmPhase("Cast", nil, activeCastRodId)
 	spawnCastGroundAura(localPlayer.Character, activeCastRodId)
@@ -3681,7 +3687,7 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, _r
 			if cometSparks then
 				cometSparks.Enabled = false
 			end
-			playSound("Splash")
+			EffectsController.playSoundAt("CastSplash", splashPos)
 			spawnCastSplashdownFx(splashPos, activeCastRodId)
 		end
 
@@ -3751,7 +3757,8 @@ end
 
 function EffectsController.setReelingThrash(isThrashing: boolean, isTelegraph: boolean)
 	if isThrashing and not bobberIsThrashing and bobberIsBiting then
-		playSound("DragStrain")
+		local strainPitch = 1.35 + math.clamp(bobberPullFrac, 0, 1) * 0.47
+		playSound("DragStrain", { pitchOverride = strainPitch })
 	end
 	bobberIsThrashing = isThrashing
 	bobberIsTelegraph = isTelegraph
@@ -4185,16 +4192,18 @@ function EffectsController.onEscape(wasInWater: boolean?, reason: string?, splas
 			playSound("LineSnap")
 			EffectsController.triggerShake(0.48, 0.26)
 		elseif r == "TooEarly" then
-			playSound("Escape")
+			playSound("EarlyPull")
+			EffectsController.playSoundAt("BiteSplash", escPos, { volumeScale = 0.25, pitchOverride = 1.48 })
 		else
 			playSound("Escape")
-			playSound("BiteSplash")
+			EffectsController.playSoundAt("BiteSplash", escPos)
 			EffectsController.triggerShake(0.32, 0.20)
 		end
 
-		-- Snapping slack line whip-back from water to rod tip!
-		if tipPos and r ~= "TooEarly" then
-			spawnLineTensionSpark(escPos, tipPos, Color3.fromRGB(255, 112, 92))
+		-- Snapping slack line whip-back from water to rod tip (including crisp EarlyPull retract arc)!
+		if tipPos then
+			local sparkCol = if r == "TooEarly" then Color3.fromRGB(255, 224, 128) else Color3.fromRGB(255, 112, 92)
+			spawnLineTensionSpark(escPos, tipPos, sparkCol)
 		end
 
 		-- Escaping fish tail-slap splash + swim-away wake + world callout!
@@ -4836,11 +4845,21 @@ function EffectsController.Init()
 					local curTip = getRodTipAttachmentForChar(char)
 					local tipP = if curTip then curTip.WorldPosition else startPos
 					spawnCastReleaseBurst(tipP, (splashPos + Vector3.new(0, 2.5, 0)) - tipP, remoteRodId)
+					local lpChar = localPlayer.Character
+					local lpHrp = if lpChar then lpChar:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+					if lpHrp and (lpHrp.Position - tipP).Magnitude <= 85 then
+						EffectsController.playSoundAt("Cast", tipP, { volumeScale = 0.55 })
+					end
 				end
 			end)
 			task.delay(0.56, function()
 				if remoteFishers[uid] == thisRf then
 					spawnCastSplashdownFx(splashPos, remoteRodId)
+					local lpChar = localPlayer.Character
+					local lpHrp = if lpChar then lpChar:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+					if lpHrp and (lpHrp.Position - splashPos).Magnitude <= 85 then
+						EffectsController.playSoundAt("CastSplash", splashPos, { volumeScale = 0.55 })
+					end
 				end
 			end)
 		elseif ph == "Bite" then

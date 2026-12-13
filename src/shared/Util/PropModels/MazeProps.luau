@@ -4,6 +4,7 @@
 -- Enforces 0-Studs matte SmoothPlastic/Metal/Neon/PBR finishes, >= 0.04 stud trim separation,
 -- and CanCollide/CanQuery/CanTouch/CastShadow = false on all decorative parts.
 
+local CollectionService = game:GetService("CollectionService")
 local PropKit = require(script.Parent.PropKit)
 
 local MazeProps = {}
@@ -42,7 +43,10 @@ function MazeProps.buildVolcanoConduitCore(cf: CFrame, parent: Instance?): Model
 
 	part(m, "BasePlinth", Vector3.new(6.8, 1.0, 6.8), cf * CFrame.new(0, 0.5, 0), basalt, Enum.Material.Basalt, 0, true)
 	part(m, "StepPlinth", Vector3.new(5.2, 0.7, 5.2), cf * CFrame.new(0, 1.35, 0), Color3.fromRGB(48, 42, 48), Enum.Material.Slate, 0, true)
-	part(m, "ReactorShell", Vector3.new(3.4, 5.8, 3.4), cf * CFrame.new(0, 4.6, 0), basalt, Enum.Material.CorrodedMetal, 0, true)
+	part(m, "ReactorShell", Vector3.new(3.4, 5.8, 3.4), cf * CFrame.new(0, 4.6, 0), basalt, Enum.Material.CorrodedMetal, 0.58, true)
+	for _, corner in ipairs({ { -1.45, -1.45 }, { 1.45, -1.45 }, { -1.45, 1.45 }, { 1.45, 1.45 } }) do
+		part(m, "CageRib", Vector3.new(0.45, 5.8, 0.45), cf * CFrame.new(corner[1], 4.6, corner[2]), brass, Enum.Material.Metal, 0, false)
+	end
 	part(m, "MagmaCore", Vector3.new(2.4, 4.4, 2.4), cf * CFrame.new(0, 4.6, 0), magma, Enum.Material.Neon, 0.14)
 	part(m, "InnerHeart", Vector3.new(1.3, 2.6, 1.3), cf * CFrame.new(0, 4.6, 0), hotCore, Enum.Material.Neon, 0)
 	part(m, "TopCrown", Vector3.new(4.2, 0.9, 4.2), cf * CFrame.new(0, 7.95, 0), brass, Enum.Material.Metal)
@@ -87,13 +91,14 @@ function MazeProps.buildConduitPipeSegment(
 	local veinCol = if fractured then Color3.fromRGB(72, 34, 28) elseif lit then Color3.fromRGB(255, 132, 38) else Color3.fromRGB(168, 72, 24)
 	local mat = if fractured then Enum.Material.Slate else Enum.Material.Neon
 
-	part(m, "Casing", Vector3.new(0.72, 0.36, dist), look, casingCol, Enum.Material.CorrodedMetal)
+	local segDist = math.max(0.2, dist - 0.12)
+	part(m, "Casing", Vector3.new(0.72, 0.36, segDist), look, casingCol, Enum.Material.CorrodedMetal)
 	if fractured then
-		-- Broken dead-end segment with dark gap in middle
-		part(m, "DeadVeinA", Vector3.new(0.32, 0.42, dist * 0.36), look * CFrame.new(0, 0.04, -dist * 0.28), veinCol, mat)
-		part(m, "DeadVeinB", Vector3.new(0.28, 0.40, dist * 0.22), look * CFrame.new(0.08, 0.04, dist * 0.32) * CFrame.Angles(0, math.rad(14), 0), veinCol, mat)
+		-- Broken dead-end segment with dark gap in middle (+0.06 st vertical clear above Casing)
+		part(m, "DeadVeinA", Vector3.new(0.32, 0.38, segDist * 0.36), look * CFrame.new(0, 0.08, -segDist * 0.28), veinCol, mat)
+		part(m, "DeadVeinB", Vector3.new(0.28, 0.36, segDist * 0.22), look * CFrame.new(0.08, 0.08, segDist * 0.32) * CFrame.Angles(0, math.rad(14), 0), veinCol, mat)
 	else
-		local vein = part(m, "MagmaVein", Vector3.new(0.36, 0.42, dist + 0.04), look * CFrame.new(0, 0.04, 0), veinCol, mat)
+		local vein = part(m, "MagmaVein", Vector3.new(0.36, 0.38, segDist - 0.04), look * CFrame.new(0, 0.08, 0), veinCol, mat)
 		vein:SetAttribute("ConduitLit", lit)
 	end
 
@@ -105,16 +110,16 @@ function MazeProps.buildTripwireTrap(cf: CFrame, corridorWidth: number, parent: 
 	local m = Instance.new("Model")
 	m.Name = "TripwireArrowTrap"
 
-	local halfW = corridorWidth * 0.5 - 0.3
+	local halfW = corridorWidth * 0.5
 	local slitCol = Color3.fromRGB(32, 28, 34)
 	local brass = Color3.fromRGB(172, 128, 52)
-	part(m, "WallSlitL", Vector3.new(0.45, 1.2, 1.2), cf * CFrame.new(-halfW, 2.2, 0), slitCol, Enum.Material.CorrodedMetal)
-	part(m, "WallSlitR", Vector3.new(0.45, 1.2, 1.2), cf * CFrame.new(halfW, 2.2, 0), slitCol, Enum.Material.CorrodedMetal)
-	part(m, "AnchorPegL", Vector3.new(0.28, 0.45, 0.28), cf * CFrame.new(-halfW + 0.15, 0.9, 0), brass, Enum.Material.Metal)
-	part(m, "AnchorPegR", Vector3.new(0.28, 0.45, 0.28), cf * CFrame.new(halfW - 0.15, 0.9, 0), brass, Enum.Material.Metal)
+	part(m, "WallSlitL", Vector3.new(0.45, 1.2, 1.2), cf * CFrame.new(-halfW + 0.225, 2.2, 0), slitCol, Enum.Material.CorrodedMetal)
+	part(m, "WallSlitR", Vector3.new(0.45, 1.2, 1.2), cf * CFrame.new(halfW - 0.225, 2.2, 0), slitCol, Enum.Material.CorrodedMetal)
+	part(m, "AnchorPegL", Vector3.new(0.28, 0.45, 0.28), cf * CFrame.new(-halfW + 0.36, 0.9, 0), brass, Enum.Material.Metal)
+	part(m, "AnchorPegR", Vector3.new(0.28, 0.45, 0.28), cf * CFrame.new(halfW - 0.36, 0.9, 0), brass, Enum.Material.Metal)
 
-	-- Thin, low-visibility tripwire string (players can spot & jump over!)
-	part(m, "TripwireString", Vector3.new(corridorWidth - 0.4, 0.08, 0.08), cf * CFrame.new(0, 0.95, 0), Color3.fromRGB(196, 152, 92), Enum.Material.SmoothPlastic, 0.35)
+	-- Thin, low-visibility tripwire string spanning exactly between inner pegs (players can spot & jump over!)
+	part(m, "TripwireString", Vector3.new(math.max(1.0, corridorWidth - 0.72), 0.08, 0.08), cf * CFrame.new(0, 0.95, 0), Color3.fromRGB(196, 152, 92), Enum.Material.SmoothPlastic, 0.35)
 
 	local sensor = part(m, "TripwireSensor", Vector3.new(corridorWidth - 1.0, 2.2, 1.4), cf * CFrame.new(0, 1.1, 0), Color3.fromRGB(255, 80, 40), Enum.Material.SmoothPlastic, 1)
 	sensor.CanTouch = true
@@ -182,7 +187,7 @@ function MazeProps.buildSeaCrystalLantern(cf: CFrame, lit: boolean, parent: Inst
 	local crystal = if lit then Color3.fromRGB(88, 238, 255) else Color3.fromRGB(48, 64, 76)
 	local ribbonCol = if lit then Color3.fromRGB(118, 246, 238) else Color3.fromRGB(64, 72, 82)
 
-	local anchor = part(m, "ChainAnchor", Vector3.new(0.24, 1.4, 0.24), cf * CFrame.new(0, 0.7, 0), iron, Enum.Material.Metal)
+	local anchor = part(m, "ChainAnchor", Vector3.new(0.24, 1.5, 0.24), cf * CFrame.new(0, 0.75, 0), iron, Enum.Material.Metal)
 	part(m, "CageCap", Vector3.new(1.1, 0.22, 1.1), cf * CFrame.new(0, -0.05, 0), iron, Enum.Material.Metal)
 	local core = part(m, "CrystalCore", Vector3.new(0.76, 1.05, 0.76), cf * CFrame.new(0, -0.68, 0), crystal, if lit then Enum.Material.Neon else Enum.Material.SmoothPlastic, if lit then 0.08 else 0.45)
 	part(m, "CageBase", Vector3.new(0.95, 0.20, 0.95), cf * CFrame.new(0, -1.26, 0), iron, Enum.Material.Metal)
@@ -207,11 +212,11 @@ function MazeProps.buildWindGustVent(cf: CFrame, parent: Instance?): Model
 	m.Name = "MountainWindVent"
 	local stone = Color3.fromRGB(108, 118, 132)
 	local ventCol = Color3.fromRGB(54, 64, 76)
-	local base = part(m, "VentFrame", Vector3.new(3.6, 0.35, 3.6), cf * CFrame.new(0, 0.18, 0), stone, Enum.Material.Cobblestone, 0, true)
+	local base = part(m, "VentFrame", Vector3.new(3.6, 0.30, 3.6), cf * CFrame.new(0, 0.20, 0), stone, Enum.Material.Cobblestone, 0, true)
 	for i = -1, 1 do
-		part(m, "Grate_" .. tostring(i + 2), Vector3.new(3.0, 0.20, 0.46), cf * CFrame.new(0, 0.38, i * 0.92), ventCol, Enum.Material.Metal)
+		part(m, "Grate_" .. tostring(i + 2), Vector3.new(3.0, 0.18, 0.46), cf * CFrame.new(0, 0.42, i * 0.92), ventCol, Enum.Material.Metal)
 	end
-	part(m, "VentGlow", Vector3.new(2.4, 0.12, 2.4), cf * CFrame.new(0, 0.28, 0), Color3.fromRGB(142, 232, 255), Enum.Material.Neon, 0.35)
+	part(m, "VentGlow", Vector3.new(2.4, 0.14, 2.4), cf * CFrame.new(0, 0.35, 0), Color3.fromRGB(142, 232, 255), Enum.Material.Neon, 0.35)
 	m.PrimaryPart = base
 	if parent then m.Parent = parent end
 	return m
@@ -247,6 +252,10 @@ function MazeProps.buildMazeVaultChest(cf: CFrame, kind: "Volcano" | "Mountain",
 	pl.Color = glowCol
 	pl.Range = 20
 	pl.Brightness = 1.4
+	pl.Shadows = false
+	pl.Enabled = false
+	pl:SetAttribute("MazeId", kind)
+	CollectionService:AddTag(pl, "MazeLight")
 	pl.Parent = base
 
 	m.PrimaryPart = base
@@ -340,8 +349,8 @@ end
 function MazeProps.buildMagmaGeyserVent(cf: CFrame, parent: Instance?): Model
 	local m = Instance.new("Model")
 	m.Name = "MagmaGeyserVent"
-	local rim = part(m, "GeyserRim", Vector3.new(5.4, 0.45, 5.4), cf * CFrame.new(0, 0.22, 0), Color3.fromRGB(48, 36, 36), Enum.Material.Basalt, 0, false)
-	local core = part(m, "GeyserCore", Vector3.new(3.6, 0.35, 3.6), cf * CFrame.new(0, 0.3, 0), Color3.fromRGB(255, 110, 28), Enum.Material.Neon, 0.2, false)
+	local rim = part(m, "GeyserRim", Vector3.new(5.4, 0.38, 5.4), cf * CFrame.new(0, 0.24, 0), Color3.fromRGB(48, 36, 36), Enum.Material.Basalt, 0, false)
+	local core = part(m, "GeyserCore", Vector3.new(3.6, 0.36, 3.6), cf * CFrame.new(0, 0.34, 0), Color3.fromRGB(255, 110, 28), Enum.Material.Neon, 0.2, false)
 	local plume = part(m, "GeyserPlume", Vector3.new(3.2, 12.0, 3.2), cf * CFrame.new(0, 6.2, 0), Color3.fromRGB(255, 84, 18), Enum.Material.Neon, 1.0, false)
 	plume.CanCollide = false
 	m.PrimaryPart = rim
@@ -352,8 +361,8 @@ end
 function MazeProps.buildObsidianSweeperBlade(cf: CFrame, cellSize: number, parent: Instance?): Model
 	local m = Instance.new("Model")
 	m.Name = "ObsidianSweeperBlade"
-	local pivot = part(m, "BladePivot", Vector3.new(2.0, 1.2, 2.0), cf * CFrame.new(0, 13.0, 0), Color3.fromRGB(42, 36, 44), Enum.Material.Metal, 0, false)
-	local rod = part(m, "BladeArm", Vector3.new(0.45, 9.5, 0.45), cf * CFrame.new(0, 8.0, 0), Color3.fromRGB(72, 62, 68), Enum.Material.Metal, 0, false)
+	local pivot = part(m, "BladePivot", Vector3.new(2.0, 0.8, 2.0), cf * CFrame.new(0, 13.7, 0), Color3.fromRGB(42, 36, 44), Enum.Material.Metal, 0, false)
+	local rod = part(m, "BladeArm", Vector3.new(0.45, 9.8, 0.45), cf * CFrame.new(0, 8.8, 0), Color3.fromRGB(72, 62, 68), Enum.Material.Metal, 0, false)
 	local blade = part(m, "BladeEdge", Vector3.new(cellSize * 0.58, 1.8, 0.55), cf * CFrame.new(0, 3.4, 0), Color3.fromRGB(255, 72, 26), Enum.Material.Neon, 0.15, false)
 	rod.CanCollide = false
 	blade.CanCollide = false
@@ -368,7 +377,7 @@ function MazeProps.buildRollingBoulder(cf: CFrame, diameter: number, parent: Ins
 	local d = diameter
 	local core = part(m, "BoulderCore", Vector3.new(d, d, d), cf * CFrame.new(0, d * 0.5, 0), Color3.fromRGB(118, 126, 136), Enum.Material.Slate, 0, false)
 	part(m, "BoulderBandA", Vector3.new(d * 1.06, d * 0.72, d * 0.72), cf * CFrame.new(0, d * 0.5, 0), Color3.fromRGB(96, 104, 114), Enum.Material.Cobblestone, 0, false)
-	part(m, "BoulderBandB", Vector3.new(d * 0.72, d * 0.72, d * 1.06), cf * CFrame.new(0, d * 0.5, 0), Color3.fromRGB(142, 152, 164), Enum.Material.Limestone, 0, false)
+	part(m, "BoulderBandB", Vector3.new(d * 0.72, d * 0.64, d * 1.06), cf * CFrame.new(0, d * 0.5, 0), Color3.fromRGB(142, 152, 164), Enum.Material.Limestone, 0, false)
 	m.PrimaryPart = core
 	if parent then m.Parent = parent end
 	return m
@@ -377,7 +386,8 @@ end
 function MazeProps.buildCollapseTile(cf: CFrame, cellSize: number, kind: "Volcano" | "Mountain", parent: Instance?): BasePart
 	local col = if kind == "Volcano" then Color3.fromRGB(52, 38, 38) else Color3.fromRGB(164, 224, 244)
 	local mat = if kind == "Volcano" then Enum.Material.CrackedLava else Enum.Material.Glacier
-	local p = part(parent, "CollapseTile_" .. kind, Vector3.new(cellSize - 0.6, 1.2, cellSize - 0.6), cf * CFrame.new(0, -0.6, 0), col, mat, 0, true)
+	local p = part(parent, "CollapseTile_" .. kind, Vector3.new(cellSize - 2.12, 1.16, cellSize - 2.12), cf * CFrame.new(0, -0.54, 0), col, mat, 0, true)
+	p:SetAttribute("OrigColor", col)
 	p.CanTouch = true
 	return p
 end

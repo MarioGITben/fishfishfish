@@ -12,6 +12,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
@@ -22,6 +23,7 @@ local PropModels = Shared.Util:WaitForChild("PropModels")
 local MazeProps = require(PropModels:WaitForChild("MazeProps"))
 
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
+local InputMode = require(script.Parent.Parent.UI.InputMode)
 local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
 local UIState = require(script.Parent.Parent.UI.UIState)
 local EffectsController = require(script.Parent.EffectsController)
@@ -30,12 +32,30 @@ local localPlayer = Players.LocalPlayer
 
 local MazeController = {}
 
-local mazeGui: ScreenGui
+local mazeGui: ScreenGui -- Modal ScreenGui (DisplayOrder = 20, strictly below ToastQueue at 22!)
+local mazeHudGui: ScreenGui -- Progress Pill ScreenGui (DisplayOrder = 18, DeviceSafeInsets)
+local mazeDeathGui: ScreenGui -- Death Flash & Banner ScreenGui (DisplayOrder = 46, above all HUD)
 local activePopup: any = nil
+local activeNpcAnchorPos: Vector3? = nil
+local activeNpcDismissCb: (() -> ())? = nil
+local beppePrankUntil = 0
+local deathBannerGen = 0
+local lastPillTitle = ""
+local lastPillDots = ""
+local lastPillShift = ""
+local activeTttCells: { TextButton }? = nil
+local activeTttStatusLbl: TextLabel? = nil
+local activeTttDone = false
+local activeQuizPopup: any = nil
+local activeQuizWarnLbl: TextLabel? = nil
 local progressPill: Frame
+local progressPillScale: UIScale
 local progressTitleLbl: TextLabel
 local progressDotsLbl: TextLabel
 local progressShiftLbl: TextLabel
+local deathFlashOverlay: Frame
+local deathBannerFrame: Frame
+local deathBannerLbl: TextLabel
 
 local currentSync: {
 	volcanoShiftEpoch: number,
@@ -58,19 +78,46 @@ local function getPerfTier(): number
 	return PerfConfig.getTier(localPlayer)
 end
 
-local function closeActivePopup()
+local function closeActivePopup(fromUserDismiss: boolean?)
+	local dismissCb = if fromUserDismiss then activeNpcDismissCb else nil
+	activeNpcAnchorPos = nil
+	activeNpcDismissCb = nil
+	activeTttCells = nil
+	activeTttStatusLbl = nil
+	activeTttDone = false
+	activeQuizPopup = nil
+	activeQuizWarnLbl = nil
 	if activePopup then
-		pcall(function() activePopup.root:Destroy() end)
+		local target = activePopup.frame or activePopup.root
+		pcall(function() if target then target:Destroy() end end)
 		activePopup = nil
+	end
+	if UIState.get().activeMenu == "MazePuzzle" then
+		UIState.closeMenu()
+	end
+	if dismissCb then
+		task.spawn(dismissCb)
 	end
 end
 
+local function registerMazeModalOpen()
+	if UIState.get().activeMenu ~= "MazePuzzle" then
+		UIState.openMenu("MazePuzzle")
+	end
+end
+
+local function scalePopupForViewport(pop: any, baseW: number, baseH: number)
+	local cam = workspace.CurrentCamera
+	local vpW = if cam then cam.ViewportSize.X else 1280
+	local vpH = if cam then cam.ViewportSize.Y else 720
+	local sc = math.clamp(math.min((vpW - 28) / (baseW + 20), (vpH - 28) / (baseH + 20)), 0.64, 1.0)
+	pop.popIn(sc)
+end
+
 local function applyPerPlayerDoors()
-	local messina = workspace:FindFirstChild("MessinaStraitsZone")
-	if not messina then return end
 	local trueForkSide = tostring(workspace:GetAttribute("VolcanoTrueForkSide") or "Right")
 
-	for _, desc in ipairs(messina:GetDescendants()) do
+	for _, desc in ipairs(CollectionService:GetTagged("MazeDoor")) do
 		if desc:IsA("BasePart") then
 			local gateId = desc:GetAttribute("GateId")
 			local mazeId = desc:GetAttribute("MazeId")
@@ -80,7 +127,7 @@ local function applyPerPlayerDoors()
 					then (currentSync.volcanoGates[gateId] == true)
 					else (currentSync.mountainGates[gateId] == true)
 				local forkSide = desc:GetAttribute("ForkSide")
-				local openY = tonumber(desc:GetAttribute("OpenY")) or (closedY - 13.5)
+				local openY = tonumber(desc:GetAttribute("OpenY")) or (closedY - 15.2)
 				local targetY = if unlocked then openY else closedY
 				local targetPos = Vector3.new(desc.Position.X, targetY, desc.Position.Z)
 				if (desc.Position - targetPos).Magnitude > 0.25 then
@@ -89,13 +136,28 @@ local function applyPerPlayerDoors()
 					}):Play()
 				end
 				desc.CanCollide = not unlocked
-				-- Subtle diegetic conduit tint on True Fork door once TTT is won
-				if type(forkSide) == "string" and unlocked then
-					local rune = desc:FindFirstChild("DoorRune") :: BasePart?
-					if rune then
+
+				-- Move & fade DoorRune simultaneously with door so it NEVER floats mid-air!
+				local rune = desc:FindFirstChild("DoorRune")
+				if rune and rune:IsA("BasePart") then
+					local runeClosedY = tonumber(rune:GetAttribute("ClosedY")) or (closedY - 1.2)
+					local runeOpenY = tonumber(rune:GetAttribute("OpenY")) or (openY - 1.2)
+					local runeTargetPos = Vector3.new(desc.Position.X, if unlocked then runeOpenY else runeClosedY, desc.Position.Z)
+					if type(forkSide) == "string" and unlocked then
 						rune.Color = if forkSide == trueForkSide
 							then Color3.fromRGB(255, 198, 68)
 							else Color3.fromRGB(118, 52, 42)
+					end
+					TweenService:Create(rune, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						Position = runeTargetPos,
+						Transparency = if unlocked then 1 else 0,
+					}):Play()
+				end
+
+				-- Disable ProximityPrompt locally once unlocked so prompt never lingers on open doorways!
+				for _, child in ipairs(desc:GetChildren()) do
+					if child:IsA("ProximityPrompt") then
+						child.Enabled = not unlocked
 					end
 				end
 			end
@@ -119,11 +181,14 @@ local function detectInsideMaze(): "Volcano" | "Mountain" | ""
 	local m = MazeConfig.Mountain
 	local mx0, mz0 = m.origin.X, m.origin.Z
 	local mx1, mz1 = mx0 + m.cols * m.cellSize, mz0 + m.rows * m.cellSize
-	if p.X >= mx0 - 8 and p.X <= mx1 + 8 and p.Z >= mz0 - 8 and p.Z <= mz1 + 20 and p.Y <= m.origin.Y + m.wallHeight + 6 then
+	if p.X >= mx0 - 8 and p.X <= mx1 + 8 and p.Z >= mz0 - 8 and p.Z <= mz1 + 4 and p.Y <= m.origin.Y + m.wallHeight + 6 then
 		return "Mountain"
 	end
 	return ""
 end
+
+local VOLCANO_GATE_IDS = { "Volcano_Math", "Volcano_Crossword", "Volcano_Untangle", "Volcano_TTT", "Volcano_Worthiness" }
+local MOUNTAIN_GATE_IDS = { "Mountain_Math", "Mountain_Mirrors", "Mountain_Quiz" }
 
 local function updateProgressPill(zone: "Volcano" | "Mountain" | "")
 	if not progressPill then return end
@@ -133,28 +198,44 @@ local function updateProgressPill(zone: "Volcano" | "Mountain" | "")
 	end
 	progressPill.Visible = true
 	if zone == "Volcano" then
-		progressTitleLbl.Text = "🔥 VOLCANO LABYRINTH"
-		local gIds = { "Volcano_Math", "Volcano_Crossword", "Volcano_Untangle", "Volcano_TTT", "Volcano_Worthiness" }
-		local dots = {}
-		for _, id in ipairs(gIds) do
-			table.insert(dots, if currentSync.volcanoGates[id] then "●" else "○")
+		local tTxt = "🔥 VOLCANO LABYRINTH"
+		if lastPillTitle ~= tTxt then
+			lastPillTitle = tTxt
+			progressTitleLbl.Text = tTxt
 		end
-		progressDotsLbl.Text = "Conduit Gates: " .. table.concat(dots, " ")
+		local dStr = "Conduit Gates:"
+		for _, id in ipairs(VOLCANO_GATE_IDS) do
+			dStr ..= (if currentSync.volcanoGates[id] then " ●" else " ○")
+		end
+		if lastPillDots ~= dStr then
+			lastPillDots = dStr
+			progressDotsLbl.Text = dStr
+		end
 		local rem = math.max(0, math.floor(currentSync.nextShiftIn - (os.clock() - syncReceivedAt)))
 		if rem <= 300 then
 			progressShiftLbl.Visible = true
-			progressShiftLbl.Text = string.format("Shift in %d:%02d", math.floor(rem / 60), rem % 60)
+			local sTxt = string.format("Shift in %d:%02d", math.floor(rem / 60), rem % 60)
+			if lastPillShift ~= sTxt then
+				lastPillShift = sTxt
+				progressShiftLbl.Text = sTxt
+			end
 		else
 			progressShiftLbl.Visible = false
 		end
 	else
-		progressTitleLbl.Text = "⛰️ MOUNTAIN LABYRINTH"
-		local gIds = { "Mountain_Math", "Mountain_Mirrors", "Mountain_Quiz" }
-		local dots = {}
-		for _, id in ipairs(gIds) do
-			table.insert(dots, if currentSync.mountainGates[id] then "●" else "○")
+		local tTxt = "⛰️ MOUNTAIN LABYRINTH"
+		if lastPillTitle ~= tTxt then
+			lastPillTitle = tTxt
+			progressTitleLbl.Text = tTxt
 		end
-		progressDotsLbl.Text = "Seals: " .. table.concat(dots, " ")
+		local dStr = "Seals:"
+		for _, id in ipairs(MOUNTAIN_GATE_IDS) do
+			dStr ..= (if currentSync.mountainGates[id] then " ●" else " ○")
+		end
+		if lastPillDots ~= dStr then
+			lastPillDots = dStr
+			progressDotsLbl.Text = dStr
+		end
 		progressShiftLbl.Visible = false
 	end
 end
@@ -163,13 +244,125 @@ end
 -- SKULL GHOST DEATH VFX, TRAPS & CANNIBAL ATTACK ANIMATION
 -- ============================================================================
 
-local function spawnSkullGhostVfx(deathPos: Vector3)
+local function spawnFloatingBubble(model: Model?, text: string, bgCol: Color3, strokeCol: Color3, duration: number?)
+	if not model or not model.Parent then return end
+	local head = model:FindFirstChild("Head") :: BasePart?
+	if not head then return end
+	local old = head:FindFirstChild("MazeNpcBubble")
+	if old then old:Destroy() end
+
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "MazeNpcBubble"
+	bb.Size = UDim2.fromOffset(230, 54)
+	bb.StudsOffset = Vector3.new(0, 2.9, 0)
+	bb.AlwaysOnTop = true
+	bb.Parent = head
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundColor3 = bgCol
+	lbl.BackgroundTransparency = 0.08
+	lbl.BorderSizePixel = 0
+	lbl.FontFace = Palette.Fonts.Body
+	lbl.TextSize = 13
+	lbl.TextWrapped = true
+	lbl.TextColor3 = Color3.new(1, 1, 1)
+	lbl.Text = text
+	lbl.Parent = bb
+	ChunkyUI.addStroke(lbl, 2, strokeCol)
+	task.delay(duration or 2.6, function()
+		if bb.Parent then bb:Destroy() end
+	end)
+end
+
+local DEATH_BANNER_TEXT: { [string]: string } = {
+	Tripwire = "☠️ IMPALED BY TRIPWIRE DARTS!",
+	MagmaGeyser = "🔥 INCINERATED BY MAGMA GEYSER!",
+	LavaBridge = "🌋 SWALLOWED BY THE LAVA CHASM!",
+	LavaTrap = "🌋 CRUMBLED INTO MOLTEN LAVA!",
+	SweepingBlade = "⚔️ SLICED BY OBSIDIAN BLADE!",
+	Cannibal = "🦴 AMBUSHED BY A CASTAWAY!",
+	CannibalPatrol = "🦴 CAUGHT BY A RAVENOUS CASTAWAY!",
+	Worthiness = "⚡ STRUCK DOWN BY THE WORTHINESS SEAL!",
+	Fallen = "☠️ YOU FELL INSIDE THE LABYRINTH!",
+}
+
+local function spawnDeathBurstVfx(deathPos: Vector3, reason: string)
+	local col = if reason == "Tripwire" or reason == "SweepingBlade"
+		then Color3.fromRGB(255, 68, 56)
+		elseif reason == "Worthiness" then Color3.fromRGB(196, 88, 255)
+		else Color3.fromRGB(255, 118, 28)
+
+	local ring = Instance.new("Part")
+	ring.Name = "MazeDeathBurst"
+	ring.Size = Vector3.new(2.0, 0.35, 2.0)
+	ring.CFrame = CFrame.new(deathPos + Vector3.new(0, 0.25, 0))
+	ring.Color = col
+	ring.Material = Enum.Material.Neon
+	ring.Transparency = 0.15
+	ring.Anchored = true
+	ring.CanCollide = false
+	ring.CanQuery = false
+	ring.CanTouch = false
+	ring.CastShadow = false
+	ring.Parent = workspace
+	TweenService:Create(ring, TweenInfo.new(0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(12.0, 0.2, 12.0),
+		Transparency = 1.0,
+	}):Play()
+	task.delay(0.75, function() if ring.Parent then ring:Destroy() end end)
+
+	if reason == "MagmaGeyser" or reason == "LavaBridge" or reason == "LavaTrap" or reason == "Worthiness" then
+		local colm = Instance.new("Part")
+		colm.Name = "MazeDeathPillar"
+		colm.Size = Vector3.new(3.0, 2.0, 3.0)
+		colm.CFrame = CFrame.new(deathPos + Vector3.new(0, 6.0, 0))
+		colm.Color = col
+		colm.Material = Enum.Material.Neon
+		colm.Transparency = 0.18
+		colm.Anchored = true
+		colm.CanCollide = false
+		colm.CanQuery = false
+		colm.CanTouch = false
+		colm.CastShadow = false
+		colm.Parent = workspace
+		TweenService:Create(colm, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.new(1.2, 16.0, 1.2),
+			Transparency = 1.0,
+		}):Play()
+		task.delay(0.65, function() if colm.Parent then colm:Destroy() end end)
+	end
+end
+
+local function spawnSkullGhostVfx(deathPos: Vector3, victimName: string?)
 	EffectsController.playSound("Escape")
 	local ghost = MazeProps.buildSkullGhostModel()
 	local startCF = CFrame.new(deathPos + Vector3.new(0, 1.5, 0))
 	ghost:PivotTo(startCF)
 	ghost.Parent = workspace
 
+	if type(victimName) == "string" and victimName ~= "" and ghost.PrimaryPart then
+		local bb = Instance.new("BillboardGui")
+		bb.Size = UDim2.fromOffset(150, 28)
+		bb.StudsOffset = Vector3.new(0, 2.4, 0)
+		bb.AlwaysOnTop = true
+		bb.Parent = ghost.PrimaryPart
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.fromScale(1, 1)
+		lbl.BackgroundTransparency = 1
+		lbl.FontFace = Palette.Fonts.Body
+		lbl.TextSize = 12
+		lbl.TextColor3 = Color3.fromRGB(255, 132, 122)
+		lbl.Text = "☠️ " .. victimName
+		lbl.Parent = bb
+		ChunkyUI.addTextStroke(lbl, 1.4, Color3.fromRGB(16, 8, 12))
+	end
+
+	local ghostParts: { BasePart } = {}
+	for _, d in ipairs(ghost:GetDescendants()) do
+		if d:IsA("BasePart") then
+			table.insert(ghostParts, d)
+		end
+	end
 	local t0 = os.clock()
 	local dur = 1.8
 	local conn: RBXScriptConnection
@@ -186,13 +379,51 @@ local function spawnSkullGhostVfx(deathPos: Vector3)
 		ghost:PivotTo(startCF * CFrame.new(sway, rise, 0) * CFrame.Angles(0, elapsed * 1.4, 0))
 		if frac > 0.55 then
 			local fade = (frac - 0.55) / 0.45
-			for _, d in ipairs(ghost:GetDescendants()) do
-				if d:IsA("BasePart") then
+			for _, d in ipairs(ghostParts) do
+				if d.Parent then
 					d.Transparency = math.clamp(0.25 + fade * 0.75, 0, 1)
 				end
 			end
 		end
 	end)
+end
+
+local function playDeathVfx(payload: any)
+	if type(payload) ~= "table" or typeof(payload.pos) ~= "Vector3" then return end
+	local reason = tostring(payload.reason or "Fallen")
+	local victimName = if type(payload.victimName) == "string" then payload.victimName else nil
+	spawnDeathBurstVfx(payload.pos, reason)
+	spawnSkullGhostVfx(payload.pos, victimName)
+
+	if localPlayer and tonumber(payload.victimUserId) == localPlayer.UserId then
+		closeActivePopup(false)
+		EffectsController.playSound("UiError")
+		pcall(function() EffectsController.triggerScreenShake(0.65, 0.35) end)
+		if deathFlashOverlay then
+			deathFlashOverlay.Visible = true
+			deathFlashOverlay.BackgroundTransparency = 0.42
+			local tw = TweenService:Create(deathFlashOverlay, TweenInfo.new(0.95, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				BackgroundTransparency = 1.0,
+			})
+			tw.Completed:Connect(function()
+				if deathFlashOverlay and deathFlashOverlay.BackgroundTransparency >= 0.99 then
+					deathFlashOverlay.Visible = false
+				end
+			end)
+			tw:Play()
+		end
+		if deathBannerFrame and deathBannerLbl then
+			deathBannerGen += 1
+			local myGen = deathBannerGen
+			deathBannerLbl.Text = DEATH_BANNER_TEXT[reason] or DEATH_BANNER_TEXT.Fallen
+			deathBannerFrame.Visible = true
+			task.delay(1.85, function()
+				if deathBannerGen == myGen and deathBannerFrame then
+					deathBannerFrame.Visible = false
+				end
+			end)
+		end
+	end
 end
 
 local function playTrapVfx(payload: any)
@@ -234,7 +465,14 @@ local function playTrapVfx(payload: any)
 		EffectsController.playSound("UiError")
 		local tile = payload.tile
 		if tile and tile:IsA("BasePart") then
+			local origCol = tile:GetAttribute("OrigColor")
+			local restoreCol = if typeof(origCol) == "Color3" then origCol else tile.Color
 			tile.Color = Color3.fromRGB(255, 168, 84)
+			task.delay(3.1, function()
+				if tile.Parent then
+					tile.Color = restoreCol
+				end
+			end)
 		end
 	elseif payload.kind == "MountainDart" then
 		EffectsController.playSound("UiError")
@@ -291,6 +529,19 @@ local function playNpcMazeEvent(payload: any)
 		EffectsController.playSound("Chomp")
 		ToastQueue.push({ text = "⚠️ Castaway spotted you — RUN!", color = Palette.Colors.DangerAlert, duration = 1.6, channel = "Center" })
 		return
+	elseif payload.kind == "BeppeTroll" or payload.kind == "BeppeGreedy" then
+		local npcM = if typeof(payload.npcModel) == "Instance" and payload.npcModel:IsA("Model") then payload.npcModel else nil
+		spawnFloatingBubble(npcM, tostring(payload.bubble or "Hehe!"), Color3.fromRGB(32, 62, 54), Palette.HarborModal.BrassGold, 3.0)
+		EffectsController.playSound(if payload.kind == "BeppeGreedy" then "TeleportWhoosh" else "UiError")
+		if localPlayer and tonumber(payload.targetUserId) == localPlayer.UserId then
+			if payload.kind == "BeppeTroll" then
+				beppePrankUntil = os.clock() + 4.0
+				ToastQueue.push({ text = "😜 Beppe: 'Follow the green lanterns!' (Wait... why is he laughing?)", color = Palette.HarborModal.BrassGold, duration = 3.2, channel = "Center" })
+			else
+				ToastQueue.push({ text = "💰 TRICKED! Beppe's 'shortcut gold' warped you back!", color = Palette.Colors.DangerAlert, duration = 3.0, channel = "Center" })
+			end
+		end
+		return
 	end
 	playCannibalEvent(payload)
 end
@@ -301,6 +552,7 @@ end
 
 local function openMathModal(data: any)
 	closeActivePopup()
+	registerMazeModalOpen()
 	local pop = ChunkyUI.createWoodBrassPopup({
 		name = "MazeMathPopup",
 		size = UDim2.fromOffset(390, 250),
@@ -313,7 +565,7 @@ local function openMathModal(data: any)
 		onClose = closeActivePopup,
 	})
 	activePopup = pop
-	pop.popIn(1)
+	scalePopupForViewport(pop, 390, 250)
 
 	ChunkyUI.createLabel({
 		name = "EqLbl",
@@ -346,6 +598,13 @@ local function openMathModal(data: any)
 	box.Parent = pop.body
 	ChunkyUI.addStroke(box, 1.5, Palette.HarborModal.BrassGold)
 
+	box.FocusLost:Connect(function(enterPressed: boolean)
+		if enterPressed then
+			EffectsController.playSound("UiClick")
+			Net.get("MazeSubmitPuzzle"):FireServer({ kind = "Math", answer = tonumber(box.Text) })
+		end
+	end)
+
 	ChunkyUI.createActionButton({
 		name = "SubmitMathBtn",
 		text = "UNLOCK SEAL",
@@ -356,7 +615,6 @@ local function openMathModal(data: any)
 		parent = pop.body,
 		zIndex = 36,
 		onClick = function()
-			EffectsController.playSound("UiClick")
 			Net.get("MazeSubmitPuzzle"):FireServer({ kind = "Math", answer = tonumber(box.Text) })
 		end,
 	})
@@ -364,6 +622,7 @@ end
 
 local function openCrosswordModal(data: any)
 	closeActivePopup()
+	registerMazeModalOpen()
 	local words = data.words or {}
 	local pop = ChunkyUI.createWoodBrassPopup({
 		name = "MazeCrosswordPopup",
@@ -377,7 +636,7 @@ local function openCrosswordModal(data: any)
 		onClose = closeActivePopup,
 	})
 	activePopup = pop
-	pop.popIn(1)
+	scalePopupForViewport(pop, 540, 390)
 
 	local inputs: { [string]: TextBox } = {}
 	local y = 8
@@ -409,6 +668,7 @@ local function openCrosswordModal(data: any)
 		tb.TextColor3 = Color3.fromRGB(255, 224, 132)
 		tb.FontFace = Palette.Fonts.Body
 		tb.TextSize = 14
+		tb.ClearTextOnFocus = false
 		tb.ZIndex = 36
 		tb.Parent = pop.body
 		ChunkyUI.addStroke(tb, 1.5, Palette.HarborModal.BrassGold)
@@ -426,7 +686,6 @@ local function openCrosswordModal(data: any)
 		parent = pop.body,
 		zIndex = 36,
 		onClick = function()
-			EffectsController.playSound("UiClick")
 			local ans: { [string]: string } = {}
 			for id, tb in pairs(inputs) do
 				ans[id] = tb.Text
@@ -438,6 +697,7 @@ end
 
 local function openDisentangleModal(data: any)
 	closeActivePopup()
+	registerMazeModalOpen()
 	local pop = ChunkyUI.createWoodBrassPopup({
 		name = "MazeUntanglePopup",
 		size = UDim2.fromOffset(460, 410),
@@ -450,7 +710,7 @@ local function openDisentangleModal(data: any)
 		onClose = closeActivePopup,
 	})
 	activePopup = pop
-	pop.popIn(1)
+	scalePopupForViewport(pop, 460, 410)
 
 	local nodes: { { x: number, y: number } } = {}
 	for _, n in ipairs(data.nodes or {}) do
@@ -495,7 +755,8 @@ local function openDisentangleModal(data: any)
 			else string.format("Crossings remaining: %d (tap 2 nodes to swap)", crossings)
 		statusLbl.TextColor3 = if crossings == 0 then Color3.fromRGB(116, 238, 152) else Color3.fromRGB(255, 198, 108)
 
-		local cW, cH = 412, 260
+		local cW = if canvas.AbsoluteSize.X > 10 then canvas.AbsoluteSize.X else 420
+		local cH = if canvas.AbsoluteSize.Y > 10 then canvas.AbsoluteSize.Y else 260
 		for _, e in ipairs(edges) do
 			local a, b = nodes[e[1]], nodes[e[2]]
 			if a and b then
@@ -555,6 +816,7 @@ local function openDisentangleModal(data: any)
 		table.insert(nodeBtns, btn)
 	end
 	redraw()
+	canvas:GetPropertyChangedSignal("AbsoluteSize"):Connect(redraw)
 
 	ChunkyUI.createActionButton({
 		name = "SubmitUntangleBtn",
@@ -566,14 +828,38 @@ local function openDisentangleModal(data: any)
 		parent = pop.body,
 		zIndex = 36,
 		onClick = function()
-			EffectsController.playSound("UiClick")
 			Net.get("MazeSubmitPuzzle"):FireServer({ kind = "Disentangle", nodes = nodes })
 		end,
 	})
 end
 
 local function openTicTacToeModal(data: any)
+	local board: { number } = data.board or { 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+	activeTttDone = (data.done == true)
+	-- Update existing board in-place without rebuilding & re-bouncing modal!
+	if activePopup and activeTttCells and activeTttStatusLbl then
+		activeTttStatusLbl.Text = tostring(data.status or "Your turn (X)")
+		for idx = 1, 9 do
+			local v = board[idx]
+			local cell = activeTttCells[idx]
+			if cell then
+				cell.Text = if v == 1 then "X" elseif v == 2 then "O" else ""
+				cell.BackgroundColor3 = if v == 1 then Color3.fromRGB(98, 232, 255) elseif v == 2 then Color3.fromRGB(255, 112, 72) else Palette.HarborModal.CardDark
+			end
+		end
+		if activeTttDone then
+			local thisPop = activePopup
+			task.delay(1.8, function()
+				if activePopup == thisPop then
+					closeActivePopup(false)
+				end
+			end)
+		end
+		return
+	end
+
 	closeActivePopup()
+	registerMazeModalOpen()
 	local pop = ChunkyUI.createWoodBrassPopup({
 		name = "MazeTttPopup",
 		size = UDim2.fromOffset(360, 360),
@@ -586,9 +872,9 @@ local function openTicTacToeModal(data: any)
 		onClose = closeActivePopup,
 	})
 	activePopup = pop
-	pop.popIn(1)
+	scalePopupForViewport(pop, 360, 360)
 
-	ChunkyUI.createLabel({
+	activeTttStatusLbl = ChunkyUI.createLabel({
 		name = "TttStatus",
 		text = tostring(data.status or "Your turn (X)"),
 		size = UDim2.new(1, -24, 0, 28),
@@ -601,7 +887,6 @@ local function openTicTacToeModal(data: any)
 		zIndex = 36,
 	})
 
-	local board: { number } = data.board or { 0, 0, 0, 0, 0, 0, 0, 0, 0 }
 	local grid = Instance.new("Frame")
 	grid.Size = UDim2.fromOffset(222, 222)
 	grid.Position = UDim2.new(0.5, 0, 0, 44)
@@ -615,6 +900,7 @@ local function openTicTacToeModal(data: any)
 	layout.CellPadding = UDim2.fromOffset(8, 8)
 	layout.Parent = grid
 
+	local cells: { TextButton } = {}
 	for idx = 1, 9 do
 		local v = board[idx]
 		local txt = if v == 1 then "X" elseif v == 2 then "O" else ""
@@ -631,19 +917,28 @@ local function openTicTacToeModal(data: any)
 		cell.Parent = grid
 		ChunkyUI.addStroke(cell, 2, Palette.HarborModal.BrassGold)
 		cell.MouseButton1Click:Connect(function()
-			if v == 0 and not data.done then
+			if cell.Text == "" and not activeTttDone then
 				EffectsController.playSound("UiClick")
 				Net.get("MazeTicTacToeMove"):FireServer(idx)
 			end
 		end)
+		cells[idx] = cell
 	end
-	if data.done then
-		task.delay(1.8, closeActivePopup)
+	activeTttCells = cells
+	activeTttDone = (data.done == true)
+	if activeTttDone then
+		local thisPop = pop
+		task.delay(1.8, function()
+			if activePopup == thisPop then
+				closeActivePopup(false)
+			end
+		end)
 	end
 end
 
 local function openQuizModal(data: any)
 	closeActivePopup()
+	registerMazeModalOpen()
 	local isVolcano = data.mazeId == "Volcano"
 	local pop = ChunkyUI.createWoodBrassPopup({
 		name = "MazeQuizPopup",
@@ -657,7 +952,7 @@ local function openQuizModal(data: any)
 		onClose = closeActivePopup,
 	})
 	activePopup = pop
-	pop.popIn(1)
+	scalePopupForViewport(pop, 500, 370)
 
 	local strikes = tonumber(data.strikes) or 0
 	local qLbl = ChunkyUI.createLabel({
@@ -674,20 +969,21 @@ local function openQuizModal(data: any)
 	})
 	qLbl.TextWrapped = true
 
-	if strikes > 0 then
-		ChunkyUI.createLabel({
-			name = "LastChanceWarn",
-			text = "⚠️ One final chance remains!",
-			size = UDim2.new(1, -28, 0, 20),
-			position = UDim2.new(0.5, 0, 0, 84),
-			anchorPoint = Vector2.new(0.5, 0),
-			textColor = Color3.fromRGB(255, 118, 92),
-			textSize = 12,
-			font = Palette.Fonts.Body,
-			parent = pop.body,
-			zIndex = 36,
-		})
-	end
+	local warnLbl = ChunkyUI.createLabel({
+		name = "LastChanceWarn",
+		text = "⚠️ One final chance remains!",
+		size = UDim2.new(1, -28, 0, 20),
+		position = UDim2.new(0.5, 0, 0, 84),
+		anchorPoint = Vector2.new(0.5, 0),
+		textColor = Color3.fromRGB(255, 118, 92),
+		textSize = 12,
+		font = Palette.Fonts.Body,
+		parent = pop.body,
+		zIndex = 36,
+	})
+	warnLbl.Visible = (strikes > 0)
+	activeQuizPopup = pop
+	activeQuizWarnLbl = warnLbl
 
 	local letters = { "A", "B", "C", "D" }
 	for idx, choiceText in ipairs(data.choices or {}) do
@@ -701,7 +997,6 @@ local function openQuizModal(data: any)
 			parent = pop.body,
 			zIndex = 36,
 			onClick = function()
-				EffectsController.playSound("UiClick")
 				Net.get("MazeSubmitQuiz"):FireServer(idx)
 			end,
 		})
@@ -710,6 +1005,7 @@ end
 
 local function openMirrorModal(data: any)
 	closeActivePopup()
+	registerMazeModalOpen()
 	local angles = {
 		tonumber((data.angles or {})[1]) or 0,
 		tonumber((data.angles or {})[2]) or 45,
@@ -727,7 +1023,7 @@ local function openMirrorModal(data: any)
 		onClose = closeActivePopup,
 	})
 	activePopup = pop
-	pop.popIn(1)
+	scalePopupForViewport(pop, 420, 290)
 
 	local infoLbl = ChunkyUI.createLabel({
 		name = "MirrorHint",
@@ -750,11 +1046,10 @@ local function openMirrorModal(data: any)
 			text = string.format("Mirror %d: %d°", i, angles[i]),
 			variant = "Secondary",
 			size = UDim2.fromOffset(112, 76),
-			position = UDim2.new(0, 26 + (i - 1) * 124, 0, 74),
+			position = UDim2.new(0, 22 + (i - 1) * 124, 0, 74),
 			parent = pop.body,
 			zIndex = 36,
 			onClick = function()
-				EffectsController.playSound("UiClick")
 				angles[i] = (angles[i] + 45) % 180
 				lbl.Text = string.format("Mirror %d: %d°", i, angles[i])
 			end,
@@ -772,93 +1067,322 @@ local function openMirrorModal(data: any)
 		parent = pop.body,
 		zIndex = 36,
 		onClick = function()
-			EffectsController.playSound("UiClick")
 			Net.get("MazeSubmitPuzzle"):FireServer({ kind = "Mirror", angles = angles })
 		end,
 	})
 end
 
-local function openMountaineerModal()
-	closeActivePopup()
+type NpcChoiceSpec = {
+	text: string,
+	variant: "Primary" | "Gold" | "Secondary",
+	onClick: () -> (),
+}
+
+local function mountLiveNpcPortrait(parent: Instance, npcModel: Model?, z: number)
+	local vp = Instance.new("ViewportFrame")
+	vp.Size = UDim2.new(1, -6, 1, -18)
+	vp.Position = UDim2.fromOffset(3, 3)
+	vp.BackgroundColor3 = Color3.fromRGB(16, 26, 42)
+	vp.BackgroundTransparency = 0
+	vp.Ambient = Color3.fromRGB(165, 196, 224)
+	vp.LightColor = Color3.fromRGB(255, 240, 214)
+	vp.LightDirection = Vector3.new(-0.4, -0.5, -0.8)
+	vp.ZIndex = z
+	vp.Parent = parent
+
+	local world = Instance.new("WorldModel")
+	world.Parent = vp
+	if npcModel and npcModel.Parent then
+		local clone = npcModel:Clone()
+		for _, d in ipairs(clone:GetDescendants()) do
+			if d:IsA("ProximityPrompt") or d:IsA("BillboardGui") or d:IsA("Script") then
+				d:Destroy()
+			end
+		end
+		clone:PivotTo(CFrame.new(0, 0, 0))
+		clone.Parent = world
+		local head = clone:FindFirstChild("Head") :: BasePart?
+		local focusPos = if head then head.Position + Vector3.new(0, -0.25, 0) else Vector3.new(0, 4.1, 0)
+		local cam = Instance.new("Camera")
+		cam.FieldOfView = 34
+		cam.CFrame = CFrame.lookAt(focusPos + Vector3.new(0.85, 0.35, -3.55), focusPos)
+		cam.Parent = vp
+		vp.CurrentCamera = cam
+	end
+end
+
+local function openMazeNpcDialogue(spec: {
+	name: string,
+	title: string,
+	badgeText: string,
+	shortName: string,
+	quote: string,
+	dividerText: string,
+	npcModel: Model?,
+	anchorPos: Vector3?,
+	choices: { NpcChoiceSpec },
+	onDismiss: (() -> ())?,
+})
+	closeActivePopup(false)
+	registerMazeModalOpen()
+	local M = Palette.HarborModal
+	local W, H = 500, 276
 	local pop = ChunkyUI.createWoodBrassPopup({
-		name = "MountaineerModal",
-		size = UDim2.fromOffset(440, 250),
-		title = "BEPPE THE MOUNTAINEER",
+		name = spec.name,
+		size = UDim2.fromOffset(W, H),
+		title = spec.title,
 		icon3D = "QuestScroll",
-		badgeText = "MOUNTAIN RIDDLE",
+		badgeText = spec.badgeText,
 		showClose = true,
 		parent = mazeGui,
 		zIndex = 34,
-		onClose = closeActivePopup,
+		onClose = function()
+			closeActivePopup(true)
+		end,
 	})
 	activePopup = pop
-	pop.popIn(1)
+	activeNpcAnchorPos = spec.anchorPos
+	activeNpcDismissCb = spec.onDismiss
+
+	if InputMode.isPC() then
+		local escCap = Instance.new("TextLabel")
+		escCap.Name = "EscKeycap"
+		escCap.Size = UDim2.fromOffset(30, 14)
+		escCap.Position = UDim2.new(1, -38, 0.5, 0)
+		escCap.AnchorPoint = Vector2.new(1, 0.5)
+		escCap.BackgroundColor3 = M.CardDark
+		escCap.BorderSizePixel = 0
+		escCap.FontFace = Palette.Fonts.Body
+		escCap.TextSize = 9
+		escCap.TextColor3 = Color3.fromRGB(220, 228, 240)
+		escCap.Text = "ESC"
+		escCap.ZIndex = 44
+		escCap.Parent = pop.header
+		ChunkyUI.addStroke(escCap, 1, M.BrassDark)
+	end
+
+	-- Left-side 3D Portrait Card + Nameplate
+	local portBox = Instance.new("Frame")
+	portBox.Name = "PortraitFrame"
+	portBox.Size = UDim2.fromOffset(124, 134)
+	portBox.Position = UDim2.fromOffset(16, 14)
+	portBox.BackgroundColor3 = Color3.fromRGB(16, 26, 42)
+	portBox.BorderSizePixel = 0
+	portBox.ZIndex = 35
+	portBox.Parent = pop.body
+	ChunkyUI.applyPixelChrome(portBox, {
+		steps = 1,
+		pixelSize = 2,
+		bgColor = Color3.fromRGB(16, 26, 42),
+		borderColor = M.BrassGold,
+	})
+	mountLiveNpcPortrait(portBox, spec.npcModel, 38)
+
+	local plate = Instance.new("TextLabel")
+	plate.Name = "Nameplate"
+	plate.Size = UDim2.fromOffset(92, 22)
+	plate.Position = UDim2.new(0.5, 0, 1, -8)
+	plate.AnchorPoint = Vector2.new(0.5, 0.5)
+	plate.BackgroundColor3 = M.WoodMid
+	plate.BorderSizePixel = 0
+	plate.FontFace = Palette.Fonts.Body
+	plate.TextSize = 11
+	plate.TextColor3 = Color3.fromRGB(255, 226, 136)
+	plate.Text = spec.shortName
+	plate.ZIndex = 39
+	plate.Parent = portBox
+	ChunkyUI.addStroke(plate, 1.5, M.BrassGold)
+
+	-- Right-side Brass-Inset Quote Panel + Diamond Divider Pill
+	local quoteBox = Instance.new("Frame")
+	quoteBox.Name = "QuoteInset"
+	quoteBox.Size = UDim2.fromOffset(316, 124)
+	quoteBox.Position = UDim2.fromOffset(152, 14)
+	quoteBox.BackgroundColor3 = Color3.fromRGB(20, 32, 52)
+	quoteBox.BorderSizePixel = 0
+	quoteBox.ZIndex = 35
+	quoteBox.Parent = pop.body
+	ChunkyUI.addStroke(quoteBox, 1.5, M.BrassGold)
 
 	local bodyLbl = ChunkyUI.createLabel({
-		name = "RiddleText",
-		text = "\"Hehe! Follow the swaying sea-crystal lanterns toward the rising northeast sun — or grab my shortcut gold if you dare!\"",
-		size = UDim2.new(1, -24, 0, 78),
-		position = UDim2.new(0.5, 0, 0, 12),
-		anchorPoint = Vector2.new(0.5, 0),
+		name = "QuoteText",
+		text = spec.quote,
+		size = UDim2.new(1, -24, 1, -24),
+		position = UDim2.new(0.5, 0, 0.5, -4),
+		anchorPoint = Vector2.new(0.5, 0.5),
 		textColor = Color3.new(1, 1, 1),
 		textSize = 13,
 		font = Palette.Fonts.Body,
-		parent = pop.body,
+		parent = quoteBox,
 		zIndex = 36,
 	})
 	bodyLbl.TextWrapped = true
 
-	ChunkyUI.createActionButton({
-		name = "ThanksBtn",
-		text = "Follow Lanterns (Thanks!)",
-		variant = "Primary",
-		size = UDim2.fromOffset(186, 40),
-		position = UDim2.new(0, 18, 1, -14),
-		anchorPoint = Vector2.new(0, 1),
-		parent = pop.body,
-		zIndex = 36,
-		onClick = function()
-			closeActivePopup()
-			ToastQueue.push({ text = "💡 Beppe: Follow the swaying blue lanterns to the NE corner!", color = Palette.Colors.HeaderSky, duration = 3.5, channel = "Center" })
-		end,
-	})
-	ChunkyUI.createActionButton({
-		name = "GreedyBtn",
-		text = "Take Shortcut Gold",
-		variant = "Gold",
-		size = UDim2.fromOffset(172, 40),
-		position = UDim2.new(1, -18, 1, -14),
-		anchorPoint = Vector2.new(1, 1),
-		parent = pop.body,
-		zIndex = 36,
-		onClick = function()
-			closeActivePopup()
-			EffectsController.playSound("TeleportWhoosh")
-			Net.get("MazeMountaineerChoice"):FireServer("Greedy")
-			ToastQueue.push({ text = "😜 Beppe's prank! Warped 1 hallway back!", color = Palette.Colors.HarborBrass, duration = 3.0, channel = "Center" })
+	local divPill = Instance.new("TextLabel")
+	divPill.Name = "DividerPill"
+	divPill.Size = UDim2.fromOffset(230, 20)
+	divPill.Position = UDim2.new(0.5, 0, 1, 0)
+	divPill.AnchorPoint = Vector2.new(0.5, 0.5)
+	divPill.BackgroundColor3 = Color3.fromRGB(24, 38, 60)
+	divPill.BorderSizePixel = 0
+	divPill.FontFace = Palette.Fonts.Body
+	divPill.TextSize = 10
+	divPill.TextColor3 = Color3.fromRGB(224, 212, 174)
+	divPill.Text = spec.dividerText
+	divPill.ZIndex = 37
+	divPill.Parent = quoteBox
+	ChunkyUI.addStroke(divPill, 1.2, M.BrassDark)
+
+	-- Bottom Glossy Choice Buttons
+	local nChoices = #spec.choices
+	local btnW = if nChoices == 1 then 240 else 222
+	for i, ch in ipairs(spec.choices) do
+		local xPos = if nChoices == 1 then UDim2.new(0.5, 0, 1, -14)
+			elseif i == 1 then UDim2.new(0, 16, 1, -14)
+			else UDim2.new(1, -16, 1, -14)
+		local anc = if nChoices == 1 then Vector2.new(0.5, 1)
+			elseif i == 1 then Vector2.new(0, 1)
+			else Vector2.new(1, 1)
+		ChunkyUI.createActionButton({
+			name = "ChoiceBtn_" .. tostring(i),
+			text = ch.text,
+			variant = ch.variant,
+			size = UDim2.fromOffset(btnW, 44),
+			position = xPos,
+			anchorPoint = anc,
+			parent = pop.body,
+			zIndex = 36,
+			onClick = ch.onClick,
+		})
+	end
+
+	scalePopupForViewport(pop, W, H)
+end
+
+local function openMountaineerModal()
+	local messina = workspace:FindFirstChild("MessinaStraitsZone")
+	local capo = if messina then messina:FindFirstChild("CapoPeloro") else nil
+	local mLab = if capo then capo:FindFirstChild("MountainLabyrinth", true) else nil
+	local npcModel = if mLab then mLab:FindFirstChild("MountaineerNpc") :: Model? else nil
+	local anchorPos = if npcModel and npcModel.PrimaryPart then npcModel.PrimaryPart.Position else nil
+
+	openMazeNpcDialogue({
+		name = "MountaineerModal",
+		title = "BEPPE THE MOUNTAINEER",
+		badgeText = "MOUNTAIN TRICKSTER",
+		shortName = "BEPPE",
+		quote = "\"Hehe! Lost already, sailor? Ask me for my secret lantern shortcut — or grab my spare shortcut gold if you're brave!\"",
+		dividerText = "◆ Choice Required • Trick or Trap ◆",
+		npcModel = npcModel,
+		anchorPos = anchorPos,
+		choices = {
+			{
+				text = "🧭 Follow Beppe's Tip",
+				variant = "Primary",
+				onClick = function()
+					closeActivePopup(false)
+					Net.get("MazeMountaineerChoice"):FireServer("TrollDirections")
+				end,
+			},
+			{
+				text = "💰 Take Shortcut Gold",
+				variant = "Gold",
+				onClick = function()
+					closeActivePopup(false)
+					EffectsController.playSound("TeleportWhoosh")
+					Net.get("MazeMountaineerChoice"):FireServer("Greedy")
+				end,
+			},
+		},
+		onDismiss = function()
+			spawnFloatingBubble(npcModel, "Hmph! Too smart for my tricks today...", Color3.fromRGB(32, 62, 54), Palette.HarborModal.BrassGold, 2.4)
 		end,
 	})
 end
 
 function MazeController.Init()
 	local pgui = localPlayer:WaitForChild("PlayerGui") :: PlayerGui
+	mazeHudGui = Instance.new("ScreenGui")
+	mazeHudGui.Name = "HarborMazeHudGui"
+	mazeHudGui.ResetOnSpawn = false
+	mazeHudGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	mazeHudGui.DisplayOrder = 18
+	mazeHudGui.Parent = pgui
+
 	mazeGui = Instance.new("ScreenGui")
-	mazeGui.Name = "HarborMazeGui"
+	mazeGui.Name = "HarborMazeModalGui"
 	mazeGui.ResetOnSpawn = false
 	mazeGui.IgnoreGuiInset = true
-	mazeGui.DisplayOrder = 26
+	mazeGui.DisplayOrder = 20 -- Strictly below ToastQueue (22) so puzzle feedback toasts render on top!
 	mazeGui.Parent = pgui
+
+	mazeDeathGui = Instance.new("ScreenGui")
+	mazeDeathGui.Name = "HarborMazeDeathGui"
+	mazeDeathGui.ResetOnSpawn = false
+	mazeDeathGui.IgnoreGuiInset = true
+	mazeDeathGui.DisplayOrder = 46 -- Above all HUD/menus/dialogues
+	mazeDeathGui.Parent = pgui
 
 	progressPill = Instance.new("Frame")
 	progressPill.Name = "MazeProgressPill"
-	progressPill.Size = UDim2.fromOffset(276, 52)
-	progressPill.Position = UDim2.new(0.5, 0, 0, 76)
+	progressPill.Size = UDim2.fromOffset(284, 64)
+	progressPill.Position = UDim2.new(0.5, 0, 0, 6)
 	progressPill.AnchorPoint = Vector2.new(0.5, 0)
 	progressPill.BackgroundColor3 = Palette.HarborModal.FrameBg
 	progressPill.BorderSizePixel = 0
 	progressPill.Visible = false
 	progressPill.ZIndex = 20
-	progressPill.Parent = mazeGui
+	progressPill.Parent = mazeHudGui
+	progressPillScale = Instance.new("UIScale")
+	progressPillScale.Scale = 1
+	progressPillScale.Parent = progressPill
+
+	-- Sudden Death Crimson Vignette Flash & Top-Center Cause Banner
+	deathFlashOverlay = Instance.new("Frame")
+	deathFlashOverlay.Name = "MazeDeathFlash"
+	deathFlashOverlay.Size = UDim2.fromScale(1, 1)
+	deathFlashOverlay.BackgroundColor3 = Color3.fromRGB(196, 24, 24)
+	deathFlashOverlay.BackgroundTransparency = 1
+	deathFlashOverlay.BorderSizePixel = 0
+	deathFlashOverlay.Visible = false
+	deathFlashOverlay.ZIndex = 45
+	deathFlashOverlay.Parent = mazeDeathGui
+
+	deathBannerFrame = Instance.new("Frame")
+	deathBannerFrame.Name = "MazeDeathBanner"
+	deathBannerFrame.Size = UDim2.fromOffset(380, 44)
+	deathBannerFrame.Position = UDim2.new(0.5, 0, 0.22, 0)
+	deathBannerFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+	deathBannerFrame.BackgroundColor3 = Color3.fromRGB(48, 14, 18)
+	deathBannerFrame.BorderSizePixel = 0
+	deathBannerFrame.Visible = false
+	deathBannerFrame.ZIndex = 46
+	deathBannerFrame.Parent = mazeDeathGui
+	ChunkyUI.applyPixelChrome(deathBannerFrame, {
+		steps = 2,
+		pixelSize = 2,
+		bgColor = Color3.fromRGB(48, 14, 18),
+		borderColor = Color3.fromRGB(255, 78, 68),
+	})
+	deathBannerLbl = ChunkyUI.createLabel({
+		name = "DeathText",
+		text = "☠️ YOU DIED!",
+		size = UDim2.new(1, -16, 1, 0),
+		position = UDim2.fromScale(0.5, 0.5),
+		anchorPoint = Vector2.new(0.5, 0.5),
+		textColor = Color3.fromRGB(255, 224, 218),
+		textSize = 14,
+		font = Palette.Fonts.Heading,
+		parent = deathBannerFrame,
+		zIndex = 47,
+	})
+
+	UserInputService.InputBegan:Connect(function(input, gp)
+		if gp then return end
+		if input.KeyCode == Enum.KeyCode.Escape and activePopup ~= nil then
+			closeActivePopup(true)
+		end
+	end)
 	ChunkyUI.applyPixelChrome(progressPill, {
 		steps = 1,
 		pixelSize = 2,
@@ -870,7 +1394,7 @@ function MazeController.Init()
 		name = "Title",
 		text = "VOLCANO LABYRINTH",
 		size = UDim2.new(1, -12, 0, 20),
-		position = UDim2.fromOffset(6, 4),
+		position = UDim2.fromOffset(6, 5),
 		textColor = Color3.fromRGB(255, 224, 142),
 		textSize = 12,
 		font = Palette.Fonts.Body,
@@ -881,7 +1405,7 @@ function MazeController.Init()
 		name = "Dots",
 		text = "Conduit Gates: ○ ○ ○ ○ ○",
 		size = UDim2.new(1, -12, 0, 16),
-		position = UDim2.fromOffset(6, 24),
+		position = UDim2.fromOffset(6, 26),
 		textColor = Color3.new(1, 1, 1),
 		textSize = 11,
 		font = Palette.Fonts.Body,
@@ -892,13 +1416,19 @@ function MazeController.Init()
 		name = "ShiftTimer",
 		text = "",
 		size = UDim2.new(1, -12, 0, 14),
-		position = UDim2.fromOffset(6, 38),
+		position = UDim2.fromOffset(6, 44),
 		textColor = Color3.fromRGB(255, 132, 92),
 		textSize = 10,
 		font = Palette.Fonts.Body,
 		parent = progressPill,
 		zIndex = 22,
 	})
+
+	UIState.onChanged(function(snap)
+		if snap.activeMenu ~= "MazePuzzle" and activePopup ~= nil then
+			closeActivePopup(false)
+		end
+	end)
 
 	Net.get("MazeStateSync").OnClientEvent:Connect(function(payload)
 		if type(payload) ~= "table" then return end
@@ -925,6 +1455,9 @@ function MazeController.Init()
 	Net.get("MazePuzzleFeedback").OnClientEvent:Connect(function(fb)
 		if type(fb) ~= "table" then return end
 		if fb.closeModal then closeActivePopup() end
+		if fb.lastChance and activeQuizPopup and activeQuizWarnLbl then
+			activeQuizWarnLbl.Visible = true
+		end
 		EffectsController.playSound(if fb.ok then (if fb.worthy then "LevelUp" else "Upgrade") else "UiError")
 		if fb.message and fb.message ~= "" then
 			ToastQueue.push({
@@ -936,11 +1469,7 @@ function MazeController.Init()
 		end
 	end)
 
-	Net.get("MazeDeathVfx").OnClientEvent:Connect(function(payload)
-		if type(payload) == "table" and typeof(payload.pos) == "Vector3" then
-			spawnSkullGhostVfx(payload.pos)
-		end
-	end)
+	Net.get("MazeDeathVfx").OnClientEvent:Connect(playDeathVfx)
 
 	Net.get("MazeTrapTriggered").OnClientEvent:Connect(playTrapVfx)
 	Net.get("MazeNpcEvent").OnClientEvent:Connect(playNpcMazeEvent)
@@ -959,16 +1488,17 @@ function MazeController.Init()
 	end)
 
 	local cachedVLab: Instance? = nil
-	local cachedMagmaVeins: { BasePart } = {}
-	local cachedGeysers: { Model } = {}
-	local cachedBlades: { Model } = {}
-	local cachedPatrols: { Model } = {}
+	local cachedMagmaVeins: { { part: BasePart, stageNum: number } } = {}
+	local cachedGeysers: { { model: Model, core: BasePart?, plume: BasePart?, pos: Vector3, offset: number } } = {}
+	local cachedBlades: { { model: Model, baseCF: CFrame, offset: number } } = {}
+	local cachedPatrols: { { model: Model, wpA: Vector3, wpB: Vector3 } } = {}
 	local cachedMLab: Instance? = nil
-	local cachedLanternRibbons: { BasePart } = {}
-	local cachedBoulders: { Model } = {}
+	local cachedLanternRibbons: { { part: BasePart, topPivot: Vector3 } } = {}
+	local cachedBoulders: { { model: Model, startPos: Vector3, endPos: Vector3 } } = {}
 	local cachedFrosts: { BasePart } = {}
 	local prevMaxZoom: number? = nil
 	local lastMazeZone: string = ""
+	local lightsDisabledForOutside = false
 	local frostSlideVel = Vector3.zero
 
 	workspace:GetAttributeChangedSignal("VolcanoShiftEpoch"):Connect(function()
@@ -986,15 +1516,17 @@ function MazeController.Init()
 		accum += dt
 		local zone = detectInsideMaze()
 
-		-- Smooth slick FrostPatch momentum slide (every frame while in Mountain)
+		-- Smooth slick FrostPatch or Beppe frost-prank momentum slide (every frame while in Mountain)
 		if zone == "Mountain" and localPlayer and localPlayer.Character then
 			local hrp = localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 			if hrp then
-				local onFrost = false
-				for _, fp in ipairs(cachedFrosts) do
-					if fp.Parent and math.abs(hrp.Position.X - fp.Position.X) <= fp.Size.X * 0.5 and math.abs(hrp.Position.Z - fp.Position.Z) <= fp.Size.Z * 0.5 and math.abs(hrp.Position.Y - fp.Position.Y) <= 5.5 then
-						onFrost = true
-						break
+				local onFrost = os.clock() < beppePrankUntil
+				if not onFrost then
+					for _, fp in ipairs(cachedFrosts) do
+						if fp.Parent and math.abs(hrp.Position.X - fp.Position.X) <= fp.Size.X * 0.5 and math.abs(hrp.Position.Z - fp.Position.Z) <= fp.Size.Z * 0.5 and math.abs(hrp.Position.Y - fp.Position.Y) <= 5.5 then
+							onFrost = true
+							break
+						end
 					end
 				end
 				if onFrost then
@@ -1013,44 +1545,57 @@ function MazeController.Init()
 
 		if accum < 0.08 then return end
 		accum = 0
+		if activePopup and activeNpcAnchorPos and localPlayer and localPlayer.Character then
+			local hrpNpc = localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if not hrpNpc or (hrpNpc.Position - activeNpcAnchorPos).Magnitude > 18 then
+				closeActivePopup(true)
+			end
+		end
+		if progressPillScale then
+			local cam = workspace.CurrentCamera
+			local vpW = if cam then cam.ViewportSize.X else 1280
+			local vpH = if cam then cam.ViewportSize.Y else 720
+			progressPillScale.Scale = math.clamp(math.min(vpW / 960, vpH / 500), 0.64, 1.0)
+		end
 		if Lighting:GetAttribute("_ActiveMazeZone") ~= zone then
 			Lighting:SetAttribute("_ActiveMazeZone", zone)
 		end
 		updateProgressPill(zone)
 
-		-- Camera zoom cap inside mazes (prevents wall/ceiling sky clipping, preserves First-Person 0.5)
+		-- Maze camera zoom cap (14 studs) is enforced by DioramaMotionController via _ActiveMazeZone
 		if zone ~= lastMazeZone then
-			if zone ~= "" and lastMazeZone == "" and localPlayer then
-				prevMaxZoom = localPlayer.CameraMaxZoomDistance
-				localPlayer.CameraMaxZoomDistance = 14
-			elseif zone == "" and lastMazeZone ~= "" and localPlayer and prevMaxZoom then
-				localPlayer.CameraMaxZoomDistance = prevMaxZoom
-				prevMaxZoom = nil
-			end
 			lastMazeZone = zone
 		end
 
-		-- Cull MazeLights strictly to active maze & PerfTier distance
+		-- Cull MazeLights strictly to active maze & PerfTier distance (zero work when outside mazes!)
 		local tier = getPerfTier()
-		local lightMaxDist = if tier == 0 then 75 elseif tier == 1 then 60 elseif tier == 2 then 45 else 30
+		local lightMaxDist = if tier == 0 then 75 elseif tier == 1 then 60 else 42
+		local trapMaxDist = if tier == 0 then 120 elseif tier == 1 then 85 else 55
 		local lpChar = if localPlayer then localPlayer.Character else nil
 		local lpHrp = if lpChar then lpChar:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-		for _, inst in ipairs(CollectionService:GetTagged("MazeLight")) do
-			if inst:IsA("PointLight") then
-				if zone == "" or inst:GetAttribute("MazeId") ~= zone or not lpHrp then
-					inst.Enabled = false
-				else
-					local par = inst.Parent
-					local pos = if par and par:IsA("BasePart") then par.Position else nil
-					inst.Enabled = pos ~= nil and (pos - lpHrp.Position).Magnitude <= lightMaxDist
+		if zone ~= "" or not lightsDisabledForOutside then
+			lightsDisabledForOutside = (zone == "")
+			for _, inst in ipairs(CollectionService:GetTagged("MazeLight")) do
+				if inst:IsA("PointLight") then
+					if zone == "" or inst:GetAttribute("MazeId") ~= zone or not lpHrp then
+						inst.Enabled = false
+					else
+						local par = inst.Parent
+						local pos = if par and par:IsA("BasePart") then par.Position else nil
+						inst.Enabled = pos ~= nil and (pos - lpHrp.Position).Magnitude <= lightMaxDist
+					end
 				end
 			end
 		end
 
-		local t = os.clock()
+		local t = workspace:GetServerTimeNow()
+		local playerPos = if lpHrp then lpHrp.Position else nil
 		if zone == "Volcano" then
-			local messina = workspace:FindFirstChild("MessinaStraitsZone")
-			local vLab = if messina then messina:FindFirstChild("VolcanoLabyrinth", true) else nil
+			local vLab = cachedVLab
+			if not vLab or not vLab.Parent then
+				local messina = workspace:FindFirstChild("MessinaStraitsZone")
+				vLab = if messina then messina:FindFirstChild("VolcanoLabyrinth", true) else nil
+			end
 			if vLab then
 				if cachedVLab ~= vLab then
 					cachedVLab = vLab
@@ -1060,71 +1605,99 @@ function MazeController.Init()
 					table.clear(cachedPatrols)
 					for _, d in ipairs(vLab:GetDescendants()) do
 						if d:IsA("BasePart") and d.Name == "MagmaVein" then
-							table.insert(cachedMagmaVeins, d)
+							local stFolder = d.Parent and d.Parent.Parent
+							local stName = if stFolder then tostring(stFolder:GetAttribute("ConduitStage") or "Stage0") else "Stage0"
+							local stNum = tonumber(string.match(stName, "%d+")) or 0
+							table.insert(cachedMagmaVeins, { part = d, stageNum = stNum })
 						elseif d:IsA("Model") and d.Name == "MagmaGeyserVent" then
-							table.insert(cachedGeysers, d)
+							table.insert(cachedGeysers, {
+								model = d,
+								core = d:FindFirstChild("GeyserCore") :: BasePart?,
+								plume = d:FindFirstChild("GeyserPlume") :: BasePart?,
+								pos = d:GetPivot().Position,
+								offset = tonumber(d:GetAttribute("PhaseOffset")) or 0,
+							})
 						elseif d:IsA("Model") and d.Name == "ObsidianSweeperBlade" then
-							table.insert(cachedBlades, d)
+							local baseCF = d:GetAttribute("BaseCF")
+							if typeof(baseCF) == "CFrame" then
+								table.insert(cachedBlades, {
+									model = d,
+									baseCF = baseCF,
+									offset = tonumber(d:GetAttribute("PhaseOffset")) or 0,
+								})
+							end
 						elseif d:IsA("Model") and string.sub(d.Name, 1, 15) == "CannibalPatrol_" then
-							table.insert(cachedPatrols, d)
+							local wpA = d:GetAttribute("WpA")
+							local wpB = d:GetAttribute("WpB")
+							if typeof(wpA) == "Vector3" and typeof(wpB) == "Vector3" then
+								table.insert(cachedPatrols, { model = d, wpA = wpA, wpB = wpB })
+							end
 						end
 					end
 				end
-				if tier < 3 then
+				if tier <= 1 then
+					local unlockedStage = 0
+					if currentSync.volcanoGates.Volcano_Math then unlockedStage = 1 end
+					if currentSync.volcanoGates.Volcano_Crossword then unlockedStage = 2 end
+					if currentSync.volcanoGates.Volcano_Untangle then unlockedStage = 3 end
 					local pulseWave = (t * 0.4) % 1
-					for _, d in ipairs(cachedMagmaVeins) do
+					for _, vRec in ipairs(cachedMagmaVeins) do
+						local d = vRec.part
 						if d.Parent then
-							local b = 0.5 + 0.5 * math.sin((pulseWave * math.pi * 2) - (d.Position.X + d.Position.Z) * 0.04)
-							d.Color = Color3.fromRGB(255, math.floor(105 + b * 110), math.floor(24 + b * 64))
+							if vRec.stageNum <= unlockedStage then
+								local b = 0.5 + 0.5 * math.sin((pulseWave * math.pi * 2) - (d.Position.X + d.Position.Z) * 0.04)
+								d.Color = Color3.fromRGB(255, math.floor(105 + b * 110), math.floor(24 + b * 64))
+							else
+								d.Color = Color3.fromRGB(96, 42, 22)
+							end
 						end
 					end
 				end
-				-- Magma Geysers
+				-- Magma Geysers (synced to ServerTimeNow)
 				local gPeriod = MazeConfig.Volcano.GeyserPeriodSec or 4.6
 				local gTele = MazeConfig.Volcano.GeyserTelegraphSec or 1.0
 				local gAct = MazeConfig.Volcano.GeyserActiveSec or 1.4
 				for _, gm in ipairs(cachedGeysers) do
-					local ph = (t + (tonumber(gm:GetAttribute("PhaseOffset")) or 0)) % gPeriod
-					local core = gm:FindFirstChild("GeyserCore") :: BasePart?
-					local plume = gm:FindFirstChild("GeyserPlume") :: BasePart?
+					if playerPos and (gm.pos - playerPos).Magnitude > trapMaxDist then continue end
+					local ph = (t + gm.offset) % gPeriod
 					if ph < gTele then
-						if core then core.Color = Color3.fromRGB(255, 196, 62) end
-						if plume then plume.Transparency = 0.85 end
+						if gm.core then gm.core.Color = Color3.fromRGB(255, 196, 62) end
+						if gm.plume then gm.plume.Transparency = 0.85 end
 					elseif ph < gTele + gAct then
-						if core then core.Color = Color3.fromRGB(255, 72, 20) end
-						if plume then plume.Transparency = 0.12 end
+						if gm.core then gm.core.Color = Color3.fromRGB(255, 72, 20) end
+						if gm.plume then gm.plume.Transparency = 0.12 end
 					else
-						if core then core.Color = Color3.fromRGB(168, 62, 24) end
-						if plume then plume.Transparency = 1.0 end
+						if gm.core then gm.core.Color = Color3.fromRGB(168, 62, 24) end
+						if gm.plume then gm.plume.Transparency = 1.0 end
 					end
 				end
-				-- Sweeping Blades
+				-- Sweeping Blades (pivoted at ceiling Y = 13.7, synced to ServerTimeNow)
 				local blPeriod = MazeConfig.Volcano.BladePeriodSec or 3.2
 				for _, bm in ipairs(cachedBlades) do
-					local baseCF = bm:GetAttribute("BaseCF")
-					local off = tonumber(bm:GetAttribute("PhaseOffset")) or 0
-					if typeof(baseCF) == "CFrame" then
-						local ang = math.sin((t + off) / blPeriod * math.pi * 2) * math.rad(48)
-						bm:PivotTo(baseCF * CFrame.new(0, 13.0, 0) * CFrame.Angles(0, 0, ang) * CFrame.new(0, -13.0, 0))
-					end
+					if playerPos and (bm.baseCF.Position - playerPos).Magnitude > trapMaxDist then continue end
+					local ang = math.sin((t + bm.offset) / blPeriod * math.pi * 2) * math.rad(48)
+					bm.model:PivotTo(bm.baseCF * CFrame.new(0, 13.7, 0) * CFrame.Angles(0, 0, ang))
 				end
-				-- Patrolling Cannibals
+				-- Patrolling Cannibals (respects Distract StunnedUntil, synced to ServerTimeNow)
 				for _, pm in ipairs(cachedPatrols) do
-					local wpA = pm:GetAttribute("WpA")
-					local wpB = pm:GetAttribute("WpB")
-					if typeof(wpA) == "Vector3" and typeof(wpB) == "Vector3" then
+					local stunUntil = tonumber(pm.model:GetAttribute("StunnedUntil")) or 0
+					if t >= stunUntil then
 						local alpha = 0.5 - 0.5 * math.cos(t * 0.75)
-						local curPos = wpA:Lerp(wpB, alpha)
-						local dir = if math.sin(t * 0.75) >= 0 then (wpB - wpA) else (wpA - wpB)
+						local curPos = pm.wpA:Lerp(pm.wpB, alpha)
+						if playerPos and (curPos - playerPos).Magnitude > trapMaxDist then continue end
+						local dir = if math.sin(t * 0.75) >= 0 then (pm.wpB - pm.wpA) else (pm.wpA - pm.wpB)
 						if dir.Magnitude > 0.1 then
-							pm:PivotTo(CFrame.lookAt(curPos + Vector3.new(0, 3, 0), curPos + Vector3.new(0, 3, 0) + dir.Unit))
+							pm.model:PivotTo(CFrame.lookAt(curPos + Vector3.new(0, 3, 0), curPos + Vector3.new(0, 3, 0) + dir.Unit))
 						end
 					end
 				end
 			end
 		elseif zone == "Mountain" then
-			local messina = workspace:FindFirstChild("MessinaStraitsZone")
-			local mLab = if messina then messina:FindFirstChild("MountainLabyrinth", true) else nil
+			local mLab = cachedMLab
+			if not mLab or not mLab.Parent then
+				local messina = workspace:FindFirstChild("MessinaStraitsZone")
+				mLab = if messina then messina:FindFirstChild("MountainLabyrinth", true) else nil
+			end
 			if mLab then
 				if cachedMLab ~= mLab then
 					cachedMLab = mLab
@@ -1133,32 +1706,39 @@ function MazeController.Init()
 					table.clear(cachedFrosts)
 					for _, d in ipairs(mLab:GetDescendants()) do
 						if d:IsA("BasePart") and d:GetAttribute("IsLanternRibbon") == true then
-							table.insert(cachedLanternRibbons, d)
+							table.insert(cachedLanternRibbons, {
+								part = d,
+								topPivot = d.Position + Vector3.new(0, d.Size.Y * 0.5, 0),
+							})
 						elseif d:IsA("Model") and d.Name == "RollingBoulder" then
-							table.insert(cachedBoulders, d)
+							local sPos = d:GetAttribute("StartPos")
+							local ePos = d:GetAttribute("EndPos")
+							if typeof(sPos) == "Vector3" and typeof(ePos) == "Vector3" then
+								table.insert(cachedBoulders, { model = d, startPos = sPos, endPos = ePos })
+							end
 						elseif d:IsA("BasePart") and d:GetAttribute("IsFrostPatch") == true then
 							table.insert(cachedFrosts, d)
 						end
 					end
 				end
-				if tier < 3 then
-					for _, d in ipairs(cachedLanternRibbons) do
+				if tier <= 1 then
+					for _, rec in ipairs(cachedLanternRibbons) do
+						local d = rec.part
 						if d.Parent then
-							local sway = math.sin(t * 2.2 + d.Position.X * 0.1) * math.rad(14)
-							d.CFrame = CFrame.new(d.Position) * CFrame.Angles(sway, 0, sway * 0.6)
+							if playerPos and (rec.topPivot - playerPos).Magnitude > trapMaxDist then continue end
+							local sway = math.sin(t * 2.2 + rec.topPivot.X * 0.1) * math.rad(14)
+							d.CFrame = CFrame.new(rec.topPivot) * CFrame.Angles(sway, 0, sway * 0.6) * CFrame.new(0, -d.Size.Y * 0.5, 0)
 						end
 					end
 				end
-				-- Rolling Boulders
+				-- Rolling Boulders (on floor, synced to ServerTimeNow)
 				local bPeriod = MazeConfig.Mountain.BoulderPeriodSec or 5.5
+				local bRad = (MazeConfig.Mountain.BoulderDiameter or 10.08) * 0.5
 				for _, bm in ipairs(cachedBoulders) do
-					local sPos = bm:GetAttribute("StartPos")
-					local ePos = bm:GetAttribute("EndPos")
-					if typeof(sPos) == "Vector3" and typeof(ePos) == "Vector3" then
-						local alpha = 0.5 - 0.5 * math.cos((t / bPeriod) * math.pi * 2)
-						local pos = sPos:Lerp(ePos, alpha)
-						bm:PivotTo(CFrame.new(pos) * CFrame.Angles(0, 0, -alpha * math.pi * 4))
-					end
+					local alpha = 0.5 - 0.5 * math.cos((t / bPeriod) * math.pi * 2)
+					local pos = bm.startPos:Lerp(bm.endPos, alpha) + Vector3.new(0, bRad, 0)
+					if playerPos and (pos - playerPos).Magnitude > trapMaxDist then continue end
+					bm.model:PivotTo(CFrame.new(pos) * CFrame.Angles(0, 0, -alpha * math.pi * 4))
 				end
 			end
 		end

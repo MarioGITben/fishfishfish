@@ -54,10 +54,21 @@ type PlayerMazeSession = {
 }
 
 local sessions: { [Player]: PlayerMazeSession } = {}
+local lavaFloorCooldowns: { [string]: number } = {}
 local tripwireCooldowns: { [string]: number } = {}
 local cannibalBusyUntil: { [string]: number } = {}
-local lavaFloorCooldowns: { [string]: number } = {}
 local dartPlateCooldowns: { [Player]: number } = {}
+local trapHitCooldowns: { [Player]: number } = {}
+local pitRescueCooldowns: { [Player]: number } = {}
+
+local function clearActivePuzzles(s: PlayerMazeSession)
+	s.activeMath = nil
+	s.activeCrossword = nil
+	s.activeUntangle = nil
+	s.activeTtt = nil
+	s.activeMirrors = nil
+	s.activeQuiz = nil
+end
 
 local function getSession(player: Player): PlayerMazeSession
 	local s = sessions[player]
@@ -73,6 +84,9 @@ local function getSession(player: Player): PlayerMazeSession
 		s.volcanoShiftEpoch = volcanoShiftEpoch
 		s.volcanoGates = {}
 		s.passedOneWay = false
+		if s.activeMath and s.activeMath.mazeId == "Volcano" then s.activeMath = nil end
+		if s.activeCrossword and s.activeCrossword.mazeId == "Volcano" then s.activeCrossword = nil end
+		if s.activeUntangle and s.activeUntangle.mazeId == "Volcano" then s.activeUntangle = nil end
 		s.activeTtt = nil
 		if s.activeQuiz and s.activeQuiz.mazeId == "Volcano" then
 			s.activeQuiz = nil
@@ -214,7 +228,12 @@ end
 -- DEATH VFX & RESPAWN / CO-OP GATE UNLOCKS
 -- ============================================================================
 
+local pendingMazeRespawn: { [Player]: "Volcano" | "Mountain" } = {}
+
 local function triggerVolcanoDeath(player: Player, deathPos: Vector3, reason: string)
+	if pendingMazeRespawn[player] ~= nil then
+		return
+	end
 	local s = getSession(player)
 	s.activeMath = nil
 	s.activeCrossword = nil
@@ -222,34 +241,71 @@ local function triggerVolcanoDeath(player: Player, deathPos: Vector3, reason: st
 	s.activeTtt = nil
 	s.activeQuiz = nil
 
-	-- Broadcast Floating Skull Ghost VFX to nearby clients
+	pendingMazeRespawn[player] = "Volcano"
+	player:SetAttribute("_MazeRespawnPending", "Volcano")
+	player:SetAttribute("_MazeRespawnGuardUntil", os.clock() + 4.5)
+
+	-- Broadcast Sudden Death VFX + Spectator Skull Ghost to all nearby clients
 	Net.fireNear("MazeDeathVfx", deathPos, 180, {
 		pos = deathPos,
 		reason = reason,
 		victimUserId = player.UserId,
+		victimName = player.DisplayName,
 	}, player)
 
 	local char = player.Character
 	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
 	if hrp then
-		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.Anchored = true
+		if reason == "MagmaGeyser" or reason == "LavaTrap" or reason == "LavaBridge" then
+			hrp.AssemblyLinearVelocity = Vector3.new(0, 48, 0)
+		else
+			hrp.AssemblyLinearVelocity = -hrp.CFrame.LookVector * 36 + Vector3.new(0, 22, 0)
+		end
+	end
+	if hum and hum.Health > 0 then
+		hum.Health = 0
 	end
 
-	task.delay(1.8, function()
-		if not player.Parent then return end
-		local c = player.Character
-		local root = if c then c:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-		if root then
-			root.Anchored = false
-			root.AssemblyLinearVelocity = Vector3.zero
+	task.delay(1.65, function()
+		if player.Parent and pendingMazeRespawn[player] == "Volcano" then
+			player:LoadCharacter()
 		end
-		if c and (not hum or hum.Health > 0) then
-			c:PivotTo(MazeConfig.Volcano.entranceReturnCF)
-		end
-		syncSessionToClient(player)
 	end)
+end
+
+local function getGateDoorPos(mazeId: "Volcano" | "Mountain", gateId: string): Vector3?
+	local bd = builtData
+	if bd and bd.doorsByGateId[gateId] then
+		return bd.doorsByGateId[gateId].closedCF.Position
+	end
+	local cfg = if mazeId == "Volcano" then MazeConfig.Volcano else MazeConfig.Mountain
+	for _, gd in ipairs(cfg.GateDefs) do
+		if gd.id == gateId then
+			return MazeConfig.cellToWorld(cfg.origin, cfg.cellSize, gd.cell.col, gd.cell.row, cfg.wallHeight * 0.5)
+		end
+	end
+	return nil
+end
+
+local function validatePlayerMazeAction(player: Player, mazeId: "Volcano" | "Mountain", targetPos: Vector3?, maxDist: number?): BasePart?
+	if pendingMazeRespawn[player] ~= nil then
+		return nil
+	end
+	local char = player.Character
+	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	if not hrp or not hum or hum.Health <= 0 then
+		return nil
+	end
+	local cfg = if mazeId == "Volcano" then MazeConfig.Volcano else MazeConfig.Mountain
+	if not isInsideMazeAABB(hrp.Position, cfg) then
+		return nil
+	end
+	if targetPos and maxDist and (hrp.Position - targetPos).Magnitude > maxDist then
+		return nil
+	end
+	return hrp
 end
 
 local function unlockGateForPlayerAndCoop(solver: Player, mazeId: "Volcano" | "Mountain", gateId: string, gatePos: Vector3, surgeStage: string?, allowCoop: boolean)
@@ -264,18 +320,20 @@ local function unlockGateForPlayerAndCoop(solver: Player, mazeId: "Volcano" | "M
 	if not allowCoop then
 		return
 	end
-	local radius = MazeConfig.CoopUnlockRadius or 45
+	local gd = findGateDef(mazeId, gateId)
+	local radius = math.min(18, MazeConfig.CoopUnlockRadius or 18)
 	for _, other in ipairs(Players:GetPlayers()) do
 		if other ~= solver then
 			local oChar = other.Character
 			local oHrp = if oChar then oChar:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 			if oHrp and (oHrp.Position - gatePos).Magnitude <= radius then
 				local oSess = getSession(other)
-				if mazeId == "Volcano" then
-					oSess.volcanoGates[gateId] = true
-				else
-					oSess.mountainGates[gateId] = true
+				local oGates = if mazeId == "Volcano" then oSess.volcanoGates else oSess.mountainGates
+				if gd and gd.prereqGateId and not oGates[gd.prereqGateId] then
+					continue
 				end
+				oGates[gateId] = true
+				clearActivePuzzles(oSess)
 				syncSessionToClient(other, surgeStage)
 				Net.get("MazePuzzleFeedback"):FireClient(other, {
 					ok = true,
@@ -311,10 +369,32 @@ local function findGateDef(mazeId: "Volcano" | "Mountain", gateId: string): any?
 end
 
 local function openGatePuzzle(player: Player, mazeId: "Volcano" | "Mountain", gateId: string)
+	local gatePos = getGateDoorPos(mazeId, gateId)
+	if not gatePos or not validatePlayerMazeAction(player, mazeId, gatePos, 20) then
+		return
+	end
 	local s = getSession(player)
 	local gatesTbl = if mazeId == "Volcano" then s.volcanoGates else s.mountainGates
 	if gatesTbl[gateId] then
 		syncSessionToClient(player)
+		return
+	end
+	-- Prevent strike-reset exploit on an active Quiz!
+	if s.activeQuiz and s.activeQuiz.gateId == gateId and s.activeQuiz.mazeId == mazeId then
+		local qz = s.activeQuiz
+		local curQ = qz.questions[qz.currentIdx]
+		if curQ then
+			Net.get("MazeOpenPuzzle"):FireClient(player, {
+				kind = "Quiz",
+				mazeId = qz.mazeId,
+				gateId = qz.gateId,
+				qNum = qz.currentIdx,
+				qTotal = #qz.questions,
+				strikes = qz.strikes,
+				prompt = curQ.prompt,
+				choices = curQ.choices,
+			})
+		end
 		return
 	end
 	local gd = findGateDef(mazeId, gateId)
@@ -327,6 +407,7 @@ local function openGatePuzzle(player: Player, mazeId: "Volcano" | "Mountain", ga
 		})
 		return
 	end
+	clearActivePuzzles(s)
 
 	if gateId == "Volcano_Math" then
 		local a = rng:NextInteger(6, 14)
@@ -466,11 +547,15 @@ local function handlePuzzleSubmit(player: Player, payload: any)
 	if not bd then return end
 
 	if payload.kind == "Math" and s.activeMath then
+		local mId = s.activeMath.mazeId :: "Volcano" | "Mountain"
+		local gId = s.activeMath.gateId
+		local door = bd.doorsByGateId[gId]
+		if not door or not validatePlayerMazeAction(player, mId, door.closedCF.Position, 22) then return end
+		local gd = findGateDef(mId, gId)
+		local gatesTbl = if mId == "Volcano" then s.volcanoGates else s.mountainGates
+		if gd and gd.prereqGateId and not gatesTbl[gd.prereqGateId] then return end
 		local guess = tonumber(payload.answer)
-		local door = bd.doorsByGateId[s.activeMath.gateId]
-		if guess and math.floor(guess) == s.activeMath.answer and door then
-			local mId = s.activeMath.mazeId :: "Volcano" | "Mountain"
-			local gId = s.activeMath.gateId
+		if guess and guess == guess and math.floor(guess) == s.activeMath.answer then
 			local stage = if gId == "Volcano_Math" then "Stage1" else nil
 			s.activeMath = nil
 			unlockGateForPlayerAndCoop(player, mId, gId, door.closedCF.Position, stage, true)
@@ -480,8 +565,11 @@ local function handlePuzzleSubmit(player: Player, payload: any)
 		end
 	elseif payload.kind == "Crossword" and s.activeCrossword and type(payload.answers) == "table" then
 		local preset = MazeConfig.Volcano.Crosswords[s.activeCrossword.presetIdx]
-		local door = bd.doorsByGateId[s.activeCrossword.gateId]
-		if not preset or not door then return end
+		local gId = s.activeCrossword.gateId
+		local door = bd.doorsByGateId[gId]
+		if not preset or not door or not validatePlayerMazeAction(player, "Volcano", door.closedCF.Position, 22) then return end
+		local gd = findGateDef("Volcano", gId)
+		if gd and gd.prereqGateId and not s.volcanoGates[gd.prereqGateId] then return end
 		local allRight = true
 		for _, w in ipairs(preset.words) do
 			local sub = string.upper(string.gsub(tostring(payload.answers[w.id] or ""), "%s+", ""))
@@ -491,7 +579,6 @@ local function handlePuzzleSubmit(player: Player, payload: any)
 			end
 		end
 		if allRight then
-			local gId = s.activeCrossword.gateId
 			s.activeCrossword = nil
 			unlockGateForPlayerAndCoop(player, "Volcano", gId, door.closedCF.Position, "Stage2", true)
 			Net.get("MazePuzzleFeedback"):FireClient(player, { ok = true, closeModal = true, message = "Harbor Cipher unlocked!" })
@@ -500,20 +587,38 @@ local function handlePuzzleSubmit(player: Player, payload: any)
 		end
 	elseif payload.kind == "Disentangle" and s.activeUntangle and type(payload.nodes) == "table" then
 		local preset = MazeConfig.Volcano.DisentanglePresets[s.activeUntangle.presetIdx]
-		local door = bd.doorsByGateId[s.activeUntangle.gateId]
-		if not preset or not door then return end
+		local gId = s.activeUntangle.gateId
+		local door = bd.doorsByGateId[gId]
+		if not preset or not door or not validatePlayerMazeAction(player, "Volcano", door.closedCF.Position, 22) then return end
+		local gd = findGateDef("Volcano", gId)
+		if gd and gd.prereqGateId and not s.volcanoGates[gd.prereqGateId] then return end
 		local cleanNodes: { { x: number, y: number } } = {}
 		for i = 1, #preset.nodes do
 			local np = payload.nodes[i]
 			if type(np) ~= "table" then return end
+			local nx = tonumber(np.x)
+			local ny = tonumber(np.y)
+			if not nx or not ny or nx ~= nx or ny ~= ny or math.abs(nx) == math.huge or math.abs(ny) == math.huge then
+				return
+			end
 			table.insert(cleanNodes, {
-				x = math.clamp(tonumber(np.x) or 0.5, 0.05, 0.95),
-				y = math.clamp(tonumber(np.y) or 0.5, 0.05, 0.95),
+				x = math.clamp(nx, 0.05, 0.95),
+				y = math.clamp(ny, 0.05, 0.95),
 			})
+		end
+		-- Prevent collinear/stacked node exploit
+		for i = 1, #cleanNodes do
+			for j = i + 1, #cleanNodes do
+				local dx = cleanNodes[i].x - cleanNodes[j].x
+				local dy = cleanNodes[i].y - cleanNodes[j].y
+				if (dx * dx + dy * dy) < (0.08 * 0.08) then
+					Net.get("MazePuzzleFeedback"):FireClient(player, { ok = false, message = "Spread the conduit nodes apart!" })
+					return
+				end
+			end
 		end
 		local crossings = MazeConfig.countEdgeCrossings(cleanNodes, preset.edges)
 		if crossings == 0 then
-			local gId = s.activeUntangle.gateId
 			s.activeUntangle = nil
 			unlockGateForPlayerAndCoop(player, "Volcano", gId, door.closedCF.Position, "Stage3", true)
 			Net.get("MazePuzzleFeedback"):FireClient(player, { ok = true, closeModal = true, message = "Conduit power untangled!" })
@@ -521,15 +626,15 @@ local function handlePuzzleSubmit(player: Player, payload: any)
 			Net.get("MazePuzzleFeedback"):FireClient(player, { ok = false, message = string.format("%d conduit crossings remain!", crossings) })
 		end
 	elseif payload.kind == "Mirror" and s.activeMirrors and type(payload.angles) == "table" then
-		local door = bd.doorsByGateId[s.activeMirrors.gateId]
-		if not door then return end
-		local cleanAngles = {
-			tonumber(payload.angles[1]) or 0,
-			tonumber(payload.angles[2]) or 0,
-			tonumber(payload.angles[3]) or 0,
-		}
+		local gId = s.activeMirrors.gateId
+		local door = bd.doorsByGateId[gId]
+		if not door or not validatePlayerMazeAction(player, "Mountain", door.closedCF.Position, 22) then return end
+		local gd = findGateDef("Mountain", gId)
+		if gd and gd.prereqGateId and not s.mountainGates[gd.prereqGateId] then return end
+		local a1, a2, a3 = tonumber(payload.angles[1]), tonumber(payload.angles[2]), tonumber(payload.angles[3])
+		if not a1 or not a2 or not a3 or a1 ~= a1 or a2 ~= a2 or a3 ~= a3 then return end
+		local cleanAngles = { a1, a2, a3 }
 		if MazeService.computeMirrorBeamHitsSensor(cleanAngles) then
-			local gId = s.activeMirrors.gateId
 			s.activeMirrors = nil
 			unlockGateForPlayerAndCoop(player, "Mountain", gId, door.closedCF.Position, nil, true)
 			Net.get("MazePuzzleFeedback"):FireClient(player, { ok = true, closeModal = true, message = "Sunlight crystal aligned!" })
@@ -543,11 +648,18 @@ local function handleQuizSubmit(player: Player, choiceIdx: any)
 	if not RateLimiter.allow(player, "MazeSubmitQuiz", 0.35) then return end
 	local s = getSession(player)
 	local qz = s.activeQuiz
-	if not qz or type(choiceIdx) ~= "number" then return end
+	if not qz or type(choiceIdx) ~= "number" or choiceIdx ~= choiceIdx then return end
+	local gatePos = getGateDoorPos(qz.mazeId, qz.gateId)
+	if not gatePos or not validatePlayerMazeAction(player, qz.mazeId, gatePos, 22) then return end
+	local gd = findGateDef(qz.mazeId, qz.gateId)
+	local gatesTbl = if qz.mazeId == "Volcano" then s.volcanoGates else s.mountainGates
+	if gd and gd.prereqGateId and not gatesTbl[gd.prereqGateId] then return end
+	local cIdx = math.floor(choiceIdx)
+	if cIdx < 1 or cIdx > 4 then return end
 	local q = qz.questions[qz.currentIdx]
 	if not q then return end
 
-	if math.floor(choiceIdx) == q.correctIdx then
+	if cIdx == q.correctIdx then
 		if qz.currentIdx >= #qz.questions then
 			local mazeId = qz.mazeId
 			local gateId = qz.gateId
@@ -586,7 +698,7 @@ local function handleQuizSubmit(player: Player, choiceIdx: any)
 			local char = player.Character
 			local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 			if mazeId == "Volcano" then
-				triggerVolcanoDeath(player, if hrp then hrp.Position else Vector3.new(5568, 12, -5606), "Unworthy")
+				triggerVolcanoDeath(player, if hrp then hrp.Position else Vector3.new(5568, 12, -5606), "Worthiness")
 			else
 				-- Mountain non-lethal: warp 1 room back!
 				if char then
@@ -609,7 +721,11 @@ local function handleTttMove(player: Player, cellIdx: any)
 	if not RateLimiter.allow(player, "MazeTicTacToeMove", 0.25) then return end
 	local s = getSession(player)
 	local ttt = s.activeTtt
-	if not ttt or type(cellIdx) ~= "number" then return end
+	if not ttt or type(cellIdx) ~= "number" or cellIdx ~= cellIdx then return end
+	local gatePos = getGateDoorPos("Volcano", ttt.gateId)
+	if not gatePos or not validatePlayerMazeAction(player, "Volcano", gatePos, 22) then return end
+	local gd = findGateDef("Volcano", ttt.gateId)
+	if gd and gd.prereqGateId and not s.volcanoGates[gd.prereqGateId] then return end
 	local idx = math.floor(cellIdx)
 	if idx < 1 or idx > 9 or ttt.board[idx] ~= 0 then return end
 
@@ -666,6 +782,11 @@ end
 local function handleClaimVault(player: Player, mazeId: any)
 	if not RateLimiter.allow(player, "MazeClaimVault", 1.0) then return end
 	if mazeId ~= "Volcano" and mazeId ~= "Mountain" then return end
+	local cfg = if mazeId == "Volcano" then MazeConfig.Volcano else MazeConfig.Mountain
+	local vaultPos = MazeConfig.cellToWorld(cfg.origin, cfg.cellSize, cfg.vaultCell.col, cfg.vaultCell.row, 0)
+	if not validatePlayerMazeAction(player, mazeId, vaultPos, 26) then
+		return
+	end
 	local data = DataService.get(player)
 	if not data then return end
 	local s = getSession(player)
@@ -765,11 +886,6 @@ end
 -- ============================================================================
 
 local wireVolcanoBuilt: ((bd: MazeBuilder.BuiltMazeData) -> ())? = nil
-local lavaFloorCooldowns: { [string]: number } = {}
-local tripwireCooldowns: { [string]: number } = {}
-local cannibalBusyUntil: { [string]: number } = {}
-local dartPlateCooldowns: { [Player]: number } = {}
-local trapHitCooldowns: { [Player]: number } = {}
 
 local function applyVolcanoShift(skipRebuild: boolean?)
 	volcanoShiftEpoch += 1
@@ -777,6 +893,10 @@ local function applyVolcanoShift(skipRebuild: boolean?)
 	lavaTrapSide = if rng:NextInteger(1, 2) == 1 then "Left" else "Right"
 	activeCrosswordIdx = rng:NextInteger(1, #MazeConfig.Volcano.Crosswords)
 	activeUntangleIdx = rng:NextInteger(1, #MazeConfig.Volcano.DisentanglePresets)
+
+	table.clear(lavaFloorCooldowns)
+	table.clear(tripwireCooldowns)
+	table.clear(cannibalBusyUntil)
 
 	local seed = MazeGenerator.getVolcanoShiftSeed(volcanoShiftEpoch)
 	if not skipRebuild and builtData then
@@ -809,6 +929,7 @@ end
 
 function MazeService.Init()
 	Net.get("MazeInteract").OnServerEvent:Connect(function(player, mazeId, gateId)
+		if not RateLimiter.allow(player, "MazeInteract", 0.35) then return end
 		if (mazeId == "Volcano" or mazeId == "Mountain") and type(gateId) == "string" then
 			openGatePuzzle(player, mazeId, gateId)
 		end
@@ -819,39 +940,90 @@ function MazeService.Init()
 	Net.get("MazeClaimVault").OnServerEvent:Connect(handleClaimVault)
 
 	Net.get("MazeWaystoneReturn").OnServerEvent:Connect(function(player, mazeId)
-		if not RateLimiter.allow(player, "MazeWaystoneReturn", 1.0) then return end
+		if not RateLimiter.allow(player, "MazeWaystoneReturn", 1.5) then return end
+		if mazeId ~= "Volcano" and mazeId ~= "Mountain" then return end
+		local cfg = if mazeId == "Volcano" then MazeConfig.Volcano else MazeConfig.Mountain
+		local vaultPos = MazeConfig.cellToWorld(cfg.origin, cfg.cellSize, cfg.vaultCell.col, cfg.vaultCell.row, 0)
+		local hrp = validatePlayerMazeAction(player, mazeId, vaultPos, 28)
 		local char = player.Character
-		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 		if not char or not hrp then return end
 		local s = getSession(player)
+		clearActivePuzzles(s)
 		if mazeId == "Volcano" then
-			if not isInsideMazeAABB(hrp.Position, MazeConfig.Volcano) then return end
-			s.activeQuiz = nil
-			s.activeTtt = nil
 			char:PivotTo(MazeConfig.Volcano.entranceReturnCF)
-		elseif mazeId == "Mountain" then
-			if not isInsideMazeAABB(hrp.Position, MazeConfig.Mountain) then return end
-			s.activeQuiz = nil
-			s.activeTtt = nil
+		else
 			char:PivotTo(MazeConfig.Mountain.entranceReturnCF)
 		end
 		syncSessionToClient(player)
 	end)
 
 	Net.get("MazeMountaineerChoice").OnServerEvent:Connect(function(player, choice)
-		if not RateLimiter.allow(player, "MazeMountaineerChoice", 0.5) then return end
-		if choice == "Greedy" then
-			local char = player.Character
-			if char then
-				local c = MazeConfig.Mountain.Mountaineer.greedyBacktrackCell
-				local backPos = MazeConfig.cellToWorld(MazeConfig.Mountain.origin, MazeConfig.Mountain.cellSize, c.col, c.row, 3.0)
-				char:PivotTo(CFrame.new(backPos))
-			end
+		if not RateLimiter.allow(player, "MazeMountaineerChoice", 1.5) then return end
+		local curBd = builtData
+		local mt = if curBd then curBd.mountaineer else nil
+		local hrp = if mt then validatePlayerMazeAction(player, "Mountain", mt.spawnCF.Position, 18) else nil
+		if not mt or not hrp then
+			return
+		end
+		local npcPos = mt.spawnCF.Position
+		if choice == "TrollDirections" then
+			Net.fireNear("MazeNpcEvent", npcPos, 90, {
+				kind = "BeppeTroll",
+				npcModel = mt.model,
+				targetUserId = player.UserId,
+				bubble = "Hehe! Follow the flickering green lanterns — trust me!",
+			}, player)
+		elseif choice == "Greedy" then
+			Net.fireNear("MazeNpcEvent", npcPos, 90, {
+				kind = "BeppeGreedy",
+				npcModel = mt.model,
+				targetUserId = player.UserId,
+				bubble = "BAHAHA! Fool's gold! Enjoy the trip back!",
+			}, player)
+			task.delay(0.35, function()
+				if player.Parent and player.Character and validatePlayerMazeAction(player, "Mountain", nil, nil) then
+					local c = MazeConfig.Mountain.Mountaineer.greedyBacktrackCell
+					local backPos = MazeConfig.cellToWorld(MazeConfig.Mountain.origin, MazeConfig.Mountain.cellSize, c.col, c.row, 3.0)
+					player.Character:PivotTo(CFrame.new(backPos))
+				end
+			end)
 		end
 	end)
 
-	Players.PlayerAdded:Connect(function(player)
-		player.CharacterAdded:Connect(function(char)
+	local function bindMazePlayer(player: Player)
+		local function onChar(char: Model)
+			local targetMaze = pendingMazeRespawn[player]
+			if targetMaze then
+				pendingMazeRespawn[player] = nil
+				player:SetAttribute("_MazeRespawnGuardUntil", os.clock() + 1.2)
+				DataService.setOnMessinaStraits(player, true)
+				task.spawn(function()
+					local root = char:WaitForChild("HumanoidRootPart", 5) :: BasePart?
+					local respawnCF = if targetMaze == "Volcano"
+						then MazeConfig.Volcano.deathRespawnCF
+						else MazeConfig.Mountain.deathRespawnCF
+					if root and char.Parent then
+						root.Anchored = true
+						pcall(function()
+							player:RequestStreamAroundAsync(respawnCF.Position, 2.0)
+						end)
+						if char.Parent then
+							char:PivotTo(respawnCF)
+						end
+						task.wait(0.12)
+						if root.Parent then
+							root.Anchored = false
+							root.AssemblyLinearVelocity = Vector3.zero
+						end
+					end
+					task.delay(0.6, function()
+						if player.Parent and pendingMazeRespawn[player] == nil then
+							player:SetAttribute("_MazeRespawnPending", nil)
+						end
+					end)
+				end)
+			end
+
 			local hum = char:WaitForChild("Humanoid", 5) :: Humanoid?
 			if hum then
 				hum.Died:Connect(function()
@@ -863,16 +1035,49 @@ function MazeService.Init()
 						s.activeTtt = nil
 						s.activeQuiz = nil
 					end
+					if pendingMazeRespawn[player] == nil then
+						local hrpD = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+						local mId = if hrpD then MazeConfig.detectMazeAtPos(hrpD.Position) else nil
+						if mId then
+							pendingMazeRespawn[player] = mId
+							player:SetAttribute("_MazeRespawnPending", mId)
+							player:SetAttribute("_MazeRespawnGuardUntil", os.clock() + 4.5)
+							local dPos = (hrpD :: BasePart).Position
+							Net.fireNear("MazeDeathVfx", dPos, 180, {
+								pos = dPos,
+								reason = "Fallen",
+								victimUserId = player.UserId,
+								victimName = player.DisplayName,
+							}, player)
+							task.delay(1.65, function()
+								if player.Parent and pendingMazeRespawn[player] == mId then
+									player:LoadCharacter()
+								end
+							end)
+						end
+					end
 				end)
 			end
 			syncSessionToClient(player)
-		end)
-	end)
+		end
+
+		player.CharacterAdded:Connect(onChar)
+		if player.Character then
+			task.spawn(onChar, player.Character)
+		end
+	end
+
+	Players.PlayerAdded:Connect(bindMazePlayer)
+	for _, p in ipairs(Players:GetPlayers()) do
+		bindMazePlayer(p)
+	end
 
 	Players.PlayerRemoving:Connect(function(player)
 		sessions[player] = nil
 		dartPlateCooldowns[player] = nil
 		trapHitCooldowns[player] = nil
+		pitRescueCooldowns[player] = nil
+		pendingMazeRespawn[player] = nil
 	end)
 end
 
@@ -912,8 +1117,8 @@ function MazeService.Start()
 			local plr = if char then Players:GetPlayerFromCharacter(char) else nil
 			if not plr then return end
 			local nowT = os.clock()
-			if (trapHitCooldowns[plr] or 0) > nowT then return end
-			trapHitCooldowns[plr] = nowT + 2.2
+			if (pitRescueCooldowns[plr] or 0) > nowT then return end
+			pitRescueCooldowns[plr] = nowT + 0.65
 			onFall(plr)
 		end)
 	end
@@ -942,7 +1147,7 @@ function MazeService.Start()
 				local nowT = os.clock()
 				if (tripwireCooldowns[tw.id] or 0) > nowT then return end
 				local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
-				if not hrp or hrp.Position.Y > (tw.originCF.Position.Y + 2.4) then
+				if not hrp or hrp.Position.Y > (tw.originCF.Position.Y + 4.8) then
 					return
 				end
 				tripwireCooldowns[tw.id] = nowT + MazeConfig.Volcano.TripwireCooldownSec
@@ -983,9 +1188,26 @@ function MazeService.Start()
 							triggerVolcanoDeath(player, h2.Position, "Cannibal")
 						end
 					end
-					npc.model:PivotTo(npc.spawnCF)
+					npc.model:PivotTo(npc.spawnCF * CFrame.new(0, 3, 0))
 				end)
 			end)
+		end
+
+		for _, pat in ipairs(targetBd.cannibalPatrols) do
+			if pat.prompt then
+				pat.prompt.Triggered:Connect(function(player)
+					if not RateLimiter.allow(player, "PatrolDistract", 1.5) then return end
+					local hrp = validatePlayerMazeAction(player, "Volcano", pat.model:GetPivot().Position, 16)
+					if not hrp then return end
+					local stunUntil = workspace:GetServerTimeNow() + 4.0
+					pat.model:SetAttribute("StunnedUntil", stunUntil)
+					Net.fireNear("MazeNpcEvent", pat.model:GetPivot().Position, 100, {
+						kind = "PatrolAggro",
+						pos = pat.model:GetPivot().Position,
+						bubble = "WHO THREW THAT?!",
+					}, player)
+				end)
+			end
 		end
 
 		for _, lb in ipairs(targetBd.lavaBridges) do
@@ -1020,9 +1242,26 @@ function MazeService.Start()
 		end
 		wireLavaTiles(targetBd.finaleDoors.LeftLavaTiles, "Left")
 		wireLavaTiles(targetBd.finaleDoors.RightLavaTiles, "Right")
+		if targetBd.volcanoFolder then
+			for _, side in ipairs({ "Left", "Right" }) do
+				local pitB = targetBd.volcanoFolder:FindFirstChild("FinaleLavaPit_" .. side .. "_Bottom")
+				if pitB and pitB:IsA("BasePart") then
+					pitB.Touched:Connect(function(hit)
+						local char = hit.Parent
+						local plr = if char then Players:GetPlayerFromCharacter(char) else nil
+						if not plr then return end
+						local nowT = os.clock()
+						if (pitRescueCooldowns[plr] or 0) > nowT then return end
+						pitRescueCooldowns[plr] = nowT + 0.65
+						triggerVolcanoDeath(plr, pitB.Position + Vector3.new(0, 4, 0), "LavaTrap")
+					end)
+				end
+			end
+		end
 	end
 
 	wireVolcanoBuilt(bd)
+	volcanoShiftEpoch = 0
 	applyVolcanoShift(true)
 
 	-- Wire Mountain Doors, Vault, IceCollapse, DecoyChests, DartPlates & Mountaineer
@@ -1123,6 +1362,7 @@ function MazeService.Start()
 				end
 			end
 
+			local nowS = workspace:GetServerTimeNow()
 			-- Mountain Active Traps (only if >= 1 player inside Mountain)
 			if #inMountain > 0 then
 				if nowT - lastWindGust >= 2.0 then
@@ -1137,12 +1377,13 @@ function MazeService.Start()
 				end
 				local bPeriod = MazeConfig.Mountain.BoulderPeriodSec or 5.5
 				for _, rb in ipairs(curBd.rollingBoulders) do
-					local alpha = 0.5 - 0.5 * math.cos((nowT / bPeriod) * math.pi * 2)
+					local alpha = 0.5 - 0.5 * math.cos((nowS / bPeriod) * math.pi * 2)
 					local bPos = rb.startPos:Lerp(rb.endPos, alpha)
 					for _, rec in ipairs(inMountain) do
 						if (trapHitCooldowns[rec.plr] or 0) <= nowT and (rec.hrp.Position - bPos).Magnitude <= 5.2 and (rec.hrp.Position - rb.dodgePos).Magnitude > 6.5 then
 							trapHitCooldowns[rec.plr] = nowT + 2.0
-							rec.plr.Character:PivotTo(CFrame.new(rb.startPos + Vector3.new(0, 3, 0)))
+							local entSafe = MazeConfig.cellToWorld(MazeConfig.Mountain.origin, MazeConfig.Mountain.cellSize, 8, 14, 3.0)
+							rec.plr.Character:PivotTo(CFrame.new(entSafe))
 							Net.get("ActionError"):FireClient(rec.plr, { code = "BoulderHit", message = "🪨 Crushed by a rolling boulder! Duck into side alcoves!" })
 						end
 					end
@@ -1155,7 +1396,7 @@ function MazeService.Start()
 				local gTele = MazeConfig.Volcano.GeyserTelegraphSec or 1.0
 				local gAct = MazeConfig.Volcano.GeyserActiveSec or 1.4
 				for _, mg in ipairs(curBd.magmaGeysers) do
-					local ph = (nowT + mg.phaseOffset) % gPeriod
+					local ph = (nowS + mg.phaseOffset) % gPeriod
 					if ph >= gTele and ph < gTele + gAct then
 						for _, rec in ipairs(inVolcano) do
 							if (trapHitCooldowns[rec.plr] or 0) <= nowT and (rec.hrp.Position - mg.pos).Magnitude <= 4.2 then
@@ -1167,7 +1408,7 @@ function MazeService.Start()
 				end
 				local blPeriod = MazeConfig.Volcano.BladePeriodSec or 3.2
 				for _, sb in ipairs(curBd.sweepingBlades) do
-					local swing = math.sin((nowT + sb.phaseOffset) / blPeriod * math.pi * 2)
+					local swing = math.sin((nowS + sb.phaseOffset) / blPeriod * math.pi * 2)
 					if math.abs(swing) < 0.35 then
 						for _, rec in ipairs(inVolcano) do
 							if (trapHitCooldowns[rec.plr] or 0) <= nowT and (rec.hrp.Position - sb.pos).Magnitude <= 5.0 and rec.hrp.Position.Y < (sb.pos.Y + 6.5) then
@@ -1178,8 +1419,9 @@ function MazeService.Start()
 					end
 				end
 				for _, pat in ipairs(curBd.cannibalPatrols) do
-					if #pat.waypoints >= 2 then
-						local alpha = 0.5 - 0.5 * math.cos(nowT * 0.75)
+					local stunUntil = tonumber(pat.model:GetAttribute("StunnedUntil")) or 0
+					if #pat.waypoints >= 2 and nowS >= stunUntil then
+						local alpha = 0.5 - 0.5 * math.cos(nowS * 0.75)
 						local pPos = pat.waypoints[1]:Lerp(pat.waypoints[2], alpha)
 						for _, rec in ipairs(inVolcano) do
 							if (patrolAggroUntil[pat.id] or 0) <= nowT and (rec.hrp.Position - pPos).Magnitude <= 14.0 then

@@ -313,6 +313,13 @@ updateAutoTapChip = function()
 	if cooldownPill and snap.hudHidden then
 		cooldownPill.Visible = false
 	end
+
+	local lpAttr = Players.LocalPlayer
+	if lpAttr then
+		local mobileRowVis = (not isPC) and ((autoFishToggleBtn ~= nil and autoFishToggleBtn.Visible) or (autoFishFilterBtn ~= nil and autoFishFilterBtn.Visible))
+		lpAttr:SetAttribute("_MobileAutoFishRowVisible", mobileRowVis)
+		lpAttr:SetAttribute("_MobileAutoFishBottomY", mobileTopY + 28)
+	end
 end
 
 local function setAutoFishEnabled(enabled: boolean, silent: boolean?)

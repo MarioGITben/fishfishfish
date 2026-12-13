@@ -58,6 +58,7 @@ local WeatherAndAudioController = require(script.Parent.WeatherAndAudioControlle
 local AutoRodController = require(script.Parent.AutoRodController)
 local LeaderboardController = require(script.Parent.LeaderboardController)
 local TeleportController = require(script.Parent.TeleportController)
+local ShipwrightController = require(script.Parent.ShipwrightController)
 local CatchFilterController = require(script.Parent.CatchFilterController)
 local ShopController = require(script.Parent.ShopController)
 
@@ -2981,12 +2982,14 @@ local function updateHud(state: any)
 	end
 	lastBagWarnFull = nearlyFull
 
-	-- Live Golden Starter Tutorial Progress Pill (Steps 1-5 ONLY; smoothly fades out & disappears once completed!)
+	-- Live Golden Starter Tutorial Progress Pill (Steps 1-5 ONLY; shown on BOTH PC & Mobile, fades out once completed!)
 	local stepIdx = tonumber(state.questStep) or 1
 	local curStep = QuestConfig.Steps[stepIdx]
 	if nextGoalBtn and nextGoalFill and nextGoalText then
-		if not synced or not InputMode.isPC() then
-			-- On Mobile, our compact 1-line top-right Main Quest pill already shows your live tutorial step — keep top-center open!
+		local isPCGoal = InputMode.isPC()
+		local uiSnapGoal = UIState.get()
+		local mobileReelGoal = (not isPCGoal) and uiSnapGoal.isFishing
+		if not synced or mobileReelGoal then
 			nextGoalBtn.Visible = false
 		elseif curStep then
 			wasInTutorialSteps = true
@@ -2994,8 +2997,8 @@ local function updateHud(state: any)
 			tutorialHideToken += 1
 			local pVal = math.min(curStep.target, tonumber(state.questProgress) or 0)
 			nextGoalBtn.Visible = true
-			nextGoalBtn.Position = UDim2.new(0.5, 0, 0, 6)
-			nextGoalBtn.Size = UDim2.fromOffset(338, 30)
+			nextGoalBtn.Position = UDim2.new(0.5, 0, 0, if isPCGoal then 6 elseif uiSnapGoal.isInBoat then 54 else 4)
+			nextGoalBtn.Size = if isPCGoal then UDim2.fromOffset(338, 30) else UDim2.fromOffset(316, 28)
 			nextGoalBtn.BackgroundColor3 = Palette.Colors.DarkPanelBg
 			nextGoalBtn.BackgroundTransparency = 0
 			nextGoalFill.Visible = true
@@ -3003,6 +3006,7 @@ local function updateHud(state: any)
 			nextGoalFill.Size = UDim2.fromScale(math.clamp(pVal / math.max(1, curStep.target), 0, 1), 1)
 			nextGoalFill.BackgroundColor3 = Palette.Colors.HeaderGold
 			nextGoalText.TextTransparency = 0
+			nextGoalText.TextSize = if isPCGoal then 12 else 11
 			nextGoalText.Text = string.format("⭐ Step %d/%d: %s (%d/%d)", stepIdx, #QuestConfig.Steps, curStep.title, pVal, curStep.target)
 		elseif wasInTutorialSteps then
 			wasInTutorialSteps = false
@@ -3010,8 +3014,8 @@ local function updateHud(state: any)
 			tutorialHideToken += 1
 			local myTok = tutorialHideToken
 			nextGoalBtn.Visible = true
-			nextGoalBtn.Position = UDim2.new(0.5, 0, 0, 6)
-			nextGoalBtn.Size = UDim2.fromOffset(338, 30)
+			nextGoalBtn.Position = UDim2.new(0.5, 0, 0, if isPCGoal then 6 elseif uiSnapGoal.isInBoat then 54 else 4)
+			nextGoalBtn.Size = if isPCGoal then UDim2.fromOffset(338, 30) else UDim2.fromOffset(316, 28)
 			nextGoalBtn.BackgroundTransparency = 0
 			nextGoalFill.Visible = true
 			nextGoalFill.BackgroundTransparency = 0
@@ -5008,6 +5012,7 @@ function HudController.Init()
 	AutoRodController.mount(menusGui)
 	LeaderboardController.mount(menusGui)
 	TeleportController.mount(menusGui)
+	ShipwrightController.mount(menusGui)
 	CatchFilterController.mount(menusGui)
 	QuestController.mount(hudGui)
 
@@ -5021,7 +5026,16 @@ function HudController.Init()
 			else math.clamp(math.min(vpW / 1080, vpH / 520), 0.56, 0.78)
 		topLeftScale.Scale = topScale
 		topRightScale.Scale = topScale
-		nextGoalScale.Scale = math.clamp(math.min(vpW / 860, vpH / 460), 0.72, 1.0)
+		if isPC then
+			nextGoalScale.Scale = math.clamp(math.min(vpW / 860, vpH / 460), 0.72, 1.0)
+			nextGoalBtn.Size = UDim2.fromOffset(338, 30)
+			nextGoalBtn.Position = UDim2.new(0.5, 0, 0, 6)
+		else
+			local maxCenterW = math.clamp(vpW - 250, 210, 326)
+			nextGoalScale.Scale = math.clamp(math.min(maxCenterW / 316, vpH / 430), 0.62, 0.88)
+			nextGoalBtn.Size = UDim2.fromOffset(316, 28)
+			nextGoalBtn.Position = UDim2.new(0.5, 0, 0, if UIState.get().isInBoat then 54 else 4)
+		end
 
 		local sideY = 56
 		local okInset, topLeftInset = pcall(function()
@@ -5032,6 +5046,9 @@ function HudController.Init()
 			sideY = math.clamp(math.floor(topLeftInset.Y) + 4, 46, 68)
 		end
 		topLeftBar.Position = UDim2.new(0, 10, 0, sideY)
+		if Players.LocalPlayer then
+			Players.LocalPlayer:SetAttribute("_TopLeftBarBottomY", sideY + math.floor(40 * topScale))
+		end
 		local eyeH = math.max(26, math.floor(34 * topScale + 0.5))
 		local eyeW = eyeH
 		globalHudToggleBtn.Size = UDim2.fromOffset(eyeW, eyeH)
@@ -5039,7 +5056,6 @@ function HudController.Init()
 		globalHudToggleBtn.Position = UDim2.new(1, -10, 0, sideY)
 		-- Shift topRightBar cleanly left of the `👁` pill so Tide clock & `👁` sit flush side-by-side with zero overlap!
 		topRightBar.Position = UDim2.new(1, -(10 + eyeW + 6), 0, sideY)
-		nextGoalBtn.Position = UDim2.new(0.5, 0, 0, 6)
 		nextGoalBtn.AnchorPoint = Vector2.new(0.5, 0)
 
 		-- Sleek ultra-slim bottom XP bar matching Image 1 (18px PC / 14px Mobile)!
@@ -5068,7 +5084,8 @@ function HudController.Init()
 				menuBtn.Position = UDim2.new(0, 10, 0, sideY + math.floor(38 * topScale) + 6)
 			else
 				menuBtn.AnchorPoint = Vector2.new(0, 0.5)
-				menuBtn.Position = UDim2.new(0, 14, 0.50, 0)
+				local menuY = if (not isPC and vpH <= 430) then 0.57 else 0.50
+				menuBtn.Position = UDim2.new(0, 14, menuY, 0)
 			end
 			menuBtnScale.Scale = math.clamp(vpH / 460, 0.76, 0.96)
 		end
@@ -5113,6 +5130,11 @@ function HudController.Init()
 			UIState.toggleMenuDock(false)
 		end
 		local mobileReelingFocus = (not isPC) and snap.isFishing
+		if nextGoalBtn and mobileReelingFocus then
+			nextGoalBtn.Visible = false
+		elseif nextGoalBtn and synced and QuestConfig.Steps[tonumber(State.get().questStep) or 1] then
+			nextGoalBtn.Visible = true
+		end
 		local showDock = (not isPC) and snap.menuDockOpen and (not snap.hudDimmed) and (not hudHiddenNow) and (not snap.isFishing) and (not snap.isInBoat)
 		hudRoot.Visible = (not snap.hudDimmed) and (not hudHiddenNow)
 		menuBtn.Visible = (not isPC) and (not snap.hudDimmed) and (not hudHiddenNow) and (not mobileReelingFocus)

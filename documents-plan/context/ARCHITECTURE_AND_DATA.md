@@ -17,7 +17,7 @@
   - Gear/Unlocks: `rods`, `rodLevels (1..5)`, `equippedRod ("StarterRod")`, `boats`, `equippedBoat`, `nets`, `netLevels = { [netId]: 1..5 }`, `bag ("PocketBucket")`, `zones`, `badges`, `equippedTitle ("NoviceAngler")`
   - Containers: `bagContents`, `bucketLevel (1..3)`, `bucketContents`, `aquariumLevel (1..4)`, `aquariumContents`, `chestLevel (0..4)`, `chestContents`, `marketStock`, `registerCash`, `customerLevel (1..10)`, `hasEverStocked`
   - Auto-Fishing: `autoRods (0..3)`, `autoRodTier`, `autoRodRods = { [1..3]: rodId }`
-  - Retention/Prefs: `index`, `claimedIndexMilestones`, `questStep (1..6)`, `questProgress`, `storyQuestIndex (1..15)`, `storyQuestProgress`, `companyQuestIndex (1..7)`, `companyQuestProgress`, `talkedNpcs`, `acceptedChapters`, `missions = { Catch10, Sell10, CatchRare }`, `bounty`, `dailyStreak`, `lastDailyClaim`, `potions = { LuckPotion, MegaLuckPotion }`, `activeLuckBoost`, `catchFilter`, `marketPressure`, `seenHints` (whitelisted: `SharkBump`, `SharkChomp`), `processedReceipts`, `lastVipCall`, `sharkWarned`, `sharkDeaths`, `lastTreasureClaim`, `discoveredLandmarks = { [landmarkId]: true }`, `dailyBeggarXpDay`, `dailyBeggarXpCount`, `settings = { sfx, music, shake, autoTap, autoFish, autoStock, autoStockChest, lowVfx, perfMode, perfModeExplicit, mobileSteerSens, boatControlMode, showCompass, showBackRod }` (legacy `bait`/`equippedBait` deprecated; `perfMode` supports `"Ultra" | "High" | "Medium" | "Max"`).
+  - Retention/Prefs: `index`, `claimedIndexMilestones`, `questStep (1..6)`, `questProgress`, `storyQuestIndex (1..15)`, `storyQuestProgress`, `companyQuestIndex (1..7)`, `companyQuestProgress`, `talkedNpcs`, `acceptedChapters`, `missions = { Catch10, Sell10, CatchRare }`, `bounty`, `dailyStreak`, `lastDailyClaim`, `potions = { LuckPotion, MegaLuckPotion }`, `activeLuckBoost`, `catchFilter`, `marketPressure`, `seenHints` (whitelisted: `SharkBump`, `SharkChomp`), `processedReceipts`, `lastVipCall`, `sharkWarned`, `sharkDeaths`, `lastTreasureClaim`, `discoveredLandmarks = { [landmarkId]: true }`, `discoveredStations = { [stationId]: true }`, `dailyBeggarXpDay`, `dailyBeggarXpCount`, `settings = { sfx, music, shake, autoTap, autoFish, autoStock, autoStockChest, lowVfx, perfMode, perfModeExplicit, mobileSteerSens, boatControlMode, showCompass, showBackRod }` (legacy `bait`/`equippedBait` deprecated; `perfMode` supports `"Ultra" | "High" | "Medium" | "Max"`).
 - **Hooks**: `DataService.onProfileLoaded(cb)`, `DataService.onStateSynced(cb)` (automatically invokes `PlotService.updatePlotAttributes`).
 
 ---
@@ -46,7 +46,7 @@
 | **Aquarium** | `AquariumDeposit`, `AquariumWithdraw`, `UpgradeAquarium` | *(via `StateSync`, `UpgradeFeedback`, `ActionError`)* |
 | **Storage Chest / Courier** | `ChestDeposit`, `ChestWithdraw`, `ChestStockMarket`, `UpgradeChest`, `DeliverToChest` | `ChestDelivered` |
 | **Shop / Inventory** | `BuyItem`, `EquipRod`, `EquipBoat`, `EquipBait`, `ToggleFishLock`, `LockAllRare`, `EquipTitle`, `FuseFish` | `FusionResult` |
-| **Boats / Islands** | `BoardBoat`, `SailBoat`, `ResetBoat`, `BoatAnchorToggle`, `IslandQuickSell`, `ClaimTreasure` | `BoatDropped`, `BoatStateSync`, `SharkWarning`, `SharkBump`, `SharkChomp`, `MythicWhirlpool`, `HotSpotChanged` |
+| **Boats / Islands** | `BoardBoat`, `SailBoat`, `ResetBoat`, `BoatAnchorToggle`, `IslandQuickSell`, `ClaimTreasure`, `ShipwrightBoatAction` | `BoatDropped`, `BoatStateSync`, `SharkWarning`, `SharkBump`, `SharkChomp`, `MythicWhirlpool`, `WhirlpoolEyeDeath`, `ShipwrightBoatResult`, `HotSpotChanged` |
 | **Quests / Daily / VIP** | `ClaimIndexReward`, `ClaimAllIndexRewards`, `ClaimMission`, `ClaimStoryQuest`, `ClaimDailyReward`, `UsePotion`, `CallVipCash`, `RequestCallVipRobux`, `RequestExtraCounterPass` | `BountyCompleted`, `PromptProductPurchase`, `PromptPassPurchase` |
 
 ---
@@ -108,6 +108,7 @@ Booted sequentially in `src/server/init.server.luau` (`Init()` all → `Start()`
 | `DisplayOrder` | ScreenGui / Module | Role |
 |---|---|---|
 | `10` | `HudController` (`HarborHudGui`) | Always-on top pills, tutorial/goal chip, mobile drawer |
+| `11` | `BoatAndSharkController` (`HarborMaritimeHudGui`) | Top-center compass ribbon & Wind/Current HUD (below modals/toasts) |
 | `13` | `ContextActionController` | Mobile lower-right thumb action button |
 | `15` | `CustomPromptController` / `PlotUpgradeController` | World `[E]`/`TAP` prompt card & radius upgrade card |
 | `22` | `ToastQueue` | Dual-channel (`Center` / `Side`) non-queuing immediate toasts |
@@ -117,5 +118,5 @@ Booted sequentially in `src/server/init.server.luau` (`Init()` all → `Start()`
 | `35` | `BoatAndSharkController` overlays | Achievement & Shark tutorial overlays |
 | `36` | `RareSaleGuard` | Rare+ sale protection dialog + Inventory Lock coach mark |
 
-- **`UIState.MenuId`**: `"Bag" | "Index" | "Quests" | "Shop" | "Aquarium" | "Chest" | "Settings" | "Daily" | "AutoRods" | "Leaderboard" | "Teleport" | "CatchFilter"`.
+- **`UIState.MenuId`**: `"Bag" | "Index" | "Quests" | "Shop" | "Aquarium" | "Chest" | "Settings" | "Daily" | "AutoRods" | "Leaderboard" | "Teleport" | "CatchFilter" | "MazePuzzle" | "Shipwright"`.
 - **UI Styling (`ChunkyUI.luau`, `Palette.luau`, `SidePanel.luau`)**: Unified **Rounded Maritime Arcade** styling (`UICorner`, `LineJoinMode.Round`, subtle vertical bevel gradients on all buttons, **Harbor Wood-and-Brass (`theme = "WoodBrass"`)** modal chrome with oak wood-plank header, 4 brass corner L-brackets, clean rounded red `×` close button, deep nautical navy frame, rounded slate-navy cards, left-rail 3D nav tabs, pill toggle switches, `GothamBold` typography, and interactive `bindViewportDragSpin` 3D showcases) alongside `theme = "Voxel"` legacy panels, `ViewportFrame` 3D thumbnails, crisp throttled tactile UI click/hover/menu-swoosh SFX routed to `HarborSfxGroup`, `InputMode.isPC()` / `isTouch()` auto-switching.

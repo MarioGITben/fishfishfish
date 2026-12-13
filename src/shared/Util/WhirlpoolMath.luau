@@ -29,6 +29,9 @@ export type CurrentForceResult = {
 	intensity: number,
 	surgePhase: number, -- 0..1 (0 = calmest Lull, 1 = peak Surge)
 	insideEye: boolean,
+	inVortexEye: boolean,
+	eyeDistRatio: number,
+	nearestVortexPos: Vector3?,
 	dominantVortex: VortexSpec?,
 	waveHeight: number,
 	waveSlopeX: number,
@@ -41,10 +44,10 @@ local WhirlpoolMath = {}
 
 -- 4 Messina Pier calm-water pockets so docked boats stay peacefully moored beside town & island piers
 local MESSINA_PIER_POCKETS: { { x: number, z: number, radius: number } } = {
-	{ x = 3745, z = -3966, radius = 104 }, -- MessinaTownDock (aligned over deep water)
+	{ x = 3745, z = -3966, radius = 156 }, -- MessinaTownDock (aligned over deep water)
 	{ x = 3930, z = -3960, radius = 104 }, -- SicilyFishingPier (orthogonal over deep water)
-	{ x = 4320, z = -3100, radius = 98 },  -- CalabriaPier
-	{ x = 4520, z = -5350, radius = 98 },  -- AeolianPier
+	{ x = 4320, z = -3100, radius = 224 }, -- CalabriaPier
+	{ x = 4520, z = -5350, radius = 200 }, -- AeolianPier
 }
 
 -- Primary & cross travelling ocean swell wave vectors (shared by physics drift AND 3D visual wave crests!)
@@ -248,6 +251,9 @@ function WhirlpoolMath.computeCurrentForce(
 	local totalYaw = 0
 	local maxIntensity = 0
 	local insideEye = false
+	local inVortexEye = false
+	local eyeDistRatio = 0
+	local nearestVortexPos: Vector3? = nil
 	local dominant: VortexSpec? = nil
 	local effectiveRes = resistance + (if isBoosting then 0.10 else 0)
 
@@ -278,9 +284,17 @@ function WhirlpoolMath.computeCurrentForce(
 				dominant = v
 			end
 
-			if dist < v.eyeRadius and effectiveRes < v.minSafeResistance then
-				insideEye = true
-				dominant = v
+			if dist < v.eyeRadius then
+				inVortexEye = true
+				local ratio = math.clamp(1.0 - dist / v.eyeRadius, 0, 1)
+				if ratio >= eyeDistRatio then
+					eyeDistRatio = ratio
+					nearestVortexPos = Vector3.new(v.x, 0.85, v.z)
+				end
+				if effectiveRes < v.minSafeResistance then
+					insideEye = true
+					dominant = v
+				end
 			end
 		end
 	end
@@ -360,6 +374,9 @@ function WhirlpoolMath.computeCurrentForce(
 		intensity = math.clamp(maxIntensity, 0, 1),
 		surgePhase = surgePhase,
 		insideEye = insideEye,
+		inVortexEye = inVortexEye,
+		eyeDistRatio = eyeDistRatio,
+		nearestVortexPos = nearestVortexPos,
 		dominantVortex = dominant,
 		waveHeight = wave.height,
 		waveSlopeX = wave.slopeX,

@@ -312,8 +312,19 @@ local function tryBuildMountain(seed: number): GeneratedLayout?
 		return nil
 	end
 
-	-- Reserved cells where floor traps cannot spawn
-	local reserved: { [string]: boolean } = { [key(ent.col, ent.row)] = true, [key(8, 14)] = true, [key(beppeCell.col, beppeCell.row)] = true }
+	-- Reserved cells where floor traps cannot spawn (includes Mountain boulder tracks & Quiz fail cell!)
+	local reserved: { [string]: boolean } = {
+		[key(ent.col, ent.row)] = true,
+		[key(8, 14)] = true,
+		[key(beppeCell.col, beppeCell.row)] = true,
+		[key(6, 2)] = true, -- Mountain_Quiz fail warp cell
+	}
+	for c = 4, 8 do
+		reserved[key(c, 12)] = true
+		reserved[key(c, 4)] = true
+	end
+	reserved[key(boulder1Dodge.col, boulder1Dodge.row)] = true
+	reserved[key(boulder2Dodge.col, boulder2Dodge.row)] = true
 	for _, gd in ipairs(gateDefs) do
 		reserved[key(gd.cell.col, gd.cell.row)] = true
 	end
@@ -322,6 +333,21 @@ local function tryBuildMountain(seed: number): GeneratedLayout?
 	end
 
 	local pitCells: { [string]: boolean } = {}
+	local gateSet: { [string]: boolean } = {}
+	for _, gd in ipairs(gateDefs) do
+		gateSet[key(gd.cell.col, gd.cell.row)] = true
+	end
+	local function pickSafeReturnCell(pi: number, backSteps: number): CellPos
+		for idx = math.max(2, pi - backSteps), 2, -1 do
+			local cand = fullPath[idx]
+			local k = key(cand.col, cand.row)
+			if not pitCells[k] and not gateSet[k] and cand.row ~= 12 and cand.row ~= 4 then
+				return cand
+			end
+		end
+		return { col = 8, row = 14 }
+	end
+
 	-- 3 IceCollapseTiles placed along true path in Stage 1 & Stage 2 (away from gates/boulders)
 	local iceTiles: { { id: string, cell: CellPos, returnCell: CellPos } } = {}
 	local pathLen = #fullPath
@@ -331,7 +357,7 @@ local function tryBuildMountain(seed: number): GeneratedLayout?
 		if not reserved[key(p.col, p.row)] then
 			reserved[key(p.col, p.row)] = true
 			pitCells[key(p.col, p.row)] = true
-			local ret = fullPath[math.max(2, pi - 4)]
+			local ret = pickSafeReturnCell(pi, 4)
 			table.insert(iceTiles, { id = "Ice_" .. idx, cell = p, returnCell = ret })
 		end
 	end
@@ -365,7 +391,7 @@ local function tryBuildMountain(seed: number): GeneratedLayout?
 		local p = fullPath[pi]
 		if not reserved[key(p.col, p.row)] then
 			reserved[key(p.col, p.row)] = true
-			local ret = fullPath[math.max(2, pi - 5)]
+			local ret = pickSafeReturnCell(pi, 5)
 			table.insert(dartPlates, { id = "Dart_" .. i, cell = p, pushBackCell = ret })
 			if #frostPatches < 5 then
 				local pre = fullPath[pi - 1]
@@ -390,7 +416,7 @@ local function tryBuildMountain(seed: number): GeneratedLayout?
 	local decoyLanterns: { CellPos } = {}
 	for i, de in ipairs(deadEnds) do
 		if i == 1 then
-			table.insert(decoyChests, { id = "Mimic_1", cell = de, returnCell = { col = 8, row = 12 } })
+			table.insert(decoyChests, { id = "Mimic_1", cell = de, returnCell = { col = 8, row = 14 } })
 		elseif #decoyLanterns < 6 then
 			table.insert(decoyLanterns, de)
 		end
@@ -418,7 +444,7 @@ local function tryBuildMountain(seed: number): GeneratedLayout?
 			DecoyLanterns = decoyLanterns,
 			MountaineerCell = beppeCell,
 			MountaineerYaw = -90,
-			GreedyBacktrackCell = { col = 8, row = 12 },
+			GreedyBacktrackCell = { col = 8, row = 14 },
 			WindVents = windVents,
 			DartPlates = dartPlates,
 			FrostPatches = frostPatches,
@@ -474,17 +500,15 @@ local function tryBuildVolcano(seed: number): GeneratedLayout?
 	local g3Col = g3Opts[rng:NextInteger(1, #g3Opts)]
 	g[5][g3Col] = "3"
 
-	-- Finale Chamber: Stage 3 connects at (8,3) -> Gate 4 TTT at (7,3) -> (6,3) -> Twin Fork L(6,2)/R(6,4) -> lava bridges (5,2)/(5,4) -> (5,3) -> Gate 5 Worthiness (4,3) -> NW Vault (2..3, 2..3)
+	-- Finale Chamber: Stage 3 connects at (8,3) -> Gate 4 TTT at (7,3) -> (6,3) -> Twin Fork L(6,2)/R(6,4) -> lava bridges (5,2)/(5,4) -> (4,2..4) -> Gate 5 Worthiness (3,3) -> Vault (2, 2..3)
+	-- Center cell (5,3) is sealed '#' so players CANNOT bypass the Twin Fork & lava bridges!
 	g[3][8] = "."
 	g[2][7] = "#"; g[3][7] = "T"; g[4][7] = "#"
 	g[2][6] = "L"; g[3][6] = "."; g[4][6] = "R"
-	g[2][5] = "."; g[4][5] = "."; g[3][5] = "."
-	g[2][4] = "#"; g[3][4] = "Q"; g[4][4] = "#"
-	for r = 2, 3 do
-		for c = 2, 3 do
-			g[r][c] = "V"
-		end
-	end
+	g[2][5] = "."; g[3][5] = "#"; g[4][5] = "."
+	g[2][4] = "."; g[3][4] = "."; g[4][4] = "."
+	g[2][3] = "#"; g[3][3] = "Q"; g[4][3] = "#"
+	g[2][2] = "V"; g[3][2] = "V"; g[4][2] = "#"
 
 	local gridStr = gridToStrings(g)
 	local ent: CellPos = { col = 9, row = 17 }
@@ -494,7 +518,7 @@ local function tryBuildVolcano(seed: number): GeneratedLayout?
 		{ id = "Volcano_Crossword", label = "Harbor Cipher Lock", kind = "Crossword", cell = { col = g2Col, row = 9 }, stage = 2, prereqGateId = "Volcano_Math" },
 		{ id = "Volcano_Untangle", label = "Conduit Alignment", kind = "Disentangle", cell = { col = g3Col, row = 5 }, stage = 3, prereqGateId = "Volcano_Crossword" },
 		{ id = "Volcano_TTT", label = "Trial of the Two Doors", kind = "TicTacToe", cell = { col = 7, row = 3 }, stage = 4, prereqGateId = "Volcano_Untangle" },
-		{ id = "Volcano_Worthiness", label = "Worthiness Seal", kind = "Worthiness", cell = { col = 4, row = 3 }, stage = 5, prereqGateId = "Volcano_TTT" },
+		{ id = "Volcano_Worthiness", label = "Worthiness Seal", kind = "Worthiness", cell = { col = 3, row = 3 }, stage = 5, prereqGateId = "Volcano_TTT" },
 	}
 
 	local fullPath = MazeGenerator.findPath(gridStr, ent, vault, nil)
@@ -507,13 +531,14 @@ local function tryBuildVolcano(seed: number): GeneratedLayout?
 		[key(9, 16)] = true,
 		[key(coreCell.col, coreCell.row)] = true,
 		[key(6, 2)] = true, [key(6, 4)] = true,
-		[key(5, 2)] = true, [key(5, 4)] = true, [key(5, 3)] = true,
+		[key(5, 2)] = true, [key(5, 4)] = true, [key(6, 3)] = true,
+		[key(4, 2)] = true, [key(4, 3)] = true, [key(4, 4)] = true,
 	}
 	for _, gd in ipairs(gateDefs) do
 		reserved[key(gd.cell.col, gd.cell.row)] = true
 	end
 	for r = 2, 3 do
-		for c = 2, 3 do reserved[key(c, r)] = true end
+		reserved[key(2, r)] = true
 	end
 
 	local pitCells: { [string]: boolean } = {
@@ -521,7 +546,7 @@ local function tryBuildVolcano(seed: number): GeneratedLayout?
 		[key(5, 4)] = true,
 	}
 
-	-- Conduit segments along true path split by stage
+	-- Conduit segments along true path split by stage (overlap boundary anchors so pipes have 0 gaps!)
 	local pLen = #fullPath
 	local s1 = math.floor(pLen * 0.25)
 	local s2 = math.floor(pLen * 0.50)
@@ -533,10 +558,18 @@ local function tryBuildVolcano(seed: number): GeneratedLayout?
 		Stage3 = {},
 	}
 	for i = 1, pLen do
-		if i <= s1 then table.insert(conduitSegments.Stage0, fullPath[i])
-		elseif i <= s2 then table.insert(conduitSegments.Stage1, fullPath[i])
-		elseif i <= s3 then table.insert(conduitSegments.Stage2, fullPath[i])
-		else table.insert(conduitSegments.Stage3, fullPath[i]) end
+		if i <= s1 then
+			table.insert(conduitSegments.Stage0, fullPath[i])
+			if i == s1 then table.insert(conduitSegments.Stage1, fullPath[i]) end
+		elseif i <= s2 then
+			table.insert(conduitSegments.Stage1, fullPath[i])
+			if i == s2 then table.insert(conduitSegments.Stage2, fullPath[i]) end
+		elseif i <= s3 then
+			table.insert(conduitSegments.Stage2, fullPath[i])
+			if i == s3 then table.insert(conduitSegments.Stage3, fullPath[i]) end
+		else
+			table.insert(conduitSegments.Stage3, fullPath[i])
+		end
 	end
 
 	-- Dead end stubs
@@ -606,17 +639,25 @@ local function tryBuildVolcano(seed: number): GeneratedLayout?
 		end
 	end
 
-	-- 3 Patrolling Cannibals (each patrols between 2 adjacent open cells in Wing 0, 1, 2) + 1 stationary decoy sailor
+	-- 3 Patrolling Cannibals (straight axis-aligned 2-cell runs, avoiding reserved traps/pits) + 1 stationary decoy sailor
 	local cannibalPatrols: { { id: string, name: string, waypoints: { CellPos } } } = {}
 	for i, frac in ipairs({ 0.11, 0.38, 0.63 }) do
 		local pi = math.clamp(math.floor(pLen * frac), 3, pLen - 8)
 		local p = fullPath[pi]
-		local p2 = fullPath[math.min(pLen - 7, pi + 2)]
-		table.insert(cannibalPatrols, {
-			id = "Patrol_" .. i,
-			name = "Ravenous Castaway",
-			waypoints = { p, p2 },
-		})
+		if not reserved[key(p.col, p.row)] then
+			local p2 = fullPath[math.min(pLen - 7, pi + 1)]
+			local p3 = fullPath[math.min(pLen - 7, pi + 2)]
+			local endWp = if (p3.col == p.col or p3.row == p.row) and not reserved[key(p3.col, p3.row)] then p3 else p2
+			if not reserved[key(endWp.col, endWp.row)] then
+				reserved[key(p.col, p.row)] = true
+				reserved[key(endWp.col, endWp.row)] = true
+				table.insert(cannibalPatrols, {
+					id = "Patrol_" .. i,
+					name = "Ravenous Castaway",
+					waypoints = { p, endWp },
+				})
+			end
+		end
 	end
 
 	local decoySpawn: { { id: string, name: string, cell: CellPos, yawDeg: number } } = {}

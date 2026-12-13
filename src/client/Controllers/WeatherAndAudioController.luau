@@ -281,13 +281,16 @@ function WeatherAndAudioController.Init()
 		return s
 	end
 
-	local waveSound = makeLoopSound("OceanWaves", AudioConfig.Ambience.OceanWaves.id, AudioConfig.Ambience.OceanWaves.playbackSpeed, nil)
-	local birdSound = makeLoopSound("DayBirds", AudioConfig.Ambience.DayBirds.id, AudioConfig.Ambience.DayBirds.playbackSpeed, nil)
-	local windSound = makeLoopSound("CoastalWind", AudioConfig.Ambience.Wind.id, AudioConfig.Ambience.Wind.playbackSpeed, nil)
-	local rainSound = makeLoopSound("HarborRain", AudioConfig.Ambience.Rain.id, AudioConfig.Ambience.Rain.playbackSpeed, nil)
-	local heavyRainSound = makeLoopSound("StormRain", AudioConfig.Ambience.HeavyRain.id, AudioConfig.Ambience.HeavyRain.playbackSpeed, nil)
-	local hullWakeSound = makeLoopSound("BoatHullWake", AudioConfig.Ambience.HullWake.id, AudioConfig.Ambience.HullWake.playbackSpeed, nil)
-	local caveRumbleSound = makeLoopSound("CavernRumble", AudioConfig.Ambience.CaveRumble.id, AudioConfig.Ambience.CaveRumble.playbackSpeed, nil)
+	local sfxGroup = SoundService:FindFirstChild("HarborSfxGroup")
+	local ambSfxGroup: SoundGroup? = if sfxGroup and sfxGroup:IsA("SoundGroup") then sfxGroup else nil
+
+	local waveSound = makeLoopSound("OceanWaves", AudioConfig.Ambience.OceanWaves.id, AudioConfig.Ambience.OceanWaves.playbackSpeed, ambSfxGroup)
+	local birdSound = makeLoopSound("DayBirds", AudioConfig.Ambience.DayBirds.id, AudioConfig.Ambience.DayBirds.playbackSpeed, ambSfxGroup)
+	local windSound = makeLoopSound("CoastalWind", AudioConfig.Ambience.Wind.id, AudioConfig.Ambience.Wind.playbackSpeed, ambSfxGroup)
+	local rainSound = makeLoopSound("HarborRain", AudioConfig.Ambience.Rain.id, AudioConfig.Ambience.Rain.playbackSpeed, ambSfxGroup)
+	local heavyRainSound = makeLoopSound("StormRain", AudioConfig.Ambience.HeavyRain.id, AudioConfig.Ambience.HeavyRain.playbackSpeed, ambSfxGroup)
+	local hullWakeSound = makeLoopSound("BoatHullWake", AudioConfig.Ambience.HullWake.id, AudioConfig.Ambience.HullWake.playbackSpeed, ambSfxGroup)
+	local caveRumbleSound = makeLoopSound("CavernRumble", AudioConfig.Ambience.CaveRumble.id, AudioConfig.Ambience.CaveRumble.playbackSpeed, ambSfxGroup)
 
 	-- Shelter EQ warmth on rain layers (muffles crisp highs when stepping under a roof/awning!)
 	local rainShelterEq = Instance.new("EqualizerSoundEffect")
@@ -317,7 +320,17 @@ function WeatherAndAudioController.Init()
 	local pendingPlaylistKey = ""
 	local pendingPlaylistSince = 0
 	local lastBiomeToastKey = ""
-	local trackIdxByKey: { [string]: number } = { Day = 1, Night = 1, Storm = 1, OpenSea = 1, Messina = 1, Maze = 1 }
+	local trackIdxByKey: { [string]: number } = {
+		Day = 1,
+		Night = 1,
+		Storm = 1,
+		OpenSea = 1,
+		Messina = 1,
+		Maze = 1,
+		MountainMaze = 1,
+		VolcanoMaze = 1,
+		MazeEntrance = 1,
+	}
 	local chTargetVol = { 0, 0 }
 	local chCurVol = { 0, 0 }
 	local trackBaseVol = { 0.22, 0.22 }
@@ -415,20 +428,56 @@ function WeatherAndAudioController.Init()
 		end
 	end
 
+	local BIOME_TOAST_KEYS: { [string]: boolean } = {
+		OpenSea = true,
+		Messina = true,
+		MessinaSea = true,
+		Maze = true,
+		MountainMaze = true,
+		VolcanoMaze = true,
+		MazeEntrance = true,
+	}
+
+	local function isNearMazeEntrance(pos: Vector3?): boolean
+		if not pos then
+			return false
+		end
+		-- Studio-verified VolcanoEntryTunnel bounds: X=[5570.1..5711.0], Y=[3.3..25.0], Z=[-5374.0..-4989.5]
+		if pos.X >= 5565 and pos.X <= 5716 and pos.Z >= -5374 and pos.Z <= -4975 and pos.Y <= 38 then
+			return true
+		end
+		-- Studio-verified SicilyFramedEntrance + exterior plaza: X=[3075..3165], Z=[-4383.4..-4310], Y<=34
+		if pos.X >= 3075 and pos.X <= 3165 and pos.Z >= -4383.4 and pos.Z <= -4310 and pos.Y <= 34 then
+			return true
+		end
+		return false
+	end
+
 	local function resolvePlaylistKey(): string
 		local lpChar = if localPlayer then localPlayer.Character else nil
 		local lpHrp = if lpChar then lpChar:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 		local pos = if lpHrp then lpHrp.Position else nil
 
-		-- 1. Volcano / Mountain Maze Cavern
+		-- 1. Volcano / Mountain Maze Cavern (distinct playlists per maze!)
 		local activeMazeZone = tostring(Lighting:GetAttribute("_ActiveMazeZone") or "")
-		if activeMazeZone ~= "" or (localPlayer and localPlayer:GetAttribute("InMaze") == true) or (pos and pos.Y < -5.5) then
+		if activeMazeZone == "Volcano" then
+			return "VolcanoMaze"
+		elseif activeMazeZone == "Mountain" then
+			return "MountainMaze"
+		elseif activeMazeZone ~= "" or (localPlayer and localPlayer:GetAttribute("InMaze") == true) or (pos and pos.Y < -5.5) then
 			return "Maze"
 		end
-		-- 2. Messina Straits / Aeolian Island
+		-- 1b. Maze Entrances (VolcanoEntryTunnel & SicilyFramedEntrance)
+		if isNearMazeEntrance(pos) then
+			return "MazeEntrance"
+		end
+		-- 2. Messina Straits / Aeolian Island (Ghost Ship ONLY when aboard a boat!)
 		local wpInt = tonumber(workspace:GetAttribute("_LocalMessinaCurrentIntensity")) or 0
 		if wpInt > 0.04 or (pos and pos.X > 2000 and pos.Z < -2000) then
-			return "Messina"
+			local lpHum = if lpChar then lpChar:FindFirstChildOfClass("Humanoid") else nil
+			local isAboardBoat = (lpChar ~= nil and (lpChar:GetAttribute("OnBoat") == true or lpChar:GetAttribute("DrivingBoat") == true))
+				or (lpHum ~= nil and lpHum.SeatPart ~= nil)
+			return if isAboardBoat then "MessinaSea" else "Messina"
 		end
 		-- 3. Storm / Rain weather
 		local wId = tostring(workspace:GetAttribute("WeatherId") or "Clear")
@@ -479,6 +528,7 @@ function WeatherAndAudioController.Init()
 		s.SoundId = track.id
 		s.TimePosition = 0
 		chRepeatCount[nextCh] = 0
+		chCurVol[nextCh] = 0
 		trackBaseVol[nextCh] = track.volume
 		chTargetVol[nextCh] = track.volume
 		chTargetVol[prevCh] = 0
@@ -527,7 +577,10 @@ function WeatherAndAudioController.Init()
 		if immediate then
 			curPlaylistKey = wanted
 			pendingPlaylistKey = ""
-			local shouldToast = (wanted == "OpenSea" or wanted == "Messina" or wanted == "Maze") and wanted ~= lastBiomeToastKey
+			if wanted == "MessinaSea" then
+				trackIdxByKey["MessinaSea"] = 1
+			end
+			local shouldToast = BIOME_TOAST_KEYS[wanted] == true and wanted ~= lastBiomeToastKey
 			if shouldToast then
 				lastBiomeToastKey = wanted
 			end
@@ -535,13 +588,14 @@ function WeatherAndAudioController.Init()
 			return
 		end
 		local now = os.clock()
+		local hystSec = if (wanted == "MazeEntrance" or curPlaylistKey == "MazeEntrance") then 1.2 else 6.0
 		if pendingPlaylistKey ~= wanted then
 			pendingPlaylistKey = wanted
 			pendingPlaylistSince = now
-		elseif (now - pendingPlaylistSince) >= 6.0 then
+		elseif (now - pendingPlaylistSince) >= hystSec then
 			curPlaylistKey = wanted
 			pendingPlaylistKey = ""
-			local shouldToast = (wanted == "OpenSea" or wanted == "Messina" or wanted == "Maze") and wanted ~= lastBiomeToastKey
+			local shouldToast = BIOME_TOAST_KEYS[wanted] == true and wanted ~= lastBiomeToastKey
 			if shouldToast then
 				lastBiomeToastKey = wanted
 			end
@@ -550,6 +604,27 @@ function WeatherAndAudioController.Init()
 	end
 	workspace:GetAttributeChangedSignal("WeatherId"):Connect(function() checkPlaylistTransition(true) end)
 	workspace:GetAttributeChangedSignal("IsNightTide"):Connect(function() checkPlaylistTransition(true) end)
+	Lighting:GetAttributeChangedSignal("_ActiveMazeZone"):Connect(function() checkPlaylistTransition(true) end)
+	if localPlayer then
+		local function bindBoatAudioSignals(char: Model)
+			char:GetAttributeChangedSignal("OnBoat"):Connect(function()
+				checkPlaylistTransition(true)
+			end)
+			char:GetAttributeChangedSignal("DrivingBoat"):Connect(function()
+				checkPlaylistTransition(true)
+			end)
+			local hum = char:WaitForChild("Humanoid", 6)
+			if hum and hum:IsA("Humanoid") then
+				hum.Seated:Connect(function()
+					checkPlaylistTransition(true)
+				end)
+			end
+		end
+		if localPlayer.Character then
+			task.spawn(bindBoatAudioSignals, localPlayer.Character)
+		end
+		localPlayer.CharacterAdded:Connect(bindBoatAudioSignals)
+	end
 
 	-- Storm Thunder & Soft Lightning Pulse + Shelter Detection state
 	local nextThunderAt = os.clock() + 14
@@ -678,12 +753,17 @@ function WeatherAndAudioController.Init()
 			if SoundService:GetAttribute("_HarborSfxMuted") == true then
 				return
 			end
+			local rawSfxVol = SoundService:GetAttribute("_HarborSfxVolume")
+			local sfxMult = if type(rawSfxVol) == "number" then math.clamp(rawSfxVol, 0, 1) else 1.0
 			local sndId = thunderList[math.random(1, #thunderList)]
 			local th = Instance.new("Sound")
 			th.Name = "StormThunder"
 			th.SoundId = sndId
-			th.Volume = 0.24
+			th.Volume = 0.24 * sfxMult
 			th.PlaybackSpeed = 0.88 + math.random() * 0.22
+			if ambSfxGroup then
+				th.SoundGroup = ambSfxGroup
+			end
 			th.Parent = ambFolder
 			pcall(function() th:Play() end)
 			task.delay(14, function()
@@ -863,7 +943,11 @@ function WeatherAndAudioController.Init()
 		local targetWindVol = (if sfxMuted then 0 elseif wSpec.id == "Storm" then AudioConfig.Ambience.Wind.volume * 1.25 elseif wSpec.id == "Windy" then AudioConfig.Ambience.Wind.volume else (wpInt * 0.06 + seaMessina * 0.04)) * shelterAudioMult
 		local targetRainVol = (if sfxMuted or wSpec.id ~= "Rain" then 0 else AudioConfig.Ambience.Rain.volume) * shelterAudioMult
 		local targetHeavyRainVol = (if sfxMuted or wSpec.id ~= "Storm" then 0 else AudioConfig.Ambience.HeavyRain.volume) * shelterAudioMult
-		local targetCaveVol = if sfxMuted or curPlaylistKey ~= "Maze" then 0 else AudioConfig.Ambience.CaveRumble.volume * userSfxMult
+		local caveMult = if (curPlaylistKey == "Maze" or curPlaylistKey == "MountainMaze" or curPlaylistKey == "VolcanoMaze")
+			then 1.0
+			elseif curPlaylistKey == "MazeEntrance" then 0.45
+			else 0
+		local targetCaveVol = if sfxMuted or caveMult <= 0 then 0 else AudioConfig.Ambience.CaveRumble.volume * caveMult * userSfxMult
 
 		local ambLerp = 1 - math.exp(-stepDt * 0.65)
 		waveSound.Volume += (targetWaveVol - waveSound.Volume) * ambLerp

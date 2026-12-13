@@ -12,6 +12,9 @@ local Net = require(Shared.Net)
 local BoatsConfig = require(Shared.Config.Boats)
 local Progression = require(Shared.Config.Progression)
 local ZonesConfig = require(Shared.Config.Zones)
+local MazeConfig = require(Shared.Config.MazeConfig)
+local ShipwrightsConfig = require(Shared.Config.Shipwrights)
+local StationsConfig = require(Shared.Config.Stations)
 local BoatBuilder = require(Shared.Util.BoatBuilder)
 local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 
@@ -55,6 +58,8 @@ type BoatRecord = {
 	nextNetOwnerCheckAt: number,
 	seatedAtByPlayer: { [Player]: number },
 	seatImmunityUntil: { [Player]: number },
+	eyeStuckSeconds: number,
+	eyeDeathPending: boolean,
 }
 
 local BoatService = {}
@@ -62,6 +67,8 @@ local BoatService = {}
 local boatsFolder: Folder
 local boatByOwner: { [Player]: BoatRecord } = {}
 local boatByRider: { [Player]: BoatRecord } = {}
+local swimmerEyeStuck: { [Player]: number } = {}
+local pendingWhirlpoolRespawn: { [Player]: { cf: CFrame, islandName: string } } = {}
 
 local WATER_Y = 0.85
 
@@ -503,6 +510,13 @@ local function destroyBoat(owner: Player)
 		rec.model:Destroy()
 	end
 	boatByOwner[owner] = nil
+	owner:SetAttribute("ActiveBoatId", "")
+end
+
+function BoatService.despawnBoatForPlayer(owner: Player): boolean
+	local hadBoat = (boatByOwner[owner] ~= nil)
+	destroyBoat(owner)
+	return hadBoat
 end
 
 local function countIslandVisitors(): number
@@ -650,26 +664,33 @@ local function setBoatPhysicsMode(rec: BoatRecord, mode: "Idle" | "Manual" | "Au
 	end
 end
 
-function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPurchase: boolean?)
+function BoatService.spawnBoatForPlayer(
+	owner: Player,
+	boatId: string,
+	isFirstPurchase: boolean?,
+	overrideCF: CFrame?,
+	overrideLocation: ("Home" | "CoralBay" | "MythicZone" | "MessinaStraits" | "Sailing" | "Exploring")?
+)
 	local plotId = PlotService.getPlotId(owner)
-	if not plotId then
+	if not plotId and not overrideCF then
 		return
 	end
 
 	destroyBoat(owner)
 
-	local berthCF = getBerthCFrame(plotId, boatId)
+	local berthCF = overrideCF or getBerthCFrame(plotId or 1, boatId)
 	local boatInfo = BoatsConfig.ById[boatId] or BoatsConfig.List[1]
 	local model = BoatBuilder.build(boatId, berthCF)
 	model.Name = "Boat_" .. tostring(owner.UserId)
 	model:SetAttribute("OwnerUserId", owner.UserId)
 	model:SetAttribute("BoatId", boatId)
-	model:SetAttribute("PlotId", plotId)
+	model:SetAttribute("PlotId", plotId or 0)
 	model:SetAttribute("BoatMode", "Idle")
 	model:SetAttribute("MaxFwdSpeed", boatInfo.speed * 0.92)
 	model:SetAttribute("MaxRevSpeed", boatInfo.speed * 0.42)
 	model:SetAttribute("LightsOn", workspace:GetAttribute("IsNightTide") == true)
 	model:SetAttribute("LightsManualOverride", false)
+	owner:SetAttribute("ActiveBoatId", boatId)
 	pcall(function()
 		model.ModelStreamingMode = Enum.ModelStreamingMode.PersistentPerPlayer
 		model:AddPersistentPlayer(owner)
@@ -690,7 +711,7 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 
 	local rec: BoatRecord = {
 		owner = owner,
-		plotId = plotId,
+		plotId = plotId or 0,
 		boatId = boatId,
 		model = model,
 		driverSeat = driverSeat,
@@ -698,7 +719,7 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 		linVel = linVel,
 		alignOri = alignOri,
 		wakeTrail = wakeTrail,
-		location = "Home",
+		location = overrideLocation or "Home",
 		mode = "Idle",
 		sailToken = 0,
 		currentSpeed = 0,
@@ -713,6 +734,8 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 		nextNetOwnerCheckAt = 0,
 		seatedAtByPlayer = {},
 		seatImmunityUntil = {},
+		eyeStuckSeconds = 0,
+		eyeDeathPending = false,
 	}
 	boatByOwner[owner] = rec
 	setBoatSpeedVisuals(rec, 0)
@@ -1263,6 +1286,29 @@ local function hookPlayerDeathReset(player: Player)
 		char:SetAttribute("DrivingBoat", false)
 		char:SetAttribute("BoatMoving", false)
 		syncRiderUI(player, nil, false)
+		swimmerEyeStuck[player] = 0
+		player:SetAttribute("WhirlpoolEyeSec", 0)
+		local wpResp = pendingWhirlpoolRespawn[player]
+		if wpResp then
+			pendingWhirlpoolRespawn[player] = nil
+			player:SetAttribute("_WhirlpoolRespawnPending", nil)
+			player:SetAttribute("_WhirlpoolRespawnGuardUntil", os.clock() + 1.2)
+			DataService.setOnMessinaStraits(player, true)
+			task.spawn(function()
+				local hrpW = char:WaitForChild("HumanoidRootPart", 5) :: BasePart?
+				if hrpW then
+					task.wait(0.08)
+					hrpW.AssemblyLinearVelocity = Vector3.zero
+					char:PivotTo(wpResp.cf)
+				end
+				Net.get("UpgradeFeedback"):FireClient(player, {
+					category = "Boat",
+					itemId = "WhirlpoolRescue",
+					displayName = string.format("⚓ Washed ashore at %s Pier! Visit the Shipwright to launch your boat.", wpResp.islandName),
+				})
+			end)
+		end
+
 		local existingRec = boatByOwner[player]
 		if existingRec and existingRec.model.Parent then
 			for _, s in ipairs(existingRec.allSeats) do
@@ -1283,14 +1329,21 @@ local function hookPlayerDeathReset(player: Player)
 			return
 		end
 		hum.Died:Connect(function()
-			DataService.setOnMythicZone(player, false)
-			DataService.setOnMessinaStraits(player, false)
-			CoralBayService.onReturnHome(player)
+			local hrpD = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local diedInMaze = (player:GetAttribute("_MazeRespawnPending") ~= nil)
+				or (hrpD ~= nil and MazeConfig.detectMazeAtPos(hrpD.Position) ~= nil)
+			local diedInWhirlpool = (player:GetAttribute("_WhirlpoolRespawnPending") ~= nil)
+			if not diedInMaze and not diedInWhirlpool then
+				DataService.setOnMythicZone(player, false)
+				DataService.setOnMessinaStraits(player, false)
+				CoralBayService.onReturnHome(player)
+			end
 			char:SetAttribute("OnBoat", false)
 			char:SetAttribute("DrivingBoat", false)
 			char:SetAttribute("BoatMoving", false)
+			player:SetAttribute("WhirlpoolEyeSec", 0)
 			local rec = boatByOwner[player]
-			if rec and rec.model.Parent then
+			if not diedInMaze and not diedInWhirlpool and rec and rec.model.Parent then
 				BoatService.resetBoatToHome(player)
 				Net.get("UpgradeFeedback"):FireClient(player, {
 					category = "Boat",
@@ -1342,10 +1395,16 @@ function BoatService.Init()
 		BoatService.spawnBoatForPlayer(player, boatId, isFirstBoat)
 	end)
 
-	PlotService.onTeleportHome(function(player)
-		DataService.setOnMythicZone(player, false)
-		DataService.setOnMessinaStraits(player, false)
-		CoralBayService.onReturnHome(player)
+	PlotService.onTeleportHome(function(player, stationId)
+		local stInfo = if type(stationId) == "string" then StationsConfig.ById[stationId] else nil
+		local isMessinaTravel = (stInfo ~= nil and stInfo.region == "Messina")
+		if not isMessinaTravel then
+			DataService.setOnMythicZone(player, false)
+			DataService.setOnMessinaStraits(player, false)
+			CoralBayService.onReturnHome(player)
+		else
+			DataService.setOnMessinaStraits(player, true)
+		end
 		local ownRec = boatByOwner[player]
 		if ownRec then
 			ownRec.suppressDismountPivotUntil = os.clock() + 0.6
@@ -1359,7 +1418,92 @@ function BoatService.Init()
 			player.Character:SetAttribute("DrivingBoat", false)
 			player.Character:SetAttribute("BoatMoving", false)
 		end
-		BoatService.resetBoatToHome(player)
+		if isMessinaTravel then
+			BoatService.despawnBoatForPlayer(player)
+		else
+			BoatService.resetBoatToHome(player)
+		end
+	end)
+
+	-- Messina Shipwright Pier Boat Spawn / Dock Remote
+	Net.get("ShipwrightBoatAction").OnServerEvent:Connect(function(player, payload)
+		if not RateLimiter.allow(player, "ShipwrightBoatAction", 0.8) then
+			return
+		end
+		if type(payload) ~= "table" then
+			return
+		end
+		local action = payload.action
+		local dockId = payload.dockId
+		local dock = if type(dockId) == "string" then ShipwrightsConfig.ById[dockId] else nil
+		if not dock then
+			return
+		end
+		local char = player.Character
+		local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if not hrp or not hum or hum.Health <= 0 or (hrp.Position - dock.npcPosition).Magnitude > 24 then
+			Net.get("ShipwrightBoatResult"):FireClient(player, {
+				ok = false,
+				action = tostring(action or ""),
+				message = "Stand closer to the Shipwright!",
+			})
+			return
+		end
+
+		if action == "Dock" then
+			local docked = BoatService.despawnBoatForPlayer(player)
+			Net.get("ShipwrightBoatResult"):FireClient(player, {
+				ok = docked,
+				action = "Dock",
+				dockId = dock.id,
+				message = if docked then "⚓ Boat docked cleanly into storage!" else "No boat is currently deployed.",
+			})
+		elseif action == "Spawn" then
+			local boatId = payload.boatId
+			local data = DataService.get(player)
+			local boatInfo = if type(boatId) == "string" then BoatsConfig.ById[boatId] else nil
+			if not data or not boatInfo or not data.boats or data.boats[boatId] ~= true then
+				Net.get("ShipwrightBoatResult"):FireClient(player, {
+					ok = false,
+					action = "Spawn",
+					message = "You don't own that boat yet!",
+				})
+				return
+			end
+
+			-- Pick first unoccupied open-water berth slot at this pier
+			local chosenSlot = dock.berthSlots[1]
+			for _, slotCF in ipairs(dock.berthSlots) do
+				local occupied = false
+				for owner, otherRec in pairs(boatByOwner) do
+					if owner ~= player and otherRec.model.Parent and otherRec.model.PrimaryPart then
+						if (otherRec.model.PrimaryPart.Position - slotCF.Position).Magnitude < 18 then
+							occupied = true
+							break
+						end
+					end
+				end
+				if not occupied then
+					chosenSlot = slotCF
+					break
+				end
+			end
+
+			data.equippedBoat = boatId
+			DataService.setOnMessinaStraits(player, true)
+			BoatService.spawnBoatForPlayer(player, boatId, false, chosenSlot, "MessinaStraits")
+			DataService.syncClient(player)
+			Net.get("ShipwrightBoatResult"):FireClient(player, {
+				ok = true,
+				action = "Spawn",
+				dockId = dock.id,
+				boatId = boatId,
+				boatName = boatInfo.displayName,
+				spawnPos = chosenSlot.Position,
+				message = string.format("⚓ %s launched at %s Pier!", boatInfo.displayName, dock.islandName),
+			})
+		end
 	end)
 
 	Net.get("BoardBoat").OnServerEvent:Connect(function(player)
@@ -1427,17 +1571,54 @@ function BoatService.Init()
 	end)
 
 	Players.PlayerRemoving:Connect(function(player)
+		swimmerEyeStuck[player] = nil
+		pendingWhirlpoolRespawn[player] = nil
 		boatByRider[player] = nil
 		destroyBoat(player)
+	end)
+end
+
+local function triggerWhirlpoolEyeKill(victims: { Player }, deathPos: Vector3, isBoat: boolean, boatOwnerToSink: Player?)
+	local nearestDock = ShipwrightsConfig.findNearestDock(deathPos)
+	for _, plr in ipairs(victims) do
+		if plr.Parent and pendingWhirlpoolRespawn[plr] == nil then
+			pendingWhirlpoolRespawn[plr] = {
+				cf = nearestDock.pierRespawnCF,
+				islandName = nearestDock.islandName,
+			}
+			plr:SetAttribute("_WhirlpoolRespawnPending", true)
+			plr:SetAttribute("WhirlpoolEyeSec", 5.0)
+			Net.get("WhirlpoolEyeDeath"):FireClient(plr, {
+				pos = deathPos,
+				cause = "WhirlpoolEye",
+				isBoat = isBoat,
+				respawnIsland = nearestDock.islandName,
+			})
+		end
+	end
+	task.delay(0.45, function()
+		if boatOwnerToSink and boatOwnerToSink.Parent then
+			destroyBoat(boatOwnerToSink)
+		end
+		for _, plr in ipairs(victims) do
+			if plr.Parent and plr.Character then
+				local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+				if hum and hum.Health > 0 then
+					hum.Health = 0
+				end
+			end
+		end
 	end)
 end
 
 function BoatService.Start()
 	-- Server-authoritative Boat Monitor:
 	-- • Grants owner network ownership in "Manual" mode so client BoatMotionController runs silky 60-144 FPS helm physics!
-	-- • Enforces ocean bounds, speed caps, Mythic Zone Lv.25 gate, Coral Bay / Mythic arrival, and deck Shark protection!
-	RunService.Heartbeat:Connect(function()
+	-- • Enforces ocean bounds, speed caps, Mythic Zone Lv.25 gate, Coral Bay / Mythic arrival, deck Shark protection & 5s Whirlpool Eye death!
+	RunService.Heartbeat:Connect(function(rawDt: number)
+		local dt = math.clamp(rawDt, 0.001, 0.2)
 		local movingByRec: { [BoatRecord]: boolean } = {}
+		local boatRidersHandled: { [Player]: boolean } = {}
 
 		for owner, rec in pairs(boatByOwner) do
 			if not rec.model.Parent or not rec.model.PrimaryPart then
@@ -1513,6 +1694,34 @@ function BoatService.Start()
 							boatId = rec.boatId,
 							slingshotVel = slingVel,
 						})
+					end
+
+					-- 5-Second Charybdis Whirlpool Eye Death Check for ALL boats & aboard riders
+					local aboardPlayers: { Player } = {}
+					for _, s in ipairs(rec.allSeats) do
+						local occ = s.Occupant
+						if occ and occ.Parent then
+							local pPlr = Players:GetPlayerFromCharacter(occ.Parent)
+							if pPlr and not table.find(aboardPlayers, pPlr) then
+								table.insert(aboardPlayers, pPlr)
+								boatRidersHandled[pPlr] = true
+							end
+						end
+					end
+					if whirlpoolRes.inVortexEye and #aboardPlayers > 0 and not rec.eyeDeathPending then
+						rec.eyeStuckSeconds = math.min(5.0, (rec.eyeStuckSeconds or 0) + dt)
+					else
+						rec.eyeStuckSeconds = math.max(0, (rec.eyeStuckSeconds or 0) - dt * 2.0)
+					end
+					local repSec = math.floor(rec.eyeStuckSeconds * 10 + 0.5) / 10
+					for _, pPlr in ipairs(aboardPlayers) do
+						if pPlr:GetAttribute("WhirlpoolEyeSec") ~= repSec then
+							pPlr:SetAttribute("WhirlpoolEyeSec", repSec)
+						end
+					end
+					if rec.eyeStuckSeconds >= 5.0 and not rec.eyeDeathPending and #aboardPlayers > 0 then
+						rec.eyeDeathPending = true
+						triggerWhirlpoolEyeKill(aboardPlayers, hull.Position, true, owner)
 					end
 
 					rec.currentSpeed = horizSpeed
@@ -1647,6 +1856,36 @@ function BoatService.Start()
 			end
 			if char:GetAttribute("BoatMoving") ~= isBoatMovingNow then
 				char:SetAttribute("BoatMoving", isBoatMovingNow)
+			end
+
+			-- Unseated Swimmer 5-Second Charybdis Whirlpool Eye Death Check
+			if not boatRidersHandled[p] then
+				local hrpP = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+				local humP = char:FindFirstChildOfClass("Humanoid")
+				local isSwimmingInMessina = (not isOnBoatNow)
+					and hrpP ~= nil
+					and humP ~= nil
+					and humP.Health > 0
+					and humP.SeatPart == nil
+					and hrpP.Position.X > 2000
+					and hrpP.Position.Z < -2000
+					and hrpP.Position.Y <= 4.8
+				local inEye = false
+				if isSwimmingInMessina and hrpP then
+					local wpSwim = WhirlpoolMath.computeCurrentForce(hrpP.Position, nil, false, workspace:GetServerTimeNow())
+					inEye = wpSwim.inVortexEye
+				end
+				local prevSec = swimmerEyeStuck[p] or 0
+				local nextSec = if inEye then math.min(5.0, prevSec + dt) else math.max(0, prevSec - dt * 2.0)
+				swimmerEyeStuck[p] = nextSec
+				local repSec = math.floor(nextSec * 10 + 0.5) / 10
+				if p:GetAttribute("WhirlpoolEyeSec") ~= repSec then
+					p:SetAttribute("WhirlpoolEyeSec", repSec)
+				end
+				if nextSec >= 5.0 and hrpP and pendingWhirlpoolRespawn[p] == nil then
+					swimmerEyeStuck[p] = 0
+					triggerWhirlpoolEyeKill({ p }, hrpP.Position, false, nil)
+				end
 			end
 		end
 	end)

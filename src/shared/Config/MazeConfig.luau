@@ -143,6 +143,7 @@ MazeConfig.Volcano = {
 	wallHeight = 14,
 	origin = Vector3.new(5521.0, 8.6, -5612.0),
 	entranceReturnCF = CFrame.new(5640, 11.0, -5004),
+	deathRespawnCF = CFrame.new(5640, 11.6, -5362),
 	entranceCell = defaultVolcanoLayout.entranceCell,
 	vaultCell = defaultVolcanoLayout.vaultCell,
 	conduitCoreCell = vData.ConduitCoreCell,
@@ -357,7 +358,8 @@ MazeConfig.Mountain = {
 	cellSize = 18,
 	wallHeight = 14,
 	origin = Vector3.new(2985.0, 6.0, -4657.4),
-	entranceReturnCF = CFrame.new(3120, 9.5, -4374),
+	entranceReturnCF = CFrame.new(3120, 8.8, -4370),
+	deathRespawnCF = CFrame.new(3120, 8.8, -4370),
 	entranceCell = defaultMountainLayout.entranceCell,
 	vaultCell = defaultMountainLayout.vaultCell,
 	grid = defaultMountainLayout.grid,
@@ -504,6 +506,22 @@ function MazeConfig.applyLayout(kind: "Volcano" | "Mountain", layout: MazeGenera
 		MazeConfig.Mountain.DecoyChests = md.DecoyChests
 		MazeConfig.Mountain.PitCells = md.PitCells
 	end
+end
+
+function MazeConfig.detectMazeAtPos(pos: Vector3): ("Volcano" | "Mountain")?
+	local v = MazeConfig.Volcano
+	local vx0, vy0, vz0 = v.origin.X, v.origin.Y, v.origin.Z
+	local vx1, vz1 = vx0 + v.cols * v.cellSize, vz0 + v.rows * v.cellSize
+	if pos.X >= vx0 - 6 and pos.X <= vx1 + 6 and pos.Z >= vz0 - 6 and pos.Z <= vz1 + 28 and pos.Y >= vy0 - 14 and pos.Y <= vy0 + v.wallHeight + 10 then
+		return "Volcano"
+	end
+	local m = MazeConfig.Mountain
+	local mx0, my0, mz0 = m.origin.X, m.origin.Y, m.origin.Z
+	local mx1, mz1 = mx0 + m.cols * m.cellSize, mz0 + m.rows * m.cellSize
+	if pos.X >= mx0 - 6 and pos.X <= mx1 + 6 and pos.Z >= mz0 - 6 and pos.Z <= mz1 + 14 and pos.Y >= my0 - 14 and pos.Y <= my0 + m.wallHeight + 10 then
+		return "Mountain"
+	end
+	return nil
 end
 
 return MazeConfig

@@ -3099,7 +3099,7 @@ function BagController.mount(menusGui: ScreenGui)
 					Net.get("IslandQuickSell"):FireServer()
 				end)
 			elseif mode == "Offshore" then
-				EffectsController.playSound("Click")
+				EffectsController.playSound("UiClick")
 				Net.get("DeliverToChest"):FireServer()
 			elseif mode == "Market" then
 				RareSaleGuard.confirmOrExecute("StockAll", nil, function()

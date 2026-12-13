@@ -115,6 +115,9 @@ local REMOTE_NAMES = {
 	"MazeConduitSurge",
 	"MazeNpcEvent",
 	"MazeShiftWarning",
+	"ShipwrightBoatAction",
+	"ShipwrightBoatResult",
+	"WhirlpoolEyeDeath",
 }
 
 local Net = {}

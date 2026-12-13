@@ -3173,6 +3173,12 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			assert(vOk == true, "Volcano layout verify failed: " .. tostring(vErr))
 			assert(vLay.shortestPathLen >= 56, "Volcano shortestPathLen too short: " .. tostring(vLay.shortestPathLen))
 		end
+
+		-- 8. Entrance death respawn CFrames & shared MazeConfig.detectMazeAtPos
+		assert(typeof(MazeConfig.Volcano.deathRespawnCF) == "CFrame" and typeof(MazeConfig.Mountain.deathRespawnCF) == "CFrame")
+		assert(MazeConfig.detectMazeAtPos(Vector3.new(5640, 12, -5500)) == "Volcano")
+		assert(MazeConfig.detectMazeAtPos(Vector3.new(3120, 10, -4500)) == "Mountain")
+		assert(MazeConfig.detectMazeAtPos(Vector3.new(0, 6, 0)) == nil)
 	end)
 
 	test("Two-Phase Talk-First Chapters & Wind/Current Telemetry", function()
@@ -3253,7 +3259,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(#Waypoints.List >= 12, "Expected >= 12 Harbor & Messina Waypoints")
 		assert(Waypoints.ById.HarborShop ~= nil and Waypoints.ById.HarbormasterBarnaby ~= nil, "Core Waypoints missing")
 
-		for _, key in ipairs({ "Day", "Night", "Storm", "OpenSea", "Messina", "Maze" }) do
+		for _, key in ipairs({ "Day", "Night", "Storm", "OpenSea", "Messina", "MessinaSea", "Maze", "MountainMaze", "VolcanoMaze", "MazeEntrance" }) do
 			local list = AudioConfig.Playlists[key]
 			assert(type(list) == "table" and #list >= 2, "Playlist " .. key .. " must have >= 2 tracks")
 		end
@@ -3262,6 +3268,14 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(#AudioConfig.Playlists.Storm >= 4, "Storm playlist must have >= 4 tracks")
 		assert(#AudioConfig.Playlists.OpenSea >= 4, "OpenSea playlist must have >= 4 tracks")
 		assert(#AudioConfig.Playlists.Messina >= 3, "Messina playlist must have >= 3 tracks")
+		assert(#AudioConfig.Playlists.MessinaSea >= 3, "MessinaSea playlist must have >= 3 tracks")
+		assert(AudioConfig.Playlists.MessinaSea[1].id == "rbxassetid://9043602056", "MessinaSea Track 1 must be Ghost Ship")
+		for _, tr in ipairs(AudioConfig.Playlists.Messina) do
+			assert(tr.id ~= "rbxassetid://9043602056", "Ghost Ship must NOT play on foot in Messina")
+		end
+		for _, tr in ipairs(AudioConfig.Playlists.Maze) do
+			assert(tr.id ~= "rbxassetid://9043602056", "Ghost Ship must NOT be in Maze playlist")
+		end
 
 		local uniqueTrackIds: { [string]: boolean } = {}
 		local uniqueCount = 0
@@ -3273,10 +3287,59 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 				end
 			end
 		end
-		assert(uniqueCount >= 21, "Expected >= 21 unique verified music tracks, got " .. tostring(uniqueCount))
+		assert(uniqueCount >= 28, "Expected >= 28 unique verified music tracks, got " .. tostring(uniqueCount))
 
 		local CoralLagoonBasin = require(Shared.Util.PropModels.CoralLagoonBasin)
 		assert(type(CoralLagoonBasin.ensure) == "function", "CoralLagoonBasin.ensure must exist")
+	end)
+
+	-- 24. Plan v4: MazeGenerator Finale Seal & Safe Reserves, Shipwrights, Dynamic Travel Stations & 5s Whirlpool Eye
+	runTest("Plan v4: MazeGenerator Seal, Shipwrights, Stations & Whirlpool Eye", function()
+		local MazeGenerator = require(Shared.Util.MazeGenerator)
+		local Shipwrights = require(Shared.Config.Shipwrights)
+		local Stations = require(Shared.Config.Stations)
+		local StationDiorama = require(Shared.Util.PropModels.StationDiorama)
+		local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
+		local ZonesConfig = require(Shared.Config.Zones)
+
+		-- Volcano finale bypass (5,3) must be sealed '#' and Maze still solvable from Entrance to Vault
+		local vLayout = MazeGenerator.generate("Volcano", 101)
+		assert(vLayout ~= nil, "Volcano layout must generate")
+		assert(string.sub(vLayout.grid[3], 5, 5) == "#", "Volcano finale center bypass (5,3) must be sealed '#'")
+		local vPath = MazeGenerator.findPath(vLayout.grid, vLayout.entranceCell, vLayout.vaultCell, nil)
+		assert(vPath ~= nil and #vPath >= 56, "Volcano Maze must remain solvable through Twin Fork")
+
+		-- Mountain GreedyBacktrackCell must be off boulder rows (row 12 / row 4)
+		local mLayout = MazeGenerator.generate("Mountain", 202)
+		assert(mLayout ~= nil and mLayout.mountain ~= nil, "Mountain layout must generate")
+		assert(mLayout.mountain.GreedyBacktrackCell.row ~= 12 and mLayout.mountain.GreedyBacktrackCell.row ~= 4, "GreedyBacktrackCell must not sit on boulder tracks")
+
+		-- All 3 Messina Shipwright docks have >= 3 berthSlots inside WhirlpoolMath calm pockets
+		assert(#Shipwrights.List == 3, "Expected 3 Messina Shipwright docks")
+		for _, dock in ipairs(Shipwrights.List) do
+			assert(#dock.berthSlots >= 3, dock.id .. " must have >= 3 berthSlots")
+			for _, cf in ipairs(dock.berthSlots) do
+				local w = WhirlpoolMath.sampleOceanWave(cf.Position, 0)
+				assert(w.pierCalmMask <= 0.25, dock.id .. " berthSlot must sit inside calm pocket")
+			end
+		end
+
+		-- Dynamic Travel Stations & 3D Dioramas
+		assert(Stations.resolveRegion(Vector3.new(0, 6, 0)) == "Harbor", "Harbor region check")
+		assert(Stations.resolveRegion(Vector3.new(3800, 6, -4000)) == "Messina", "Messina region check")
+		for _, id in ipairs({ "CapoPeloroDock", "AeolianPier", "CalabriaPier" }) do
+			local st = Stations.ById[id]
+			assert(st ~= nil and st.minLevel == 12 and st.requiresDiscovery == true, id .. " must require Lv.12 & discovery")
+			local m = StationDiorama.build(id)
+			assert(m ~= nil, "StationDiorama.build failed for " .. id)
+			m:Destroy()
+		end
+
+		-- WhirlpoolMath inVortexEye triggers for ALL boats (even resistance=1.0) at vortex core while insideEye stays false
+		local v0 = ZonesConfig.MessinaStraits.Whirlpools[1]
+		local resRoyal = WhirlpoolMath.computeCurrentForce(Vector3.new(v0.x, 0.85, v0.z), "RoyalSchooner", false, 0)
+		assert(resRoyal.inVortexEye == true, "inVortexEye must be true at vortex center for RoyalSchooner")
+		assert(resRoyal.insideEye == false, "insideEye must stay false for high-resistance RoyalSchooner")
 	end)
 
 	return {

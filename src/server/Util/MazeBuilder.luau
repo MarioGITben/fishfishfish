@@ -82,8 +82,9 @@ local function tagMazeLight(pl: PointLight, mazeId: string)
 	CollectionService:AddTag(pl, "MazeLight")
 end
 
-local function applyGrainTexture(p: BasePart, color: Color3, transparency: number, studsPerTile: number)
-	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right, Enum.NormalId.Top }) do
+local function applyGrainTexture(p: BasePart, color: Color3, transparency: number, studsPerTile: number, faces: { Enum.NormalId }?)
+	local list = faces or { Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right, Enum.NormalId.Top }
+	for _, face in ipairs(list) do
 		local tex = Instance.new("Texture")
 		tex.Face = face
 		tex.Texture = STONE_TEX_ID
@@ -224,22 +225,24 @@ local function buildOuterPerimeterShell(container: Instance, cfg: any, wallCol: 
 	local shellY = origin.Y + (wh * 0.5) + 1.0
 	local entCol = cfg.entranceCell.col
 
-	-- North, West, East 8-stud solid perimeter walls
-	mkBlock(container, "OuterShell_N", Vector3.new(totalW + 16, shellH, 8), CFrame.new(origin.X + totalW * 0.5, shellY, origin.Z - 4), wallCol, wallMat, true)
-	mkBlock(container, "OuterShell_W", Vector3.new(8, shellH, totalD + 16), CFrame.new(origin.X - 4, shellY, origin.Z + totalD * 0.5), wallCol, wallMat, true)
-	mkBlock(container, "OuterShell_E", Vector3.new(8, shellH, totalD + 16), CFrame.new(origin.X + totalW + 4, shellY, origin.Z + totalD * 0.5), wallCol, wallMat, true)
+	-- North, West, East 8-stud solid perimeter walls (mitered corners & -0.06 st top clearance below MazeCeiling)
+	local miterShellH = shellH - 0.12
+	local miterShellY = shellY - 0.06
+	mkBlock(container, "OuterShell_N", Vector3.new(totalW + 16, miterShellH, 8), CFrame.new(origin.X + totalW * 0.5, miterShellY, origin.Z - 4), wallCol, wallMat, true)
+	mkBlock(container, "OuterShell_W", Vector3.new(8, miterShellH, totalD), CFrame.new(origin.X - 4, miterShellY, origin.Z + totalD * 0.5), wallCol, wallMat, true)
+	mkBlock(container, "OuterShell_E", Vector3.new(8, miterShellH, totalD), CFrame.new(origin.X + totalW + 4, miterShellY, origin.Z + totalD * 0.5), wallCol, wallMat, true)
 
 	-- South perimeter split around Entrance cell
 	local leftW = (entCol - 1) * cs
 	if leftW > 0 then
-		mkBlock(container, "OuterShell_SW", Vector3.new(leftW + 8, shellH, 8), CFrame.new(origin.X + leftW * 0.5 - 4, shellY, origin.Z + totalD + 4), wallCol, wallMat, true)
+		mkBlock(container, "OuterShell_SW", Vector3.new(leftW + 8, miterShellH, 8), CFrame.new(origin.X + leftW * 0.5 - 4, miterShellY, origin.Z + totalD + 4), wallCol, wallMat, true)
 	end
 	local rightW = (cfg.cols - entCol) * cs
 	if rightW > 0 then
-		mkBlock(container, "OuterShell_SE", Vector3.new(rightW + 8, shellH, 8), CFrame.new(origin.X + totalW - rightW * 0.5 + 4, shellY, origin.Z + totalD + 4), wallCol, wallMat, true)
+		mkBlock(container, "OuterShell_SE", Vector3.new(rightW + 8, miterShellH, 8), CFrame.new(origin.X + totalW - rightW * 0.5 + 4, miterShellY, origin.Z + totalD + 4), wallCol, wallMat, true)
 	end
-	-- Top lintel above entrance
-	mkBlock(container, "OuterShell_EntranceLintel", Vector3.new(cs + 4, 8, 8), CFrame.new(origin.X + (entCol - 0.5) * cs, origin.Y + wh + 4, origin.Z + totalD + 4), wallCol, wallMat, true)
+	-- Top lintel above entrance (+0.06 st clearance above MazeCeiling bottom & inset width)
+	mkBlock(container, "OuterShell_EntranceLintel", Vector3.new(cs - 0.12, 7.88, 8), CFrame.new(origin.X + (entCol - 0.5) * cs, origin.Y + wh + 4.06, origin.Z + totalD + 4), wallCol, wallMat, true)
 end
 
 local function buildGridWallsAndFloors(
@@ -278,7 +281,7 @@ local function buildGridWallsAndFloors(
 		local x = origin.X + (rect.c1 - 1) * cs + w * 0.5
 		local z = origin.Z + (rect.r1 - 1) * cs + d * 0.5
 		local fSlab = mkBlock(container, "MazeFloor_" .. idx, Vector3.new(w, 2.0, d), CFrame.new(x, origin.Y - 1.0, z), floorCol, floorMat, true)
-		applyGrainTexture(fSlab, texCol, texTrans, 12)
+		applyGrainTexture(fSlab, texCol, texTrans, 12, { Enum.NormalId.Top })
 	end
 
 	-- Merged Interior Wall blocks
@@ -292,7 +295,7 @@ local function buildGridWallsAndFloors(
 		local x = origin.X + (rect.c1 - 1) * cs + w * 0.5
 		local z = origin.Z + (rect.r1 - 1) * cs + d * 0.5
 		local wall = mkBlock(container, "MazeWall_" .. idx, Vector3.new(w, wh, d), CFrame.new(x, origin.Y + wh * 0.5, z), wallCol, wallMat, true)
-		applyGrainTexture(wall, texCol, texTrans, 10)
+		applyGrainTexture(wall, texCol, texTrans, 10, { Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right })
 	end
 
 	-- Spaced Volcano ceiling ember sconces (every 6th open cell, MazeLight culled outside maze)
@@ -345,13 +348,16 @@ local function buildGateDoor(
 	local ew = isCorridorEastWest(cfg, gateDef.cell.col, gateDef.cell.row)
 	local closedCF = if ew then CFrame.new(pos) * CFrame.Angles(0, math.rad(90), 0) else CFrame.new(pos)
 
-	local door = mkBlock(parent, "MazeDoor_" .. gateDef.id, Vector3.new(cs + 0.8, wh + 0.4, 2.4), closedCF, doorColor, Enum.Material.Slate, true)
+	local door = mkBlock(parent, "MazeDoor_" .. gateDef.id, Vector3.new(cs - 0.10, wh - 0.08, 2.4), closedCF, doorColor, Enum.Material.Slate, true)
 	door:SetAttribute("MazeId", mazeId)
 	door:SetAttribute("GateId", gateDef.id)
 	door:SetAttribute("ClosedY", closedCF.Position.Y)
-	door:SetAttribute("OpenY", closedCF.Position.Y - (wh - 0.5))
+	door:SetAttribute("OpenY", closedCF.Position.Y - wh - 1.2)
+	CollectionService:AddTag(door, "MazeDoor")
 
-	mkBlock(door, "DoorRune", Vector3.new(cs * 0.55, 1.1, 2.55), closedCF * CFrame.new(0, -1.2, 0), trimColor, Enum.Material.Neon, false)
+	local rune = mkBlock(door, "DoorRune", Vector3.new(cs * 0.55, 1.1, 2.55), closedCF * CFrame.new(0, -1.2, 0), trimColor, Enum.Material.Neon, false)
+	rune:SetAttribute("ClosedY", closedCF.Position.Y - 1.2)
+	rune:SetAttribute("OpenY", closedCF.Position.Y - wh - 2.4)
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "MazeGatePrompt_" .. gateDef.id
@@ -376,11 +382,12 @@ local function buildPitShaft(parent: Instance, name: string, pos: Vector3, cs: n
 	local wallCol = if kind == "Volcano" then Color3.fromRGB(28, 22, 26) else Color3.fromRGB(92, 104, 118)
 	local depth = 10.0
 	local half = cs * 0.5
-	-- 4 pit shaft walls from Y down to Y - 10
-	mkBlock(parent, name .. "_N", Vector3.new(cs, depth, 1.0), CFrame.new(pos.X, pos.Y - depth * 0.5, pos.Z - half + 0.5), wallCol, Enum.Material.Basalt, true)
-	mkBlock(parent, name .. "_S", Vector3.new(cs, depth, 1.0), CFrame.new(pos.X, pos.Y - depth * 0.5, pos.Z + half - 0.5), wallCol, Enum.Material.Basalt, true)
-	mkBlock(parent, name .. "_W", Vector3.new(1.0, depth, cs), CFrame.new(pos.X - half + 0.5, pos.Y - depth * 0.5, pos.Z), wallCol, Enum.Material.Basalt, true)
-	mkBlock(parent, name .. "_E", Vector3.new(1.0, depth, cs), CFrame.new(pos.X + half - 0.5, pos.Y - depth * 0.5, pos.Z), wallCol, Enum.Material.Basalt, true)
+	-- 4 mitered pit shaft walls (-0.06 st below floor top to prevent rim Z-fighting)
+	local rimY = pos.Y - depth * 0.5 - 0.06
+	mkBlock(parent, name .. "_N", Vector3.new(cs, depth, 1.0), CFrame.new(pos.X, rimY, pos.Z - half + 0.5), wallCol, Enum.Material.Basalt, true)
+	mkBlock(parent, name .. "_S", Vector3.new(cs, depth, 1.0), CFrame.new(pos.X, rimY, pos.Z + half - 0.5), wallCol, Enum.Material.Basalt, true)
+	mkBlock(parent, name .. "_W", Vector3.new(1.0, depth, cs - 2.0), CFrame.new(pos.X - half + 0.5, rimY, pos.Z), wallCol, Enum.Material.Basalt, true)
+	mkBlock(parent, name .. "_E", Vector3.new(1.0, depth, cs - 2.0), CFrame.new(pos.X + half - 0.5, rimY, pos.Z), wallCol, Enum.Material.Basalt, true)
 
 	local bottomCol = if kind == "Volcano" then Color3.fromRGB(255, 84, 18) else Color3.fromRGB(196, 232, 248)
 	local bottomMat = if kind == "Volcano" then Enum.Material.CrackedLava else Enum.Material.Snow
@@ -433,12 +440,12 @@ function MazeBuilder.buildVolcano(out: BuiltMazeData): Folder?
 		0.72
 	)
 
-	-- Entrance Vestibule Collar sealing Z=-5374..-5369 into VolcanoEntryTunnel
+	-- Entrance Vestibule Collar sealing Z=-5373.9..-5368.9 into VolcanoEntryTunnel (0.06 st clear of MazeFloor/OuterShell)
 	local entPos = MazeConfig.cellToWorld(vCfg.origin, vCfg.cellSize, vCfg.entranceCell.col, vCfg.entranceCell.row, 0)
-	mkBlock(vFolder, "VestibuleFloor", Vector3.new(vCfg.cellSize + 4, 2.0, 6.0), CFrame.new(entPos.X, vCfg.origin.Y - 1.0, -5372.0), Color3.fromRGB(28, 26, 32), Enum.Material.Slate, true)
-	mkBlock(vFolder, "VestibuleCeil", Vector3.new(vCfg.cellSize + 8, 4.0, 6.0), CFrame.new(entPos.X, vCfg.origin.Y + vCfg.wallHeight + 1.5, -5372.0), Color3.fromRGB(22, 20, 26), Enum.Material.Basalt, true)
-	mkBlock(vFolder, "VestibuleCheekL", Vector3.new(3.0, vCfg.wallHeight + 4, 6.0), CFrame.new(entPos.X - vCfg.cellSize * 0.5 - 1.5, vCfg.origin.Y + vCfg.wallHeight * 0.5, -5372.0), Color3.fromRGB(36, 32, 38), Enum.Material.Basalt, true)
-	mkBlock(vFolder, "VestibuleCheekR", Vector3.new(3.0, vCfg.wallHeight + 4, 6.0), CFrame.new(entPos.X + vCfg.cellSize * 0.5 + 1.5, vCfg.origin.Y + vCfg.wallHeight * 0.5, -5372.0), Color3.fromRGB(36, 32, 38), Enum.Material.Basalt, true)
+	mkBlock(vFolder, "VestibuleFloor", Vector3.new(vCfg.cellSize - 0.12, 2.0, 5.0), CFrame.new(entPos.X, vCfg.origin.Y - 1.0, -5371.4), Color3.fromRGB(28, 26, 32), Enum.Material.Slate, true)
+	mkBlock(vFolder, "VestibuleCeil", Vector3.new(vCfg.cellSize + 7.8, 3.8, 5.0), CFrame.new(entPos.X, vCfg.origin.Y + vCfg.wallHeight + 1.9, -5371.4), Color3.fromRGB(22, 20, 26), Enum.Material.Basalt, true)
+	mkBlock(vFolder, "VestibuleCheekL", Vector3.new(3.0, vCfg.wallHeight + 3.8, 5.0), CFrame.new(entPos.X - vCfg.cellSize * 0.5 - 1.56, vCfg.origin.Y + vCfg.wallHeight * 0.5, -5371.4), Color3.fromRGB(36, 32, 38), Enum.Material.Basalt, true)
+	mkBlock(vFolder, "VestibuleCheekR", Vector3.new(3.0, vCfg.wallHeight + 3.8, 5.0), CFrame.new(entPos.X + vCfg.cellSize * 0.5 + 1.56, vCfg.origin.Y + vCfg.wallHeight * 0.5, -5371.4), Color3.fromRGB(36, 32, 38), Enum.Material.Basalt, true)
 
 	-- Central Conduit Core
 	local corePos = MazeConfig.cellToWorld(vCfg.origin, vCfg.cellSize, vCfg.conduitCoreCell.col, vCfg.conduitCoreCell.row, 0)
@@ -487,12 +494,18 @@ function MazeBuilder.buildVolcano(out: BuiltMazeData): Folder?
 	}
 	for _, spec in ipairs(forkDefs) do
 		local dPos = MazeConfig.cellToWorld(vCfg.origin, vCfg.cellSize, spec.doorCell.col, spec.doorCell.row, vCfg.wallHeight * 0.5)
-		local dPart = mkBlock(vFolder, "FinaleForkDoor_" .. spec.side, Vector3.new(vCfg.cellSize + 0.8, vCfg.wallHeight + 0.4, 2.2), CFrame.new(dPos) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(56, 36, 36), Enum.Material.Slate, true)
+		local forkCF = CFrame.new(dPos) * CFrame.Angles(0, math.rad(90), 0)
+		local dPart = mkBlock(vFolder, "FinaleForkDoor_" .. spec.side, Vector3.new(vCfg.cellSize - 0.10, vCfg.wallHeight - 0.08, 2.2), forkCF, Color3.fromRGB(56, 36, 36), Enum.Material.Slate, true)
 		dPart:SetAttribute("MazeId", "Volcano")
 		dPart:SetAttribute("GateId", "Volcano_TTT")
 		dPart:SetAttribute("ClosedY", dPos.Y)
-		dPart:SetAttribute("OpenY", dPos.Y - (vCfg.wallHeight - 0.5))
+		dPart:SetAttribute("OpenY", dPos.Y - vCfg.wallHeight - 1.2)
 		dPart:SetAttribute("ForkSide", spec.side)
+		CollectionService:AddTag(dPart, "MazeDoor")
+
+		local forkRune = mkBlock(dPart, "DoorRune", Vector3.new(vCfg.cellSize * 0.55, 1.1, 2.36), forkCF * CFrame.new(0, -1.2, 0), Color3.fromRGB(255, 128, 48), Enum.Material.Neon, false)
+		forkRune:SetAttribute("ClosedY", dPos.Y - 1.2)
+		forkRune:SetAttribute("OpenY", dPos.Y - vCfg.wallHeight - 2.4)
 
 		local pitPos = MazeConfig.cellToWorld(vCfg.origin, vCfg.cellSize, spec.lavaCell.col, spec.lavaCell.row, 0)
 		local pitSensor = buildPitShaft(vFolder, "FinaleLavaPit_" .. spec.side, pitPos, vCfg.cellSize, "Volcano")
@@ -632,12 +645,12 @@ function MazeBuilder.buildMountain(out: BuiltMazeData): Folder?
 		0.74
 	)
 
-	-- Entrance Vestibule Collar sealing Z=-4387.4..-4381 into SicilyFramedEntrance (X=3120)
+	-- Entrance Vestibule Collar sealing Z=-4387.3..-4380.9 into SicilyFramedEntrance (0.06 st clear of MazeFloor/OuterShell)
 	local entPos = MazeConfig.cellToWorld(mCfg.origin, mCfg.cellSize, mCfg.entranceCell.col, mCfg.entranceCell.row, 0)
-	mkBlock(mFolder, "VestibuleFloor", Vector3.new(24.0, 2.0, 7.0), CFrame.new(entPos.X, mCfg.origin.Y - 1.0, -4384.4), Color3.fromRGB(96, 108, 102), Enum.Material.Cobblestone, true)
-	mkBlock(mFolder, "VestibuleCeil", Vector3.new(28.0, 4.0, 7.0), CFrame.new(entPos.X, mCfg.origin.Y + mCfg.wallHeight + 1.5, -4384.4), Color3.fromRGB(78, 86, 98), Enum.Material.Limestone, true)
-	mkBlock(mFolder, "VestibuleCheekL", Vector3.new(4.0, mCfg.wallHeight + 4, 7.0), CFrame.new(entPos.X - mCfg.cellSize * 0.5 - 2.0, mCfg.origin.Y + mCfg.wallHeight * 0.5, -4384.4), Color3.fromRGB(114, 122, 134), Enum.Material.Limestone, true)
-	mkBlock(mFolder, "VestibuleCheekR", Vector3.new(4.0, mCfg.wallHeight + 4, 7.0), CFrame.new(entPos.X + mCfg.cellSize * 0.5 + 2.0, mCfg.origin.Y + mCfg.wallHeight * 0.5, -4384.4), Color3.fromRGB(114, 122, 134), Enum.Material.Limestone, true)
+	mkBlock(mFolder, "VestibuleFloor", Vector3.new(mCfg.cellSize - 0.12, 2.0, 6.4), CFrame.new(entPos.X, mCfg.origin.Y - 1.0, -4384.1), Color3.fromRGB(96, 108, 102), Enum.Material.Cobblestone, true)
+	mkBlock(mFolder, "VestibuleCeil", Vector3.new(27.8, 3.8, 6.4), CFrame.new(entPos.X, mCfg.origin.Y + mCfg.wallHeight + 1.9, -4384.1), Color3.fromRGB(78, 86, 98), Enum.Material.Limestone, true)
+	mkBlock(mFolder, "VestibuleCheekL", Vector3.new(4.0, mCfg.wallHeight + 3.8, 6.4), CFrame.new(entPos.X - mCfg.cellSize * 0.5 - 2.06, mCfg.origin.Y + mCfg.wallHeight * 0.5, -4384.1), Color3.fromRGB(114, 122, 134), Enum.Material.Limestone, true)
+	mkBlock(mFolder, "VestibuleCheekR", Vector3.new(4.0, mCfg.wallHeight + 3.8, 6.4), CFrame.new(entPos.X + mCfg.cellSize * 0.5 + 2.06, mCfg.origin.Y + mCfg.wallHeight * 0.5, -4384.1), Color3.fromRGB(114, 122, 134), Enum.Material.Limestone, true)
 
 	local mEntryPos = MazeConfig.cellToWorld(mCfg.origin, mCfg.cellSize, mCfg.entranceCell.col, mCfg.entranceCell.row - 1, 0)
 	MazeProps.buildEntranceLoreTablet(CFrame.new(mEntryPos + Vector3.new(-4.8, 0, 2.5)), "Mountain", mFolder)
@@ -679,18 +692,18 @@ function MazeBuilder.buildMountain(out: BuiltMazeData): Folder?
 		table.insert(out.windVents, { id = wv.id, pos = wPos, dir = wv.dir })
 	end
 
-	-- Stealth Pressure-Plate Dart Traps (stone-blended slate tone instead of bright neon!)
+	-- Stealth Pressure-Plate Dart Traps (0.05 st clear above MazeFloor)
 	for _, dp in ipairs(mCfg.DartPlates) do
-		local dPos = MazeConfig.cellToWorld(mCfg.origin, mCfg.cellSize, dp.cell.col, dp.cell.row, 0.08)
+		local dPos = MazeConfig.cellToWorld(mCfg.origin, mCfg.cellSize, dp.cell.col, dp.cell.row, 0.13)
 		local plate = mkBlock(mFolder, "DartPlate_" .. dp.id, Vector3.new(8.5, 0.16, 8.5), CFrame.new(dPos), Color3.fromRGB(134, 120, 110), Enum.Material.Slate, false)
 		plate.CanTouch = true
 		local pushPos = MazeConfig.cellToWorld(mCfg.origin, mCfg.cellSize, dp.pushBackCell.col, dp.pushBackCell.row, 3.0)
 		table.insert(out.dartPlates, { id = dp.id, sensor = plate, pushBackPos = pushPos })
 	end
 
-	-- Slick Frost Patches
+	-- Slick Frost Patches (0.05 st clear above MazeFloor)
 	for _, fp in ipairs(mCfg.FrostPatches) do
-		local fPos = MazeConfig.cellToWorld(mCfg.origin, mCfg.cellSize, fp.cell.col, fp.cell.row, 0.08)
+		local fPos = MazeConfig.cellToWorld(mCfg.origin, mCfg.cellSize, fp.cell.col, fp.cell.row, 0.13)
 		local frost = mkBlock(mFolder, "FrostPatch_" .. fp.id, Vector3.new(mCfg.cellSize - 2.0, 0.16, mCfg.cellSize - 2.0), CFrame.new(fPos), Color3.fromRGB(168, 232, 248), Enum.Material.Glacier, false)
 		frost.CanTouch = true
 		frost:SetAttribute("IsFrostPatch", true)

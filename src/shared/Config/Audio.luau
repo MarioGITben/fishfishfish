@@ -28,7 +28,11 @@ AudioConfig.PlaylistZoneLabels = {
 	Storm = "Storm Shelter",
 	OpenSea = "Open Ocean",
 	Messina = "Messina Straits",
+	MessinaSea = "Charybdis Strait",
 	Maze = "Ancient Cavern",
+	MountainMaze = "Frost Labyrinth",
+	VolcanoMaze = "Caldera Abyss",
+	MazeEntrance = "Ancient Threshold",
 }
 
 AudioConfig.Playlists = {
@@ -60,12 +64,32 @@ AudioConfig.Playlists = {
 	},
 	Messina = {
 		{ id = "rbxassetid://1841508608", title = "Santa Lucia (Messina Harbor)", volume = 0.23 },
-		{ id = "rbxassetid://9043602056", title = "Ghost Ship (Charybdis Strait)", volume = 0.21 },
 		{ id = "rbxassetid://9044847725", title = "Midsommarvals (Messina Breeze)", volume = 0.21 },
+		{ id = "rbxassetid://1845917423", title = "Minho Verde (Sicilian Shore)", volume = 0.21 },
+	},
+	MessinaSea = {
+		{ id = "rbxassetid://9043602056", title = "Ghost Ship (Charybdis Strait)", volume = 0.22 },
+		{ id = "rbxassetid://1845248117", title = "The Surge Of The Sea (Strait)", volume = 0.22 },
+		{ id = "rbxassetid://1846800656", title = "Flight Of The Corsairs (Messina)", volume = 0.21 },
 	},
 	Maze = {
 		{ id = "rbxassetid://9043169852", title = "Defy the Impossible (Trial)", volume = 0.22 },
-		{ id = "rbxassetid://9043602056", title = "Ghost Ship (Cavern Echo)", volume = 0.20 },
+		{ id = "rbxassetid://9040211246", title = "Simmering Menace (Cavern)", volume = 0.20 },
+	},
+	MountainMaze = {
+		{ id = "rbxassetid://129209916975143", title = "Breeze Through Frosted Branches", volume = 0.22 },
+		{ id = "rbxassetid://91587908006120", title = "Drift Beneath (Ice Cavern)", volume = 0.21 },
+		{ id = "rbxassetid://114642820109721", title = "Mist Over the Lake", volume = 0.21 },
+	},
+	VolcanoMaze = {
+		{ id = "rbxassetid://9040211246", title = "Simmering Menace (Caldera)", volume = 0.22 },
+		{ id = "rbxassetid://9039689747", title = "Invisible Threat (Deep Magma)", volume = 0.22 },
+		{ id = "rbxassetid://9043169852", title = "Defy the Impossible (Volcano Trial)", volume = 0.21 },
+	},
+	MazeEntrance = {
+		{ id = "rbxassetid://118277475533318", title = "Shadows in the Moonlight", volume = 0.22 },
+		{ id = "rbxassetid://91020448846549", title = "Secret of the Silence", volume = 0.21 },
+		{ id = "rbxassetid://103670885260981", title = "Twilight Harmony (Threshold)", volume = 0.20 },
 	},
 } :: { [string]: { MusicTrack } }
 
