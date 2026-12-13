@@ -467,7 +467,7 @@ return {
 				price = 2500,
 				pearlCost = 1,
 				isRobux = false,
-				description = "In-game idle automation: Auto-Stocks bucket fish & Auto-Collects stall cash straight to Wallet for 1h!",
+				description = "In-game idle Auto-Stock & Auto-Collect Cash straight to Wallet for 1h (Limit: 1/day, non-stacking).",
 			},
 			{
 				id = "AutoCollect4h",
@@ -477,7 +477,7 @@ return {
 				price = 8500,
 				pearlCost = 3,
 				isRobux = false,
-				description = "Great value! In-game idle Auto-Stock & Auto-Collect Cash straight to Wallet for 4 hours (stacks up to 12h).",
+				description = "In-game idle Auto-Stock & Auto-Collect Cash straight to Wallet for 4h (Limit: 1/day, non-stacking).",
 			},
 			{
 				id = "AutoCollect12h",
@@ -495,14 +495,15 @@ return {
 			byId[p.id] = p
 		end
 		return {
-			maxDurationSeconds = 12 * 3600, -- Hard 12-hour ceiling (43,200s)
-			minAddBufferSeconds = 900, -- Prevent wasted buys when within 15m of the 12h cap
+			maxDurationSeconds = 12 * 3600, -- Hard 12-hour ceiling (43,200s) for Robux refills
+			minAddBufferSeconds = 900, -- Prevent wasted Robux buys when within 15m of the 12h cap
+			dailyPerPackLimit = 1,
 			Packs = packs,
 			ById = byId,
 		}
 	end)(),
 
-	-- Timed 2x Cash Boost (sold EXCLUSIVELY at your plot's Harbor Quartermaster Merchant with Coins + Pearls, stackable up to 3h cap!)
+	-- Timed 2x Cash Boost (sold EXCLUSIVELY at your plot's Harbor Quartermaster Merchant with Coins + Pearls, 1/day non-stacking!)
 	DoubleCashPasses = (function()
 		local packs = {
 			{
@@ -512,7 +513,7 @@ return {
 				durationSeconds = 3600,
 				price = 20000,
 				pearlCost = 6,
-				description = "Sold exclusively by your Harbor Quartermaster! Doubles (2×) all fish sale payouts for 1 hour (stacks up to 3h).",
+				description = "Sold exclusively by your Harbor Quartermaster! Doubles (2×) all fish sale payouts for 1 hour (Limit: 1/day, non-stacking).",
 			},
 		}
 		local byId: { [string]: any } = {}
@@ -521,8 +522,9 @@ return {
 		end
 		return {
 			multiplier = 2.0,
-			maxDurationSeconds = 3 * 3600, -- Hard 3-hour stackable limit (10,800s)
-			minAddBufferSeconds = 600, -- Prevent wasted buys when within 10m of the 3h cap
+			maxDurationSeconds = 1 * 3600, -- Non-stacking 1-hour duration (3,600s)
+			minAddBufferSeconds = 0,
+			dailyPerPackLimit = 1,
 			Packs = packs,
 			ById = byId,
 		}

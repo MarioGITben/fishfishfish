@@ -27,6 +27,7 @@ local NetsConfig = require(Shared.Config.Nets)
 local HarborConfig = require(Shared.Config.Harbor)
 local MonetizationConfig = require(Shared.Config.Monetization)
 local Progression = require(Shared.Config.Progression)
+local QuestConfig = require(Shared.Config.Quest)
 local Format = require(Shared.Util.Format)
 local ShopPreviewBuilder = require(Shared.Util.ShopPreviewBuilder)
 
@@ -99,11 +100,11 @@ local TAB_META: { [string]: { badge: string, banner: string } } = {
 	},
 	AutoCollect = {
 		badge = "Quartermaster • Auto-Idle",
-		banner = "Timed Auto-Idle Boosts automate stocking & cash collection while you fish in-game (stacks up to 12h)!",
+		banner = "Buy each Cash+Pearl Auto-Idle Boost once per day (non-stacking), or grab the 12-Hour Robux Boost anytime!",
 	},
 	DoubleCash = {
 		badge = "Quartermaster • 2× Cash",
-		banner = "Grab the Permanent 2× Cash Pass (∞) or stack a 1-Hour 2× Cash Boost at your Quartermaster!",
+		banner = "Unlock Permanent 2× Cash (∞), or claim 1 Daily 1-Hour 2× Cash Boost (non-stacking)!",
 	},
 	DoubleXp = {
 		badge = "Quartermaster • 2× EXP",
@@ -451,6 +452,8 @@ local function computeSignature(state: any): string
 	local autoRem = math.max(0, math.floor((tonumber(state.autoCollectExpiresAt) or 0) - os.time()))
 	local dblRem = math.max(0, math.floor((tonumber(state.doubleCashExpiresAt) or 0) - os.time()))
 	local vipRem = math.max(0, MonetizationConfig.CallVipCooldownSeconds - (os.time() - (tonumber(state.lastVipCall) or 0)))
+	local dailyMap = if type(state.dailyBoostPurchaseDays) == "table" then state.dailyBoostPurchaseDays else {}
+	local todayKey = QuestConfig.getDailyMissionDayKey(tonumber(state.serverTime) or os.time())
 	return table.concat({
 		activeTab,
 		if bagsOnlyMode then "QM" else "SHOP",
@@ -468,6 +471,10 @@ local function computeSignature(state: any): string
 		tostring(math.floor(dblRem / 30)),
 		tostring(state.hasDoubleCashPass == true),
 		tostring(state.hasDoubleXpPass == true),
+		tostring(todayKey),
+		tostring(dailyMap.AutoCollect1h or 0),
+		tostring(dailyMap.AutoCollect4h or 0),
+		tostring(dailyMap.DoubleCash1h or 0),
 		tostring(productInfoRevision),
 		tostring(vipRem),
 	}, "|")
@@ -1072,10 +1079,18 @@ local function buildItemsForTab(state: any, tabId: string): { ShopItemData }
 					end,
 				})
 			else
-				local canAfford = lvlUnlocked and (not atMaxCap) and money >= pack.price and pearls >= pack.pearlCost
+				local nowRef = tonumber(state.serverTime) or os.time()
+				local todayKey = QuestConfig.getDailyMissionDayKey(nowRef)
+				local dailyMap = if type(state.dailyBoostPurchaseDays) == "table" then state.dailyBoostPurchaseDays else {}
+				local usedToday = (math.floor(tonumber(dailyMap[pack.id]) or 0) == todayKey)
+				local isActive = (remSec > 0)
+				local resetStr = Format.duration(QuestConfig.getSecondsUntilDailyMissionReset(nowRef))
+				local activeStr = string.format("%dh %02dm", math.floor(remSec / 3600), math.floor((remSec % 3600) / 60))
+				local canAfford = lvlUnlocked and (not usedToday) and (not isActive) and money >= pack.price and pearls >= pack.pearlCost
 				local sub = if not lvlUnlocked
 					then string.format("Requires Level %d (You: Lv.%d)", reqLvl, playerLevel)
-					elseif atMaxCap then string.format("Already maxed at %dh 00m!", maxHrs)
+					elseif usedToday then string.format("Used today (1/day) — resets in %s! Try another tier once idle, or grab the 12h Robux Boost!", resetStr)
+					elseif isActive then "Wait for your current Auto-Idle Boost to finish before activating this Cash boost!"
 					else pack.description
 				table.insert(items, {
 					key = "Auto_" .. pack.id,
@@ -1083,23 +1098,23 @@ local function buildItemsForTab(state: any, tabId: string): { ShopItemData }
 					itemId = pack.id,
 					title = pack.displayName,
 					subtitle = sub,
-					badgeText = if not lvlUnlocked then ("LV. " .. tostring(reqLvl)) elseif atMaxCap then (tostring(maxHrs) .. "H MAX") else (Format.money(pack.price) .. "\n+" .. tostring(pack.pearlCost) .. " Pearls"),
+					badgeText = if not lvlUnlocked then ("LV. " .. tostring(reqLvl)) elseif usedToday then "1/1 TODAY" elseif isActive then "ACTIVE" else (Format.money(pack.price) .. "\n+" .. tostring(pack.pearlCost) .. " Pearls"),
 					badgeColor = if canAfford then Palette.Colors.Success else disabledCol,
-					statusText = if not lvlUnlocked then ("LOCKED • LV. " .. tostring(reqLvl)) elseif atMaxCap then ("MAXED AT " .. tostring(maxHrs) .. "H") else "AVAILABLE",
-					statusColor = if canAfford then greenCol else Color3.fromRGB(255, 198, 92),
+					statusText = if not lvlUnlocked then ("LOCKED • LV. " .. tostring(reqLvl)) elseif usedToday then "DAILY LIMIT (1/DAY)" elseif isActive then "ACTIVE • NO STACKING" else "1 / DAY • READY",
+					statusColor = if canAfford then greenCol elseif usedToday or isActive then Palette.Colors.DarkMutedText else Color3.fromRGB(255, 198, 92),
 					categoryPill = "AUTO-IDLE BOOST",
 					categoryPillColor = Color3.fromRGB(54, 152, 206),
 					description = pack.description,
-					ctaText = if not lvlUnlocked then ("REQUIRES LEVEL " .. tostring(reqLvl)) elseif atMaxCap then (tostring(maxHrs) .. "H CAP REACHED") else string.format("BUY BOOST • %s", Format.money(pack.price)),
+					ctaText = if not lvlUnlocked then ("REQUIRES LEVEL " .. tostring(reqLvl)) elseif usedToday then ("RESETS IN " .. resetStr) elseif isActive then ("ACTIVE (" .. activeStr .. ")") else string.format("BUY BOOST • %s", Format.money(pack.price)),
 					ctaColor = if canAfford then Palette.Colors.Success else disabledCol,
-					ctaEnabled = lvlUnlocked and not atMaxCap,
+					ctaEnabled = lvlUnlocked and (not usedToday) and (not isActive),
 					spec = spec,
 					pedestalStyle = "Stone",
 					stats = {
 						{ label = "Duration", value = string.format("+%dh", math.floor(pack.durationSeconds / 3600)), valueColor = greenCol },
 						{ label = "Cash", value = Format.money(pack.price) },
 						{ label = "Pearls", value = string.format("%d Pearls", pack.pearlCost) },
-						{ label = "Active", value = if remSec > 0 then string.format("%dh %02dm", math.floor(remSec / 3600), math.floor((remSec % 3600) / 60)) else "Inactive" },
+						{ label = "Daily Limit", value = if usedToday then ("Used (" .. resetStr .. ")") else "1 / Day (Ready)" },
 					},
 					searchText = string.lower(pack.displayName .. " auto idle boost"),
 					isNextUpgrade = canAfford,
@@ -1108,16 +1123,11 @@ local function buildItemsForTab(state: any, tabId: string): { ShopItemData }
 							Net.get("BuyItem"):FireServer("AutoCollectPass", pack.id)
 							return
 						end
-						local actualAdd = math.min(pack.durationSeconds, maxSec - remSec)
-						local newTotal = remSec + actualAdd
 						local confirmMsg = string.format(
-							"Buy %s for %s + %d Pearls?\n(Total active: %dh %02dm / %dh MAX)",
+							"Buy %s for %s + %d Pearls?\n(Limit: 1 per day for this tier, non-stacking)",
 							pack.displayName,
 							Format.money(pack.price),
-							pack.pearlCost,
-							math.floor(newTotal / 3600),
-							math.floor((newTotal % 3600) / 60),
-							maxHrs
+							pack.pearlCost
 						)
 						requestShopBuy("AutoCollectPass", pack.id, pack.displayName, pack.price, spec, "Stone", confirmMsg)
 					end,
@@ -1164,18 +1174,22 @@ local function buildItemsForTab(state: any, tabId: string): { ShopItemData }
 			end,
 		})
 
-		-- 2. Timed 1-Hour 2x Cash Boost (Coins + Pearls)
+		-- 2. Timed 1-Hour 2x Cash Boost (Coins + Pearls, 1/day, non-stacking)
 		local cfg = HarborConfig.DoubleCashPasses
 		local expAt = tonumber(state.doubleCashExpiresAt) or 0
 		local maxSec = cfg.maxDurationSeconds
-		local minBuf = cfg.minAddBufferSeconds
-		local maxHrs = math.floor(maxSec / 3600)
 		local remSec = math.max(0, math.min(maxSec, expAt - os.time()))
-		local atMaxCap = remSec >= (maxSec - minBuf)
+		local nowRef = tonumber(state.serverTime) or os.time()
+		local todayKey = QuestConfig.getDailyMissionDayKey(nowRef)
+		local dailyMap = if type(state.dailyBoostPurchaseDays) == "table" then state.dailyBoostPurchaseDays else {}
+		local resetStr = Format.duration(QuestConfig.getSecondsUntilDailyMissionReset(nowRef))
+		local activeStr = string.format("%dm %02ds", math.floor(remSec / 60), remSec % 60)
 
 		for _, pack in ipairs(cfg.Packs) do
 			local spec: ShopPreviewBuilder.PreviewSpec = { kind = "DoubleCash", id = pack.id }
-			local canAfford = (not hasPermCash) and (not atMaxCap) and money >= pack.price and pearls >= pack.pearlCost
+			local usedToday = (math.floor(tonumber(dailyMap[pack.id]) or 0) == todayKey)
+			local isActive = (remSec > 0)
+			local canAfford = (not hasPermCash) and (not usedToday) and (not isActive) and money >= pack.price and pearls >= pack.pearlCost
 			table.insert(items, {
 				key = "2x_" .. pack.id,
 				category = "DoubleCashPass",
@@ -1183,25 +1197,26 @@ local function buildItemsForTab(state: any, tabId: string): { ShopItemData }
 				title = pack.displayName,
 				subtitle = if hasPermCash
 					then "Already covered by your Permanent 2× Cash Pass (∞)!"
-					elseif atMaxCap then string.format("Already maxed at %dh 00m!", maxHrs)
+					elseif usedToday then string.format("Daily 2× Cash Boost used (1/day) — resets in %s! Unlock Permanent 2× Cash Pass for ∞!", resetStr)
+					elseif isActive then "2× Cash Boost is currently active! Non-Robux boosts cannot be stacked."
 					else pack.description,
-				badgeText = if hasPermCash then "∞ OWNED" elseif atMaxCap then (tostring(maxHrs) .. "H MAX") else (Format.money(pack.price) .. "\n+" .. tostring(pack.pearlCost) .. " Pearls"),
+				badgeText = if hasPermCash then "∞ OWNED" elseif usedToday then "1/1 TODAY" elseif isActive then "ACTIVE" else (Format.money(pack.price) .. "\n+" .. tostring(pack.pearlCost) .. " Pearls"),
 				badgeColor = if canAfford then Palette.Colors.HeaderGold else disabledCol,
-				statusText = if hasPermCash then "COVERED BY ∞ PASS" elseif atMaxCap then ("MAXED AT " .. tostring(maxHrs) .. "H") else "1H CASH BOOST",
-				statusColor = if hasPermCash then greenCol else goldCol,
+				statusText = if hasPermCash then "COVERED BY ∞ PASS" elseif usedToday then "DAILY LIMIT (1/DAY)" elseif isActive then "ACTIVE • NO STACKING" else "1 / DAY • READY",
+				statusColor = if hasPermCash then greenCol elseif usedToday or isActive then Palette.Colors.DarkMutedText else goldCol,
 				categoryPill = "2× SALE BOOST",
 				categoryPillColor = Color3.fromRGB(214, 156, 42),
 				description = pack.description,
-				ctaText = if hasPermCash then "COVERED BY ∞ PASS" elseif atMaxCap then (tostring(maxHrs) .. "H CAP REACHED") else string.format("BUY BOOST • %s", Format.money(pack.price)),
+				ctaText = if hasPermCash then "COVERED BY ∞ PASS" elseif usedToday then ("RESETS IN " .. resetStr) elseif isActive then ("ACTIVE (" .. activeStr .. ")") else string.format("BUY BOOST • %s", Format.money(pack.price)),
 				ctaColor = if canAfford then Palette.Colors.Success else disabledCol,
-				ctaEnabled = (not hasPermCash) and (not atMaxCap),
+				ctaEnabled = (not hasPermCash) and (not usedToday) and (not isActive),
 				spec = spec,
 				pedestalStyle = "Stone",
 				stats = {
 					{ label = "Duration", value = string.format("+%dh", math.floor(pack.durationSeconds / 3600)), valueColor = goldCol },
 					{ label = "Cash", value = Format.money(pack.price) },
 					{ label = "Pearls", value = string.format("%d Pearls", pack.pearlCost) },
-					{ label = "Active", value = if hasPermCash then "Permanent (∞)" elseif remSec > 0 then string.format("%dh %02dm", math.floor(remSec / 3600), math.floor((remSec % 3600) / 60)) else "Inactive" },
+					{ label = "Daily Limit", value = if hasPermCash then "Permanent (∞)" elseif usedToday then ("Used (" .. resetStr .. ")") else "1 / Day (Ready)" },
 				},
 				searchText = string.lower(pack.displayName .. " double 2x cash boost"),
 				isNextUpgrade = canAfford,
@@ -1210,16 +1225,11 @@ local function buildItemsForTab(state: any, tabId: string): { ShopItemData }
 						Net.get("BuyItem"):FireServer("DoubleCashPass", pack.id)
 						return
 					end
-					local actualAdd = math.min(pack.durationSeconds, maxSec - remSec)
-					local newTotal = remSec + actualAdd
 					local confirmMsg = string.format(
-						"Buy %s for %s + %d Pearls?\n(Total active: %dh %02dm / %dh MAX)",
+						"Buy %s for %s + %d Pearls?\n(Limit: 1 per day, non-stacking)",
 						pack.displayName,
 						Format.money(pack.price),
-						pack.pearlCost,
-						math.floor(newTotal / 3600),
-						math.floor((newTotal % 3600) / 60),
-						maxHrs
+						pack.pearlCost
 					)
 					requestShopBuy("DoubleCashPass", pack.id, pack.displayName, pack.price, spec, "Stone", confirmMsg)
 				end,
@@ -1767,9 +1777,9 @@ function ShopController.mount(menusGui: ScreenGui)
 		{ id = "Nets", label = "NETS", icon3D = "CatchNet", order = 3, qm = false },
 		{ id = "Rods", label = "RODS", icon3D = "RodTab", order = 4, qm = false },
 		{ id = "VIP", label = "VIP", icon3D = "TitleCrown", order = 5, qm = false },
-		{ id = "AutoCollect", label = "AUTO", icon3D = "AutoIdleBolt", order = 2, qm = true },
-		{ id = "DoubleCash", label = "2× CASH", icon3D = "CashStack", order = 3, qm = true },
-		{ id = "DoubleXp", label = "2× EXP", icon3D = "LevelMedal", order = 4, qm = true },
+		{ id = "AutoCollect", label = "AUTO", icon3D = "AutoIdleGear", order = 2, qm = true },
+		{ id = "DoubleCash", label = "2× CASH", icon3D = "Boost2xCash", order = 3, qm = true },
+		{ id = "DoubleXp", label = "2× EXP", icon3D = "Boost2xExp", order = 4, qm = true },
 	}
 	for _, t in ipairs(tabDefs) do
 		if shopPanel.leftRail then

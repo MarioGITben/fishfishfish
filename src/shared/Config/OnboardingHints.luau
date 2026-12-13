@@ -141,7 +141,7 @@ local List: { OnboardingGuideSpec } = {
 		menuId = "Daily",
 		hintId = "TabOnboard_Daily",
 		title = "DAILY STREAK REWARDS",
-		icon3D = "Daily",
+		icon3D = "DailyGiftBox",
 		badgeText = "BEGINNER GUIDE",
 		bullets = {
 			"Claim a fresh reward chest every 24 hours—Coins, Pearls, and Luck Potions!",

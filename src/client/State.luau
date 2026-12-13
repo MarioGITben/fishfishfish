@@ -65,6 +65,7 @@ local currentState: any = {
 	doubleCashRemainingSeconds = 0,
 	hasDoubleCashPass = false,
 	hasDoubleXpPass = false,
+	dailyBoostPurchaseDays = {},
 	stats = { totalCatches = 0, totalEarned = 0 },
 }
 

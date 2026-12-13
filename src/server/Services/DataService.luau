@@ -155,6 +155,7 @@ export type PlayerData = {
 	offlineCapHours: number,
 	autoCollectExpiresAt: number,
 	doubleCashExpiresAt: number,
+	dailyBoostPurchaseDays: { [string]: number },
 	lastOnline: number,
 	dailyBeggarXpDay: number,
 	dailyBeggarXpCount: number,
@@ -169,7 +170,7 @@ export type PlayerData = {
 local STORE_NAME = "RunAFishingHarbor_v1"
 local OnboardingHints = require(Shared.Config.OnboardingHints)
 
-local CURRENT_SCHEMA_VERSION = 10
+local CURRENT_SCHEMA_VERSION = 11
 local SESSION_LOCK_TIMEOUT = 180
 local AUTOSAVE_INTERVAL = 60
 local MIN_SAVE_INTERVAL = 6.2 -- Respects Roblox's 6s per-key DataStore write cooldown
@@ -182,6 +183,12 @@ local VALID_HINT_IDS: { [string]: boolean } = {
 for hintId in pairs(OnboardingHints.ByHintId) do
 	VALID_HINT_IDS[hintId] = true
 end
+
+local VALID_DAILY_BOOST_IDS: { [string]: boolean } = {
+	AutoCollect1h = true,
+	AutoCollect4h = true,
+	DoubleCash1h = true,
+}
 
 local SESSION_ID = if game.JobId ~= "" then game.JobId else ("Studio_" .. HttpService:GenerateGUID(false))
 
@@ -319,6 +326,7 @@ function DataService.createDefaultData(): PlayerData
 		offlineCapHours = 2,
 		autoCollectExpiresAt = 0,
 		doubleCashExpiresAt = 0,
+		dailyBoostPurchaseDays = {},
 		lastOnline = os.time(),
 		dailyBeggarXpDay = 0,
 		dailyBeggarXpCount = 0,
@@ -771,6 +779,18 @@ function DataService.reconcile(saved: any): PlayerData
 	merged.offlineCapHours = math.clamp(tonumber(merged.offlineCapHours) or 2, 2, 4)
 	merged.autoCollectExpiresAt = math.max(0, math.floor(tonumber(merged.autoCollectExpiresAt) or 0))
 	merged.doubleCashExpiresAt = math.max(0, math.floor(tonumber(merged.doubleCashExpiresAt) or 0))
+	local cleanDailyBoosts: { [string]: number } = {}
+	if type(saved.dailyBoostPurchaseDays) == "table" then
+		for boostId, dayVal in pairs(saved.dailyBoostPurchaseDays) do
+			if type(boostId) == "string" and VALID_DAILY_BOOST_IDS[boostId] == true then
+				local dayNum = math.floor(tonumber(dayVal) or 0)
+				if dayNum > 0 then
+					cleanDailyBoosts[boostId] = dayNum
+				end
+			end
+		end
+	end
+	merged.dailyBoostPurchaseDays = cleanDailyBoosts
 
 	-- Sanitize player comfort/assist settings (preserving saved values, defaulting missing toggles cleanly!)
 	local savedSettings = if type(saved.settings) == "table" then saved.settings else nil
@@ -1581,6 +1601,47 @@ function DataService.grantDoubleCashDuration(data: PlayerData, addSeconds: numbe
 	return math.max(0, nextExp - now)
 end
 
+function DataService.hasBoughtDailyBoostToday(data: PlayerData, packId: string, nowSec: number?): boolean
+	local map = data.dailyBoostPurchaseDays
+	if type(map) ~= "table" then
+		return false
+	end
+	local todayKey = QuestConfig.getDailyMissionDayKey(nowSec)
+	return math.floor(tonumber(map[packId]) or 0) == todayKey
+end
+
+function DataService.recordDailyBoostPurchase(data: PlayerData, packId: string, nowSec: number?)
+	if not VALID_DAILY_BOOST_IDS[packId] then
+		return
+	end
+	if type(data.dailyBoostPurchaseDays) ~= "table" then
+		data.dailyBoostPurchaseDays = {}
+	end
+	data.dailyBoostPurchaseDays[packId] = QuestConfig.getDailyMissionDayKey(nowSec)
+end
+
+function DataService.canBuyDailyAutoCollectCash(data: PlayerData, packId: string, nowSec: number?): (boolean, string?)
+	local now = nowSec or os.time()
+	if DataService.hasBoughtDailyBoostToday(data, packId, now) then
+		return false, "DailyLimitReached"
+	end
+	if DataService.getAutoCollectRemaining(data, now) > 0 then
+		return false, "AlreadyActive"
+	end
+	return true, nil
+end
+
+function DataService.canBuyDailyDoubleCash(data: PlayerData, packId: string, nowSec: number?): (boolean, string?)
+	local now = nowSec or os.time()
+	if DataService.hasBoughtDailyBoostToday(data, packId, now) then
+		return false, "DailyLimitReached"
+	end
+	if DataService.getDoubleCashRemaining(data, now) > 0 then
+		return false, "AlreadyActive"
+	end
+	return true, nil
+end
+
 local function computeFishListSig(list: { CaughtFish }?): string
 	if type(list) ~= "table" or #list == 0 then
 		return "0"
@@ -1729,6 +1790,7 @@ local function flushSyncClient(player: Player)
 		autoCollectRemainingSeconds = DataService.getAutoCollectRemaining(data),
 		doubleCashExpiresAt = math.floor(tonumber(data.doubleCashExpiresAt) or 0),
 		doubleCashRemainingSeconds = DataService.getDoubleCashRemaining(data),
+		dailyBoostPurchaseDays = data.dailyBoostPurchaseDays or {},
 		onMythicZone = onMythicZoneByPlayer[player] == true,
 		onMessinaStraits = onMessinaStraitsByPlayer[player] == true,
 		discoveredLandmarks = data.discoveredLandmarks or {},

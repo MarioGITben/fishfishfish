@@ -2748,7 +2748,7 @@ local function buildOfflineOverlay()
 		name = "OfflineModal",
 		size = UDim2.fromOffset(548, 416),
 		title = "WHILE YOU WERE AWAY!",
-		icon3D = "Daily",
+		icon3D = "DailyClock",
 		badgeText = "Offline Earnings Recap",
 		headerHeight = 48,
 		showClose = true,
@@ -5731,7 +5731,7 @@ function HudController.Init()
 				if dcRem <= 300 and not doubleCashLowWarned then
 					doubleCashLowWarned = true
 					ToastQueue.push({
-						text = "💰 2× Cash Boost expires in under 5m! Visit your Harbor Quartermaster to extend.",
+						text = "💰 2× Cash Boost expires in under 5m!",
 						color = Palette.Colors.HeaderGold,
 						duration = 3.2,
 						channel = "Center",
@@ -5744,7 +5744,7 @@ function HudController.Init()
 				doubleCashWasActive = false
 				doubleCashLowWarned = false
 				ToastQueue.push({
-					text = "💰 2× Cash Boost expired — visit your Harbor Quartermaster anytime to reactivate!",
+					text = "💰 2× Cash Boost expired! Unlock Permanent 2× Cash Pass at your Quartermaster for ∞.",
 					color = Palette.Colors.HeaderSky,
 					duration = 3.2,
 					channel = "Center",
@@ -5756,7 +5756,7 @@ function HudController.Init()
 				if acRem <= 300 and not autoCollectLowWarned then
 					autoCollectLowWarned = true
 					ToastQueue.push({
-						text = "⏱ Auto-Collect Cash expires in under 5m! Visit your Harbor Quartermaster to extend.",
+						text = "⏱ Auto-Idle Boost expires in under 5m!",
 						color = Palette.Colors.HarborBrass,
 						duration = 3.2,
 						channel = "Center",

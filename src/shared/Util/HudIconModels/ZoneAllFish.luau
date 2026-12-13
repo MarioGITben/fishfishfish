@@ -1,44 +1,50 @@
 --!strict
--- Modular 3D Icon: ZoneAllFish (Trio of colorful fish for Fish Index ALL tab)
+
+-- Modular 3D HUD Icon: ZoneAllFish (Golden-coral tropical fish with Neon eye — high contrast on both Navy & Cyan tabs)
+
+local IconVoxelKit = require(script.Parent.Parent:WaitForChild("IconVoxelKit"))
+
 local ZoneAllFish = {}
 
-local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material?): Part
-	local p = Instance.new("Part")
-	p.Name = name
-	p.Size = size
-	p.CFrame = cf
-	p.Color = color
-	p.Material = mat or Enum.Material.SmoothPlastic
-	p.TopSurface = Enum.SurfaceType.Smooth
-	p.BottomSurface = Enum.SurfaceType.Smooth
-	p.FrontSurface = Enum.SurfaceType.Smooth
-	p.BackSurface = Enum.SurfaceType.Smooth
-	p.LeftSurface = Enum.SurfaceType.Smooth
-	p.RightSurface = Enum.SurfaceType.Smooth
-	p.Anchored = true
-	p.CanCollide = false
-	p.CanTouch = false
-	p.CanQuery = false
-	p.CastShadow = false
-	p.Parent = parent
-	return p
-end
+local ROWS = {
+	".....FFF....",
+	"...FFRRRR...",
+	".TTBBBBBB...",
+	"TTBBBBBBBE..",
+	"TTBBBBBBBB..",
+	".TTBBBBBB...",
+	"...BBBBBB...",
+	".....FF.....",
+}
 
 function ZoneAllFish.build(): (Model, Vector3, number)
-	local m = Instance.new("Model")
-	m.Name = "HudIcon_ZoneAllFish"
+	local body = IconVoxelKit.ramp(Color3.fromRGB(255, 148, 52))
+	local fin = IconVoxelKit.ramp(Color3.fromRGB(255, 212, 64))
+	local tail = IconVoxelKit.ramp(Color3.fromRGB(238, 72, 108))
 
-	-- Top Gold Fish
-	part(m, "Fish1Body", Vector3.new(1.15, 0.56, 0.42), CFrame.new(-0.18, 0.64, 0.12), Color3.fromRGB(255, 206, 62))
-	part(m, "Fish1Tail", Vector3.new(0.38, 0.46, 0.24), CFrame.new(-0.88, 0.64, 0.12), Color3.fromRGB(246, 152, 42))
-	-- Mid Cyan Fish
-	part(m, "Fish2Body", Vector3.new(1.24, 0.62, 0.44), CFrame.new(0.24, 0.0, -0.18), Color3.fromRGB(64, 214, 255))
-	part(m, "Fish2Tail", Vector3.new(0.42, 0.50, 0.24), CFrame.new(0.96, 0.0, -0.18), Color3.fromRGB(36, 158, 224))
-	-- Bottom Coral Fish
-	part(m, "Fish3Body", Vector3.new(1.10, 0.54, 0.40), CFrame.new(-0.22, -0.64, 0.08), Color3.fromRGB(255, 118, 132))
-	part(m, "Fish3Tail", Vector3.new(0.36, 0.44, 0.24), CFrame.new(-0.88, -0.64, 0.08), Color3.fromRGB(224, 72, 92))
+	local g = IconVoxelKit.grid()
+	IconVoxelKit.sprite(g, ROWS, {
+		B = "body",
+		F = "fin",
+		R = "stripe",
+		T = "tail",
+		E = "eye",
+	}, {
+		depth = 3,
+		depthOf = { F = 2, T = 2, E = 4 },
+		zOff = { E = -1 },
+		rim = { body = "bodyRim", tail = "tailRim" },
+	})
 
-	return m, Vector3.new(0.24, 0.20, -0.95).Unit, 1.16
+	return IconVoxelKit.finish(g, {
+		body = { color = body.base },
+		bodyRim = { color = body.dark },
+		fin = { color = fin.base },
+		stripe = { color = Color3.fromRGB(255, 232, 118), material = Enum.Material.Neon },
+		tail = { color = tail.base },
+		tailRim = { color = tail.dark },
+		eye = { color = Color3.fromRGB(248, 252, 255), material = Enum.Material.Neon },
+	}, "HudIcon_ZoneAllFish", IconVoxelKit.VIEW, 1.15)
 end
 
 return ZoneAllFish

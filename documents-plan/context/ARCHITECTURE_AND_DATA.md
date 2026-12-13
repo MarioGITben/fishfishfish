@@ -13,7 +13,7 @@
   - `BountyData`: `{ fishId, rarity, reward, completedCount }`
   - `ActiveLuckBoost`: `{ potionId, label, bonus, expiresAt }`
 - **Top-Level `PlayerData` Fields**:
-  - Currency/Progress: `schemaVersion (10)`, `money (100)`, `pearls (0)`, `firstRarePearlGranted`, `xp`, `level (1..65)`, `stats = { totalCatches, totalEarned }`, `lastOnline`, `offlineCapHours (2..4)`, `autoCollectExpiresAt (epoch sec, max +8h cap)`, `doubleCashExpiresAt (epoch sec, max +4h cap)`
+  - Currency/Progress: `schemaVersion (11)`, `money (100)`, `pearls (0)`, `firstRarePearlGranted`, `xp`, `level (1..65)`, `stats = { totalCatches, totalEarned }`, `lastOnline`, `offlineCapHours (2..4)`, `autoCollectExpiresAt (epoch sec, max +12h cap)`, `doubleCashExpiresAt (epoch sec, 1h non-stacking)`, `dailyBoostPurchaseDays = { [packId]: utcDayKey }`
   - Gear/Unlocks: `rods`, `rodLevels (1..5)`, `equippedRod ("StarterRod")`, `boats`, `equippedBoat`, `nets`, `netLevels = { [netId]: 1..5 }`, `bag ("PocketBucket")`, `zones`, `badges`, `equippedTitle ("NoviceAngler")`
   - Containers: `bagContents`, `bucketLevel (1..3)`, `bucketContents`, `aquariumLevel (1..4)`, `aquariumContents`, `chestLevel (0..4)`, `chestContents`, `marketStock`, `registerCash`, `customerLevel (1..10)`, `hasEverStocked`
   - Auto-Fishing: `autoRods (0..3)`, `autoRodTier`, `autoRodRods = { [1..3]: rodId }`

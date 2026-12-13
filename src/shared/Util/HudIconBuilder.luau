@@ -27,6 +27,11 @@ export type HudIconId =
 	| "ShipWheel"
 	| "BoatPropeller"
 	| "LockPadlock"
+	| "DailyGiftBox"
+	| "LuckPotionFlask"
+	| "DualLuckPotions"
+	| "MegaLuckFlask"
+	| "JackpotChestCrown"
 
 type ModularIconDef = {
 	build: () -> (Model, Vector3, number),
@@ -59,7 +64,7 @@ end
 -- Seamlessly route legacy dock icon IDs to their upgraded modular 3D models in HudIconModels/
 local ICON_ALIASES: { [string]: string } = {
 	Auto = "AutoRobot",
-	Daily = "DailyClock",
+	Daily = "DailyGiftBox",
 	Travel = "TravelMap",
 	Guide = "GuideBook",
 }

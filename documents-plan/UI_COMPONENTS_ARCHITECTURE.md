@@ -36,7 +36,7 @@
 | UI Need | Canonical Shared Factory | File |
 |---|---|---|
 | **Full Tabbed Modal** (`Bag`, `Shop`, `Index`, `Quests`, `CatchFilter`, `Settings`, `Daily`, `AutoRods`, `Chest`, `Leaderboard`, `Teleport`) | `SidePanel.create({ theme = "WoodBrass", ... })` | [SidePanel.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/SidePanel.luau) |
-| **Left Icon Tab Rail Button** | `ChunkyUI.createLeftNavTab(props)` | [ChunkyUI.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/ChunkyUI.luau) |
+| **Left Icon Tab Rail Button** | `ChunkyUI.createLeftNavTab(props)` (Quartermaster uses `AutoIdleGear`/`Boost2xCash`/`Boost2xExp`) | [ChunkyUI.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/ChunkyUI.luau) |
 | **Celebration / Dialog / Alert Popup** (`CatchPopup`, `LevelUp`, `RewardClaim`, `Offline`, `Shark`, `RareSaleGuard`, `Confirm`) | `ChunkyUI.createWoodBrassPopup(props)` (supports `subtitleBadgeText`, `cautionTrim`) | [ChunkyUI.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/ChunkyUI.luau) |
 | **Semantic Stepped-Pixel Button** (`"Primary"` / `"Gold"` / `"Secondary"` / `"Danger"` / `"Muted"`) | `ChunkyUI.createActionButton(props)` + `ChunkyUI.setActionButtonVariant(...)` | [ChunkyUI.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/ChunkyUI.luau) |
 | **Stepped-Pixel Draggable Slider** (`SFX`, `Music`, `Steer Sensitivity`) | `ChunkyUI.createPixelSlider(props)` | [ChunkyUI.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/ChunkyUI.luau) |

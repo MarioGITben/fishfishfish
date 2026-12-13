@@ -262,13 +262,16 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		if not lvlOk then
 			return false, lvlMsg or "LevelLocked"
 		end
-		local remSec = DataService.getAutoCollectRemaining(data)
-		local maxSec = HarborConfig.AutoCollectPasses.maxDurationSeconds
-		local minBuf = HarborConfig.AutoCollectPasses.minAddBufferSeconds
-		local maxHrs = math.floor(maxSec / 3600)
-		if remSec >= (maxSec - minBuf) then
-			sendError(player, "AlreadyMaxed", string.format("Auto-Idle Boost is already maxed at %d hours!", maxHrs))
-			return false, "Already at Auto-Idle cap"
+		local okDaily, denyReason = DataService.canBuyDailyAutoCollectCash(data, pack.id)
+		if not okDaily then
+			if denyReason == "DailyLimitReached" then
+				local resetStr = Format.duration(QuestConfig.getSecondsUntilDailyMissionReset())
+				sendError(player, "DailyLimitReached", string.format("%s already used today (1/day)! Resets in %s.", pack.displayName, resetStr))
+				return false, "Daily limit reached"
+			else
+				sendError(player, "NoStacking", "Auto-Idle Boost is already active! Wait for it to finish before starting another Cash boost.")
+				return false, "Already active"
+			end
 		end
 		-- Validate BOTH Cash and Pearls atomically before deducting either!
 		if data.money < pack.price then
@@ -281,12 +284,11 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		end
 		data.money -= pack.price
 		data.pearls -= pack.pearlCost
-		local newRem = DataService.grantAutoCollectDuration(data, pack.durationSeconds)
+		DataService.grantAutoCollectDuration(data, pack.durationSeconds)
+		DataService.recordDailyBoostPurchase(data, pack.id)
 		DataService.syncClient(player)
 		DataService.saveNow(player)
-		local hrs = math.floor(newRem / 3600)
-		local mins = math.floor((newRem % 3600) / 60)
-		notifyPurchase(player, "AutoCollectPass", pack.id, string.format("Auto-Idle Boost Active (%dh %02dm / %dh MAX)", hrs, mins, maxHrs))
+		notifyPurchase(player, "AutoCollectPass", pack.id, string.format("⚡ %s Activated (1/1 Daily Used)!", pack.displayName))
 		return true, "Purchased " .. pack.displayName
 	elseif category == "DoubleCashPass" then
 		if type(itemId) ~= "string" then
@@ -305,13 +307,16 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			sendError(player, "GoToQuartermaster", "Walk to your plot's Harbor Quartermaster to buy 2× Cash Boosts!")
 			return false, "Must be at Harbor Quartermaster"
 		end
-		local remSec = DataService.getDoubleCashRemaining(data)
-		local maxSec = HarborConfig.DoubleCashPasses.maxDurationSeconds
-		local minBuf = HarborConfig.DoubleCashPasses.minAddBufferSeconds
-		local maxHrs = math.floor(maxSec / 3600)
-		if remSec >= (maxSec - minBuf) then
-			sendError(player, "AlreadyMaxed", string.format("2× Cash Boost is already maxed at the %d-hour limit!", maxHrs))
-			return false, "Already at 2x Cash cap"
+		local okDaily, denyReason = DataService.canBuyDailyDoubleCash(data, pack.id)
+		if not okDaily then
+			if denyReason == "DailyLimitReached" then
+				local resetStr = Format.duration(QuestConfig.getSecondsUntilDailyMissionReset())
+				sendError(player, "DailyLimitReached", string.format("Daily 2× Cash Boost already used today (1/day)! Resets in %s (or unlock Permanent 2× Cash Pass!).", resetStr))
+				return false, "Daily limit reached"
+			else
+				sendError(player, "NoStacking", "2× Cash Boost is already active! Non-Robux boosts cannot be stacked.")
+				return false, "Already active"
+			end
 		end
 		if data.money < pack.price then
 			sendError(player, "NeedCoins", string.format("Need %s (you have %s)!", Format.money(pack.price), Format.money(data.money)))
@@ -323,12 +328,11 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		end
 		data.money -= pack.price
 		data.pearls -= pack.pearlCost
-		local newRem = DataService.grantDoubleCashDuration(data, pack.durationSeconds)
+		DataService.grantDoubleCashDuration(data, pack.durationSeconds)
+		DataService.recordDailyBoostPurchase(data, pack.id)
 		DataService.syncClient(player)
 		DataService.saveNow(player)
-		local hrs = math.floor(newRem / 3600)
-		local mins = math.floor((newRem % 3600) / 60)
-		notifyPurchase(player, "DoubleCashPass", pack.id, string.format("💰 2× Cash Active (%dh %02dm / %dh MAX)!", hrs, mins, maxHrs))
+		notifyPurchase(player, "DoubleCashPass", pack.id, "💰 1-Hour 2× Cash Boost Activated (1/1 Daily Used)!")
 		return true, "Purchased " .. pack.displayName
 	elseif category == "AutoRod" then
 		local nextSpot = data.autoRods + 1

@@ -487,9 +487,22 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		local DailyRewardService = require(ServerScriptService.Server.Services.DailyRewardService)
 		local QuestService = require(ServerScriptService.Server.Services.QuestService)
 
-		-- 1. Daily Rewards scale up to $1,000 + Luck Potions & respect 24h cooldown / 48h streak grace
+		-- 1. Daily Rewards scale up to $2,500 + Mega Luck Potions & respect 24h cooldown / 48h streak grace
 		assert(#DailyRewardsConfig.Days == 7, "Expected 7 daily reward days")
-		assert(DailyRewardsConfig.Days[7].cash == 1000, "Day 7 cash reward must be $1,000")
+		assert(DailyRewardsConfig.Days[7].cash == 2500, "Day 7 cash reward must be $2,500")
+		local HudIconBuilderCheck = require(Shared.Util.HudIconBuilder)
+		for _, d in ipairs(DailyRewardsConfig.Days) do
+			assert(type(d.icon3D) == "string" and #d.icon3D > 0, "Missing DailyRewardDef.icon3D for day " .. tostring(d.day))
+			local m = HudIconBuilderCheck.build(d.icon3D)
+			assert(m:IsA("Model"), "DailyRewardDef.icon3D failed to build: " .. d.icon3D)
+			m:Destroy()
+		end
+		for _, p in ipairs(DailyRewardsConfig.Potions) do
+			assert(type(p.icon3D) == "string" and #p.icon3D > 0, "Missing PotionDef.icon3D for " .. p.id)
+			local m = HudIconBuilderCheck.build(p.icon3D)
+			assert(m:IsA("Model"), "PotionDef.icon3D failed to build: " .. p.id)
+			m:Destroy()
+		end
 		local can1, day1, rem1 = DailyRewardService.evaluateClaimStatus(0, 0, 100000)
 		assert(can1 == true and day1 == 1 and rem1 == 0, "Brand-new player must be able to claim Day 1 immediately")
 		local canCd, dayCd, remCd = DailyRewardService.evaluateClaimStatus(1, 100000, 103600)
@@ -1983,17 +1996,37 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert((sc3.uncommonChance or 0) > 0 and (sc5.rareChance or 0) > 0, "Scoop Lv.3+ must roll Uncommon and Lv.5 must roll Rare")
 		assert(DailyRewards.Days[1].cash >= 250, "Day 1 Daily Reward cash must be buffed")
 
-		-- 2x Cash Boost stacking + 3-hour hard cap + Permanent Pass override
+		-- 2x Cash Boost 1h non-stacking + 1/day per-pack limits + Permanent Pass override
 		local cfg = HarborConfig.DoubleCashPasses
-		assert(cfg.multiplier == 2.0 and cfg.maxDurationSeconds == 3 * 3600, "2x Cash config must define 2.0x multiplier and 3h cap")
+		assert(cfg.multiplier == 2.0 and cfg.maxDurationSeconds == 1 * 3600, "2x Cash config must define 2.0x multiplier and 1h cap")
 		assert(#cfg.Packs == 1 and cfg.Packs[1].id == "DoubleCash1h" and cfg.Packs[1].price == 20000 and cfg.Packs[1].pearlCost == 6, "2x Cash must only have 1h boost at $20K + 6 Pearls")
-		local rec = DataService.reconcile({ schemaVersion = 7, doubleCashExpiresAt = 0 })
+		local rec = DataService.reconcile({
+			schemaVersion = 10,
+			doubleCashExpiresAt = 0,
+			dailyBoostPurchaseDays = { AutoCollect1h = 19675, BadInjectedKey = 99999 },
+		})
+		assert(rec.dailyBoostPurchaseDays.AutoCollect1h == 19675 and rec.dailyBoostPurchaseDays.BadInjectedKey == nil, "Reconcile must whitelist dailyBoostPurchaseDays")
 		assert(DataService.isDoubleCashActive(rec, 1000) == false, "Inactive 2x Cash must return false")
 		assert(DataService.isDoubleCashActive(rec, 1000, true) == true, "Permanent 2x Cash Pass must always return true")
-		local rem1 = DataService.grantDoubleCashDuration(rec, 3600, 1000)
-		assert(rem1 == 3600 and DataService.isDoubleCashActive(rec, 1000) == true, "1h 2x Cash boost must activate cleanly")
-		local rem2 = DataService.grantDoubleCashDuration(rec, 5 * 3600, 1000)
-		assert(rem2 == cfg.maxDurationSeconds, "2x Cash duration must clamp strictly at 3h MAX")
+		local okDc1 = DataService.canBuyDailyDoubleCash(rec, "DoubleCash1h", 1_700_000_000)
+		assert(okDc1 == true, "DoubleCash1h must be ready on fresh day")
+		DataService.grantDoubleCashDuration(rec, 3600, 1_700_000_000)
+		DataService.recordDailyBoostPurchase(rec, "DoubleCash1h", 1_700_000_000)
+		local okDcSame, reasonDc = DataService.canBuyDailyDoubleCash(rec, "DoubleCash1h", 1_700_000_100)
+		assert(okDcSame == false and reasonDc == "DailyLimitReached", "DoubleCash1h must enforce 1/day")
+		local okDcNext = DataService.canBuyDailyDoubleCash(rec, "DoubleCash1h", 1_700_000_000 + 86400)
+		assert(okDcNext == true, "DoubleCash1h must reset next UTC day")
+
+		-- Auto-Idle per-pack 1/day + non-stacking
+		local acData = DataService.createDefaultData()
+		local t0 = 1_700_000_000
+		assert((DataService.canBuyDailyAutoCollectCash(acData, "AutoCollect1h", t0)) == true)
+		DataService.grantAutoCollectDuration(acData, 3600, t0)
+		DataService.recordDailyBoostPurchase(acData, "AutoCollect1h", t0)
+		local ok4hDuring, r4h = DataService.canBuyDailyAutoCollectCash(acData, "AutoCollect4h", t0 + 100)
+		assert(ok4hDuring == false and r4h == "AlreadyActive", "4h must be blocked while 1h is still active")
+		local ok4hAfter = DataService.canBuyDailyAutoCollectCash(acData, "AutoCollect4h", t0 + 3601)
+		assert(ok4hAfter == true, "4h must be allowed same day once 1h finishes")
 	end)
 
 	test("Unified Tug-of-War Reeling Guaranteed Catch & Tapered Boat Decks + Stripped Preview Cache", function()
@@ -2093,7 +2126,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		testIcon:Destroy()
 
 		local ids = HudIconBuilder.getAllIds()
-		assert(#ids >= 50, "Expected >= 50 HudIconBuilder IDs (46 modular + 4 legacy aliases), got " .. tostring(#ids))
+		assert(#ids >= 58, "Expected >= 58 HudIconBuilder IDs (54 modular + 4 legacy aliases), got " .. tostring(#ids))
 		local requiredModular = {
 			"Bag",
 			"Index",
@@ -2141,6 +2174,14 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			"MissionCrate",
 			"WarningTriangle",
 			"StorageChestIcon",
+			"AutoIdleGear",
+			"Boost2xCash",
+			"Boost2xExp",
+			"DailyGiftBox",
+			"LuckPotionFlask",
+			"DualLuckPotions",
+			"MegaLuckFlask",
+			"JackpotChestCrown",
 		}
 		local idSet: { [string]: boolean } = {}
 		for _, id in ipairs(ids) do
@@ -2156,6 +2197,10 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			Ranks = true, Guide = true, GuideBook = true, Setup = true,
 			CashStack = true, PearlShell = true, SoundSpeaker = true,
 			AutoIdleBolt = true, GraphicIsland = true, SolarSurgeBolt = true,
+			AutoIdleGear = true, Boost2xCash = true, Boost2xExp = true,
+			DailyGiftBox = true, LuckPotionFlask = true, DualLuckPotions = true, MegaLuckFlask = true, JackpotChestCrown = true, MoneyBag = true,
+			ZoneAllFish = true, ZoneDockPier = true, ZoneSeaWaves = true,
+			ZoneCoralReef = true, ZoneNightMoon = true, ZoneMythicTrident = true, ZoneMessinaAnchor = true,
 		}
 		for _, id in ipairs(ids) do
 			local m, dir, zoom = HudIconBuilder.build(id)

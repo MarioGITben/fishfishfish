@@ -228,7 +228,7 @@ function PcHotbarController.Init()
 
 	local dailyBtn, _dLbl, dBadge = ChunkyUI.createGlassDockTile({
 		name = "PcTabDaily",
-		icon3D = "DailyClock",
+		icon3D = "DailyGiftBox",
 		label = "Daily",
 		keyHint = "V",
 		accentColor = Palette.Colors.Success,

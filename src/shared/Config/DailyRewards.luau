@@ -1,6 +1,6 @@
 --!strict
 
--- 7-Day Daily Rewards Calendar (Cash scaling up to $1,000 + Claimable Luck Potions)
+-- 7-Day Daily Rewards Calendar (Cash scaling up to $2,500 + Claimable Luck Potions)
 -- & Storable/Drinkable Luck Potion definitions.
 
 export type PotionDef = {
@@ -11,6 +11,7 @@ export type PotionDef = {
 	durationSeconds: number,
 	color: Color3,
 	icon: string,
+	icon3D: string,
 	description: string,
 }
 
@@ -19,6 +20,7 @@ export type DailyRewardDef = {
 	title: string,
 	subtitle: string,
 	icon: string,
+	icon3D: string,
 	cash: number,
 	potionId: string?,
 	potionCount: number,
@@ -34,6 +36,7 @@ local Potions: { PotionDef } = {
 		durationSeconds = 300, -- 5 minutes
 		color = Color3.fromRGB(62, 224, 134),
 		icon = "🧪",
+		icon3D = "LuckPotionFlask",
 		description = "Boosts fishing Luck by +0.35 (+35%) for 5 minutes!",
 	},
 	{
@@ -44,6 +47,7 @@ local Potions: { PotionDef } = {
 		durationSeconds = 480, -- 8 minutes
 		color = Color3.fromRGB(255, 198, 48),
 		icon = "✨",
+		icon3D = "MegaLuckFlask",
 		description = "Supercharges fishing Luck by +0.65 (+65%) for 8 minutes!",
 	},
 }
@@ -59,6 +63,7 @@ local Days: { DailyRewardDef } = {
 		title = "$250 Cash",
 		subtitle = "Starter harbor stipend!",
 		icon = "💵",
+		icon3D = "CashStack",
 		cash = 250,
 		potionId = nil,
 		potionCount = 0,
@@ -69,6 +74,7 @@ local Days: { DailyRewardDef } = {
 		title = "1× Luck Potion",
 		subtitle = "+35% Luck for 5 min",
 		icon = "🧪",
+		icon3D = "LuckPotionFlask",
 		cash = 0,
 		potionId = "LuckPotion",
 		potionCount = 1,
@@ -79,6 +85,7 @@ local Days: { DailyRewardDef } = {
 		title = "$600 Cash",
 		subtitle = "Harbor supply bonus!",
 		icon = "💵",
+		icon3D = "CashStack",
 		cash = 600,
 		potionId = nil,
 		potionCount = 0,
@@ -89,6 +96,7 @@ local Days: { DailyRewardDef } = {
 		title = "2× Luck Potions",
 		subtitle = "Two +35% Luck flasks!",
 		icon = "🧪",
+		icon3D = "DualLuckPotions",
 		cash = 0,
 		potionId = "LuckPotion",
 		potionCount = 2,
@@ -99,6 +107,7 @@ local Days: { DailyRewardDef } = {
 		title = "$1,200 Cash",
 		subtitle = "Captain's trade payout!",
 		icon = "💰",
+		icon3D = "MoneyBag",
 		cash = 1200,
 		potionId = nil,
 		potionCount = 0,
@@ -109,6 +118,7 @@ local Days: { DailyRewardDef } = {
 		title = "1× Mega Luck Potion",
 		subtitle = "+65% Luck for 8 min!",
 		icon = "✨",
+		icon3D = "MegaLuckFlask",
 		cash = 0,
 		potionId = "MegaLuckPotion",
 		potionCount = 1,
@@ -119,6 +129,7 @@ local Days: { DailyRewardDef } = {
 		title = "$2,500 + 2× Mega Luck!",
 		subtitle = "Grand 7-Day Harbor Jackpot!",
 		icon = "👑",
+		icon3D = "JackpotChestCrown",
 		cash = 2500,
 		potionId = "MegaLuckPotion",
 		potionCount = 2,
