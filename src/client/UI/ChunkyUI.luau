@@ -16,6 +16,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
+local PerfConfig = require(Shared.Config.PerfConfig)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
 local HudIconBuilder = require(Shared.Util.HudIconBuilder)
 
@@ -98,7 +99,7 @@ local function ensureAuraVfxLoop()
 			return
 		end
 		local lp = Players.LocalPlayer
-		local perfTier = if lp then math.clamp(math.floor(tonumber(lp:GetAttribute("PerfTier")) or (if lp:GetAttribute("LowVfxMode") == true then 2 else 0)), 0, 2) else 0
+		local perfTier = PerfConfig.getTier(lp)
 		if perfTier >= 2 then
 			return
 		end

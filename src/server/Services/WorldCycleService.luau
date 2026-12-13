@@ -136,13 +136,20 @@ local function applyServerGameplayState(st: CycleState, syncLighting: boolean)
 		applyLightingSnapshot(st)
 	end
 
-	-- Match Harbor overhead BlockyClouds to Sunrise / Day / Sunset / Night Tide
+	-- Match Harbor overhead BlockyClouds to Sunrise / Day / Sunset / Night Tide (only replicate when color actually shifts!)
 	local hw = workspace:FindFirstChild("HarborWorld")
 	local blockyClouds = if hw then hw:FindFirstChild("BlockyClouds") else nil
 	if blockyClouds then
-		for _, d in ipairs(blockyClouds:GetDescendants()) do
-			if d:IsA("BasePart") then
-				d.Color = st.cloudColor
+		local c = st.cloudColor
+		local prev = blockyClouds:GetAttribute("_LastCloudColor")
+		local changed = typeof(prev) ~= "Color3"
+			or (math.abs(prev.R - c.R) + math.abs(prev.G - c.G) + math.abs(prev.B - c.B)) > 0.004
+		if changed then
+			blockyClouds:SetAttribute("_LastCloudColor", c)
+			for _, d in ipairs(blockyClouds:GetDescendants()) do
+				if d:IsA("BasePart") then
+					d.Color = c
+				end
 			end
 		end
 	end
@@ -152,8 +159,9 @@ local function applyServerGameplayState(st: CycleState, syncLighting: boolean)
 		if wp:IsA("BasePart") then
 			local dayCol = wp:GetAttribute("DayWaterColor")
 			local baseCol = if typeof(dayCol) == "Color3" then dayCol else wp.Color
+			local targetCol: Color3
 			if st.isNight and st.sunriseBlend < 0.05 and st.sunsetBlend < 0.05 then
-				wp.Color = baseCol:Lerp(WorldCycleMath.NIGHT_WATER_TINT, 0.45)
+				targetCol = baseCol:Lerp(WorldCycleMath.NIGHT_WATER_TINT, 0.45)
 			else
 				local col = baseCol
 				if st.isNight then
@@ -165,7 +173,11 @@ local function applyServerGameplayState(st: CycleState, syncLighting: boolean)
 				if st.sunsetBlend > 0.01 then
 					col = col:Lerp(WorldCycleMath.SUNSET_WATER_TINT, 0.24 * st.sunsetBlend)
 				end
-				wp.Color = col
+				targetCol = col
+			end
+			local curCol = wp.Color
+			if (math.abs(curCol.R - targetCol.R) + math.abs(curCol.G - targetCol.G) + math.abs(curCol.B - targetCol.B)) > 0.004 then
+				wp.Color = targetCol
 			end
 		end
 	end

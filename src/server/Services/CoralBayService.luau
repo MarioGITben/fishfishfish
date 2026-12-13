@@ -336,7 +336,7 @@ function CoralBayService.handleIslandQuickSell(player: Player)
 	data.bagContents = keptFish
 	local saleXp = 0
 	for _, f in ipairs(soldFish) do
-		saleXp += DataService.computeSaleXp(tostring(f.rarity or "Common"))
+		saleXp += DataService.computeSaleXp(tostring(f.rarity or "Common"), f.source)
 		InventoryService.onHighRaritySold(player, data, f)
 	end
 	DataService.addMoney(player, payout)

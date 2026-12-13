@@ -278,9 +278,10 @@ function QuestService.claimMission(player: Player, missionId: any): (boolean, st
 		DataService.addMoney(player, totalMoney)
 	end
 	local xpTxt = ""
-	if (mCfg.rewardXp or 0) > 0 then
-		DataService.addXp(player, mCfg.rewardXp)
-		xpTxt = " | +" .. tostring(mCfg.rewardXp) .. " XP"
+	local scaledXp = if (mCfg.rewardXp or 0) > 0 then QuestConfig.getScaledMissionXp(mCfg.rewardXp, playerLevel) else 0
+	if scaledXp > 0 then
+		DataService.addXp(player, scaledXp)
+		xpTxt = " | +" .. tostring(scaledXp) .. " XP"
 	end
 	local pearlTxt = ""
 	if totalPearls > 0 then

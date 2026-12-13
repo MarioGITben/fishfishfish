@@ -16,6 +16,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AudioConfig = require(Shared.Config.Audio)
 local WeatherConfig = require(Shared.Config.Weather)
+local PerfConfig = require(Shared.Config.PerfConfig)
 local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
@@ -36,10 +37,7 @@ end
 local BASE_OCEAN_COLOR = Color3.fromRGB(26, 148, 198)
 
 local function getPerfTier(): number
-	if not localPlayer then
-		return 0
-	end
-	return math.clamp(math.floor(tonumber(localPlayer:GetAttribute("PerfTier")) or (if localPlayer:GetAttribute("LowVfxMode") == true then 2 else 0)), 0, 2)
+	return PerfConfig.getTier(localPlayer)
 end
 
 type RainTile = {
@@ -611,11 +609,11 @@ function WeatherAndAudioController.Init()
 		local tier = getPerfTier()
 		local wSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
 		local totalRain = wSpec.rainRate[tier] or 0
-		local activeTiles = if tier >= 2 then 4 else 9
+		local activeTiles = if tier >= 3 then 4 else 9
 		local targetPerTile = if totalRain > 0 then math.max(1, math.floor(totalRain / activeTiles + 0.5)) else 0
 		local targetWind = if isSheltered then 0 else (wSpec.windRate[tier] or 0)
 		local totalSplash = wSpec.splashRate[tier] or 0
-		local targetSplash = if totalRain > 0 and tier < 2 and totalSplash > 0 then math.max(1, math.floor(totalSplash / 4 + 0.5)) else 0
+		local targetSplash = if totalRain > 0 and tier < 3 and totalSplash > 0 then math.max(1, math.floor(totalSplash / 4 + 0.5)) else 0
 		local targetRipple = if targetSplash > 0 and tier == 0 then math.max(1, math.floor(targetSplash * 0.65)) else 0
 
 		local lerpAmt = if stepDt then (1 - math.exp(-stepDt * 0.55)) else 1
@@ -636,7 +634,7 @@ function WeatherAndAudioController.Init()
 		local ripRounded = math.floor(curRippleRate + 0.5)
 
 		for _, rt in ipairs(rainTiles) do
-			local tileOn = (rRounded > 0) and (tier < 2 or rt.isQuad2x2) and (not (isSheltered and rt.isCenter))
+			local tileOn = (rRounded > 0) and (tier < 3 or rt.isQuad2x2) and (not (isSheltered and rt.isCenter))
 			rt.rainEm.Enabled = tileOn
 			rt.rainEm.Acceleration = rainAccel
 			local wantR = if tileOn then rRounded else 0
@@ -718,7 +716,9 @@ function WeatherAndAudioController.Init()
 			if nextShelter ~= isSheltered then
 				isSheltered = nextShelter
 				Lighting:SetAttribute("_PlayerSheltered", isSheltered)
-				syncWeatherParticleRates(safeDt)
+				if wSpec.id ~= "Clear" or curRainRate > 0 or curWindRate > 0 or curSplashRate > 0 or curRippleRate > 0 then
+			syncWeatherParticleRates(safeDt)
+		end
 			end
 		end
 
@@ -745,7 +745,7 @@ function WeatherAndAudioController.Init()
 			end
 
 			-- Staggered surface raycast (1 splash tile per 0.10s/0.15s, disabled on Low or Clear/Windy)
-			if totalRain > 0 and tier < 2 then
+			if totalRain > 0 and tier < 3 then
 				local rayStep = if tier == 0 then 0.10 else 0.15
 				splashRayAccum += safeDt
 				if splashRayAccum >= rayStep then
@@ -773,7 +773,9 @@ function WeatherAndAudioController.Init()
 			end
 		end
 
-		syncWeatherParticleRates(safeDt)
+		if wSpec.id ~= "Clear" or curRainRate > 0 or curWindRate > 0 or curSplashRate > 0 or curRippleRate > 0 then
+			syncWeatherParticleRates(safeDt)
+		end
 
 		-- Storm lightning decay
 		if wSpec.id == "Storm" then

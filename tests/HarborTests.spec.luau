@@ -62,6 +62,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			table.insert(log, "[FAIL] " .. name .. " -> " .. tostring(err))
 		end
 	end
+	local run = test
 
 	test("Config integrity (36 fish, 6 rods, 1 net, 5 boats, 3 baits, 8 index milestones)", function()
 		assert(#FishConfig.List == 36, "Expected 36 fish, got " .. #FishConfig.List)
@@ -89,19 +90,19 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(#QuestConfig.Steps == 5 and #QuestConfig.StoryQuests == 11 and HarborConfig.MaxPlots == 8 and CustomersConfig.PoolSize == 16)
 	end)
 
-	test("Value formula & Multiplicative 2-Mutation synergy (Shiny=x3, Golden=x6, Rainbow=x15, Glitched=x35)", function()
+	test("Value formula & Multiplicative 2-Mutation synergy (Shiny=x2.5, Golden=x4.5, Rainbow=x12, Glitched=x25)", function()
 		assert(RollService.computeValue(100, 1.0, { 1.0, 5.0 }, nil) == 85)
-		assert(RollService.computeValue(100, 3.0, { 1.0, 5.0 }, nil) == 125)
-		assert(RollService.computeValue(100, 5.0, { 1.0, 5.0 }, nil) == 165)
-		assert(RollService.computeValue(100, 3.0, { 1.0, 5.0 }, "Shiny") == 375)
-		assert(RollService.computeValue(100, 5.0, { 1.0, 5.0 }, "Glitched") == 5775)
-		-- Multiplicative synergy: Shiny(x3) * Golden(x6) = x18
-		assert(RollService.computeMutationMultiplier({ "Shiny", "Golden" }) == 18, "Shiny+Golden should be x18")
-		-- Golden(x6) * Rainbow(x15) = x90
-		assert(RollService.computeMutationMultiplier({ "Golden", "Rainbow" }) == 90, "Golden+Rainbow should be x90")
+		assert(RollService.computeValue(100, 3.0, { 1.0, 5.0 }, nil) == 115)
+		assert(RollService.computeValue(100, 5.0, { 1.0, 5.0 }, nil) == 145)
+		assert(RollService.computeValue(100, 3.0, { 1.0, 5.0 }, "Shiny") == 287)
+		assert(RollService.computeValue(100, 5.0, { 1.0, 5.0 }, "Glitched") == 3625)
+		-- Multiplicative synergy: Shiny(x2.5) * Golden(x4.5) = x11.25
+		assert(RollService.computeMutationMultiplier({ "Shiny", "Golden" }) == 11.25, "Shiny+Golden should be x11.25")
+		-- Golden(x4.5) * Rainbow(x12) = x54
+		assert(RollService.computeMutationMultiplier({ "Golden", "Rainbow" }) == 54, "Golden+Rainbow should be x54")
 		-- Cap strictly at max 2 mutations even if 3 passed
-		assert(RollService.computeMutationMultiplier({ "Shiny", "Golden", "Rainbow" }) == 18, "Must cap at 2 mutations")
-		assert(RollService.computeValue(100, 3.0, { 1.0, 5.0 }, { "Shiny", "Golden" }) == 2250)
+		assert(RollService.computeMutationMultiplier({ "Shiny", "Golden", "Rainbow" }) == 11.25, "Must cap at 2 mutations")
+		assert(RollService.computeValue(100, 3.0, { 1.0, 5.0 }, { "Shiny", "Golden" }) == 1294)
 	end)
 
 	test("200k mutation rolls match table & Glitched is event-only", function()
@@ -684,14 +685,16 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(Progression.getRequiredLevel("Boat", "Trawler") == 1, "Kill switch must relax gates to Lv.1")
 		Progression.Enabled = true
 
-		-- 2. XP curve & source scaling
-		assert(Progression.xpForNextLevel(1) == 80, "Lv.1->2 must be 80 XP")
-		assert(Progression.xpForNextLevel(10) == 2095, "Lv.10->11 must be 2095 XP")
-		assert(Progression.xpForNextLevel(25) == 13790, "Lv.25->26 must be 13790 XP")
-		assert(Progression.xpForNextLevel(39) == 37060, "Lv.39->40 must be 37060 XP")
+		-- 2. XP curve & source scaling (Lv.65 cap + grindy rebalance)
+		assert(Progression.MaxLevel == 65, "MaxLevel must be 65")
+		assert(Progression.xpForNextLevel(1) == 110, "Lv.1->2 must be 110 XP")
+		assert(Progression.xpForNextLevel(10) == 3640, "Lv.10->11 must be 3640 XP")
+		assert(Progression.xpForNextLevel(25) == 22690, "Lv.25->26 must be 22690 XP")
+		assert(Progression.xpForNextLevel(40) == 62055, "Lv.40->41 must be 62055 XP")
+		assert(Progression.xpForNextLevel(64) == 176270, "Lv.64->65 must be 176270 XP")
 		assert(DataService.computeXpGain("Common", "Rod") == 10, "Manual Common XP must be 10")
-		assert(DataService.computeXpGain("Common", "AutoRod") == 4, "AutoRod Common XP must be 40% (4)")
-		assert(DataService.computeXpGain("Common", "Net") == 3, "Net Common XP must be 25% rounded (3)")
+		assert(DataService.computeXpGain("Common", "AutoRod") == 2, "AutoRod Common XP must be 20% (2)")
+		assert(DataService.computeXpGain("Common", "Net") == 1, "Net Common XP must be 12% rounded (1)")
 
 		-- 3. Schema v6 -> v7 migration + Legacy Level Floor
 		local oldHigh = DataService.reconcile({
@@ -720,7 +723,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(FishingService.getCastCooldownRemaining(100, 101.6) == 0, "Cast after 1.5s cooldown must be allowed")
 		local autoData = DataService.createDefaultData()
 		local autoInfo = DataService.getAutoRodSpotInfo(autoData, 1)
-		assert(math.abs(autoInfo.interval - 12.8) < 0.05, "AutoRod Lv.1 interval must be 12.8s (8.0 * 1.6), got " .. tostring(autoInfo.interval))
+		assert(math.abs(autoInfo.interval - 16.1) < 0.05, "AutoRod Lv.1 interval must be 16.1s (8.0 * 1.45 -> scaled), got " .. tostring(autoInfo.interval))
 		local off20m = IdleService.computeOfflineCatches(1200, 2, 1, {}, 20)
 		assert(off20m.rodCatches == 5, "Offline rod pace must be 1 per 240s (5 in 20m), got " .. tostring(off20m.rodCatches))
 
@@ -1036,12 +1039,12 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 	local Format = require(Shared.Util.Format)
 
 	test("Giants: in-range value formula unchanged; over-max follows the giant branch", function()
-		-- unchanged in-range (continuity at max = 1.2x)
-		assert(RollService.computeValue(100, 5.0, { 1.0, 5.0 }, nil) == 165)
-		-- ratio 2 => 1.65 * 2^1.05
-		local expected = math.floor(100 * 1.65 * (10 / 5) ^ SizeTiers.ValueExponent + 0.5)
+		-- unchanged in-range (continuity at max = 1.45x)
+		assert(RollService.computeValue(100, 5.0, { 1.0, 5.0 }, nil) == 145)
+		-- ratio 2 => 1.45 * 2^1.05
+		local expected = math.floor(100 * 1.45 * (10 / 5) ^ SizeTiers.ValueExponent + 0.5)
 		assert(RollService.computeValue(100, 10.0, { 1.0, 5.0 }, nil) == expected)
-		assert(RollService.computeValue(100, 10.0, { 1.0, 5.0 }, nil) > 165, "giant must be worth more than a max-size fish")
+		assert(RollService.computeValue(100, 10.0, { 1.0, 5.0 }, nil) > 145, "giant must be worth more than a max-size fish")
 		-- monotonic
 		assert(RollService.computeValue(100, 50.0, { 1.0, 5.0 }, nil) > RollService.computeValue(100, 10.0, { 1.0, 5.0 }, nil))
 	end)
@@ -1523,13 +1526,15 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(#ad.bucketContents == 1 and ad.bucketContents[1].locked == true, "Locked bucket trophy must stay untouched")
 		assert(#ad.bagContents == 2, "ALL manual Bag catches (unlocked AND locked) must stay 100% untouched by Auto-Stock!")
 
-		-- 3. Sale XP equals exact 40% of rarity catch XP
-		assert(DataService.computeSaleXp("Common") == 4)
-		assert(DataService.computeSaleXp("Uncommon") == 8)
-		assert(DataService.computeSaleXp("Rare") == 16)
-		assert(DataService.computeSaleXp("Epic") == 32)
-		assert(DataService.computeSaleXp("Legendary") == 72)
-		assert(DataService.computeSaleXp("Mythic") == 160)
+		-- 3. Sale XP equals 25% active Rod, 6% AutoRod, 4% Net
+		assert(DataService.computeSaleXp("Common", "Rod") == 3)
+		assert(DataService.computeSaleXp("Common", "AutoRod") == 1)
+		assert(DataService.computeSaleXp("Common", "Net") == 1)
+		assert(DataService.computeSaleXp("Uncommon", "Rod") == 5)
+		assert(DataService.computeSaleXp("Rare", "Rod") == 10)
+		assert(DataService.computeSaleXp("Epic", "Rod") == 20)
+		assert(DataService.computeSaleXp("Legendary", "Rod") == 45)
+		assert(DataService.computeSaleXp("Mythic", "Rod") == 100)
 
 		-- 4. 3D Shop Model Previews build cleanly across all 6 shop categories
 		local specs: { ShopPreviewBuilder.PreviewSpec } = {
@@ -2330,17 +2335,17 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			bm:Destroy()
 		end
 
-		-- 2. Strongly upscaled Rare / Epic / Legendary / Mythic fish prices
-		assert(FishConfig.ById.AzureSnapper.baseValue == 220, "AzureSnapper should be 220")
-		assert(FishConfig.ById.RainbowParrotfish.baseValue == 880, "RainbowParrotfish should be 880")
-		assert(FishConfig.ById.VioletTuna.baseValue == 950, "VioletTuna should be 950")
-		assert(FishConfig.ById.StarlightSeahorse.baseValue == 3100, "StarlightSeahorse should be 3100")
-		assert(FishConfig.ById.SunburstMarlin.baseValue == 4200, "SunburstMarlin should be 4200")
-		assert(FishConfig.ById.GoldenReefShark.baseValue == 10500, "GoldenReefShark should be 10500")
-		assert(FishConfig.ById.HarborKingKoi.baseValue == 18500, "HarborKingKoi should be 18500")
-		assert(FishConfig.ById.PrismaticLeviathan.baseValue == 45000, "PrismaticLeviathan should be 45000")
-		assert(FishConfig.ById.PoseidonsTridentFish.baseValue == 65000, "PoseidonsTridentFish should be 65000")
-		assert(FishConfig.ById.CelestialWhale.baseValue == 95000, "CelestialWhale should be 95000")
+		-- 2. Rebalanced Rare / Epic / Legendary / Mythic fish prices
+		assert(FishConfig.ById.AzureSnapper.baseValue == 145, "AzureSnapper should be 145")
+		assert(FishConfig.ById.RainbowParrotfish.baseValue == 560, "RainbowParrotfish should be 560")
+		assert(FishConfig.ById.VioletTuna.baseValue == 560, "VioletTuna should be 560")
+		assert(FishConfig.ById.StarlightSeahorse.baseValue == 1950, "StarlightSeahorse should be 1950")
+		assert(FishConfig.ById.SunburstMarlin.baseValue == 2400, "SunburstMarlin should be 2400")
+		assert(FishConfig.ById.GoldenReefShark.baseValue == 6200, "GoldenReefShark should be 6200")
+		assert(FishConfig.ById.HarborKingKoi.baseValue == 10500, "HarborKingKoi should be 10500")
+		assert(FishConfig.ById.PrismaticLeviathan.baseValue == 26000, "PrismaticLeviathan should be 26000")
+		assert(FishConfig.ById.PoseidonsTridentFish.baseValue == 38000, "PoseidonsTridentFish should be 38000")
+		assert(FishConfig.ById.CelestialWhale.baseValue == 55000, "CelestialWhale should be 55000")
 
 		-- 3. Strict tier skipping: BrickPerch (Common) MUST be skipped under Rare+ / Uncommon+ / Epic+ even if mutated or new index (unless opt-in toggles are ON!)
 		local brickRoll = { fishId = "BrickPerch", rarity = "Common", weight = 1.6, value = 22, mutation = "Golden" }
@@ -2782,8 +2787,9 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		end
 	end)
 
-	test("Performance Optimization: FastSwimRig, 3-Tier perfMode, Shadow Budget & Beam Segments", function()
+	test("Performance Optimization: FastSwimRig, 4-Tier perfMode, Shadow Budget & Beam Segments", function()
 		-- 1. VoxelFishEngine.rigForFastSwimming welds body & binds Motor6Ds with zero CastShadow
+		local VoxelFishEngine = require(Shared.Util.VoxelFishEngine)
 		local whale = BrickFishBuilder.build("CelestialWhale")
 		local rig = VoxelFishEngine.rigForFastSwimming(whale)
 		assert(rig ~= nil, "CelestialWhale must produce FastSwimRig")
@@ -2808,15 +2814,26 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(wisp ~= nil and wisp:IsA("Beam") and wisp.Segments <= 8, "TierGlowWisp Segments must be <= 8")
 		marlin:Destroy()
 
-		-- 3. DataService.reconcile 3-tier perfMode migration & clamping
+		-- 3. DataService.reconcile 4-tier perfMode migration, preferences & compass landmarks
+		local PerfConfig = require(Shared.Config.PerfConfig)
+		local CompassLandmarks = require(Shared.Config.CompassLandmarks)
+		local SprintService = require(Services.SprintService)
 		local r1 = DataService.reconcile({ schemaVersion = 9, settings = { lowVfx = true } })
 		assert(r1.settings.perfMode == "Max" and r1.settings.lowVfx == true, "Legacy lowVfx=true must migrate to perfMode='Max'")
 		local r2 = DataService.reconcile({ schemaVersion = 9, settings = { perfMode = "Medium" } })
 		assert(r2.settings.perfMode == "Medium" and r2.settings.lowVfx == true, "perfMode='Medium' must set lowVfx=true")
 		local r3 = DataService.reconcile({ schemaVersion = 9, settings = { perfMode = "High" } })
 		assert(r3.settings.perfMode == "High" and r3.settings.lowVfx == false, "perfMode='High' must set lowVfx=false")
+		local r4 = DataService.reconcile({ schemaVersion = 10, settings = { perfMode = "Ultra", boatControlMode = "Joystick", showCompass = false }, discoveredLandmarks = { Messina = true, BogusIsland = true } })
+		assert(r4.settings.perfMode == "Ultra" and PerfConfig.modeToTier("Ultra") == 0, "Ultra must map to Tier 0")
+		assert(r4.settings.boatControlMode == "Joystick" and r4.settings.showCompass == false, "Boat control & compass prefs must reconcile")
+		assert(r4.discoveredLandmarks.Messina == true and r4.discoveredLandmarks.BogusIsland == nil, "discoveredLandmarks must whitelist valid CompassLandmarks")
+		assert(CompassLandmarks.ById.Messina.unlockedByDefault == false and CompassLandmarks.BySummitId.Sicily.id == "Messina")
+		assert(SprintService.resolveWalkSpeed(true, false, false) == 26, "Deck walking sprint must allow 26")
+		assert(SprintService.resolveWalkSpeed(true, false, true) == 16, "Seated in boat must clamp to 16")
 
 		-- 4. MarketStallBuilder shadow-caster reduction (< 45% parts cast shadows)
+		local MarketStallBuilder = require(Shared.Util.MarketStallBuilder)
 		for lvl = 1, 10 do
 			local st = MarketStallBuilder.build(CFrame.new(), lvl)
 			local totalP, shadowP = 0, 0
@@ -2836,7 +2853,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		for _, wId in ipairs(WeatherConfig.Order) do
 			local spec = WeatherConfig.ById[wId]
 			assert(spec ~= nil and spec.weight > 0 and spec.maxDurationSec >= spec.minDurationSec, "Invalid WeatherConfig: " .. tostring(wId))
-			assert(spec.rainRate[0] >= spec.rainRate[1] and spec.rainRate[1] >= spec.rainRate[2], "Rain rate must scale down across PerfTiers: " .. tostring(wId))
+			assert(spec.rainRate[0] >= spec.rainRate[1] and spec.rainRate[1] >= spec.rainRate[2] and spec.rainRate[2] >= spec.rainRate[3], "Rain rate must scale down across 4 PerfTiers: " .. tostring(wId))
 		end
 
 		-- 2. AudioConfig playlists & ambience

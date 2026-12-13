@@ -15,6 +15,7 @@ local NpcsConfig = require(Shared.Config.Npcs)
 local QuestConfig = require(Shared.Config.Quest)
 local Palette = require(Shared.Config.Palette)
 local WaypointsConfig = require(Shared.Config.Waypoints)
+local PerfConfig = require(Shared.Config.PerfConfig)
 
 local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
@@ -357,7 +358,7 @@ local function setArrowTarget(targetName: string?, color: Color3?)
 		if hrp then
 			local flatDelta = Vector3.new(targetPartRef.Position.X - hrp.Position.X, 0, targetPartRef.Position.Z - hrp.Position.Z)
 			local dist = flatDelta.Magnitude
-			local perfTier = math.clamp(math.floor(tonumber(localPlayer:GetAttribute("PerfTier")) or 0), 0, 2)
+			local perfTier = PerfConfig.getTier(localPlayer)
 
 			if playerFollowArrow then
 				if dist > 8.5 then
@@ -386,7 +387,7 @@ local function setArrowTarget(targetName: string?, color: Color3?)
 					guideBeamAtt0 = a0
 					guideBeam.Attachment0 = a0
 				end
-				guideBeam.Enabled = (perfTier < 2) and (dist > 12) and (dist <= 900)
+				guideBeam.Enabled = (perfTier < 3) and (dist > 12) and (dist <= 900)
 			end
 
 			if wayfinderPill and wayfinderLbl then

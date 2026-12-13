@@ -169,7 +169,7 @@ end
 local function makeSeat(name: string, cf: CFrame, color: Color3, parent: Instance, hull: BasePart, isDriver: boolean?): Seat | VehicleSeat
 	local seat: any = Instance.new(if isDriver then "VehicleSeat" else "Seat")
 	seat.Name = name
-	seat.Size = Vector3.new(2.2, 0.7, 2.2)
+	seat.Size = Vector3.new(1.45, 0.50, 1.45)
 	seat.CFrame = cf
 	seat.Color = color
 	seat.Material = Enum.Material.SmoothPlastic
@@ -239,13 +239,18 @@ local function makeBoatPart(props: {
 	p.CanCollide = false
 	p.CanQuery = false
 	p.CanTouch = false
+	local sz = props.size
+	local maxAx = math.max(sz.X, sz.Y, sz.Z)
+	local minAx = math.min(sz.X, sz.Y, sz.Z)
+	local vol = sz.X * sz.Y * sz.Z
 	p.CastShadow = if props.castShadow ~= nil
 		then props.castShadow
 		else (
 			p.Transparency < 0.5
-			and math.max(props.size.X, props.size.Y, props.size.Z) >= 1.8
-			and math.min(props.size.X, props.size.Y, props.size.Z) >= 0.16
-			and not (math.max(props.size.X, props.size.Y, props.size.Z) < 4.0 and math.min(props.size.X, props.size.Y, props.size.Z) < 0.24)
+			and p.Shape == Enum.PartType.Block
+			and maxAx >= 5.0
+			and minAx >= 0.55
+			and vol >= 10.0
 		)
 	p.Parent = props.parent
 	return p
@@ -2986,11 +2991,12 @@ local function buildSolarYachtVoxels(originCF: CFrame, _info: any, parent: Insta
 	local flyMidZ = (flyZ0 + flyZ1) * 0.5
 	local flyLen = flyZ1 - flyZ0
 
-	-- Solid Walkable 2nd-Story Flybridge Deck Floor & Aft Staircase Collider (welded to HullBase & scaled cleanly!)
+	-- Solid Walkable 2nd-Story Flybridge Deck Floor (split into 2 slabs leaving the starboard aft stairwell open!)
+	local flyDeckPhys = PhysicalProperties.new(0.7, 0.85, 0.0, 1.0, 1.0)
 	local flyCollider = makeBoatPart({
 		name = "WalkableFlybridgeFloor",
-		size = Vector3.new(flyW - 0.4, 0.42, flyLen - 0.4) * cSc,
-		cf = originCF * CFrame.new(0, (flyY - 0.14) * cSc, flyMidZ * cSc),
+		size = Vector3.new(flyW - 0.4, 0.42, 15.4) * cSc,
+		cf = originCF * CFrame.new(0, (flyY - 0.14) * cSc, 0.7 * cSc),
 		color = C_HULL_BRIGHT,
 		transparency = 1,
 		castShadow = false,
@@ -2998,13 +3004,31 @@ local function buildSolarYachtVoxels(originCF: CFrame, _info: any, parent: Insta
 	})
 	flyCollider.CanCollide = true
 	flyCollider.CanQuery = true
+	flyCollider.CustomPhysicalProperties = flyDeckPhys
 	local fw = Instance.new("WeldConstraint")
 	fw.Part0 = hullCollider
 	fw.Part1 = flyCollider
 	fw.Parent = flyCollider
 
-	-- Walkable Aft Starboard Staircase climbing from Main Cockpit (Y=2.15, Z=12.4) up to Flybridge (Y=6.28, Z=8.4)!
-	local stairBot = Vector3.new(3.55, 2.25, 12.6) * cSc
+	local flyAftPort = makeBoatPart({
+		name = "WalkableFlybridgeFloor_AftPort",
+		size = Vector3.new(6.925, 0.42, 3.2) * cSc,
+		cf = originCF * CFrame.new(-1.1125 * cSc, (flyY - 0.14) * cSc, 10.0 * cSc),
+		color = C_HULL_BRIGHT,
+		transparency = 1,
+		castShadow = false,
+		parent = hullCollider.Parent :: Instance,
+	})
+	flyAftPort.CanCollide = true
+	flyAftPort.CanQuery = true
+	flyAftPort.CustomPhysicalProperties = flyDeckPhys
+	local fapw = Instance.new("WeldConstraint")
+	fapw.Part0 = hullCollider
+	fapw.Part1 = flyAftPort
+	fapw.Parent = flyAftPort
+
+	-- Walkable Aft Starboard Staircase climbing from Main Cockpit (Y=2.25, Z=13.0) cleanly into Flybridge stairwell opening!
+	local stairBot = Vector3.new(3.55, 2.25, 13.0) * cSc
 	local stairTop = Vector3.new(3.55, flyY, 8.6) * cSc
 	local stairCol = makeBoatPart({
 		name = "WalkableFlybridgeStairRamp",
@@ -3017,6 +3041,7 @@ local function buildSolarYachtVoxels(originCF: CFrame, _info: any, parent: Insta
 	})
 	stairCol.CanCollide = true
 	stairCol.CanQuery = true
+	stairCol.CustomPhysicalProperties = flyDeckPhys
 	local sw = Instance.new("WeldConstraint")
 	sw.Part0 = hullCollider
 	sw.Part1 = stairCol
@@ -4212,6 +4237,7 @@ end
 local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): Model
 	local model = Instance.new("Model")
 	model.Name = info.id
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
 	local C_DARK = Color3.fromRGB(40, 46, 62)
 	local C_WOOD_DARK = Color3.fromRGB(132, 74, 34)
@@ -4253,12 +4279,12 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 		buildMotorboatVoxels(originCF, info, visualContainer)
 		scaleContainerAroundOrigin(originCF, visualContainer, boatScale)
 		addWalkableMainDeck(originCF, hull, 6.4 * boatScale, 14.4 * boatScale, 1.23 * boatScale, 0.3 * boatScale)
-		addDeckGuardrails(originCF, hull, 3.25 * boatScale, -6.7 * boatScale, 7.3 * boatScale, 1.23 * boatScale)
+		addDeckGuardrails(originCF, hull, 3.25 * boatScale, -7.5 * boatScale, 7.3 * boatScale, 1.23 * boatScale)
 		-- Captain sits flush on CaptainChairSeat (top = 2.10 * boatScale) inside the sunlit walk-in driving wheelhouse!
-		local dSeat = makeSeat("DriverSeat", originCF * CFrame.new(0, 2.10 * boatScale - 0.35, -1.23 * boatScale), C_DARK, model, hull, true)
+		local dSeat = makeSeat("DriverSeat", originCF * CFrame.new(0, 2.10 * boatScale - 0.25, -1.23 * boatScale), C_DARK, model, hull, true)
 		dSeat.Transparency = 1
 		dSeat.CastShadow = false
-		local pSeat = makeSeat("PassengerSeat1", originCF * CFrame.new(-1.35 * boatScale, 1.74 * boatScale, 2.65 * boatScale), C_DARK, model, hull)
+		local pSeat = makeSeat("PassengerSeat1", originCF * CFrame.new(-1.35 * boatScale, 1.62 * boatScale - 0.25, 2.65 * boatScale), C_DARK, model, hull)
 		pSeat.Transparency = 1
 		pSeat.CastShadow = false
 	elseif info.id == "Trawler" then
@@ -4270,20 +4296,20 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 		scaleContainerAroundOrigin(originCF, visualContainer, boatScale)
 		addWalkableMainDeck(originCF, hull, 6.8 * boatScale, 17.6 * boatScale, 0.72 * boatScale, 0.5 * boatScale)
 		-- Invisible perimeter gunwale & bow guardrails so avatars walking toward the Trawler's flared V-bow never clip off into freefall/moonwalk!
-		addDeckGuardrails(originCF, hull, 3.45 * boatScale, -7.8 * boatScale, 8.8 * boatScale, 0.72 * boatScale, 2.8)
+		addDeckGuardrails(originCF, hull, 3.45 * boatScale, -9.0 * boatScale, 8.8 * boatScale, 0.72 * boatScale, 2.8)
 		-- 4 flush invisible co-op seats: Captain at Helm (flush on HelmSeatCushion!), 1 Forward Console Lounge, 2 Aft Transom Bench!
 		local seatsToHide: { BasePart } = {
-			makeSeat("DriverSeat", originCF * CFrame.new(0, 2.38 * boatScale - 0.37, 2.70 * boatScale), C_YELLOW, model, hull, true),
-			makeSeat("PassengerSeat1", originCF * CFrame.new(0, 1.75 * boatScale - 0.35, -2.85 * boatScale), C_DARK, model, hull),
-			makeSeat("PassengerSeat2", originCF * CFrame.new(-1.55 * boatScale, 1.45 * boatScale, 7.65 * boatScale), C_DARK, model, hull),
-			makeSeat("PassengerSeat3", originCF * CFrame.new(1.55 * boatScale, 1.45 * boatScale, 7.65 * boatScale), C_DARK, model, hull),
+			makeSeat("DriverSeat", originCF * CFrame.new(0, 2.37 * boatScale - 0.25, 2.70 * boatScale), C_YELLOW, model, hull, true),
+			makeSeat("PassengerSeat1", originCF * CFrame.new(0, 1.75 * boatScale - 0.25, -2.85 * boatScale), C_DARK, model, hull),
+			makeSeat("PassengerSeat2", originCF * CFrame.new(-1.55 * boatScale, 1.42 * boatScale - 0.25, 7.65 * boatScale), C_DARK, model, hull),
+			makeSeat("PassengerSeat3", originCF * CFrame.new(1.55 * boatScale, 1.42 * boatScale - 0.25, 7.65 * boatScale), C_DARK, model, hull),
 		}
 		for _, s in ipairs(seatsToHide) do
 			s.Transparency = 1
 			s.CastShadow = false
 		end
 	elseif info.id == "SolarYacht" then
-		-- Level 4 Flagship: Solar Flybridge Yacht (6 Co-op Seats: 2 Upper Flybridge Helm + 2 Flybridge Dining + 2 Aft Cockpit!)
+		-- Level 4 Flagship: Solar Flybridge Yacht (6 Co-op Seats: 2 Upper Flybridge Helm + 2 Flybridge Dining Face-to-Face + 2 Aft Cockpit!)
 		hull = makeHullBase(Vector3.new(12.2, 2.2, 31.2) * boatScale, originCF, Color3.fromRGB(210, 216, 224), model)
 		hull.Transparency = 1
 		hull.CastShadow = false
@@ -4291,13 +4317,14 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 		buildSolarYachtVoxels(originCF, info, visualContainer, hull, boatScale)
 		scaleContainerAroundOrigin(originCF, visualContainer, boatScale)
 		addWalkableMainDeck(originCF, hull, 10.6 * boatScale, 28.4 * boatScale, 2.17 * boatScale, 0.8 * boatScale)
+		addDeckGuardrails(originCF, hull, 5.35 * boatScale, -13.4 * boatScale, 14.8 * boatScale, 2.17 * boatScale, 2.6)
 		local yachtSeats: { BasePart } = {
-			makeSeat("DriverSeat", originCF * CFrame.new(-1.35 * boatScale, 7.55 * boatScale - 0.47, -3.40 * boatScale), C_YELLOW, model, hull, true),
-			makeSeat("PassengerSeat1", originCF * CFrame.new(1.35 * boatScale, 7.55 * boatScale - 0.47, -3.40 * boatScale), C_DARK, model, hull),
-			makeSeat("PassengerSeat2", originCF * CFrame.new(-3.15 * boatScale, 7.55 * boatScale, 6.25 * boatScale), C_DARK, model, hull),
-			makeSeat("PassengerSeat3", originCF * CFrame.new(3.15 * boatScale, 7.55 * boatScale, 6.25 * boatScale), C_DARK, model, hull),
-			makeSeat("PassengerSeat4", originCF * CFrame.new(-1.65 * boatScale, 3.55 * boatScale, 13.05 * boatScale), C_DARK, model, hull),
-			makeSeat("PassengerSeat5", originCF * CFrame.new(1.65 * boatScale, 3.55 * boatScale, 13.05 * boatScale), C_DARK, model, hull),
+			makeSeat("DriverSeat", originCF * CFrame.new(-1.35 * boatScale, 7.47 * boatScale - 0.25, -3.40 * boatScale), C_YELLOW, model, hull, true),
+			makeSeat("PassengerSeat1", originCF * CFrame.new(1.35 * boatScale, 7.47 * boatScale - 0.25, -3.40 * boatScale), C_DARK, model, hull),
+			makeSeat("PassengerSeat2", originCF * CFrame.new(-3.15 * boatScale, 7.46 * boatScale - 0.25, 6.25 * boatScale) * CFrame.Angles(0, math.rad(-90), 0), C_DARK, model, hull),
+			makeSeat("PassengerSeat3", originCF * CFrame.new(3.15 * boatScale, 7.46 * boatScale - 0.25, 6.25 * boatScale) * CFrame.Angles(0, math.rad(90), 0), C_DARK, model, hull),
+			makeSeat("PassengerSeat4", originCF * CFrame.new(-1.65 * boatScale, 3.43 * boatScale - 0.25, 13.05 * boatScale), C_DARK, model, hull),
+			makeSeat("PassengerSeat5", originCF * CFrame.new(1.65 * boatScale, 3.43 * boatScale - 0.25, 13.05 * boatScale), C_DARK, model, hull),
 		}
 		for _, s in ipairs(yachtSeats) do
 			s.Transparency = 1
@@ -4336,8 +4363,8 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 
 			local cwFront = makeBoatPart({
 				name = "WalkableCabinWall_Front" .. sideTag,
-				size = Vector3.new(3.85, 4.8, 0.50) * boatScale,
-				cf = originCF * CFrame.new(Vector3.new(s * 3.98, 2.22 + 2.4, 7.45) * boatScale),
+				size = Vector3.new(1.50, 4.8, 0.50) * boatScale,
+				cf = originCF * CFrame.new(Vector3.new(s * 2.70, 2.22 + 2.4, 7.45) * boatScale),
 				color = Color3.fromRGB(200, 200, 200),
 				transparency = 1,
 				castShadow = false,
@@ -4396,6 +4423,7 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 		})
 		foreFloor.CanCollide = true
 		foreFloor.CanQuery = true
+		foreFloor.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.85, 0.0, 1.0, 1.0)
 		local ffw = Instance.new("WeldConstraint")
 		ffw.Part0 = hull
 		ffw.Part1 = foreFloor
@@ -4413,6 +4441,7 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 		})
 		foreStep.CanCollide = true
 		foreStep.CanQuery = true
+		foreStep.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.85, 0.0, 1.0, 1.0)
 		local fsw = Instance.new("WeldConstraint")
 		fsw.Part0 = hull
 		fsw.Part1 = foreStep
@@ -4430,13 +4459,14 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 		})
 		poopFloor.CanCollide = true
 		poopFloor.CanQuery = true
+		poopFloor.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.85, 0.0, 1.0, 1.0)
 		local pfW = Instance.new("WeldConstraint")
 		pfW.Part0 = hull
 		pfW.Part1 = poopFloor
 		pfW.Parent = poopFloor
 		for _, s in ipairs({ -1, 1 }) do
 			local sideTag = if s < 0 then "L" else "R"
-			local stBot = Vector3.new(s * 4.55, 2.22, 3.05) * boatScale
+			local stBot = Vector3.new(s * 4.55, 2.22, 1.85) * boatScale
 			local stTop = Vector3.new(s * 4.55, 7.17, 7.55) * boatScale
 			local stRamp = makeBoatPart({
 				name = "WalkableQuarterStair_" .. sideTag,
@@ -4449,6 +4479,7 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 			})
 			stRamp.CanCollide = true
 			stRamp.CanQuery = true
+			stRamp.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.85, 0.0, 1.0, 1.0)
 			local sw = Instance.new("WeldConstraint")
 			sw.Part0 = hull
 			sw.Part1 = stRamp
@@ -4500,15 +4531,15 @@ local function buildBoatTemplate(info: BoatsConfig.BoatInfo, originCF: CFrame): 
 		fgw.Parent = frontGuard
 
 		local schoonerSeats: { BasePart } = {
-			makeSeat("DriverSeat", originCF * CFrame.new(0, 7.91 * boatScale - 0.88, 13.60 * boatScale), C_YELLOW, model, hull, true),
-			makeSeat("PassengerSeat1", originCF * CFrame.new(-3.55 * boatScale, 7.89 * boatScale - 0.88, 13.0 * boatScale) * CFrame.Angles(0, math.rad(-90), 0), C_DARK, model, hull),
-			makeSeat("PassengerSeat2", originCF * CFrame.new( 3.55 * boatScale, 7.89 * boatScale - 0.88, 13.0 * boatScale) * CFrame.Angles(0, math.rad(90), 0), C_DARK, model, hull),
-			makeSeat("PassengerSeat3", originCF * CFrame.new( 0, 7.89 * boatScale - 0.88, 16.85 * boatScale), C_DARK, model, hull),
-			makeSeat("PassengerSeat4", originCF * CFrame.new(-4.45 * boatScale, 3.03 * boatScale - 0.88, -1.9 * boatScale) * CFrame.Angles(0, math.rad(-90), 0), C_DARK, model, hull),
-			makeSeat("PassengerSeat5", originCF * CFrame.new( 4.45 * boatScale, 3.03 * boatScale - 0.88, -1.9 * boatScale) * CFrame.Angles(0, math.rad(90), 0), C_DARK, model, hull),
-			makeSeat("PassengerSeat6", originCF * CFrame.new(-2.35 * boatScale, 3.42 * boatScale - 0.88, -12.8 * boatScale) * CFrame.Angles(0, math.rad(-90), 0), C_DARK, model, hull),
-			makeSeat("PassengerSeat7", originCF * CFrame.new( 2.35 * boatScale, 3.42 * boatScale - 0.88, -12.8 * boatScale) * CFrame.Angles(0, math.rad(90), 0), C_DARK, model, hull),
-			makeSeat("PassengerSeat8", originCF * CFrame.new(0, 3.08 * boatScale - 0.88, 15.95 * boatScale), C_DARK, model, hull),
+			makeSeat("DriverSeat", originCF * CFrame.new(0, 7.91 * boatScale - 0.25, 13.60 * boatScale), C_YELLOW, model, hull, true),
+			makeSeat("PassengerSeat1", originCF * CFrame.new(-3.55 * boatScale, 7.89 * boatScale - 0.25, 13.0 * boatScale) * CFrame.Angles(0, math.rad(-90), 0), C_DARK, model, hull),
+			makeSeat("PassengerSeat2", originCF * CFrame.new( 3.55 * boatScale, 7.89 * boatScale - 0.25, 13.0 * boatScale) * CFrame.Angles(0, math.rad(90), 0), C_DARK, model, hull),
+			makeSeat("PassengerSeat3", originCF * CFrame.new( 0, 7.89 * boatScale - 0.25, 16.85 * boatScale), C_DARK, model, hull),
+			makeSeat("PassengerSeat4", originCF * CFrame.new(-4.45 * boatScale, 3.03 * boatScale - 0.25, -1.9 * boatScale) * CFrame.Angles(0, math.rad(-90), 0), C_DARK, model, hull),
+			makeSeat("PassengerSeat5", originCF * CFrame.new( 4.45 * boatScale, 3.03 * boatScale - 0.25, -1.9 * boatScale) * CFrame.Angles(0, math.rad(90), 0), C_DARK, model, hull),
+			makeSeat("PassengerSeat6", originCF * CFrame.new(-2.35 * boatScale, 3.42 * boatScale - 0.25, -12.8 * boatScale) * CFrame.Angles(0, math.rad(-90), 0), C_DARK, model, hull),
+			makeSeat("PassengerSeat7", originCF * CFrame.new( 2.35 * boatScale, 3.42 * boatScale - 0.25, -12.8 * boatScale) * CFrame.Angles(0, math.rad(90), 0), C_DARK, model, hull),
+			makeSeat("PassengerSeat8", originCF * CFrame.new(0, 3.08 * boatScale - 0.25, 15.95 * boatScale), C_DARK, model, hull),
 		}
 		for _, s in ipairs(schoonerSeats) do
 			s.Transparency = 1

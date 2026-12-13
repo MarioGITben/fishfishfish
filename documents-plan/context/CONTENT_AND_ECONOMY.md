@@ -41,7 +41,7 @@
 
 ## 3. Gear, Boats, Level Gates & Plot Upgrades (`Progression.luau`)
 
-> All level gates (`Progression.Gates`), XP curve (`MaxLevel = 40`), waiting-time multipliers (`Progression.Wait`), and the `Progression.Enabled` kill-switch live centrally in `src/shared/Config/Progression.luau` (tuned via `tools/pacing_sim.py`).
+> All level gates (`Progression.Gates`), XP curve (`MaxLevel = 65`, with all current content gates in Lv.1–40 and Lv.41–65 reserved for future island updates), waiting-time multipliers (`Progression.Wait`), and the `Progression.Enabled` kill-switch live centrally in `src/shared/Config/Progression.luau` (tuned via `tools/pacing_sim.py`).
 
 - **Rods (`Rods.luau`, 6 total — `MaxLuckCap = 3.8`, `MaxPotionLuckCap = 4.5`)**:
   - `StarterRod` ($0, Lv.1, Luck 1.0, bite `3.5–7.0s`), `TealSpinner` ($300, **Lv.3**, Luck 1.25), `CoralStriker` ($1,400, **Lv.8**, Luck 1.55), `CaptainRod` ($7,500, **Lv.15**, Luck 1.95 — **unlocks Rarity Catch Filter & High-Tier Auto-Tap**), `GoldenBrickRod` ($45,000, **Lv.25**, Luck 2.50 — **Auto-Tap**), `PrismaticIndexRod` (Index Milestone 20 unique fish only, ungated, Luck 2.85 — **Auto-Tap**).
@@ -80,8 +80,8 @@
 ## 4. Economy Loops, Retention & Progression
 
 - **Player Leveling, Sale XP & Market Automation (`Progression.luau`)**:
-  - **XP Curve (`MaxLevel = 40`)**: `xpForNextLevel(l) = round5(40 + 35·l^1.5 + 3·l^2.5)` (`80` Lv.1→2, `2,095` Lv.10→11, `13,790` Lv.25→26, `37,060` Lv.39→40; ~471k total XP, ~24h active play to Lv.40).
-  - **Source XP Scaling**: Manual Rod `100%`, Auto-Rod `40%`, Net `25%`, **Fish Sales `40%`** (`DataService.computeSaleXp` — Common `4`, Uncommon `8`, Rare `16`, Epic `32`, Legendary `72`, Mythic `160` XP on Market Stall, Coral Bay & Offline sales).
+  - **XP Curve (`MaxLevel = 65`)**: `xpForNextLevel(l) = round5(50 + 50·l^1.55 + 4.8·l^2.55)` (`110` Lv.1→2, `3,640` Lv.10→11, `22,690` Lv.25→26, `62,055` Lv.40→41, `176,270` Lv.64→65). All existing gates remain in Lv.1–40; Lv.41–65 are reserved for future island updates (`+2 Pearls` milestone bonus at Lv.50/55/60/65).
+  - **Source XP Scaling**: Manual Rod `100%`, Auto-Rod `20%`, Net `12%`, **Fish Sales (`DataService.computeSaleXp(rarity, source)`)**: Manual Rod `25%`, Auto-Rod `6%`, Net `4%` (plus Old Matteo Beggar XP capped at `5/day` UTC). Mutation multipliers rebalanced (`Shiny ×2.5`, `Golden ×4.5`, `Giant ×7`, `Rainbow ×12`, `Glitched ×25`) and `Fish.luau` `baseValue`s tightened (~10–15% early, ~35–40% mid/late).
   - **In-Game `⚡ Auto-Idle` vs Offline Earnings Separation**:
     - **In-Game Auto-Idle (`⚡ Auto-Idle` top-right button) & Merchant-Only `2× Cash` Boosts**: Powered by timed passes sold **exclusively at the on-plot Harbor Quartermaster Merchant** (24-stud server proximity enforced for both `AutoCollectPass` up to `8h` and `DoubleCashPass` up to `4h`). While `2× Cash` is active, a **passive non-clickable countdown chip** shows in the top-left HUD (no shortcut button!). Auto-Idle supports Bucket auto-stocking + optional `autoStockChest` toggle inside the Chest UI.
     - **Offline Earnings (`⏱ Off Xh` top-right chip & `IdleService.luau`)**: Strictly governed by the **Harbor Shop `OfflineCap`** (`2h`–`4h`) and each Pier Net's fixed time cap (`2h`/`4h`, enhanced by `netLevels` scooping) — completely decoupled from the in-game Auto-Collect Pass.

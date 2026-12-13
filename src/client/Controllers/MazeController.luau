@@ -16,6 +16,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
 local MazeConfig = require(Shared.Config.MazeConfig)
+local PerfConfig = require(Shared.Config.PerfConfig)
 local PropModels = Shared.Util:WaitForChild("PropModels")
 local MazeProps = require(PropModels:WaitForChild("MazeProps"))
 
@@ -53,8 +54,7 @@ local currentSync: {
 local syncReceivedAt = os.clock()
 
 local function getPerfTier(): number
-	if not localPlayer then return 0 end
-	return math.clamp(math.floor(tonumber(localPlayer:GetAttribute("PerfTier")) or 0), 0, 2)
+	return PerfConfig.getTier(localPlayer)
 end
 
 local function closeActivePopup()
@@ -935,6 +935,11 @@ function MazeController.Init()
 		end
 	end)
 
+	local cachedVLab: Instance? = nil
+	local cachedMagmaVeins: { BasePart } = {}
+	local cachedMLab: Instance? = nil
+	local cachedLanternRibbons: { BasePart } = {}
+
 	-- Cavern atmosphere detection + Traveling Conduit Pulse Wave + Lantern sway (~10 Hz)
 	local accum = 0
 	RunService.Heartbeat:Connect(function(dt)
@@ -949,24 +954,42 @@ function MazeController.Init()
 
 		local tier = getPerfTier()
 		local t = os.clock()
-		if zone == "Volcano" and tier < 2 then
+		if zone == "Volcano" and tier < 3 then
 			local messina = workspace:FindFirstChild("MessinaStraitsZone")
 			local vLab = if messina then messina:FindFirstChild("VolcanoLabyrinth", true) else nil
 			if vLab then
+				if cachedVLab ~= vLab then
+					cachedVLab = vLab
+					table.clear(cachedMagmaVeins)
+					for _, d in ipairs(vLab:GetDescendants()) do
+						if d:IsA("BasePart") and d.Name == "MagmaVein" then
+							table.insert(cachedMagmaVeins, d)
+						end
+					end
+				end
 				local pulseWave = (t * 0.4) % 1
-				for _, d in ipairs(vLab:GetDescendants()) do
-					if d:IsA("BasePart") and d.Name == "MagmaVein" then
+				for _, d in ipairs(cachedMagmaVeins) do
+					if d.Parent then
 						local b = 0.5 + 0.5 * math.sin((pulseWave * math.pi * 2) - (d.Position.X + d.Position.Z) * 0.04)
 						d.Color = Color3.fromRGB(255, math.floor(105 + b * 110), math.floor(24 + b * 64))
 					end
 				end
 			end
-		elseif zone == "Mountain" and tier < 2 then
+		elseif zone == "Mountain" and tier < 3 then
 			local messina = workspace:FindFirstChild("MessinaStraitsZone")
 			local mLab = if messina then messina:FindFirstChild("MountainLabyrinth", true) else nil
 			if mLab then
-				for _, d in ipairs(mLab:GetDescendants()) do
-					if d:IsA("BasePart") and d:GetAttribute("IsLanternRibbon") == true then
+				if cachedMLab ~= mLab then
+					cachedMLab = mLab
+					table.clear(cachedLanternRibbons)
+					for _, d in ipairs(mLab:GetDescendants()) do
+						if d:IsA("BasePart") and d:GetAttribute("IsLanternRibbon") == true then
+							table.insert(cachedLanternRibbons, d)
+						end
+					end
+				end
+				for _, d in ipairs(cachedLanternRibbons) do
+					if d.Parent then
 						local sway = math.sin(t * 2.2 + d.Position.X * 0.1) * math.rad(14)
 						d.CFrame = CFrame.new(d.Position) * CFrame.Angles(sway, 0, sway * 0.6)
 					end

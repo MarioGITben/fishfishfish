@@ -10,13 +10,13 @@ local Progression = {}
 -- Master switch: false => all level gates read as Lv.1 (waiting-time knobs stay in Wait.*)
 Progression.Enabled = true
 
-Progression.MaxLevel = 40
+Progression.MaxLevel = 65
 
--- XP needed to go from `level` to `level + 1` (gentle early, steep late)
--- L1->2 = 80, L10->11 = 2,095, L25->26 = 13,790, L39->40 = 37,060 (about 470k XP to Lv.40)
+-- XP needed to go from `level` to `level + 1` (gentle early, steep grindy mid/late)
+-- L1->2 = 110, L10 cum = 11,260, L20 cum = 89,175, L40 cum = 764,695, L65 cum = 3,608,215
 function Progression.xpForNextLevel(level: number): number
 	local l = math.max(1, math.floor(level))
-	return math.floor((40 + 35 * l ^ 1.5 + 3 * l ^ 2.5) / 5 + 0.5) * 5
+	return math.floor((45 + 60 * l ^ 1.55 + 5.2 * l ^ 2.45) / 5 + 0.5) * 5
 end
 
 -- Pure total XP delta across 0, 1, or multiple level-ups (used by HUD XP count-up & unit tests)
@@ -40,15 +40,20 @@ function Progression.computeXpDelta(fromLevel: number, fromXp: number, toLevel: 
 	return total
 end
 
--- Idle income earns reduced XP so AFK can't be levelled. Manual catches are full XP.
+-- Idle income earns reduced XP so AFK can't out-level active fishing. Manual catches are full XP.
 Progression.XpMultiplierBySource = {
 	Rod = 1.0,
-	AutoRod = 0.4,
-	Net = 0.25,
+	AutoRod = 0.20,
+	Net = 0.12,
 } :: { [string]: number }
 
--- Sale XP bonus: players earn 40% of a fish's rarity catch XP on every fish sold (Stall, Coral Bay & Offline!)
-Progression.SaleXpRatio = 0.40
+-- Sale XP bonus: active rod fish earn 25% rarity catch XP on sale; AFK sources earn sharply reduced sale XP.
+Progression.SaleXpRatio = 0.25
+Progression.SaleXpRatioBySource = {
+	Rod = 0.25,
+	AutoRod = 0.06,
+	Net = 0.04,
+} :: { [string]: number }
 
 -- Minimum PLAYER level required. Checked on the server; clients only mirror it for UI.
 Progression.Gates = {
@@ -82,11 +87,11 @@ Progression.Wait = {
 	BiteDelayFloorMin = 0.8,
 	BiteDelayFloorMax = 1.7,
 	CastCooldownSeconds = 1.5, -- lockout after a cast ends (catch / escape / snap / filter skip)
-	AutoRodIntervalScale = 1.15,
-	AutoRodMinInterval = 1.5,
-	NetIntervalScale = 1.10,
-	OfflineSecondsPerRodCatch = 150,
-	OfflineSecondsPerNetCatch = 180,
+	AutoRodIntervalScale = 1.45,
+	AutoRodMinInterval = 1.8,
+	NetIntervalScale = 1.35,
+	OfflineSecondsPerRodCatch = 210,
+	OfflineSecondsPerNetCatch = 240,
 }
 
 -- Level-up payoff: small coin gift + a Pearl every `pearlEvery` levels
@@ -253,7 +258,10 @@ end
 -- Coins/Pearls granted on reaching `newLevel`
 function Progression.getLevelUpReward(newLevel: number): (number, number)
 	local cfg = Progression.LevelUpReward
-	local pearls = if newLevel % cfg.pearlEvery == 0 then 1 else 0
+	local pearls = 0
+	if newLevel % cfg.pearlEvery == 0 then
+		pearls = if newLevel >= 50 then 2 else 1
+	end
 	return cfg.coinsPerLevel * newLevel, pearls
 end
 

@@ -33,6 +33,7 @@ local FishConfig = require(Shared.Config.Fish)
 local RarityConfig = require(Shared.Config.Rarity)
 local QuestConfig = require(Shared.Config.Quest)
 local Progression = require(Shared.Config.Progression)
+local PerfConfig = require(Shared.Config.PerfConfig)
 local WeatherConfig = require(Shared.Config.Weather)
 local AudioConfig = require(Shared.Config.Audio)
 local Format = require(Shared.Util.Format)
@@ -195,6 +196,10 @@ local autoFishToggleSwitch: { btn: TextButton, setState: (boolean) -> () }? = ni
 local autoStockSettingBtn: TextButton
 local lowVfxToggleBtn: TextButton
 local lowVfxDescLabel: TextLabel? = nil
+local perfModeBtns: { [string]: TextButton } = {}
+local boatControlBtns: { [string]: TextButton } = {}
+local compassToggleSwitch: { btn: TextButton, setState: (boolean) -> () }? = nil
+local autoMobilePerfApplied = false
 local steerSensSlider: ChunkyUI.PixelSliderHandle? = nil
 local steerSensCard: Frame? = nil
 
@@ -2370,10 +2375,10 @@ local function buildSettingsSidePanel()
 		end,
 	})
 
-	-- 7. Graphic Settings (Emerald Card + Nested Preset Box)
+	-- 7. Graphic Settings (Emerald Card + 4-Tier Pill Selector: LOW | MED | HIGH | ULTRA)
 	local gfxCard = ChunkyUI.createModalCard({
 		name = "GraphicSettingsCard",
-		size = UDim2.new(1, 0, 0, 152),
+		size = UDim2.new(1, 0, 0, 186),
 		bgColor = Palette.HarborModal.CardGreen,
 		borderColor = Color3.fromRGB(64, 194, 108),
 		parent = rightCol,
@@ -2384,7 +2389,7 @@ local function buildSettingsSidePanel()
 	local gfxIconHolder = Instance.new("Frame")
 	gfxIconHolder.Name = "IconHolder"
 	gfxIconHolder.Size = UDim2.fromOffset(42, 42)
-	gfxIconHolder.Position = UDim2.new(0, 10, 0, 14)
+	gfxIconHolder.Position = UDim2.new(0, 10, 0, 12)
 	gfxIconHolder.BackgroundTransparency = 1
 	gfxIconHolder.ZIndex = 28
 	gfxIconHolder.Parent = gfxCard.frame
@@ -2392,8 +2397,8 @@ local function buildSettingsSidePanel()
 
 	local gfxTitle = Instance.new("TextLabel")
 	gfxTitle.Name = "Title"
-	gfxTitle.Size = UDim2.new(1, -170, 0, 24)
-	gfxTitle.Position = UDim2.new(0, 60, 0, 22)
+	gfxTitle.Size = UDim2.new(1, -72, 0, 24)
+	gfxTitle.Position = UDim2.new(0, 60, 0, 20)
 	gfxTitle.BackgroundTransparency = 1
 	gfxTitle.FontFace = Palette.Fonts.Body
 	gfxTitle.TextSize = 15
@@ -2403,68 +2408,79 @@ local function buildSettingsSidePanel()
 	gfxTitle.ZIndex = 28
 	gfxTitle.Parent = gfxCard.frame
 
+	local PERF_PILL_DEFS = {
+		{ mode = "Max", label = "LOW", color = Palette.Colors.Success, desc = "Max FPS + Essential Weather & Light Fog (Best for Low-End)" },
+		{ mode = "Medium", label = "MED", color = Palette.Colors.HeaderGold, desc = "Balanced Clouds, Smooth FPS & 8-Player Culling (Mobile Default)" },
+		{ mode = "High", label = "HIGH", color = Palette.Colors.HeaderSky, desc = "Shadows, Bloom, Mood Lighting & Crisp Harbor (PC Default)" },
+		{ mode = "Ultra", label = "ULTRA", color = Color3.fromRGB(168, 92, 246), desc = "Full Shadows, SunRays, Distance Blur, Glass & Max Waves" },
+	}
+	local PERF_DESC_BY_MODE: { [string]: string } = {}
+	for _, d in ipairs(PERF_PILL_DEFS) do
+		PERF_DESC_BY_MODE[d.mode] = d.desc
+	end
+
 	local function applyGraphicSettingUI(mode: string)
-		if lowVfxToggleBtn then
-			if mode == "Max" then
-				lowVfxToggleBtn.Text = "LOW"
-				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.Success
-			elseif mode == "Medium" then
-				lowVfxToggleBtn.Text = "PERF"
-				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.HeaderGold
-			else
-				lowVfxToggleBtn.Text = "HIGH"
-				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.HeaderSky
+		local norm = PerfConfig.normalizeMode(mode)
+		for _, d in ipairs(PERF_PILL_DEFS) do
+			local btn = perfModeBtns[d.mode]
+			if btn then
+				local active = (norm == d.mode)
+				btn.BackgroundColor3 = if active then d.color else Palette.HarborModal.CardDark
+				btn.TextColor3 = if active then Color3.new(1, 1, 1) else Color3.fromRGB(168, 192, 178)
 			end
 		end
 		if lowVfxDescLabel then
-			if mode == "Max" then
-				lowVfxDescLabel.Text = "Max FPS + Essential Weather & Light Fog"
-			elseif mode == "Medium" then
-				lowVfxDescLabel.Text = "Balanced Clouds, Weather Fog & Smooth FPS"
-			else
-				lowVfxDescLabel.Text = "Full Fog, Distance Blur, Mood Lighting & Shadows"
-			end
+			lowVfxDescLabel.Text = PERF_DESC_BY_MODE[norm] or PERF_DESC_BY_MODE.High
 		end
 	end
 
-	lowVfxToggleBtn = ChunkyUI.createGlossyButton({
-		name = "LowVfxSettingToggle",
-		text = "HIGH",
-		size = UDim2.fromOffset(92, 32),
-		position = UDim2.new(1, -12, 0, 18),
-		anchorPoint = Vector2.new(1, 0),
-		color = Palette.Colors.HeaderSky,
-		font = Palette.Fonts.Body,
-		textSize = 12,
-		parent = gfxCard.frame,
-		zIndex = 29,
-		silentClick = true,
-		onClick = function()
-			local lp = Players.LocalPlayer
-			local s = State.get().settings or {}
-			local attrMode = if lp then lp:GetAttribute("PerfMode") else nil
-			local cur = if attrMode == "Medium" or attrMode == "Max" or attrMode == "High"
-				then tostring(attrMode)
-				elseif s.perfMode == "Medium" or s.perfMode == "Max" or s.perfMode == "High" then s.perfMode
-				elseif s.lowVfx == true then "Max"
-				else "High"
-			local nextMode = if cur == "High" then "Medium" elseif cur == "Medium" then "Max" else "High"
-			local nextTier = if nextMode == "Max" then 2 elseif nextMode == "Medium" then 1 else 0
-			if lp then
-				lp:SetAttribute("PerfMode", nextMode)
-				lp:SetAttribute("PerfTier", nextTier)
-				lp:SetAttribute("LowVfxMode", nextTier >= 1)
-			end
-			applyGraphicSettingUI(nextMode)
-			EffectsController.playSound(if nextMode == "High" then "SettingsOff" else "SettingsOn")
-			Net.get("UpdateSettings"):FireServer({ perfMode = nextMode, lowVfx = (nextMode ~= "High") })
-		end,
-	})
+	local perfPillRow = Instance.new("Frame")
+	perfPillRow.Name = "PerfTierPillRow"
+	perfPillRow.Size = UDim2.new(1, -24, 0, 32)
+	perfPillRow.Position = UDim2.new(0, 12, 0, 58)
+	perfPillRow.BackgroundTransparency = 1
+	perfPillRow.ZIndex = 28
+	perfPillRow.Parent = gfxCard.frame
+	local perfRowLayout = Instance.new("UIListLayout")
+	perfRowLayout.FillDirection = Enum.FillDirection.Horizontal
+	perfRowLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	perfRowLayout.Padding = UDim.new(0, 6)
+	perfRowLayout.Parent = perfPillRow
+
+	perfModeBtns = {}
+	for _, d in ipairs(PERF_PILL_DEFS) do
+		local pillBtn = ChunkyUI.createGlossyButton({
+			name = "PerfPill_" .. d.label,
+			text = d.label,
+			size = UDim2.new(0.25, -5, 1, 0),
+			position = UDim2.fromOffset(0, 0),
+			color = Palette.HarborModal.CardDark,
+			font = Palette.Fonts.Body,
+			textSize = 11,
+			parent = perfPillRow,
+			zIndex = 29,
+			silentClick = true,
+			onClick = function()
+				local lp = Players.LocalPlayer
+				local nextMode = d.mode
+				local nextTier = PerfConfig.modeToTier(nextMode)
+				if lp then
+					lp:SetAttribute("PerfMode", nextMode)
+					lp:SetAttribute("PerfTier", nextTier)
+					lp:SetAttribute("LowVfxMode", nextTier >= 2)
+				end
+				applyGraphicSettingUI(nextMode)
+				EffectsController.playSound(if nextTier <= 1 then "SettingsOff" else "SettingsOn")
+				Net.get("UpdateSettings"):FireServer({ perfMode = nextMode, lowVfx = (nextTier >= 2) })
+			end,
+		})
+		perfModeBtns[d.mode] = pillBtn
+	end
 
 	local presetBox = Instance.new("Frame")
 	presetBox.Name = "ActivePresetBox"
-	presetBox.Size = UDim2.new(1, -24, 0, 68)
-	presetBox.Position = UDim2.new(0, 12, 0, 70)
+	presetBox.Size = UDim2.new(1, -24, 0, 74)
+	presetBox.Position = UDim2.new(0, 12, 0, 100)
 	presetBox.BackgroundColor3 = Color3.fromRGB(22, 62, 46)
 	presetBox.ZIndex = 28
 	presetBox.Parent = gfxCard.frame
@@ -2478,7 +2494,7 @@ local function buildSettingsSidePanel()
 	local presetHdr = Instance.new("TextLabel")
 	presetHdr.Name = "PresetHeader"
 	presetHdr.Size = UDim2.new(1, -16, 0, 18)
-	presetHdr.Position = UDim2.new(0, 8, 0, 10)
+	presetHdr.Position = UDim2.new(0, 8, 0, 8)
 	presetHdr.BackgroundTransparency = 1
 	presetHdr.FontFace = Palette.Fonts.Body
 	presetHdr.TextSize = 12
@@ -2489,27 +2505,132 @@ local function buildSettingsSidePanel()
 
 	local descLbl = Instance.new("TextLabel")
 	descLbl.Name = "LowVfxSettingDesc"
-	descLbl.Size = UDim2.new(1, -16, 0, 32)
+	descLbl.Size = UDim2.new(1, -16, 0, 38)
 	descLbl.Position = UDim2.new(0, 8, 0, 28)
 	descLbl.BackgroundTransparency = 1
 	descLbl.FontFace = Palette.Fonts.Body
 	descLbl.TextSize = 11
 	descLbl.TextColor3 = Color3.fromRGB(196, 232, 208)
 	descLbl.TextWrapped = true
-	descLbl.Text = "Full Fog, Distance Blur, Mood Lighting & Shadows"
+	descLbl.Text = PERF_DESC_BY_MODE.High
 	descLbl.ZIndex = 29
 	descLbl.Parent = presetBox
 	lowVfxDescLabel = descLbl
 
-	-- 8. Steering Wheel Sensitivity Slider (Touch-only)
+	-- 8. PREFERENCES SECTION (Boat Controls, Sensitivity & Compass)
+	local prefHdr = Instance.new("TextLabel")
+	prefHdr.Name = "PreferencesHeader"
+	prefHdr.Size = UDim2.new(1, 0, 0, 24)
+	prefHdr.BackgroundTransparency = 1
+	prefHdr.FontFace = Palette.Fonts.Heading
+	prefHdr.TextSize = 14
+	prefHdr.TextColor3 = Palette.HarborModal.BrassGold
+	prefHdr.TextXAlignment = Enum.TextXAlignment.Left
+	prefHdr.Text = "PREFERENCES"
+	prefHdr.LayoutOrder = 4
+	prefHdr.ZIndex = 27
+	prefHdr.Parent = rightCol
+
+	-- 8A. Boat Driving Control Mode (WHEEL | ARROWS | JOYSTICK)
+	local ctrlCard = ChunkyUI.createModalCard({
+		name = "BoatControlPrefCard",
+		size = UDim2.new(1, 0, 0, 102),
+		bgColor = Palette.HarborModal.CardDark,
+		borderColor = Palette.HarborModal.BrassGold,
+		parent = rightCol,
+		zIndex = 27,
+	})
+	ctrlCard.frame.LayoutOrder = 5
+
+	local ctrlTitle = Instance.new("TextLabel")
+	ctrlTitle.Name = "Title"
+	ctrlTitle.Size = UDim2.new(1, -24, 0, 22)
+	ctrlTitle.Position = UDim2.new(0, 12, 0, 10)
+	ctrlTitle.BackgroundTransparency = 1
+	ctrlTitle.FontFace = Palette.Fonts.Body
+	ctrlTitle.TextSize = 14
+	ctrlTitle.TextColor3 = Color3.new(1, 1, 1)
+	ctrlTitle.TextXAlignment = Enum.TextXAlignment.Left
+	ctrlTitle.Text = "Boat Driving Controls"
+	ctrlTitle.ZIndex = 28
+	ctrlTitle.Parent = ctrlCard.frame
+
+	local ctrlSub = Instance.new("TextLabel")
+	ctrlSub.Name = "Subtitle"
+	ctrlSub.Size = UDim2.new(1, -24, 0, 16)
+	ctrlSub.Position = UDim2.new(0, 12, 0, 32)
+	ctrlSub.BackgroundTransparency = 1
+	ctrlSub.FontFace = Palette.Fonts.Body
+	ctrlSub.TextSize = 11
+	ctrlSub.TextColor3 = Color3.fromRGB(178, 196, 214)
+	ctrlSub.TextXAlignment = Enum.TextXAlignment.Left
+	ctrlSub.Text = "Choose touch steering style for all boats"
+	ctrlSub.ZIndex = 28
+	ctrlSub.Parent = ctrlCard.frame
+
+	local ctrlRow = Instance.new("Frame")
+	ctrlRow.Name = "BoatControlRow"
+	ctrlRow.Size = UDim2.new(1, -24, 0, 32)
+	ctrlRow.Position = UDim2.new(0, 12, 0, 56)
+	ctrlRow.BackgroundTransparency = 1
+	ctrlRow.ZIndex = 28
+	ctrlRow.Parent = ctrlCard.frame
+	local ctrlLayout = Instance.new("UIListLayout")
+	ctrlLayout.FillDirection = Enum.FillDirection.Horizontal
+	ctrlLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	ctrlLayout.Padding = UDim.new(0, 6)
+	ctrlLayout.Parent = ctrlRow
+
+	local CTRL_DEFS = {
+		{ mode = "Wheel", label = "WHEEL" },
+		{ mode = "Arrows", label = "ARROWS" },
+		{ mode = "Joystick", label = "JOYSTICK" },
+	}
+	local function applyBoatControlUI(mode: string)
+		for _, cd in ipairs(CTRL_DEFS) do
+			local b = boatControlBtns[cd.mode]
+			if b then
+				local active = (mode == cd.mode)
+				b.BackgroundColor3 = if active then Palette.Colors.HeaderSky else Palette.HarborModal.FrameBg
+				b.TextColor3 = if active then Color3.new(1, 1, 1) else Color3.fromRGB(178, 196, 214)
+			end
+		end
+	end
+	boatControlBtns = {}
+	for _, cd in ipairs(CTRL_DEFS) do
+		local b = ChunkyUI.createGlossyButton({
+			name = "BoatCtrl_" .. cd.label,
+			text = cd.label,
+			size = UDim2.new(0.333, -4, 1, 0),
+			position = UDim2.fromOffset(0, 0),
+			color = Palette.HarborModal.FrameBg,
+			font = Palette.Fonts.Body,
+			textSize = 11,
+			parent = ctrlRow,
+			zIndex = 29,
+			silentClick = true,
+			onClick = function()
+				local lp = Players.LocalPlayer
+				if lp then
+					lp:SetAttribute("BoatControlMode", cd.mode)
+				end
+				applyBoatControlUI(cd.mode)
+				EffectsController.playSound("SettingsOn")
+				Net.get("UpdateSettings"):FireServer({ boatControlMode = cd.mode })
+			end,
+		})
+		boatControlBtns[cd.mode] = b
+	end
+
+	-- 8B. Steering Sensitivity Slider (Touch)
 	local steerCard = makeSettingCard({
 		name = "MobileSteerCard",
 		parent = rightCol,
-		order = 4,
+		order = 6,
 		height = 72,
 		icon3D = "ScreenShakeCompass",
-		title = "Steering Wheel",
-		subtitle = "Helm turn sensitivity",
+		title = "Steering Sensitivity",
+		subtitle = "Touch helm & joystick turn speed",
 	})
 	steerSensCard = steerCard
 	steerCard.Visible = InputMode.isTouch()
@@ -2541,6 +2662,33 @@ local function buildSettingsSidePanel()
 				Players.LocalPlayer:SetAttribute("MobileSteerSens", v)
 			end
 			Net.get("UpdateSettings"):FireServer({ mobileSteerSens = v })
+		end,
+	})
+
+	-- 8C. Show Compass Toggle (On Foot + In Boat)
+	local compassCard = makeSettingCard({
+		name = "ShowCompassCard",
+		parent = rightCol,
+		order = 7,
+		height = 72,
+		icon3D = "ScreenShakeCompass",
+		title = "Navigation Compass",
+		subtitle = "Show compass on foot & in boat",
+	})
+	compassToggleSwitch = ChunkyUI.createToggleSwitch({
+		name = "ShowCompassToggle",
+		initialState = true,
+		position = UDim2.new(1, -10, 0.5, 0),
+		anchorPoint = Vector2.new(1, 0.5),
+		parent = compassCard,
+		zIndex = 29,
+		onToggle = function(nextState: boolean)
+			local lp = Players.LocalPlayer
+			if lp then
+				lp:SetAttribute("ShowCompass", nextState)
+			end
+			EffectsController.playSound(if nextState then "SettingsOn" else "SettingsOff")
+			Net.get("UpdateSettings"):FireServer({ showCompass = nextState })
 		end,
 	})
 end
@@ -3317,17 +3465,25 @@ local function updateHud(state: any)
 		if showBackRodSwitch then
 			showBackRodSwitch.setState(s.showBackRod ~= false)
 		end
-		local perfMode = if s.perfMode == "Max" or s.perfMode == "Medium" or s.perfMode == "High"
-			then s.perfMode
-			elseif s.lowVfx == true then "Max"
-			else "High"
-		local perfTier = if perfMode == "Max" then 2 elseif perfMode == "Medium" then 1 else 0
-		local isLowVfx = perfTier >= 1
+		local perfMode = PerfConfig.normalizeMode(if s.perfMode ~= nil then s.perfMode elseif s.lowVfx == true then "Max" else "High")
+		if not autoMobilePerfApplied and s.perfModeExplicit == false and InputMode.isTouch() then
+			autoMobilePerfApplied = true
+			perfMode = "Medium"
+			Net.get("UpdateSettings"):FireServer({ perfMode = "Medium", isAutoInit = true })
+		end
+		local perfTier = PerfConfig.modeToTier(perfMode)
+		local isLowVfx = perfTier >= 2
+		local ctrlMode = if s.boatControlMode == "Arrows" or s.boatControlMode == "Joystick" or s.boatControlMode == "Wheel"
+			then s.boatControlMode
+			else "Wheel"
+		local showCompass = s.showCompass ~= false
 		local lp = Players.LocalPlayer
 		if lp then
 			lp:SetAttribute("PerfMode", perfMode)
 			lp:SetAttribute("PerfTier", perfTier)
 			lp:SetAttribute("LowVfxMode", isLowVfx)
+			lp:SetAttribute("BoatControlMode", ctrlMode)
+			lp:SetAttribute("ShowCompass", showCompass)
 			local sensVal = if type(s.mobileSteerSens) == "number" then math.clamp(s.mobileSteerSens, 0.5, 1.8) else 1.0
 			lp:SetAttribute("MobileSteerSens", sensVal)
 		end
@@ -3335,26 +3491,33 @@ local function updateHud(state: any)
 			local sensVal = if type(s.mobileSteerSens) == "number" then math.clamp(s.mobileSteerSens, 0.5, 1.8) else 1.0
 			steerSensSlider.setValue(sensVal)
 		end
-		if lowVfxToggleBtn then
-			if perfMode == "Max" then
-				lowVfxToggleBtn.Text = "LOW"
-				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.Success
-			elseif perfMode == "Medium" then
-				lowVfxToggleBtn.Text = "PERF"
-				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.HeaderGold
-			else
-				lowVfxToggleBtn.Text = "HIGH"
-				lowVfxToggleBtn.BackgroundColor3 = Palette.Colors.HeaderSky
-			end
+		local perfColors: { [string]: Color3 } = {
+			Max = Palette.Colors.Success,
+			Medium = Palette.Colors.HeaderGold,
+			High = Palette.Colors.HeaderSky,
+			Ultra = Color3.fromRGB(168, 92, 246),
+		}
+		local perfDescs: { [string]: string } = {
+			Max = "Max FPS + Essential Weather & Light Fog (Best for Low-End)",
+			Medium = "Balanced Clouds, Smooth FPS & 8-Player Culling (Mobile Default)",
+			High = "Shadows, Bloom, Mood Lighting & Crisp Harbor (PC Default)",
+			Ultra = "Full Shadows, SunRays, Distance Blur, Glass & Max Waves",
+		}
+		for mKey, btn in pairs(perfModeBtns) do
+			local active = (mKey == perfMode)
+			btn.BackgroundColor3 = if active then (perfColors[mKey] or Palette.Colors.HeaderSky) else Palette.HarborModal.CardDark
+			btn.TextColor3 = if active then Color3.new(1, 1, 1) else Color3.fromRGB(168, 192, 178)
 		end
 		if lowVfxDescLabel then
-			if perfMode == "Max" then
-				lowVfxDescLabel.Text = "Max FPS + Essential Weather & Light Fog"
-			elseif perfMode == "Medium" then
-				lowVfxDescLabel.Text = "Balanced Clouds, Weather Fog & Smooth FPS"
-			else
-				lowVfxDescLabel.Text = "Full Fog, Distance Blur, Mood Lighting & Shadows"
-			end
+			lowVfxDescLabel.Text = perfDescs[perfMode] or perfDescs.High
+		end
+		for mKey, btn in pairs(boatControlBtns) do
+			local active = (mKey == ctrlMode)
+			btn.BackgroundColor3 = if active then Palette.Colors.HeaderSky else Palette.HarborModal.FrameBg
+			btn.TextColor3 = if active then Color3.new(1, 1, 1) else Color3.fromRGB(178, 196, 214)
+		end
+		if compassToggleSwitch then
+			compassToggleSwitch.setState(showCompass)
 		end
 		if autoFishToggleSwitch then
 			local autoFishOn = s.autoFish == true
@@ -5276,13 +5439,13 @@ function HudController.Init()
 				frameCount = 0
 				accum = 0
 				local lp = Players.LocalPlayer
-				local tier = if lp then (tonumber(lp:GetAttribute("PerfTier")) or 0) else 0
-				if tier == 0 and fps < 28 then
+				local tier = PerfConfig.getTier(lp)
+				if tier <= 1 and fps < 28 then
 					lowFpsStreak += 1
 					if lowFpsStreak >= 8 then
 						advisorDone = true
 						ToastQueue.push({
-							text = "⚡ Low FPS? Open Settings → Performance (Medium / Max) for a big FPS boost!",
+							text = "⚡ Low FPS? Open Settings → Graphic Settings (MED / LOW) for a big FPS boost!",
 							color = Palette.Colors.HeaderGold,
 							duration = 4.5,
 							channel = "Center",

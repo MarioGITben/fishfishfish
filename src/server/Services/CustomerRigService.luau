@@ -30,6 +30,7 @@ local function sanitizeRig(rig: Model, index: number)
 			desc.CanCollide = false
 			desc.CanTouch = false
 			desc.CanQuery = false
+			desc.CastShadow = false
 		end
 	end
 

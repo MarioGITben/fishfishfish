@@ -20,6 +20,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RetentionConfig = require(Shared.Config.Retention)
 local WeatherConfig = require(Shared.Config.Weather)
+local PerfConfig = require(Shared.Config.PerfConfig)
 local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 local WorldCycleMath = require(Shared.Util.WorldCycleMath)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
@@ -178,11 +179,7 @@ local lastAtmoTick = os.clock()
 local currentCamMaxZoom = 46
 
 local function getPerfTier(): number
-	local lp = Players.LocalPlayer
-	if not lp then
-		return 0
-	end
-	return math.clamp(math.floor(tonumber(lp:GetAttribute("PerfTier")) or (if lp:GetAttribute("LowVfxMode") == true then 2 else 0)), 0, 2)
+	return PerfConfig.getTier(Players.LocalPlayer)
 end
 
 local function ensureLightingRefs()
@@ -239,23 +236,24 @@ end
 local function applyPerfTierVisuals()
 	ensureLightingRefs()
 	local tier = getPerfTier()
+	local spec = PerfConfig.getSpec(tier)
 	local isUnderwater = Lighting:GetAttribute("_CameraUnderwater") == true
 	local isSheltered = Lighting:GetAttribute("_PlayerSheltered") == true
-	Lighting.GlobalShadows = (tier < 2)
+	Lighting.GlobalShadows = spec.globalShadows
 	if cachedSunRays then
-		cachedSunRays.Enabled = (tier == 0)
+		cachedSunRays.Enabled = spec.sunRays
 	end
 	if cachedBloom then
-		cachedBloom.Enabled = (tier < 2)
+		cachedBloom.Enabled = spec.bloom
 	end
 	if cachedClouds then
-		cachedClouds.Enabled = (tier <= 1)
+		cachedClouds.Enabled = spec.clouds
 	end
 	if cachedWeatherDof then
-		cachedWeatherDof.Enabled = (tier == 0) and (not isUnderwater) and (not isSheltered)
+		cachedWeatherDof.Enabled = spec.dof and (not isUnderwater) and (not isSheltered)
 	end
 	if cachedWeatherCC then
-		cachedWeatherCC.Enabled = (tier == 0) and (not isUnderwater)
+		cachedWeatherCC.Enabled = spec.colorCorr and (not isUnderwater)
 	end
 end
 
@@ -881,7 +879,6 @@ local function syncLanterns(isNight: boolean)
 			if isNight then
 				local stagger = ((math.abs(parentPart.Position.X) + math.abs(parentPart.Position.Z)) % 12) * 0.10
 				local twInfo = TweenInfo.new(1.5 + stagger, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-				light.Enabled = true
 				TweenService:Create(light, twInfo, { Brightness = nightB }):Play()
 			else
 				light.Brightness = 0
@@ -1445,7 +1442,8 @@ function DioramaMotionController.Init()
 	RunService.RenderStepped:Connect(function(dt)
 		texFrame += 1
 		local tier = getPerfTier()
-		local skyInterval = if tier >= 2 then 0.50 elseif tier == 1 then 0.20 else 0.10
+		local spec = PerfConfig.getSpec(tier)
+		local skyInterval = spec.skyInterval
 		skyAccum += dt
 		if skyAccum >= skyInterval then
 			skyAccum = 0
@@ -1481,11 +1479,11 @@ function DioramaMotionController.Init()
 		end
 
 		local safeDt = math.min(dt, 0.05)
-		local texStep = if tier >= 2 then 4 elseif tier == 1 then 2 else 1
+		local texStep = spec.waterScrollDiv
 		if next(waterTextures) ~= nil and (texFrame % texStep == 0) then
 			local cam = workspace.CurrentCamera
 			local camPos = if cam then cam.CFrame.Position else nil
-			local maxTexDist = if tier >= 2 then 180 elseif tier == 1 then 300 else 480
+			local maxTexDist = spec.waterScrollDist
 			local wIdTex = tostring(workspace:GetAttribute("WeatherId") or "Clear")
 			local texWeatherMult = if wIdTex == "Storm" then 1.65 elseif wIdTex == "Rain" then 1.30 elseif wIdTex == "Windy" then 1.20 else 0.60
 			local swayT = os.clock()
@@ -1515,16 +1513,20 @@ function DioramaMotionController.Init()
 	local smoothShoreFoamMult = 1.0
 	local smoothCloudSpeedMult = 1.0
 	local harborCenter = Vector3.new(-134, 4, 0)
+	local cachedWaveSets: { { sw: BasePart, sh: BasePart, fm: BasePart } } = {}
+	local wavesParked = true
+	local coralParked = true
 	RunService.Heartbeat:Connect(function(dt)
 		hbFrame += 1
 		local t = os.clock()
 		local lp = Players.LocalPlayer
 		local perfTier = getPerfTier()
+		local perfSpec = PerfConfig.getSpec(perfTier)
 		local cam = workspace.CurrentCamera
 		local camPos = if cam then cam.CFrame.Position else nil
 		local harborDist = if camPos then (camPos - harborCenter).Magnitude else 0
-		local animHarbor = harborDist <= (if perfTier >= 2 then 95 elseif perfTier == 1 then 140 else 220)
-		local animStep = if perfTier >= 2 then 6 elseif perfTier == 1 then 4 else 2
+		local animHarbor = harborDist <= perfSpec.dioramaAnimDist
+		local animStep = if perfTier >= 3 then 6 elseif perfTier == 2 then 5 elseif perfTier == 1 then 3 else 2
 		local runAnimNow = (hbFrame % animStep == 0)
 
 		local wIdCur = tostring(workspace:GetAttribute("WeatherId") or "Clear")
@@ -1701,37 +1703,81 @@ function DioramaMotionController.Init()
 			end
 		end
 
-		-- Periodic 0.35s Zero-GetDescendants Distance LOD (keeps GPU load steady on full 8-plot servers!)
+		-- Periodic 0.35s Zero-GetDescendants Distance LOD + Top-N Nearest Dynamic Light Cap!
 		lodAccum += dt
 		if lodAccum >= 0.35 and camPos then
 			lodAccum = 0
-			local lightMaxDist = if perfTier >= 2 then 60 elseif perfTier == 1 then 110 else 175
+			local lightMaxDist = perfSpec.lightMaxDist
+			local boatLightDist = perfSpec.boatLightDist
+			local maxLights = perfSpec.maxDynamicLights
+			local candidates: { { light: Light, distSq: number } } = {}
+
 			for light, p in pairs(nightLanternLights) do
 				if light.Parent and p.Parent then
-					light.Enabled = lanternsDarkNow and ((camPos - p.Position).Magnitude <= lightMaxDist)
+					if lanternsDarkNow then
+						local d = p.Position - camPos
+						local dSq = d.X * d.X + d.Y * d.Y + d.Z * d.Z
+						if dSq <= lightMaxDist * lightMaxDist then
+							table.insert(candidates, { light = light, distSq = dSq })
+						else
+							light.Enabled = false
+						end
+					else
+						light.Enabled = false
+					end
 				else
 					nightLanternLights[light] = nil
 				end
 			end
-			local boatLightDist = if perfTier >= 2 then 75 elseif perfTier == 1 then 120 else 200
+
 			for m, rig in pairs(boatLightRigs) do
 				if m.Parent then
 					local p = m.PrimaryPart
 					local isOwn = tonumber(m:GetAttribute("OwnerUserId")) == (if lp then lp.UserId else -1)
-					local allow = isOwn or not p or (camPos - p.Position).Magnitude <= boatLightDist
+					local dSq = if p then ((p.Position - camPos).Magnitude ^ 2) else 0
+					local allow = isOwn or not p or dSq <= (boatLightDist * boatLightDist)
 					local litNow = allow and (rig.blend > 0.02)
 					for _, l in ipairs(rig.lights) do
 						if l.inst.Parent then
-							l.inst.Enabled = litNow
+							if litNow then
+								table.insert(candidates, { light = l.inst, distSq = if isOwn then (dSq * 0.25) else dSq })
+							else
+								l.inst.Enabled = false
+							end
 						end
 					end
 				end
 			end
-			local emitterDist = if perfTier >= 2 then 45 elseif perfTier == 1 then 85 else 145
+
+			local aqDistMax = if perfTier >= 3 then 35 elseif perfTier == 2 then 55 elseif perfTier == 1 then 80 else 110
+			for _, aqL in ipairs(CollectionService:GetTagged("AquariumLight")) do
+				if aqL:IsA("PointLight") and aqL.Parent and aqL.Parent:IsA("BasePart") then
+					if perfTier < 3 and (lanternsDarkNow or perfTier == 0) then
+						local d = aqL.Parent.Position - camPos
+						local dSq = d.X * d.X + d.Y * d.Y + d.Z * d.Z
+						if dSq <= aqDistMax * aqDistMax then
+							table.insert(candidates, { light = aqL, distSq = dSq })
+						else
+							aqL.Enabled = false
+						end
+					else
+						aqL.Enabled = false
+					end
+				end
+			end
+
+			table.sort(candidates, function(a, b)
+				return a.distSq < b.distSq
+			end)
+			for idx, cand in ipairs(candidates) do
+				cand.light.Enabled = (idx <= maxLights)
+			end
+
+			local emitterDist = if perfTier >= 3 then 35 elseif perfTier == 2 then 55 elseif perfTier == 1 then 85 else 145
 			for em, p in pairs(plotEmitters) do
 				if em.Parent and p.Parent then
 					local pos = if p:IsA("BasePart") then p.Position else (p :: Attachment).WorldPosition
-					em.Enabled = (perfTier < 2) and ((camPos - pos).Magnitude <= emitterDist)
+					em.Enabled = (perfTier < 3) and ((camPos - pos).Magnitude <= emitterDist)
 				else
 					plotEmitters[em] = nil
 				end
@@ -1936,9 +1982,10 @@ function DioramaMotionController.Init()
 			local hz = camPos.Z
 			local camHarborDist = math.sqrt(hx * hx + hz * hz)
 			local waveFolder = workspace.CurrentCamera and workspace.CurrentCamera:FindFirstChild("OceanWaveCrests") :: Folder?
-			local desiredPool = if perfTier >= 2 then 12 elseif perfTier == 1 then 24 else 42
+			local desiredPool = perfSpec.oceanWaveCount
 
-			if camHarborDist > 95 and smoothCrestDensity >= 0.04 then
+			if desiredPool > 0 and camHarborDist > 95 and smoothCrestDensity >= 0.04 then
+				wavesParked = false
 				if not waveFolder and workspace.CurrentCamera then
 					local nf = Instance.new("Folder")
 					nf.Name = "OceanWaveCrests"
@@ -1993,6 +2040,16 @@ function DioramaMotionController.Init()
 						fm.Size = Vector3.new(32 + (idx % 4) * 9, 0.46, 3.4 + (idx % 2) * 1.2)
 						fm.CFrame = CFrame.new(0, -100, 0)
 						fm.Parent = nf
+						cachedWaveSets[idx] = { sw = sw, sh = sh, fm = fm }
+					end
+				elseif #cachedWaveSets == 0 and waveFolder then
+					for idx = 1, 42 do
+						local sw = waveFolder:FindFirstChild("Swell_" .. tostring(idx)) :: BasePart?
+						local sh = waveFolder:FindFirstChild("Shoulder_" .. tostring(idx)) :: BasePart?
+						local fm = waveFolder:FindFirstChild("Foam_" .. tostring(idx)) :: BasePart?
+						if sw and sh and fm then
+							cachedWaveSets[idx] = { sw = sw, sh = sh, fm = fm }
+						end
 					end
 				end
 
@@ -2003,11 +2060,9 @@ function DioramaMotionController.Init()
 					local perpX, perpZ = -dirZ, dirX
 					local baseYaw = math.atan2(-dirX, -dirZ)
 					local driftSpd = 18.0 * tgtSMult
-					for idx = 1, 42 do
-						local sw = waveFolder:FindFirstChild("Swell_" .. tostring(idx)) :: BasePart?
-						local sh = waveFolder:FindFirstChild("Shoulder_" .. tostring(idx)) :: BasePart?
-						local fm = waveFolder:FindFirstChild("Foam_" .. tostring(idx)) :: BasePart?
-						if sw and sh and fm then
+					for idx, ws in ipairs(cachedWaveSets) do
+						local sw, sh, fm = ws.sw, ws.sh, ws.fm
+						if sw.Parent and sh.Parent and fm.Parent then
 							if idx > activeCap then
 								if sw.Position.Y > -50 then
 									sw.CFrame = CFrame.new(0, -100, 0)
@@ -2077,11 +2132,18 @@ function DioramaMotionController.Init()
 						end
 					end
 				end
-			elseif waveFolder then
-				-- Inside sheltered Main Harbor or Clear glassy weather -> park all 3D wave crests out of sight (0 draw cost!)
-				for _, ch in ipairs(waveFolder:GetChildren()) do
-					if ch:IsA("BasePart") and ch.Position.Y > -50 then
-						ch.CFrame = CFrame.new(0, -100, 0)
+			elseif waveFolder and not wavesParked then
+				wavesParked = true
+				-- Inside sheltered Main Harbor or Clear glassy weather -> park all 3D wave crests out of sight once (0 draw cost!)
+				for _, ws in ipairs(cachedWaveSets) do
+					if ws.sw.Parent and ws.sw.Position.Y > -50 then
+						ws.sw.CFrame = CFrame.new(0, -100, 0)
+					end
+					if ws.sh.Parent and ws.sh.Position.Y > -50 then
+						ws.sh.CFrame = CFrame.new(0, -100, 0)
+					end
+					if ws.fm.Parent and ws.fm.Position.Y > -50 then
+						ws.fm.CFrame = CFrame.new(0, -100, 0)
 					end
 				end
 			end
@@ -2119,8 +2181,9 @@ function DioramaMotionController.Init()
 				local lagoonCenter = Vector3.new(-85, 2.0, 678)
 				local lagoonDist = (camPos - lagoonCenter).Magnitude
 				local reefFolder = workspace.CurrentCamera and workspace.CurrentCamera:FindFirstChild("CoralLagoonReefFish") :: Folder?
-				local maxReefFish = if perfTier >= 2 then 0 elseif perfTier == 1 then 3 else 5
+				local maxReefFish = if perfTier >= 3 then 0 elseif perfTier == 2 then 2 elseif perfTier == 1 then 3 else 5
 				if lagoonDist <= 140 and maxReefFish > 0 and workspace:FindFirstChild("CoralBayIsland") then
+					coralParked = false
 					if not reefFolder and workspace.CurrentCamera then
 						local nf = Instance.new("Folder")
 						nf.Name = "CoralLagoonReefFish"
@@ -2172,7 +2235,8 @@ function DioramaMotionController.Init()
 							end
 						end
 					end
-				elseif reefFolder then
+				elseif reefFolder and not coralParked then
+					coralParked = true
 					for _, child in ipairs(reefFolder:GetChildren()) do
 						if child:IsA("Model") then
 							child:PivotTo(CFrame.new(0, -100, 0))

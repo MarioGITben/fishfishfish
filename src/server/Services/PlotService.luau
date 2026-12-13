@@ -422,24 +422,34 @@ function PlotService.updatePlotAttributes(player: Player, data: DataService.Play
 		setAttrIfChanged(plot, "TopOwnedRodsJson", if rodsOk then rodsEncoded else "[]")
 	end
 
-	local bestFishId = ""
-	local bestRank = 0
+	local indexCount = 0
 	if type(data.index) == "table" then
-		for fId, entry in pairs(data.index) do
-			if type(entry) == "table" and (tonumber(entry.caught) or 0) > 0 then
-				local fInfo = FishConfig.ById[fId]
-				if fInfo then
-					local tier = RarityConfig.Tiers[fInfo.rarity]
-					local rank = ((if tier then (tier.tierIndex or 0) else 0) + 1) * 10000 + (fInfo.baseValue or 0)
-					if rank > bestRank then
-						bestRank = rank
-						bestFishId = fId
+		for _ in pairs(data.index) do
+			indexCount += 1
+		end
+	end
+	if cache.indexCount ~= indexCount then
+		cache.indexCount = indexCount
+		local bestFishId = ""
+		local bestRank = 0
+		if type(data.index) == "table" then
+			for fId, entry in pairs(data.index) do
+				if type(entry) == "table" and (tonumber(entry.caught) or 0) > 0 then
+					local fInfo = FishConfig.ById[fId]
+					if fInfo then
+						local tier = RarityConfig.Tiers[fInfo.rarity]
+						local rank = ((if tier then (tier.tierIndex or 0) else 0) + 1) * 10000 + (fInfo.baseValue or 0)
+						if rank > bestRank then
+							bestRank = rank
+							bestFishId = fId
+						end
 					end
 				end
 			end
 		end
+		cache.bestFishId = bestFishId
 	end
-	setAttrIfChanged(plot, "TrophyFishId", bestFishId)
+	setAttrIfChanged(plot, "TrophyFishId", cache.bestFishId or "")
 end
 
 local function assignPlot(player: Player, data: DataService.PlayerData)

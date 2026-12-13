@@ -24,6 +24,7 @@ local RarityConfig = require(Shared.Config.Rarity)
 local SizeTiers = require(Shared.Config.SizeTiers)
 local StationsConfig = require(Shared.Config.Stations)
 local Palette = require(Shared.Config.Palette)
+local PerfConfig = require(Shared.Config.PerfConfig)
 local Format = require(Shared.Util.Format)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
 local VoxelFishEngine = require(Shared.Util.VoxelFishEngine)
@@ -192,7 +193,7 @@ local function getPart(plotModel: Model, name: string): BasePart?
 end
 
 local function getPerfTier(): number
-	return math.clamp(math.floor(tonumber(localPlayer:GetAttribute("PerfTier")) or (if localPlayer:GetAttribute("LowVfxMode") == true then 2 else 0)), 0, 2)
+	return PerfConfig.getTier(localPlayer)
 end
 
 local function isInCameraFrustum(cam: Camera?, worldPos: Vector3, marginPx: number): boolean
@@ -263,7 +264,8 @@ local function isPlotWithinRenderDistance(plotModel: Model): boolean
 		return false
 	end
 	local tier = getPerfTier()
-	local maxDist = if tier >= 2 then 85 elseif tier == 1 then 125 else CustomersConfig.MaxRenderDistance
+	local isOwn = (tonumber(plotModel:GetAttribute("OwnerUserId")) or 0) == localPlayer.UserId
+	local maxDist = if isOwn then 420 else PerfConfig.getSpec(tier).neighborPlotCullDist
 	return (cam.CFrame.Position - ref.Position).Magnitude <= maxDist
 end
 
@@ -456,6 +458,7 @@ local function attachBagMerchantRig(container: Model, npcCF: CFrame)
 			d.CanCollide = false
 			d.CanQuery = false
 			d.CanTouch = false
+			d.CastShadow = false
 		end
 	end
 	npc:PivotTo(npcCF * CFrame.new(0, 3.0, 0))
@@ -470,6 +473,8 @@ local function attachBagMerchantRig(container: Model, npcCF: CFrame)
 		pack.Anchored = true
 		pack.CanCollide = false
 		pack.CanQuery = false
+		pack.CanTouch = false
+		pack.CastShadow = false
 		pack.CFrame = torso.CFrame * CFrame.new(0, 0.05, 0.8)
 		pack.Parent = npc
 	end
@@ -581,7 +586,9 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 	aq.signLabel.Text = string.format("🐠 AQUARIUM Lv.%d (%d/%d)%s", lvl, count, capacity, bonusStr)
 
 	local perfTier = getPerfTier()
-	local wantGlassMat = if perfTier >= 2 then Enum.Material.SmoothPlastic else Enum.Material.Glass
+	local perfSpec = PerfConfig.getSpec(perfTier)
+	local useGlass = if isOwner then perfSpec.ownGlass else perfSpec.neighborGlass
+	local wantGlassMat = if useGlass then Enum.Material.Glass else Enum.Material.SmoothPlastic
 	for _, gw in ipairs(aq.glassWalls) do
 		if gw.Parent and gw.Material ~= wantGlassMat then
 			gw.Material = wantGlassMat
@@ -589,12 +596,12 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 	end
 	for _, em in ipairs(aq.tankEmitters) do
 		if em.Parent then
-			em.Enabled = (perfTier < 2)
+			em.Enabled = (perfTier < 2) and (isOwner or perfTier == 0)
 		end
 	end
 
-	local maxNeighborSwimmers = if perfTier >= 2 then 3 elseif perfTier == 1 then 6 else 99
-	local renderKey = string.format("%s|%d|%s", fishJson, if isOwner then 99 else maxNeighborSwimmers, tostring(isOwner))
+	local maxSwimmers = if isOwner then perfSpec.ownSwimmers else perfSpec.neighborSwimmers
+	local renderKey = string.format("%s|%d|%s", fishJson, maxSwimmers, tostring(isOwner))
 
 	-- Rebuild animated swimming 3D fish models whenever stored fish list or neighbor cap changes
 	if aq.lastRenderKey ~= renderKey then
@@ -611,7 +618,7 @@ local function syncAquarium(pv: PlotVisuals, level: number, count: number, capac
 		if ok and type(decoded) == "table" then
 			local bounds = aq.swimBounds
 			local interior = aq.interior
-			local limitCount = if isOwner then #decoded else math.min(#decoded, maxNeighborSwimmers)
+			local limitCount = math.min(#decoded, maxSwimmers)
 			for idx = 1, limitCount do
 				local item = decoded[idx]
 				if type(item) == "table" and type(item.fishId) == "string" then
@@ -1104,7 +1111,8 @@ local function syncStockDisplay(pv: PlotVisuals, stockJson: string, isOwner: boo
 	end
 
 	local tier = getPerfTier()
-	local maxCount = if isOwner == true then #list elseif tier >= 2 then math.min(#list, 3) elseif tier == 1 then math.min(#list, 6) else #list
+	local perfSpec = PerfConfig.getSpec(tier)
+	local maxCount = math.min(#list, if isOwner == true then perfSpec.ownDisplayFish else perfSpec.neighborDisplayFish)
 
 	local desiredByUid: { [string]: any } = {}
 	for idx = 1, maxCount do
@@ -1642,39 +1650,20 @@ local function refreshPlotVisuals(pv: PlotVisuals)
 end
 
 -- ============================================================================
--- SPRING AUTO ROD ANIMATION & FLYING FISH INTO BUCKET
+-- SPRING AUTO ROD ANIMATION & FLYING FISH INTO BUCKET (Pooled single-RenderStepped!)
 -- ============================================================================
+local activeSpringRods: { { rod: BuiltRod, restCF: CFrame, startTime: number, duration: number } } = {}
+local activeFlyingFish: { { model: Model, prim: BasePart?, startPos: Vector3, endPos: Vector3, startTime: number, duration: number } } = {}
+local activeFlyingCoins: { { coin: Part, fromPos: Vector3, toPos: Vector3, arcHeight: number, startTime: number, duration: number, value: number, showText: boolean } } = {}
+local activeNpcWalks: { { npc: any, token: number, startPos: Vector3, endPos: Vector3, startRot: CFrame, targetWalkRot: CFrame, startTime: number, duration: number, faceAtEnd: Vector3?, onDone: (() -> ())? } } = {}
+
 local function animateSpringRod(rod: BuiltRod)
-	local restCF = rod.tipPivotRestCF
-	local startTime = os.clock()
-	local duration = 0.72
-
-	local conn: RBXScriptConnection
-	conn = RunService.RenderStepped:Connect(function()
-		local elapsed = os.clock() - startTime
-		if elapsed >= duration or not rod.tipPivot.Parent then
-			conn:Disconnect()
-			if rod.tipPivot.Parent then
-				rod.tipPivot:PivotTo(restCF)
-			end
-			return
-		end
-
-		-- Dip slightly down on bite, then SNAP sharply up like a real spring-loaded fishing rod, then settle
-		local angleDeg = 0
-		if elapsed < 0.14 then
-			local t = elapsed / 0.14
-			angleDeg = -18 * math.sin(t * math.pi * 0.5)
-		elseif elapsed < 0.36 then
-			local t = (elapsed - 0.14) / 0.22
-			angleDeg = -18 + (74 * (1 - (1 - t) ^ 2))
-		else
-			local t = (elapsed - 0.36) / 0.36
-			angleDeg = 56 * (1 - t) * math.cos(t * math.pi * 1.5)
-		end
-
-		rod.tipPivot:PivotTo(restCF * CFrame.Angles(math.rad(angleDeg), 0, 0))
-	end)
+	table.insert(activeSpringRods, {
+		rod = rod,
+		restCF = rod.tipPivotRestCF,
+		startTime = os.clock(),
+		duration = 0.72,
+	})
 end
 
 local function flyFishToBucket(plotModel: Model, startPos: Vector3, fishId: string, mutation: string?)
@@ -1690,31 +1679,14 @@ local function flyFishToBucket(plotModel: Model, startPos: Vector3, fishId: stri
 	weldModelToPrimary(fishModel)
 	fishModel.Parent = visualsRoot
 
-	local prim = fishModel.PrimaryPart
-	local startTime = os.clock()
-	local duration = 0.75
-
-	local conn: RBXScriptConnection
-	conn = RunService.RenderStepped:Connect(function()
-		local t = (os.clock() - startTime) / duration
-		if t >= 1 or not fishModel.Parent then
-			conn:Disconnect()
-			if fishModel.Parent then
-				fishModel:Destroy()
-			end
-			return
-		end
-
-		local pos = startPos:Lerp(endPos, t)
-		local arcY = 8.5 * math.sin(t * math.pi)
-		pos = Vector3.new(pos.X, pos.Y + arcY, pos.Z)
-		local cf = CFrame.new(pos) * CFrame.Angles(t * math.pi * 2.5, t * math.pi, 0)
-		if prim then
-			prim.CFrame = cf
-		else
-			fishModel:PivotTo(cf)
-		end
-	end)
+	table.insert(activeFlyingFish, {
+		model = fishModel,
+		prim = fishModel.PrimaryPart,
+		startPos = startPos,
+		endPos = endPos,
+		startTime = os.clock(),
+		duration = 0.75,
+	})
 end
 
 local function flyCoinToRegister(fromPos: Vector3, toPos: Vector3, value: number, showText: boolean?)
@@ -1727,31 +1699,24 @@ local function flyCoinToRegister(fromPos: Vector3, toPos: Vector3, value: number
 	coin.Anchored = true
 	coin.CanCollide = false
 	coin.CanQuery = false
+	coin.CanTouch = false
+	coin.CastShadow = false
 	coin.Parent = visualsRoot
 
 	local dist = (toPos - fromPos).Magnitude
-	-- Scale arc height dynamically so coins soar gracefully OVER giant Lv.8–Lv.10 palaces to the Rear Courtyard Cashier!
 	local arcHeight = math.clamp(dist * 0.44, 3.8, 17.5)
-	local startTime = os.clock()
 	local duration = math.clamp(0.42 + dist * 0.008, 0.45, 0.72)
 
-	local conn: RBXScriptConnection
-	conn = RunService.RenderStepped:Connect(function()
-		local t = (os.clock() - startTime) / duration
-		if t >= 1 or not coin.Parent then
-			conn:Disconnect()
-			if coin.Parent then
-				coin:Destroy()
-			end
-			if showText ~= false then
-				EffectsController.spawnFloatingText(toPos + Vector3.new(0, 3.0, 0), "+" .. Format.money(value), Palette.Colors.Success)
-			end
-			return
-		end
-		local pos = fromPos:Lerp(toPos, t)
-		pos = Vector3.new(pos.X, pos.Y + arcHeight * math.sin(t * math.pi), pos.Z)
-		coin.CFrame = CFrame.new(pos) * CFrame.Angles(0, t * math.pi * 4, math.rad(90))
-	end)
+	table.insert(activeFlyingCoins, {
+		coin = coin,
+		fromPos = fromPos,
+		toPos = toPos,
+		arcHeight = arcHeight,
+		startTime = os.clock(),
+		duration = duration,
+		value = value,
+		showText = showText ~= false,
+	})
 end
 
 local function spawnVipCelebrationRing(centerPos: Vector3)
@@ -1905,34 +1870,18 @@ local function walkNpcAlong(npc: ActiveNpc, startPos: Vector3, endPos: Vector3, 
 	local startRot = npc.hrp.CFrame.Rotation
 	local targetWalkRot = CFrame.lookAt(Vector3.zero, moveLookOffset).Rotation
 
-	local conn: RBXScriptConnection
-	conn = RunService.RenderStepped:Connect(function()
-		if npc.released or npc.walkToken ~= myToken or not npc.rig.Parent then
-			conn:Disconnect()
-			return
-		end
-
-		local elapsed = os.clock() - startTime
-		local t = math.clamp(elapsed / safeDuration, 0, 1)
-		local pos = startPos:Lerp(endPos, t)
-		-- Smooth heading turn blend over the first 0.18s of each leg so NPCs corner gracefully instead of snapping 90°!
-		local turnAlpha = math.clamp(elapsed / 0.18, 0, 1)
-		local rot = startRot:Lerp(targetWalkRot, turnAlpha)
-		npc.hrp.CFrame = CFrame.new(pos) * rot
-
-		if t >= 1 then
-			conn:Disconnect()
-			if faceAtEnd then
-				local toTarget = Vector3.new(faceAtEnd.X - endPos.X, 0, faceAtEnd.Z - endPos.Z)
-				if toTarget.Magnitude > 0.05 then
-					npc.hrp.CFrame = CFrame.lookAt(endPos, endPos + toTarget.Unit)
-				end
-			end
-			if onDone then
-				onDone()
-			end
-		end
-	end)
+	table.insert(activeNpcWalks, {
+		npc = npc,
+		token = myToken,
+		startPos = startPos,
+		endPos = endPos,
+		startRot = startRot,
+		targetWalkRot = targetWalkRot,
+		startTime = startTime,
+		duration = safeDuration,
+		faceAtEnd = faceAtEnd,
+		onDone = onDone,
+	})
 end
 
 local function attachFishToNpcHand(npc: ActiveNpc, fishId: string, mutation: string?)
@@ -2084,7 +2033,8 @@ local function handleCustomerSpawn(payload: any)
 	end
 	local isOwnPlot = (tonumber(pv.plotModel:GetAttribute("OwnerUserId")) or 0) == localPlayer.UserId
 	if not isOwnPlot then
-		local npcCap = if localPlayer:GetAttribute("LowVfxMode") == true then 5 else 12
+		local tier = getPerfTier()
+		local npcCap = if tier >= 3 then 3 elseif tier == 2 then 6 elseif tier == 1 then 9 else 12
 		local activeCount = 0
 		for _ in pairs(activeNpcs) do
 			activeCount += 1
@@ -2385,7 +2335,7 @@ local function handleAutoRodCatch(payload: any)
 	end
 	local isOwnPlot = (tonumber(pv.plotModel:GetAttribute("OwnerUserId")) or 0) == localPlayer.UserId
 	if not isOwnPlot then
-		if localPlayer:GetAttribute("LowVfxMode") == true then
+		if getPerfTier() >= 2 then
 			return
 		end
 		local cam = workspace.CurrentCamera
@@ -2573,6 +2523,97 @@ function PlotController.Init()
 		local perfTier = getPerfTier()
 		local cam = workspace.CurrentCamera
 		local camPos = if cam then cam.CFrame.Position else nil
+
+		-- Step pooled Spring Rods, Flying Fish, Flying Coins & NPC Walks in 1 single RenderStepped!
+		for i = #activeSpringRods, 1, -1 do
+			local sr = activeSpringRods[i]
+			local elapsed = tNow - sr.startTime
+			if elapsed >= sr.duration or not sr.rod.tipPivot.Parent then
+				if sr.rod.tipPivot.Parent then
+					sr.rod.tipPivot:PivotTo(sr.restCF)
+				end
+				table.remove(activeSpringRods, i)
+			else
+				local angleDeg = 0
+				if elapsed < 0.14 then
+					local t = elapsed / 0.14
+					angleDeg = -18 * math.sin(t * math.pi * 0.5)
+				elseif elapsed < 0.36 then
+					local t = (elapsed - 0.14) / 0.22
+					angleDeg = -18 + (74 * (1 - (1 - t) ^ 2))
+				else
+					local t = (elapsed - 0.36) / 0.36
+					angleDeg = 56 * (1 - t) * math.cos(t * math.pi * 1.5)
+				end
+				sr.rod.tipPivot:PivotTo(sr.restCF * CFrame.Angles(math.rad(angleDeg), 0, 0))
+			end
+		end
+		for i = #activeFlyingFish, 1, -1 do
+			local ff = activeFlyingFish[i]
+			local t = (tNow - ff.startTime) / ff.duration
+			if t >= 1 or not ff.model.Parent then
+				if ff.model.Parent then
+					ff.model:Destroy()
+				end
+				table.remove(activeFlyingFish, i)
+			else
+				local pos = ff.startPos:Lerp(ff.endPos, t)
+				pos = Vector3.new(pos.X, pos.Y + 8.5 * math.sin(t * math.pi), pos.Z)
+				local cf = CFrame.new(pos) * CFrame.Angles(t * math.pi * 2.5, t * math.pi, 0)
+				if ff.prim then
+					ff.prim.CFrame = cf
+				else
+					ff.model:PivotTo(cf)
+				end
+			end
+		end
+		for i = #activeFlyingCoins, 1, -1 do
+			local fc = activeFlyingCoins[i]
+			local t = (tNow - fc.startTime) / fc.duration
+			if t >= 1 or not fc.coin.Parent then
+				if fc.coin.Parent then
+					fc.coin:Destroy()
+				end
+				if fc.showText then
+					EffectsController.spawnFloatingText(fc.toPos + Vector3.new(0, 3.0, 0), "+" .. Format.money(fc.value), Palette.Colors.Success)
+				end
+				table.remove(activeFlyingCoins, i)
+			else
+				local pos = fc.fromPos:Lerp(fc.toPos, t)
+				pos = Vector3.new(pos.X, pos.Y + fc.arcHeight * math.sin(t * math.pi), pos.Z)
+				fc.coin.CFrame = CFrame.new(pos) * CFrame.Angles(0, t * math.pi * 4, math.rad(90))
+			end
+		end
+		for i = #activeNpcWalks, 1, -1 do
+			local w = activeNpcWalks[i]
+			if w.npc.released or w.npc.walkToken ~= w.token or not w.npc.rig.Parent then
+				table.remove(activeNpcWalks, i)
+			else
+				local elapsed = tNow - w.startTime
+				local t = math.clamp(elapsed / w.duration, 0, 1)
+				local pos = w.startPos:Lerp(w.endPos, t)
+				local turnAlpha = math.clamp(elapsed / 0.18, 0, 1)
+				w.npc.hrp.CFrame = CFrame.new(pos) * w.startRot:Lerp(w.targetWalkRot, turnAlpha)
+				if t >= 1 then
+					if w.faceAtEnd then
+						local toTarget = Vector3.new(w.faceAtEnd.X - w.endPos.X, 0, w.faceAtEnd.Z - w.endPos.Z)
+						if toTarget.Magnitude > 0.05 then
+							w.npc.hrp.CFrame = CFrame.lookAt(w.endPos, w.endPos + toTarget.Unit)
+						end
+					end
+					local cb = w.onDone
+					table.remove(activeNpcWalks, i)
+					if cb then
+						cb()
+					end
+				end
+			end
+		end
+
+		-- Suspend Harbor plot animations completely when sailing > 550 studs offshore!
+		if camPos and (camPos - Vector3.new(-134, 0, 0)).Magnitude > 550 then
+			return
+		end
 
 		for _, pv in pairs(plotsById) do
 			if isPlotWithinRenderDistance(pv.plotModel) then

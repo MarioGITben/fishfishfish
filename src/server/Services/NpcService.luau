@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local NpcsConfig = require(Shared.Config.Npcs)
+local QuestConfig = require(Shared.Config.Quest)
 local Net = require(Shared.Net)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
@@ -321,7 +322,6 @@ function NpcService.Init()
 
 		data.bagContents = kept
 		DataService.addMoney(player, totalVal)
-		data.stats.totalEarned = (data.stats.totalEarned or 0) + totalVal
 		DataService.syncClient(player)
 		DataService.saveNow(player)
 		Net.get("SellFeedback"):FireClient(player, {
@@ -331,9 +331,9 @@ function NpcService.Init()
 		})
 	end)
 
-	-- Wholesome Beggar NPC ("Old Matteo") coin toss: $50 -> +35 XP blessing!
+	-- Wholesome Beggar NPC ("Old Matteo") coin toss: $50 -> +35 XP blessing (capped at 5 XP blessings/day!)
 	local beggarPos = Vector3.new(3744, 7.2, -4270)
-	local beggarTipsByPlayer: { [Player]: number } = {}
+	local MAX_DAILY_BEGGAR_XP_TIPS = 5
 	Net.get("TipMessinaBeggar").OnServerEvent:Connect(function(player)
 		if not RateLimiter.allow(player, "TipMessinaBeggar", 2.0) then
 			return
@@ -355,14 +355,25 @@ function NpcService.Init()
 			return
 		end
 		data.money -= 50
-		DataService.addXp(player, 35)
-		local count = (beggarTipsByPlayer[player] or 0) + 1
-		beggarTipsByPlayer[player] = count
+		local dayKey = QuestConfig.getDailyMissionDayKey()
+		if data.dailyBeggarXpDay ~= dayKey then
+			data.dailyBeggarXpDay = dayKey
+			data.dailyBeggarXpCount = 0
+		end
+		local curCount = math.max(0, math.floor(tonumber(data.dailyBeggarXpCount) or 0))
+		local xpAwarded = 0
+		if curCount < MAX_DAILY_BEGGAR_XP_TIPS then
+			curCount += 1
+			data.dailyBeggarXpCount = curCount
+			xpAwarded = 35
+			DataService.addXp(player, xpAwarded)
+		end
 		DataService.syncClient(player)
 		Net.get("SellFeedback"):FireClient(player, {
 			source = "MessinaBeggarTip",
-			tipCount = count,
-			xp = 35,
+			tipCount = curCount,
+			maxDailyXpTips = MAX_DAILY_BEGGAR_XP_TIPS,
+			xp = xpAwarded,
 		})
 	end)
 end

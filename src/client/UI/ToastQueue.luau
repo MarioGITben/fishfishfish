@@ -56,7 +56,7 @@ local function refreshToastScale()
 	if compact then
 		toastBaseScale = math.clamp(math.min(vpW / 1020, vpH / 520), 0.62, 0.80)
 		if centerCard then
-			centerCard.Position = UDim2.new(0.5, 0, 0, 38)
+			centerCard.Position = UDim2.new(0.5, 0, 0, 108)
 			centerCard.AnchorPoint = Vector2.new(0.5, 0)
 		end
 		if sideCard then

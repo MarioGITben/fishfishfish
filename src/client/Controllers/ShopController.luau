@@ -2632,6 +2632,16 @@ function ShopController.mount(menusGui: ScreenGui)
 			if shopPanel.searchBox then
 				shopPanel.searchBox.Text = ""
 			end
+			-- Free 3D preview ViewportFrame contents when Shop closes
+			for _, vp in ipairs({ previewViewport, showroomViewport }) do
+				if vp then
+					for _, ch in ipairs(vp:GetChildren()) do
+						if ch:IsA("WorldModel") or ch:IsA("Model") or ch:IsA("Camera") then
+							ch:Destroy()
+						end
+					end
+				end
+			end
 		end
 	end)
 end

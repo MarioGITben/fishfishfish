@@ -69,6 +69,7 @@ local REMOTE_NAMES = {
 	"MazeClaimVault",
 	"MazeWaystoneReturn",
 	"MazeMountaineerChoice",
+	"UnlockCompassLandmark",
 
 	-- Server -> Client
 	"CastAccepted",

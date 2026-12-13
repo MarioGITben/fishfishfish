@@ -310,7 +310,10 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 		return { ok = false, reason = "NotAlive" }
 	end
 
-	-- 1. Cannot fish while wading in Shark Water, seated/driving, on a boat roof/mast, inside a cabin, or while Boat is moving!
+	-- 1. Cannot fish while swimming, wading in Shark Water, seated/driving, on a boat roof/mast, inside a cabin, or while Boat is moving!
+	if hum:GetState() == Enum.HumanoidStateType.Swimming then
+		return { ok = false, reason = "Swimming" }
+	end
 	local onBoat = (character:GetAttribute("OnBoat") == true)
 	if character:GetAttribute("DrivingBoat") == true or hum.SeatPart ~= nil then
 		return { ok = false, reason = "DrivingBoat" }
@@ -473,7 +476,9 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 end
 
 function WaterCheck.getReasonMessage(reason: string?): string
-	if reason == "InSharkWater" then
+	if reason == "Swimming" then
+		return "Swim onto a dock or boat to cast your rod!"
+	elseif reason == "InSharkWater" then
 		return "Get back on the dock — you can't fish inside Shark Water!"
 	elseif reason == "DrivingBoat" then
 		return "Stand up at the boat's railing to cast your rod!"

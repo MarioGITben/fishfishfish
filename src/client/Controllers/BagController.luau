@@ -26,6 +26,7 @@ local TitlesConfig = require(Shared.Config.Titles)
 local CatchRates = require(Shared.Util.CatchRates)
 local TitleBadgeBuilder = require(Shared.Util.TitleBadgeBuilder)
 local Progression = require(Shared.Config.Progression)
+local PerfConfig = require(Shared.Config.PerfConfig)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
 local RodModelBuilder = require(Shared.Util.RodModelBuilder)
@@ -1589,8 +1590,8 @@ function BagController.refresh(state: any)
 			end
 		end
 
-		-- Cap simultaneous mounted ViewportFrame cards on massive bags (keeps UI snappy & memory low!)
-		local BAG_RENDER_CAP = 60
+		-- Cap simultaneous mounted ViewportFrame cards by PerfTier (keeps mobile VRAM & UI snappy!)
+		local BAG_RENDER_CAP = PerfConfig.getSpec(Players.LocalPlayer).bagRenderCap
 		local renderCount = math.min(#filtered, BAG_RENDER_CAP)
 
 		-- Prune cached fish cards that are no longer in top render slice
@@ -3192,6 +3193,15 @@ function BagController.mount(menusGui: ScreenGui)
 			lastBagSignature = computeBagSignature(st)
 			BagController.refresh(st)
 		elseif not isOpenNow then
+			if wasBagOpen then
+				for _, cachedEntry in pairs(fishCardCache) do
+					if cachedEntry.card and cachedEntry.card.Parent then
+						cachedEntry.card:Destroy()
+					end
+				end
+				table.clear(fishCardCache)
+				lastBagSignature = ""
+			end
 			wasBagOpen = false
 			stopInvHoverSpin()
 			selectedHotbarSlot = nil

@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local ZonesConfig = require(Shared.Config.Zones)
+local CompassLandmarks = require(Shared.Config.CompassLandmarks)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -319,6 +320,55 @@ function MessinaService.Init()
 
 	Net.get("ClaimMessinaTreasure").OnServerEvent:Connect(function(player, chestId)
 		MessinaService.handleClaimTreasure(player, chestId)
+	end)
+
+	Net.get("UnlockCompassLandmark").OnServerEvent:Connect(function(player, landmarkId)
+		if not RateLimiter.allow(player, "UnlockCompassLandmark", 1.0) then
+			return
+		end
+		if type(landmarkId) ~= "string" then
+			return
+		end
+		local lm = CompassLandmarks.ById[landmarkId]
+		if not lm or lm.unlockedByDefault then
+			return
+		end
+		local data = DataService.get(player)
+		if not data then
+			return
+		end
+		if type(data.discoveredLandmarks) ~= "table" then
+			data.discoveredLandmarks = {}
+		end
+		if data.discoveredLandmarks[landmarkId] == true then
+			return
+		end
+		local char = player.Character
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if not hrp then
+			return
+		end
+		-- Verify proximity to live SummitSpyglass (fallback to configured unlockPosition)
+		local anchorPos = lm.unlockPosition
+		if landmarkId == "Messina" then
+			local mz = workspace:FindFirstChild("MessinaStraitsZone")
+			local cp = if mz then mz:FindFirstChild("CapoPeloro") else nil
+			local sg = if cp then cp:FindFirstChild("SummitSpyglass") else nil
+			if sg and sg:IsA("BasePart") then
+				anchorPos = sg.Position
+			end
+		end
+		if not anchorPos or (hrp.Position - anchorPos).Magnitude > (lm.unlockRadius or 32) then
+			return
+		end
+		data.discoveredLandmarks[landmarkId] = true
+		DataService.saveNow(player)
+		DataService.syncClient(player)
+		Net.get("UpgradeFeedback"):FireClient(player, {
+			category = "Compass",
+			itemId = landmarkId,
+			displayName = lm.unlockToast or ("🧭 Discovered " .. lm.label .. "!"),
+		})
 	end)
 end
 

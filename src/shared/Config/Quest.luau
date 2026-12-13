@@ -584,7 +584,12 @@ end
 
 local function getScaledMissionMoney(baseMoney: number, playerLevel: number?): number
 	local lvl = math.max(1, math.floor(tonumber(playerLevel) or 1))
-	return math.max(1, math.floor(baseMoney * (1 + (lvl - 1) * 0.18) + 0.5))
+	return math.max(1, math.floor(baseMoney * (1 + math.min(lvl - 1, 45) * 0.12) + 0.5))
+end
+
+local function getScaledMissionXp(baseXp: number, playerLevel: number?): number
+	local lvl = math.max(1, math.floor(tonumber(playerLevel) or 1))
+	return math.max(1, math.floor(baseXp * (1 + math.min(lvl - 1, 50) * 0.08) + 0.5))
 end
 
 return {
@@ -597,6 +602,7 @@ return {
 	getDailyMissionDayKey = getDailyMissionDayKey,
 	getSecondsUntilDailyMissionReset = getSecondsUntilDailyMissionReset,
 	getScaledMissionMoney = getScaledMissionMoney,
+	getScaledMissionXp = getScaledMissionXp,
 	StoryQuests = StoryQuests,
 	StoryById = StoryById,
 	AllStoryCompleteIndex = #StoryQuests + 1,

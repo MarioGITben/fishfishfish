@@ -18,6 +18,7 @@ local RarityConfig = require(Shared.Config.Rarity)
 local MutationsConfig = require(Shared.Config.Mutations)
 local SizeTiers = require(Shared.Config.SizeTiers)
 local Progression = require(Shared.Config.Progression)
+local PerfConfig = require(Shared.Config.PerfConfig)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
 
@@ -779,6 +780,15 @@ function AquariumController.Init()
 				activeTab = "InTank"
 			end
 			refresh()
+		else
+			-- Release 3D ViewportFrame render targets when modal closes to save mobile VRAM
+			for _, entry in pairs(aqCardCache) do
+				if entry.row and entry.row.Parent then
+					entry.row:Destroy()
+				end
+			end
+			table.clear(aqCardCache)
+			lastListSignature = ""
 		end
 	end)
 

@@ -26,6 +26,8 @@ local SizeTiers = require(Shared.Config.SizeTiers)
 local TitlesConfig = require(Shared.Config.Titles)
 local Progression = require(Shared.Config.Progression)
 local QuestConfig = require(Shared.Config.Quest)
+local PerfConfig = require(Shared.Config.PerfConfig)
+local CompassLandmarks = require(Shared.Config.CompassLandmarks)
 local Format = require(Shared.Util.Format)
 local CatchFilter = require(Shared.Util.CatchFilter)
 
@@ -61,8 +63,11 @@ export type PlayerSettings = {
 	autoStock: boolean?,
 	autoStockChest: boolean?,
 	lowVfx: boolean?,
-	perfMode: ("High" | "Medium" | "Max")?,
+	perfMode: ("Ultra" | "High" | "Medium" | "Max")?,
+	perfModeExplicit: boolean?,
 	mobileSteerSens: number?,
+	boatControlMode: ("Wheel" | "Arrows" | "Joystick")?,
+	showCompass: boolean?,
 	showBackRod: boolean?,
 }
 
@@ -148,6 +153,9 @@ export type PlayerData = {
 	autoCollectExpiresAt: number,
 	doubleCashExpiresAt: number,
 	lastOnline: number,
+	dailyBeggarXpDay: number,
+	dailyBeggarXpCount: number,
+	discoveredLandmarks: { [string]: boolean },
 	stats: {
 		totalCatches: number,
 		totalEarned: number,
@@ -248,7 +256,10 @@ function DataService.createDefaultData(): PlayerData
 			autoStockChest = false,
 			lowVfx = false,
 			perfMode = "High",
+			perfModeExplicit = false,
 			mobileSteerSens = 1.0,
+			boatControlMode = "Wheel",
+			showCompass = true,
 			showBackRod = true,
 		},
 		autoRods = 0,
@@ -302,6 +313,9 @@ function DataService.createDefaultData(): PlayerData
 		autoCollectExpiresAt = 0,
 		doubleCashExpiresAt = 0,
 		lastOnline = os.time(),
+		dailyBeggarXpDay = 0,
+		dailyBeggarXpCount = 0,
+		discoveredLandmarks = {},
 		lastVolcanoMazeClaim = 0,
 		lastMountainMazeClaim = 0,
 		volcanoMazeClears = 0,
@@ -735,11 +749,16 @@ function DataService.reconcile(saved: any): PlayerData
 	-- Sanitize player comfort/assist settings (preserving saved values, defaulting missing toggles cleanly!)
 	local savedSettings = if type(saved.settings) == "table" then saved.settings else nil
 	local rawSettings = if type(merged.settings) == "table" then merged.settings else {}
-	local rawPerf = rawSettings.perfMode
-	local perfMode: "High" | "Medium" | "Max" = if rawPerf == "Max" or rawPerf == "Medium" or rawPerf == "High"
-		then rawPerf
+	local rawPerf = if savedSettings ~= nil then savedSettings.perfMode else rawSettings.perfMode
+	local perfMode: PerfConfig.PerfMode = if rawPerf == "Ultra" or rawPerf == "High" or rawPerf == "Medium" or rawPerf == "Max" or rawPerf == "Low"
+		then PerfConfig.normalizeMode(rawPerf)
 		elseif rawSettings.lowVfx == true then "Max"
 		else "High"
+	local rawControl = rawSettings.boatControlMode
+	local boatControlMode: "Wheel" | "Arrows" | "Joystick" = if rawControl == "Wheel" or rawControl == "Arrows" or rawControl == "Joystick"
+		then rawControl
+		else "Wheel"
+	local hasSavedPerf = savedSettings ~= nil and (savedSettings.perfMode ~= nil or savedSettings.lowVfx ~= nil)
 	merged.settings = {
 		sfx = rawSettings.sfx ~= false,
 		sfxVolume = if savedSettings and savedSettings.sfx == false and savedSettings.sfxVolume == nil
@@ -757,13 +776,29 @@ function DataService.reconcile(saved: any): PlayerData
 		autoFish = rawSettings.autoFish == true,
 		autoStock = rawSettings.autoStock ~= false,
 		autoStockChest = rawSettings.autoStockChest == true,
-		lowVfx = perfMode ~= "High",
+		lowVfx = PerfConfig.modeToTier(perfMode) >= 2,
 		perfMode = perfMode,
+		perfModeExplicit = (rawSettings.perfModeExplicit == true) or hasSavedPerf,
 		mobileSteerSens = if type(rawSettings.mobileSteerSens) == "number"
 			then math.clamp(rawSettings.mobileSteerSens, 0.5, 1.8)
 			else 1.0,
+		boatControlMode = boatControlMode,
+		showCompass = rawSettings.showCompass ~= false,
 		showBackRod = rawSettings.showBackRod ~= false,
 	}
+
+	-- Sanitize discoveredLandmarks whitelist (compass summit unlocks)
+	local cleanLandmarks: { [string]: boolean } = {}
+	if type(merged.discoveredLandmarks) == "table" then
+		for k, v in pairs(merged.discoveredLandmarks) do
+			if v == true and type(k) == "string" and CompassLandmarks.ById[k] ~= nil then
+				cleanLandmarks[k] = true
+			end
+		end
+	end
+	merged.discoveredLandmarks = cleanLandmarks
+	merged.dailyBeggarXpDay = math.max(0, math.floor(tonumber(merged.dailyBeggarXpDay) or 0))
+	merged.dailyBeggarXpCount = math.max(0, math.floor(tonumber(merged.dailyBeggarXpCount) or 0))
 
 	-- Migration v6 -> v7: slower XP curve + level gates. Convert lifetime XP from the OLD curve to the
 	-- NEW curve, then lift to the legacy floor so owners never sit below the gates of items they own.
@@ -954,11 +989,16 @@ function DataService.computeXpGain(rarity: string, source: string?, sizeTierId: 
 	return math.max(1, math.floor(base * mult * giantMult + 0.5))
 end
 
--- Pure, testable: XP earned per fish sold (40% of rarity catch XP across Stall, Coral Bay & Offline sales!)
-function DataService.computeSaleXp(rarity: string): number
+-- Pure, testable: XP earned per fish sold (25% active Rod, 6% AutoRod, 4% Net across Stall, Coral Bay & Offline!)
+function DataService.computeSaleXp(rarity: string, source: string?): number
 	local tier = RarityConfig.Tiers[rarity]
 	local base = if tier then tier.xpReward else 10
-	return math.max(1, math.floor(base * Progression.SaleXpRatio + 0.5))
+	local ratioMap = Progression.SaleXpRatioBySource
+	local ratio = if source and ratioMap and ratioMap[source] ~= nil then ratioMap[source] else Progression.SaleXpRatio
+	if ratio <= 0 then
+		return 0
+	end
+	return math.max(1, math.floor(base * ratio + 0.5))
 end
 
 function DataService.getXpForNextLevel(level: number): number
@@ -1545,6 +1585,7 @@ local function flushSyncClient(player: Player)
 		doubleCashRemainingSeconds = DataService.getDoubleCashRemaining(data),
 		onMythicZone = onMythicZoneByPlayer[player] == true,
 		onMessinaStraits = onMessinaStraitsByPlayer[player] == true,
+		discoveredLandmarks = data.discoveredLandmarks or {},
 		stats = data.stats,
 	}
 	if sendAq then
@@ -1745,15 +1786,32 @@ function DataService.Init()
 		if type(patch.autoStockChest) == "boolean" then
 			data.settings.autoStockChest = patch.autoStockChest
 		end
-		if patch.perfMode == "High" or patch.perfMode == "Medium" or patch.perfMode == "Max" then
-			data.settings.perfMode = patch.perfMode
-			data.settings.lowVfx = patch.perfMode ~= "High"
+		if patch.perfMode == "Ultra" or patch.perfMode == "High" or patch.perfMode == "Medium" or patch.perfMode == "Max" or patch.perfMode == "Low" then
+			local normMode = PerfConfig.normalizeMode(patch.perfMode)
+			if patch.isAutoInit == true then
+				if not data.settings.perfModeExplicit then
+					data.settings.perfMode = normMode
+					data.settings.lowVfx = PerfConfig.modeToTier(normMode) >= 2
+					data.settings.perfModeExplicit = true
+				end
+			else
+				data.settings.perfMode = normMode
+				data.settings.lowVfx = PerfConfig.modeToTier(normMode) >= 2
+				data.settings.perfModeExplicit = true
+			end
 		elseif type(patch.lowVfx) == "boolean" then
 			data.settings.lowVfx = patch.lowVfx
 			data.settings.perfMode = if patch.lowVfx then "Max" else "High"
+			data.settings.perfModeExplicit = true
 		end
 		if type(patch.mobileSteerSens) == "number" then
 			data.settings.mobileSteerSens = math.clamp(patch.mobileSteerSens, 0.5, 1.8)
+		end
+		if patch.boatControlMode == "Wheel" or patch.boatControlMode == "Arrows" or patch.boatControlMode == "Joystick" then
+			data.settings.boatControlMode = patch.boatControlMode
+		end
+		if type(patch.showCompass) == "boolean" then
+			data.settings.showCompass = patch.showCompass
 		end
 		if type(patch.showBackRod) == "boolean" then
 			data.settings.showBackRod = patch.showBackRod

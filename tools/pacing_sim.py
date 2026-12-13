@@ -18,8 +18,8 @@ XP_BY_RARITY = {"Common": 10, "Uncommon": 20, "Rare": 40, "Epic": 80, "Legendary
 
 # average base value per rarity per zone (from Fish.luau; Mythic ignored: 1e-6 outside Mythic Zone)
 AVG_VALUE = {
-    "ShallowDock": {"Common": 14.0, "Uncommon": 29.0, "Rare": 68.0, "Epic": 155.0, "Legendary": 420.0},
-    "CoralBay": {"Common": 42.0, "Uncommon": 92.0, "Rare": 207.0, "Epic": 480.0, "Legendary": 1150.0},
+    "ShallowDock": {"Common": 11.0, "Uncommon": 23.0, "Rare": 52.0, "Epic": 120.0, "Legendary": 300.0},
+    "CoralBay": {"Common": 29.0, "Uncommon": 62.0, "Rare": 135.0, "Epic": 310.0, "Legendary": 750.0},
 }
 
 ROD_ORDER = ["StarterRod", "TealSpinner", "CoralStriker", "CaptainRod", "GoldenBrickRod"]
@@ -35,7 +35,7 @@ AUTO_BY_ROD = {"StarterRod": 8.0, "TealSpinner": 7.0, "CoralStriker": 6.0, "Capt
 STALL = [(5.0, 5), (3.8, 10), (2.8, 15), (2.0, 25)]  # interval, stock
 BUCKET = [10, 20, 40]
 BAG = [5, 12, 25, 50, 100]
-MUT_EV_BASE = 0.19  # expected extra multiplier fraction from mutations at x1.0 chance scale
+MUT_EV_BASE = 0.13  # expected extra multiplier fraction from mutations at x1.0 chance scale
 
 
 def old_cfg():
@@ -67,9 +67,9 @@ def new_cfg():
         pearl={"Rare": 0.035, "Epic": 0.15, "Legendary": 0.50},
         bite_scale=1.75, bite_floor=(0.8, 1.7), cooldown=1.5,
         taps={"Common": 2, "Uncommon": 3, "Rare": 4, "Epic": 7, "Legendary": 10},
-        auto_scale=1.6, net_scale=1.5, auto_floor=2.0,
-        xp_need=lambda l: int(math.floor((40 + 35 * l ** 1.5 + 3 * l ** 2.5) / 5 + 0.5) * 5),
-        xp_src={"Rod": 1.0, "AutoRod": 0.4, "Net": 0.25}, max_level=40,
+        auto_scale=1.45, net_scale=1.35, auto_floor=2.0,
+        xp_need=lambda l: int(math.floor((50 + 50 * l ** 1.55 + 4.8 * l ** 2.55) / 5 + 0.5) * 5),
+        xp_src={"Rod": 1.0, "AutoRod": 0.20, "Net": 0.12}, max_level=65,
         rod_price={"TealSpinner": 300, "CoralStriker": 1400, "CaptainRod": 7500, "GoldenBrickRod": 45000},
         upg_coef=0.35,
         bag_price=[0, 200, 2200, 12000, 90000], bag_gate=[1, 2, 6, 14, 24],

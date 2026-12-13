@@ -4,36 +4,37 @@
 
 ---
 
-## 1. 3-Tier Graphic Settings System (`PerfTier`)
+## 1. 4-Tier Graphic Settings System (`PerfTier` via `PerfConfig.luau`)
 
-All client-side visual fidelity and throttling is unified around a single replicated player attribute set by [HudController.luau](../src/client/Controllers/HudController.luau) and persisted in [DataService.luau](../src/server/Services/DataService.luau):
+All client-side visual fidelity and throttling is unified around a single replicated player attribute (`PerfTier` `0..3` / `PerfMode`) set by [HudController.luau](../src/client/Controllers/HudController.luau) and persisted in [DataService.luau](../src/server/Services/DataService.luau). New PC players auto-default to **High (`Tier 1`)** and new Mobile/Touch players auto-default to **Medium (`Tier 2`)** when `perfModeExplicit == false`.
 
 | Saved `perfMode` | `PerfTier` | UI Label | Description | Target Hardware |
 | :--- | :---: | :--- | :--- | :--- |
-| `"High"` | `0` | `🎨 GRAPHIC SETTINGS: HIGH` | Full Fog, Distance Blur, Mood Lighting & Shadows | Desktop / High-End Mobile |
-| `"Medium"` | `1` | `🎨 GRAPHIC SETTINGS: PERFORMANCE` | Balanced Clouds, Weather Fog & Smooth FPS | Mid-Range Mobile / Laptops |
-| `"Max"` | `2` | `🎨 GRAPHIC SETTINGS: LOW` | Max FPS + Essential Weather & Light Fog | Low-End Mobile / Older Devices |
+| `"Ultra"` | `0` | `ULTRA` | Full Shadows, SunRays, DOF, Mood CC & 100% FX | High-End Desktop |
+| `"High"` | `1` | `HIGH` | Shadows, Bloom, Mood Lighting & Crisp Harbor (PC Default) | Standard Desktop / High-End Mobile |
+| `"Medium"` | `2` | `MED` | Balanced Clouds, Weather Fog & Smooth 60 FPS (Mobile Default) | Mobile / Laptops |
+| `"Max"` (legacy `"Low"`) | `3` | `LOW` | Max FPS + Essential Weather & Light Fog | Low-End Mobile / Older Devices |
 
-### What Each `PerfTier` Controls (Current Live Matrix)
+### What Each `PerfTier` Controls (`PerfConfig.Specs`)
 
-| System | `Tier 0` (**High**) | `Tier 1` (**Performance**) | `Tier 2` (**Low**) | Owner Module |
-| :--- | :--- | :--- | :--- | :--- |
-| `Lighting.GlobalShadows` | `true` | `true` | `false` | `DioramaMotionController` |
-| `Lighting.SunRaysEffect` | `true` | `false` | `false` | `DioramaMotionController` |
-| `Lighting.BloomEffect` | `true` | `true` | `false` | `DioramaMotionController` |
-| `Terrain.Clouds` | `true` | `true` | `false` | `DioramaMotionController` |
-| `Lighting.Atmosphere` Fog | `100%` Density/Haze | `90%` Density/Haze | `75%` Density/Haze | `DioramaMotionController` |
-| `HarborWeatherDOF` (Distance Blur) | `true` (`NearIntensity = 0`) | `false` | `false` | `DioramaMotionController` |
-| `HarborWeatherCC` (Mood Tint) | `true` | `false` | `false` | `DioramaMotionController` |
-| Sky/Lighting Update Interval | `0.10s` (10 Hz) | `0.20s` (5 Hz) | `0.50s` (2 Hz) | `DioramaMotionController` |
-| Weather Particles (`Rain`/`Wind`/`Splash`) | Full (`110–210` rain) | `50%` (`55–105` rain) | Light (`25–45` rain, `5–6` wind) | `WeatherAndAudioController` |
-| Terrain Water Waves & Reflectance | `100%` | `65%` waves / `70%` refl | `25%` waves / `30%` refl | `WeatherAndAudioController` |
-| Water Texture Scroll & Distance | Every frame (`480` st) | Every 2nd (`300` st) | Every 4th (`180` st) | `DioramaMotionController` |
-| Harbor Diorama Anim & Lights | `220` st / `175` st lights | `140` st / `110` st lights | `95` st / `60` st lights | `DioramaMotionController` |
-| Boat Motion & Wake LOD (`near`/`far`) | `140` / `280` st (`100%` FX) | `95` / `180` st (`50%` FX) | `65` / `120` st (`25%` FX) | `BoatMotionController` |
-| Shark & Offshore VFX Cull Radius | `340` st | `240` st | `160` st | `BoatAndSharkController` |
-| Catch / Burst VFX Max Distance | `110` st | `65` st | `35` st | `EffectsController` |
-| Aquarium Glass Material & Swimmers | `Glass` / `99` neighbors | `Glass` / `6` neighbors | `SmoothPlastic` / `3` neighbors | `PlotController` |
+| System | `Tier 0` (**Ultra**) | `Tier 1` (**High**) | `Tier 2` (**Medium**) | `Tier 3` (**Low**) | Owner Module |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `Lighting.GlobalShadows` | `true` | `true` | `false` | `false` | `DioramaMotionController` |
+| `Lighting.SunRaysEffect` | `true` | `false` | `false` | `false` | `DioramaMotionController` |
+| `Lighting.BloomEffect` | `true` | `true` | `true` | `false` | `DioramaMotionController` |
+| `Terrain.Clouds` | `true` | `true` | `true` | `false` | `DioramaMotionController` |
+| `Lighting.Atmosphere` Fog | `100%` | `100%` | `90%` | `75%` | `DioramaMotionController` |
+| `HarborWeatherDOF` (Distance Blur) | `true` | `false` | `false` | `false` | `DioramaMotionController` |
+| `HarborWeatherCC` (Mood Tint) | `true` | `true` | `false` | `false` | `DioramaMotionController` |
+| Sky/Lighting Update Interval | `0.10s` (10 Hz) | `0.12s` (8 Hz) | `0.25s` (4 Hz) | `0.50s` (2 Hz) | `DioramaMotionController` |
+| Weather Particles (`Rain`/`Wind`/`Splash`) | `100%` | `75%` | `45%` | `20%` | `WeatherAndAudioController` |
+| Water Texture Scroll & Distance | Every frame (`520` st) | Every frame (`420` st) | Every 2nd (`280` st) | Every 4th (`160` st) | `DioramaMotionController` |
+| Harbor Diorama Anim & Lights | `240` st / `180` st lights | `190` st / `145` st lights | `130` st / `95` st lights | `85` st / `50` st lights | `DioramaMotionController` |
+| Boat Motion & Wake LOD (`near`/`far`) | `150` / `300` st (`100%` FX) | `120` / `240` st (`75%` FX) | `90` / `170` st (`45%` FX) | `60` / `110` st (`20%` FX) | `BoatMotionController` |
+| Shark & Offshore VFX Cull Radius | `360` st | `290` st | `210` st | `150` st | `BoatAndSharkController` |
+| Catch / Burst VFX Max Distance | `120` st | `90` st | `60` st | `35` st | `EffectsController` |
+| Aquarium Glass Material & Neighbors | `Glass` / `8` neighbors | `Glass` / `5` neighbors | `Glass` / `3` neighbors | `SmoothPlastic` / `2` neighbors | `PlotController` |
+| Max Dynamic Lights Budget | `28` | `18` | `10` | `4` | `DioramaMotionController` |
 
 ### Golden Rules for Graphic Settings
 1. **Never break gameplay or weather readability on `Performance` or `Low`**: Every weather state (`Clear`, `Windy`, `Rain`, `Storm`) must stay visually clear on all 3 tiers (light fog + reduced particles on `Low`, clouds + fog + particles on `Performance`, full cinematic post-FX on `High`).

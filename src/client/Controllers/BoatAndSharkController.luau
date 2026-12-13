@@ -24,6 +24,8 @@ local HarborConfig = require(Shared.Config.Harbor)
 local WeatherConfig = require(Shared.Config.Weather)
 local ZonesConfig = require(Shared.Config.Zones)
 local Progression = require(Shared.Config.Progression)
+local PerfConfig = require(Shared.Config.PerfConfig)
+local CompassLandmarks = require(Shared.Config.CompassLandmarks)
 local Format = require(Shared.Util.Format)
 local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 local BoatBuilder = require(Shared.Util.BoatBuilder)
@@ -84,6 +86,7 @@ local compassMessinaPin: Frame
 local compassHarborLbl: TextLabel
 local compassDeepLbl: TextLabel
 local compassMessinaLbl: TextLabel
+local compassPinsById: { [string]: { pin: Frame, lbl: TextLabel, info: CompassLandmarks.CompassLandmarkInfo } } = {}
 local currentBoatLocation = "Home"
 local currentBoatName = "YOUR BOAT"
 local currentBoatId = "Rowboat"
@@ -289,8 +292,9 @@ local function spawnAmbientSharks()
 	RunService.RenderStepped:Connect(function(dt)
 		sharkFrame += 1
 		local tNow = os.clock()
-		local perfTier = math.clamp(math.floor(tonumber(localPlayer:GetAttribute("PerfTier")) or (if localPlayer:GetAttribute("LowVfxMode") == true then 2 else 0)), 0, 2)
-		local maxSharkDist = if perfTier >= 2 then 160 elseif perfTier == 1 then 240 else 340
+		local perfTier = PerfConfig.getTier(localPlayer)
+		local perfSpec = PerfConfig.getSpec(perfTier)
+		local maxSharkDist = perfSpec.sharkCullDist
 		local maxWakeDist = if perfTier >= 2 then 0 elseif perfTier == 1 then 120 else 180
 		local cam = workspace.CurrentCamera
 		local camPos = if cam then cam.CFrame.Position else nil
@@ -1411,9 +1415,19 @@ function BoatAndSharkController.Init()
 		ChunkyUI.addTextStroke(lbl, 1.5, Color3.fromRGB(8, 14, 24))
 		return pin, lbl
 	end
-	compassHarborPin, compassHarborLbl = makeLandmarkPin("HarborPin", "⚓", Color3.fromRGB(255, 218, 92), 116)
-	compassDeepPin, compassDeepLbl = makeLandmarkPin("DeepOceanPin", "🌊", Color3.fromRGB(92, 232, 255), 132)
-	compassMessinaPin, compassMessinaLbl = makeLandmarkPin("MessinaPin", "★", Color3.fromRGB(198, 128, 255), 124)
+	compassPinsById = {}
+	for _, lm in ipairs(CompassLandmarks.List) do
+		local w = if lm.id == "DeepOcean" then 132 elseif lm.id == "Messina" then 124 else 116
+		local pin, lbl = makeLandmarkPin(lm.id .. "Pin", lm.icon, lm.color, w)
+		compassPinsById[lm.id] = { pin = pin, lbl = lbl, info = lm }
+		if lm.id == "Harbor" then
+			compassHarborPin, compassHarborLbl = pin, lbl
+		elseif lm.id == "DeepOcean" then
+			compassDeepPin, compassDeepLbl = pin, lbl
+		elseif lm.id == "Messina" then
+			compassMessinaPin, compassMessinaLbl = pin, lbl
+		end
+	end
 
 	local function updateCompassPosition()
 		local cam = workspace.CurrentCamera
@@ -1428,6 +1442,11 @@ function BoatAndSharkController.Init()
 		end)
 		if okInset and typeof(topLeftInset) == "Vector2" then
 			sideY = math.clamp(math.floor(topLeftInset.Y) + 2, 42, 64)
+		end
+		local st = State.get()
+		local inTutorial = st and (tonumber(st.questStep) or 99) <= 5
+		if inTutorial then
+			sideY += 32
 		end
 		compassOrbitContainer.Position = UDim2.new(0.5, 0, 0, sideY)
 		if leftBoostScale then
@@ -2077,6 +2096,71 @@ function BoatAndSharkController.Init()
 		local arrowLeftBtn, arrowLeftStroke = mkDriveBtn("ArrowLeftBtn", "◀", UDim2.fromOffset(66, 66), UDim2.fromOffset(0, 0), Vector2.new(0, 0), Palette.HarborModal.CardDark, lv1ArrowBox)
 		local arrowRightBtn, arrowRightStroke = mkDriveBtn("ArrowRightBtn", "▶", UDim2.fromOffset(66, 66), UDim2.fromOffset(76, 0), Vector2.new(0, 0), Palette.HarborModal.CardDark, lv1ArrowBox)
 
+		-- Virtual Analog Joystick Control Cluster (Settings -> Preferences: Joystick mode, all boat tiers!)
+		local joystickContainer = Instance.new("Frame")
+		joystickContainer.Name = "JoystickSteerContainer"
+		joystickContainer.Size = UDim2.fromOffset(148, 148)
+		joystickContainer.Position = UDim2.new(0, 38, 1, -36)
+		joystickContainer.AnchorPoint = Vector2.new(0, 1)
+		joystickContainer.BackgroundTransparency = 1
+		joystickContainer.Visible = false
+		joystickContainer.ZIndex = 35
+		joystickContainer.Parent = mobileDriveHud
+		local joystickScale = Instance.new("UIScale")
+		joystickScale.Scale = 1
+		joystickScale.Parent = joystickContainer
+
+		local joyBase = Instance.new("Frame")
+		joyBase.Name = "JoystickBase"
+		joyBase.Size = UDim2.fromOffset(140, 140)
+		joyBase.Position = UDim2.fromScale(0.5, 0.5)
+		joyBase.AnchorPoint = Vector2.new(0.5, 0.5)
+		joyBase.BackgroundColor3 = Palette.HarborModal.FrameBg
+		joyBase.BackgroundTransparency = 0.14
+		joyBase.BorderSizePixel = 0
+		joyBase.ZIndex = 35
+		joyBase.Parent = joystickContainer
+		local joyBaseCorner = Instance.new("UICorner")
+		joyBaseCorner.CornerRadius = UDim.new(1, 0)
+		joyBaseCorner.Parent = joyBase
+		local joyBaseStroke = ChunkyUI.addStroke(joyBase, 3, Palette.HarborModal.BrassGold)
+
+		local joyInnerRing = Instance.new("Frame")
+		joyInnerRing.Size = UDim2.fromOffset(82, 82)
+		joyInnerRing.Position = UDim2.fromScale(0.5, 0.5)
+		joyInnerRing.AnchorPoint = Vector2.new(0.5, 0.5)
+		joyInnerRing.BackgroundTransparency = 1
+		joyInnerRing.ZIndex = 36
+		joyInnerRing.Parent = joyBase
+		local joyInnerCorner = Instance.new("UICorner")
+		joyInnerCorner.CornerRadius = UDim.new(1, 0)
+		joyInnerCorner.Parent = joyInnerRing
+		local joyInnerStroke = ChunkyUI.addStroke(joyInnerRing, 1.5, Palette.HudGlass.Border)
+		joyInnerStroke.Transparency = 0.45
+
+		local joyPuck = Instance.new("Frame")
+		joyPuck.Name = "JoystickPuck"
+		joyPuck.Size = UDim2.fromOffset(54, 54)
+		joyPuck.Position = UDim2.fromScale(0.5, 0.5)
+		joyPuck.AnchorPoint = Vector2.new(0.5, 0.5)
+		joyPuck.BackgroundColor3 = Palette.HarborModal.BrassGold
+		joyPuck.BorderSizePixel = 0
+		joyPuck.ZIndex = 38
+		joyPuck.Parent = joyBase
+		local joyPuckCorner = Instance.new("UICorner")
+		joyPuckCorner.CornerRadius = UDim.new(1, 0)
+		joyPuckCorner.Parent = joyPuck
+		ChunkyUI.addStroke(joyPuck, 2.5, Palette.Colors.OutlineDark)
+
+		local joyTouchPad = Instance.new("TextButton")
+		joyTouchPad.Name = "JoystickTouchPad"
+		joyTouchPad.Size = UDim2.fromScale(1, 1)
+		joyTouchPad.BackgroundTransparency = 1
+		joyTouchPad.Text = ""
+		joyTouchPad.AutoButtonColor = false
+		joyTouchPad.ZIndex = 40
+		joyTouchPad.Parent = joystickContainer
+
 		-- Level 2-5 Boats: Modern Sculpted Ship's Helm + Unified Top Rudder Capsule (Inward & Upward Thumb Zone, NO SENS clutter!)
 		local helmContainer = Instance.new("Frame")
 		helmContainer.Name = "HelmSteerContainer"
@@ -2435,6 +2519,17 @@ function BoatAndSharkController.Init()
 		local fwdTouchInput: InputObject? = nil
 		local revTouchInput: InputObject? = nil
 		local boostTouchInput: InputObject? = nil
+		local joyTouchInput: InputObject? = nil
+		local joyAxisX = 0
+		local joyAxisY = 0
+
+		local function getBoatControlMode(): "Wheel" | "Arrows" | "Joystick"
+			local attr = localPlayer:GetAttribute("BoatControlMode")
+			if attr == "Arrows" or attr == "Joystick" or attr == "Wheel" then
+				return attr
+			end
+			return "Wheel"
+		end
 
 		local function wrapPi(a: number): number
 			while a > math.pi do a -= math.pi * 2 end
@@ -2474,20 +2569,34 @@ function BoatAndSharkController.Init()
 				BoatMotionController.setMobileHelmInput(false, 0, 0)
 				return
 			end
-			local bInfo = BoatsConfig.ById[currentBoatId]
-			local boatOrder = if bInfo then (bInfo.order or 1) else 1
+			local ctrlMode = getBoatControlMode()
 			local throttle = 0
-			if mobileRevHeld then
-				mobileCruiseOn = false
-				throttle = -1
-			elseif mobileFwdHeld or mobileCruiseOn then
-				throttle = 1
-			end
 			local steer = 0
-			if boatOrder <= 1 then
-				steer = math.clamp(lv1HoldSteer, -1, 1)
+			if ctrlMode == "Joystick" then
+				if math.abs(joyAxisY) > 0.05 then
+					mobileCruiseOn = false
+					throttle = math.clamp(joyAxisY, -1, 1)
+				elseif mobileFwdHeld then
+					throttle = 1
+				elseif mobileRevHeld then
+					mobileCruiseOn = false
+					throttle = -1
+				elseif mobileCruiseOn then
+					throttle = 1
+				end
+				steer = math.clamp(joyAxisX, -1, 1)
 			else
-				steer = math.clamp(helmUnwrappedDeg / 180, -1, 1)
+				if mobileRevHeld then
+					mobileCruiseOn = false
+					throttle = -1
+				elseif mobileFwdHeld or mobileCruiseOn then
+					throttle = 1
+				end
+				if ctrlMode == "Arrows" then
+					steer = math.clamp(lv1HoldSteer, -1, 1)
+				else
+					steer = math.clamp(helmUnwrappedDeg / 180, -1, 1)
+				end
 			end
 			BoatMotionController.setMobileHelmInput(true, throttle, steer)
 			cruiseBtn.BackgroundColor3 = if mobileCruiseOn then Palette.Colors.Success else Palette.HarborModal.FrameBg
@@ -2519,6 +2628,11 @@ function BoatAndSharkController.Init()
 			fwdTouchInput = nil
 			revTouchInput = nil
 			boostTouchInput = nil
+			joyTouchInput = nil
+			joyAxisX = 0
+			joyAxisY = 0
+			joyPuck.Position = UDim2.fromScale(0.5, 0.5)
+			joyBaseStroke.Color = Palette.HarborModal.BrassGold
 			helmTouchScale.Scale = 1
 			updateHelmVisuals(0)
 			BoatMotionController.setMobileBoostHeld(false)
@@ -2634,16 +2748,60 @@ function BoatAndSharkController.Init()
 			end
 		end)
 
+		local function updateJoystickFromPos(pos: Vector3)
+			local absPos = joyBase.AbsolutePosition
+			local absSize = joyBase.AbsoluteSize
+			local cx = absPos.X + absSize.X * 0.5
+			local cy = absPos.Y + absSize.Y * 0.5
+			local maxR = math.max(24, absSize.X * 0.36)
+			local dx = pos.X - cx
+			local dy = pos.Y - cy
+			local dist = math.sqrt(dx * dx + dy * dy)
+			if dist > maxR then
+				dx = dx * (maxR / dist)
+				dy = dy * (maxR / dist)
+				dist = maxR
+			end
+			joyPuck.Position = UDim2.new(0.5, dx, 0.5, dy)
+			local norm = dist / maxR
+			if norm <= 0.14 then
+				joyAxisX = 0
+				joyAxisY = 0
+			else
+				local scaled = (norm - 0.14) / 0.86
+				local ux = dx / math.max(1e-4, dist)
+				local uy = dy / math.max(1e-4, dist)
+				local sens = math.clamp(tonumber(localPlayer:GetAttribute("MobileSteerSens")) or 1.0, 0.5, 1.8)
+				joyAxisX = math.clamp(ux * scaled * math.clamp(sens, 0.75, 1.35), -1, 1)
+				joyAxisY = math.clamp(-uy * scaled, -1, 1)
+			end
+			pushMobileHelmState()
+		end
+
+		joyTouchPad.InputBegan:Connect(function(inp)
+			if isTouchOrClick(inp) and not joyTouchInput then
+				joyTouchInput = inp
+				joyBaseStroke.Color = Color3.fromRGB(162, 232, 255)
+				updateJoystickFromPos(inp.Position)
+			end
+		end)
+		joyTouchPad.InputChanged:Connect(function(inp)
+			if inp == joyTouchInput then
+				updateJoystickFromPos(inp.Position)
+			end
+		end)
+
 		RunService.RenderStepped:Connect(function(dt)
 			if not mobileDriveHud.Visible then
 				return
 			end
 			local safeDt = math.min(dt, 0.05)
 			local sens = math.clamp(tonumber(localPlayer:GetAttribute("MobileSteerSens")) or 1.0, 0.5, 1.8)
-			local bInfo = BoatsConfig.ById[currentBoatId]
-			local boatOrder = if bInfo then (bInfo.order or 1) else 1
+			local ctrlMode = getBoatControlMode()
 
-			if boatOrder <= 1 then
+			if ctrlMode == "Joystick" then
+				return
+			elseif ctrlMode == "Arrows" then
 				local targetLv1 = (if mobileSteerRightHeld then 1 else 0) - (if mobileSteerLeftHeld then 1 else 0)
 				local rampSpd = if targetLv1 ~= 0 then (3.6 * sens) else 7.5
 				lv1HoldSteer += (targetLv1 - lv1HoldSteer) * math.min(1, safeDt * rampSpd)
@@ -2720,22 +2878,36 @@ function BoatAndSharkController.Init()
 				helmTouchScale.Scale = 1
 				helmPadStroke.Color = Palette.HarborModal.BrassGold
 				pushMobileHelmState()
+			elseif inp == joyTouchInput then
+				joyTouchInput = nil
+				joyAxisX = 0
+				joyAxisY = 0
+				joyPuck.Position = UDim2.fromScale(0.5, 0.5)
+				joyBaseStroke.Color = Palette.HarborModal.BrassGold
+				pushMobileHelmState()
 			end
 		end)
 
 	local function applyDrivingHudVisibility()
-		local hideAll = UIState.get().hudHidden
+		local ui = UIState.get()
+		local hideAll = ui.hudHidden
 		local isTouch = InputMode.isTouch()
-		compassOrbitContainer.Visible = isSeatedInBoat and (not hideAll)
+		local showCompassPref = (localPlayer:GetAttribute("ShowCompass") ~= false)
+		local compassVisible = showCompassPref and (not hideAll) and (not ui.hudDimmed) and (not ui.isCutscene)
+		compassOrbitContainer.Visible = compassVisible
+		localPlayer:SetAttribute("_CompassDialVisible", compassVisible)
+		updateCompassPosition()
 
 		local showMobileDrive = isSeatedInBoat and isBoatDriver and isTouch and (not hideAll)
 		mobileDriveHud.Visible = showMobileDrive
 		syncTouchGuiThumbstick(showMobileDrive)
 		if showMobileDrive then
-			local bInfo = BoatsConfig.ById[currentBoatId]
-			local boatOrder = if bInfo then (bInfo.order or 1) else 1
-			lv1ArrowBox.Visible = (boatOrder <= 1)
-			helmContainer.Visible = (boatOrder >= 2)
+			local ctrlMode = getBoatControlMode()
+			lv1ArrowBox.Visible = (ctrlMode == "Arrows")
+			helmContainer.Visible = (ctrlMode == "Wheel")
+			joystickContainer.Visible = (ctrlMode == "Joystick")
+			fwdBtn.Visible = (ctrlMode ~= "Joystick")
+			revBtn.Visible = (ctrlMode ~= "Joystick")
 			applyHelmTheme(currentBoatId)
 			rightBoostBtn.Visible = currentBoatHasBoost
 			pushMobileHelmState()
@@ -2768,11 +2940,13 @@ function BoatAndSharkController.Init()
 		-- Responsive ergonomic mobile driving cluster scaling & inward/upward thumb-zone padding!
 		lv1ArrowScale.Scale = mobileScale
 		helmScale.Scale = mobileScale
+		joystickScale.Scale = mobileScale
 		rightDriveScale.Scale = mobileScale
 		local sidePad = math.clamp(math.floor(vpW * 0.042), 26, 44)
 		local driveBottomOff = if vpH < 440 then 32 else 38
 		lv1ArrowBox.Position = UDim2.new(0, sidePad, 1, -driveBottomOff)
 		helmContainer.Position = UDim2.new(0, sidePad, 1, -driveBottomOff)
+		joystickContainer.Position = UDim2.new(0, sidePad, 1, -driveBottomOff)
 		rightDriveBox.Position = UDim2.new(1, -sidePad, 1, -driveBottomOff)
 		local scaledDriveH = math.floor(156 * mobileScale)
 
@@ -2900,6 +3074,10 @@ function BoatAndSharkController.Init()
 		applyDrivingHudVisibility()
 	end
 	InputMode.onChanged(refreshLeftBoostVisibility)
+	UIState.onChanged(refreshLeftBoostVisibility)
+	State.onChanged(refreshLeftBoostVisibility)
+	localPlayer:GetAttributeChangedSignal("BoatControlMode"):Connect(refreshLeftBoostVisibility)
+	localPlayer:GetAttributeChangedSignal("ShowCompass"):Connect(refreshLeftBoostVisibility)
 
 	-- Network Listeners
 	Net.get("SharkWarning").OnClientEvent:Connect(function(payload)
@@ -3488,18 +3666,25 @@ function BoatAndSharkController.Init()
 			end
 		end
 
-		if not isSeatedInBoat then
-			return
-		end
 		local char = localPlayer.Character
 		local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
 		if compassOrbitContainer.Visible and hrp and hrp:IsA("BasePart") then
 			local p = hrp.Position
 			local look = hrp.CFrame.LookVector
-			local boatsFolder = workspace:FindFirstChild("PlayerBoats")
-			local myBoat = if boatsFolder then boatsFolder:FindFirstChild("Boat_" .. tostring(localPlayer.UserId)) else nil
-			if myBoat and myBoat:IsA("Model") and myBoat.PrimaryPart then
-				look = myBoat.PrimaryPart.CFrame.LookVector
+			if isSeatedInBoat then
+				local boatsFolder = workspace:FindFirstChild("PlayerBoats")
+				local myBoat = if boatsFolder then boatsFolder:FindFirstChild("Boat_" .. tostring(localPlayer.UserId)) else nil
+				if myBoat and myBoat:IsA("Model") and myBoat.PrimaryPart then
+					look = myBoat.PrimaryPart.CFrame.LookVector
+				end
+			else
+				local cam = workspace.CurrentCamera
+				if cam then
+					local cl = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+					if cl.Magnitude > 0.01 then
+						look = cl.Unit
+					end
+				end
 			end
 			local headingRad = math.atan2(look.X, -look.Z)
 			local headingDeg = math.deg(headingRad)
@@ -3536,48 +3721,48 @@ function BoatAndSharkController.Init()
 			local dirIdx = (math.floor((deg360 + 22.5) / 45) % 8) + 1
 			compassHeadingBadge.Text = string.format("%s • %03d°", dirNames[dirIdx], deg360)
 
-			-- Landmark bearings & non-overlapping horizontal pin positioning (colliding lower-priority pins collapse to icon-only!)
-			local homeDelta = Vector3.new(-134, 0, 0) - p
-			local homeDist = math.floor(Vector3.new(homeDelta.X, 0, homeDelta.Z).Magnitude + 0.5)
-			local homeAng = if homeDist >= 5 then math.atan2(homeDelta.X, -homeDelta.Z) else math.pi
-
-			local deepRem = math.floor(ZonesConfig.distanceToDeepOcean(p) + 0.5)
-			local outward = Vector3.new(p.X - (-134), 0, p.Z)
-			local deepDir = if outward.Magnitude >= 120 then outward.Unit else Vector3.new(0, 0, -1)
-			local deepAng = math.atan2(deepDir.X, -deepDir.Z)
-
-			local mCenter = ZonesConfig.MessinaStraits.TrenchCenter
-			local mDelta = mCenter - p
-			local mDist = math.floor(Vector3.new(mDelta.X, 0, mDelta.Z).Magnitude + 0.5)
-			local mAng = if mDist >= 5 then math.atan2(mDelta.X, -mDelta.Z) else 0
-
 			local function angleToRibbonX(targetRad: number): number
 				local dDeg = ((math.deg(targetRad - headingRad) + 180) % 360) - 180
 				return math.clamp(195 + dDeg * pxPerDeg, 46, 344)
 			end
 
-			local hx = angleToRibbonX(homeAng)
-			local dx = angleToRibbonX(deepAng)
-			local mx = angleToRibbonX(mAng)
+			local st = State.get()
+			local discovered = if st and type(st.discoveredLandmarks) == "table" then st.discoveredLandmarks else {}
+			local pinOrder: { { x: number, prio: number, lbl: TextLabel } } = {}
 
-			compassHarborPin.Position = UDim2.fromOffset(math.floor(hx + 0.5), 50)
-			compassHarborLbl.Text = string.format("Harbor • %dm", homeDist)
-			compassHarborLbl.TextTransparency = if homeDist < 90 then 0.35 else 0
+			for id, entry in pairs(compassPinsById) do
+				local lm = entry.info
+				local unlocked = lm.unlockedByDefault or (discovered[id] == true)
+				entry.pin.Visible = unlocked
+				if unlocked then
+					local dist = 0
+					local ang = 0
+					if lm.mode == "DeepOceanRing" then
+						dist = math.floor(ZonesConfig.distanceToDeepOcean(p) + 0.5)
+						local outward = Vector3.new(p.X - (-134), 0, p.Z)
+						local deepDir = if outward.Magnitude >= 120 then outward.Unit else Vector3.new(0, 0, -1)
+						ang = math.atan2(deepDir.X, -deepDir.Z)
+						entry.lbl.Text = if dist <= 0 then "Deep Ocean • 0m" else string.format("Deep Ocean • %dm", dist)
+						entry.lbl.TextTransparency = if dist <= 0 then 0.30 else 0
+					else
+						local targetPos = lm.position or Vector3.zero
+						local delta = targetPos - p
+						dist = math.floor(Vector3.new(delta.X, 0, delta.Z).Magnitude + 0.5)
+						ang = if dist >= 5 then math.atan2(delta.X, -delta.Z) else math.pi
+						if dist >= 1000 then
+							entry.lbl.Text = string.format("%s • %.1fkm", lm.label, dist / 1000)
+						else
+							entry.lbl.Text = string.format("%s • %dm", lm.label, dist)
+						end
+						local fadeDist = if id == "Messina" then 220 else 90
+						entry.lbl.TextTransparency = if dist < fadeDist then 0.35 else 0
+					end
+					local rx = angleToRibbonX(ang)
+					entry.pin.Position = UDim2.fromOffset(math.floor(rx + 0.5), 50)
+					table.insert(pinOrder, { x = rx, prio = math.max(1, dist), lbl = entry.lbl })
+				end
+			end
 
-			compassDeepPin.Position = UDim2.fromOffset(math.floor(dx + 0.5), 50)
-			compassDeepLbl.Text = if deepRem <= 0 then "Deep Ocean • 0m" else string.format("Deep Ocean • %dm", deepRem)
-			compassDeepLbl.TextTransparency = if deepRem <= 0 then 0.30 else 0
-
-			compassMessinaPin.Position = UDim2.fromOffset(math.floor(mx + 0.5), 50)
-			compassMessinaLbl.Text = if mDist >= 1000 then string.format("Messina • %.1fkm", mDist / 1000) else string.format("Messina • %dm", mDist)
-			compassMessinaLbl.TextTransparency = if mDist < 220 then 0.30 else 0
-
-			-- Sort by proximity priority and collapse colliding lower-priority labels to icon-only (>= 86px clearance)
-			local pinOrder = {
-				{ x = hx, prio = homeDist, lbl = compassHarborLbl },
-				{ x = dx, prio = math.max(1, deepRem), lbl = compassDeepLbl },
-				{ x = mx, prio = mDist, lbl = compassMessinaLbl },
-			}
 			table.sort(pinOrder, function(a, b)
 				return a.prio < b.prio
 			end)
@@ -3595,6 +3780,12 @@ function BoatAndSharkController.Init()
 					table.insert(placedXs, item.x)
 				end
 			end
+		end
+
+		if not isSeatedInBoat then
+			workspace:SetAttribute("_LocalBoatSpeedKnots", 0)
+			workspace:SetAttribute("_LocalBoatBoostActive", false)
+			return
 		end
 
 		local liveSpd = math.floor(BoatMotionController.getLocalBoatSpeed() + 0.5)
@@ -3624,7 +3815,7 @@ function BoatAndSharkController.Init()
 			end
 			wasInMessinaApproach = inApproach
 
-			local perfTier = math.clamp(math.floor(tonumber(localPlayer:GetAttribute("PerfTier")) or 0), 0, 2)
+			local perfTier = PerfConfig.getTier(localPlayer)
 			local streakFolder = workspace.CurrentCamera and workspace.CurrentCamera:FindFirstChild("MessinaCurrentStreaks") :: Folder?
 			if perfTier < 2 and isSeatedInBoat and mCur.velocity.Magnitude >= 4 and mCur.intensity >= 0.08 then
 				if not streakFolder and workspace.CurrentCamera then

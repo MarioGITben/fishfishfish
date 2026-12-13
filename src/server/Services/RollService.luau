@@ -76,11 +76,11 @@ function RollService.computeValue(
 	local maxW = weightRange[2]
 	local span = math.max(0.0001, maxW - minW)
 	local t = math.clamp((weight - minW) / span, 0, 1)
-	local sizeMultiplier = 0.85 + 0.80 * t -- 0.85x to 1.65x so heavier catches feel genuinely expensive!
+	local sizeMultiplier = 0.85 + 0.60 * t -- 0.85x to 1.45x (avg 1.15x) so weight matters without inflating cash!
 	local sizeRatio = weight / math.max(0.0001, maxW)
 	if sizeRatio > 1 then
-		-- Giants: superlinear trophy payout (continuous at the max: 1.65 * 1 ^ x = 1.65)
-		sizeMultiplier = 1.65 * sizeRatio ^ SizeTiers.ValueExponent
+		-- Giants: superlinear trophy payout (continuous at the max: 1.45 * 1 ^ x = 1.45)
+		sizeMultiplier = 1.45 * sizeRatio ^ SizeTiers.ValueExponent
 	end
 
 	local mutationMultiplier = 1

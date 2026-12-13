@@ -18,7 +18,7 @@ local List: { MutationInfo } = {
 		id = "Glitched",
 		displayName = "Glitched",
 		chance = 0.0005, -- 0.05%
-		multiplier = 35,
+		multiplier = 25,
 		eventOnly = true,
 		color = Color3.fromRGB(0, 255, 224),
 	},
@@ -26,7 +26,7 @@ local List: { MutationInfo } = {
 		id = "Rainbow",
 		displayName = "Rainbow",
 		chance = 0.003, -- 0.3%
-		multiplier = 15,
+		multiplier = 12,
 		rainbow = true,
 		color = Color3.fromRGB(255, 110, 220),
 	},
@@ -34,7 +34,7 @@ local List: { MutationInfo } = {
 		id = "Giant",
 		displayName = "Giant",
 		chance = 0.01, -- 1%
-		multiplier = 9,
+		multiplier = 7,
 		scale = 2.0,
 		color = Color3.fromRGB(255, 138, 48),
 	},
@@ -42,14 +42,14 @@ local List: { MutationInfo } = {
 		id = "Golden",
 		displayName = "Golden",
 		chance = 0.02, -- 2%
-		multiplier = 6,
+		multiplier = 4.5,
 		color = Color3.fromRGB(255, 214, 46),
 	},
 	{
 		id = "Shiny",
 		displayName = "Shiny",
 		chance = 0.05, -- 5%
-		multiplier = 3,
+		multiplier = 2.5,
 		color = Color3.fromRGB(230, 248, 255),
 	},
 }

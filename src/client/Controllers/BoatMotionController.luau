@@ -16,7 +16,10 @@ local Net = require(Shared.Net)
 local BoatsConfig = require(Shared.Config.Boats)
 local WeatherConfig = require(Shared.Config.Weather)
 local ZonesConfig = require(Shared.Config.Zones)
+local PerfConfig = require(Shared.Config.PerfConfig)
 local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
+
+local InputMode = require(script.Parent.Parent.UI.InputMode)
 
 local localPlayer = Players.LocalPlayer
 local controlModule: any = nil
@@ -304,6 +307,21 @@ local riderHullLocalPos: Vector3? = nil
 local riderLastEffVel: Vector3 = Vector3.zero
 local riderRayParams: RaycastParams? = nil
 
+local TILT_BY_BOAT: { [string]: number } = {
+	Rowboat = 1.0,
+	Motorboat = 0.78,
+	Trawler = 0.65,
+	SolarYacht = 0.45,
+	RoyalSchooner = 0.34,
+}
+
+local function getCharacterFootHeight(hum: Humanoid, hrp: BasePart): number
+	if hum.RigType == Enum.HumanoidRigType.R6 then
+		return 2.0 + hrp.Size.Y * 0.5
+	end
+	return hum.HipHeight + hrp.Size.Y * 0.5
+end
+
 local function extractYaw(cf: CFrame): number
 	local lv = cf.LookVector
 	return math.atan2(-lv.X, -lv.Z)
@@ -582,7 +600,7 @@ local function readHelmInput(seat: VehicleSeat?): (number, number, boolean)
 	end
 
 	-- On Touch devices, never leak the camera-relative walking thumbstick into boat steering before mobileHelmActive arms!
-	if UserInputService.TouchEnabled then
+	if InputMode.isTouch() then
 		return 0, 0, true
 	end
 
@@ -636,7 +654,7 @@ local function trackBoat(model: Instance)
 	if not model:IsA("Model") or trackedBoats[model] then
 		return
 	end
-	local hull = (model.PrimaryPart or model:WaitForChild("HullBase", 4)) :: BasePart?
+	local hull = (model.PrimaryPart or model:FindFirstChild("HullBase")) :: BasePart?
 	if not hull or not hull:IsA("BasePart") then
 		return
 	end
@@ -896,6 +914,18 @@ local function untrackBoat(model: Instance)
 end
 
 function BoatMotionController.Init()
+	local function rescanBoatsFolder()
+		local folder = workspace:FindFirstChild("PlayerBoats")
+		if not folder then
+			return
+		end
+		for _, child in ipairs(folder:GetChildren()) do
+			if child:IsA("Model") and not trackedBoats[child] then
+				task.spawn(trackBoat, child)
+			end
+		end
+	end
+
 	local function bindFolder(folder: Instance)
 		for _, child in ipairs(folder:GetChildren()) do
 			task.spawn(trackBoat, child)
@@ -917,15 +947,36 @@ function BoatMotionController.Init()
 		end)
 	end
 
+	Net.get("BoatStateSync").OnClientEvent:Connect(function(payload)
+		if type(payload) == "table" and payload.seated == true then
+			rescanBoatsFolder()
+		end
+	end)
+
+	local nextRescanAt = 0
 	-- 1. Zero-latency Client Helm Physics Loop (runs ONLY for local driver's Manual-mode boat!)
 	RunService.Heartbeat:Connect(function(dt)
 		local safeDt = math.min(dt, 0.06)
 		local hbNow = os.clock()
+		if hbNow >= nextRescanAt then
+			nextRescanAt = hbNow + 1.0
+			rescanBoatsFolder()
+		end
 		local foundLocalDriverBoat = false
 		for model, entry in pairs(trackedBoats) do
-			if not model.Parent or not entry.hull.Parent then
+			if not model.Parent then
 				trackedBoats[model] = nil
 				continue
+			end
+			if not entry.hull or not entry.hull.Parent then
+				local newHull = model.PrimaryPart or model:FindFirstChild("HullBase")
+				if newHull and newHull:IsA("BasePart") then
+					entry.hull = newHull
+					entry.refsSettled = false
+					entry.nextRefScanAt = 0
+				else
+					continue
+				end
 			end
 			refreshBoatRefs(entry, hbNow)
 			local ownerId = tonumber(model:GetAttribute("OwnerUserId")) or 0
@@ -1247,9 +1298,8 @@ function BoatMotionController.Init()
 		if state == Enum.HumanoidStateType.Jumping or state == Enum.HumanoidStateType.Swimming or state == Enum.HumanoidStateType.Climbing then
 			return
 		end
-		if riderLastEffVel.Magnitude >= 0.6 then
-			local moveVec = hum.MoveDirection * hum.WalkSpeed
-			hrp.AssemblyLinearVelocity = Vector3.new(riderLastEffVel.X + moveVec.X, hrp.AssemblyLinearVelocity.Y, riderLastEffVel.Z + moveVec.Z)
+		if riderLastEffVel.Magnitude >= 0.6 and hum.MoveDirection.Magnitude < 0.04 then
+			hrp.AssemblyLinearVelocity = Vector3.new(riderLastEffVel.X, hrp.AssemblyLinearVelocity.Y, riderLastEffVel.Z)
 		end
 	end
 
@@ -1299,7 +1349,7 @@ function BoatMotionController.Init()
 			riderRayParams = rp
 		end
 		(riderRayParams :: RaycastParams).FilterDescendantsInstances = { boatsFolder }
-		local rayLen = hum.HipHeight + hrp.Size.Y * 0.5 + 2.6
+		local rayLen = getCharacterFootHeight(hum, hrp) + 2.6
 		local hit = workspace:Raycast(hrp.Position, Vector3.new(0, -rayLen, 0), riderRayParams :: RaycastParams)
 
 		local hitModel: Model? = nil
@@ -1369,7 +1419,7 @@ function BoatMotionController.Init()
 			if isBoatMovingOrTurning then
 				-- IDLE ON MOVING BOAT: lock strictly to exact local spot on hull (zero slipping across seams or high speeds!)
 				local lockedWorldPos = curHullCF:PointToWorldSpace(riderHullLocalPos)
-				local yPos = if hitFloorY then (hitFloorY + hum.HipHeight + hrp.Size.Y * 0.5) else lockedWorldPos.Y
+				local yPos = if hitFloorY then (hitFloorY + getCharacterFootHeight(hum, hrp)) else lockedWorldPos.Y
 				hrp.CFrame = CFrame.new(lockedWorldPos.X, yPos, lockedWorldPos.Z) * CFrame.Angles(0, deltaYaw, 0) * hrp.CFrame.Rotation
 				hrp.AssemblyLinearVelocity = Vector3.new(effVel.X, 0, effVel.Z)
 				hrp.AssemblyAngularVelocity = Vector3.zero
@@ -1377,12 +1427,16 @@ function BoatMotionController.Init()
 				riderHullLocalPos = curHullCF:PointToObjectSpace(hrp.Position)
 			end
 		else
-			-- WALKING ON DECK: never override Humanoid.AutoRotate yaw! On parked boats let native locomotion run free (zero moonwalking).
+			-- WALKING ON DECK: apply position-only hull carry (and subtle yaw delta only on turns) so Humanoid.AutoRotate
+			-- and native walk locomotion run 100% freely with zero moonwalking or reverse-walking!
 			if isBoatMovingOrTurning then
 				local hullDelta = curHullCF * prevHullCF:Inverse()
 				local carriedPos = hullDelta * hrp.Position
-				hrp.CFrame = CFrame.new(carriedPos) * CFrame.Angles(0, deltaYaw, 0) * hrp.CFrame.Rotation
-				hrp.AssemblyLinearVelocity = Vector3.new(effVel.X + hum.MoveDirection.X * hum.WalkSpeed, hrp.AssemblyLinearVelocity.Y, effVel.Z + hum.MoveDirection.Z * hum.WalkSpeed)
+				if math.abs(deltaYaw) >= 0.002 then
+					hrp.CFrame = CFrame.new(carriedPos) * CFrame.Angles(0, deltaYaw, 0) * hrp.CFrame.Rotation
+				else
+					hrp.CFrame = CFrame.new(carriedPos) * hrp.CFrame.Rotation
+				end
 			end
 			riderHullLocalPos = curHullCF:PointToObjectSpace(hrp.Position)
 		end
@@ -1399,23 +1453,29 @@ function BoatMotionController.Init()
 			entry.helmTurnRate = 0
 			entry.isBoosting = false
 			entry.anchoredWhileSeatedSec = 0
+			entry.wasLocalSeated = false
+			entry.boardInputGraceUntil = 0
+			entry.refsSettled = false
+			entry.nextRefScanAt = 0
 			if entry.hull and entry.hull.Parent then
 				entry.helmYaw = extractYaw(entry.hull.CFrame)
 			end
 		end
+		task.defer(rescanBoatsFolder)
 	end
 	localPlayer.CharacterAdded:Connect(resetOnRespawn)
 
-	-- 2. 60-144 FPS Visual Motion Loop (with 3-tier PerfTier + Frustum + Parked-Boat LOD!)
+	-- 2. 60-144 FPS Visual Motion Loop (with 4-tier PerfTier + Frustum + Parked-Boat LOD!)
 	local animFrameCounter = 0
 	RunService.RenderStepped:Connect(function(dt)
 		animFrameCounter += 1
 		local safeDt = math.min(dt, 0.05)
 		local tNow = os.clock()
-		local perfTier = math.clamp(math.floor(tonumber(localPlayer:GetAttribute("PerfTier")) or (if localPlayer:GetAttribute("LowVfxMode") == true then 2 else 0)), 0, 2)
-		local nearDist = if perfTier >= 2 then 65 elseif perfTier == 1 then 95 else 140
-		local farDist = if perfTier >= 2 then 120 elseif perfTier == 1 then 180 else 280
-		local fxScale = if perfTier >= 2 then 0.25 elseif perfTier == 1 then 0.5 else 1.0
+		local perfTier = PerfConfig.getTier(localPlayer)
+		local perfSpec = PerfConfig.getSpec(perfTier)
+		local nearDist = perfSpec.boatNearDist
+		local farDist = perfSpec.boatFarDist
+		local fxScale = perfSpec.boatFxScale
 		local cam = workspace.CurrentCamera
 		local camPos = if cam then cam.CFrame.Position else nil
 		local vpSize = if cam then cam.ViewportSize else Vector2.zero
@@ -1426,8 +1486,11 @@ function BoatMotionController.Init()
 		local ridingSpeedFrac: number? = nil
 
 		for model, entry in pairs(trackedBoats) do
-			if not model.Parent or not entry.hull.Parent then
+			if not model.Parent then
 				trackedBoats[model] = nil
+				continue
+			end
+			if not entry.hull or not entry.hull.Parent then
 				continue
 			end
 			refreshBoatRefs(entry, tNow)
@@ -1495,19 +1558,15 @@ function BoatMotionController.Init()
 			local halfWid = math.max(1.8, hullSize.X * 0.42)
 
 			local wCenter = WhirlpoolMath.sampleOceanWave(hullPos, srvNow)
-			local wBow = WhirlpoolMath.sampleOceanWave(hullPos + hullLook * halfLen, srvNow)
-			local wStern = WhirlpoolMath.sampleOceanWave(hullPos - hullLook * halfLen, srvNow)
-			local wPort = WhirlpoolMath.sampleOceanWave(hullPos - hullRight * halfWid, srvNow)
-			local wStbd = WhirlpoolMath.sampleOceanWave(hullPos + hullRight * halfWid, srvNow)
+			local wBow, wStern, wPort, wStbd = wCenter, wCenter, wCenter, wCenter
+			if isLocalBoat or perfSpec.boatWaveSamples >= 5 then
+				wBow = WhirlpoolMath.sampleOceanWave(hullPos + hullLook * halfLen, srvNow)
+				wStern = WhirlpoolMath.sampleOceanWave(hullPos - hullLook * halfLen, srvNow)
+				wPort = WhirlpoolMath.sampleOceanWave(hullPos - hullRight * halfWid, srvNow)
+				wStbd = WhirlpoolMath.sampleOceanWave(hullPos + hullRight * halfWid, srvNow)
+			end
 
 			local currentHeave = 1.0 + wpMotion * 1.15
-			local TILT_BY_BOAT: { [string]: number } = {
-				Rowboat = 1.0,
-				Motorboat = 0.78,
-				Trawler = 0.65,
-				SolarYacht = 0.45,
-				RoyalSchooner = 0.34,
-			}
 			local baseTiltScale = TILT_BY_BOAT[entry.boatId] or 0.8
 			local tiltScale = if entry.boatId == "RoyalSchooner" and speedMag > 2.0 then 0.48 else baseTiltScale
 			local calmMask = math.clamp(math.max(wCenter.openSeaMask, wCenter.messinaMask) * wCenter.pierCalmMask, 0.10, 1.0)

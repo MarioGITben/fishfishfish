@@ -20,6 +20,7 @@ local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
 local RarityConfig = require(Shared.Config.Rarity)
 local SizeTiers = require(Shared.Config.SizeTiers)
+local PerfConfig = require(Shared.Config.PerfConfig)
 local Pool = require(Shared.Util.Pool)
 local Format = require(Shared.Util.Format)
 local BrickFishBuilder = require(Shared.Util.BrickFishBuilder)
@@ -1127,8 +1128,11 @@ local function stepFishingRig(rig: FishingRigState, dt: number): boolean
 	local tRHipPitch, tRHipRoll, tRKnee, tRAnkle = 0, 0, 0, 0
 	local blendRate = 20
 
-	-- Walk-safe & seat-safe check: only drive LowerTorso.Root + legs when standing still and unseated!
+	-- Walk-safe, seat-safe & swim-safe check: bail out immediately while swimming so R6SwimController owns the rig!
 	local hum = rig.character:FindFirstChildOfClass("Humanoid")
+	if hum and hum:GetState() == Enum.HumanoidStateType.Swimming then
+		return
+	end
 	local allowLowerBody = (hum == nil) or (not hum.Sit and hum.MoveDirection.Magnitude < 0.15)
 
 	if rig.phase == "Cast" then
@@ -4948,6 +4952,10 @@ function EffectsController.Init()
 				return
 			end
 			local rid = tostring(ch:GetAttribute("RodId"))
+			local chHum = char:FindFirstChildOfClass("Humanoid")
+			if chHum and chHum:GetState() == Enum.HumanoidStateType.Swimming then
+				return
+			end
 			if plr == localPlayer then
 				if localRigState and (localRigState.phase == "Cast" or localRigState.phase == "Biting" or localRigState.phase == "Escape") then
 					return
@@ -4993,6 +5001,10 @@ function EffectsController.Init()
 				return
 			end
 			local rid = tostring(ch:GetAttribute("RodId"))
+			local chHum = char:FindFirstChildOfClass("Humanoid")
+			if chHum and chHum:GetState() == Enum.HumanoidStateType.Swimming then
+				return
+			end
 			if plr == localPlayer then
 				if localRigState and (localRigState.phase == "Cast" or localRigState.phase == "Biting" or localRigState.phase == "Escape" or localRigState.phase == "Land") then
 					return
@@ -5518,8 +5530,10 @@ function EffectsController.Init()
 		for _, plr in ipairs(Players:GetPlayers()) do
 			local ch = plr.Character
 			if ch and ch.Parent then
+				local chHum = ch:FindFirstChildOfClass("Humanoid")
+				local isSwimming = chHum ~= nil and chHum:GetState() == Enum.HumanoidStateType.Swimming
 				local isFishing = (plr == localPlayer and localRigState ~= nil) or (remoteFishers[plr.UserId] ~= nil)
-				local tool = if not isFishing then ch:FindFirstChildOfClass("Tool") else nil
+				local tool = if (not isFishing and not isSwimming) then ch:FindFirstChildOfClass("Tool") else nil
 				local isFlex = (tool ~= nil and tool:GetAttribute("FlexFishUid") ~= nil)
 				local hrp = if isFlex then ch:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 				if isFlex and hrp and (not camPos or (camPos - hrp.Position).Magnitude <= 75) then
@@ -5577,10 +5591,12 @@ function EffectsController.Init()
 	local fxFrame = 0
 	RunService.Heartbeat:Connect(function(dt)
 		fxFrame += 1
-		local halfRatePass = (fxFrame % 2 == 0)
-		local perfTier = math.clamp(math.floor(tonumber(localPlayer:GetAttribute("PerfTier")) or (if localPlayer:GetAttribute("LowVfxMode") == true then 2 else 0)), 0, 2)
-		local lowVfx = perfTier >= 1
-		local maxFxDist = if perfTier >= 2 then 35 elseif perfTier == 1 then 65 else 110
+		local perfTier = PerfConfig.getTier(localPlayer)
+		local perfSpec = PerfConfig.getSpec(perfTier)
+		local stepDiv = if perfTier >= 3 then 4 elseif perfTier == 2 then 3 elseif perfTier == 1 then 2 else 1
+		local halfRatePass = (fxFrame % stepDiv == 0)
+		local lowVfx = perfTier >= 2
+		local maxFxDist = perfSpec.effectsMaxDist
 		local cam = workspace.CurrentCamera
 		local camPos = if cam then cam.CFrame.Position else nil
 		local tNow = os.clock()
@@ -5627,12 +5643,12 @@ function EffectsController.Init()
 			end
 		end
 
-		-- 1C. Bioluminescent Flowing Glow-Gradient Wisps on Legendary & Mythic Fish (paused on Max!)
-		if perfTier < 2 then
+		-- 1C. Bioluminescent Flowing Glow-Gradient Wisps on Legendary & Mythic Fish (paused on Low!)
+		if perfTier < 3 then
 			local isNightGlow = workspace:GetAttribute("IsNightTide") == true
 			local srBoost = tonumber(workspace:GetAttribute("SunriseBlend")) or 0
 			local skyGlowMult = if isNightGlow then 1.24 elseif srBoost > 0.1 then (1 + 0.18 * srBoost) else 1.0
-			local maxWispDist = if perfTier == 1 then 70 else 135
+			local maxWispDist = if perfTier >= 2 then 55 elseif perfTier == 1 then 85 else 135
 			for wisp, info in pairs(highTierWispSet) do
 				if not wisp.Parent then
 					highTierWispSet[wisp] = nil
@@ -5653,7 +5669,7 @@ function EffectsController.Init()
 		end
 
 		-- 1D. Breathing Glow Pulse on Ambient Lights & Living Pixel Title Badges (event-tracked!)
-		if perfTier < 2 then
+		if perfTier < 3 then
 			for light, baseB in pairs(ambientLightSet) do
 				if not light.Parent then
 					ambientLightSet[light] = nil

@@ -50,7 +50,11 @@ type BoatRecord = {
 	currentPitch: number,
 	manualOverrideHold: number,
 	boardingLockUntil: number,
+	boardingToken: number,
+	suppressDismountPivotUntil: number,
+	nextNetOwnerCheckAt: number,
 	seatedAtByPlayer: { [Player]: number },
+	seatImmunityUntil: { [Player]: number },
 }
 
 local BoatService = {}
@@ -625,9 +629,11 @@ local function setBoatPhysicsMode(rec: BoatRecord, mode: "Idle" | "Manual" | "Au
 			rec.linVel.VectorVelocity = Vector3.zero
 			rec.linVel.Enabled = true
 		end
-		pcall(function()
-			hull:SetNetworkOwner(rec.owner)
-		end)
+		if not hull.Anchored then
+			pcall(function()
+				hull:SetNetworkOwner(rec.owner)
+			end)
+		end
 	elseif mode == "AutoSail" then
 		hull.Anchored = false
 		pcall(function()
@@ -664,6 +670,10 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 	model:SetAttribute("MaxRevSpeed", boatInfo.speed * 0.42)
 	model:SetAttribute("LightsOn", workspace:GetAttribute("IsNightTide") == true)
 	model:SetAttribute("LightsManualOverride", false)
+	pcall(function()
+		model.ModelStreamingMode = Enum.ModelStreamingMode.PersistentPerPlayer
+		model:AddPersistentPlayer(owner)
+	end)
 	model.Parent = boatsFolder
 
 	local driverSeat = model:FindFirstChild("DriverSeat") :: VehicleSeat
@@ -698,7 +708,11 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 		currentPitch = 0,
 		manualOverrideHold = 0,
 		boardingLockUntil = 0,
+		boardingToken = 0,
+		suppressDismountPivotUntil = 0,
+		nextNetOwnerCheckAt = 0,
 		seatedAtByPlayer = {},
+		seatImmunityUntil = {},
 	}
 	boatByOwner[owner] = rec
 	setBoatSpeedVisuals(rec, 0)
@@ -713,6 +727,10 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 				local p = Players:GetPlayerFromCharacter(occ.Parent)
 				if p then
 					if seat == driverSeat and p ~= owner then
+						occ.Sit = false
+						return
+					end
+					if os.clock() < (rec.seatImmunityUntil[p] or 0) and os.clock() > (rec.boardingLockUntil or 0) then
 						occ.Sit = false
 						return
 					end
@@ -741,11 +759,16 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 								local savedYaw = extractYaw(primary.CFrame)
 								local savedFlatCF = CFrame.new(primary.Position.X, WATER_Y, primary.Position.Z) * CFrame.Angles(0, savedYaw, 0)
 								rec.boardingLockUntil = os.clock() + 0.14
+								rec.boardingToken += 1
+								local myBoardToken = rec.boardingToken
 								primary.Anchored = true
 								primary.AssemblyLinearVelocity = Vector3.zero
 								primary.AssemblyAngularVelocity = Vector3.zero
 								setBoatPhysicsMode(rec, "Manual")
 								task.delay(0.12, function()
+									if rec.boardingToken ~= myBoardToken then
+										return
+									end
 									if rec.model.Parent and primary.Parent then
 										rec.model:PivotTo(savedFlatCF)
 										primary.AssemblyLinearVelocity = Vector3.zero
@@ -779,6 +802,7 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 				if currentOccupantPlayer then
 					local prev = currentOccupantPlayer
 					currentOccupantPlayer = nil
+					rec.seatImmunityUntil[prev] = os.clock() + 1.2
 					if boatByRider[prev] == rec then
 						boatByRider[prev] = nil
 					end
@@ -794,6 +818,9 @@ function BoatService.spawnBoatForPlayer(owner: Player, boatId: string, isFirstPu
 								or rec.model:FindFirstChild("WalkableMainDeckCollider")
 							if hrp and hrp:IsA("BasePart") and deck and deck:IsA("BasePart") then
 								task.defer(function()
+									if os.clock() < (rec.suppressDismountPivotUntil or 0) then
+										return
+									end
 									if not prevChar.Parent or not hrp.Parent or not deck.Parent then
 										return
 									end
@@ -906,6 +933,8 @@ function BoatService.boardBoat(player: Player, targetRec: BoatRecord?)
 		local savedFlatCF = CFrame.new(primary.Position.X, WATER_Y, primary.Position.Z) * CFrame.Angles(0, savedYaw, 0)
 		-- Lock boarding for 0.14s so synchronous Occupant signal never unanchors HullBase mid-SeatWeld!
 		rec.boardingLockUntil = os.clock() + 0.14
+		rec.boardingToken += 1
+		local myBoardToken = rec.boardingToken
 		rec.seatedAtByPlayer[player] = os.clock()
 		primary.Anchored = true
 		primary.AssemblyLinearVelocity = Vector3.zero
@@ -926,6 +955,9 @@ function BoatService.boardBoat(player: Player, targetRec: BoatRecord?)
 		seat:Sit(hum)
 
 		task.delay(0.12, function()
+			if rec.boardingToken ~= myBoardToken then
+				return
+			end
 			if rec.model.Parent and primary.Parent then
 				rec.model:PivotTo(savedFlatCF)
 				primary.AssemblyLinearVelocity = Vector3.zero
@@ -1203,6 +1235,8 @@ function BoatService.resetBoatToHome(player: Player)
 		return
 	end
 	rec.sailToken += 1
+	rec.boardingToken += 1
+	rec.boardingLockUntil = 0
 	rec.currentSpeed = 0
 	rec.currentTurnRate = 0
 	rec.currentRoll = 0
@@ -1312,12 +1346,18 @@ function BoatService.Init()
 		DataService.setOnMythicZone(player, false)
 		DataService.setOnMessinaStraits(player, false)
 		CoralBayService.onReturnHome(player)
+		local ownRec = boatByOwner[player]
+		if ownRec then
+			ownRec.suppressDismountPivotUntil = os.clock() + 0.6
+		end
 		if player.Character then
 			local hum = player.Character:FindFirstChildOfClass("Humanoid")
 			if hum then
 				hum.Sit = false
 			end
 			player.Character:SetAttribute("OnBoat", false)
+			player.Character:SetAttribute("DrivingBoat", false)
+			player.Character:SetAttribute("BoatMoving", false)
 		end
 		BoatService.resetBoatToHome(player)
 	end)
@@ -1437,13 +1477,17 @@ function BoatService.Start()
 								rec.alignOri.Enabled = true
 							end
 						end
-						local okOwner, curOwner = pcall(function()
-							return hull:GetNetworkOwner()
-						end)
-						if okOwner and curOwner ~= owner then
-							pcall(function()
-								hull:SetNetworkOwner(owner)
+						local hbNow = os.clock()
+						if hbNow >= (rec.nextNetOwnerCheckAt or 0) and not hull.Anchored then
+							rec.nextNetOwnerCheckAt = hbNow + 0.25
+							local okOwner, curOwner = pcall(function()
+								return hull:GetNetworkOwner()
 							end)
+							if okOwner and curOwner ~= owner then
+								pcall(function()
+									hull:SetNetworkOwner(owner)
+								end)
+							end
 						end
 					end
 					-- Server anti-cheat bounds, Y clamp & speed cap (matches 15,000x15,000 ocean!)

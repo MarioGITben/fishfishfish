@@ -20,12 +20,12 @@ local SprintService = {}
 
 local wantsSprintByPlayer: { [Player]: boolean } = {}
 
--- Pure testable speed resolver
-function SprintService.resolveWalkSpeed(wantsSprint: boolean, inSharkWater: boolean, onBoat: boolean): number
+-- Pure testable speed resolver (allows sprinting while walking on boat decks; blocks only while seated or in Shark Water!)
+function SprintService.resolveWalkSpeed(wantsSprint: boolean, inSharkWater: boolean, isSeated: boolean): number
 	if inSharkWater then
 		return SHARK_WATER_SPEED
 	end
-	if wantsSprint and not onBoat then
+	if wantsSprint and not isSeated then
 		return SPRINT_SPEED
 	end
 	return WALK_SPEED
@@ -41,9 +41,9 @@ function SprintService.applySpeed(player: Player)
 		return
 	end
 	local inShark = char:GetAttribute("InSharkWater") == true
-	local onBoat = char:GetAttribute("OnBoat") == true
+	local isSeated = (char:GetAttribute("DrivingBoat") == true) or (hum.SeatPart ~= nil)
 	local wants = wantsSprintByPlayer[player] == true
-	local speed = SprintService.resolveWalkSpeed(wants, inShark, onBoat)
+	local speed = SprintService.resolveWalkSpeed(wants, inShark, isSeated)
 	hum.WalkSpeed = speed
 	char:SetAttribute("IsSprinting", speed >= SPRINT_SPEED)
 end
@@ -69,9 +69,15 @@ function SprintService.Start()
 			char:GetAttributeChangedSignal("InSharkWater"):Connect(function()
 				SprintService.applySpeed(player)
 			end)
-			char:GetAttributeChangedSignal("OnBoat"):Connect(function()
+			char:GetAttributeChangedSignal("DrivingBoat"):Connect(function()
 				SprintService.applySpeed(player)
 			end)
+			local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5) :: Humanoid?
+			if hum then
+				hum:GetPropertyChangedSignal("SeatPart"):Connect(function()
+					SprintService.applySpeed(player)
+				end)
+			end
 			task.defer(SprintService.applySpeed, player)
 		end)
 	end

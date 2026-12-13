@@ -314,9 +314,10 @@ local function makeSmoothPart(props: {
 	local autoShadow = (p.Transparency < 0.5)
 		and (p.Material ~= Enum.Material.Neon)
 		and (p.Material ~= Enum.Material.Glass)
-		and (maxAx >= 2.2)
-		and (minAx >= 0.24)
-		and (vol >= 1.2)
+		and (p.Shape == Enum.PartType.Block)
+		and (maxAx >= 4.0)
+		and (minAx >= 0.45)
+		and (vol >= 8.0)
 	p.CastShadow = if props.castShadow ~= nil then props.castShadow else autoShadow
 	p.Parent = props.parent
 	return p

@@ -432,7 +432,7 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		end
 		local reqFishId = (info :: any).requiredFishId
 		if type(reqFishId) == "string" and reqFishId ~= "" then
-			local fishIdx = data.fishIndex
+			local fishIdx = data.index
 			if not (type(fishIdx) == "table" and fishIdx[reqFishId]) then
 				local fishInfo = FishConfig.ById[reqFishId]
 				local fishName = if fishInfo then fishInfo.displayName else reqFishId

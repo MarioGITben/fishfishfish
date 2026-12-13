@@ -1535,6 +1535,20 @@ function FishingController.Init()
 
 	local moveCheckSpawned = true
 	local _ = moveCheckSpawned
+	-- Cancel active manual casts cleanly if player enters deep water / Swimming!
+	task.spawn(function()
+		while true do
+			task.wait(0.15)
+			if phase == "Casting" or phase == "Biting" then
+				local ch = Players.LocalPlayer.Character
+				local hm = if ch then ch:FindFirstChildOfClass("Humanoid") else nil
+				if hm and hm:GetState() == Enum.HumanoidStateType.Swimming then
+					Net.get("Reel"):FireServer("")
+				end
+			end
+		end
+	end)
+
 	-- Auto-Fish turns OFF cleanly when the player intentionally moves their character!
 	task.spawn(function()
 		local moveHeldSec = 0

@@ -561,7 +561,7 @@ local function spawnCustomerForPlot(plotId: number, owner: Player, data: DataSer
 		local saleXp = 0
 		for _, f in ipairs(purchased) do
 			table.insert(uids, f.uid)
-			saleXp += DataService.computeSaleXp(tostring(f.rarity or "Common"))
+			saleXp += DataService.computeSaleXp(tostring(f.rarity or "Common"), f.source)
 			InventoryService.onHighRaritySold(owner, latestData, f)
 		end
 

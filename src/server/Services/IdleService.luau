@@ -308,7 +308,7 @@ function IdleService.Init()
 			else
 				registerCash += saleVal
 			end
-			actualSaleXp += DataService.computeSaleXp(tostring(soldFish.rarity or "Common"))
+			actualSaleXp += DataService.computeSaleXp(tostring(soldFish.rarity or "Common"), soldFish.source)
 		end
 
 		if walletCash > 0 then

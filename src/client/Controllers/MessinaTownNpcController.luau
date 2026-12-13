@@ -17,7 +17,9 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local Palette = require(Shared.Config.Palette)
+local CompassLandmarks = require(Shared.Config.CompassLandmarks)
 
+local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
 
@@ -825,9 +827,24 @@ function MessinaTownNpcController.Init()
 		CastleKeep = "🔭 Castello Ruffo Lookout: From the Admiral's Keep you command the full sweep of the Straits of Messina, the Sea Gate, and Stromboli's fiery cone!",
 		EastBelvedere = "🔭 East Belvedere Overlook: Across the sparkling strait stand Calabria Cliffs, Castello Ruffo, and the distant smoke of Stromboli Volcano!",
 	}
+	local spyglassPrompts: { { prompt: ProximityPrompt, landmarkId: string, label: string } } = {}
+	local function refreshSpyglassPrompts()
+		local st = State.get()
+		local discovered = if st and type(st.discoveredLandmarks) == "table" then st.discoveredLandmarks else {}
+		for _, entry in ipairs(spyglassPrompts) do
+			if entry.prompt.Parent then
+				entry.prompt.ActionText = if discovered[entry.landmarkId] == true
+					then "🔭 Inspect Strait Panorama"
+					else ("🧭 Chart " .. entry.label .. " on Compass")
+			end
+		end
+	end
+	State.onChanged(refreshSpyglassPrompts)
+
 	local function attachSpyglassPrompt(inst: Instance)
 		if inst:IsA("BasePart") and not inst:FindFirstChild("SummitSpyglassPrompt") then
 			local sid = tostring(inst:GetAttribute("SummitId") or "Sicily")
+			local lm = CompassLandmarks.BySummitId[sid]
 			local pr = Instance.new("ProximityPrompt")
 			pr.Name = "SummitSpyglassPrompt"
 			pr.ObjectText = "Brass Summit Spyglass"
@@ -837,7 +854,18 @@ function MessinaTownNpcController.Init()
 			pr.RequiresLineOfSight = false
 			pr.Style = Enum.ProximityPromptStyle.Custom
 			pr.Parent = inst
+			if lm and not lm.unlockedByDefault then
+				table.insert(spyglassPrompts, { prompt = pr, landmarkId = lm.id, label = lm.label })
+				refreshSpyglassPrompts()
+			end
 			pr.Triggered:Connect(function()
+				if lm and not lm.unlockedByDefault then
+					local st = State.get()
+					local discovered = if st and type(st.discoveredLandmarks) == "table" then st.discoveredLandmarks else {}
+					if not discovered[lm.id] then
+						Net.get("UnlockCompassLandmark"):FireServer(lm.id)
+					end
+				end
 				ToastQueue.push({
 					text = SUMMIT_LORE[sid] or SUMMIT_LORE.Sicily,
 					color = Palette.Colors.HarborBrass,

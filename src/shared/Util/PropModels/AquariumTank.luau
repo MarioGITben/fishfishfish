@@ -3,6 +3,7 @@
 -- Reusable Modular Prop: AquariumTank (Lv.1..4 Panoramic Plot Fish Aquariums)
 -- Used by both HarborPropBuilder (live Plot world stations) and ShopPreviewBuilder (3D UI previews).
 
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -105,7 +106,11 @@ function AquariumTank.build(anchorCF: CFrame, level: number)
 	local tankLight = Instance.new("PointLight")
 	tankLight.Color = if lvl >= 4 then Color3.fromRGB(140, 232, 248) else Color3.fromRGB(82, 204, 236)
 	tankLight.Brightness = 0.60 + lvl * 0.12
-	tankLight.Range = 16 + lvl * 4
+	tankLight.Range = math.min(22, 14 + lvl * 2)
+	tankLight.Shadows = false
+	tankLight:SetAttribute("BaseBrightness", tankLight.Brightness)
+	tankLight.Enabled = false
+	CollectionService:AddTag(tankLight, "AquariumLight")
 	tankLight.Parent = waterCore
 
 	local glassH = cfg.h

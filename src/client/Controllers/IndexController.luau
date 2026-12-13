@@ -1396,6 +1396,15 @@ function IndexController.mount(menusGui: ScreenGui)
 			if panelHandle and panelHandle.searchBox then
 				panelHandle.searchBox.Text = ""
 			end
+			-- Free 3D ViewportFrame world models on close to keep mobile GPU memory lean
+			if gridScroll then
+				for _, ch in ipairs(gridScroll:GetChildren()) do
+					if ch:IsA("GuiObject") then
+						ch:Destroy()
+					end
+				end
+			end
+			lastRenderedSignature = ""
 		end
 	end)
 	State.onChanged(function(st)
