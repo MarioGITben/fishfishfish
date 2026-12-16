@@ -14,6 +14,7 @@ local RarityConfig = require(Shared.Config.Rarity)
 local BaitConfig = require(Shared.Config.Bait)
 local Progression = require(Shared.Config.Progression)
 local WeatherConfig = require(Shared.Config.Weather)
+local IslandRegistry = require(Shared.Config.IslandRegistry)
 local SizeTiers = require(Shared.Config.SizeTiers)
 local WaterCheck = require(Shared.Util.WaterCheck)
 local CatchFilter = require(Shared.Util.CatchFilter)
@@ -34,6 +35,7 @@ type CastState = {
 	biteWindow: number,
 	isFirstCatch: boolean,
 	waterPoint: Vector3,
+	waterPart: BasePart?,
 	generation: number,
 	hookedRoll: any?,
 	tapsRequired: number,
@@ -70,6 +72,7 @@ local rng = Random.new()
 local coralBonusProvider: ((Player, Vector3) -> (number, number))? = nil
 local deepOceanBonusProvider: ((Vector3) -> (number, number, number))? = nil
 local messinaBonusProvider: ((Vector3) -> (number, number))? = nil
+local islandBonusProvider: ((string, Vector3, BasePart?) -> (number, number, string?))? = nil
 
 -- Pure, unit-tested cast cooldown check (seconds left, 0 when ready)
 function FishingService.getCastCooldownRemaining(lastEndAt: number?, now: number): number
@@ -95,6 +98,10 @@ end
 
 function FishingService.setMessinaBonusProvider(fn: (Vector3) -> (number, number))
 	messinaBonusProvider = fn
+end
+
+function FishingService.setIslandBonusProvider(fn: (string, Vector3, BasePart?) -> (number, number, string?))
+	islandBonusProvider = fn
 end
 
 local function nextGeneration(player: Player): number
@@ -200,10 +207,19 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 
 	local zoneId = check.zoneId
 	local splashPos = check.splashPos
+	local waterPart = check.waterPart
+
+	-- Server-authoritative locked-island security check (blocks casting inside Isla de Muerta or any sealed island!)
+	local lockedHit = IslandRegistry.getLockedIslandAt(root.Position) or IslandRegistry.getLockedIslandAt(splashPos)
+	if lockedHit then
+		Net.get("FishEscaped"):FireClient(player, { reason = "LockedIsland" })
+		sendCastError(player, "LockedIsland", lockedHit.message)
+		return
+	end
 
 	-- Every open harbor/ocean water surface ("ShallowDock", "DeepOcean") is fishable;
 	-- Co-op Friendly: any player riding/standing on ANY boat (their own OR a friend's boat, even if their own boat is parked at Harbor!)
-	-- or standing physically on Coral Bay / Mythic Zone island land can fish out of the harbor seamlessly!
+	-- or standing physically on Coral Bay / Mythic Zone / Modular Island land can fish out of the harbor seamlessly!
 	if character:GetAttribute("DrivingBoat") == true then
 		Net.get("FishEscaped"):FireClient(player, { reason = "DrivingBoat" })
 		return
@@ -213,12 +229,19 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 		sendCastError(player, "BoatMoving", "Wait for the boat to stop moving before casting!")
 		return
 	end
-	if zoneId ~= "CoralBay" and zoneId ~= "MythicZone" and zoneId ~= "ShallowDock" and zoneId ~= "DeepOcean" and zoneId ~= "MessinaStraits" and not data.zones[zoneId] then
+	local modIslandSpec = IslandRegistry.ById[zoneId]
+	local isOpenModularZone = modIslandSpec ~= nil and modIslandSpec.isFishableZone == true
+	if zoneId ~= "CoralBay" and zoneId ~= "MythicZone" and zoneId ~= "ShallowDock" and zoneId ~= "DeepOcean" and zoneId ~= "MessinaStraits" and not isOpenModularZone and not data.zones[zoneId] then
 		Net.get("FishEscaped"):FireClient(player, { reason = "ZoneLocked", zoneId = zoneId })
 		sendCastError(player, "ZoneLocked", "Unlock this fishing zone first!")
 		return
 	end
 	local onAnyBoat = (character:GetAttribute("OnBoat") == true)
+	if isOpenModularZone and not onAnyBoat and not IslandRegistry.isInsideIslandBounds(zoneId, root.Position, 55) then
+		Net.get("FishEscaped"):FireClient(player, { reason = "NeedBoat" })
+		sendCastError(player, "NeedBoat", string.format("Sail to %s to fish these waters!", modIslandSpec.displayName))
+		return
+	end
 	local function isPhysicallyInsideIsland(islandName: string, boundsName: string, pos: Vector3): boolean
 		local isl = workspace:FindFirstChild(islandName)
 		local bnd = if isl then isl:FindFirstChild(boundsName, true) else nil
@@ -277,6 +300,7 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 		biteWindow = biteWindow,
 		isFirstCatch = isFirstCatch,
 		waterPoint = splashPos,
+		waterPart = waterPart,
 		generation = gen,
 		hookedRoll = nil,
 		tapsRequired = 1,
@@ -350,6 +374,10 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				valueMult = extraValMult
 			elseif current.zoneId == "MessinaStraits" and messinaBonusProvider then
 				local extraLuck, extraValMult = messinaBonusProvider(current.waterPoint)
+				effectiveLuck += extraLuck
+				valueMult = extraValMult
+			elseif islandBonusProvider and IslandRegistry.ById[current.zoneId] then
+				local extraLuck, extraValMult = islandBonusProvider(current.zoneId, current.waterPoint, current.waterPart)
 				effectiveLuck += extraLuck
 				valueMult = extraValMult
 			end

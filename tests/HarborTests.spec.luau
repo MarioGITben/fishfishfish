@@ -64,23 +64,27 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 	end
 	local run = test
 
-	test("Config integrity (36 fish, 6 rods, 1 net, 5 boats, 3 baits, 8 index milestones)", function()
-		assert(#FishConfig.List == 36, "Expected 36 fish, got " .. #FishConfig.List)
+	test("Config integrity (53 fish, 6 rods, 1 net, 5 boats, 3 baits, 10 index milestones)", function()
+		assert(#FishConfig.List == 53, "Expected 53 fish, got " .. #FishConfig.List)
 		assert(#FishConfig.ByZone.ShallowDock == 8, "Expected 8 Shallow Dock fish (Common-Epic)")
 		assert(#FishConfig.ByZone.DeepOcean == 2, "Expected 2 Deep Ocean fish (SunburstMarlin & HarborKingKoi)")
 		assert(#FishConfig.ByZone.CoralBay == 13, "Expected 13 Coral Bay fish")
 		assert(#FishConfig.ByZone.NightTide == 3, "Expected 3 Night Tide Glow fish")
 		assert(#FishConfig.ByZone.MythicZone == 2, "Expected 2 Mythic Zone fish (PoseidonsTridentFish & CelestialWhale)")
-		assert(#FishConfig.ByZone.MessinaStraits == 8, "Expected 8 Straits of Messina fish")
+		assert(#FishConfig.ByZone.MessinaStraits == 9, "Expected 9 Straits of Messina fish")
+		assert(#FishConfig.ByZone.TradingIsland == 8, "Expected 8 Trading Island fish")
+		assert(#FishConfig.ByZone.ElNido == 8, "Expected 8 El Nido Islands fish")
 		assert(FishConfig.ById.PoseidonsTridentFish ~= nil and FishConfig.ById.PoseidonsTridentFish.rarity == "Mythic")
 		assert(FishConfig.ById.MessinaSwordfish ~= nil and FishConfig.ById.MessinaSwordfish.rarity == "Legendary")
 		assert(FishConfig.ById.CharybdisLeviathan ~= nil and FishConfig.ById.CharybdisLeviathan.rarity == "Mythic")
+		assert(FishConfig.ById.MerchantKoiDragon ~= nil and FishConfig.ById.MerchantKoiDragon.rarity == "Mythic")
+		assert(FishConfig.ById.PalawanButanding ~= nil and FishConfig.ById.PalawanButanding.rarity == "Mythic")
 		assert(#RodsConfig.List == 6, "Expected 6 rods (5 shop + PrismaticIndexRod)")
 		assert((RodsConfig.ById.PrismaticIndexRod :: any).indexRewardOnly == true, "PrismaticIndexRod must be indexRewardOnly")
 		assert(#NetsConfig.List == 1 and NetsConfig.MaxScoopLevel == 5 and NetsConfig.ById.HarborTrawlNet.capHours == 4 and NetsConfig.ById.SmallPierNet == nil, "Expected single unified HarborTrawlNet with Lv.1-5 scooping and fixed 4h cap")
 		assert(#BoatsConfig.List == 5, "Expected 5 boats")
 		assert(#BaitConfig.List == 3, "Expected 3 bait packs")
-		assert(#RetentionConfig.IndexMilestones == 8, "Expected 8 index milestones")
+		assert(#RetentionConfig.IndexMilestones == 10, "Expected 10 index milestones")
 		assert(BoatsConfig.ById.Rowboat.price == 10000 and BoatsConfig.ById.Rowboat.pearlCost == 2 and BoatsConfig.ById.Rowboat.boost == nil)
 		assert(BoatsConfig.ById.Motorboat.price == 65000 and BoatsConfig.ById.Motorboat.pearlCost == 6 and BoatsConfig.ById.Motorboat.boost ~= nil)
 		assert(BoatsConfig.ById.Trawler.price == 320000 and BoatsConfig.ById.Trawler.pearlCost == 12 and BoatsConfig.ById.Trawler.indexRequired == 15)
@@ -283,7 +287,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		end
 		assert(mythicMs ~= nil and mythicMs.kind == "Rarity" and mythicMs.rarity == "Mythic", "MythicZoneComplete must track all Mythic fish")
 		local mProg = IndexRewardService.evaluateMilestone(rodData, mythicMs)
-		assert(mProg.target == 4, "Mythic Master milestone must target all 4 Mythic fish, got " .. tostring(mProg.target))
+		assert(mProg.target == 7, "Mythic Master milestone must target all 7 Mythic fish, got " .. tostring(mProg.target))
 	end)
 
 	test("Sprint speed resolver blocks Shark Water & Boat sprinting", function()
@@ -339,8 +343,8 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(poseidonHits >= 1, "Expected Poseidon's Trident Fish among MythicZone catches")
 	end)
 
-	test("Unified MagicaVoxel models (all 36/36 fish + Ocean Shark) & mutations build cleanly with zero Highlight outlines", function()
-		assert(#FishConfig.List == 36, "Expected 36 fish species in FishConfig.List")
+	test("Unified MagicaVoxel models (all 53/53 fish + Ocean Shark) & mutations build cleanly with zero Highlight outlines", function()
+		assert(#FishConfig.List == 53, "Expected 53 fish species in FishConfig.List")
 
 		for _, info in ipairs(FishConfig.List) do
 			local fishId = info.id
@@ -3566,6 +3570,87 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		-- 1-step chapter without NPC briefing (Co.1)
 		local co1 = QuestConfig.CompanyById["Company_Charter"]
 		assert(#QuestConfig.getChapterSubSteps(co1, { level = 12 }, false, false, true, false) == 0, "1-step chapters without briefing have 0 sub-steps")
+	end)
+
+	test("Modular Islands (El Nido, Trading Island, Isla de Muerta Barrier), Flowing Spring Luck, Landmarks & 3D Zone Icons", function()
+		local IslandRegistry = require(Shared.Config.IslandRegistry)
+		local ZonesConfig = require(Shared.Config.Zones)
+		local CatchRates = require(Shared.Util.CatchRates)
+		local HudIconBuilder = require(Shared.Util.HudIconBuilder)
+		local CompassLandmarks = require(Shared.Config.CompassLandmarks)
+		local IslandZoneService = require(Services.IslandZoneService)
+
+		-- 1. Modular registry auto-discovered all 3 islands
+		assert(IslandRegistry.ById.ElNido ~= nil and IslandRegistry.ById.TradingIsland ~= nil and IslandRegistry.ById.IslaDeMuerta ~= nil, "Missing modular island specs")
+		assert(ZonesConfig.ById.ElNido ~= nil and ZonesConfig.ById.TradingIsland ~= nil, "ZonesConfig must merge fishable modular islands")
+
+		-- 2. Coordinate zone resolution & Deep Ocean exclusion
+		assert(ZonesConfig.resolveIslandZoneAt(Vector3.new(-3336, 4, -520)) == "ElNido", "El Nido Small Lagoon must resolve to ElNido")
+		assert(ZonesConfig.resolveIslandZoneAt(Vector3.new(1864, 4, 2601)) == "TradingIsland", "Trading Island pier must resolve to TradingIsland")
+		assert(ZonesConfig.isDeepOceanPosition(Vector3.new(-3336, 4, -520)) == false, "El Nido must be excluded from Deep Ocean")
+		assert(ZonesConfig.isDeepOceanPosition(Vector3.new(1864, 4, 2601)) == false, "Trading Island must be excluded from Deep Ocean")
+		assert(ZonesConfig.isDeepOceanPosition(Vector3.new(-8631, 4, 8501)) == false, "Isla de Muerta must be excluded from Deep Ocean")
+
+		-- 3. Trading Island Flowing Spring Cascade (+15%) & El Nido Secret Lagoon (+25%) luck bonuses
+		local tiOceanLuck = IslandRegistry.getFishingBonus("TradingIsland", Vector3.new(1864, 0.32, 2560), nil)
+		local tiSpringLuck, _, tiLabel = IslandRegistry.getFishingBonus("TradingIsland", Vector3.new(1820, 10.6, 2709.5), nil)
+		assert(math.abs(tiOceanLuck - 0.25) < 0.001, "Trading Island base luck should be +0.25")
+		assert(math.abs(tiSpringLuck - 0.40) < 0.001 and tiLabel == "SpringCascade", "Trading Island cascade spring luck should be +0.40")
+
+		local enBaseLuck = IslandRegistry.getFishingBonus("ElNido", Vector3.new(-2900, 0.32, -900), nil)
+		local enLagoonLuck, _, enLabel = IslandRegistry.getFishingBonus("ElNido", Vector3.new(-3336, 0.32, -520), nil)
+		assert(math.abs(enBaseLuck - 0.35) < 0.001, "El Nido base luck should be +0.35")
+		assert(math.abs(enLagoonLuck - 0.60) < 0.001 and enLabel == "MinilocSmallLagoon", "El Nido Secret Lagoon luck should be +0.60")
+
+		-- 4. Server-authoritative Isla de Muerta barrier security & push-out math
+		local insideMuerta = Vector3.new(-8631, 2, 8501)
+		local lockSpec = IslandRegistry.getLockedIslandAt(insideMuerta)
+		assert(lockSpec ~= nil and lockSpec.id == "IslaDeMuerta", "Isla de Muerta center must be locked!")
+		local pushed = IslandRegistry.pushOutsideLockedIsland(Vector3.new(-7400, 2, 7200), lockSpec, 0.85)
+		assert(IslandRegistry.getLockedIslandAt(pushed) == nil, "pushOutsideLockedIsland must exit locked perimeter!")
+		assert(IslandRegistry.getLockedIslandAt(Vector3.new(-134, 4, 0)) == nil, "Harbor must never be locked")
+
+		-- 5. RollService & CatchRates 1:1 parity on TradingIsland & ElNido
+		local rngMod = Random.new(2027)
+		assert(math.abs(RollService.getMythicChance("TradingIsland", 1.5) - CatchRates.getMythicChance("TradingIsland", 1.5)) < 1e-12, "TradingIsland Mythic chance parity")
+		assert(math.abs(RollService.getMythicChance("ElNido", 1.5) - CatchRates.getMythicChance("ElNido", 1.5)) < 1e-12, "ElNido Mythic chance parity")
+		local tiRoll = RollService.rollCatch("TradingIsland", 2.0, rngMod)
+		local enRoll = RollService.rollCatch("ElNido", 2.0, rngMod)
+		assert(FishConfig.ById[tiRoll.fishId] ~= nil and FishConfig.ById[tiRoll.fishId].zone == "TradingIsland", "TradingIsland roll must pick TradingIsland fish")
+		assert(FishConfig.ById[enRoll.fishId] ~= nil and FishConfig.ById[enRoll.fishId].zone == "ElNido", "ElNido roll must pick ElNido fish")
+		assert(CatchRates.getFishChance("MerchantKoiDragon", "TradingIsland", 1.5, false) > 0, "MerchantKoiDragon must have >0 catch rate")
+		assert(CatchRates.getFishChance("PalawanButanding", "ElNido", 1.5, false) > 0, "PalawanButanding must have >0 catch rate")
+
+		-- 6. WhirlpoolMath wave masking & calm pockets on Trading Island & El Nido
+		assert(WhirlpoolMath.isOverAnyIsland(-3566, -837, 10) == true, "WhirlpoolMath must mask El Nido")
+		assert(WhirlpoolMath.isOverAnyIsland(1858, 2647, 10) == true, "WhirlpoolMath must mask Trading Island")
+		assert(WhirlpoolMath.isOverAnyIsland(-8631, 8501, 10) == true, "WhirlpoolMath must mask Isla de Muerta")
+		local tiWave = WhirlpoolMath.sampleOceanWave(Vector3.new(1864, 0.32, 2585), 0)
+		local enWave = WhirlpoolMath.sampleOceanWave(Vector3.new(-3336, 0.32, -520), 0)
+		assert(tiWave.pierCalmMask <= 0.15, "Trading Island Customs Pier must sit in calm wave pocket")
+		assert(enWave.pierCalmMask <= 0.15, "El Nido Small Lagoon must sit in calm wave pocket")
+
+		-- 7. Compass Landmark discovery (Signal Point & Mount Cadlao)
+		assert(CompassLandmarks.ById.TradingIsland ~= nil and CompassLandmarks.ById.ElNido ~= nil, "CompassLandmarks must register modular islands")
+		local lmTi = IslandZoneService.findDiscoverableLandmarkAt(Vector3.new(1972, 40, 2585), {})
+		local lmEn = IslandZoneService.findDiscoverableLandmarkAt(Vector3.new(-3133, 302, 140), {})
+		assert(lmTi ~= nil and lmTi.id == "TradingIsland", "Signal Point must discover TradingIsland compass landmark")
+		assert(lmEn ~= nil and lmEn.id == "ElNido", "Mount Cadlao Summit must discover ElNido compass landmark")
+		assert(IslandZoneService.findDiscoverableLandmarkAt(Vector3.new(-3133, 302, 140), { ElNido = true }) == nil, "Already-discovered landmark must not re-trigger")
+
+		-- 8. New modular 3D HUD Zone Icons build within budget (8..48 parts, 0 Studs)
+		for _, iconId in ipairs({ "ZoneTradingCoin", "ZoneElNidoPalm" }) do
+			local m = HudIconBuilder.build(iconId)
+			local cnt, studs = 0, 0
+			for _, d in ipairs(m:GetDescendants()) do
+				if d:IsA("BasePart") then
+					cnt += 1
+					if d.TopSurface == Enum.SurfaceType.Studs then studs += 1 end
+				end
+			end
+			m:Destroy()
+			assert(cnt >= 8 and cnt <= 48 and studs == 0, iconId .. " icon budget/studs check failed: parts=" .. cnt .. " studs=" .. studs)
+		end
 	end)
 
 	return {

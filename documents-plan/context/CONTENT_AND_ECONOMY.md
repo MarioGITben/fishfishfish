@@ -2,7 +2,7 @@
 
 > Attach alongside `@documents-plan/PROJECT_CONTEXT.md` when balancing economy, tuning prices/drop rates, or adding fish, gear, or progression content.
 
-## 1. Fish Catalog (`src/shared/Config/Fish.luau` — 28 Fish Total)
+## 1. Fish Catalog (`src/shared/Config/Fish.luau` — 53 Fish Total)
 
 | Zone (Count) | Fish ID | Rarity | Base `$` | Weight Range |
 |---|---|---|---:|---|
@@ -19,8 +19,11 @@
 | | `GoldenReefShark` | Legendary | 1150 | 25.0–60.0 |
 | | `PrismaticLeviathan` ("Prismatic Coral Dragon") | Mythic | 3400 | 30.0–75.0 |
 | **NightTide (3)** | `LanternTetra` / `MoonlightJelly` / `AbyssalStarfin` | Uncommon / Rare / Epic | 48 / 145 / 390 | 1.0–2.8 / 1.8–4.6 / 7.5–17.5 |
-| **MythicZone (2)** | `PoseidonsTridentFish` | Mythic | 4800 | 35.0–90.0 |
-| | `CelestialWhale` (colossal `heldScaleMult = 1.15` × `1.65` global held upscale, unlocks Stall Lv.10!) | Mythic | 6800 | 180.0–520.0 |
+| **MythicZone (2)** | `PoseidonsTridentFish` | Mythic | 38000 | 35.0–90.0 |
+| | `CelestialWhale` (colossal `heldScaleMult = 1.15` × `1.65` global held upscale, unlocks Stall Lv.10!) | Mythic | 55000 | 180.0–520.0 |
+| **MessinaStraits (9)** | `SicilianAnchovy`, `AeolianBream` / `VolcanicGrouper` / `MessinaAmberjack`, `ScyllaFangtooth` / `CalderaScorpionfish`, `MessinaHammerhead` / `MessinaSwordfish` / `CharybdisLeviathan` | Common → Mythic | 100 → 82000 | 0.5–360.0 |
+| **TradingIsland (8)** | `SpicefinDamsel`, `BazaarSnapper` (Common) / `SilkfinWrasse` (Uncommon) / `LanternTrevally`, `GildedNautilus` (Rare) / `SaffronManta` (Epic) / `SovereignCoinfish` (Legendary) / `MerchantKoiDragon` (Mythic) | Common → Mythic | 68 → 48000 | 0.6–185.0 |
+| **ElNido (8)** | `PalawanFusilier`, `LimestoneGoby` (Common) / `LagoonButterfly` (Uncommon) / `CadlaoGrouper`, `EmeraldBarramundi` (Rare) / `PalawanEagleRay` (Epic) / `BacuitNapoleonWrasse` (Legendary) / `PalawanButanding` (Mythic) | Common → Mythic | 88 → 68000 | 0.6–440.0 |
 
 ---
 
@@ -92,7 +95,7 @@
 - **Fish Fusion (`Retention.luau` / `FusionService`)**: 3 identical fish + rarity fee (`$30 / $75 / $180 / $450 / $1,200 / $3,000`) → 1 fish (`≥70%` avg weight, `18%` non-event mutation roll, max 2 stacked).
 - **World Cycle (`Retention.luau`)**: `7m` Day / `3m` Night Tide (`1.5×` Net haul speed + 3 Night Glow fish).
 - **Tutorial, Progressive Story & Missions (`Quest.luau`)**: 5 sequential gated starter steps (`Catch5` → `StockFish` → `CollectCash` → `BuyBag` → `BuyAutoRod`, awards `$240 + 1 Pearl` total) + **11 level-reactive progressive story chapters** (`Story_FirstRodUpgrade` Lv.1 → `Story_MasterFleet` Lv.34, displaying **`Next Quest: ???`** in HUD & Quests tab once all 11 complete) + 3 repeatable missions (`Catch10`, `Sell10`, `CatchRare`).
-- **Index Milestones (`Retention.luau`, 7 total)**: `Collector10`, `ShallowDockComplete`, `NightGlowComplete`, `CoralBayComplete`, `Collector20` (awards `PrismaticIndexRod`), `MythicZoneComplete` (`Mythic Master 4/4` — all 4 Mythics), `DeepOceanComplete`.
+- **Index Milestones (`Retention.luau`, 10 total)**: `Collector10`, `ShallowDockComplete`, `NightGlowComplete`, `CoralBayComplete`, `Collector20` (awards `PrismaticIndexRod`), `MythicZoneComplete` (`Mythic Master` — all 7 Mythics), `DeepOceanComplete`, `MessinaStraitsComplete`, `TradingIslandComplete` (`$6,500 + 6 Pearls`), `ElNidoComplete` (`$11,000 + 7 Pearls`).
 - **Daily Rewards & Potions (`DailyRewards.luau`)**: 7-day calendar (`$150` → `1× LuckPotion` → `$350` → `2× LuckPotion` → `$600` → `1× MegaLuckPotion` → `$1,000 + 2× MegaLuckPotion`). `LuckPotion` (`+0.35` Luck, `5m`), `MegaLuckPotion` (`+0.65` Luck, `8m`).
 - **Titles (`Titles.luau`, 6 exclusive prestige titles — background-free floating gradient text + per-title 3D VFX)**: `HarborArchivist` (15 Fish Index species; migrates legacy `MasterCollector`), `SovereignOfTheTides` (any Legendary fish), `OceanLegend` (Lv.12 or Golden/Prismatic Rod), `MythicChampion` (any Mythic fish), `PrismOfTheFirstSea` (any `0.05%` base Mythic: `HarborKingKoi` or `PrismaticLeviathan`), `AbyssalLaureate` (any `1.50%` base Mythic: `PoseidonsTridentFish`). Default `equippedTitle` is `nil` (no overhead title until unlocked).
 - **Badges (`Badges.luau`, 2 total)**: `FishFood`, `FirstVoyage`.

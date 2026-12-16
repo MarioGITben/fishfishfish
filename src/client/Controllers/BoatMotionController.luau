@@ -345,6 +345,9 @@ local function countBlockedWaterPoints(boatModel: Model, hull: BasePart, cf: CFr
 	if pos.X < ob.minX or pos.X > ob.maxX or pos.Z < ob.minZ or pos.Z > ob.maxZ then
 		return 99
 	end
+	if ZonesConfig.getLockedIslandAt(pos) ~= nil then
+		return 99
+	end
 	local halfW = hull.Size.X * 0.45
 	local halfL = hull.Size.Z * 0.48
 	local params = RaycastParams.new()

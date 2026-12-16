@@ -75,7 +75,7 @@ return {
 		},
 		{
 			id = "MythicZoneComplete",
-			title = "Mythic Master (4/4)",
+			title = "Mythic Master",
 			kind = "Rarity",
 			rarity = "Mythic",
 			rewardMoney = 3000,
@@ -91,11 +91,27 @@ return {
 		},
 		{
 			id = "MessinaStraitsComplete",
-			title = "Straits of Messina Master (8/8)",
+			title = "Straits of Messina Master (9/9)",
 			kind = "Zone",
 			zone = "MessinaStraits",
 			rewardMoney = 15000,
 			rewardPearls = 8,
+		},
+		{
+			id = "TradingIslandComplete",
+			title = "Trading Island Master (8/8)",
+			kind = "Zone",
+			zone = "TradingIsland",
+			rewardMoney = 6500,
+			rewardPearls = 6,
+		},
+		{
+			id = "ElNidoComplete",
+			title = "El Nido Islands Master (8/8)",
+			kind = "Zone",
+			zone = "ElNido",
+			rewardMoney = 11000,
+			rewardPearls = 7,
 		},
 	},
 

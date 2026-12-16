@@ -23,6 +23,7 @@ local BoatsConfig = require(Shared.Config.Boats)
 local HarborConfig = require(Shared.Config.Harbor)
 local WeatherConfig = require(Shared.Config.Weather)
 local ZonesConfig = require(Shared.Config.Zones)
+local IslandRegistry = require(Shared.Config.IslandRegistry)
 local Progression = require(Shared.Config.Progression)
 local PerfConfig = require(Shared.Config.PerfConfig)
 local CompassLandmarks = require(Shared.Config.CompassLandmarks)
@@ -99,6 +100,10 @@ local isSeatedInBoat = false
 local wasInMythicZone = false
 local wasInMessinaZone = false
 local messinaColorCorr: ColorCorrectionEffect? = nil
+local activeModularBiomeId: string? = nil
+local modularColorCorr: ColorCorrectionEffect? = nil
+local activeLuckPocketId: string? = nil
+local lastLockedWarnAt = 0
 local lastWhirlpoolWarnAt = 0
 local lastTreasureShimmerAt = 0
 local wasInDeepOcean = false
@@ -3895,6 +3900,79 @@ function BoatAndSharkController.Init()
 							TintColor = Color3.fromRGB(255, 255, 255),
 						}):Play()
 					end
+				end
+
+				-- Modular Island Biomes (El Nido Islands, Trading Island, & future islands) + Secret Lagoon & Locked Barrier warnings!
+				local curModId = IslandRegistry.resolveIslandZoneAt(p)
+				if curModId ~= activeModularBiomeId then
+					activeModularBiomeId = curModId
+					activeLuckPocketId = nil
+					if not modularColorCorr or not modularColorCorr.Parent then
+						local cc = Instance.new("ColorCorrectionEffect")
+						cc.Name = "ModularIslandAtmosphere"
+						cc.Saturation = 0
+						cc.Contrast = 0
+						cc.TintColor = Color3.fromRGB(255, 255, 255)
+						cc.Parent = Lighting
+						modularColorCorr = cc
+					end
+					local spec = if curModId then IslandRegistry.ById[curModId] else nil
+					if spec and spec.biome then
+						EffectsController.playSound("RareHarmonic")
+						ToastQueue.push({
+							text = spec.biome.enterToast,
+							color = spec.biome.bannerColor,
+							duration = 3.5,
+							channel = "Center",
+							priority = "High",
+							mergeKey = "ModularIslandEnter_" .. spec.id,
+						})
+						TweenService:Create(modularColorCorr :: ColorCorrectionEffect, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+							Saturation = spec.biome.ccSaturation,
+							Contrast = spec.biome.ccContrast,
+							TintColor = spec.biome.ccTint,
+						}):Play()
+					else
+						TweenService:Create(modularColorCorr :: ColorCorrectionEffect, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+							Saturation = 0,
+							Contrast = 0,
+							TintColor = Color3.fromRGB(255, 255, 255),
+						}):Play()
+					end
+				end
+
+				-- Hidden Lagoon / Secret Beach luck pocket discovery banner (e.g. El Nido Miniloc/Matinloc!)
+				if curModId then
+					local pocket = IslandRegistry.getActiveLuckPocket(curModId, p)
+					local nextPocketId = if pocket then pocket.id else nil
+					if nextPocketId ~= activeLuckPocketId then
+						activeLuckPocketId = nextPocketId
+						if pocket and pocket.toastText then
+							EffectsController.playSound("RareHarmonic")
+							ToastQueue.push({
+								text = pocket.toastText,
+								color = Color3.fromRGB(76, 248, 214),
+								duration = 3.0,
+								channel = "Side",
+								priority = "Normal",
+								mergeKey = "LuckPocket_" .. pocket.id,
+							})
+						end
+					end
+				end
+
+				-- Approaching Sealed Future Island Barrier warning (e.g. Isla de Muerta!)
+				local warnLock = IslandRegistry.getWarningLockedIslandAt(p)
+				if warnLock and (os.clock() - lastLockedWarnAt) > 10 then
+					lastLockedWarnAt = os.clock()
+					ToastQueue.push({
+						text = warnLock.warningMessage or warnLock.message,
+						color = Color3.fromRGB(84, 246, 216),
+						duration = 3.2,
+						channel = "Center",
+						priority = "High",
+						mergeKey = "LockedIslandWarn_" .. warnLock.id,
+					})
 				end
 
 				-- 90-stud Aeolian Treasure Island shimmer cue (gentle chime + toast when approaching a randomized chest!)

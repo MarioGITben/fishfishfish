@@ -108,43 +108,43 @@ AudioConfig.Ambience = {
 	},
 }
 
--- Swappable Copyright-Safe SFX Registry (100% ProSoundEffects / APMOfficial defaults).
--- Replace any rbxassetid:// here with your own custom uploads; keep duration within the noted limits!
+-- Swappable Copyright-Safe SFX Registry (Custom Universe Uploads + verified ProSoundEffects defaults).
+-- Replace any rbxassetid:// here to swap SFX without touching controller logic!
 AudioConfig.Sfx = {
 	-- Claiming, Rewards & Potions
-	DailyClaim = "rbxassetid://9114301515", -- 0.8s–1.8s: Daily Rewards Days 1–6 chime (ProSoundEffects)
-	DailyJackpotClaim = "rbxassetid://9040476898", -- 1.8s–3.0s: Day 7 Grand Jackpot fanfare (APMOfficial)
-	PotionDrink = "rbxassetid://9113537810", -- 0.9s–1.6s: Luck Potion cork pop + gulp (ProSoundEffects)
-	PotionGlug = "rbxassetid://9117648696", -- 0.5s–1.0s: Potion liquid glug layer (ProSoundEffects)
-	MegaPotionDrink = "rbxassetid://9113537810", -- 1.2s–2.2s: Mega Luck Potion powerup (ProSoundEffects)
-	MilestoneClaim = "rbxassetid://9114302479", -- 1.0s–2.0s: Missions / Fish Index / Bounties / Quests (ProSoundEffects)
-	OfflineClaim = "rbxassetid://9113728625", -- 1.0s–2.0s: Offline Earnings Recap cashout (ProSoundEffects)
-	PearlDrop = "rbxassetid://9126190182", -- 0.4s–0.9s: Pearl earned / sparkle accent (ProSoundEffects)
+	DailyClaim = "rbxassetid://116574473252046", -- Custom Universe SFX: dailyclaim
+	DailyJackpotClaim = "rbxassetid://77441508523733", -- Custom Universe SFX: dailyjackpotclaim
+	PotionDrink = "rbxassetid://128365760889573", -- Custom Universe SFX: potiondrink1
+	PotionGlug = "rbxassetid://138526107664208", -- Custom Universe SFX: potionglug
+	MegaPotionDrink = "rbxassetid://128365760889573", -- Custom Universe SFX: potiondrink1 (deeper pitch/chorus layer)
+	MilestoneClaim = "rbxassetid://102939130002498", -- Custom Universe SFX: milestoneclaim
+	OfflineClaim = "rbxassetid://127920024606077", -- Custom Universe SFX: offlineclaim
+	PearlDrop = "rbxassetid://9126190182", -- Official ProSoundEffects default (safe)
 
 	-- Economy, Shop & Progression
-	Coin = "rbxassetid://9117154805", -- 0.25s–0.6s: Coin drop / cashout combo tick (ProSoundEffects)
-	CoinCascade = "rbxassetid://9119218550", -- 0.8s–1.5s: Jackpot / Offline coin cascade (ProSoundEffects)
-	CashRegister = "rbxassetid://9113728625", -- 0.7s–1.4s: Stall cashout register (ProSoundEffects)
-	ShopBuy = "rbxassetid://9113728049", -- 0.6s–1.2s: Harbor Quartermaster / Shipwright purchase (ProSoundEffects)
-	Upgrade = "rbxassetid://9114302180", -- 0.7s–1.4s: Plot / Station upgrade (ProSoundEffects)
-	LevelUp = "rbxassetid://1848281810", -- 1.8s–3.0s: Level Up celebration tag (APMOfficial)
+	Coin = "rbxassetid://113128034399171", -- Custom Universe SFX: Coin
+	CoinCascade = "rbxassetid://112178027621703", -- Custom Universe SFX: CoinCascade
+	CashRegister = "rbxassetid://117408631267699", -- Custom Universe SFX: cashregister
+	ShopBuy = "rbxassetid://104395830334069", -- Custom Universe SFX: shopbuy
+	Upgrade = "rbxassetid://140420010357892", -- Custom Universe SFX: upgrade
+	LevelUp = "rbxassetid://129762062328650", -- Custom Universe SFX: levelup
 
 	-- Fishing, Bites & Rarity Catches
-	ReelClick = "rbxassetid://9119717529", -- 0.08s–0.20s: Manual reel tap / wind-up tick (ProSoundEffects)
-	Bite = "rbxassetid://9114301515", -- 0.25s–0.60s: Fish bite "!" alert chime (ProSoundEffects)
-	CatchCommon = "rbxassetid://9113537810", -- 0.35s–0.70s: Common fish catch pop (ProSoundEffects)
-	CatchUncommon = "rbxassetid://9114301515", -- 0.50s–1.0s: Uncommon fish catch chime (ProSoundEffects)
-	CatchRare = "rbxassetid://9114302180", -- 0.70s–1.3s: Rare fish catch jingle (ProSoundEffects)
-	CatchEpic = "rbxassetid://9114302479", -- 0.90s–1.6s: Epic fish catch bell chord (ProSoundEffects)
-	CatchLegendary = "rbxassetid://9125492239", -- 1.4s–2.4s: Legendary catch chime sequence (ProSoundEffects)
-	CatchMythic = "rbxassetid://9040476898", -- 1.8s–3.2s: Mythic / Mutated Fusion fanfare (APMOfficial)
+	ReelClick = "rbxassetid://137878464651479", -- Custom Universe SFX: ReelClick
+	Bite = "rbxassetid://9114301515", -- Official ProSoundEffects default (safe)
+	CatchCommon = "rbxassetid://9113537810", -- Official ProSoundEffects default (safe)
+	CatchUncommon = "rbxassetid://9114301515", -- Official ProSoundEffects default (safe)
+	CatchRare = "rbxassetid://126591725810852", -- Custom Universe SFX: catchrare
+	CatchEpic = "rbxassetid://123649246609584", -- Custom Universe SFX: catchepic
+	CatchLegendary = "rbxassetid://100705413467332", -- Custom Universe SFX: catchlegendary
+	CatchMythic = "rbxassetid://130063690543337", -- Custom Universe SFX: catchmythic
 
-	-- UI Interaction
-	UiClick = "rbxassetid://9119717529", -- 0.08s–0.20s: UI button click (ProSoundEffects)
-	UiHover = "rbxassetid://9119717523", -- 0.05s–0.15s: UI hover / toggle micro-tick (ProSoundEffects)
-	TabSwitch = "rbxassetid://9119717523", -- 0.08s–0.20s: Tab switch / Auto-Fish tick (ProSoundEffects)
-	UiError = "rbxassetid://9113086636", -- 0.25s–0.60s: Action denied / error buzzer (ProSoundEffects)
-	BoulderCrush = "rbxassetid://9112795463", -- 0.8s–1.8s: Rolling boulder stone crush & rumble (ProSoundEffects)
+	-- UI Interaction & World
+	UiClick = "rbxassetid://84122623339972", -- Custom Universe SFX: UiClick
+	UiHover = "rbxassetid://103259480165760", -- Custom Universe SFX: UiHover
+	TabSwitch = "rbxassetid://101200093167101", -- Custom Universe SFX: TabSwitch
+	UiError = "rbxassetid://128690968051195", -- Custom Universe SFX: UiError
+	BoulderCrush = "rbxassetid://118980695036034", -- Custom Universe SFX: boulder
 }
 
 return AudioConfig

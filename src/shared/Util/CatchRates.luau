@@ -10,6 +10,7 @@ local FishConfig = require(Shared.Config.Fish)
 local RarityConfig = require(Shared.Config.Rarity)
 local RodsConfig = require(Shared.Config.Rods)
 local ZonesConfig = require(Shared.Config.Zones)
+local IslandRegistry = require(Shared.Config.IslandRegistry)
 local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 local MutationsConfig = require(Shared.Config.Mutations)
 local SizeTiers = require(Shared.Config.SizeTiers)
@@ -52,6 +53,12 @@ function CatchRates.getMythicChance(zoneId: string, luck: number): number
 		local maxC = rates.DeepOceanMaxChance or 0.04
 		return math.clamp(base * clampedLuck, base, maxC)
 	end
+	local modSpec = IslandRegistry.ById[zoneId]
+	if modSpec and modSpec.fishing and modSpec.fishing.mythicBaseChance then
+		local base = modSpec.fishing.mythicBaseChance
+		local maxC = modSpec.fishing.mythicMaxChance or 0.05
+		return math.clamp(base * clampedLuck, base, maxC)
+	end
 	local base = rates.OutsideMythicZoneChance or (1 / 1000000)
 	local maxC = rates.OutsideMaxChance or 0.03
 	return math.clamp(base * clampedLuck, base, maxC)
@@ -73,6 +80,12 @@ function CatchRates.resolveZoneForFish(fish: FishConfig.FishInfo, tabZoneId: str
 	end
 	if tabZoneId == "MessinaStraits" or fish.zone == "MessinaStraits" then
 		return "MessinaStraits", false
+	end
+	if tabZoneId and IslandRegistry.ById[tabZoneId] and IslandRegistry.ById[tabZoneId].isFishableZone then
+		return tabZoneId, false
+	end
+	if IslandRegistry.ById[fish.zone] and IslandRegistry.ById[fish.zone].isFishableZone then
+		return fish.zone, false
 	end
 	if fish.zone == "CoralBay" then
 		return "CoralBay", false
@@ -153,7 +166,9 @@ function CatchRates.getFishChance(fishId: string, zoneId: string, luck: number, 
 
 	-- Non-Mythic rarity share
 	local luckSlope = RarityConfig.LuckSlope or 0.30
-	local legMult = if isDeepOcean then ZonesConfig.DeepOcean.LegendaryWeightMult elseif isMessina then (ZonesConfig.MessinaStraits.LegendaryWeightMult or 2.0) else 1.0
+	local modSpec = IslandRegistry.ById[zoneId]
+	local modLegMult = if modSpec and modSpec.fishing and modSpec.fishing.legendaryWeightMult then modSpec.fishing.legendaryWeightMult else 1.0
+	local legMult = if isDeepOcean then ZonesConfig.DeepOcean.LegendaryWeightMult elseif isMessina then (ZonesConfig.MessinaStraits.LegendaryWeightMult or 2.0) else modLegMult
 	local totalWeight = 0
 	local targetTierWeight = 0
 	for _, rarityId in ipairs(RarityConfig.Order) do

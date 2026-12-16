@@ -1145,14 +1145,14 @@ function DioramaMotionController.Init()
 		end
 		zRoot.DescendantAdded:Connect(registerWorldLanternCandidate)
 	end
-	for _, zoneName in ipairs({ "HarborWorld", "CoralBayIsland", "MessinaStraitsZone" }) do
+	for _, zoneName in ipairs({ "HarborWorld", "CoralBayIsland", "MessinaStraitsZone", "Islands" }) do
 		local zRoot = workspace:FindFirstChild(zoneName)
 		if zRoot then
 			hookWorldZoneLanterns(zRoot)
 		end
 	end
 	workspace.ChildAdded:Connect(function(ch)
-		if ch.Name == "HarborWorld" or ch.Name == "CoralBayIsland" or ch.Name == "MessinaStraitsZone" then
+		if ch.Name == "HarborWorld" or ch.Name == "CoralBayIsland" or ch.Name == "MessinaStraitsZone" or ch.Name == "Islands" then
 			hookWorldZoneLanterns(ch)
 		end
 	end)
@@ -2204,6 +2204,46 @@ function DioramaMotionController.Init()
 								local d = (camPos - host.Position).Magnitude
 								em.Enabled = (perfTier < 2) and (d <= 260)
 							end
+						end
+					end
+				end
+
+				-- Trading Island Flowing Spring Cascade Mist & Shimmer (PerfTier-scaled, distance-culled <= 220 studs, OFF on Low!)
+				for _, fallPart in ipairs(CollectionService:GetTagged("TradingCascadeFall")) do
+					if fallPart:IsA("BasePart") then
+						local d = (camPos - fallPart.Position).Magnitude
+						local em = fallPart:FindFirstChild("CascadeMistEmitter") :: ParticleEmitter?
+						if d <= 220 and perfTier < 3 then
+							if not em then
+								local mist = Instance.new("ParticleEmitter")
+								mist.Name = "CascadeMistEmitter"
+								mist.Texture = "rbxasset://textures/particles/smoke_main.dds"
+								mist.Color = ColorSequence.new(Color3.fromRGB(210, 252, 248), Color3.fromRGB(142, 232, 236))
+								mist.Size = NumberSequence.new({
+									NumberSequenceKeypoint.new(0, 0.8),
+									NumberSequenceKeypoint.new(0.45, 2.4),
+									NumberSequenceKeypoint.new(1, 0.4),
+								})
+								mist.Transparency = NumberSequence.new({
+									NumberSequenceKeypoint.new(0, 0.92),
+									NumberSequenceKeypoint.new(0.35, 0.68),
+									NumberSequenceKeypoint.new(1, 1),
+								})
+								mist.Lifetime = NumberRange.new(0.9, 1.6)
+								mist.Speed = NumberRange.new(1.5, 4.2)
+								mist.Acceleration = Vector3.new(0, -3.5, -2.5)
+								mist.SpreadAngle = Vector2.new(35, 35)
+								mist.LightEmission = 0.25
+								mist.Rate = 10
+								mist.Parent = fallPart
+								em = mist
+							end
+							if em then
+								em.Enabled = true
+								em.Rate = if perfTier == 0 then 12 elseif perfTier == 1 then 8 else 4
+							end
+						elseif em then
+							em.Enabled = false
 						end
 					end
 				end

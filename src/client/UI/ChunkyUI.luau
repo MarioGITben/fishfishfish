@@ -6,6 +6,7 @@
 -- • Arcade pixel headers/badges/numbers + clean GothamBold readable body text
 -- • Shared live Animated Rotating Sunburst engine behind Fish Index, Inventory & Catch Popup models!
 
+local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -227,13 +228,104 @@ end
 
 local lastUiClickAt = 0
 local lastUiHoverAt = 0
+local UI_VOICE_COUNT = 3
+local uiClickVoices: { Sound } = {}
+local uiHoverVoices: { Sound } = {}
+local uiClickCursor = 0
+local uiHoverCursor = 0
+local uiPoolInitialized = false
 
 local function attachSfxGroup(s: Sound)
 	local grp = SoundService:FindFirstChild("HarborSfxGroup")
 	if grp and grp:IsA("SoundGroup") then
 		s.SoundGroup = grp
+		return
+	end
+	local created = Instance.new("SoundGroup")
+	created.Name = "HarborSfxGroup"
+	created.Volume = 1
+	created.Parent = SoundService
+	s.SoundGroup = created
+end
+
+local function ensureUiSfxPools()
+	if uiPoolInitialized and #uiClickVoices > 0 and uiClickVoices[1].Parent ~= nil then
+		return
+	end
+	uiPoolInitialized = true
+	table.clear(uiClickVoices)
+	table.clear(uiHoverVoices)
+
+	local existing = SoundService:FindFirstChild("_HarborUiSfxPool")
+	local poolFolder: Folder
+	if existing and existing:IsA("Folder") then
+		poolFolder = existing
+	else
+		poolFolder = Instance.new("Folder")
+		poolFolder.Name = "_HarborUiSfxPool"
+		poolFolder.Parent = SoundService
+	end
+
+	local createdAny = false
+	for i = 1, UI_VOICE_COUNT do
+		local clickName = "UiClick_" .. tostring(i)
+		local existingClick = poolFolder:FindFirstChild(clickName)
+		local sc: Sound
+		if existingClick and existingClick:IsA("Sound") then
+			sc = existingClick
+		else
+			sc = Instance.new("Sound")
+			sc.Name = clickName
+			sc.SoundId = AudioConfig.Sfx.UiClick
+			sc.Volume = 0.26
+			attachSfxGroup(sc)
+			sc.Parent = poolFolder
+			createdAny = true
+		end
+		table.insert(uiClickVoices, sc)
+
+		local hoverName = "UiHover_" .. tostring(i)
+		local existingHover = poolFolder:FindFirstChild(hoverName)
+		local sh: Sound
+		if existingHover and existingHover:IsA("Sound") then
+			sh = existingHover
+		else
+			sh = Instance.new("Sound")
+			sh.Name = hoverName
+			sh.SoundId = AudioConfig.Sfx.UiHover
+			sh.Volume = 0.10
+			attachSfxGroup(sh)
+			sh.Parent = poolFolder
+			createdAny = true
+		end
+		table.insert(uiHoverVoices, sh)
+	end
+
+	if createdAny then
+		task.spawn(function()
+			local probeFolder = Instance.new("Folder")
+			probeFolder.Name = "_HarborUiSfxPreloadTmp"
+			probeFolder.Parent = SoundService
+			local p1 = Instance.new("Sound")
+			p1.SoundId = AudioConfig.Sfx.UiClick
+			p1.Volume = 0
+			p1.Parent = probeFolder
+			local p2 = Instance.new("Sound")
+			p2.SoundId = AudioConfig.Sfx.UiHover
+			p2.Volume = 0
+			p2.Parent = probeFolder
+			pcall(function()
+				ContentProvider:PreloadAsync({ p1, p2 })
+			end)
+			if probeFolder.Parent then
+				probeFolder:Destroy()
+			end
+		end)
 	end
 end
+
+-- Pre-warm UI click/hover voices immediately on module load
+ensureUiSfxPools()
 
 local function playUiClick()
 	if SoundService:GetAttribute("_HarborSfxMuted") == true then
@@ -244,19 +336,21 @@ local function playUiClick()
 		return
 	end
 	lastUiClickAt = now
+	ensureUiSfxPools()
+	if #uiClickVoices == 0 then
+		return
+	end
+	uiClickCursor = (uiClickCursor % #uiClickVoices) + 1
+	local s = uiClickVoices[uiClickCursor]
 	pcall(function()
-		local s = Instance.new("Sound")
-		s.SoundId = AudioConfig.Sfx.UiClick
-		s.Volume = 0.24
-		s.PlaybackSpeed = 1.06 + (math.random() - 0.5) * 0.06
-		attachSfxGroup(s)
-		s.Parent = SoundService
+		if not s.SoundGroup then
+			attachSfxGroup(s)
+		end
+		s:Stop()
+		s.Volume = 0.26
+		s.PlaybackSpeed = 1.0 + (math.random() - 0.5) * 0.04
+		s.TimePosition = 0
 		s:Play()
-		task.delay(0.8, function()
-			if s.Parent then
-				s:Destroy()
-			end
-		end)
 	end)
 end
 
@@ -269,19 +363,21 @@ local function playUiHover()
 		return
 	end
 	lastUiHoverAt = now
+	ensureUiSfxPools()
+	if #uiHoverVoices == 0 then
+		return
+	end
+	uiHoverCursor = (uiHoverCursor % #uiHoverVoices) + 1
+	local s = uiHoverVoices[uiHoverCursor]
 	pcall(function()
-		local s = Instance.new("Sound")
-		s.SoundId = AudioConfig.Sfx.UiHover
-		s.Volume = 0.08
-		s.PlaybackSpeed = 1.48 + (math.random() - 0.5) * 0.05
-		attachSfxGroup(s)
-		s.Parent = SoundService
+		if not s.SoundGroup then
+			attachSfxGroup(s)
+		end
+		s:Stop()
+		s.Volume = 0.10
+		s.PlaybackSpeed = 1.0 + (math.random() - 0.5) * 0.04
+		s.TimePosition = 0
 		s:Play()
-		task.delay(0.5, function()
-			if s.Parent then
-				s:Destroy()
-			end
-		end)
 	end)
 end
 

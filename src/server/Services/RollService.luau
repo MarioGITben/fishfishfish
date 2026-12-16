@@ -12,6 +12,7 @@ local RodsConfig = require(Shared.Config.Rods)
 local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 local RetentionConfig = require(Shared.Config.Retention)
 local ZonesConfig = require(Shared.Config.Zones)
+local IslandRegistry = require(Shared.Config.IslandRegistry)
 local WeightedRandom = require(Shared.Util.WeightedRandom)
 local SizeTiers = require(Shared.Config.SizeTiers)
 
@@ -182,6 +183,12 @@ function RollService.getMythicChance(zoneId: string, luck: number): number
 		local maxC = rates.DeepOceanMaxChance or 0.04
 		return math.clamp(base * clampedLuck, base, maxC)
 	end
+	local modSpec = IslandRegistry.ById[zoneId]
+	if modSpec and modSpec.fishing and modSpec.fishing.mythicBaseChance then
+		local base = modSpec.fishing.mythicBaseChance
+		local maxC = modSpec.fishing.mythicMaxChance or 0.05
+		return math.clamp(base * clampedLuck, base, maxC)
+	end
 	local base = rates.OutsideMythicZoneChance or (1 / 1000000)
 	local maxC = rates.OutsideMaxChance or 0.03
 	return math.clamp(base * clampedLuck, base, maxC)
@@ -213,7 +220,9 @@ function RollService.rollRarity(
 
 	local luckSlope = RarityConfig.LuckSlope or 0.30
 	local boost = if rareBoost and rareBoost > 1 then rareBoost else 1
-	local legMult = (if isDeepOcean then ZonesConfig.DeepOcean.LegendaryWeightMult elseif isMessina then (ZonesConfig.MessinaStraits.LegendaryWeightMult or 2.0) else 1.0)
+	local modSpec = IslandRegistry.ById[zoneId]
+	local modLegMult = if modSpec and modSpec.fishing and modSpec.fishing.legendaryWeightMult then modSpec.fishing.legendaryWeightMult else 1.0
+	local legMult = (if isDeepOcean then ZonesConfig.DeepOcean.LegendaryWeightMult elseif isMessina then (ZonesConfig.MessinaStraits.LegendaryWeightMult or 2.0) else modLegMult)
 		* (if legendaryBoost and legendaryBoost > 1 then legendaryBoost else 1.0)
 
 	local entries = {}

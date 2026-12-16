@@ -6,6 +6,7 @@
 --   and viewport-safe detached right-side rarity rail!
 -- • Crisp pop-in (Center) or slide-in (Right) animations, single-menu UIState integration, tap-outside close
 
+local ContentProvider = game:GetService("ContentProvider")
 local GuiService = game:GetService("GuiService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
@@ -38,6 +39,102 @@ export type SidePanelHandle = {
 }
 
 local SidePanel = {}
+
+local MENU_SWOOSH_ID = "rbxassetid://9126015484"
+local MENU_SWOOSH_VOICES = 2
+local menuSwooshPool: { Sound } = {}
+local menuSwooshCursor = 0
+local menuSwooshInitialized = false
+
+local function attachMenuSfxGroup(s: Sound)
+	local grp = SoundService:FindFirstChild("HarborSfxGroup")
+	if grp and grp:IsA("SoundGroup") then
+		s.SoundGroup = grp
+		return
+	end
+	local created = Instance.new("SoundGroup")
+	created.Name = "HarborSfxGroup"
+	created.Volume = 1
+	created.Parent = SoundService
+	s.SoundGroup = created
+end
+
+local function ensureMenuSwooshPool()
+	if menuSwooshInitialized and #menuSwooshPool > 0 and menuSwooshPool[1].Parent ~= nil then
+		return
+	end
+	menuSwooshInitialized = true
+	table.clear(menuSwooshPool)
+
+	local existing = SoundService:FindFirstChild("_HarborUiSfxPool")
+	local poolFolder: Folder
+	if existing and existing:IsA("Folder") then
+		poolFolder = existing
+	else
+		poolFolder = Instance.new("Folder")
+		poolFolder.Name = "_HarborUiSfxPool"
+		poolFolder.Parent = SoundService
+	end
+
+	local createdAny = false
+	for i = 1, MENU_SWOOSH_VOICES do
+		local voiceName = "MenuSwoosh_" .. tostring(i)
+		local existingVoice = poolFolder:FindFirstChild(voiceName)
+		local s: Sound
+		if existingVoice and existingVoice:IsA("Sound") then
+			s = existingVoice
+		else
+			s = Instance.new("Sound")
+			s.Name = voiceName
+			s.SoundId = MENU_SWOOSH_ID
+			s.Volume = 0.16
+			attachMenuSfxGroup(s)
+			s.Parent = poolFolder
+			createdAny = true
+		end
+		table.insert(menuSwooshPool, s)
+	end
+
+	if createdAny then
+		task.spawn(function()
+			local probe = Instance.new("Sound")
+			probe.Name = "_HarborMenuSwooshProbe"
+			probe.SoundId = MENU_SWOOSH_ID
+			probe.Volume = 0
+			probe.Parent = SoundService
+			pcall(function()
+				ContentProvider:PreloadAsync({ probe })
+			end)
+			if probe.Parent then
+				probe:Destroy()
+			end
+		end)
+	end
+end
+
+ensureMenuSwooshPool()
+
+local function playMenuSwoosh(opening: boolean)
+	if SoundService:GetAttribute("_HarborSfxMuted") == true then
+		return
+	end
+	ensureMenuSwooshPool()
+	if #menuSwooshPool == 0 then
+		return
+	end
+	menuSwooshCursor = (menuSwooshCursor % #menuSwooshPool) + 1
+	local s = menuSwooshPool[menuSwooshCursor]
+	pcall(function()
+		if not s.SoundGroup then
+			attachMenuSfxGroup(s)
+		end
+		s:Stop()
+		s.Volume = if opening then 0.16 else 0.13
+		s.PlaybackSpeed = (if opening then 1.68 else 1.22) + (math.random() - 0.5) * 0.04
+		s.TimePosition = 0
+		s:Play()
+	end)
+end
 
 function SidePanel.create(props: {
 	menuId: UIState.MenuId,
@@ -335,28 +432,6 @@ function SidePanel.create(props: {
 	backdrop.MouseButton1Click:Connect(function()
 		UIState.closeMenu()
 	end)
-	local function playMenuSwoosh(opening: boolean)
-		if SoundService:GetAttribute("_HarborSfxMuted") == true then
-			return
-		end
-		pcall(function()
-			local s = Instance.new("Sound")
-			s.SoundId = "rbxassetid://9126015484"
-			s.Volume = if opening then 0.16 else 0.13
-			s.PlaybackSpeed = (if opening then 1.68 else 1.22) + (math.random() - 0.5) * 0.04
-			local grp = SoundService:FindFirstChild("HarborSfxGroup")
-			if grp and grp:IsA("SoundGroup") then
-				s.SoundGroup = grp
-			end
-			s.Parent = SoundService
-			s:Play()
-			task.delay(0.8, function()
-				if s.Parent then
-					s:Destroy()
-				end
-			end)
-		end)
-	end
 
 	local function setVisible(visible: boolean)
 		if visible == isShown then

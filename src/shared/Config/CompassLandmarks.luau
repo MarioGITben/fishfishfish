@@ -6,6 +6,7 @@
 -- • Future islands (El Nido, Trading Island, Isla de Muerta) can each be registered with 1 entry + summitId/unlockPosition.
 
 local ZonesConfig = require(script.Parent.Zones)
+local IslandRegistry = require(script.Parent.IslandRegistry)
 
 export type CompassLandmarkInfo = {
 	id: string,
@@ -61,6 +62,9 @@ local List: { CompassLandmarkInfo } = {
 
 local ById: { [string]: CompassLandmarkInfo } = {}
 local BySummitId: { [string]: CompassLandmarkInfo } = {}
+for _, extraLm in ipairs(IslandRegistry.getExtraCompassLandmarks()) do
+	table.insert(List, extraLm)
+end
 for _, lm in ipairs(List) do
 	ById[lm.id] = lm
 	if lm.unlockSummitId then

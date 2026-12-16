@@ -12,6 +12,7 @@ local Net = require(Shared.Net)
 local BoatsConfig = require(Shared.Config.Boats)
 local Progression = require(Shared.Config.Progression)
 local ZonesConfig = require(Shared.Config.Zones)
+local IslandRegistry = require(Shared.Config.IslandRegistry)
 local MazeConfig = require(Shared.Config.MazeConfig)
 local ShipwrightsConfig = require(Shared.Config.Shipwrights)
 local StationsConfig = require(Shared.Config.Stations)
@@ -43,7 +44,7 @@ type BoatRecord = {
 	linVel: LinearVelocity?,
 	alignOri: AlignOrientation?,
 	wakeTrail: Trail?,
-	location: "Home" | "CoralBay" | "MythicZone" | "MessinaStraits" | "Sailing" | "Exploring",
+	location: "Home" | "CoralBay" | "MythicZone" | "MessinaStraits" | "ElNido" | "TradingIsland" | "Sailing" | "Exploring",
 	mode: "Idle" | "Manual" | "AutoSail",
 	sailToken: number,
 	currentSpeed: number,
@@ -82,6 +83,11 @@ local LAND_BOXES: { LandBox } = {
 	{ name = "CalabriaCliffs", minX = 4070, maxX = 4770, minZ = -3990, maxZ = -3570 },
 	{ name = "AeolianIsland", minX = 4250, maxX = 4870, minZ = -4910, maxZ = -4370 },
 }
+for _, spec in ipairs(IslandRegistry.List) do
+	if spec.landBox then
+		table.insert(LAND_BOXES, spec.landBox)
+	end
+end
 BoatService.LAND_BOXES = LAND_BOXES
 
 local CORNER_PAD = 18
@@ -550,7 +556,11 @@ end
 -- Full-hull 5-point open-water clearance probe (center, bow, stern, port-bow, starboard-bow)!
 local function isBoatWaterClear(boatModel: Model, cf: CFrame): boolean
 	local pos = cf.Position
-	if pos.X < -2540 or pos.X > 2272 or pos.Z < -2406 or pos.Z > 2406 then
+	local ob = ZonesConfig.OceanBounds
+	if pos.X < ob.minX or pos.X > ob.maxX or pos.Z < ob.minZ or pos.Z > ob.maxZ then
+		return false
+	end
+	if IslandRegistry.getLockedIslandAt(pos) ~= nil then
 		return false
 	end
 
@@ -669,7 +679,7 @@ function BoatService.spawnBoatForPlayer(
 	boatId: string,
 	isFirstPurchase: boolean?,
 	overrideCF: CFrame?,
-	overrideLocation: ("Home" | "CoralBay" | "MythicZone" | "MessinaStraits" | "Sailing" | "Exploring")?
+	overrideLocation: ("Home" | "CoralBay" | "MythicZone" | "MessinaStraits" | "ElNido" | "TradingIsland" | "Sailing" | "Exploring")?
 )
 	local plotId = PlotService.getPlotId(owner)
 	if not plotId and not overrideCF then
@@ -1675,10 +1685,24 @@ function BoatService.Start()
 							end
 						end
 					end
-					-- Server anti-cheat bounds, Y clamp & speed cap (matches 15,000x15,000 ocean!)
+					-- Server anti-cheat bounds, Y clamp, sealed-island barrier & speed cap (matches 18.2k ocean!)
 					local p = hull.Position
 					local ob = ZonesConfig.OceanBounds
-					if p.X < (ob.minX - 20) or p.X > (ob.maxX + 20) or p.Z < (ob.minZ - 20) or p.Z > (ob.maxZ + 20) or math.abs(p.Y - WATER_Y) > 6 then
+					local lockedBoat = IslandRegistry.getLockedIslandAt(p)
+					if lockedBoat then
+						local safeOut = IslandRegistry.pushOutsideLockedIsland(p, lockedBoat, WATER_Y)
+						local away = Vector3.new(safeOut.X - p.X, 0, safeOut.Z - p.Z)
+						local outYaw = if away.Magnitude > 0.5 then math.atan2(-away.X, -away.Z) else extractYaw(hull.CFrame)
+						rec.model:PivotTo(CFrame.new(safeOut) * CFrame.Angles(0, outYaw, 0))
+						hull.AssemblyLinearVelocity = Vector3.zero
+						hull.AssemblyAngularVelocity = Vector3.zero
+						if RateLimiter.allow(owner, "LockedIslandToast", 2.5) then
+							Net.get("ActionError"):FireClient(owner, {
+								code = "LockedIsland",
+								message = lockedBoat.message,
+							})
+						end
+					elseif p.X < (ob.minX - 20) or p.X > (ob.maxX + 20) or p.Z < (ob.minZ - 20) or p.Z > (ob.maxZ + 20) or math.abs(p.Y - WATER_Y) > 6 then
 						local clamped = Vector3.new(math.clamp(p.X, ob.clampMinX, ob.clampMaxX), WATER_Y, math.clamp(p.Z, ob.clampMinZ, ob.clampMaxZ))
 						rec.model:PivotTo(CFrame.new(clamped) * CFrame.Angles(0, extractYaw(hull.CFrame), 0))
 						hull.AssemblyLinearVelocity = Vector3.zero
@@ -1860,6 +1884,28 @@ function BoatService.Start()
 			end
 			if char:GetAttribute("BoatMoving") ~= isBoatMovingNow then
 				char:SetAttribute("BoatMoving", isBoatMovingNow)
+			end
+
+			-- Server-authoritative locked-island barrier check for EVERY player (blocks swimmers, jump-offs, noclip & teleports!)
+			local hrpLock = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if hrpLock then
+				local pLock = IslandRegistry.getLockedIslandAt(hrpLock.Position)
+				if pLock then
+					local safeOut = IslandRegistry.pushOutsideLockedIsland(hrpLock.Position, pLock, math.max(WATER_Y + 3.5, hrpLock.Position.Y))
+					local humLock = char:FindFirstChildOfClass("Humanoid")
+					if humLock and humLock.SeatPart ~= nil then
+						humLock.Sit = false
+					end
+					char:PivotTo(CFrame.new(safeOut))
+					hrpLock.AssemblyLinearVelocity = Vector3.zero
+					hrpLock.AssemblyAngularVelocity = Vector3.zero
+					if RateLimiter.allow(p, "LockedIslandToast", 2.5) then
+						Net.get("ActionError"):FireClient(p, {
+							code = "LockedIsland",
+							message = pLock.message,
+						})
+					end
+				end
 			end
 
 			-- Unseated Swimmer 5-Second Charybdis Whirlpool Eye Death Check

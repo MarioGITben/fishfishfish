@@ -8,6 +8,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local BoatsConfig = require(Shared.Config.Boats)
 local WeatherConfig = require(Shared.Config.Weather)
 local ZonesConfig = require(Shared.Config.Zones)
+local IslandRegistry = require(Shared.Config.IslandRegistry)
 
 export type VortexSpec = ZonesConfig.WhirlpoolVortexSpec
 
@@ -148,8 +149,8 @@ function WhirlpoolMath.sampleOceanWave(pos: Vector3, timeSec: number?, weatherId
 	local rOuter = mCfg.RingOuterRadius or 2690
 	local messinaMask = smoothstep01(1.0 - (rDist - (rOuter + 120)) / 360)
 
-	-- 3. Pier calm pockets around Messina's 4 docks so moored boats don't slam into piers
-	local pierCalmMask = 1.0
+	-- 3. Pier & Lagoon calm pockets (Messina's 4 docks + modular Trading Island piers & El Nido inner lagoons!)
+	local pierCalmMask = IslandRegistry.getCalmPocketMask(pos)
 	if messinaMask > 0.01 then
 		for _, pk in ipairs(MESSINA_PIER_POCKETS) do
 			local pdx = pos.X - pk.x

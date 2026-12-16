@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local ZonesConfig = require(Shared.Config.Zones)
+local IslandRegistry = require(Shared.Config.IslandRegistry)
 local CompassLandmarks = require(Shared.Config.CompassLandmarks)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
@@ -333,6 +334,10 @@ function MessinaService.Init()
 		end
 		local lm = CompassLandmarks.ById[landmarkId]
 		if not lm or lm.unlockedByDefault then
+			return
+		end
+		local islSpec = IslandRegistry.ById[landmarkId]
+		if islSpec and islSpec.locked and islSpec.locked.enabled == true then
 			return
 		end
 		local data = DataService.get(player)

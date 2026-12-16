@@ -86,6 +86,20 @@ local ZONE_TABS: { ZoneTabDef } = {
 		bgColor = Color3.fromRGB(36, 132, 224),
 		milestoneId = "MessinaStraitsComplete",
 	},
+	{
+		id = "TradingIsland",
+		shortTitle = "TRADE",
+		icon3D = "ZoneTradingCoin",
+		bgColor = Color3.fromRGB(244, 178, 56),
+		milestoneId = "TradingIslandComplete",
+	},
+	{
+		id = "ElNido",
+		shortTitle = "EL NIDO",
+		icon3D = "ZoneElNidoPalm",
+		bgColor = Color3.fromRGB(42, 212, 168),
+		milestoneId = "ElNidoComplete",
+	},
 }
 
 local RARITY_RAIL_ORDER = { "All", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic" }
@@ -172,6 +186,14 @@ local function getZoneFishList(zoneId: string): { any }
 			end
 		elseif zoneId == "MessinaStraits" then
 			if f.zone == "MessinaStraits" and not isNight then
+				table.insert(out, f)
+			end
+		elseif zoneId == "TradingIsland" then
+			if f.zone == "TradingIsland" and not isNight then
+				table.insert(out, f)
+			end
+		elseif zoneId == "ElNido" then
+			if f.zone == "ElNido" and not isNight then
 				table.insert(out, f)
 			end
 		end
@@ -408,6 +430,8 @@ local function refreshInspector(state: any)
 		elseif fish.zone == "DeepOcean" then "Deep Ocean"
 		elseif fish.zone == "CoralBay" then "Coral Bay"
 		elseif fish.zone == "MessinaStraits" then "Messina"
+		elseif fish.zone == "TradingIsland" then "Trading Island"
+		elseif fish.zone == "ElNido" then "El Nido"
 		else "Shallow Dock"
 	local isManualOnly = (fish.rarity == "Legendary" or fish.rarity == "Mythic")
 	local unlockTitles = TitlesConfig.getFishUnlockTitles(fish.id)

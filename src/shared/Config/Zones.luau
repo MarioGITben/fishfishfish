@@ -1,5 +1,7 @@
 --!strict
 
+local IslandRegistry = require(script.Parent.IslandRegistry)
+
 export type ZoneInfo = {
 	id: string,
 	displayName: string,
@@ -65,6 +67,20 @@ local List: { ZoneInfo } = {
 	},
 }
 
+-- Append all modular fishable islands from src/shared/Config/Islands/ automatically
+for _, spec in ipairs(IslandRegistry.FishableList) do
+	table.insert(List, {
+		id = spec.id,
+		displayName = spec.displayName,
+		price = spec.price,
+		order = spec.order,
+		theme = spec.theme,
+		color = spec.color,
+		waterColor = spec.waterColor,
+		spawnPosition = spec.spawnPosition,
+	})
+end
+
 -- 1-in-Million RNG Mythic drop-rate configuration (scales multiplicatively with Luck!):
 -- • ShallowDock: 0% (Legendary & Mythic are strictly offshore!)
 -- • CoralBay: 1 in 1,000,000 base -> scales smoothly up to 3% with future high-Luck Rods/Boats!
@@ -102,16 +118,27 @@ local IslandExclusions: { IslandExclusion } = {
 	{ id = "MessinaStraits", centerX = 4300, centerZ = -4300, halfX = 2650, halfZ = 2650 },
 }
 
--- Single source of truth for playable 15,000 × 15,000 ocean boat clamp bounds (200-stud buffer inside ±7,300 walls)
+-- Append all modular islands (ElNido, TradingIsland, IslaDeMuerta, etc.) so Deep Ocean & Hotspots exclude them!
+for _, spec in ipairs(IslandRegistry.List) do
+	table.insert(IslandExclusions, {
+		id = spec.id,
+		centerX = spec.bounds.centerX,
+		centerZ = spec.bounds.centerZ,
+		halfX = spec.bounds.halfX,
+		halfZ = spec.bounds.halfZ,
+	})
+end
+
+-- Single source of truth for playable 18,200 × 18,200 ocean boat clamp bounds (200-stud buffer inside WorldWalls15k [-10500..7032, -7166..10366])
 local OceanBounds = {
-	minX = -7234,
+	minX = -10300,
 	maxX = 6966,
 	minZ = -7100,
-	maxZ = 7100,
-	clampMinX = -7234,
+	maxZ = 10166,
+	clampMinX = -10300,
 	clampMaxX = 6966,
 	clampMinZ = -7100,
-	clampMaxZ = 7100,
+	clampMaxZ = 10166,
 }
 
 -- True Distant Open Sea ("DeepOcean") 360° radial outer ring & 3 truly random Deep-Sea Hotspots
@@ -252,8 +279,12 @@ return {
 	DeepOcean = DeepOcean,
 	MessinaStraits = MessinaStraits,
 	IslandExclusions = IslandExclusions,
+	Islands = IslandRegistry,
 	distanceFromHarbor = distanceFromHarbor,
 	distanceToDeepOcean = distanceToDeepOcean,
 	isInsideIslandExclusion = isInsideIslandExclusion,
 	isDeepOceanPosition = isDeepOceanPosition,
+	resolveIslandZoneAt = IslandRegistry.resolveIslandZoneAt,
+	getLockedIslandAt = IslandRegistry.getLockedIslandAt,
+	pushOutsideLockedIsland = IslandRegistry.pushOutsideLockedIsland,
 }

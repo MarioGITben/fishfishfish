@@ -16,6 +16,7 @@ export type ValidationResult = {
 	reason: string?,
 	zoneId: string?,
 	splashPos: Vector3?,
+	waterPart: BasePart?,
 }
 
 local WaterCheck = {}
@@ -491,6 +492,11 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 				return "CoralBay"
 			end
 		end
+		-- Modular per-island coordinate fallback (ElNido, TradingIsland, & future islands) — works even before bounds stream in!
+		local modularZone = ZonesConfig.resolveIslandZoneAt(hitPos)
+		if modularZone then
+			return modularZone
+		end
 		if string.sub(areaPart.Name, 1, 10) == "OuterOcean" or areaPart.Name == "MidOceanWater" then
 			return if ZonesConfig.isDeepOceanPosition(hitPos) then "DeepOcean" else "ShallowDock"
 		end
@@ -533,6 +539,7 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 						ok = true,
 						zoneId = resolveZone(areaPart, waterHit),
 						splashPos = waterHit,
+						waterPart = areaPart,
 					}
 				else
 					sawBlockedAim = true
@@ -564,6 +571,7 @@ function WaterCheck.validateCast(character: Model?, aimedWorldPos: Vector3?): Va
 						ok = true,
 						zoneId = resolveZone(areaPart, waterHit),
 						splashPos = waterHit,
+						waterPart = areaPart,
 					}
 				else
 					sawBlocked = true
