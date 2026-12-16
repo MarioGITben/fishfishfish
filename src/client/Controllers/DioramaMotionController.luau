@@ -257,6 +257,13 @@ local function applyPerfTierVisuals()
 	if cachedWeatherCC then
 		cachedWeatherCC.Enabled = spec.colorCorr and (not isUnderwater)
 	end
+	-- Downgrade reflective Glass waterfalls & stone fountains to lightweight SmoothPlastic on Medium/Low (PerfTier >= 2)!
+	local targetWaterMat = if spec.ownGlass then Enum.Material.Glass else Enum.Material.SmoothPlastic
+	for _, glassPart in ipairs(CollectionService:GetTagged("IslandWaterGlass")) do
+		if glassPart:IsA("BasePart") and glassPart.Material ~= targetWaterMat then
+			glassPart.Material = targetWaterMat
+		end
+	end
 end
 
 local NIGHT_WAVE_TINT = Color3.fromRGB(118, 212, 255)
@@ -1083,6 +1090,13 @@ function DioramaMotionController.Init()
 
 	CollectionService:GetInstanceAddedSignal("HarborShoreFoam"):Connect(registerShoreFoam)
 	CollectionService:GetInstanceRemovedSignal("HarborShoreFoam"):Connect(function(inst) shoreFoams[inst] = nil end)
+
+	CollectionService:GetInstanceAddedSignal("IslandWaterGlass"):Connect(function(inst)
+		if inst:IsA("BasePart") then
+			local spec = PerfConfig.getSpec(getPerfTier())
+			inst.Material = if spec.ownGlass then Enum.Material.Glass else Enum.Material.SmoothPlastic
+		end
+	end)
 
 	CollectionService:GetInstanceAddedSignal("StallOrbitalRing"):Connect(function(inst)
 		task.defer(registerOrbitalRing, inst)
@@ -2244,6 +2258,39 @@ function DioramaMotionController.Init()
 							end
 						elseif em then
 							em.Enabled = false
+						end
+					end
+				end
+
+				-- Island Water Particles (Sanctuary bubbles, cascade mist) & Underwater Caustic Lights (4-Tier PerfConfig culled!)
+				local fxRateMult = if perfTier == 0 then 1.0 elseif perfTier == 1 then 0.70 elseif perfTier == 2 then 0.35 else 0
+				local fxCullDist = perfSpec.dioramaAnimDist
+				for _, fxInst in ipairs(CollectionService:GetTagged("IslandWaterFx")) do
+					if fxInst:IsA("ParticleEmitter") then
+						local host = fxInst.Parent
+						if host and host:IsA("BasePart") then
+							local d = (camPos - host.Position).Magnitude
+							if perfTier < 3 and d <= fxCullDist then
+								fxInst.Enabled = true
+								local baseRate = tonumber(fxInst:GetAttribute("BaseRate")) or 6
+								fxInst.Rate = math.max(1, math.floor(baseRate * fxRateMult + 0.5))
+							else
+								fxInst.Enabled = false
+							end
+						end
+					end
+				end
+
+				local waterLightDist = perfSpec.lightMaxDist
+				for _, ltInst in ipairs(CollectionService:GetTagged("IslandWaterLight")) do
+					if ltInst:IsA("PointLight") then
+						local host = ltInst.Parent
+						if host and host:IsA("BasePart") then
+							local d = (camPos - host.Position).Magnitude
+							local wantOn = (perfTier < 3) and (d <= waterLightDist)
+							if ltInst.Enabled ~= wantOn then
+								ltInst.Enabled = wantOn
+							end
 						end
 					end
 				end

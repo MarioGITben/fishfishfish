@@ -16,6 +16,7 @@ local Net = require(Shared.Net)
 local DataService = require(script.Parent.DataService)
 local PlotService = require(script.Parent.PlotService)
 local ZonesConfig = require(Shared.Config.Zones)
+local SharkNavigation = require(Shared.Util.SharkNavigation)
 
 local SharkService = {}
 
@@ -51,21 +52,29 @@ function SharkService.isInSafeHarborBasin(position: Vector3): boolean
 end
 
 -- Pure, unit-testable Messina Straits water hazard check:
--- True ONLY when wading/swimming in Messina water (NOT on a Boat, NOT standing on Capo Peloro, Calabria Cliffs, or Aeolian Volcano!).
+-- True ONLY when wading/swimming in open Messina trench/channel water (NEVER on a Boat, NEVER on land/beaches/piers/inland lakes!).
 function SharkService.isInMessinaWater(position: Vector3, onBoat: boolean, onSolidLand: boolean): boolean
 	if onBoat or onSolidLand then
 		return false
 	end
-	if position.Y >= 2.6 then
+	if position.Y >= 2.4 then
+		return false
+	end
+	if SharkNavigation.isInSafeIslandWater(position) or SharkNavigation.isPointInInlandWater(position) then
 		return false
 	end
 	return SharkService.isInMessinaZoneBounds(position)
 end
 
--- Zero-gap open-water SharkZone check: covers all tagged SharkZone boxes PLUS analytic open ocean
--- everywhere outside Safe Harbor shallow waters, Coral Bay Lagoon, Mythic Zone, and Messina Straits!
+-- Zero-gap open-water SharkZone check: covers all open ocean waters OUTSIDE Safe Harbor, Coral Bay, Mythic Zone,
+-- Messina Straits, AND every modular island's landmasses, beaches, harbors, calm lagoons, and inland pools/springs!
 function SharkService.isInSharkZone(position: Vector3): boolean
-	if SharkService.isInCoralBayBounds(position) or SharkService.isInMythicZoneBounds(position) or SharkService.isInMessinaZoneBounds(position) then
+	if SharkService.isInCoralBayBounds(position)
+		or SharkService.isInMythicZoneBounds(position)
+		or SharkService.isInMessinaZoneBounds(position)
+		or SharkNavigation.isInSafeIslandWater(position)
+		or SharkNavigation.isPointInInlandWater(position)
+	then
 		return false
 	end
 	for _, zone in ipairs(sharkZones) do
@@ -137,22 +146,36 @@ local function isOnBoat(character: Model): boolean
 	return false
 end
 
--- Bulletproof solid-land guard: Sharks can NEVER bite a player standing on solid land, plazas, piers, or islands,
--- while airborne jumps/falls in open water can NEVER falsely count as solid land or cancel a shark bite!
+-- Reusable RaycastParams for server ground/shallow-seabed check (zero GC churn)
+local landRayParams = RaycastParams.new()
+landRayParams.FilterType = Enum.RaycastFilterType.Exclude
+landRayParams.IgnoreWater = true
+
+-- Bulletproof solid-land & shallow-shore guard:
+-- Sharks can NEVER bite a player standing on solid land, plazas, piers, Terrain beaches, sloped rocks, or wading in shallow island shoals,
+-- while airborne jumps/falls over deep open water can NEVER falsely count as solid land or cancel a shark bite!
 local function isStandingOnSolidLand(character: Model, root: BasePart, hum: Humanoid?): boolean
-	-- High grounded elevation (plazas/docks/sand sit at Y >= 3.5 -> grounded HRP >= 5.5)
-	if root.Position.Y >= 3.4 and (not hum or hum.FloorMaterial ~= Enum.Material.Air) then
+	-- High grounded elevation (plazas/docks/beaches/hills)
+	if root.Position.Y >= 3.2 and (not hum or hum.FloorMaterial ~= Enum.Material.Air) then
 		return true
 	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { character }
-	params.IgnoreWater = true
-	local hit = workspace:Raycast(root.Position, Vector3.new(0, -4.4, 0), params)
-	if hit and hit.Instance:IsA("BasePart") and hit.Instance.CanCollide and hit.Instance.Transparency < 0.95 then
-		local topY = hit.Instance.Position.Y + hit.Instance.Size.Y * 0.5
-		if topY >= 1.2 then
-			return true
+	-- Standing directly on any non-water FloorMaterial above sea surface
+	if hum and hum.FloorMaterial ~= Enum.Material.Air and hum.FloorMaterial ~= Enum.Material.Water and root.Position.Y >= 1.8 then
+		return true
+	end
+	landRayParams.FilterDescendantsInstances = { character }
+	local hit = workspace:Raycast(root.Position, Vector3.new(0, -5.2, 0), landRayParams)
+	if hit then
+		local inst = hit.Instance
+		if inst:IsA("Terrain") then
+			if hit.Material ~= Enum.Material.Water and hit.Material ~= Enum.Material.Air and hit.Position.Y >= -2.2 then
+				return true
+			end
+		elseif inst:IsA("BasePart") and inst.CanCollide and inst.Transparency < 0.95 then
+			-- Ignore deep WaterSafetyFloor (Y = -5.5) while catching every real pier, beach ramp, sandbank, and shallow island shelf!
+			if not string.find(inst.Name, "WaterSafetyFloor", 1, true) and hit.Position.Y >= -2.0 then
+				return true
+			end
 		end
 	end
 	return false
@@ -287,14 +310,18 @@ local function triggerSharkEncounter(player: Player, character: Model, root: Bas
 		local latestRoot = if latestChar then latestChar:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 		local latestHum = if latestChar then latestChar:FindFirstChildOfClass("Humanoid") else nil
 
-		-- If player managed to climb back onto safe land/boat during warning, cancel cleanly
-		local stillInHazard = if latestChar and latestRoot
-			then (
-				if sharkSpecies == "MessinaHammerhead"
-					then SharkService.isInMessinaWater(latestRoot.Position, isOnBoat(latestChar), isStandingOnSolidLand(latestChar, latestRoot, latestHum))
-					else (not isOnBoat(latestChar) and not isStandingOnSolidLand(latestChar, latestRoot, latestHum) and SharkService.isInSharkZone(latestRoot.Position))
-			)
-			else false
+		-- If player managed to climb back onto safe land/boat/shore or slipped behind an island during warning, cancel cleanly!
+		local stillInHazard = false
+		if latestChar and latestRoot then
+			local onBoatNow = isOnBoat(latestChar)
+			local onLandNow = isStandingOnSolidLand(latestChar, latestRoot, latestHum)
+			local inZoneNow = if sharkSpecies == "MessinaHammerhead"
+				then SharkService.isInMessinaWater(latestRoot.Position, onBoatNow, onLandNow)
+				else (not onBoatNow and not onLandNow and SharkService.isInSharkZone(latestRoot.Position))
+			if inZoneNow and SharkNavigation.findClearAttackOrigin(latestRoot.Position, nil, 24, { latestChar }) ~= nil then
+				stillInHazard = true
+			end
+		end
 		if not latestChar or not latestRoot or not stillInHazard then
 			if latestHum then
 				setWaterImpairment(player, latestHum, false)
@@ -429,17 +456,23 @@ function SharkService.Start()
 				continue
 			end
 
-			-- Shark Zone check (Deep Ocean Great White OR Messina Straits Hammerhead — ONLY when wading in water, NEVER on land/boat!)
+			-- Shark Zone check (Regional predator: GreatWhite / MessinaHammerhead / TigerShark / BullShark / AbyssalMako)
+			-- Strictly ONLY in open deep water with an unobstructed approach path (NEVER through islands, beaches, or lagoons!)
 			local onSolidLand = isStandingOnSolidLand(character, root, hum)
-			if not onBoat and not onSolidLand and SharkService.isInMessinaWater(root.Position, onBoat, onSolidLand) then
-				setWaterImpairment(player, hum, true)
-				if not eating[player] then
-					triggerSharkEncounter(player, character, root, "MessinaHammerhead")
-				end
-			elseif not onBoat and not onSolidLand and SharkService.isInSharkZone(root.Position) then
-				setWaterImpairment(player, hum, true)
-				if not eating[player] then
-					triggerSharkEncounter(player, character, root, "GreatWhite")
+			local inMessinaHazard = not onBoat and not onSolidLand and SharkService.isInMessinaWater(root.Position, onBoat, onSolidLand)
+			local inOpenHazard = not onBoat and not onSolidLand and SharkService.isInSharkZone(root.Position)
+			if inMessinaHazard or inOpenHazard then
+				-- Require an unobstructed open-water approach so sharks NEVER bite through islands, coves, or cliffs!
+				if SharkNavigation.findClearAttackOrigin(root.Position, nil, 24, { character }) ~= nil then
+					setWaterImpairment(player, hum, true)
+					if not eating[player] then
+						local regionalSpecies = if inMessinaHazard
+							then "MessinaHammerhead"
+							else SharkNavigation.resolveSharkSpecies(root.Position)
+						triggerSharkEncounter(player, character, root, regionalSpecies)
+					end
+				else
+					setWaterImpairment(player, hum, false)
 				end
 			else
 				setWaterImpairment(player, hum, false)

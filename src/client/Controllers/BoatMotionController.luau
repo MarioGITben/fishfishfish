@@ -1301,8 +1301,18 @@ function BoatMotionController.Init()
 		if state == Enum.HumanoidStateType.Jumping or state == Enum.HumanoidStateType.Swimming or state == Enum.HumanoidStateType.Climbing then
 			return
 		end
-		if riderLastEffVel.Magnitude >= 0.6 and hum.MoveDirection.Magnitude < 0.04 then
-			hrp.AssemblyLinearVelocity = Vector3.new(riderLastEffVel.X, hrp.AssemblyLinearVelocity.Y, riderLastEffVel.Z)
+		-- Match boat horizontal velocity BEFORE physics step for BOTH idle AND walking riders
+		-- so walking on a fast-moving boat moves cleanly in hull-local space (zero slow backward slide + forward snap!)
+		if riderLastEffVel.Magnitude >= 0.6 then
+			local moveDir = hum.MoveDirection
+			local walkVel = if moveDir.Magnitude > 0.04
+				then Vector3.new(moveDir.X, 0, moveDir.Z).Unit * hum.WalkSpeed
+				else Vector3.zero
+			hrp.AssemblyLinearVelocity = Vector3.new(
+				riderLastEffVel.X + walkVel.X,
+				hrp.AssemblyLinearVelocity.Y,
+				riderLastEffVel.Z + walkVel.Z
+			)
 		end
 	end
 
@@ -1430,18 +1440,34 @@ function BoatMotionController.Init()
 				riderHullLocalPos = curHullCF:PointToObjectSpace(hrp.Position)
 			end
 		else
-			-- WALKING ON DECK: apply position-only hull carry (and subtle yaw delta only on turns) so Humanoid.AutoRotate
-			-- and native walk locomotion run 100% freely with zero moonwalking or reverse-walking!
-			if isBoatMovingOrTurning then
-				local hullDelta = curHullCF * prevHullCF:Inverse()
-				local carriedPos = hullDelta * hrp.Position
+			-- WALKING ON FAST-MOVING DECK: integrate walk displacement directly in hull-local frame so fast boats
+			-- NEVER drag the avatar backward during physics and snap/boost them forward on Heartbeat!
+			if isBoatMovingOrTurning and riderHullLocalPos then
+				local moveFlat = Vector3.new(hum.MoveDirection.X, 0, hum.MoveDirection.Z)
+				local worldWalkStep = if moveFlat.Magnitude > 0.01
+					then moveFlat.Unit * (hum.WalkSpeed * safeDt)
+					else Vector3.zero
+				local localWalkStep = curHullCF:VectorToObjectSpace(worldWalkStep)
+				local nextLocal = riderHullLocalPos + Vector3.new(localWalkStep.X, 0, localWalkStep.Z)
+				-- Gently blend in any valid local lateral deflection from deck guardrails/stairs without backward drag
+				local physLocal = curHullCF:PointToObjectSpace(hrp.Position)
+				local half = entry.hull.Size * 0.5
+				nextLocal = Vector3.new(
+					math.clamp(nextLocal.X, -(half.X + 0.65), half.X + 0.65),
+					physLocal.Y,
+					math.clamp(nextLocal.Z, -(half.Z + 0.65), half.Z + 0.65)
+				)
+				local carriedWorld = curHullCF:PointToWorldSpace(nextLocal)
+				local yPos = if hitFloorY then (hitFloorY + getCharacterFootHeight(hum, hrp)) else hrp.Position.Y
 				if math.abs(deltaYaw) >= 0.002 then
-					hrp.CFrame = CFrame.new(carriedPos) * CFrame.Angles(0, deltaYaw, 0) * hrp.CFrame.Rotation
+					hrp.CFrame = CFrame.new(carriedWorld.X, yPos, carriedWorld.Z) * CFrame.Angles(0, deltaYaw, 0) * hrp.CFrame.Rotation
 				else
-					hrp.CFrame = CFrame.new(carriedPos) * hrp.CFrame.Rotation
+					hrp.CFrame = CFrame.new(carriedWorld.X, yPos, carriedWorld.Z) * hrp.CFrame.Rotation
 				end
+				riderHullLocalPos = nextLocal
+			else
+				riderHullLocalPos = curHullCF:PointToObjectSpace(hrp.Position)
 			end
-			riderHullLocalPos = curHullCF:PointToObjectSpace(hrp.Position)
 		end
 
 		riderLastHullCF = curHullCF

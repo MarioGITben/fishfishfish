@@ -1147,13 +1147,15 @@ local function rebuildMissionsPanel(state: any)
 			end
 
 			local totalCh = #QuestConfig.StoryQuests
-			local sqProg, sqTarget, sqReady = 0, 1, false
+			local sqProg, sqTarget, sqReady, sqLvlLocked, sqNeedsTalk = 0, 1, false, false, false
 			if activeSq and not hasTut then
-				sqProg, sqTarget, sqReady = QuestConfig.getStoryProgress(activeSq, state)
+				sqProg, sqTarget, sqReady, sqLvlLocked, sqNeedsTalk = QuestConfig.getStoryProgress(activeSq, state)
 			end
 			local sqTitle = if hasTut
 				then "Unlocks after Beginner Tutorial"
-				elseif activeSq then string.format("Ch.%d %s", activeSq.chapter, activeSq.shortTitle)
+				elseif activeSq and sqLvlLocked then string.format("Ch.%d Unlocks at Lv.%d (%s)", activeSq.chapter, activeSq.minLevel, activeSq.shortTitle)
+				elseif activeSq and sqNeedsTalk then string.format("Step 1/2: Talk to %s", if activeSq.npcId then (NPC_NAMES[activeSq.npcId] or activeSq.npcId) else "NPC")
+				elseif activeSq then string.format("Ch.%d %s (%d/%d)", activeSq.chapter, activeSq.shortTitle, sqProg, sqTarget)
 				else "All Chapters Complete!"
 			local sqDiorama = if activeSq and string.find(activeSq.id, "Coral") then "CoralBayChapter" else "HarborStory"
 			local sqRewards = if activeSq
@@ -1163,6 +1165,12 @@ local function rebuildMissionsPanel(state: any)
 					{ label = "🦪 Pearls", value = "+" .. tostring(activeSq.rewardPearls), color = Color3.fromRGB(224, 182, 255) },
 				}
 				else {}
+			local sqDescText = if hasTut
+				then "Finish the 5 Harbor Basics Tutorial steps to begin Harbor Island Story chapters."
+				elseif activeSq and sqLvlLocked then string.format("Reach Player Level %d to unlock Ch.%d: %s.", activeSq.minLevel, activeSq.chapter, activeSq.title)
+				elseif activeSq and sqNeedsTalk then (activeSq.briefingPrompt or activeSq.prompt) .. (if activeSq.locationHint then ("\nWhere: " .. activeSq.locationHint) else "")
+				elseif activeSq then activeSq.prompt .. (if activeSq.locationHint then ("\nWhere: " .. activeSq.locationHint) else "")
+				else "All chapters completed! Check Dailies & Bounties."
 			local storyHay = "harbor island story " .. sqTitle
 			for _, q in ipairs(QuestConfig.StoryQuests) do
 				storyHay ..= " " .. q.title .. " " .. q.prompt .. " " .. (if q.npcId then (NPC_NAMES[q.npcId] or q.npcId) else "")
@@ -1192,9 +1200,9 @@ local function rebuildMissionsPanel(state: any)
 					title = if activeSq then string.format("Ch.%d: %s", activeSq.chapter, activeSq.title) else "All Harbor Chapters Complete!",
 					badgeText = if sqReady then "READY TO CLAIM" else string.format("CHAPTER %d / %d", math.min(sqIdx, totalCh), totalCh),
 					badgeBg = if sqReady then Palette.Colors.Success else Color3.fromRGB(124, 92, 34),
-					desc = if hasTut then "Finish the 5 Harbor Basics Tutorial steps to begin Harbor Island Story chapters." elseif activeSq then activeSq.prompt else "All chapters completed! Check Dailies & Bounties.",
-					progCur = if activeSq and not hasTut then sqProg else 0,
-					progTgt = if activeSq and not hasTut then sqTarget else 1,
+					desc = sqDescText,
+					progCur = if activeSq and not hasTut and not sqNeedsTalk then sqProg else 0,
+					progTgt = if activeSq and not hasTut and not sqNeedsTalk then sqTarget else 1,
 					rewards = sqRewards,
 					previewSpec = { kind = "QuestDiorama", id = sqDiorama },
 					ctaText = if sqReady then "CLAIM REWARD" elseif activeSq then "VIEW CHAPTERS >" else nil,
@@ -1211,11 +1219,20 @@ local function rebuildMissionsPanel(state: any)
 			end
 
 			local totalCq = #QuestConfig.CompanyQuests
-			local cqProg, cqTarget, cqReady = 0, 1, false
+			local cqProg, cqTarget, cqReady, cqLvlLocked, cqNeedsTalk = 0, 1, false, false, false
 			if activeCq then
-				cqProg, cqTarget, cqReady = QuestConfig.getCompanyProgress(activeCq, state)
+				cqProg, cqTarget, cqReady, cqLvlLocked, cqNeedsTalk = QuestConfig.getCompanyProgress(activeCq, state)
 			end
-			local cqTitle = if activeCq then string.format("Co.%d %s", activeCq.chapter, activeCq.shortTitle) else "All Contracts Complete!"
+			local cqTitle = if activeCq and cqLvlLocked
+				then string.format("Co.%d Unlocks at Lv.%d (%s)", activeCq.chapter, activeCq.minLevel, activeCq.shortTitle)
+				elseif activeCq and cqNeedsTalk then string.format("Step 1/2: Talk to %s", if activeCq.npcId then (NPC_NAMES[activeCq.npcId] or activeCq.npcId) else "NPC")
+				elseif activeCq then string.format("Co.%d %s (%d/%d)", activeCq.chapter, activeCq.shortTitle, cqProg, cqTarget)
+				else "All Contracts Complete!"
+			local cqDescText = if activeCq and cqLvlLocked
+				then string.format("Reach Player Level %d to unlock Contract %d: %s.", activeCq.minLevel, activeCq.chapter, activeCq.title)
+				elseif activeCq and cqNeedsTalk then (activeCq.briefingPrompt or activeCq.prompt) .. (if activeCq.locationHint then ("\nWhere: " .. activeCq.locationHint) else "")
+				elseif activeCq then activeCq.prompt .. (if activeCq.locationHint then ("\nWhere: " .. activeCq.locationHint) else "")
+				else "Partner status achieved with Messina Trading Co.!"
 			local cqRewards = if activeCq
 				then {
 					{ label = "💰 Coins", value = Format.money(activeCq.rewardMoney), color = Color3.fromRGB(116, 236, 168) },
@@ -1252,9 +1269,9 @@ local function rebuildMissionsPanel(state: any)
 					title = if activeCq then string.format("Co.%d: %s", activeCq.chapter, activeCq.title) else "All Messina Contracts Complete!",
 					badgeText = if cqReady then "READY TO CLAIM" else string.format("CONTRACT %d / %d", math.min(cqIdx, totalCq), totalCq),
 					badgeBg = if cqReady then Palette.Colors.Success else Color3.fromRGB(36, 86, 128),
-					desc = if activeCq then activeCq.prompt else "Partner status achieved with Messina Trading Co.!",
-					progCur = if activeCq then cqProg else totalCq,
-					progTgt = if activeCq then cqTarget else totalCq,
+					desc = cqDescText,
+					progCur = if activeCq and not cqNeedsTalk then cqProg else if activeCq then 0 else totalCq,
+					progTgt = if activeCq and not cqNeedsTalk then cqTarget else if activeCq then 1 else totalCq,
 					rewards = cqRewards,
 					previewSpec = { kind = "QuestDiorama", id = "MessinaCompany" },
 					ctaText = if cqReady then "CLAIM REWARD" elseif activeCq then "VIEW CONTRACTS >" else nil,
@@ -1388,14 +1405,34 @@ local function rebuildMissionsPanel(state: any)
 					elseif idx > curIdx then string.format("Complete %s.%d first", if isStory then "Ch" else "Co", idx - 1)
 					else ("Unlocks at Player Level " .. tostring(q.minLevel))
 				local activePrompt = if needsBriefing and q.briefingPrompt then q.briefingPrompt else q.prompt
+				local whereLine = if type(q.locationHint) == "string" and q.locationHint ~= "" then ("\nWhere: " .. q.locationHint) else ""
 				local claimRemote = if isStory then "ClaimStoryQuest" else "ClaimCompanyQuest"
 				local claimKey = if isStory then "StoryQuest" else "CompanyQuest"
-				local ctaTxt = if isDone then "COMPLETED" elseif ready then "CLAIM REWARD" elseif isActive and not lvlLocked then nil else lockHint
-				local ctaCol = if ready then Palette.Colors.Success else Palette.HarborModal.SlatePanel
+				local activeGuideTarget = if needsBriefing and type(q.npcId) == "string"
+					then ("Npc:" .. q.npcId)
+					elseif type(q.guideTarget) == "string" then q.guideTarget
+					elseif type(q.npcId) == "string" then ("Npc:" .. q.npcId)
+					else nil
+				local ctaTxt = if isDone
+					then "COMPLETED"
+					elseif ready then "CLAIM REWARD"
+					elseif isActive and not lvlLocked and activeGuideTarget then (if needsBriefing then "🧭 TRACK NPC" else "🧭 TRACK GOAL")
+					elseif isActive and not lvlLocked then nil
+					else lockHint
+				local ctaCol = if ready
+					then Palette.Colors.Success
+					elseif isActive and not lvlLocked and activeGuideTarget then Palette.Colors.HeaderSky
+					else Palette.HarborModal.SlatePanel
 				local ctaFn: ((TextButton?) -> ())? = nil
 				if ready then
 					ctaFn = function(btnRef: TextButton?)
 						fireClaimAction(claimKey, claimRemote, nil, btnRef)
+					end
+				elseif isActive and not lvlLocked and activeGuideTarget then
+					local gTarget = activeGuideTarget
+					local gPrompt = activePrompt
+					ctaFn = function()
+						trackGuideTarget(gTarget, "🧭 " .. gPrompt, Palette.Colors.Highlight)
 					end
 				end
 
@@ -1475,7 +1512,7 @@ local function rebuildMissionsPanel(state: any)
 						inspHeader = string.format("DETAILS - %s.%d", if isStory then "CH" else "CO", q.chapter),
 						title = q.title,
 						badgeText = string.format("%s • %s %d", if isStory then "HARBOR ISLAND" else "MESSINA CO.", if isStory then "CHAPTER" else "CONTRACT", q.chapter),
-						desc = if isActive or isDone then activePrompt else (lockHint .. " — " .. activePrompt),
+						desc = (if isActive or isDone then activePrompt else (lockHint .. " — " .. activePrompt)) .. whereLine,
 						progCur = prog,
 						progTgt = tgt,
 						rewards = rwList,
@@ -1515,6 +1552,12 @@ local function rebuildMissionsPanel(state: any)
 							elseif ss.state == "Active" then Palette.HarborModal.BrassGold
 							else Palette.HarborModal.SlatePanel
 						local ssKey = string.format("Sub_%s_%d", q.id, ss.subIndex)
+						local ssGuideTarget = if ss.subIndex == 1 and type(q.npcId) == "string"
+							then ("Npc:" .. q.npcId)
+							elseif type(q.guideTarget) == "string" then q.guideTarget
+							elseif type(q.npcId) == "string" then ("Npc:" .. q.npcId)
+							else nil
+						local ssCanTrack = (ss.state == "Active") and (not ready) and (ssGuideTarget ~= nil)
 						addSelectableMissionCard({
 							key = ssKey,
 							order = rowOrder,
@@ -1529,19 +1572,27 @@ local function rebuildMissionsPanel(state: any)
 							sub = ss.prompt,
 							progCur = if ss.state ~= "Locked" then ss.prog else nil,
 							progTgt = if ss.state ~= "Locked" then ss.target else nil,
+							btnText = if ssCanTrack then "TRACK" else nil,
+							btnColor = Palette.Colors.HeaderSky,
+							btnWidth = 68,
+							btnClick = if ssCanTrack and ssGuideTarget then function()
+								trackGuideTarget(ssGuideTarget, "🧭 " .. ss.prompt, Palette.Colors.Highlight)
+							end else nil,
 							inspData = {
 								inspHeader = string.format("%s • %s", ss.code, string.upper(ss.title)),
 								title = string.format("%s — %s", ss.code, q.title),
 								badgeText = ssPill,
 								badgeBg = ssPillCol,
-								desc = ss.prompt,
+								desc = ss.prompt .. whereLine,
 								progCur = ss.prog,
 								progTgt = ss.target,
 								rewards = rwList,
 								previewSpec = { kind = "QuestDiorama", id = qDiorama },
-								ctaText = if ready then "CLAIM REWARD" else nil,
-								ctaColor = Palette.Colors.Success,
-								ctaClick = if ready then ctaFn else nil,
+								ctaText = if ready then "CLAIM REWARD" elseif ssCanTrack then (if ss.subIndex == 1 then "🧭 TRACK NPC" else "🧭 TRACK GOAL") else nil,
+								ctaColor = if ready then Palette.Colors.Success else Palette.Colors.HeaderSky,
+								ctaClick = if ready then ctaFn elseif ssCanTrack and ssGuideTarget then function()
+									trackGuideTarget(ssGuideTarget, "🧭 " .. ss.prompt, Palette.Colors.Highlight)
+								end else nil,
 							},
 						})
 					end
@@ -3698,8 +3749,8 @@ local function updateHud(state: any)
 						headerText = "HARBOR QUEST",
 						headerColor = Palette.HudGlass.QuestMainGold,
 						id = "sq_talk_" .. sq.id,
-						objRich = string.format('<font color="#FFE066"><b>Ch.%d.1 Talk to %s</b></font>', sq.chapter, npcName),
-						rewardRichOverride = string.format('<font color="#9FE3FF">Ch.%d: <b>%s</b></font>', sq.chapter, sq.shortTitle),
+						objRich = string.format('<font color="#FFE066"><b>Step 1/2: Talk to %s</b></font>', npcName),
+						rewardRichOverride = string.format('<font color="#9FE3FF">Next: <b>%s</b></font>', sq.shortTitle),
 						barColor = Palette.HarborModal.BrassGold,
 						frac = 0.08,
 						ready = false,
@@ -3711,15 +3762,15 @@ local function updateHud(state: any)
 						progressKey = sq.id .. ":Talk",
 					})
 				else
-					local sqCode = if (sq.requiresNpcTalkFirst ~= false and type(sq.npcId) == "string")
-						then string.format("Ch.%d.2", sq.chapter)
-						else string.format("Ch.%d", sq.chapter)
+					local sqPrefix = if (sq.requiresNpcTalkFirst ~= false and type(sq.npcId) == "string")
+						then "Step 2/2: "
+						else ""
 					table.insert(mainSlots, {
 						questlineId = "HarborStory",
 						headerText = "HARBOR QUEST",
 						headerColor = Palette.HudGlass.QuestMainGold,
 						id = "sq_" .. sq.id,
-						objRich = string.format('<font color="#FFD44A"><b>%s %s</b></font> (%d/%d)', sqCode, sq.shortTitle, sqProg, sqTarget),
+						objRich = string.format('<font color="#FFD44A"><b>%s%s</b></font> (%d/%d)', sqPrefix, sq.shortTitle, sqProg, sqTarget),
 						barColor = if sqReady then Color3.fromRGB(78, 236, 126) else Color3.fromRGB(255, 206, 74),
 						frac = math.clamp(sqProg / math.max(1, sqTarget), 0, 1),
 						ready = sqReady,
@@ -3781,8 +3832,8 @@ local function updateHud(state: any)
 						headerText = "MESSINA QUEST",
 						headerColor = Color3.fromRGB(84, 220, 255),
 						id = "cq_talk_" .. cq.id,
-						objRich = string.format('<font color="#FFE066"><b>Co.%d.1 Talk to %s</b></font>', cq.chapter, npcName),
-						rewardRichOverride = string.format('<font color="#9FE3FF">Co.%d: <b>%s</b></font>', cq.chapter, cq.shortTitle),
+						objRich = string.format('<font color="#FFE066"><b>Step 1/2: Talk to %s</b></font>', npcName),
+						rewardRichOverride = string.format('<font color="#9FE3FF">Next: <b>%s</b></font>', cq.shortTitle),
 						barColor = Palette.HarborModal.BrassGold,
 						frac = 0.08,
 						ready = false,
@@ -3794,15 +3845,15 @@ local function updateHud(state: any)
 						progressKey = cq.id .. ":Talk",
 					})
 				else
-					local cqCode = if (cq.requiresNpcTalkFirst ~= false and type(cq.npcId) == "string")
-						then string.format("Co.%d.2", cq.chapter)
-						else string.format("Co.%d", cq.chapter)
+					local cqPrefix = if (cq.requiresNpcTalkFirst ~= false and type(cq.npcId) == "string")
+						then "Step 2/2: "
+						else ""
 					table.insert(mainSlots, {
 						questlineId = "MessinaCompany",
 						headerText = "MESSINA QUEST",
 						headerColor = Color3.fromRGB(84, 220, 255),
 						id = "cq_" .. cq.id,
-						objRich = string.format('<font color="#54DCFF"><b>%s %s</b></font> (%d/%d)', cqCode, cq.shortTitle, cqProg, cqTarget),
+						objRich = string.format('<font color="#54DCFF"><b>%s%s</b></font> (%d/%d)', cqPrefix, cq.shortTitle, cqProg, cqTarget),
 						barColor = if cqReady then Color3.fromRGB(78, 236, 126) else Color3.fromRGB(72, 212, 255),
 						frac = math.clamp(cqProg / math.max(1, cqTarget), 0, 1),
 						ready = cqReady,

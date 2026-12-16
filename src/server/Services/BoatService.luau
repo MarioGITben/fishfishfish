@@ -1642,7 +1642,8 @@ function BoatService.Start()
 			local boatInfo = BoatsConfig.ById[rec.boatId] or BoatsConfig.List[1]
 			local pos2d = Vector3.new(hull.Position.X, WATER_Y, hull.Position.Z)
 			local whirlpoolRes = WhirlpoolMath.computeCurrentForce(pos2d, rec.boatId, false, workspace:GetServerTimeNow())
-			local maxAllowedSpeed = boatInfo.speed * (if whirlpoolRes.intensity > 0.05 then 2.35 else 1.65)
+			-- Match legitimate max client speed: Open-Sea Tailwind (1.25x) * Windy (1.10x) * Nitro Boost (1.52x) = 2.09x (+ jitter headroom)
+			local maxAllowedSpeed = boatInfo.speed * (if whirlpoolRes.intensity > 0.05 then 2.75 else 2.35)
 
 			local vel = hull.AssemblyLinearVelocity
 			local horizSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
@@ -1756,7 +1757,7 @@ function BoatService.Start()
 					rec.currentYaw = extractYaw(hull.CFrame)
 					setBoatSpeedVisuals(rec, horizSpeed)
 
-					-- Seated Passenger Weld Guard (0.65s post-seat grace + wider driver threshold so wave heave never jolts steering!)
+					-- Seated Passenger Weld Guard (speed-scaled drift tolerance + never snaps intact SeatWeld during fast boosts!)
 					local nowGuard = os.clock()
 					for _, s in ipairs(rec.allSeats) do
 						local occ = s.Occupant
@@ -1764,16 +1765,15 @@ function BoatService.Start()
 							local pChar = occ.Parent
 							local pPlr = Players:GetPlayerFromCharacter(pChar)
 							local seatedAt = if pPlr then (rec.seatedAtByPlayer[pPlr] or 0) else 0
-							local maxDrift = if s == rec.driverSeat then 10.0 else 5.5
+							local sw = s:FindFirstChild("SeatWeld")
+							local baseDrift = if s == rec.driverSeat then 12.0 else 7.5
+							local maxDrift = math.max(baseDrift, horizSpeed * 0.28 + 6.0)
 							local pHrp = pChar:FindFirstChild("HumanoidRootPart")
-							if (nowGuard - seatedAt) >= 0.65 and pHrp and pHrp:IsA("BasePart") and (pHrp.Position - s.Position).Magnitude > maxDrift then
+							if (not sw) and (nowGuard - seatedAt) >= 0.65 and pHrp and pHrp:IsA("BasePart") and (pHrp.Position - s.Position).Magnitude > maxDrift then
 								pChar:PivotTo(s.CFrame * CFrame.new(0, 1.2, 0))
 								pHrp.AssemblyLinearVelocity = hull.AssemblyLinearVelocity
 								pHrp.AssemblyAngularVelocity = Vector3.zero
-								local sw = s:FindFirstChild("SeatWeld")
-								if not sw then
-									s:Sit(occ)
-								end
+								s:Sit(occ)
 							end
 						end
 					end

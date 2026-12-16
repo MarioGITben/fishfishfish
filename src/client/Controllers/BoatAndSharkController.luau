@@ -33,8 +33,8 @@ local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 local BoatBuilder = require(Shared.Util.BoatBuilder)
 local HarborPropBuilder = require(Shared.Util.HarborPropBuilder)
 local VoxelFishEngine = require(Shared.Util.VoxelFishEngine)
-local GreatWhiteShark = require(Shared.Util.FishModels.GreatWhiteShark)
-local MessinaHammerhead = require(Shared.Util.FishModels.MessinaHammerhead)
+local SharkModelBuilder = require(Shared.Util.SharkModelBuilder)
+local SharkNavigation = require(Shared.Util.SharkNavigation)
 
 local State = require(script.Parent.Parent.State)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
@@ -123,26 +123,35 @@ local hotSpotModel: Model? = nil
 local deepHotspotPositions: { Vector3 } = {}
 local deepHotspotModels: { Model } = {}
 local ambientSharks: { {
-	model: Model,
+	model: Model?,
 	swimRig: VoxelFishEngine.FastSwimRig?,
 	wakeTrail: Trail?,
+	glowLights: { PointLight }?,
+	species: string,
+	scale: number,
+	swimFreqMult: number,
 	center: Vector3,
 	radius: number,
 	speed: number,
 	angle: number,
+	parked: boolean,
 } } = {}
 
--- Dynamic Open-Water Stalker Great White Shark:
--- Emerges behind boats sailing far from Harbor (>= 420m), TAILGATES their wake while moving forward,
--- executes a fluid predatory FLANKING bank-turn sidestep whenever the player reverses/pulls back the boat (never flips backwards or clips the stern!),
--- transitions smoothly into menacing CIRCLING when the boat stops, dives away near Harbor/islands, and lunges out of orbit on SharkWarning!
+-- Dynamic Regional Open-Water Stalker Shark (GreatWhite / MessinaHammerhead / TigerShark / BullShark / AbyssalMako):
+-- Emerges behind boats sailing in open sea (>= 420m from Harbor, strictly outside safe island waters),
+-- TAILGATES their wake (velocity-compensated for fast boosted boats!), FLANKS smoothly on reverse, CIRCLES stopped boats,
+-- and DIVES AWAY along the outward island normal if either the boat or shark approaches ANY island shoreline/cliff!
 type StalkerStateName = "Hidden" | "Emerging" | "Tailgating" | "Flanking" | "Circling" | "Diving"
 local stalker = {
 	state = "Hidden" :: StalkerStateName,
+	species = "GreatWhite",
+	swimFreqMult = 1.0,
 	model = nil :: Model?,
 	swimRig = nil :: VoxelFishEngine.FastSwimRig?,
+	glowLights = nil :: { PointLight }?,
 	pos = Vector3.zero,
 	heading = Vector3.new(0, 0, -1),
+	diveAwayDir = nil :: Vector3?,
 	orbitAngle = 0,
 	circleElapsed = 0,
 	flankSide = 1,
@@ -214,6 +223,8 @@ local function clearStalkerShark(cooldownSec: number?)
 	end
 	stalker.model = nil
 	stalker.swimRig = nil
+	stalker.glowLights = nil
+	stalker.diveAwayDir = nil
 	stalker.state = "Hidden"
 	stalker.circleElapsed = 0
 	if cooldownSec and cooldownSec > 0 then
@@ -221,7 +232,28 @@ local function clearStalkerShark(cooldownSec: number?)
 	end
 end
 
-local function attachWaterlineWake(sharkModel: Model, scale: number): Trail?
+local function collectSharkLights(model: Model): { PointLight }
+	local out: { PointLight } = {}
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("PointLight") then
+			table.insert(out, d)
+		end
+	end
+	return out
+end
+
+local function setSharkLightsEnabled(lights: { PointLight }?, enabled: boolean)
+	if not lights then
+		return
+	end
+	for _, pl in ipairs(lights) do
+		if pl.Parent and pl.Enabled ~= enabled then
+			pl.Enabled = enabled
+		end
+	end
+end
+
+local function attachWaterlineWake(sharkModel: Model, scale: number, colorA: Color3?, colorB: Color3?): Trail?
 	local core = sharkModel.PrimaryPart
 	if not core then
 		return nil
@@ -240,7 +272,7 @@ local function attachWaterlineWake(sharkModel: Model, scale: number): Trail?
 	trail.Name = "SharkFoamWake"
 	trail.Attachment0 = a0
 	trail.Attachment1 = a1
-	trail.Color = ColorSequence.new(Color3.fromRGB(228, 248, 255), Color3.fromRGB(82, 206, 244))
+	trail.Color = ColorSequence.new(colorA or Color3.fromRGB(228, 248, 255), colorB or Color3.fromRGB(82, 206, 244))
 	trail.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.32),
 		NumberSequenceKeypoint.new(1, 1),
@@ -254,45 +286,25 @@ local function attachWaterlineWake(sharkModel: Model, scale: number): Trail?
 end
 
 local function spawnAmbientSharks()
-	-- Spread full armored stud-voxel Great White Sharks patrolling the Deep Ocean toward Coral Bay & Mythic Zone!
-	-- Seated at Y = -0.45 so their tall cyan-veined dorsal fin slices cleanly above the unified Y=+0.32 waves while their glowing body shows below!
-	local orbits = {
-		{ center = Vector3.new(-320, -0.45, 190), radius = 28, speed = 0.58, angle = 0 },
-		{ center = Vector3.new(-150, -0.45, 290), radius = 34, speed = -0.52, angle = 1.5 },
-		{ center = Vector3.new(-40,  -0.45, 420), radius = 32, speed = 0.60, angle = 3.1 },
-		{ center = Vector3.new(-260, -0.45, 480), radius = 30, speed = -0.55, angle = 4.6 },
-		{ center = Vector3.new(-160, -0.45, -240), radius = 36, speed = 0.50, angle = 2.0 },
-		{ center = Vector3.new(310,  -0.45, 160), radius = 34, speed = -0.54, angle = 0.8 },
-		{ center = Vector3.new(-520, -0.45, 80),  radius = 34, speed = 0.54, angle = 3.9 },
-		-- 2 Mythic Zone perimeter sentinel sharks
-		{ center = Vector3.new(95,   -0.45, 625), radius = 32, speed = 0.56, angle = 1.1 },
-		{ center = Vector3.new(305,  -0.45, 665), radius = 34, speed = -0.54, angle = 4.2 },
-		-- 4 Far Deep-Sea patrol sharks (R ~ 1,500 studs in N, E, W, Far-S!)
-		{ center = Vector3.new(-134, -0.45, -1520), radius = 42, speed = 0.50, angle = 0.4 },
-		{ center = Vector3.new(1420, -0.45, 40),    radius = 42, speed = -0.52, angle = 2.1 },
-		{ center = Vector3.new(-1680,-0.45, -60),   radius = 42, speed = 0.52, angle = 3.7 },
-		{ center = Vector3.new(-120, -0.45, 1520),  radius = 42, speed = -0.50, angle = 5.0 },
-		-- 4 Messina Straits Mediterranean Hammerhead Sharks patrolling the trench & channels!
-		{ center = Vector3.new(3850, -0.45, -4020), radius = 48, speed = 0.56, angle = 0.6, species = "MessinaHammerhead" },
-		{ center = Vector3.new(4180, -0.45, -4320), radius = 52, speed = -0.54, angle = 2.4, species = "MessinaHammerhead" },
-		{ center = Vector3.new(4520, -0.45, -4120), radius = 46, speed = 0.58, angle = 4.1, species = "MessinaHammerhead" },
-		{ center = Vector3.new(4020, -0.45, -4680), radius = 50, speed = -0.52, angle = 5.3, species = "MessinaHammerhead" },
-	}
-	for i, orb in ipairs(orbits) do
-		local isHammerhead = (orb :: any).species == "MessinaHammerhead"
-		local shark = if isHammerhead then MessinaHammerhead.buildOceanShark(1.05, false) else GreatWhiteShark.buildOceanShark(1.0, false)
-		shark.Name = (if isHammerhead then "AmbientHammerhead_" else "AmbientGreatWhite_") .. tostring(i)
-		local swimRig = VoxelFishEngine.rigForFastSwimming(shark)
-		local wakeTrail = attachWaterlineWake(shark, 1.0)
-		shark.Parent = fxFolder
+	-- Lazy proximity-streamed regional patrol sharks across all 5 predator territories:
+	-- GreatWhite (Open Ocean), MessinaHammerhead (Messina Trench), TigerShark (El Nido channels),
+	-- BullShark (Trading Island & South outer belt), and AbyssalMako (Far Deep Ocean)!
+	-- Far sharks stay parked (Parent = nil) until the camera enters perfSpec.sharkCullDist + 100 studs!
+	for _, orb in ipairs(SharkNavigation.AMBIENT_SHARK_ORBITS) do
+		local meta = SharkModelBuilder.getMetadata(orb.species)
 		table.insert(ambientSharks, {
-			model = shark,
-			swimRig = swimRig,
-			wakeTrail = wakeTrail,
+			model = nil,
+			swimRig = nil,
+			wakeTrail = nil,
+			glowLights = nil,
+			species = orb.species,
+			scale = meta.patrolScale,
+			swimFreqMult = meta.swimFreqMult,
 			center = orb.center,
 			radius = orb.radius,
 			speed = orb.speed,
 			angle = orb.angle,
+			parked = true,
 		})
 	end
 
@@ -303,14 +315,42 @@ local function spawnAmbientSharks()
 		local perfTier = PerfConfig.getTier(localPlayer)
 		local perfSpec = PerfConfig.getSpec(perfTier)
 		local maxSharkDist = perfSpec.sharkCullDist
+		local spawnDist = maxSharkDist + 90
+		local parkDist = maxSharkDist + 165
 		local maxWakeDist = if perfTier >= 2 then 0 elseif perfTier == 1 then 120 else 180
+		local allowSharkGlow = (perfTier < 2)
 		local cam = workspace.CurrentCamera
 		local camPos = if cam then cam.CFrame.Position else nil
 		local vpSize = if cam then cam.ViewportSize else Vector2.zero
 
 		for idx, s in ipairs(ambientSharks) do
-			if s.model.Parent then
-				local dist = if camPos then (camPos - s.center).Magnitude else 0
+			local dist = if camPos then (camPos - s.center).Magnitude else math.huge
+
+			-- Lazy proximity streaming: park distant sharks out of Workspace so 27 regional sharks cost zero GPU afar!
+			if dist > parkDist then
+				if s.model and not s.parked then
+					s.model.Parent = nil
+					s.parked = true
+				end
+				continue
+			elseif dist <= spawnDist and (not s.model or s.parked) then
+				if not s.model then
+					local meta = SharkModelBuilder.getMetadata(s.species)
+					local built = SharkModelBuilder.build(s.species, s.scale)
+					built.Name = "Ambient_" .. s.species .. "_" .. tostring(idx)
+					s.model = built
+					s.swimRig = VoxelFishEngine.rigForFastSwimming(built)
+					s.wakeTrail = attachWaterlineWake(built, s.scale, meta.wakeColorA, meta.wakeColorB)
+					s.glowLights = collectSharkLights(built)
+				end
+				if s.model and s.parked then
+					s.model.Parent = fxFolder
+					s.parked = false
+				end
+			end
+
+			if s.model and not s.parked and s.model.Parent then
+				setSharkLightsEnabled(s.glowLights, allowSharkGlow and dist <= maxSharkDist)
 				if dist > maxSharkDist then
 					if s.wakeTrail and s.wakeTrail.Enabled then
 						s.wakeTrail.Enabled = false
@@ -323,7 +363,7 @@ local function spawnAmbientSharks()
 						s.wakeTrail.Enabled = wantWake
 					end
 				end
-				local stepDiv = if perfTier >= 2 then 4 elseif perfTier == 1 then 3 elseif dist > 140 then 3 else 1
+				local stepDiv = if perfTier >= 3 then 4 elseif perfTier == 2 then 3 elseif perfTier == 1 then 2 elseif dist > 150 then 2 else 1
 				if ((sharkFrame + idx) % stepDiv) ~= 0 then
 					continue
 				end
@@ -345,14 +385,14 @@ local function spawnAmbientSharks()
 				local bankRoll = (if s.speed > 0 then -1 else 1) * math.rad(6)
 				local cf = CFrame.lookAt(pos, Vector3.new(nx, bobY, nz)) * CFrame.Angles(0, swayYaw, bankRoll)
 				if s.swimRig then
-					VoxelFishEngine.stepFastSwim(s.swimRig, cf, tNow, idx, 6.0, math.rad(18), false)
+					VoxelFishEngine.stepFastSwim(s.swimRig, cf, tNow, idx, 6.0 * s.swimFreqMult, math.rad(18), false)
 				else
 					s.model:PivotTo(cf)
 				end
 			end
 		end
 
-		-- Dynamic Open-Water Stalker Great White Shark (Emerges -> Tailgates wake -> Circles stopped boat -> Dives!)
+		-- Dynamic Regional Open-Water Stalker Shark (Terrain- & Island-Aware! Never follows or dives through islands!)
 		local char = localPlayer.Character
 		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 		local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
@@ -362,66 +402,109 @@ local function spawnAmbientSharks()
 		local activeBoat = if hrp and onBoatNow then findPlayerActiveBoat(hrp.Position) else nil
 		local boatHull = if activeBoat then activeBoat.PrimaryPart else nil
 		local shouldStalk = false
+		local boatNearIslandNorm: Vector3? = nil
 		if boatHull then
 			local distHarbor = ZonesConfig.distanceFromHarbor(boatHull.Position)
-			local outsideIslands = not ZonesConfig.isInsideIslandExclusion(boatHull.Position)
+			local safeIsland = SharkNavigation.isInSafeIslandWater(boatHull.Position)
+			local nearLand, landNorm = SharkNavigation.isOverIslandLand(boatHull.Position, 36)
+			boatNearIslandNorm = landNorm
 			local threshold = if stalker.state == "Hidden" then STALKER_ENGAGE_DIST else STALKER_DISENGAGE_DIST
-			shouldStalk = outsideIslands and distHarbor >= threshold
+			shouldStalk = (not safeIsland) and (not nearLand) and distHarbor >= threshold
 		end
 
 		if stalker.state == "Hidden" then
 			if shouldStalk and boatHull and tNow >= stalker.cooldownUntil then
-				local shark = GreatWhiteShark.buildOceanShark(1.18, false)
-				shark.Name = "StalkerGreatWhite"
-				local sr = VoxelFishEngine.rigForFastSwimming(shark)
-				attachWaterlineWake(shark, 1.18)
-				shark.Parent = fxFolder
-
 				local fwd = Vector3.new(boatHull.CFrame.LookVector.X, 0, boatHull.CFrame.LookVector.Z)
 				if fwd.Magnitude < 0.01 then fwd = Vector3.new(0, 0, -1) else fwd = fwd.Unit end
 				local trailDist = boatHull.Size.Z * 0.5 + 16.5
 				local startP = Vector3.new(boatHull.Position.X, -7.8, boatHull.Position.Z) - fwd * trailDist
-				stalker.model = shark
-				stalker.swimRig = sr
-				stalker.pos = startP
-				stalker.heading = fwd
-				stalker.emergeY = -7.8
-				stalker.circleElapsed = 0
-				stalker.state = "Emerging"
-				shark:PivotTo(CFrame.lookAt(startP, startP + fwd))
-				workspace:SetAttribute("_ClientStalkerSharkState", "Emerging")
 
-				if (tNow - stalker.lastTailgateToast) > 45 then
-					stalker.lastTailgateToast = tNow
-					ToastQueue.push({
-						text = "🦈 A Great White Shark is stalking your wake — stay on board!",
-						color = Palette.Colors.DangerAlert,
-						duration = 3.2,
-						channel = "Center",
-						priority = "High",
-						mergeKey = "StalkerSharkTailgate",
-					})
+				-- Never spawn Stalker Shark inside an island or behind a cliff!
+				local startBlocked = SharkNavigation.isOverIslandLand(startP, 24)
+					or SharkNavigation.isInSafeIslandWater(startP)
+					or not SharkNavigation.hasClearWaterPath(startP, boatHull.Position)
+				if not startBlocked then
+					local species = SharkNavigation.resolveSharkSpecies(boatHull.Position)
+					local meta = SharkModelBuilder.getMetadata(species)
+					local shark = SharkModelBuilder.build(species, meta.stalkerScale)
+					shark.Name = "Stalker_" .. species
+					local sr = VoxelFishEngine.rigForFastSwimming(shark)
+					local wake = attachWaterlineWake(shark, meta.stalkerScale, meta.wakeColorA, meta.wakeColorB)
+					if wake and perfTier >= 2 then
+						wake.Enabled = false
+					end
+					local sLights = collectSharkLights(shark)
+					setSharkLightsEnabled(sLights, allowSharkGlow)
+					shark.Parent = fxFolder
+
+					stalker.species = species
+					stalker.swimFreqMult = meta.swimFreqMult
+					stalker.model = shark
+					stalker.swimRig = sr
+					stalker.glowLights = sLights
+					stalker.pos = startP
+					stalker.heading = fwd
+					stalker.diveAwayDir = nil
+					stalker.emergeY = -7.8
+					stalker.circleElapsed = 0
+					stalker.state = "Emerging"
+					shark:PivotTo(CFrame.lookAt(startP, startP + fwd))
+					workspace:SetAttribute("_ClientStalkerSharkState", "Emerging")
+
+					if (tNow - stalker.lastTailgateToast) > 45 then
+						stalker.lastTailgateToast = tNow
+						ToastQueue.push({
+							text = meta.stalkerToast,
+							color = Palette.Colors.DangerAlert,
+							duration = 3.2,
+							channel = "Center",
+							priority = "High",
+							mergeKey = "StalkerSharkTailgate",
+						})
+					end
 				end
 			end
 		elseif stalker.model and stalker.model.Parent then
+			setSharkLightsEnabled(stalker.glowLights, allowSharkGlow)
 			local safeDt = math.min(dt, 0.05)
-			if not shouldStalk and stalker.state ~= "Diving" then
-				stalker.state = "Diving"
-				workspace:SetAttribute("_ClientStalkerSharkState", "Diving")
+
+			-- Continuous island & cliff obstacle guard on the SHARK'S OWN position + 26-stud lookahead raycast!
+			if stalker.state ~= "Diving" then
+				local sharkOverLand, sharkLandNorm = SharkNavigation.isOverIslandLand(stalker.pos, 24)
+				local sharkInSafe = SharkNavigation.isInSafeIslandWater(stalker.pos)
+				local rayBlocked, rayNorm = false, nil :: Vector3?
+				if (sharkFrame % 3) == 0 then
+					rayBlocked, rayNorm = SharkNavigation.raycastWaterObstacle(stalker.pos, stalker.heading, 26)
+				end
+				if (not shouldStalk) or sharkOverLand or sharkInSafe or rayBlocked then
+					stalker.state = "Diving"
+					stalker.diveAwayDir = sharkLandNorm or rayNorm or boatNearIslandNorm or (-stalker.heading)
+					workspace:SetAttribute("_ClientStalkerSharkState", "Diving")
+				end
 			end
 
 			if stalker.state == "Diving" then
-				stalker.emergeY -= safeDt * 6.5
-				local nextPos = stalker.pos + stalker.heading * (safeDt * 18)
-				stalker.pos = Vector3.new(nextPos.X, stalker.emergeY, nextPos.Z)
-				local cf = CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(math.rad(-22), 0, 0)
+				-- Turn smoothly AWAY from any island/cliff along diveAwayDir while plunging into deep water (never dive into land!)
+				stalker.emergeY -= safeDt * 7.2
+				local awayDir = stalker.diveAwayDir or stalker.heading
+				local nextH, turnRate = steerHeadingSmooth(stalker.heading, awayDir, 4.4, safeDt)
+				stalker.heading = nextH
+				stalker.bankRoll += (math.clamp(-turnRate * 0.22, -math.rad(22), math.rad(22)) - stalker.bankRoll) * math.min(1, safeDt * 6.0)
+				local stepPos = stalker.pos + stalker.heading * (safeDt * 20)
+				-- Never step further into an island AABB even while submerging
+				local stillLand, pushN = SharkNavigation.isOverIslandLand(stepPos, 18)
+				if stillLand and pushN then
+					stepPos = stalker.pos + pushN * (safeDt * 18)
+				end
+				stalker.pos = Vector3.new(stepPos.X, stalker.emergeY, stepPos.Z)
+				local cf = CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(math.rad(-24), 0, stalker.bankRoll)
 				if stalker.swimRig then
-					VoxelFishEngine.stepFastSwim(stalker.swimRig, cf, tNow, 0, 6.5, math.rad(16), false)
+					VoxelFishEngine.stepFastSwim(stalker.swimRig, cf, tNow, 0, 6.8 * stalker.swimFreqMult, math.rad(18), false)
 				else
 					stalker.model:PivotTo(cf)
 				end
 				if stalker.emergeY <= -10.5 then
-					clearStalkerShark(2.0)
+					clearStalkerShark(2.5)
 					workspace:SetAttribute("_ClientStalkerSharkState", "Hidden")
 				end
 			elseif boatHull then
@@ -437,7 +520,7 @@ local function spawnAmbientSharks()
 				local boatHalfW = math.max(3.5, boatHull.Size.X * 0.5)
 				local boatHalfL = math.max(6.0, boatHull.Size.Z * 0.5)
 
-				-- Prevent shark from ever clipping inside the hull footprint when reversing or tight-circling
+				-- Prevent shark from ever clipping inside the hull footprint OR brushing an island shore
 				local function clampOutsideHull(candPos: Vector3): Vector3
 					local rel = Vector3.new(candPos.X - bPos.X, 0, candPos.Z - bPos.Z)
 					local locX = rel:Dot(bRight)
@@ -445,27 +528,34 @@ local function spawnAmbientSharks()
 					local minX = boatHalfW + 6.8
 					local minZ = boatHalfL + 7.2
 					local normSq = (locX / minX) ^ 2 + (locZ / minZ) ^ 2
+					local outPos = candPos
 					if normSq < 1.0 then
 						local pushScale = 1.0 / math.max(0.15, math.sqrt(normSq))
 						locX *= pushScale
 						locZ *= pushScale
-						return Vector3.new(bPos.X + bRight.X * locX + bFwd.X * locZ, candPos.Y, bPos.Z + bRight.Z * locX + bFwd.Z * locZ)
+						outPos = Vector3.new(bPos.X + bRight.X * locX + bFwd.X * locZ, candPos.Y, bPos.Z + bRight.Z * locX + bFwd.Z * locZ)
 					end
-					return candPos
+					local hitLand, landNorm = SharkNavigation.isOverIslandLand(outPos, 24)
+					if hitLand and landNorm then
+						outPos = Vector3.new(outPos.X + landNorm.X * 6.0, outPos.Y, outPos.Z + landNorm.Z * 6.0)
+					end
+					return outPos
 				end
 
 				if stalker.state == "Emerging" then
 					stalker.emergeY = math.min(-0.45, stalker.emergeY + safeDt * 5.8)
 					local trailDist = boatHalfL + 15.0
 					local targetXZ = Vector3.new(bPos.X, stalker.emergeY, bPos.Z) - bFwd * trailDist
-					stalker.pos = stalker.pos:Lerp(targetXZ, math.min(1, safeDt * 3.8))
+					-- Velocity-compensated pursuit so fast boosted boats don't leave emerging shark rubberbanding behind
+					local advPos = stalker.pos + Vector3.new(bVel.X, 0, bVel.Z) * safeDt
+					stalker.pos = advPos:Lerp(targetXZ, math.min(1, safeDt * 4.5))
 					local nextH, turnRate = steerHeadingSmooth(stalker.heading, bFwd, 3.2, safeDt)
 					stalker.heading = nextH
 					stalker.bankRoll += (math.clamp(-turnRate * 0.24, -math.rad(20), math.rad(20)) - stalker.bankRoll) * math.min(1, safeDt * 6.0)
 					local risePitch = math.rad(14 * math.clamp((-0.45 - stalker.emergeY) / 7.0, 0, 1))
 					local cf = CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(risePitch, 0, stalker.bankRoll)
 					if stalker.swimRig then
-						VoxelFishEngine.stepFastSwim(stalker.swimRig, cf, tNow, 0, 7.8, math.rad(22), false)
+						VoxelFishEngine.stepFastSwim(stalker.swimRig, cf, tNow, 0, 7.8 * stalker.swimFreqMult, math.rad(22), false)
 					else
 						stalker.model:PivotTo(cf)
 					end
@@ -486,7 +576,6 @@ local function spawnAmbientSharks()
 					end
 				elseif stalker.state == "Tailgating" then
 					if isReversing then
-						-- Boat is pulling back / reversing toward the shark: peel out in a dramatic predatory Flanking bank-turn!
 						local relSide = Vector3.new(stalker.pos.X - bPos.X, 0, stalker.pos.Z - bPos.Z):Dot(bRight)
 						stalker.flankSide = if relSide >= 0 then 1 else -1
 						stalker.flankTimer = 0
@@ -513,12 +602,14 @@ local function spawnAmbientSharks()
 							})
 						end
 					else
-						local trailDist = boatHalfL + 13.5 + math.clamp(boatSpeed * 0.08, 0, 5.5)
+						local trailDist = boatHalfL + 13.5 + math.clamp(boatSpeed * 0.08, 0, 6.0)
 						local weave = math.sin(tNow * 1.65) * 2.8
 						local bobY = -0.45 + math.sin(tNow * 2.8) * 0.16
 						local targetPos = clampOutsideHull(Vector3.new(bPos.X, bobY, bPos.Z) - bFwd * trailDist + bRight * weave)
 						local prevPos = stalker.pos
-						stalker.pos = stalker.pos:Lerp(targetPos, math.min(1, safeDt * 4.4))
+						-- Velocity-compensated wake tracking: carries shark smoothly with fast boosted hulls instead of lagging backward!
+						local carriedPos = Vector3.new(stalker.pos.X + bVel.X * safeDt, bobY, stalker.pos.Z + bVel.Z * safeDt)
+						stalker.pos = carriedPos:Lerp(targetPos, math.min(1, safeDt * 5.2))
 						local moveDir = Vector3.new(stalker.pos.X - prevPos.X, 0, stalker.pos.Z - prevPos.Z)
 						local aimDir = if moveDir.Magnitude > 0.04 and moveDir:Dot(bFwd) > -0.2 then moveDir.Unit else bFwd
 						local nextH, turnRate = steerHeadingSmooth(stalker.heading, aimDir, 3.6, safeDt)
@@ -526,7 +617,7 @@ local function spawnAmbientSharks()
 						stalker.bankRoll += (math.clamp(-turnRate * 0.22, -math.rad(20), math.rad(20)) - stalker.bankRoll) * math.min(1, safeDt * 7.0)
 						local swayYaw = math.sin(tNow * 5.2) * math.rad(4.2)
 						local cf = CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(0, swayYaw, stalker.bankRoll)
-						local tailFreq = 7.4 + math.clamp(boatSpeed * 0.06, 0, 3.6)
+						local tailFreq = (7.4 + math.clamp(boatSpeed * 0.06, 0, 3.8)) * stalker.swimFreqMult
 						if stalker.swimRig then
 							VoxelFishEngine.stepFastSwim(stalker.swimRig, cf, tNow, 0, tailFreq, math.rad(24), false)
 						else
@@ -534,8 +625,6 @@ local function spawnAmbientSharks()
 						end
 					end
 				elseif stalker.state == "Flanking" then
-					-- Smooth sweeping predatory flank arc when the player pulls back / reverses the boat:
-					-- Shark banks sharply outward past the stern, glides along the beam, and NEVER flips backwards or clips!
 					stalker.flankTimer += safeDt
 					if signedBoatSpeed > 2.2 then
 						stalker.state = "Tailgating"
@@ -549,7 +638,7 @@ local function spawnAmbientSharks()
 						local sweepAlpha = math.clamp(stalker.flankTimer / 1.4, 0, 1)
 						local latOffset = boatHalfW + 11.2 + math.sin(tNow * 2.4) * 1.4
 						local alongOffset = -boatHalfL * 0.65 + sweepAlpha * (boatHalfL * 1.15)
-						local bobY = -0.32 + math.sin(tNow * 3.6) * 0.22 -- Dorsal fin cuts slightly higher in aggressive sidestep!
+						local bobY = -0.32 + math.sin(tNow * 3.6) * 0.22
 						local targetPos = clampOutsideHull(
 							Vector3.new(bPos.X, bobY, bPos.Z)
 								+ bRight * (stalker.flankSide * latOffset)
@@ -560,20 +649,18 @@ local function spawnAmbientSharks()
 						local nextH, turnRate = steerHeadingSmooth(stalker.heading, desiredDir, 3.4, safeDt)
 						stalker.heading = nextH
 
-						-- Swim smoothly forward along actual heading + gentle pull toward flank rail (zero backward sliding!)
 						local swimSpd = math.max(22, math.abs(signedBoatSpeed) * 1.35 + 14)
 						local stepPos = stalker.pos + stalker.heading * (swimSpd * safeDt)
 						stepPos = stepPos:Lerp(targetPos, math.min(1, safeDt * 2.8))
 						stalker.pos = clampOutsideHull(Vector3.new(stepPos.X, bobY, stepPos.Z))
 
-						-- Dramatic marine banking roll into the sidestep + slight aggressive pitch dip!
 						local targetBank = math.clamp(-turnRate * 0.28 + stalker.flankSide * math.rad(-14) * (1 - sweepAlpha * 0.5), -math.rad(26), math.rad(26))
 						stalker.bankRoll += (targetBank - stalker.bankRoll) * math.min(1, safeDt * 7.5)
 						local divePitch = math.rad(-5.5 * math.sin(sweepAlpha * math.pi))
 						local swayYaw = math.sin(tNow * 7.2) * math.rad(5.0)
 						local cf = CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(divePitch, swayYaw, stalker.bankRoll)
 						if stalker.swimRig then
-							VoxelFishEngine.stepFastSwim(stalker.swimRig, cf, tNow, 0, 11.4, math.rad(29), false)
+							VoxelFishEngine.stepFastSwim(stalker.swimRig, cf, tNow, 0, 11.4 * stalker.swimFreqMult, math.rad(29), false)
 						else
 							stalker.model:PivotTo(cf)
 						end
@@ -595,7 +682,6 @@ local function spawnAmbientSharks()
 						workspace:SetAttribute("_ClientStalkerSharkState", "Tailgating")
 					else
 						stalker.circleElapsed += safeDt
-						-- Gradually tighten circle as it prowls around the stopped boat!
 						local baseRad = math.max(boatHalfW, boatHalfL) + 9.0
 						local tightAlpha = math.clamp(stalker.circleElapsed / 10.0, 0, 1)
 						local radius = baseRad - tightAlpha * 4.2
@@ -614,7 +700,7 @@ local function spawnAmbientSharks()
 						local swayYaw = math.sin(tNow * 4.6) * math.rad(4.0)
 						local cf = CFrame.lookAt(stalker.pos, stalker.pos + stalker.heading) * CFrame.Angles(0, swayYaw, stalker.bankRoll)
 						if stalker.swimRig then
-							VoxelFishEngine.stepFastSwim(stalker.swimRig, cf, tNow, 0, 6.8, math.rad(20), false)
+							VoxelFishEngine.stepFastSwim(stalker.swimRig, cf, tNow, 0, 6.8 * stalker.swimFreqMult, math.rad(20), false)
 						else
 							stalker.model:PivotTo(cf)
 						end
@@ -770,52 +856,114 @@ local function spawnAmbientSharks()
 	end)
 end
 
--- Dramatic breaching Great White Shark attack animation with open toothed jaws, wake trail & live target homing!
--- If `startOrigin` is supplied (from an active circling/tailgating Stalker Shark), the shark lunges directly out of its orbit!
+-- LOS-validated & mid-charge-abortable breaching regional Shark attack animation:
+-- • Picks an unobstructed open-water approach via SharkNavigation.findClearAttackOrigin (NEVER spawns inside cliffs/islands!)
+-- • Every frame checks if the victim climbed onto land/boat/safe water OR if solid island geometry blocks the path;
+--   if blocked or escaped, immediately veers off & dives downward with a splash instead of swimming through land!
 local function animateSharkCharge(targetPos: Vector3, duration: number, startOrigin: Vector3?, species: string?)
-	local isHammerhead = (species == "MessinaHammerhead")
-	local shark = if isHammerhead
-		then MessinaHammerhead.buildOceanShark(1.30, true)
-		else GreatWhiteShark.buildOceanShark(1.25, true)
-	shark.Name = if isHammerhead then "ChargingHammerhead" else "ChargingGreatWhite"
+	local sp = species or SharkNavigation.resolveSharkSpecies(targetPos)
+	local lpChar = localPlayer.Character
+	local ignoreList: { Instance }? = if lpChar then { lpChar } else nil
+	local startPos = SharkNavigation.findClearAttackOrigin(targetPos, startOrigin, 26, ignoreList)
+	if not startPos then
+		-- Victim is boxed in by solid island land/cliffs — suppress clip-through attack cleanly!
+		return
+	end
+
+	local meta = SharkModelBuilder.getMetadata(sp)
+	local shark = SharkModelBuilder.build(sp, meta.chargeScale)
+	shark.Name = "Charging_" .. sp
 	local tailWag = VoxelFishEngine.captureTailWagState(shark)
-	attachWaterlineWake(shark, if isHammerhead then 1.30 else 1.25)
+	local wake = attachWaterlineWake(shark, meta.chargeScale, meta.wakeColorA, meta.wakeColorB)
+	local perfTier = PerfConfig.getTier(localPlayer)
+	if wake and perfTier >= 2 then
+		wake.Enabled = false
+	end
+	setSharkLightsEnabled(collectSharkLights(shark), perfTier < 2)
 	shark.Parent = fxFolder
 
-	local startPos = if startOrigin
-		then Vector3.new(startOrigin.X, -0.8, startOrigin.Z)
-		else Vector3.new(targetPos.X + 24, -1.2, targetPos.Z + 20)
 	local startTime = os.clock()
+	local curPos = startPos :: Vector3
+	local aborting = false
+	local abortStartAt = 0
+	local abortDir = Vector3.new(0, 0, -1)
 
 	local conn: RBXScriptConnection
-	conn = RunService.RenderStepped:Connect(function()
-		local t = math.clamp((os.clock() - startTime) / math.max(0.25, duration), 0, 1)
-		-- Track the victim's live position so swimming sideways can't dodge the jaws!
+	conn = RunService.RenderStepped:Connect(function(dt)
+		if not shark.Parent then
+			conn:Disconnect()
+			return
+		end
+		local safeDt = math.min(dt, 0.05)
+		local now = os.clock()
+		local t = math.clamp((now - startTime) / math.max(0.25, duration), 0, 1)
+
 		local liveChar = localPlayer.Character
 		local liveHrp = if liveChar then liveChar:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-		local aimXZ = if liveHrp then liveHrp.Position else targetPos
-		local endPos = Vector3.new(aimXZ.X, 0.9, aimXZ.Z)
+		local liveHum = if liveChar then liveChar:FindFirstChildOfClass("Humanoid") else nil
+		local escapedToSafety = false
+		if liveChar and liveHrp then
+			local onBoatNow = (liveChar:GetAttribute("OnBoat") == true) or (liveHum ~= nil and liveHum.SeatPart ~= nil)
+			local onLandNow = liveHrp.Position.Y >= 2.8
+				or (liveHum ~= nil and liveHum.FloorMaterial ~= Enum.Material.Air and liveHum.FloorMaterial ~= Enum.Material.Water and liveHrp.Position.Y >= 1.6)
+			if onBoatNow or onLandNow or SharkNavigation.isInSafeIslandWater(liveHrp.Position) or SharkNavigation.isPointInInlandWater(liveHrp.Position) then
+				escapedToSafety = true
+			end
+		end
 
-		if t >= 1 or not shark.Parent then
+		if not aborting then
+			local aimXZ = if liveHrp then liveHrp.Position else targetPos
+			local endPos = Vector3.new(aimXZ.X, 0.9, aimXZ.Z)
+			local toAim = Vector3.new(endPos.X - curPos.X, 0, endPos.Z - curPos.Z)
+			local hitObstacle, hitNorm = false, nil :: Vector3?
+			if toAim.Magnitude > 1.5 then
+				hitObstacle, hitNorm = SharkNavigation.raycastWaterObstacle(curPos, toAim, math.min(12, toAim.Magnitude), if liveChar then { liveChar } else nil)
+			end
+			local inIsland, landNorm = SharkNavigation.isOverIslandLand(curPos, 10)
+			if escapedToSafety or hitObstacle or inIsland then
+				aborting = true
+				abortStartAt = now
+				abortDir = landNorm or hitNorm or (if toAim.Magnitude > 0.1 then -toAim.Unit else Vector3.new(0, 0, -1))
+				EffectsController.spawnSplash(Vector3.new(curPos.X, 0.5, curPos.Z), 1.8)
+			else
+				if t >= 1 then
+					conn:Disconnect()
+					EffectsController.spawnSplash(endPos, 3.0)
+					if shark.Parent then
+						shark:Destroy()
+					end
+					return
+				end
+				local ease = t * t * (3 - 2 * t)
+				local pos = (startPos :: Vector3):Lerp(endPos, ease)
+				local breachY = if t > 0.65 then math.sin(((t - 0.65) / 0.35) * math.pi) * 2.4 else 0
+				pos = Vector3.new(pos.X, pos.Y + breachY, pos.Z)
+				curPos = pos
+				local pitchUp = if t > 0.62 then math.rad(((t - 0.62) / 0.38) * 28) else math.rad(-4)
+				local lookTarget = Vector3.new(endPos.X, pos.Y, endPos.Z)
+				if (lookTarget - pos).Magnitude > 0.05 then
+					shark:PivotTo(CFrame.lookAt(pos, lookTarget) * CFrame.Angles(pitchUp, 0, 0))
+				end
+				if tailWag then
+					VoxelFishEngine.applyTailWag(tailWag, math.sin(t * math.pi * 14 * meta.swimFreqMult) * math.rad(26))
+				end
+				return
+			end
+		end
+
+		-- Smoothly veer away from land & plunge underwater on abort!
+		local abortElapsed = now - abortStartAt
+		if abortElapsed >= 0.75 then
 			conn:Disconnect()
-			EffectsController.spawnSplash(endPos, 3.0)
 			if shark.Parent then
 				shark:Destroy()
 			end
 			return
 		end
-		-- Accelerate into the breach so the shark leaps jaw-first out of the waves at impact!
-		local ease = t * t * (3 - 2 * t)
-		local pos = startPos:Lerp(endPos, ease)
-		local breachY = if t > 0.65 then math.sin(((t - 0.65) / 0.35) * math.pi) * 2.4 else 0
-		pos = Vector3.new(pos.X, pos.Y + breachY, pos.Z)
-		local pitchUp = if t > 0.62 then math.rad(((t - 0.62) / 0.38) * 28) else math.rad(-4)
-		local lookTarget = Vector3.new(endPos.X, pos.Y, endPos.Z)
-		if (lookTarget - pos).Magnitude > 0.05 then
-			shark:PivotTo(CFrame.lookAt(pos, lookTarget) * CFrame.Angles(pitchUp, 0, 0))
-		end
+		curPos = Vector3.new(curPos.X + abortDir.X * safeDt * 22, curPos.Y - safeDt * 12, curPos.Z + abortDir.Z * safeDt * 22)
+		shark:PivotTo(CFrame.lookAt(curPos, curPos + abortDir) * CFrame.Angles(math.rad(-26), 0, math.rad(18)))
 		if tailWag then
-			VoxelFishEngine.applyTailWag(tailWag, math.sin(t * math.pi * 14) * math.rad(26))
+			VoxelFishEngine.applyTailWag(tailWag, math.sin(abortElapsed * 24) * math.rad(22))
 		end
 	end)
 end
@@ -3416,10 +3564,9 @@ function BoatAndSharkController.Init()
 	Net.get("SharkWarning").OnClientEvent:Connect(function(payload)
 		EffectsController.playSound("Bite")
 		local sp = if type(payload) == "table" and type(payload.species) == "string" then payload.species else "GreatWhite"
+		local meta = SharkModelBuilder.getMetadata(sp)
 		ToastQueue.push({
-			text = if sp == "MessinaHammerhead"
-				then "⚠ MESSINA HAMMERHEAD! Climb onto land or your boat!"
-				else "⚠ SHARK NEARBY! Step back to safe water!",
+			text = meta.warningToast,
 			color = Palette.Colors.DangerAlert,
 			duration = 2.0,
 			priority = "High",
@@ -3441,12 +3588,14 @@ function BoatAndSharkController.Init()
 			EffectsController.spawnSplash(payload.pos, 2.5)
 		end
 		local sp = if type(payload) == "table" and type(payload.species) == "string" then payload.species else "GreatWhite"
+		local meta = SharkModelBuilder.getMetadata(sp)
 		local rb = BoatsConfig.ById.Rowboat
 		showOneTimeSharkPopup(
 			"SharkBump",
-			if sp == "MessinaHammerhead" then "MESSINA HAMMERHEADS!" else "SHARKS IN DARK WATER!",
+			meta.bumpTitle,
 			string.format(
-				"That shark bumped you back to safety! Walk to the Harbor Shop to buy a %s (%s + %d Pearls) or stay on dry land.",
+				"That %s bumped you back to safety! Walk to the Harbor Shop to buy a %s (%s + %d Pearls) or stay on dry land.",
+				meta.displayName,
 				rb.displayName,
 				Format.money(rb.price),
 				rb.pearlCost
@@ -3461,11 +3610,12 @@ function BoatAndSharkController.Init()
 			EffectsController.spawnSplash(payload.pos, 3.0)
 		end
 		local sp = if type(payload) == "table" and type(payload.species) == "string" then payload.species else "GreatWhite"
+		local meta = SharkModelBuilder.getMetadata(sp)
 		task.delay(0.55, function()
 			showOneTimeSharkPopup(
 				"SharkChomp",
-				if sp == "MessinaHammerhead" then "CHOMP! BITTEN BY A MESSINA HAMMERHEAD!" else "CHOMP! EATEN BY A SHARK!",
-				"Zero coins or fish lost! Stay aboard your Boat or climb onto Harbor/Messina islands to stay safe."
+				meta.chompTitle,
+				"Zero coins or fish lost! Stay aboard your Boat or climb onto island beaches, harbors, or lagoons to stay safe."
 			)
 		end)
 	end)

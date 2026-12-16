@@ -332,10 +332,12 @@ local function playUiClick()
 		return
 	end
 	local now = os.clock()
-	if (now - lastUiClickAt) < 0.04 then
+	local globalLast = tonumber(SoundService:GetAttribute("_HarborLastUiClickAt")) or 0
+	if (now - lastUiClickAt) < 0.09 or (now - globalLast) < 0.09 then
 		return
 	end
 	lastUiClickAt = now
+	SoundService:SetAttribute("_HarborLastUiClickAt", now)
 	ensureUiSfxPools()
 	if #uiClickVoices == 0 then
 		return
@@ -955,10 +957,10 @@ function ChunkyUI.createGlossyButton(props: {
 		local cb = props.onClick
 		local silentClick = props.silentClick == true
 		btn.Activated:Connect(function()
+			cb()
 			if not silentClick then
 				playUiClick()
 			end
-			cb()
 		end)
 	end
 
@@ -1369,8 +1371,8 @@ function ChunkyUI.createIconTile(props: {
 		end
 	end)
 	btn.Activated:Connect(function()
-		playUiClick()
 		props.onClick()
+		playUiClick()
 	end)
 
 	return btn, titleLbl, badge
@@ -1505,8 +1507,8 @@ function ChunkyUI.createBannerButton(props: {
 		botEdge.Visible = true
 	end)
 	btn.Activated:Connect(function()
-		playUiClick()
 		props.onClick()
+		playUiClick()
 	end)
 
 	return btn, titleLbl, badge
@@ -1585,8 +1587,8 @@ function ChunkyUI.createDetachedTab(props: {
 		TweenService:Create(uiScale, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
 	end)
 	btn.Activated:Connect(function()
-		playUiClick()
 		props.onClick()
+		playUiClick()
 	end)
 
 	return btn
@@ -2597,10 +2599,10 @@ function ChunkyUI.createGlassButton(props: {
 		local cb = props.onClick
 		local silentClick = props.silentClick == true
 		btn.Activated:Connect(function()
+			cb()
 			if not silentClick then
 				playUiClick()
 			end
-			cb()
 		end)
 	end
 
@@ -2763,8 +2765,8 @@ function ChunkyUI.createGlassDockTile(props: {
 		end
 	end)
 	btn.Activated:Connect(function()
-		playUiClick()
 		props.onClick()
+		playUiClick()
 	end)
 
 	return btn, titleLbl, badge
@@ -3234,8 +3236,8 @@ function ChunkyUI.createModalCard(props: {
 		if props.onClick then
 			local cb = props.onClick
 			btn.Activated:Connect(function()
-				playUiClick()
 				cb()
+				playUiClick()
 			end)
 		end
 		inst = btn
@@ -3339,8 +3341,8 @@ function ChunkyUI.createLeftNavTab(props: {
 	})
 
 	btn.Activated:Connect(function()
-		playUiClick()
 		props.onClick()
+		playUiClick()
 	end)
 
 	local function setActive(active: boolean)
@@ -3657,10 +3659,10 @@ function ChunkyUI.createActionButton(props: {
 		end
 	end)
 	btn.Activated:Connect(function()
-		playUiClick()
 		if props.onClick then
 			props.onClick()
 		end
+		playUiClick()
 	end)
 
 	return btn, lbl

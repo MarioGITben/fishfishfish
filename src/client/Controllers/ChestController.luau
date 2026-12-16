@@ -841,7 +841,6 @@ function ChestController.Init()
 		parent = upgStrip,
 		zIndex = 29,
 		onClick = function()
-			EffectsController.playSound("Click")
 			Net.get("UpgradeChest"):FireServer()
 		end,
 	})
@@ -888,7 +887,6 @@ function ChestController.Init()
 		parent = actionStrip,
 		zIndex = 27,
 		onClick = function()
-			EffectsController.playSound("Click")
 			Net.get("ChestWithdraw"):FireServer("FillBag")
 		end,
 	})
@@ -902,7 +900,6 @@ function ChestController.Init()
 		parent = actionStrip,
 		zIndex = 27,
 		onClick = function()
-			EffectsController.playSound("Click")
 			Net.get("ChestStockMarket"):FireServer()
 		end,
 	})
@@ -916,7 +913,6 @@ function ChestController.Init()
 		parent = actionStrip,
 		zIndex = 27,
 		onClick = function()
-			EffectsController.playSound("Click")
 			Net.get("ChestDeposit"):FireServer("AllUnlocked")
 		end,
 	})
@@ -962,7 +958,7 @@ function ChestController.Init()
 			proxyText = true,
 		})
 		btn.Activated:Connect(function()
-			EffectsController.playSound("Click")
+			EffectsController.playSound("TabSwitch")
 			onClick()
 		end)
 		return btn

@@ -510,6 +510,17 @@ export type PlaySoundOpts = {
 	volumeScale: number?,
 }
 
+-- Unified UI click/tab/toggle sound group: shares _HarborLastUiClickAt debounce with ChunkyUI.playUiClick()
+-- so clicking any tab, card, or toggle button NEVER plays double click SFX!
+local UI_CLICK_GROUP: { [string]: boolean } = {
+	UiClick = true,
+	TabSwitch = true,
+	ToggleOn = true,
+	ToggleOff = true,
+	SettingsOn = true,
+	SettingsOff = true,
+}
+
 function EffectsController.playSound(key: string, opts: PlaySoundOpts?)
 	if isMuted then
 		return
@@ -519,6 +530,13 @@ function EffectsController.playSound(key: string, opts: PlaySoundOpts?)
 		return
 	end
 	local now = os.clock()
+	if UI_CLICK_GROUP[key] then
+		local globalLast = tonumber(SoundService:GetAttribute("_HarborLastUiClickAt")) or 0
+		if (now - globalLast) < 0.09 then
+			return
+		end
+		SoundService:SetAttribute("_HarborLastUiClickAt", now)
+	end
 	local gap = def.minGap or 0
 	if gap > 0 and (now - (sfxLastPlayedAt[key] or 0)) < gap then
 		return

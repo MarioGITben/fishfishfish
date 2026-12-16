@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local IslandRegistry = require(Shared.Config.IslandRegistry)
+local IslandWaterBuilder = require(Shared.Util.PropModels.IslandWaterBuilder)
 
 local DataService = require(script.Parent.DataService)
 local FishingService = require(script.Parent.FishingService)
@@ -60,6 +61,9 @@ function IslandZoneService.Init()
 end
 
 function IslandZoneService.Start()
+	-- Upgrade inland & sanctuary island water bodies to realistic shimmering Terrain Water / translucent flows (chunked, idempotent!)
+	task.spawn(IslandWaterBuilder.ensureAll)
+
 	-- Server-authoritative exploration discovery loop (1.5s interval, zero client spoofing!)
 	task.spawn(function()
 		while true do

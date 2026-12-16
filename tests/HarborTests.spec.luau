@@ -3653,6 +3653,90 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		end
 	end)
 
+	test("Modular Ocean Sharks, SharkNavigation Anti-Island Guards, Quest Clarity & IslandWaterBuilder", function()
+		local SharkModelBuilder = require(Shared.Util.SharkModelBuilder)
+		local SharkNavigation = require(Shared.Util.SharkNavigation)
+		local IslandWaterBuilder = require(Shared.Util.PropModels.IslandWaterBuilder)
+
+		-- 1. All 5 ocean predator species build cleanly via SharkModelBuilder (0 Studs, 0 Highlights, 25..450 parts, >= 8 studs)
+		local expectedSpecies = { "GreatWhite", "MessinaHammerhead", "TigerShark", "BullShark", "AbyssalMako" }
+		for _, sp in ipairs(expectedSpecies) do
+			local mdl = SharkModelBuilder.build(sp, 1.0)
+			assert(mdl.PrimaryPart ~= nil and mdl:FindFirstChild("TailSegment") ~= nil, sp .. " missing PrimaryPart or TailSegment")
+			local _, sz = mdl:GetBoundingBox()
+			assert(sz.Z >= 8.0, sp .. " ocean shark must be >= 8.0 studs long, got " .. tostring(sz.Z))
+			local partCnt = 0
+			for _, d in ipairs(mdl:GetDescendants()) do
+				assert(not d:IsA("Highlight"), sp .. " must not include Highlight outline")
+				if d:IsA("BasePart") then
+					partCnt += 1
+					assert(d.TopSurface ~= Enum.SurfaceType.Studs and d.BottomSurface ~= Enum.SurfaceType.Studs, sp .. " leaked Studs")
+					assert(not d.CanCollide and not d.CanQuery and not d.CanTouch and not d.CastShadow, sp .. " decorative flags must be false")
+				end
+			end
+			assert(partCnt >= 25 and partCnt < 450, sp .. " part budget violated: " .. tostring(partCnt))
+			local meta = SharkModelBuilder.getMetadata(sp)
+			assert(meta.id == sp and #meta.warningToast > 0 and #meta.chompTitle > 0, sp .. " missing metadata")
+			mdl:Destroy()
+		end
+
+		-- 2. Catchable Fish Index count stays strictly at 53 species (ocean predators only!)
+		assert(#FishConfig.List == 53, "FishConfig.List must remain at 53 species, got " .. tostring(#FishConfig.List))
+
+		-- 3. SharkNavigation protects ALL island beaches, harbors, lagoons, and sub-islands from shark bites!
+		local safeSpots = {
+			{ "HarborBasin", Vector3.new(-134, 0.5, 0) },
+			{ "CoralBay", Vector3.new(-150, 0.5, 682) },
+			{ "MythicZone", Vector3.new(190, 0.5, 760) },
+			{ "TradingHarbor", Vector3.new(1864, 0.5, 2585) },
+			{ "TradingSpring", Vector3.new(1810, 2.4, 2667) },
+			{ "ElNidoSmallLagoon", Vector3.new(-3336, 0.5, -520) },
+			{ "ElNidoSecretLagoon", Vector3.new(-3540, 0.5, -503) },
+			{ "ElNidoMatinlocBeach", Vector3.new(-3096, 0.5, -1280) },
+			{ "ElNidoCadlaoShore", Vector3.new(-3196, 0.5, 93) },
+			{ "MessinaCapoPeloro", Vector3.new(3238, 0.5, -4089) },
+			{ "MessinaTownDock", Vector3.new(3745, 0.5, -3966) },
+			{ "MessinaCalabria", Vector3.new(5180, 0.5, -3100) },
+			{ "MessinaAeolian", Vector3.new(5580, 0.5, -5460) },
+		}
+		for _, spot in ipairs(safeSpots) do
+			assert(SharkNavigation.isInSafeIslandWater(spot[2]) == true, spot[1] .. " must be shark-safe island water")
+			assert(SharkService.isInSharkZone(spot[2]) == false, spot[1] .. " must NEVER trigger SharkService.isInSharkZone")
+		end
+
+		-- 4. Regional shark species resolver + outward land push normal
+		assert(SharkNavigation.resolveSharkSpecies(Vector3.new(4360, 0, -4240)) == "MessinaHammerhead", "Messina trench -> MessinaHammerhead")
+		assert(SharkNavigation.resolveSharkSpecies(Vector3.new(-2520, 0, -180)) == "TigerShark", "El Nido channel -> TigerShark")
+		assert(SharkNavigation.resolveSharkSpecies(Vector3.new(1860, 0, 2220)) == "BullShark", "Trading Island outer -> BullShark")
+		assert(SharkNavigation.resolveSharkSpecies(Vector3.new(-134, 0, -1580)) == "AbyssalMako", "Far Deep North -> AbyssalMako")
+		assert(SharkNavigation.resolveSharkSpecies(Vector3.new(-150, 0, 310)) == "GreatWhite", "Mid Ocean -> GreatWhite")
+
+		local overCadlao, pushNorm = SharkNavigation.isOverIslandLand(Vector3.new(-2715, 0, 90), 22)
+		assert(overCadlao == true and pushNorm ~= nil and pushNorm.X > 0.5, "East edge of Cadlao must push East (+X) away from land")
+
+		-- 5. Every ambient shark patrol orbit must stay 100% clear of every island landmass & safe lagoon!
+		assert(#SharkNavigation.AMBIENT_SHARK_ORBITS >= 25, "Expected >= 25 regional patrol orbits")
+		for idx, orb in ipairs(SharkNavigation.AMBIENT_SHARK_ORBITS) do
+			assert(
+				SharkNavigation.isOrbitClearOfIslands(orb.center, orb.radius, 16) == true,
+				string.format("Ambient shark orbit #%d (%s at %.0f,%.0f r=%.0f) clips an island!", idx, orb.species, orb.center.X, orb.center.Z, orb.radius)
+			)
+		end
+
+		-- 6. Quest clarity metadata & human-readable Step 1/2 / Step 2/2 sub-steps
+		for _, sq in ipairs(QuestConfig.StoryQuests) do
+			assert(type(sq.locationHint) == "string" and #sq.locationHint > 0, sq.id .. " missing locationHint")
+		end
+		for _, cq in ipairs(QuestConfig.CompanyQuests) do
+			assert(type(cq.locationHint) == "string" and #cq.locationHint > 0, cq.id .. " missing locationHint")
+		end
+		local sampleSubs = QuestConfig.getChapterSubSteps(QuestConfig.StoryQuests[1], { level = 1, acceptedChapters = {} }, true, false, true, false)
+		assert(#sampleSubs == 2 and sampleSubs[1].code == "Step 1/2" and sampleSubs[2].code == "Step 2/2", "Story sub-steps should use clear Step 1/2 & Step 2/2 labels")
+
+		-- 7. IslandWaterBuilder exports verified
+		assert(type(IslandWaterBuilder.ensureAll) == "function", "IslandWaterBuilder.ensureAll must exist")
+	end)
+
 	return {
 		passed = passed,
 		failed = failed,

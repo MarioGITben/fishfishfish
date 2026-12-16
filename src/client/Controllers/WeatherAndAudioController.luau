@@ -16,6 +16,8 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AudioConfig = require(Shared.Config.Audio)
 local WeatherConfig = require(Shared.Config.Weather)
+local ZonesConfig = require(Shared.Config.Zones)
+local IslandRegistry = require(Shared.Config.IslandRegistry)
 local PerfConfig = require(Shared.Config.PerfConfig)
 local WhirlpoolMath = require(Shared.Util.WhirlpoolMath)
 
@@ -35,6 +37,41 @@ function WeatherAndAudioController.skipTrack()
 end
 
 local BASE_OCEAN_COLOR = Color3.fromRGB(26, 148, 198)
+
+-- Biome-specific Terrain Water presets (zero extra parts; smoothly lerped as players sail between islands!)
+local BIOME_WATER_PRESETS: { [string]: { color: Color3, transparency: number, reflectance: number, waveMult: number } } = {
+	Harbor = { color = Color3.fromRGB(26, 148, 198), transparency = 0.42, reflectance = 0.88, waveMult = 1.0 },
+	CoralBay = { color = Color3.fromRGB(24, 194, 190), transparency = 0.52, reflectance = 0.90, waveMult = 0.72 },
+	MythicZone = { color = Color3.fromRGB(22, 134, 224), transparency = 0.48, reflectance = 0.92, waveMult = 0.76 },
+	MessinaStraits = { color = Color3.fromRGB(14, 72, 148), transparency = 0.34, reflectance = 0.86, waveMult = 1.15 },
+	ElNido = { color = Color3.fromRGB(18, 178, 166), transparency = 0.56, reflectance = 0.92, waveMult = 0.65 },
+	TradingIsland = { color = Color3.fromRGB(28, 172, 188), transparency = 0.48, reflectance = 0.88, waveMult = 0.68 },
+	DeepOcean = { color = Color3.fromRGB(16, 86, 156), transparency = 0.36, reflectance = 0.88, waveMult = 1.05 },
+}
+
+local function resolveWaterBiomeKey(pos: Vector3): string
+	local modZone = IslandRegistry.resolveIslandZoneAt(pos)
+	if modZone and BIOME_WATER_PRESETS[modZone] then
+		return modZone
+	end
+	-- Coral Bay Island region
+	if math.abs(pos.X - (-150)) <= 220 and math.abs(pos.Z - 682) <= 180 then
+		return "CoralBay"
+	end
+	-- Mythic Zone Island region
+	if math.abs(pos.X - 190) <= 190 and math.abs(pos.Z - 760) <= 190 then
+		return "MythicZone"
+	end
+	-- Straits of Messina region
+	local mc = ZonesConfig.MessinaStraits.Center
+	if math.abs(pos.X - mc.X) <= 2750 and math.abs(pos.Z - mc.Z) <= 2750 then
+		return "MessinaStraits"
+	end
+	if ZonesConfig.isDeepOceanPosition(pos) then
+		return "DeepOcean"
+	end
+	return "Harbor"
+end
 
 local function getPerfTier(): number
 	return PerfConfig.getTier(localPlayer)
@@ -980,26 +1017,33 @@ function WeatherAndAudioController.Init()
 		heavyRainShelterEq.HighGain = rainShelterEq.HighGain
 		heavyRainShelterEq.MidGain = rainShelterEq.MidGain
 
-		-- Realistic Terrain Water Wave Response (Calm Harbor -> Rolling Open Ocean -> Peak Messina Straits, scaling dynamically in Rain & Storm!)
+		-- Realistic 4-Tier PerfConfig + Per-Island Biome Terrain Water Response!
 		local terrain = workspace:FindFirstChildOfClass("Terrain")
 		if terrain then
-			local perfWaveScale = if tier >= 2 then 0.45 elseif tier == 1 then 0.78 else 1.0
-			local perfReflScale = if tier >= 2 then 0.35 elseif tier == 1 then 0.72 else 1.0
+			local perfSpec = PerfConfig.getSpec(tier)
+			local perfWaveScale = perfSpec.waterWaveScale
+			local perfReflScale = perfSpec.waterReflScale
+			local biomeKey = resolveWaterBiomeKey(samplePos)
+			local biomeSpec = BIOME_WATER_PRESETS[biomeKey] or BIOME_WATER_PRESETS.Harbor
+			local calmMask = math.clamp(oceanSample.pierCalmMask, 0.25, 1.0)
 			local _, tidalPhase = WhirlpoolMath.getTidalMultiplier(workspace:GetServerTimeNow())
 			local tidalBreath = (tidalPhase - 0.5) * 0.12
 			local openSeaBoost = seaOpen * (0.20 * weatherHMult)
 			local messinaWaveBoost = seaMessina * (0.26 * weatherHMult) + wpInt * 0.16
 			local speedBoost = (seaOpen * 5.5 + seaMessina * 7.0 + wpInt * 5.0) * weatherSMult
 
-			local targetWaveSize = math.clamp((wSpec.waveSize + openSeaBoost + messinaWaveBoost + tidalBreath) * perfWaveScale, 0.12, 0.95)
-			local targetWaveSpeed = math.clamp(wSpec.waveSpeed + speedBoost, 8.0, 30.0)
-			local targetRefl = math.clamp(0.88 * wSpec.reflectanceMult * perfReflScale, 0.25, 0.92)
-			local targetTrans = if wSpec.id == "Storm" then 0.32 elseif wSpec.id == "Rain" then 0.38 else 0.42
+			local rawWaveSize = (wSpec.waveSize + openSeaBoost + messinaWaveBoost + tidalBreath) * biomeSpec.waveMult * calmMask
+			local targetWaveSize = math.clamp(rawWaveSize * perfWaveScale, 0.08, 0.95)
+			local targetWaveSpeed = math.clamp((wSpec.waveSpeed + speedBoost) * (0.65 + 0.35 * calmMask), 6.0, 30.0)
+			local targetRefl = math.clamp(biomeSpec.reflectance * wSpec.reflectanceMult * perfReflScale, 0.22, 0.92)
+			local weatherTransPenalty = if wSpec.id == "Storm" then -0.10 elseif wSpec.id == "Rain" then -0.05 else 0
+			local targetTrans = math.clamp(biomeSpec.transparency + weatherTransPenalty, 0.26, 0.62)
+			local baseCol = biomeSpec.color
 			local targetColor = if wSpec.waterTintBlend > 0.01
-				then BASE_OCEAN_COLOR:Lerp(wSpec.waterTint, wSpec.waterTintBlend)
-				else BASE_OCEAN_COLOR
+				then baseCol:Lerp(wSpec.waterTint, wSpec.waterTintBlend)
+				else baseCol
 
-			local wLerp = 1 - math.exp(-stepDt * 0.45)
+			local wLerp = 1 - math.exp(-stepDt * 0.55)
 			curWaveSize += (targetWaveSize - curWaveSize) * wLerp
 			curWaveSpeed += (targetWaveSpeed - curWaveSpeed) * wLerp
 			curWaveRefl += (targetRefl - curWaveRefl) * wLerp
