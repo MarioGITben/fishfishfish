@@ -15,29 +15,32 @@ All client-side visual fidelity and throttling is unified around a single replic
 | `"Medium"` | `2` | `MED` | Balanced Clouds, Weather Fog & Smooth 60 FPS (Mobile Default) | Mobile / Laptops |
 | `"Max"` (legacy `"Low"`) | `3` | `LOW` | Max FPS + Essential Weather & Light Fog | Low-End Mobile / Older Devices |
 
-### What Each `PerfTier` Controls (`PerfConfig.Specs`)
+### What Each `PerfTier` Controls (`PerfConfig.Tiers`)
 
 | System | `Tier 0` (**Ultra**) | `Tier 1` (**High**) | `Tier 2` (**Medium**) | `Tier 3` (**Low**) | Owner Module |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `Lighting.GlobalShadows` | `true` | `true` | `false` | `false` | `DioramaMotionController` |
 | `Lighting.SunRaysEffect` | `true` | `false` | `false` | `false` | `DioramaMotionController` |
-| `Lighting.BloomEffect` | `true` | `true` | `true` | `false` | `DioramaMotionController` |
+| `Lighting.BloomEffect` | `true` | `true` | `false` | `false` | `DioramaMotionController` |
 | `Terrain.Clouds` | `true` | `true` | `true` | `false` | `DioramaMotionController` |
-| `Lighting.Atmosphere` Fog | `100%` | `100%` | `90%` | `75%` | `DioramaMotionController` |
+| `Lighting.Atmosphere` Fog | `100%` | `95%` | `88%` | `75%` | `DioramaMotionController` |
 | `HarborWeatherDOF` (Distance Blur) | `true` | `false` | `false` | `false` | `DioramaMotionController` |
 | `HarborWeatherCC` (Mood Tint) | `true` | `true` | `false` | `false` | `DioramaMotionController` |
-| Sky/Lighting Update Interval | `0.10s` (10 Hz) | `0.12s` (8 Hz) | `0.25s` (4 Hz) | `0.50s` (2 Hz) | `DioramaMotionController` |
+| Sky/Lighting Update Interval | `0.10s` (10 Hz) | `0.16s` (~6 Hz) | `0.25s` (4 Hz) | `0.50s` (2 Hz) | `DioramaMotionController` |
+| Terrain Water Wave / Refl Scale | `1.00` / `1.00` | `0.80` / `0.85` | `0.55` / `0.55` | `0.25` / `0.30` | `WeatherAndAudioController` |
 | Weather Particles (`Rain`/`Wind`/`Splash`) | `100%` | `75%` | `45%` | `20%` | `WeatherAndAudioController` |
-| Water Texture Scroll & Distance | Every frame (`520` st) | Every frame (`420` st) | Every 2nd (`280` st) | Every 4th (`160` st) | `DioramaMotionController` |
-| Harbor Diorama Anim & Lights | `240` st / `180` st lights | `190` st / `145` st lights | `130` st / `95` st lights | `85` st / `50` st lights | `DioramaMotionController` |
-| Boat Motion & Wake LOD (`near`/`far`) | `150` / `300` st (`100%` FX) | `120` / `240` st (`75%` FX) | `90` / `170` st (`45%` FX) | `60` / `110` st (`20%` FX) | `BoatMotionController` |
-| Shark & Offshore VFX Cull Radius | `360` st | `290` st | `210` st | `150` st | `BoatAndSharkController` |
-| Catch / Burst VFX Max Distance | `120` st | `90` st | `60` st | `35` st | `EffectsController` |
-| Aquarium Glass Material & Neighbors | `Glass` / `8` neighbors | `Glass` / `5` neighbors | `Glass` / `3` neighbors | `SmoothPlastic` / `2` neighbors | `PlotController` |
-| Max Dynamic Lights Budget | `28` | `18` | `10` | `4` | `DioramaMotionController` |
+| Water Texture Scroll & Distance | Every frame (`480` st) | Every 2nd (`340` st) | Every 3rd (`240` st) | Every 4th (`160` st) | `DioramaMotionController` |
+| Island Water LOD (`Glass`/`Fx`/`Light`) | `Glass` / `100%` / ON | `Glass` / `75%` / ON | `SmoothPlastic` / `40%` / ON | `SmoothPlastic` / OFF / OFF | `DioramaMotionController` |
+| Harbor Diorama Anim & Lights | `220` st / `175` st lights | `165` st / `120` st lights | `115` st / `80` st lights | `75` st / `55` st lights | `DioramaMotionController` |
+| Boat Motion & Wake LOD (`near`/`far`) | `140` / `280` st (`100%` FX) | `110` / `210` st (`70%` FX) | `80` / `150` st (`40%` FX) | `55` / `100` st (`20%` FX) | `BoatMotionController` |
+| Shark Lazy Streaming & Cull Radius (`27` orbits) | `340` st (`Parent=nil` far) | `280` st (`Parent=nil` far) | `210` st (wakes/glows OFF) | `150` st (wakes/glows OFF) | `BoatAndSharkController` |
+| Catch / Burst VFX Max Distance | `110` st | `85` st | `55` st | `32` st | `EffectsController` |
+| Ocean Wave Crests Pool (`oceanWaveCount`) | `42` | `24` | `12` | `0` | `DioramaMotionController` |
+| Aquarium Glass (`own`/`neighbor`) & Swimmers | `Glass`/`Glass` (`14`/`10`) | `Glass`/`Smooth` (`14`/`6`) | `Smooth`/`Smooth` (`10`/`3`) | `Smooth`/`Smooth` (`6`/`0`) | `PlotController` |
+| Max Dynamic Lights Budget | `28` | `16` | `8` | `4` | `DioramaMotionController` |
 
 ### Golden Rules for Graphic Settings
-1. **Never break gameplay or weather readability on `Performance` or `Low`**: Every weather state (`Clear`, `Windy`, `Rain`, `Storm`) must stay visually clear on all 3 tiers (light fog + reduced particles on `Low`, clouds + fog + particles on `Performance`, full cinematic post-FX on `High`).
+1. **Never break gameplay or weather readability on `Medium` or `Low`**: Every weather state (`Clear`, `Windy`, `Rain`, `Storm`) must stay visually clear across all 4 tiers (`Ultra`, `High`, `Medium`, `Low`) — light fog + reduced particles on `Low`, clouds + fog + particles on `Medium`, full shadows/mood lighting on `High`/`Ultra`.
 2. **Optimistic instant switching**: `HudController` updates `LocalPlayer` attributes immediately on click before `UpdateSettings` hits the server so graphic changes apply with zero latency.
 3. **Never write `Lighting.Atmosphere` directly from side controllers**: Coordinate via `Lighting` attributes:
    - `_CameraUnderwater` (`boolean` — set by `BoatAndSharkController`)
@@ -49,7 +52,7 @@ All client-side visual fidelity and throttling is unified around a single replic
 
 ## 2. Streaming, Camera & Fog Strategy
 
-- **`Workspace.StreamingEnabled = true`** is required for our `15,000 × 15,000` ocean and multi-island world (`Harbor`, `CoralBayIsland`, `MythicZoneIsland`, `MessinaStraitsZone`).
+- **`Workspace.StreamingEnabled = true`** is required for our expanded ocean and multi-island world (`Harbor`, `CoralBayIsland`, `MythicZoneIsland`, `MessinaStraitsZone`, and `Workspace.Islands` — `El Nido Islands`, `Trading Island`, `Isla de Muerta`).
 - **Camera Zoom Bounds** ([DioramaMotionController.luau](../src/client/Controllers/DioramaMotionController.luau)):
   - **`CameraMinZoomDistance = 0.5`** — **Always allow First-Person View**! When zoomed into First-Person (`< 1.25` studs), `DioramaMotionController` automatically hides the player's own `HarborPlayerTitle` billboard, `TitleAuraWisps`, `TitleSparkles`, and `TitleShimmerRibbon` beams so nothing clips into the camera lens.
   - **`CameraMaxZoomDistance`** is smoothly capped (`46` on foot, `62` on Lv.1–4 boats, `86` on Lv.5 `RoyalSchooner`) so players on High Graphics cannot zoom 200–400 studs into the sky and expose raw unloaded streaming borders.
@@ -126,10 +129,10 @@ print(string.format(
 ## 5. Pre-Ship Optimization Checklist (Future Updates)
 
 Before shipping any new island, boat, rod, stall, NPC, or VFX feature:
-- [ ] **Graphic Tiers**: Tested on **High (`0`)**, **Performance (`1`)**, and **Low (`2`)** — weather, lighting, and core gameplay remain readable on all 3.
+- [ ] **Graphic Tiers**: Tested on **Ultra (`0`)**, **High (`1`)**, **Medium (`2`)**, and **Low (`3`)** — weather, lighting, island water biome blending, and core gameplay remain readable on all 4.
 - [ ] **First-Person & Max Zoom**: Tested zooming all the way into First-Person (`0.5`) and out to max cap (`46`/`62`/`86`) — no local VFX/titles clipping into eyes, no unloaded island edges snapping harshly.
 - [ ] **Part & Light Flags**: Decorative parts have `CanCollide = false`, `CanQuery = false`, `CanTouch = false`, `CastShadow = false`; strict **Zero Z-Fighting Tolerance** (`≥ 0.06` stud separation on all terrain slabs, mountain ridges, and attached building party walls).
-- [ ] **Ocean Waves & Messina Budgets**: `OceanWaveCrests` pool scales `36 / 20 / 10` (`High / Performance / Low`) and parks when inside Main Harbor; `MessinaLakeAmbience`/`MessinaVolcanoAmbience` cull at `260` studs and disable on `Low`; Messina's ~28 autonomous R6 NPCs cull completely outside `MessinaStraitsZone`; `NightLantern` / `NightLanternLight` stay strictly off (`Enabled = false`, `SmoothPlastic`) during sunny daylight and ignite at soft glare-free `NightBrightness` (`0.62–0.85`, indoor `Range ≤ 14–18`, ~20% unlit window variation) at Night Tide.
+- [ ] **Ocean Waves, Sharks & Island Water Budgets**: `OceanWaveCrests` pool scales `42 / 24 / 12 / 0` (`Ultra / High / Medium / Low`) and parks inside Main Harbor; 27 ambient patrol sharks stream lazily (`Parent = nil` when outside `sharkCullDist`); `IslandWaterGlass` swaps to `SmoothPlastic` on `Medium/Low`, `IslandWaterFx`/`IslandWaterLight` disable on `Low`; `MessinaLakeAmbience`/`MessinaVolcanoAmbience` cull at `260` studs and disable on `Low`; Messina's ~35 autonomous R6 NPCs cull completely outside `MessinaStraitsZone`; `NightLantern` / `NightLanternLight` stay strictly off (`Enabled = false`, `SmoothPlastic`) during sunny daylight and ignite at soft glare-free `NightBrightness` (`0.62–0.85`, indoor `Range ≤ 14–18`, ~20% unlit window variation) at Night Tide.
 - [ ] **Template Caching**: Repeated runtime spawns (boats, stalls, fish, NPCs) clone cached templates rather than rebuilding from scratch.
 - [ ] **Audio Groups & Roll-Off**: All new `Sound`s use `HarborSfxGroup` or `HarborMusicGroup`, verified free `rbxassetid://`, and linear distance roll-off.
 - [ ] **Zero Leaks & Zero Console Errors**: Checked `get_console_output` across Client & Server after spawn, respawn, and zone travel.

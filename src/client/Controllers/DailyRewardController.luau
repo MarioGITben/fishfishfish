@@ -3,6 +3,7 @@
 -- 7-Day Daily Rewards Calendar (Cash scaling up to $2,500 + Claimable Luck Potions)
 -- & Quick-Drink Luck Potions Shelf — Wood-and-Brass 0px Stepped-Pixel UI!
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
@@ -10,12 +11,13 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 local Palette = require(Shared.Config.Palette)
+local QuestConfig = require(Shared.Config.Quest)
 
 local State = require(script.Parent.Parent.State)
+local LoadingScreenController = require(script.Parent.LoadingScreenController)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local SidePanel = require(script.Parent.Parent.UI.SidePanel)
 local UIState = require(script.Parent.Parent.UI.UIState)
-local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
 
 local DailyRewardController = {}
 
@@ -27,7 +29,9 @@ local gridHolder: Frame
 local potionsHolder: Frame
 local activeBoostLbl: TextLabel
 
-local joinReminded = false
+local autoPoppedThisSession = false
+local autoPopupScheduled = false
+local prevQuestStep: number? = nil
 local lastSignature = ""
 local lastKnownCanClaim: boolean? = nil
 local lastKnownBoostActive: boolean? = nil
@@ -36,7 +40,7 @@ local lastActionAt = 0
 local function evaluateClientDaily(state: any): (boolean, number, number)
 	local streak = math.clamp(math.floor(tonumber(state.dailyStreak) or 0), 0, #DailyRewardsConfig.Days)
 	local lastClaim = math.max(0, math.floor(tonumber(state.lastDailyClaim) or 0))
-	local now = os.time()
+	local now = State.getServerNow()
 	local totalDays = #DailyRewardsConfig.Days
 
 	if lastClaim <= 0 then
@@ -742,8 +746,81 @@ function DailyRewardController.mount(menusGui: ScreenGui)
 	potionsHolder.ZIndex = 26
 	potionsHolder.Parent = bodyWrap
 
+	local function isAutoPopupBlocked(): boolean
+		if LoadingScreenController.isVisible() then
+			return true
+		end
+		local lp = Players.LocalPlayer
+		if lp and lp:GetAttribute("_OfflineModalOpen") == true then
+			return true
+		end
+		local ui = UIState.get()
+		if ui.activeMenu ~= nil or ui.menuDockOpen or ui.isFishing or ui.isInBoat or ui.isCutscene then
+			return true
+		end
+		return false
+	end
+
+	local function scheduleAutoPopup(initialDelay: number)
+		if autoPoppedThisSession or autoPopupScheduled then
+			return
+		end
+		autoPopupScheduled = true
+		task.spawn(function()
+			if initialDelay > 0 then
+				task.wait(initialDelay)
+			end
+			local waitedForBlocker = false
+			while (not autoPoppedThisSession) and isAutoPopupBlocked() do
+				waitedForBlocker = true
+				task.wait(0.2)
+			end
+			if autoPoppedThisSession then
+				autoPopupScheduled = false
+				return
+			end
+			if waitedForBlocker then
+				task.wait(0.25)
+				while (not autoPoppedThisSession) and isAutoPopupBlocked() do
+					task.wait(0.2)
+				end
+			end
+			autoPopupScheduled = false
+			if autoPoppedThisSession then
+				return
+			end
+			local latest = State.get()
+			local step = tonumber(latest.questStep) or 1
+			local canClaim = DailyRewardController.isClaimable(latest)
+			if not DailyRewardsConfig.shouldAutoPopup(step, canClaim, autoPoppedThisSession, QuestConfig.CompletedStepIndex) then
+				return
+			end
+			if isAutoPopupBlocked() then
+				return
+			end
+			autoPoppedThisSession = true
+			UIState.openMenu("Daily")
+		end)
+	end
+
+	local function evaluateAutoPopup(st: any)
+		if not State.isSynced() then
+			return
+		end
+		local step = tonumber(st.questStep) or 1
+		local justFinishedTutorial = prevQuestStep ~= nil
+			and prevQuestStep < QuestConfig.CompletedStepIndex
+			and step >= QuestConfig.CompletedStepIndex
+		prevQuestStep = step
+		if DailyRewardsConfig.shouldAutoPopup(step, DailyRewardController.isClaimable(st), autoPoppedThisSession, QuestConfig.CompletedStepIndex) then
+			local delaySec = if justFinishedTutorial then 1.1 else 0.75
+			scheduleAutoPopup(delaySec)
+		end
+	end
+
 	UIState.onChanged(function(snap)
 		if snap.activeMenu == "Daily" then
+			autoPoppedThisSession = true
 			rebuild(State.get())
 		else
 			clearModalViewports()
@@ -754,16 +831,7 @@ function DailyRewardController.mount(menusGui: ScreenGui)
 		if UIState.isMenuOpen("Daily") then
 			rebuild(st)
 		end
-		-- Smart friendly join reminder once past Tutorial Step 1 when a Daily Reward is waiting!
-		if not joinReminded and (tonumber(st.questStep) or 1) >= 2 and DailyRewardController.isClaimable(st) then
-			joinReminded = true
-			ToastQueue.push({
-				text = "🎁 Your Daily Reward is ready to claim! Open Daily [V]",
-				color = Palette.Colors.HeaderGold,
-				duration = 3.2,
-				mergeKey = "DailyJoinReminder",
-			})
-		end
+		evaluateAutoPopup(st)
 	end)
 
 	-- Lightweight 1Hz countdown update (never destroys/recreates ViewportFrames unless claimable/boost state flips!)

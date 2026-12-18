@@ -137,6 +137,19 @@ local Days: { DailyRewardDef } = {
 	},
 }
 
+local function shouldAutoPopup(
+	questStep: number,
+	canClaim: boolean,
+	alreadyPopped: boolean,
+	completedStepIndex: number?
+): boolean
+	if alreadyPopped or not canClaim then
+		return false
+	end
+	local requiredStep = completedStepIndex or 6
+	return questStep >= requiredStep
+end
+
 return {
 	Potions = Potions,
 	PotionById = PotionById,
@@ -144,4 +157,5 @@ return {
 	ClaimCooldownSeconds = 86400, -- 24 hours between daily claims
 	StreakGraceSeconds = 172800, -- 48 hours before streak resets to Day 1
 	MaxPotionLuckCap = 1000.0, -- High ceiling so Luck Potions + future high-tier Rods/Boats stack cleanly
+	shouldAutoPopup = shouldAutoPopup,
 }

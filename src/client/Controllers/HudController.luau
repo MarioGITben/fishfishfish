@@ -2946,6 +2946,7 @@ local function claimOfflineModal()
 		return
 	end
 	offlineBackdrop.Visible = false
+	Players.LocalPlayer:SetAttribute("_OfflineModalOpen", false)
 	clearViewportChildren(offlineRodVp)
 	clearViewportChildren(offlineNetVp)
 	clearViewportChildren(offlineStallVp)
@@ -2954,6 +2955,7 @@ end
 
 local function buildOfflineOverlay()
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+	Players.LocalPlayer:SetAttribute("_OfflineModalOpen", false)
 	offlineGui = Instance.new("ScreenGui")
 	offlineGui.Name = "HarborOfflineGui"
 	offlineGui.ResetOnSpawn = false
@@ -5870,6 +5872,7 @@ function HudController.Init()
 		else
 			offlineCapHintLabel.Visible = false
 		end
+		Players.LocalPlayer:SetAttribute("_OfflineModalOpen", true)
 		offlineBackdrop.Visible = true
 	end)
 

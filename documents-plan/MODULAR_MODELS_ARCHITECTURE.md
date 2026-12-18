@@ -11,22 +11,35 @@ Four legacy builders currently account for **16,383 lines** of monolithic code, 
 
 | Category | Current Builder | Lines | Target Per-Model Folder | Thin Facade / Shared Kit |
 | :--- | :--- | ---: | :--- | :--- |
-| **Fish (Done!)** | `BrickFishBuilder.luau` | 371 | `src/shared/Util/FishModels/` (`34+` files) | `BrickFishBuilder.luau` + `VoxelFishEngine.luau` |
+| **Fish (Done — 53/53!)** | `BrickFishBuilder.luau` | 371 | `src/shared/Util/FishModels/` (`53` files) | `BrickFishBuilder.luau` + `VoxelFishEngine.luau` |
+| **Ocean Sharks (Done!)** | `SharkModelBuilder.luau` | 193 | `src/shared/Util/SharkModels/` (`3` files) | `SharkModelBuilder.luau` + `SharkNavigation.luau` |
+| **3D HUD Icons (Done!)** | `HudIconBuilder.luau` | — | `src/shared/Util/HudIconModels/` (`57` files) | `HudIconBuilder.luau` + `IconVoxelKit.luau` |
+| **Items (Done!)** | `ItemModelBuilder.luau` | — | `src/shared/Util/ItemModels/` (`MessinaTorch`) | `ItemModelBuilder.luau` (facade) |
+| **Harbor Props (Done!)** | `HarborPropBuilder.luau` | — | `src/shared/Util/PropModels/` (`18` files incl. `IslandWaterBuilder`, `MazeProps`, `AutoRodRig`) | `HarborPropBuilder.luau` + `MagicaVoxelKit.luau` + `PropKit.luau` |
 | **Rods** | `RodModelBuilder.luau` | 1,370 | `src/shared/Util/RodModels/` | `RodModelBuilder.luau` (facade) |
 | **Boats** | `BoatBuilder.luau` | 4,881 | `src/shared/Util/BoatModels/` | `BoatBuilder.luau` + `BoatKit.luau` |
 | **Market Stalls** | `MarketStallBuilder.luau` | 7,537 | `src/shared/Util/StallModels/` | `MarketStallBuilder.luau` + `StallKit.luau` |
-| **Items (New)** | `ItemModelBuilder.luau` | — | `src/shared/Util/ItemModels/` (`MessinaTorch`) | `ItemModelBuilder.luau` (facade) |
-| **Harbor Props** | `HarborPropBuilder.luau` | 2,595 | `src/shared/Util/PropModels/` | `HarborPropBuilder.luau` + `MagicaVoxelKit.luau` |
 
 ```text
 src/shared/Util/
 ├── MagicaVoxelKit.luau          # Shared greedy-merged voxel grid compiler
 ├── VoxelFishEngine.luau         # Shared fish grid & swim/tail animation engine
+├── IconVoxelKit.luau            # Shared 3D HUD icon voxel helper
+├── SharkNavigation.luau         # Shared island AABBs, LOS guards & 27 patrol orbits
 ├── BoatKit.luau                 # (Phase 2) Shared welds, deck colliders, Z-fight solver, sails
 ├── StallKit.luau                # (Phase 3) Shared FLOOR_Y, DisplaySlot alignment, beams/awnings
 │
-├── BrickFishBuilder.luau        # Thin auto-discovering facade (already modular!)
+├── BrickFishBuilder.luau        # Thin auto-discovering facade (53/53 modular!)
 ├── FishModels/<FishId>.luau
+│
+├── SharkModelBuilder.luau       # Thin auto-discovering ocean shark facade
+├── SharkModels/<SharkId>.luau   # TigerShark, BullShark, AbyssalMako
+│
+├── ItemModelBuilder.luau        # Thin auto-discovering equippable item facade
+├── ItemModels/<ItemId>.luau     # MessinaTorch
+│
+├── HudIconBuilder.luau          # Thin auto-discovering 3D HUD icon facade (57 icons)
+├── HudIconModels/<IconId>.luau
 │
 ├── RodModelBuilder.luau         # Facade (keeps buildRodTool, buildShowcaseModel, getTheme, getEnergyPalette)
 ├── RodModels/<RodId>.luau
@@ -37,7 +50,7 @@ src/shared/Util/
 ├── MarketStallBuilder.luau      # Facade (keeps build, MaxLevel, templateCache)
 ├── StallModels/Tier<NN>_<Name>.luau
 │
-├── HarborPropBuilder.luau       # Facade delegating to categorized prop builders
+├── HarborPropBuilder.luau       # Facade delegating to categorized prop builders (18 modules)
 └── PropModels/<PropName>.luau
 ```
 
@@ -72,7 +85,7 @@ end
 2. **Zero Z-Fighting**: Never place two faces coplanar (`< 0.02` studs). Inset intersecting trims/walls by `0.04–0.08` studs (e.g., wall height `11.94` between `12.0` corner pillars) and run `resolveBoatZFighting` on every boat template.
 3. **Performance & Collision Budgets**:
    - Set `CanTouch = false`, `CanQuery = false`, and `CastShadow = false` on small decorative trims (bolts, shutters, ropes, flowers, bunting).
-   - **Part Budgets**: Rods `< 60` parts | Fish `25–450` | Single-Story Stalls `< 480` | Walkable 2–3 Story Stalls `< 650` | Boats `< 550` (cached via `:Clone()` for `< 2ms` spawns).
+   - **Part Budgets**: Rods `< 60` parts | Fish & Ocean Sharks `25–450` | Single-Story Stalls `< 480` | Walkable 2-Story Stalls `< 650–750` | Walkable 3-Story Stalls `< 800` (Lv.9) / `< 900` (Lv.10) | Boats `< 550` (cached via `:Clone()` for `< 2ms` spawns).
 4. **Night Lighting**: Tag all glowing lamps, windows, and lanterns with `CollectionService:AddTag(part, "NightLantern")`.
 5. **Studio Cache Caveat**: Studio's `Edit` DataModel caches `require()`d modules. Always test new/edited builders in fresh **Play Solo** (or `:Clone()` the `ModuleScript` in Edit scripts).
 
@@ -81,7 +94,7 @@ end
 | :--- | :--- |
 | **Player Avatar (R6 / R15)** | `~5.5` studs tall (`HipHeight` / R6 foot offset `3.0`, max jump `~7.2`, climbable step `<= 4.0`) |
 | **Held Fishing Rod** | `~7.0 – 9.5` studs long (`ROD_GRIP_POS = Vector3.new(0, -0.02, -0.22)`) |
-| **Lv.1 Rowboat → Lv.5 Pirate Schooner** | `Rowboat ~16L` → `RoyalSchooner 103.7L × 34.2W × 62.9H` (boatScale `1.72`) |
+| **Lv.1 Rowboat → Lv.5 Pirate Schooner** | `Rowboat ~19.8L` → `RoyalSchooner` (`boatScale = 1.90`, `9` seats, 3-Mast Galleon) |
 | **Market Stalls (Lv.1 → Lv.10)** | `Lv.1 13.7W` → `Lv.5 25.1W × 19.2H` → `Lv.10 41.8W × 23.6D × 40.5H` |
 | **Messina Port Buildings** | 2-Story Townhouse `26W × 34H × 22D` | Grand HQ `70W × 62H × 52D` | `CastelloRuffo 165 × 118 × 175` |
 

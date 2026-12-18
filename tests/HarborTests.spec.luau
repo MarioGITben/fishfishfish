@@ -3737,6 +3737,31 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(type(IslandWaterBuilder.ensureAll) == "function", "IslandWaterBuilder.ensureAll must exist")
 	end)
 
+	test("DailyReward: auto-popup triggers only after Tutorial Step 5, when claimable, and once per session", function()
+		local DailyRewardsConfig = require(Shared.Config.DailyRewards)
+		local QuestConfig = require(Shared.Config.Quest)
+		assert(type(DailyRewardsConfig.shouldAutoPopup) == "function", "DailyRewards.shouldAutoPopup must exist")
+		assert(QuestConfig.CompletedStepIndex == 6, "CompletedStepIndex should be 6 (after 5 tutorial steps)")
+
+		-- Beginners in Tutorial Steps 1..5 must NOT get auto-popup even when claimable
+		for step = 1, QuestConfig.CompletedStepIndex - 1 do
+			assert(
+				DailyRewardsConfig.shouldAutoPopup(step, true, false, QuestConfig.CompletedStepIndex) == false,
+				"Tutorial step " .. tostring(step) .. " must suppress Daily Reward auto-popup"
+			)
+		end
+
+		-- Right after finishing Step 5 (step == 6) or returning players (step >= 6): pop up when claimable & not yet shown
+		assert(DailyRewardsConfig.shouldAutoPopup(6, true, false, QuestConfig.CompletedStepIndex) == true, "Post-Step-5 claimable must auto-popup")
+		assert(DailyRewardsConfig.shouldAutoPopup(8, true, false, QuestConfig.CompletedStepIndex) == true, "Returning post-tutorial claimable must auto-popup")
+
+		-- Already claimed today (canClaim == false): do NOT pop up
+		assert(DailyRewardsConfig.shouldAutoPopup(6, false, false, QuestConfig.CompletedStepIndex) == false, "Already-claimed daily must not auto-popup")
+
+		-- Already popped once this session (alreadyPopped == true): do NOT pop up again
+		assert(DailyRewardsConfig.shouldAutoPopup(6, true, true, QuestConfig.CompletedStepIndex) == false, "Session guard must prevent duplicate auto-popup")
+	end)
+
 	return {
 		passed = passed,
 		failed = failed,

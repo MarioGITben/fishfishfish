@@ -29,9 +29,9 @@ flowchart TD
 - `companyQuestProgress` (`{ [string]: number }`): Per-contract progress counters keyed by `CompanyQuest.id`.
 - `talkedNpcs` (`{ [string]: boolean }`): Tracks Story NPCs spoken to while connected to an active unlocked questline.
 - `acceptedChapters` (`{ [string]: boolean }`): **Two-Phase Chapter Gate** — tracks which Story/Company chapters have had their Phase 1 NPC Briefing completed (auto-migrated for active in-progress chapters; Ch.14 honors prior `volcanoMazeClears >= 1` once Sofia is spoken to).
-- **Chapter Subsections (`QuestConfig.getChapterSubSteps`)**: Multi-step Story & Company chapters automatically render indented collapsible subsection cards (`Ch.9 → Ch.9.1 Briefing, Ch.9.2 Objective`, auto-expanded for the active chapter with `▼ / ▶` toggle; extensible via optional `subSteps` arrays).
-- **Pure-Exploration Quest UX**: All NPC/Waypoint/Daily/Bounty `"TALK TO NPC"`, `"TRACK"`, and `"📍 TRACK"` helper buttons are removed outside the 5-step Starter Tutorial so players explore islands organically.
-- `missions` / `missionCompletions` / `dailyMissionDay` / `dailyAllMissionsBonusClaimed`: Daily repeatable missions (`MaxDailyRepeats = 3`, UTC midnight reset).
+- **Chapter Subsections (`QuestConfig.getChapterSubSteps`)**: Multi-step Story & Company chapters automatically render indented collapsible subsection cards with human-readable **`Step 1/2`** (NPC Briefing) and **`Step 2/2`** (Objective) badges, auto-expanded for the active chapter with `▼ / ▶` toggle (extensible via optional `subSteps` arrays).
+- **Quest Clarity & Waypoint Guidance**: Every Story (`Ch.1–14`) and Company (`Co.1–6`) chapter defines `locationHint` and `guideTarget` metadata in `Quest.luau`; Questlines overview cards surface pending NPC briefings first and provide one-click **`🧭 TRACK NPC`** / **`🧭 TRACK GOAL`** buttons wired to `QuestController`.
+- `missions` / `missionCompletions` / `missionResetDay` / `dailyAllMissionsBonusClaimed`: Daily repeatable missions (`MaxDailyRepeats = 3`, UTC midnight reset).
 - `bounty`: Current active Rare+ catch bounty (`fishId`, `reward`).
 
 ### Remotes ([Net.luau](../src/shared/Net.luau))
@@ -54,7 +54,7 @@ Strict sequential onboarding (`QuestConfig.Steps`). `QuestConfig.checkActionGate
 | **4** | `BuyBag` | Upgrade Your Bag | Walk to your plot's Harbor Quartermaster NPC & buy Canvas Sack (`$200`) | `Plot:BagMerchant` | `$50`, `40 XP` |
 | **5** | `BuyAutoRod` | Plant Auto Rod #1 | Step on your orange Rod Spot & plant Spring Auto Rod #1 | `Plot:RodSpot1` | `$100`, `75 XP`, `+1 Pearl` |
 
-> **Note**: In `Progression.luau`, `Gates.Bag.CanvasSack = 1` and `Gates.AutoRodSpot[1] = 1` unlock at `Lv.1` so Steps 4–5 never stall on level gates.
+> **Note**: In `Progression.luau`, `Gates.Bag.CanvasSack = 1` and `Gates.AutoRodSpot[1] = 1` unlock at `Lv.1` so Steps 4–5 never stall on level gates. Completing Step 5 (`questStep → 6`) also unlocks the **Daily Reward** once-per-session auto-popup (`DailyRewardController` / `DailyRewards.shouldAutoPopup`) once the player is clear of active modals.
 
 ---
 

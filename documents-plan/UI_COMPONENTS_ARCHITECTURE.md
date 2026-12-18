@@ -19,12 +19,14 @@
    - **Epic = Red**, **Mythic = Violet**. Reserve Rainbow strictly for the `Rainbow` mutation and `PrismaticIndexRod`.
 4. **ScreenGui Layering Stack (`DeviceSafeInsets`)**:
    - `10` `HarborHudGui` (HUD pills, quest tracker, goal ribbon, XP bar)
+   - `11` `HarborMaritimeHudGui` (top-center Compass Ribbon & Wind/Current HUD)
    - `15` `HarborPromptsGui` & `HarborRadiusUpgradeGui`
    - `25` `HarborMenusGui` (All `UIState.openMenu` modals — strictly 1 open at a time)
    - `28` `HarborNpcDialogueGui`
    - `31` `HarborUiArrowGui`
    - `33` `HarborLevelUpGui`
    - `34` `HarborRewardClaimGui`
+   - `35` `HarborOfflineGui` (Offline Earnings summary; sets `_OfflineModalOpen` attribute to defer auto-popups)
    - `36` `HarborRareSaleGuardGui`
    - `38` `HarborToastGui` (Center & Side immediate non-queuing toasts — floats cleanly above open modals!)
    - `100` `HarborLoadingScreenGui` (`IgnoreGuiInset = true`)
@@ -35,7 +37,7 @@
 
 | UI Need | Canonical Shared Factory | File |
 |---|---|---|
-| **Full Tabbed Modal** (`Bag`, `Shop`, `Index`, `Quests`, `CatchFilter`, `Settings`, `Daily`, `AutoRods`, `Chest`, `Leaderboard`, `Teleport`) | `SidePanel.create({ theme = "WoodBrass", ... })` | [SidePanel.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/SidePanel.luau) |
+| **Full Tabbed Modal** (`Bag`, `Shop`, `Index`, `Quests`, `CatchFilter`, `Settings`, `Daily`, `AutoRods`, `Chest`, `Leaderboard`, `Teleport`, `Shipwright`, `MazePuzzle`) | `SidePanel.create({ theme = "WoodBrass", ... })` | [SidePanel.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/SidePanel.luau) |
 | **Left Icon Tab Rail Button** | `ChunkyUI.createLeftNavTab(props)` (Quartermaster uses `AutoIdleGear`/`Boost2xCash`/`Boost2xExp`) | [ChunkyUI.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/ChunkyUI.luau) |
 | **Celebration / Dialog / Alert Popup** (`CatchPopup`, `LevelUp`, `RewardClaim`, `Offline`, `Shark`, `RareSaleGuard`, `Confirm`) | `ChunkyUI.createWoodBrassPopup(props)` (supports `subtitleBadgeText`, `cautionTrim`) | [ChunkyUI.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/ChunkyUI.luau) |
 | **Semantic Stepped-Pixel Button** (`"Primary"` / `"Gold"` / `"Secondary"` / `"Danger"` / `"Muted"`) | `ChunkyUI.createActionButton(props)` + `ChunkyUI.setActionButtonVariant(...)` | [ChunkyUI.luau](file:///c:/backendProperty/roblox_projects/vendor/src/client/UI/ChunkyUI.luau) |
@@ -107,3 +109,5 @@ local sign = PropKit.createWorldSignboard({
 - **Tab Onboarding & Wayfinder**: `SidePanel` automatically adds a `?` replay button when `OnboardingHints.ByMenuId[menuId]` exists (`TabOnboardingController` auto-shows once per tab for Lv.1–8 post-tutorial); use `QuestController.guideToWaypoint(id)` for 3D + HUD merchant/NPC directions.
 - **First-Person Cursor Unlock (`Modal = true`)**: Because `CameraMinZoomDistance = 0.5` allows First-Person, every interactive modal/backdrop (`SidePanel` backdrop, `ChunkyUI.createWoodBrassPopup` when `modal ~= false`, `NpcDialogueController` `modalCard`, `TabOnboarding`, `RareSaleGuard`, `RewardClaimModal`, `OfflineBackdrop`, `MenuDockDismiss`) must keep a visible `GuiButton` with `Modal = true` so PC players can move their mouse to click `X` / controls; non-blocking celebration banners (`CatchPopup`, `LevelUpBanner`) pass `modal = false`.
 - **BillboardGui Layering**: Always use `ZIndexBehavior = Enum.ZIndexBehavior.Sibling` on world `BillboardGui`s (`ShopStall.SignGui`, `DemandBillboard`, `SharkEdgeSign`) so background frames never occlude `TextLabel`s.
+- **Single-Click UI SFX Debounce**: All tactile UI clicks across `ChunkyUI`, `EffectsController` (`UiClick`, `TabSwitch`, `ToggleOn/Off`, `SettingsOn/Off`), and `ChestController` share a `90ms` `SoundService` `_HarborLastUiClickAt` timestamp so tab panels and toggle buttons never fire double click SFX.
+- **Auto-Popup Modal Coordination (`DailyRewardController`)**: Any automatic join/post-tutorial modal must gate on `State.isSynced()`, wait while `LoadingScreenController.isVisible()`, `LocalPlayer:GetAttribute("_OfflineModalOpen") == true`, `UIState.get().activeMenu ~= nil`, `menuDockOpen`, `isFishing`, `isInBoat`, or `isCutscene`, and fire at most once per session.

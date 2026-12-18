@@ -15,7 +15,7 @@ local IslandRegistry = require(Shared.Config.IslandRegistry)
 
 local IslandWaterBuilder = {}
 
-local WATER_RIPPLE_TEX_ID = "rbxassetid://13108385741"
+local WATER_RIPPLE_TEX_ID = "rbxasset://textures/particles/smoke_main.dds"
 
 local function makeDecorPart(
 	parent: Instance,
@@ -155,9 +155,10 @@ function IslandWaterBuilder.ensureMythicSanctuaryWater()
 	if poolPart and poolPart:IsA("BasePart") then
 		local p = poolPart.Position
 		local sz = poolPart.Size
+		-- Tuck 2 studs under surrounding solid Atlantean temple decks for 0-gap corner coverage
 		workspace.Terrain:FillBlock(
 			CFrame.new(p.X, -1.65, p.Z),
-			Vector3.new(sz.X, 4.4, sz.Z),
+			Vector3.new(sz.X + 4, 4.4, sz.Z + 4),
 			Enum.Material.Water
 		)
 		makeQueryPlaneInvisible(poolPart, false)
@@ -281,19 +282,20 @@ function IslandWaterBuilder.ensureTradingIslandWater()
 	end
 
 	-- 2A. Carved Spring stream channel (Y=[1.70..4.00], safely clear under the Y=3.43 wooden Spring crossing bridge!)
+	-- Expand +8 studs in X (+4 tucked inside BOTH solid Y=4.00 Tidal shelf banks) & +6 in Z across bends for 100% wall-to-wall zero-gap water!
 	for _, sp in ipairs(springs) do
-		local fillW = math.max(4, sp.Size.X - 1.2)
-		local fillL = math.max(4, sp.Size.Z + 1.2)
+		local fillW = sp.Size.X + 8.0
+		local fillL = sp.Size.Z + 6.0
 		workspace.Terrain:FillBlock(
-			CFrame.new(sp.Position.X, 1.80, sp.Position.Z),
-			Vector3.new(fillW, 2.2, fillL),
+			CFrame.new(sp.Position.X, 1.90, sp.Position.Z),
+			Vector3.new(fillW, 2.15, fillL),
 			Enum.Material.Water
 		)
 		sp:SetAttribute("IsCascadeSpring", true)
 		makeQueryPlaneInvisible(sp, true)
 	end
 
-	-- 2B. Four terraced Cascade Pools (recess limestone Watercourse bed by 1.4 studs, fill cleanly inside 7-stud thick Spring walls!)
+	-- 2B. Four terraced Cascade Pools (recess limestone Watercourse bed by 1.4 studs, tuck Terrain water +2.5 studs inside the 7-stud thick Spring walls!)
 	for _, pool in ipairs(pools) do
 		for _, wc in ipairs(watercourses) do
 			if math.abs(wc.Position.X - pool.Position.X) <= 1.5 and math.abs(wc.Position.Z - pool.Position.Z) <= 1.5 then
@@ -306,18 +308,21 @@ function IslandWaterBuilder.ensureTradingIslandWater()
 			end
 		end
 		local poolTopY = pool.Position.Y + pool.Size.Y * 0.5
-		-- Keep 4-stud Terrain voxels tucked cleanly inside the limestone Spring walls & behind the 6.3-stud Fall lip!
+		-- Tuck sides deep inside the 7-stud Spring walls & back into the upper Watercourse while staying flush behind the front Fall lip!
 		workspace.Terrain:FillBlock(
-			CFrame.new(pool.Position.X, poolTopY - 0.95, pool.Position.Z + 0.8),
-			Vector3.new(math.max(4, pool.Size.X - 3.6), 1.8, math.max(4, pool.Size.Z - 3.2)),
+			CFrame.new(pool.Position.X, poolTopY - 0.92, pool.Position.Z + 1.4),
+			Vector3.new(pool.Size.X + 5.0, 1.95, pool.Size.Z + 1.0),
 			Enum.Material.Water
 		)
 		pool:SetAttribute("IsCascadeSpring", true)
 		makeQueryPlaneInvisible(pool, true)
 	end
 
-	-- 2C. Four cascading Fall waterfalls -> translucent shimmering Glass (auto-downgrades to SmoothPlastic on Medium/Low!) + scrolling flow
+	-- 2C. Four cascading Fall waterfalls -> span full 9.8-stud channel width + translucent Glass (Medium/Low -> SmoothPlastic) + visible front-only scroll tex!
 	for _, fall in ipairs(falls) do
+		if fall.Size.X < 9.6 then
+			fall.Size = Vector3.new(9.8, fall.Size.Y, fall.Size.Z)
+		end
 		fall.Material = Enum.Material.Glass
 		fall.Transparency = 0.34
 		fall.Reflectance = 0.22
@@ -325,7 +330,6 @@ function IslandWaterBuilder.ensureTradingIslandWater()
 		fall.CastShadow = false
 		CollectionService:AddTag(fall, "IslandWaterGlass")
 		addAnimatedRippleTex(fall, Enum.NormalId.Front, "CascadeFlowFront", 6, 10, 0, -7.2, 0.42, Color3.fromRGB(224, 252, 255))
-		addAnimatedRippleTex(fall, Enum.NormalId.Back, "CascadeFlowBack", 6, 10, 0, -7.2, 0.42, Color3.fromRGB(224, 252, 255))
 	end
 end
 
@@ -359,17 +363,17 @@ function IslandWaterBuilder.ensureMessinaInlandWater()
 		local n = d.Name
 		local pn = if d.Parent then d.Parent.Name else ""
 
-		-- Large lakes & plunge pool -> genuine shimmering Terrain Water inset safely inside natural boulder rims
+		-- Large lakes & plunge pool -> genuine shimmering Terrain Water tucked cleanly inside natural boulder rims (0 dry gap!)
 		if (n == "LakeWater" and (pn == "PeloroMiniLake" or pn == "CalabriaSpring")) then
-			fillLakeBasin(d, 5.2, 1.9)
+			fillLakeBasin(d, -1.5, 1.95)
 			local bed = d.Parent and d.Parent:FindFirstChild("LakeBedMain")
 			if bed and bed:IsA("BasePart") then
 				bed.Color = Color3.fromRGB(92, 118, 108)
 			end
 		elseif n == "Pool" and pn == "Cascata Verde" then
-			fillLakeBasin(d, 5.6, 2.0)
+			fillLakeBasin(d, 0.8, 2.0)
 		elseif string.sub(n, 1, 14) == "TidepoolWater_" then
-			fillLakeBasin(d, 3.4, 1.7)
+			fillLakeBasin(d, 0.4, 1.75)
 		-- Compact architectural stone fountains, wells, cisterns & troughs -> translucent reflective animated water (zero voxel bleed!)
 		elseif n == "SeaFountWater"
 			or n == "BelvFountWater"
