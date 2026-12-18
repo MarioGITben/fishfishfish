@@ -305,7 +305,83 @@ local riderBoat: Model? = nil
 local riderLastHullCF: CFrame? = nil
 local riderHullLocalPos: Vector3? = nil
 local riderLastEffVel: Vector3 = Vector3.zero
+local riderWasCarried = false
+local riderWasWalking = false
 local riderRayParams: RaycastParams? = nil
+
+-- Pure testable horizontal rigid-body surface velocity at `worldPos` on a hull (linear + ω × r, 0 when anchored).
+function BoatMotionController.computeHullPointVelocity(
+	hullPos: Vector3,
+	hullLinVel: Vector3,
+	hullAngVel: Vector3,
+	worldPos: Vector3,
+	isAnchored: boolean
+): Vector3
+	if isAnchored then
+		return Vector3.zero
+	end
+	local r = worldPos - hullPos
+	local rotVel = hullAngVel:Cross(r)
+	return Vector3.new(hullLinVel.X + rotVel.X, 0, hullLinVel.Z + rotVel.Z)
+end
+
+local function isValidDeckSurfacePart(inst: BasePart): boolean
+	if not inst.CanCollide then
+		return false
+	end
+	local name = inst.Name
+	if name == "HullBase" or inst:IsA("Seat") or inst:IsA("VehicleSeat") then
+		return false
+	end
+	if string.sub(name, 1, 13) == "DeckGuardrail" then
+		return false
+	end
+	return true
+end
+
+local function zeroAnchoredBoatConveyor(model: Model, hull: BasePart)
+	if not hull.Anchored then
+		return
+	end
+	local lv = hull.AssemblyLinearVelocity
+	local av = hull.AssemblyAngularVelocity
+	local needsZero = (lv.X * lv.X + lv.Y * lv.Y + lv.Z * lv.Z) > 0.0004
+		or (av.X * av.X + av.Y * av.Y + av.Z * av.Z) > 0.0004
+	if not needsZero then
+		-- Also check primary deck collider in case Roblox retained a conveyor velocity on a welded part
+		local deck = model:FindFirstChild("WalkableMainDeckCollider")
+		if deck and deck:IsA("BasePart") then
+			local dlv = deck.AssemblyLinearVelocity
+			if (dlv.X * dlv.X + dlv.Y * dlv.Y + dlv.Z * dlv.Z) > 0.0004 then
+				needsZero = true
+			end
+		end
+	end
+	if not needsZero then
+		return
+	end
+	hull.AssemblyLinearVelocity = Vector3.zero
+	hull.AssemblyAngularVelocity = Vector3.zero
+	for _, ch in ipairs(model:GetChildren()) do
+		if ch:IsA("BasePart") then
+			ch.AssemblyLinearVelocity = Vector3.zero
+			ch.AssemblyAngularVelocity = Vector3.zero
+		end
+	end
+end
+
+local function suppressGhostWalkTracks(hum: Humanoid)
+	local animator = hum:FindFirstChildOfClass("Animator")
+	if not animator then
+		return
+	end
+	for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+		local n = string.lower(track.Name)
+		if string.find(n, "walk", 1, true) ~= nil or string.find(n, "run", 1, true) ~= nil then
+			track:Stop(0.08)
+		end
+	end
+end
 
 local TILT_BY_BOAT: { [string]: number } = {
 	Rowboat = 1.0,
@@ -908,6 +984,14 @@ local function trackBoat(model: Instance)
 		driverSightlineParts = nil,
 		driverSightlineAlpha = 0,
 	}
+
+	-- Instantly strip any frozen conveyor-belt velocity whenever the hull anchors on the client!
+	zeroAnchoredBoatConveyor(model, hull)
+	hull:GetPropertyChangedSignal("Anchored"):Connect(function()
+		if hull.Anchored and model.Parent then
+			zeroAnchoredBoatConveyor(model, hull)
+		end
+	end)
 end
 
 local function untrackBoat(model: Instance)
@@ -984,6 +1068,9 @@ function BoatMotionController.Init()
 			refreshBoatRefs(entry, hbNow)
 			local ownerId = tonumber(model:GetAttribute("OwnerUserId")) or 0
 			local mode = tostring(model:GetAttribute("BoatMode") or "Idle")
+			if entry.hull.Anchored then
+				zeroAnchoredBoatConveyor(model, entry.hull)
+			end
 			local seat = entry.driverSeat
 			local occ = if seat then seat.Occupant else nil
 			local lpChar = localPlayer.Character
@@ -1275,12 +1362,14 @@ function BoatMotionController.Init()
 
 	-- Standing Deck Rider Stabilizer helper:
 	-- Keeps standing (unseated) avatars 100% planted on ANY boat surface (including moving/turning & friend boats)
-	-- with zero slipping backward, zero seam drops, and zero moonwalking!
+	-- with zero slipping backward, zero ghost sliding when stopping/dismounting, and zero ghost-walk moonwalking!
 	local function clearRiderState()
 		riderBoat = nil
 		riderLastHullCF = nil
 		riderHullLocalPos = nil
 		riderLastEffVel = Vector3.zero
+		riderWasCarried = false
+		riderWasWalking = false
 	end
 
 	local function preStepStandingDeckRider()
@@ -1301,18 +1390,39 @@ function BoatMotionController.Init()
 		if state == Enum.HumanoidStateType.Jumping or state == Enum.HumanoidStateType.Swimming or state == Enum.HumanoidStateType.Climbing then
 			return
 		end
-		-- Match boat horizontal velocity BEFORE physics step for BOTH idle AND walking riders
-		-- so walking on a fast-moving boat moves cleanly in hull-local space (zero slow backward slide + forward snap!)
-		if riderLastEffVel.Magnitude >= 0.6 then
-			local moveDir = hum.MoveDirection
-			local walkVel = if moveDir.Magnitude > 0.04
+
+		local hull = entry.hull
+		if hull.Anchored then
+			zeroAnchoredBoatConveyor(riderBoat, hull)
+		end
+		local livePointVel = BoatMotionController.computeHullPointVelocity(
+			hull.Position,
+			hull.AssemblyLinearVelocity,
+			hull.AssemblyAngularVelocity,
+			hrp.Position,
+			hull.Anchored
+		)
+		local moveDir = hum.MoveDirection
+		local isWalkingNow = moveDir.Magnitude > 0.04
+
+		if livePointVel.Magnitude >= 0.35 then
+			local walkVel = if isWalkingNow
 				then Vector3.new(moveDir.X, 0, moveDir.Z).Unit * hum.WalkSpeed
 				else Vector3.zero
 			hrp.AssemblyLinearVelocity = Vector3.new(
-				riderLastEffVel.X + walkVel.X,
+				livePointVel.X + walkVel.X,
 				hrp.AssemblyLinearVelocity.Y,
-				riderLastEffVel.Z + walkVel.Z
+				livePointVel.Z + walkVel.Z
 			)
+			if not isWalkingNow then
+				hrp.AssemblyAngularVelocity = Vector3.zero
+				suppressGhostWalkTracks(hum)
+			end
+		elseif riderWasCarried and not isWalkingNow then
+			-- Boat just stopped or anchored: strip leftover horizontal carry velocity BEFORE physics step so player never slides!
+			hrp.AssemblyLinearVelocity = Vector3.new(0, hrp.AssemblyLinearVelocity.Y, 0)
+			hrp.AssemblyAngularVelocity = Vector3.zero
+			suppressGhostWalkTracks(hum)
 		end
 	end
 
@@ -1340,7 +1450,7 @@ function BoatMotionController.Init()
 			return
 		end
 
-		-- Jumping on a moving boat: impart boat horizontal velocity once on takeoff, then release carry cleanly
+		-- Jumping on a moving boat: impart live boat horizontal velocity once on takeoff, then release carry cleanly
 		if state == Enum.HumanoidStateType.Jumping or hrp.AssemblyLinearVelocity.Y > 4.5 then
 			if riderBoat and riderLastEffVel.Magnitude >= 0.6 then
 				local vNow = hrp.AssemblyLinearVelocity
@@ -1368,8 +1478,7 @@ function BoatMotionController.Init()
 		local hitModel: Model? = nil
 		local hitFloorY: number? = nil
 		if hit and hit.Instance:IsA("BasePart") then
-			local hitName = hit.Instance.Name
-			if hitName ~= "HullBase" and not hit.Instance:IsA("Seat") and not hit.Instance:IsA("VehicleSeat") and string.sub(hitName, 1, 8) == "Walkable" then
+			if isValidDeckSurfacePart(hit.Instance) then
 				local cur: Instance? = hit.Instance
 				while cur and cur ~= boatsFolder do
 					if cur:IsA("Model") and trackedBoats[cur] then
@@ -1407,6 +1516,8 @@ function BoatMotionController.Init()
 			riderLastHullCF = curHullCF
 			riderHullLocalPos = curHullCF:PointToObjectSpace(hrp.Position)
 			riderLastEffVel = Vector3.zero
+			riderWasCarried = false
+			riderWasWalking = hum.MoveDirection.Magnitude > 0.04
 			return
 		end
 
@@ -1416,28 +1527,62 @@ function BoatMotionController.Init()
 		local deltaYaw = wrapAngle(curYaw - prevYaw)
 		local isWalking = hum.MoveDirection.Magnitude > 0.04
 
-		local hullVel = entry.hull.AssemblyLinearVelocity
-		local horizSpeed = math.sqrt(hullVel.X * hullVel.X + hullVel.Z * hullVel.Z)
+		local hull = entry.hull
+		if hull.Anchored then
+			zeroAnchoredBoatConveyor(riderBoat, hull)
+		end
+		local livePointVel = BoatMotionController.computeHullPointVelocity(
+			hull.Position,
+			hull.AssemblyLinearVelocity,
+			hull.AssemblyAngularVelocity,
+			hrp.Position,
+			hull.Anchored
+		)
+		local pointSpeed = livePointVel.Magnitude
 		local frameDisp = curHullCF.Position - prevHullCF.Position
 		local frameHorizSpeed = Vector3.new(frameDisp.X, 0, frameDisp.Z).Magnitude / safeDt
-		local effSpeed = math.max(horizSpeed, frameHorizSpeed)
-		local effVel = if horizSpeed >= 0.6
-			then Vector3.new(hullVel.X, 0, hullVel.Z)
+		local effSpeed = if hull.Anchored then 0 else math.max(pointSpeed, frameHorizSpeed)
+		local effVel = if hull.Anchored
+			then Vector3.zero
+			elseif pointSpeed >= 0.35 then livePointVel
 			else Vector3.new(frameDisp.X / safeDt, 0, frameDisp.Z / safeDt)
 		riderLastEffVel = effVel
 
-		local isBoatMovingOrTurning = effSpeed >= 0.6 or math.abs(deltaYaw) >= 0.001
+		local isBoatMovingOrTurning = (not hull.Anchored) and (effSpeed >= 0.35 or math.abs(deltaYaw) >= 0.0008)
 
 		if not isWalking and riderHullLocalPos then
+			-- Transition from walking -> standing still: capture exact stop spot immediately (zero walk-stop overshoot!)
+			if riderWasWalking then
+				riderHullLocalPos = curHullCF:PointToObjectSpace(hrp.Position)
+			end
 			if isBoatMovingOrTurning then
-				-- IDLE ON MOVING BOAT: lock strictly to exact local spot on hull (zero slipping across seams or high speeds!)
+				-- IDLE ON MOVING/TURNING BOAT: lock strictly to exact local spot on hull + suppress ghost walk tracks!
 				local lockedWorldPos = curHullCF:PointToWorldSpace(riderHullLocalPos)
 				local yPos = if hitFloorY then (hitFloorY + getCharacterFootHeight(hum, hrp)) else lockedWorldPos.Y
 				hrp.CFrame = CFrame.new(lockedWorldPos.X, yPos, lockedWorldPos.Z) * CFrame.Angles(0, deltaYaw, 0) * hrp.CFrame.Rotation
 				hrp.AssemblyLinearVelocity = Vector3.new(effVel.X, 0, effVel.Z)
 				hrp.AssemblyAngularVelocity = Vector3.zero
+				suppressGhostWalkTracks(hum)
+				riderWasCarried = true
 			else
-				riderHullLocalPos = curHullCF:PointToObjectSpace(hrp.Position)
+				-- BOAT STOPPED / ANCHORED WHILE IDLE: cancel any residual carry velocity immediately so avatar never ghost-slides!
+				if riderWasCarried then
+					local lockedWorldPos = curHullCF:PointToWorldSpace(riderHullLocalPos)
+					local yPos = if hitFloorY then (hitFloorY + getCharacterFootHeight(hum, hrp)) else hrp.Position.Y
+					hrp.CFrame = CFrame.new(lockedWorldPos.X, yPos, lockedWorldPos.Z) * hrp.CFrame.Rotation
+					hrp.AssemblyLinearVelocity = Vector3.new(0, math.min(0, hrp.AssemblyLinearVelocity.Y), 0)
+					hrp.AssemblyAngularVelocity = Vector3.zero
+					suppressGhostWalkTracks(hum)
+					riderWasCarried = false
+				else
+					-- Even on a stationary parked boat, damp tiny phantom horizontal slide (<0.05 move input)
+					local curV = hrp.AssemblyLinearVelocity
+					if (curV.X * curV.X + curV.Z * curV.Z) > 0.25 then
+						hrp.AssemblyLinearVelocity = Vector3.new(0, curV.Y, 0)
+						hrp.AssemblyAngularVelocity = Vector3.zero
+					end
+					riderHullLocalPos = curHullCF:PointToObjectSpace(hrp.Position)
+				end
 			end
 		else
 			-- WALKING ON FAST-MOVING DECK: integrate walk displacement directly in hull-local frame so fast boats
@@ -1465,11 +1610,14 @@ function BoatMotionController.Init()
 					hrp.CFrame = CFrame.new(carriedWorld.X, yPos, carriedWorld.Z) * hrp.CFrame.Rotation
 				end
 				riderHullLocalPos = nextLocal
+				riderWasCarried = true
 			else
 				riderHullLocalPos = curHullCF:PointToObjectSpace(hrp.Position)
+				riderWasCarried = false
 			end
 		end
 
+		riderWasWalking = isWalking
 		riderLastHullCF = curHullCF
 	end
 

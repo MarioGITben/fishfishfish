@@ -125,8 +125,18 @@ return {
 				shaftColor = Color3.fromRGB(216, 92, 255),
 				accentColor = Color3.fromRGB(72, 238, 255),
 			},
-			PoseidonRod = {
+			AquaRod = {
 				tier = 7,
+				rodId = "AquaRod",
+				label = "Aqua Tide Auto Rod",
+				price = 36000,
+				interval = 1.95,
+				luck = 3.15,
+				shaftColor = Color3.fromRGB(44, 244, 218),
+				accentColor = Color3.fromRGB(228, 174, 56),
+			},
+			PoseidonRod = {
+				tier = 8,
 				rodId = "PoseidonRod",
 				label = "Poseidon Trident Auto Rod",
 				price = 48000,
@@ -199,6 +209,16 @@ return {
 			},
 			{
 				tier = 7,
+				rodId = "AquaRod",
+				label = "Aqua Tide Auto Rod",
+				price = 36000,
+				interval = 1.95,
+				luck = 3.15,
+				shaftColor = Color3.fromRGB(44, 244, 218),
+				accentColor = Color3.fromRGB(228, 174, 56),
+			},
+			{
+				tier = 8,
 				rodId = "PoseidonRod",
 				label = "Poseidon Trident Auto Rod",
 				price = 48000,

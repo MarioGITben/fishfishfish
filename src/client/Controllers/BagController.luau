@@ -2014,18 +2014,24 @@ function BagController.refresh(state: any)
 		tab.setActive(tId == activeTab)
 	end
 
-	local cap = math.max(1, tonumber(state.bagCapacity) or 5)
-	local bagCount = tonumber(state.bagCount) or 0
-	if panelHandle.capacityText then
-		panelHandle.capacityText.Text = string.format("(%d / %d)", bagCount, cap)
-	end
-	if panelHandle.capacityFill then
-		panelHandle.capacityFill.Size = UDim2.new(math.clamp(bagCount / cap, 0, 1), 0, 1, 0)
-	end
-
 	local isFishTab = (activeTab == "Fish")
 	local isItemsTab = (activeTab == "Items")
 	local isGridTab = isFishTab or isItemsTab
+
+	local cap = math.max(1, tonumber(state.bagCapacity) or 5)
+	local bagCount = tonumber(state.bagCount) or 0
+	local capWrap = panelHandle.header:FindFirstChild("HeaderCapacityWrap")
+	if capWrap and capWrap:IsA("GuiObject") then
+		capWrap.Visible = isFishTab
+	end
+	if isFishTab then
+		if panelHandle.capacityText then
+			panelHandle.capacityText.Text = string.format("(%d / %d)", bagCount, cap)
+		end
+		if panelHandle.capacityFill then
+			panelHandle.capacityFill.Size = UDim2.new(math.clamp(bagCount / cap, 0, 1), 0, 1, 0)
+		end
+	end
 	fishControlsRow.Visible = isFishTab
 	if fishActionRow then
 		fishActionRow.Visible = isFishTab

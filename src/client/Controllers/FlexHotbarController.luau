@@ -51,6 +51,7 @@ local SHORT_ROD_NAMES: { [string]: string } = {
 	CaptainRod = "Harbor",
 	GoldenBrickRod = "Golden",
 	PrismaticIndexRod = "Prism",
+	AquaRod = "Aqua",
 	PoseidonRod = "Poseidon",
 }
 
@@ -183,6 +184,9 @@ local function refreshSlots(state: any)
 		if rodInfo.id == "PrismaticIndexRod" then
 			s1.mutSource = "Rainbow"
 			s1.baseBorderColor = nil
+		elseif rodInfo.id == "AquaRod" then
+			s1.mutSource = nil
+			s1.baseBorderColor = Color3.fromRGB(48, 246, 220)
 		elseif rodInfo.id == "PoseidonRod" then
 			s1.mutSource = nil
 			s1.baseBorderColor = Color3.fromRGB(58, 232, 255)

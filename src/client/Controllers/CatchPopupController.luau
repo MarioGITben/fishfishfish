@@ -136,10 +136,15 @@ function CatchPopupController.show(result: any)
 	local rarity = tostring(result.rarity or "Common")
 	local isHighRarity = RarityConfig.RareOrBetter[rarity] == true
 	local isPrismaticRodCatch = (result.rodId == "PrismaticIndexRod") and isHighRarity
+	local isAquaRodCatch = (result.rodId == "AquaRod") and isHighRarity
 	local isPoseidonRodCatch = (result.rodId == "PoseidonRod") and isHighRarity
 
 	if prismaticPill then
 		prismaticPill.Visible = isPrismaticRodCatch
+	end
+	local aquaPill = popupFrame and popupFrame:FindFirstChild("AquaRodBadge")
+	if aquaPill and aquaPill:IsA("GuiObject") then
+		aquaPill.Visible = isAquaRodCatch
 	end
 	local poseidonPill = popupFrame and popupFrame:FindFirstChild("PoseidonRodBadge")
 	if poseidonPill and poseidonPill:IsA("GuiObject") then
@@ -413,6 +418,35 @@ function CatchPopupController.Init()
 		stroke = true,
 	})
 	prismaticPill = pPill
+
+	-- Dedicated Trading Island Secret Aqua Tide Rod Catch prestige ribbon (emerald-aqua + gold!)
+	local aqPill = Instance.new("Frame")
+	aqPill.Name = "AquaRodBadge"
+	aqPill.Size = UDim2.fromOffset(186, 20)
+	aqPill.Position = UDim2.new(0.5, 0, 0, -10)
+	aqPill.AnchorPoint = Vector2.new(0.5, 0.5)
+	aqPill.BackgroundColor3 = Color3.fromRGB(14, 108, 104)
+	aqPill.BorderSizePixel = 0
+	aqPill.ZIndex = 19
+	aqPill.Visible = false
+	aqPill.Parent = popupFrame
+	ChunkyUI.applyPixelChrome(aqPill, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Color3.fromRGB(14, 108, 104),
+		borderColor = Color3.fromRGB(48, 246, 220),
+	})
+	ChunkyUI.createLabel({
+		name = "Label",
+		text = "🌊 AQUA TIDE CATCH",
+		size = UDim2.fromScale(1, 1),
+		textColor = Color3.fromRGB(224, 255, 250),
+		textSize = 11,
+		font = Palette.Fonts.Banner,
+		parent = aqPill,
+		zIndex = 20,
+		stroke = true,
+	})
 
 	-- Dedicated Tier 7 Poseidon's Trident Catch prestige ribbon (oceanic cyan + royal gold!)
 	local posPill = Instance.new("Frame")

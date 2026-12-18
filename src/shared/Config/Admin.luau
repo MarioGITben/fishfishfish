@@ -191,7 +191,7 @@ for _, island in ipairs(IslandRegistry.List) do
 	end
 end
 
--- Add Trading Island Bait Shop shortcut specifically
+-- Add Trading Island Bait Shop & Hidden Beggar shortcuts specifically
 if not seenTpIds["TradingBaitShop"] then
 	seenTpIds["TradingBaitShop"] = true
 	table.insert(Teleports, {
@@ -201,6 +201,18 @@ if not seenTpIds["TradingBaitShop"] then
 		subtitle = "Merchant Zara (Spiced Bazaar Squid & Elixirs)",
 		position = Vector3.new(1864, 7.5, 2639),
 		lookAt = Vector3.new(1864, 7.5, 2649),
+		zoneHint = "TradingIsland",
+	})
+end
+if not seenTpIds["TradingBeggar"] then
+	seenTpIds["TradingBeggar"] = true
+	table.insert(Teleports, {
+		id = "TradingBeggar",
+		displayName = "Trading Island Hidden Hermit (Old Tideo)",
+		group = "Islands",
+		subtitle = "Behind Custom House • Pearl-Gated AquaRod Secret Shop",
+		position = Vector3.new(1804.5, 6.5, 2666.0),
+		lookAt = Vector3.new(1798.5, 4.8, 2668.0),
 		zoneHint = "TradingIsland",
 	})
 end

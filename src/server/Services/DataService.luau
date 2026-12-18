@@ -163,6 +163,8 @@ export type PlayerData = {
 	lastOnline: number,
 	dailyBeggarXpDay: number,
 	dailyBeggarXpCount: number,
+	tradingBeggarPearls: number,
+	tradingBeggarUnlocked: boolean,
 	discoveredLandmarks: { [string]: boolean },
 	discoveredStations: { [string]: boolean },
 	stats: {
@@ -173,6 +175,7 @@ export type PlayerData = {
 
 local STORE_NAME = "RunAFishingHarbor_v1"
 local OnboardingHints = require(Shared.Config.OnboardingHints)
+local TradingBeggarConfig = require(Shared.Config.TradingBeggar)
 
 local CURRENT_SCHEMA_VERSION = 13
 local SESSION_LOCK_TIMEOUT = 180
@@ -338,6 +341,8 @@ function DataService.createDefaultData(): PlayerData
 		lastOnline = os.time(),
 		dailyBeggarXpDay = 0,
 		dailyBeggarXpCount = 0,
+		tradingBeggarPearls = 0,
+		tradingBeggarUnlocked = false,
 		discoveredLandmarks = {},
 		discoveredStations = {},
 		lastVolcanoMazeClaim = 0,
@@ -915,6 +920,14 @@ function DataService.reconcile(saved: any): PlayerData
 	merged.discoveredStations = cleanStations
 	merged.dailyBeggarXpDay = math.max(0, math.floor(tonumber(merged.dailyBeggarXpDay) or 0))
 	merged.dailyBeggarXpCount = math.max(0, math.floor(tonumber(merged.dailyBeggarXpCount) or 0))
+	local reqBeggarPearls = TradingBeggarConfig.RequiredPearls
+	local cleanBeggarPearls = math.clamp(math.floor(tonumber(merged.tradingBeggarPearls) or 0), 0, reqBeggarPearls)
+	local cleanBeggarUnlocked = (merged.tradingBeggarUnlocked == true) or (cleanBeggarPearls >= reqBeggarPearls)
+	if cleanBeggarUnlocked and cleanBeggarPearls < reqBeggarPearls then
+		cleanBeggarPearls = reqBeggarPearls
+	end
+	merged.tradingBeggarPearls = cleanBeggarPearls
+	merged.tradingBeggarUnlocked = cleanBeggarUnlocked
 
 	-- Migration v6 -> v7: slower XP curve + level gates. Convert lifetime XP from the OLD curve to the
 	-- NEW curve, then lift to the legacy floor so owners never sit below the gates of items they own.
@@ -1832,6 +1845,8 @@ local function flushSyncClient(player: Player)
 		onMessinaStraits = onMessinaStraitsByPlayer[player] == true,
 		discoveredLandmarks = data.discoveredLandmarks or {},
 		discoveredStations = data.discoveredStations or {},
+		tradingBeggarPearls = math.max(0, math.floor(tonumber(data.tradingBeggarPearls) or 0)),
+		tradingBeggarUnlocked = data.tradingBeggarUnlocked == true,
 		stats = data.stats,
 	}
 	if sendAq then

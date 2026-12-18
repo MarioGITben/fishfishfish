@@ -626,6 +626,9 @@ function EffectsController.playRodCastSound(rodId: string?)
 	if rodId == "PoseidonRod" then
 		EffectsController.playSound("CastPower", { pitchOverride = 0.78 })
 		EffectsController.playSound("BiteSplash", { pitchOverride = 1.22 })
+	elseif rodId == "AquaRod" then
+		EffectsController.playSound("CastPower", { pitchOverride = 0.94 })
+		EffectsController.playSound("BiteSplash", { pitchOverride = 1.38 })
 	elseif rodId == "PrismaticIndexRod" then
 		EffectsController.playSound("CastPrismatic")
 	elseif rodId == "GoldenBrickRod" then
@@ -2213,6 +2216,7 @@ local function buildMagicaVoxelBobber(startCF: CFrame, rodId: string?): (Model, 
 	local rid = rodId or "StarterRod"
 	local theme = RodModelBuilder.getTheme(rid)
 	local isPoseidon = (rid == "PoseidonRod")
+	local isAqua = (rid == "AquaRod")
 	local isPrismatic = (rid == "PrismaticIndexRod")
 	local isGold = (rid == "GoldenBrickRod")
 	local isCaptain = (rid == "CaptainRod")
@@ -2247,10 +2251,10 @@ local function buildMagicaVoxelBobber(startCF: CFrame, rodId: string?): (Model, 
 	root.Transparency = 1
 	rig.PrimaryPart = root
 
-	-- ~1.4x larger, clearly visible stepped MagicaVoxel Float (Poseidon Trident / Prismatic Crystal / Gold / Classic Red-White!)
-	local topCol = if isPoseidon then Color3.fromRGB(48, 228, 255) elseif isPrismatic then Color3.fromRGB(112, 240, 255) elseif isGold then Color3.fromRGB(255, 206, 48) elseif isCaptain then Color3.fromRGB(44, 98, 214) else Color3.fromRGB(238, 54, 48)
-	local topMat = if isPoseidon or isPrismatic then Enum.Material.Neon elseif isGold then Enum.Material.Metal else Enum.Material.SmoothPlastic
-	local botCol = if isPoseidon then Color3.fromRGB(244, 198, 68) elseif isPrismatic then Color3.fromRGB(214, 146, 255) else Color3.fromRGB(246, 250, 255)
+	-- ~1.4x larger, clearly visible stepped MagicaVoxel Float (Poseidon / Aqua Tide / Prismatic Crystal / Gold / Classic Red-White!)
+	local topCol = if isPoseidon then Color3.fromRGB(48, 228, 255) elseif isAqua then Color3.fromRGB(46, 246, 218) elseif isPrismatic then Color3.fromRGB(112, 240, 255) elseif isGold then Color3.fromRGB(255, 206, 48) elseif isCaptain then Color3.fromRGB(44, 98, 214) else Color3.fromRGB(238, 54, 48)
+	local topMat = if isPoseidon or isAqua or isPrismatic then Enum.Material.Neon elseif isGold then Enum.Material.Metal else Enum.Material.SmoothPlastic
+	local botCol = if isPoseidon then Color3.fromRGB(244, 198, 68) elseif isAqua then Color3.fromRGB(22, 30, 38) elseif isPrismatic then Color3.fromRGB(214, 146, 255) else Color3.fromRGB(246, 250, 255)
 	local botMat = if isPoseidon then Enum.Material.Metal elseif isPrismatic then Enum.Material.Neon else Enum.Material.SmoothPlastic
 
 	local topBody = part("FloatTop", Vector3.new(0.78, 0.50, 0.78), topCol, topMat, CFrame.new(0, 0.26, 0))
@@ -2278,13 +2282,13 @@ local function buildMagicaVoxelBobber(startCF: CFrame, rodId: string?): (Model, 
 		CollectionService:AddTag(pl, "PrismaticRodLight")
 	end
 
-	-- Leader line, sinker & curved metallic J-Hook (Gilded Royal-Gold hook & glowing cyan leader for PoseidonRod!)
-	local leaderCol = if isPoseidon then Color3.fromRGB(96, 244, 255) else Color3.fromRGB(218, 238, 255)
-	local leaderMat = if isPoseidon then Enum.Material.Neon else Enum.Material.SmoothPlastic
-	local hookCol = if isPoseidon then Color3.fromRGB(244, 198, 68) else Color3.fromRGB(214, 224, 238)
-	local hookTipCol = if isPoseidon then Color3.fromRGB(255, 232, 128) else Color3.fromRGB(238, 246, 255)
+	-- Leader line, sinker & curved metallic J-Hook (Gilded Royal-Gold hook & glowing cyan/emerald leader for Poseidon/Aqua!)
+	local leaderCol = if isPoseidon then Color3.fromRGB(96, 244, 255) elseif isAqua then Color3.fromRGB(54, 248, 222) else Color3.fromRGB(218, 238, 255)
+	local leaderMat = if isPoseidon or isAqua then Enum.Material.Neon else Enum.Material.SmoothPlastic
+	local hookCol = if isPoseidon or isAqua then Color3.fromRGB(244, 198, 68) else Color3.fromRGB(214, 224, 238)
+	local hookTipCol = if isPoseidon or isAqua then Color3.fromRGB(255, 232, 128) else Color3.fromRGB(238, 246, 255)
 	part("LeaderLine", Vector3.new(0.07, 0.78, 0.07), leaderCol, leaderMat, CFrame.new(0, -0.94, 0))
-	part("SinkerBead", Vector3.new(0.24, 0.24, 0.24), if isPoseidon then Color3.fromRGB(238, 188, 62) else Color3.fromRGB(108, 118, 134), Enum.Material.Metal, CFrame.new(0, -0.84, 0))
+	part("SinkerBead", Vector3.new(0.24, 0.24, 0.24), if isPoseidon or isAqua then Color3.fromRGB(238, 188, 62) else Color3.fromRGB(108, 118, 134), Enum.Material.Metal, CFrame.new(0, -0.84, 0))
 	part("HookShank", Vector3.new(0.10, 0.42, 0.10), hookCol, Enum.Material.Metal, CFrame.new(0, -1.46, 0))
 	part("HookBend", Vector3.new(0.10, 0.10, 0.30), hookCol, Enum.Material.Metal, CFrame.new(0, -1.68, -0.12))
 	part("HookPoint", Vector3.new(0.10, 0.28, 0.10), hookTipCol, Enum.Material.Metal, CFrame.new(0, -1.52, -0.26))
@@ -4069,13 +4073,13 @@ local function spawnPoseidonWaterspoutCatch(char: Model?, splashPos: Vector3, ra
 	end
 end
 
--- Ground Cast-Aura Ring under angler's feet for GoldenBrickRod, PrismaticIndexRod & PoseidonRod!
+-- Ground Cast-Aura Ring under angler's feet for GoldenBrickRod, PrismaticIndexRod, AquaRod & PoseidonRod!
 local function spawnCastGroundAura(char: Model?, rodId: string)
 	if rodId == "PoseidonRod" then
 		spawnPoseidonGroundMaelstrom(char)
 		return
 	end
-	if rodId ~= "GoldenBrickRod" and rodId ~= "PrismaticIndexRod" then
+	if rodId ~= "GoldenBrickRod" and rodId ~= "PrismaticIndexRod" and rodId ~= "AquaRod" then
 		return
 	end
 	if not char then
@@ -4086,12 +4090,14 @@ local function spawnCastGroundAura(char: Model?, rodId: string)
 		return
 	end
 	local isPrism = (rodId == "PrismaticIndexRod")
+	local isAqua = (rodId == "AquaRod")
 	local basePos = hrp.Position - Vector3.new(0, 2.7, 0)
-	local colA = if isPrism then Color3.fromRGB(104, 238, 255) else Color3.fromRGB(255, 212, 62)
-	spawnShockwaveRing(basePos, colA, 1.8, if isPrism then 9.2 else 7.4, 0.44)
-	if isPrism then
+	local colA = if isAqua then Color3.fromRGB(48, 246, 220) elseif isPrism then Color3.fromRGB(104, 238, 255) else Color3.fromRGB(255, 212, 62)
+	spawnShockwaveRing(basePos, colA, 1.8, if isPrism or isAqua then 9.2 else 7.4, 0.44)
+	if isPrism or isAqua then
 		task.delay(0.08, function()
-			spawnShockwaveRing(basePos + Vector3.new(0, 0.12, 0), Color3.fromRGB(214, 138, 255), 1.4, 7.6, 0.40)
+			local colB = if isAqua then Color3.fromRGB(246, 208, 86) else Color3.fromRGB(214, 138, 255)
+			spawnShockwaveRing(basePos + Vector3.new(0, 0.12, 0), colB, 1.4, 7.6, 0.40)
 		end)
 	end
 end
@@ -4104,18 +4110,19 @@ local function spawnCastReleaseBurst(tipPos: Vector3, castDir: Vector3, rodId: s
 	end
 	local ep = RodModelBuilder.getEnergyPalette(rodId)
 	local isPrism = (rodId == "PrismaticIndexRod")
+	local isAqua = (rodId == "AquaRod")
 	local isGold = (rodId == "GoldenBrickRod")
 	local dir = if castDir.Magnitude > 0.05 then castDir.Unit else Vector3.new(0, 0, -1)
 
 	-- Hollow tilted circular Air-Cut Energy Ring perpendicular to throw vector (Ref: piercing spear concentric rings!)
 	local ringCF = CFrame.lookAt(tipPos, tipPos + dir) * CFrame.Angles(math.rad(90), 0, 0)
-	local endDiam = if isPrism then 5.8 elseif isGold then 4.8 else 3.8
-	spawnHollowEnergyRing(ringCF, ep.mid, ep.outer, 0.85, endDiam, if isPrism then 0.36 else 0.26, 0.34, dir * 2.2)
+	local endDiam = if isPrism or isAqua then 5.8 elseif isGold then 4.8 else 3.8
+	spawnHollowEnergyRing(ringCF, ep.mid, ep.outer, 0.85, endDiam, if isPrism or isAqua then 0.36 else 0.26, 0.34, dir * 2.2)
 
-	-- Second staggered counter-ring for GoldenBrickRod & PrismaticIndexRod!
-	if isPrism or isGold then
+	-- Second staggered counter-ring for GoldenBrickRod, PrismaticIndexRod & AquaRod!
+	if isPrism or isGold or isAqua then
 		task.delay(0.05, function()
-			spawnHollowEnergyRing(ringCF + dir * 0.65, ep.midB, ep.outer, 0.65, endDiam * 0.82, 0.28, 0.36, dir * 3.2)
+			spawnHollowEnergyRing(ringCF + dir * 0.65, if isAqua then ep.accent else ep.midB, ep.outer, 0.65, endDiam * 0.82, 0.28, 0.36, dir * 3.2)
 		end)
 	end
 

@@ -84,12 +84,9 @@ local STRIP_MESH_NAMES: { [string]: boolean } = {
 	Hook_Crystal = true,
 }
 
--- Uniform 0.86x scale + -1.65 rear-handle shift:
--- Pommel sits snugly at Z = +0.72 behind the wrist (matching GoldenBrick/Prismatic rods),
--- while the crystal trident spearhead projects cleanly forward to Z = -6.68!
-local MODEL_SCALE = 0.86
-local Z_SHIFT = -1.65
-local TIP_LOCAL_Z = -5.85 * MODEL_SCALE + Z_SHIFT -- -6.681 studs ahead of Handle
+-- Fallback normalized geometry constants (overridden automatically from normalized template attributes!)
+local DEFAULT_PIVOT_ZS = { -2.58, -3.35, -4.01 }
+local DEFAULT_TIP_LOCAL_Z = -6.88
 
 type LevelVfxProfile = {
 	strands: number,
@@ -281,34 +278,91 @@ local function weldToRoot(root: BasePart, part: BasePart, anchored: boolean)
 	end
 end
 
+-- Creates articulated Motor6D flex pivots (RodFlex_1..3) matching EffectsController.updateRodFlex!
+local function createFlexChain(
+	root: BasePart,
+	parent: Instance,
+	pivotZs: { number },
+	anchored: boolean
+): ({ [number]: BasePart }, { [number]: number })
+	local segRoots: { [number]: BasePart } = { [0] = root }
+	local segPivotZs: { [number]: number } = { [0] = 0 }
+
+	if anchored then
+		for idx = 1, 3 do
+			segRoots[idx] = root
+			segPivotZs[idx] = 0
+		end
+		return segRoots, segPivotZs
+	end
+
+	local prevPart: BasePart = root
+	for idx = 1, 3 do
+		local pz = pivotZs[idx]
+		local pivot = makeCleanPart("RodFlexPivot_" .. tostring(idx), Vector3.new(0.10, 0.10, 0.10), PoseidonRod.Theme.ferruleColor, Enum.Material.SmoothPlastic, false)
+		pivot.Transparency = 1
+		pivot.CFrame = root.CFrame * CFrame.new(0, 0, pz)
+		pivot.Parent = parent
+
+		local joint = Instance.new("Motor6D")
+		joint.Name = "RodFlex_" .. tostring(idx)
+		joint.Part0 = prevPart
+		joint.Part1 = pivot
+		joint.C0 = prevPart.CFrame:ToObjectSpace(pivot.CFrame)
+		joint.C1 = CFrame.new()
+		joint.Parent = pivot
+
+		segRoots[idx] = pivot
+		segPivotZs[idx] = pz
+		prevPart = pivot
+	end
+
+	return segRoots, segPivotZs
+end
+
+local function resolveSegmentForZ(zPos: number, pivotZs: { number }): number
+	if zPos <= pivotZs[3] then
+		return 3
+	elseif zPos <= pivotZs[2] then
+		return 2
+	elseif zPos <= pivotZs[1] then
+		return 1
+	end
+	return 0
+end
+
 -- Headless / fallback sleek procedural trident when Studio Assets.RodModels.PoseidonRod isn't loaded
-local function buildProceduralFallback(root: BasePart, parent: Instance, anchored: boolean, prof: LevelVfxProfile)
+local function buildProceduralFallback(root: BasePart, parent: Instance, segRoots: { [number]: BasePart }, anchored: boolean, prof: LevelVfxProfile)
 	local shaft = makeCleanPart("Shaft_Enamel", Vector3.new(0.28, 0.28, 5.8), Color3.fromRGB(16, 44, 82), Enum.Material.SmoothPlastic, anchored)
 	shaft.CFrame = root.CFrame * CFrame.new(0, 0, -2.55)
 	shaft.Parent = parent
-	weldToRoot(root, shaft, anchored)
+	weldToRoot(segRoots[1] or root, shaft, anchored)
 
 	local crown = makeCleanPart("Trident_Gold", Vector3.new(1.42, 0.32, 0.90), Color3.fromRGB(238, 186, 62), Enum.Material.Metal, anchored)
 	crown.CFrame = root.CFrame * CFrame.new(0, 0, -5.25)
 	crown.Parent = parent
-	weldToRoot(root, crown, anchored)
+	weldToRoot(segRoots[3] or root, crown, anchored)
 
 	local spear = makeCleanPart("Cut_Crystals", Vector3.new(0.38, 0.32, 1.45), Color3.fromRGB(72, 240, 255), Enum.Material.Neon, anchored)
 	spear.CFrame = root.CFrame * CFrame.new(0, 0, -5.95)
 	spear.Parent = parent
-	weldToRoot(root, spear, anchored)
+	weldToRoot(segRoots[3] or root, spear, anchored)
 
 	local inlays = makeCleanPart("Neon_Inlays", Vector3.new(0.32, 0.32, 3.3), prof.inlayColor, Enum.Material.Neon, anchored)
 	inlays.CFrame = root.CFrame * CFrame.new(0, 0, -2.75)
 	inlays.Parent = parent
-	weldToRoot(root, inlays, anchored)
+	weldToRoot(segRoots[2] or root, inlays, anchored)
 end
 
--- Attaches balanced, level-evolving VFX Studio spiraling water ribbons (cleanly ahead of the hand!),
+-- Attaches balanced, level-evolving VFX Studio spiraling water ribbons (bending seamlessly WITH RodFlex_1..3!),
 -- seafoam wisps, aqua droplet rings, and Lv.3+ turquoise-gold prong arcs!
 local function attachLivePoseidonVfx(
 	root: BasePart,
+	segRoots: { [number]: BasePart },
+	segPivotZs: { [number]: number },
+	pivotZs: { number },
 	tipPart: BasePart,
+	tipLocalZ: number,
 	parent: Instance,
 	rodLevel: number,
 	anchored: boolean,
@@ -318,7 +372,7 @@ local function attachLivePoseidonVfx(
 	local prof = getLevelProfile(rodLevel)
 	local ribbonIntensity = if isHolster then 0.65 elseif anchored then 0.86 else 1.0
 
-	-- 1. Live Spiraling Water Ribbon(s) starting CLEANLY AHEAD OF THE HAND (zStart = -0.85 -> crown zEnd = -4.85)!
+	-- 1. Live Spiraling Water Ribbon(s) starting CLEANLY AHEAD OF THE HAND (zStart = -1.05 -> crown zEnd = -4.95)!
 	local spiralContainer = Instance.new("Folder")
 	spiralContainer.Name = "PoseidonLiveSpiralVfx"
 	spiralContainer:SetAttribute("RodLevel", rodLevel)
@@ -327,10 +381,11 @@ local function attachLivePoseidonVfx(
 	spiralContainer:SetAttribute("IsHolster", isHolster)
 	spiralContainer.Parent = root
 
-	local numNodes = 6
-	local zStart = -0.85
-	local zEnd = -4.85
-	local baseRadius = 0.56 * MODEL_SCALE
+	local numNodes = 7
+	local zStart = -1.05
+	local zEnd = -4.95
+	local baseRadius = 0.48
+	local taggedParts: { [BasePart]: boolean } = {}
 
 	for strand = 1, prof.strands do
 		local phaseOffset = (strand - 1) * math.pi
@@ -341,14 +396,20 @@ local function attachLivePoseidonVfx(
 			-- Gently taper from tight near fore-grip to graceful flare near trident collar
 			local radius = baseRadius * (0.78 + 0.38 * math.sin(alpha * math.pi * 0.85))
 			local angle = phaseOffset + alpha * (math.pi * 3.1)
+
+			local segIdx = if anchored then 0 else resolveSegmentForZ(zPos, pivotZs)
+			local hostPart = segRoots[segIdx] or root
+			local localZ = zPos - (segPivotZs[segIdx] or 0)
+
 			local att = Instance.new("Attachment")
 			att.Name = string.format("SpiralNode_%d_%d", strand, i + 1)
-			att.Position = Vector3.new(math.cos(angle) * radius, math.sin(angle) * radius, zPos)
+			att.Position = Vector3.new(math.cos(angle) * radius, math.sin(angle) * radius, localZ)
 			att:SetAttribute("BaseAngle", angle)
 			att:SetAttribute("Radius", radius)
-			att:SetAttribute("ZPos", zPos)
+			att:SetAttribute("ZPos", localZ)
 			att:SetAttribute("Strand", strand)
-			att.Parent = root
+			att.Parent = hostPart
+			taggedParts[hostPart] = true
 			table.insert(nodes, att)
 		end
 
@@ -371,8 +432,8 @@ local function attachLivePoseidonVfx(
 			beam.LightInfluence = 0
 			beam.FaceCamera = true
 			beam.Segments = 10
-			beam.CurveSize0 = 0.28 * MODEL_SCALE
-			beam.CurveSize1 = -0.28 * MODEL_SCALE
+			beam.CurveSize0 = 0.24
+			beam.CurveSize1 = -0.24
 			beam.Width0 = w0
 			beam.Width1 = w1
 			beam.Color = if strand == 1 then prof.strand1Color else prof.strand2Color
@@ -391,17 +452,20 @@ local function attachLivePoseidonVfx(
 		end
 	end
 
-	-- Tag root for client-side live helical corkscrew rotation (0ms idle server cost, PerfTier-scaled!)
+	-- Tag every flex host part for client-side live helical corkscrew rotation (0ms idle server cost, PerfTier-scaled!)
 	if not anchored then
-		root:SetAttribute("PoseidonRodLevel", rodLevel)
-		CollectionService:AddTag(root, "PoseidonSpiralVfx")
+		for hostPart in pairs(taggedParts) do
+			hostPart:SetAttribute("PoseidonRodLevel", rodLevel)
+			CollectionService:AddTag(hostPart, "PoseidonSpiralVfx")
+		end
 	end
 
 	-- 2. Stylized VFX Studio Seafoam Wisps & Crisp Aqua Bubble Droplets along upper shaft & trident head
+	local midHost = segRoots[2] or root
 	local shaftAnchor = Instance.new("Attachment")
 	shaftAnchor.Name = "PoseidonShaftVfxAnchor"
-	shaftAnchor.Position = Vector3.new(0, 0, -3.15)
-	shaftAnchor.Parent = root
+	shaftAnchor.Position = Vector3.new(0, 0, -0.30)
+	shaftAnchor.Parent = midHost
 
 	local pScale = prof.particleScale
 	local foam = Instance.new("ParticleEmitter")
@@ -458,11 +522,13 @@ local function attachLivePoseidonVfx(
 	droplets.LightInfluence = 0
 	droplets.Parent = tipPart
 
-	-- 3. Subtle Lv.3+ Turquoise-Gold Prong Sea-Lightning Arcs jumping between outer prongs & crystal spearhead!
+	-- 3. Subtle Lv.3+ Turquoise-Gold Prong Sea-Lightning Arcs (mounted to RodFlexPivot_3 so they flex with trident!)
+	local finialHost = segRoots[3] or root
+	local finialPivotZ = segPivotZs[3] or 0
 	if not anchored and not isHolster and prof.prongArcWidth > 0 then
-		local prongZ = -3.72 * MODEL_SCALE + Z_SHIFT
-		local prongX = 0.82 * MODEL_SCALE
-		local spearZ = -5.05 * MODEL_SCALE + Z_SHIFT
+		local prongZ = -5.35 - finialPivotZ
+		local prongX = 0.64
+		local spearZ = -6.55 - finialPivotZ
 		local prongOffsets = {
 			{ name = "ProngL", pos = Vector3.new(-prongX, 0.04, prongZ), sign = 1 },
 			{ name = "ProngR", pos = Vector3.new(prongX, 0.04, prongZ), sign = -1 },
@@ -470,13 +536,13 @@ local function attachLivePoseidonVfx(
 		local spearAtt = Instance.new("Attachment")
 		spearAtt.Name = "ProngApexAtt"
 		spearAtt.Position = Vector3.new(0, 0.04, spearZ)
-		spearAtt.Parent = root
+		spearAtt.Parent = finialHost
 
 		for idx, pInfo in ipairs(prongOffsets) do
 			local pAtt = Instance.new("Attachment")
 			pAtt.Name = pInfo.name .. "Att"
 			pAtt.Position = pInfo.pos
-			pAtt.Parent = root
+			pAtt.Parent = finialHost
 
 			local arc = Instance.new("Beam")
 			arc.Name = "PoseidonProngArc_" .. tostring(idx)
@@ -519,17 +585,17 @@ local function attachLivePoseidonVfx(
 		end
 	end
 
-	-- 4. Subtle swing Trail on held playable rod using level-progressive VFX Studio WaterRibbonBeam texture!
+	-- 4. Subtle swing Trail on held playable rod (mounted on RodFlexPivot_3 so cast arc tracks flexing tip!)
 	if not anchored and not isHolster then
 		local trailA = Instance.new("Attachment")
 		trailA.Name = "PoseidonTrailA"
-		trailA.Position = Vector3.new(0, 0, -4.45)
-		trailA.Parent = root
+		trailA.Position = Vector3.new(0, 0, -4.45 - finialPivotZ)
+		trailA.Parent = finialHost
 
 		local trailB = Instance.new("Attachment")
 		trailB.Name = "PoseidonTrailB"
-		trailB.Position = Vector3.new(0, 0, TIP_LOCAL_Z)
-		trailB.Parent = root
+		trailB.Position = Vector3.new(0, 0, tipLocalZ - finialPivotZ)
+		trailB.Parent = finialHost
 
 		local trail = Instance.new("Trail")
 		trail.Name = "RodSwingTrail"
@@ -549,7 +615,7 @@ local function attachLivePoseidonVfx(
 		trail.LightInfluence = 0
 		-- Starts disabled (only flashed during actual cast whip release by EffectsController.flashRodThrowTrail!)
 		trail.Enabled = false
-		trail.Parent = root
+		trail.Parent = finialHost
 	end
 
 	local _ = parent
@@ -570,13 +636,27 @@ function PoseidonRod.assemble(
 	local rodModels = assets and assets:FindFirstChild("RodModels")
 	local template = rodModels and rodModels:FindFirstChild("PoseidonRod")
 
+	local pivotZs = table.clone(DEFAULT_PIVOT_ZS)
+	local tipLocalZ = DEFAULT_TIP_LOCAL_Z
+
+	if template and template:IsA("Model") then
+		local f1 = tonumber(template:GetAttribute("FlexPivotZ_1"))
+		local f2 = tonumber(template:GetAttribute("FlexPivotZ_2"))
+		local f3 = tonumber(template:GetAttribute("FlexPivotZ_3"))
+		local tz = tonumber(template:GetAttribute("TipLocalZ"))
+		if f1 and f2 and f3 then
+			pivotZs = { f1, f2, f3 }
+		end
+		if tz then
+			tipLocalZ = tz
+		end
+	end
+
+	local segRoots, segPivotZs = createFlexChain(root, parent, pivotZs, anchored)
+
 	if template and template:IsA("Model") then
 		local srcRoot = template:FindFirstChild("RootPart") :: BasePart?
-		local srcRootCF = if srcRoot then srcRoot.CFrame else template:GetPivot()
-		-- Flip 180 deg around Y so the trident spearhead aims strictly along -Z, then shift forward by Z_SHIFT
-		-- so Handle grips the lower shaft right above the golden pommel like a true fishing rod!
-		local flipCF = CFrame.Angles(0, math.pi, 0)
-		local shiftCF = CFrame.new(0, 0, Z_SHIFT)
+		local srcRootCF = if srcRoot then srcRoot.CFrame else CFrame.new()
 
 		for _, desc in ipairs(template:GetDescendants()) do
 			if desc:IsA("MeshPart") and not STRIP_MESH_NAMES[desc.Name] then
@@ -587,40 +667,42 @@ function PoseidonRod.assemble(
 					end
 				end
 				local rel = srcRootCF:ToObjectSpace(desc.CFrame)
-				local flippedRel = shiftCF * flipCF * CFrame.new(rel.Position * MODEL_SCALE) * (rel - rel.Position)
-				meshClone.Size = desc.Size * MODEL_SCALE
-				meshClone.CFrame = root.CFrame * flippedRel
+				meshClone.CFrame = root.CFrame * rel
 				meshClone.Anchored = anchored
 				meshClone.CanCollide = false
 				meshClone.CanQuery = false
 				meshClone.CanTouch = false
 				meshClone.CastShadow = false
 				meshClone.Massless = not anchored
-				if meshClone.Name == "Neon_Inlays" then
+				if meshClone.Name == "Tip" then
+					meshClone.Name = "TipFinialMesh"
+				end
+				if meshClone.Name == "Neon_Inlays" or meshClone.Name == "Handle_Glow" then
 					meshClone.Material = Enum.Material.Neon
 					meshClone.Color = prof.inlayColor
 				end
+				local segIdx = math.clamp(math.floor(tonumber(desc:GetAttribute("FlexSegment")) or 0), 0, 3)
 				meshClone.Parent = parent
-				weldToRoot(root, meshClone, anchored)
+				weldToRoot(segRoots[segIdx] or root, meshClone, anchored)
 			end
 		end
 	else
-		buildProceduralFallback(root, parent, anchored, prof)
+		buildProceduralFallback(root, parent, segRoots, anchored, prof)
 	end
 
-	-- Invisible Tip anchor right at the glowing crystal spearhead apex so fishing line casts cleanly from the tip!
+	-- Invisible Tip anchor mounted to RodFlexPivot_3 so fishing line & VFX track the bending trident spearhead!
 	local tipPart = makeCleanPart("Tip", Vector3.new(0.18, 0.18, 0.18), prof.inlayColor, Enum.Material.Neon, anchored)
 	tipPart.Transparency = 1
-	tipPart.CFrame = root.CFrame * CFrame.new(0, 0.02, TIP_LOCAL_Z)
+	tipPart.CFrame = root.CFrame * CFrame.new(0, 0.02, tipLocalZ)
 	tipPart.Parent = parent
-	weldToRoot(root, tipPart, anchored)
+	weldToRoot(segRoots[3] or root, tipPart, anchored)
 
 	local tipAtt = Instance.new("Attachment")
 	tipAtt.Name = "RodTip"
 	tipAtt.Position = Vector3.new(0, 0, -0.08)
 	tipAtt.Parent = tipPart
 
-	attachLivePoseidonVfx(root, tipPart, parent, rodLevel, anchored, isHolster == true)
+	attachLivePoseidonVfx(root, segRoots, segPivotZs, pivotZs, tipPart, tipLocalZ, parent, rodLevel, anchored, isHolster == true)
 	return tipPart
 end
 

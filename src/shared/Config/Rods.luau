@@ -15,6 +15,7 @@ export type RodInfo = {
 	order: number,
 	indexRewardOnly: boolean?,
 	mazeRewardOnly: boolean?,
+	beggarShopOnly: boolean?,
 	hiddenInShop: boolean?,
 	description: string,
 }
@@ -101,6 +102,21 @@ local List: { RodInfo } = {
 		description = "Refractive prismatic composite rod earned exclusively from the Fish Index!",
 	},
 	{
+		id = "AquaRod",
+		displayName = "Aqua Tide Rod",
+		price = 250000,
+		luck = 3.15,
+		biteMin = 0.80,
+		biteMax = 1.65,
+		color = Color3.fromRGB(48, 244, 218),
+		accentColor = Color3.fromRGB(228, 174, 56),
+		length = 8.4,
+		order = 7,
+		beggarShopOnly = true,
+		hiddenInShop = true,
+		description = "Articulated obsidian-and-gold tidal rod crafted in secret. Sold exclusively by a hidden hermit on Trading Island!",
+	},
+	{
 		id = "PoseidonRod",
 		displayName = "Poseidon's Trident Rod",
 		price = 0,
@@ -110,7 +126,7 @@ local List: { RodInfo } = {
 		color = Color3.fromRGB(48, 224, 255),
 		accentColor = Color3.fromRGB(244, 198, 68),
 		length = 8.6,
-		order = 7,
+		order = 8,
 		mazeRewardOnly = true,
 		hiddenInShop = true,
 		description = "Mythic Atlantean sea-god trident hidden deep inside the Capo Peloro Mountain Labyrinth!",
@@ -181,7 +197,7 @@ local function getUpgradeCost(rodId: string, currentLevel: number?): { coins: nu
 		return nil
 	end
 	local nextTier = UpgradeTiers[lvl + 1]
-	local baseCost = if rod.mazeRewardOnly then 36000 elseif rod.indexRewardOnly then 20000 else math.max(85, math.floor(rod.price * 0.35 + 0.5))
+	local baseCost = if rod.mazeRewardOnly then 36000 elseif rod.beggarShopOnly then 28000 elseif rod.indexRewardOnly then 20000 else math.max(85, math.floor(rod.price * 0.35 + 0.5))
 	local coins = math.max(50, math.floor((baseCost * nextTier.costMult) / 5 + 0.5) * 5)
 	local pearls = 0
 	if nextTier.pearlCost > 0 then
@@ -234,7 +250,8 @@ local BASE_AUTO_TAP_BY_ORDER: { [number]: number } = {
 	[4] = 0.52, -- Harbor Captain Rod
 	[5] = 0.44, -- Golden Brick Rod
 	[6] = 0.38, -- Prismatic Index Rod
-	[7] = 0.34, -- Poseidon's Trident Rod
+	[7] = 0.36, -- Aqua Tide Rod
+	[8] = 0.34, -- Poseidon's Trident Rod
 }
 
 local BASE_AUTO_FISH_BY_ORDER: { [number]: number } = {
@@ -244,7 +261,8 @@ local BASE_AUTO_FISH_BY_ORDER: { [number]: number } = {
 	[4] = 0.44, -- Harbor Captain Rod
 	[5] = 0.38, -- Golden Brick Rod
 	[6] = 0.32, -- Prismatic Index Rod
-	[7] = 0.28, -- Poseidon's Trident Rod
+	[7] = 0.30, -- Aqua Tide Rod
+	[8] = 0.28, -- Poseidon's Trident Rod
 }
 
 local function getAutoFishReelInterval(rodId: string?, rodLevel: number?): number

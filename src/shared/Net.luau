@@ -74,6 +74,8 @@ local REMOTE_NAMES = {
 	"MazeMountaineerChoice",
 	"UnlockCompassLandmark",
 	"AdminAction",
+	"DonateTradingBeggar",
+	"BuyTradingBeggarItem",
 
 	-- Server -> Client
 	"CastAccepted",
@@ -123,6 +125,7 @@ local REMOTE_NAMES = {
 	"ShipwrightBoatResult",
 	"WhirlpoolEyeDeath",
 	"AdminFeedback",
+	"TradingBeggarFeedback",
 }
 
 local Net = {}

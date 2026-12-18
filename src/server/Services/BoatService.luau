@@ -616,6 +616,17 @@ local function setBoatSpeedVisuals(rec: BoatRecord, speed: number)
 	end
 end
 
+local function zeroBoatAssemblyVelocities(model: Model, hull: BasePart)
+	hull.AssemblyLinearVelocity = Vector3.zero
+	hull.AssemblyAngularVelocity = Vector3.zero
+	for _, ch in ipairs(model:GetChildren()) do
+		if ch:IsA("BasePart") then
+			ch.AssemblyLinearVelocity = Vector3.zero
+			ch.AssemblyAngularVelocity = Vector3.zero
+		end
+	end
+end
+
 local function setBoatPhysicsMode(rec: BoatRecord, mode: "Idle" | "Manual" | "AutoSail")
 	if rec.mode == mode then
 		return
@@ -635,11 +646,14 @@ local function setBoatPhysicsMode(rec: BoatRecord, mode: "Idle" | "Manual" | "Au
 		if rec.alignOri then
 			rec.alignOri.Enabled = false
 		end
-		hull.AssemblyLinearVelocity = Vector3.zero
-		hull.AssemblyAngularVelocity = Vector3.zero
+		-- Anchor FIRST so ownership reverts to Server, THEN zero AssemblyLinearVelocity on hull + all deck colliders
+		-- so Roblox NEVER turns an anchored moving boat into a permanent conveyor belt!
 		hull.Anchored = true
-		pcall(function()
-			hull:SetNetworkOwner(nil)
+		zeroBoatAssemblyVelocities(rec.model, hull)
+		task.defer(function()
+			if rec.model.Parent and hull.Parent and hull.Anchored then
+				zeroBoatAssemblyVelocities(rec.model, hull)
+			end
 		end)
 	elseif mode == "Manual" then
 		if os.clock() >= (rec.boardingLockUntil or 0) then
@@ -795,8 +809,7 @@ function BoatService.spawnBoatForPlayer(
 								rec.boardingToken += 1
 								local myBoardToken = rec.boardingToken
 								primary.Anchored = true
-								primary.AssemblyLinearVelocity = Vector3.zero
-								primary.AssemblyAngularVelocity = Vector3.zero
+								zeroBoatAssemblyVelocities(rec.model, primary)
 								setBoatPhysicsMode(rec, "Manual")
 								task.delay(0.12, function()
 									if rec.boardingToken ~= myBoardToken then
@@ -877,6 +890,8 @@ function BoatService.spawnBoatForPlayer(
 										local safeY = deck.Size.Y * 0.5 + 3.1
 										local safePos = (deck.CFrame * CFrame.new(clampedX, safeY, clampedZ)).Position
 										hrp.CFrame = CFrame.new(safePos, safePos + deck.CFrame.LookVector)
+										hrp.AssemblyLinearVelocity = Vector3.zero
+										hrp.AssemblyAngularVelocity = Vector3.zero
 									end
 								end)
 							end

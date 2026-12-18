@@ -218,6 +218,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			sendError(player, "MazeExclusive", "This mythic rod cannot be bought in the shop!")
 			return false, "Earned exclusively from a secret labyrinth vault!"
 		end
+		if (rod :: any).beggarShopOnly then
+			sendError(player, "BeggarExclusive", "This secret rod can only be bought from a hidden hermit on Trading Island!")
+			return false, "Sold exclusively by the hidden Trading Island beggar!"
+		end
 		if data.rods[rod.id] then
 			sendError(player, "AlreadyOwned", "You already own " .. rod.displayName .. "!")
 			return false, "Already owned"

@@ -429,6 +429,7 @@ function AdminCatalog.getModels(category: ModelCategory?): { ModelEntry }
 			local col = rod.color or Color3.fromRGB(246, 198, 68)
 			local tag = if (rod :: any).mazeRewardOnly
 				then "Secret Maze Mythic Rod"
+				elseif (rod :: any).beggarShopOnly then "Trading Island Secret Rod"
 				elseif (rod :: any).indexRewardOnly then "Index Exclusive Rod"
 				else string.format("Luck %.2f • $%d", rod.luck, rod.price)
 			table.insert(out, {
@@ -526,6 +527,7 @@ function AdminCatalog.getBuyables(subTab: BuyableSubTab?): { BuyableEntry }
 		for _, rod in ipairs(RodsConfig.List) do
 			local tag = if (rod :: any).mazeRewardOnly
 				then "Secret Maze Vault Exclusive"
+				elseif (rod :: any).beggarShopOnly then "Trading Island Hermit Exclusive"
 				elseif (rod :: any).indexRewardOnly then "Index Milestone Exclusive"
 				else string.format("$%d • Luck %.2f", rod.price, rod.luck)
 			table.insert(out, {

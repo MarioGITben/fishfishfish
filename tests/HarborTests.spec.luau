@@ -4063,6 +4063,119 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(AdminService.sanitizeFiniteNumber(999, 1, 65, 10) == 65, "Out-of-range number must clamp")
 	end)
 
+	run("BoatMotionController: Rigid-Body Hull Point Velocity (Zero Ghost-Slide Math)", function()
+		local StarterPlayer = game:GetService("StarterPlayer")
+		local sps = StarterPlayer:FindFirstChild("StarterPlayerScripts")
+		local client = if sps then sps:FindFirstChild("Client") else nil
+		local controllers = if client then client:FindFirstChild("Controllers") else nil
+		if controllers then
+			local BoatMotionController = require(controllers:FindFirstChild("BoatMotionController") :: ModuleScript)
+			-- 1. Anchored hull ALWAYS returns zero velocity (zero leftover slide on stop/dismount!)
+			local vAnch = BoatMotionController.computeHullPointVelocity(
+				Vector3.new(0, 1, 0),
+				Vector3.new(50, 0, -20),
+				Vector3.new(0, 2, 0),
+				Vector3.new(0, 3, -15),
+				true
+			)
+			assert(vAnch.Magnitude < 1e-4, "Anchored hull must always yield zero deck carry velocity")
+
+			-- 2. Hull center (r = 0) returns pure horizontal linear velocity
+			local vCenter = BoatMotionController.computeHullPointVelocity(
+				Vector3.new(10, 1, 20),
+				Vector3.new(30, 5, -40),
+				Vector3.new(0, 1.5, 0),
+				Vector3.new(10, 4, 20),
+				false
+			)
+			assert(math.abs(vCenter.X - 30) < 1e-4 and math.abs(vCenter.Y) < 1e-4 and math.abs(vCenter.Z + 40) < 1e-4, "Center point velocity must match horizontal hull velocity")
+
+			-- 3. Bow offset during yaw turn includes tangential ω × r velocity!
+			-- omega = (0, 2, 0), r = (0, 0, -10) -> omega × r = (-20, 0, 0)
+			local vTurn = BoatMotionController.computeHullPointVelocity(
+				Vector3.new(0, 1, 0),
+				Vector3.new(0, 0, -25),
+				Vector3.new(0, 2, 0),
+				Vector3.new(0, 3, -10),
+				false
+			)
+			assert(math.abs(vTurn.X - (-20)) < 1e-4 and math.abs(vTurn.Z - (-25)) < 1e-4, "Bow turning velocity must include omega x r tangential term")
+		end
+	end)
+
+	run("AquaRod & Articulated PoseidonRod: 4-Segment Flex Rig, Live VFX & Zero Static Tide Meshes", function()
+		local RodsConfig = require(Shared.Config.Rods)
+		local HarborConfig = require(Shared.Config.Harbor)
+		local RodModelBuilder = require(Shared.Util.RodModelBuilder)
+
+		local aqua = RodsConfig.ById.AquaRod
+		assert(aqua ~= nil, "AquaRod must exist in Rods.ById")
+		assert(aqua.beggarShopOnly == true, "AquaRod must be beggarShopOnly")
+		assert(aqua.hiddenInShop == true, "AquaRod must be hiddenInShop")
+		assert(HarborConfig.AutoRod.byRodId.AquaRod ~= nil, "AquaRod must have AutoRod.byRodId entry")
+
+		local forbiddenNames = {
+			AquaArticulatedTide_Droplets = true,
+			AquaArticulatedTide_Foam = true,
+			AquaArticulatedTide_Ribbon = true,
+			Tide_Droplets = true,
+			Tide_Foam = true,
+			Tide_Ribbon = true,
+			Hook_Gold = true,
+			Hook_Crystal = true,
+			Hook_Obsidian = true,
+		}
+
+		for _, rid in ipairs({ "AquaRod", "PoseidonRod" }) do
+			local tool = RodModelBuilder.buildRodTool(rid, 5)
+			assert(tool:FindFirstChild("Handle") ~= nil, rid .. " tool missing Handle")
+			assert(tool:FindFirstChild("RodFlex_1", true) ~= nil, rid .. " missing RodFlex_1 Motor6D")
+			assert(tool:FindFirstChild("RodFlex_2", true) ~= nil, rid .. " missing RodFlex_2 Motor6D")
+			assert(tool:FindFirstChild("RodFlex_3", true) ~= nil, rid .. " missing RodFlex_3 Motor6D")
+			local tip = tool:FindFirstChild("Tip", true)
+			assert(tip ~= nil and tip:FindFirstChild("RodTip") ~= nil, rid .. " missing Tip.RodTip")
+			for _, d in ipairs(tool:GetDescendants()) do
+				assert(not forbiddenNames[d.Name], rid .. " leaked stripped static 3D mesh: " .. d.Name)
+			end
+			tool:Destroy()
+		end
+	end)
+
+	run("TradingBeggarService & DataService: Pearl Threshold Unlock & Exclusive AquaRod Guard", function()
+		local TradingBeggarConfig = require(Shared.Config.TradingBeggar)
+		local TradingBeggarService = require(ServerScriptService.Server.Services.TradingBeggarService)
+		local DataService = require(ServerScriptService.Server.Services.DataService)
+
+		-- DataService.reconcile preserves & clamps tradingBeggarPearls / tradingBeggarUnlocked
+		local rec0 = DataService.reconcile({ tradingBeggarPearls = -5, tradingBeggarUnlocked = false })
+		assert(rec0.tradingBeggarPearls == 0 and rec0.tradingBeggarUnlocked == false, "Negative beggar pearls must clamp to 0")
+
+		local recFull = DataService.reconcile({ tradingBeggarPearls = TradingBeggarConfig.RequiredPearls, tradingBeggarUnlocked = false })
+		assert(recFull.tradingBeggarUnlocked == true, "Reaching RequiredPearls must reconcile unlocked = true")
+
+		-- Donation evaluation
+		local ok1, amt1 = TradingBeggarService.evaluateDonation(0, false, 5, 1)
+		assert(ok1 and amt1 == 1, "Offering 1 Pearl with 5 owned must accept 1")
+		local okCap, amtCap = TradingBeggarService.evaluateDonation(12, false, 10, 99)
+		assert(okCap and amtCap == 3, "Offering more than remaining must cap at remaining (3)")
+		local okZero = TradingBeggarService.evaluateDonation(0, false, 0, 1)
+		assert(not okZero, "Offering with 0 Pearls must fail")
+		local okDone = TradingBeggarService.evaluateDonation(15, true, 10, 1)
+		assert(not okDone, "Offering after unlock must be rejected")
+
+		-- Purchase evaluation (locked vs unlocked vs insufficient coins vs owned)
+		local buyLocked = TradingBeggarService.evaluatePurchase(false, "AquaRod", false, 999999, 250000)
+		assert(not buyLocked, "Buying AquaRod while beggar shop is locked must fail")
+		local buyWrong = TradingBeggarService.evaluatePurchase(true, "PoseidonRod", false, 999999, 250000)
+		assert(not buyWrong, "Buying non-AquaRod item from beggar shop must fail")
+		local buyPoor = TradingBeggarService.evaluatePurchase(true, "AquaRod", false, 10000, 250000)
+		assert(not buyPoor, "Buying AquaRod with insufficient coins must fail")
+		local buyOwned = TradingBeggarService.evaluatePurchase(true, "AquaRod", true, 999999, 250000)
+		assert(not buyOwned, "Buying AquaRod when already owned must fail")
+		local buyOk = TradingBeggarService.evaluatePurchase(true, "AquaRod", false, 250000, 250000)
+		assert(buyOk, "Buying AquaRod when unlocked with sufficient coins must succeed")
+	end)
+
 	return {
 		passed = passed,
 		failed = failed,
