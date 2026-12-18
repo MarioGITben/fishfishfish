@@ -724,6 +724,15 @@ function ChunkyUI.addCorner(inst: GuiObject, radius: UDim?): UICorner?
 	if existing then
 		existing:Destroy()
 	end
+	-- Never inject a _PixelChrome Frame child into a ScrollingFrame or Layout container,
+	-- otherwise UIGridLayout/UIListLayout would treat _PixelChrome as phantom Slot #1!
+	if
+		inst:IsA("ScrollingFrame")
+		or inst:FindFirstChildOfClass("UIGridLayout") ~= nil
+		or inst:FindFirstChildOfClass("UIListLayout") ~= nil
+	then
+		return nil
+	end
 	if not inst:FindFirstChild("_PixelChrome") then
 		ChunkyUI.applyPixelChrome(inst, { steps = 1, pixelSize = Palette.UI.PixelStep })
 	end

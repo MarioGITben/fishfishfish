@@ -3972,6 +3972,97 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(ok3 == false and r3 == "AlreadyOwned", "Expected AlreadyOwned, got " .. tostring(r3))
 	end)
 
+	run("Admin Panel: Server-Only Access Gate, Unified Catalog (All Buyables + All 3D Models) & Sanitization", function()
+		local AdminConfig = require(Shared.Config.Admin)
+		local AdminAccess = require(ServerScriptService.Server.Config.AdminAccess)
+		local AdminCatalog = require(Shared.Util.AdminCatalog)
+		local AdminService = require(ServerScriptService.Server.Services.AdminService)
+		local FishConfig = require(Shared.Config.Fish)
+		local RodsConfig = require(Shared.Config.Rods)
+		local BoatsConfig = require(Shared.Config.Boats)
+		local BagsConfig = require(Shared.Config.Bags)
+		local ItemsConfig = require(Shared.Config.Items)
+		local BaitConfig = require(Shared.Config.Bait)
+		local DailyRewardsConfig = require(Shared.Config.DailyRewards)
+		local TitlesConfig = require(Shared.Config.Titles)
+		local SharkModelBuilder = require(Shared.Util.SharkModelBuilder)
+		local HudIconBuilder = require(Shared.Util.HudIconBuilder)
+
+		-- 1. Security: Shared Admin config must NEVER expose AllowedUserIds or isAdmin to clients
+		assert((AdminConfig :: any).AllowedUserIds == nil, "AllowedUserIds must be server-only, not in ReplicatedStorage")
+		assert((AdminConfig :: any).isAdmin == nil, "isAdmin must be server-only, not in ReplicatedStorage")
+
+		-- 2. Server-only non-DRBAC access gate (Studio, Creator, Group Owner, Static Allowlist, Live Deny)
+		assert(AdminAccess.isUserIdAdmin(999999, true, 12345, Enum.CreatorType.User) == true, "Studio must allow admin")
+		assert(AdminAccess.isUserIdAdmin(12345, false, 12345, Enum.CreatorType.User) == true, "Game creator must be allowed live")
+		assert(AdminAccess.isUserIdAdmin(55555, false, 12345, Enum.CreatorType.Group, 255) == true, "Group owner rank 255 must be allowed live")
+		assert(AdminAccess.isUserIdAdmin(55555, false, 12345, Enum.CreatorType.Group, 100) == false, "Non-owner group rank must be denied live")
+		assert(AdminAccess.isUserIdAdmin(777777, false, 12345, Enum.CreatorType.User) == false, "Random live player must be denied")
+		assert(AdminAccess.isUserIdAdmin(0 / 0, true, 12345, Enum.CreatorType.User) == false, "NaN userId must be denied")
+
+		-- 3. Universal Teleport registry covers Harbor, Messina, Mazes & auto-discovered IslandRegistry
+		assert(AdminConfig.TeleportsById.MyPlot ~= nil, "Missing MyPlot teleport")
+		assert(AdminConfig.TeleportsById.CoralBay ~= nil, "Missing CoralBay teleport")
+		assert(AdminConfig.TeleportsById.MythicZone ~= nil, "Missing MythicZone teleport")
+		assert(AdminConfig.TeleportsById.StromboliMazeEntry ~= nil, "Missing StromboliMazeEntry teleport")
+		assert(AdminConfig.TeleportsById.SicilyMazeEntry ~= nil, "Missing SicilyMazeEntry teleport")
+		assert(AdminConfig.TeleportsById.Island_ElNido ~= nil, "Missing auto-discovered ElNido teleport")
+		assert(AdminConfig.TeleportsById.Island_TradingIsland ~= nil, "Missing auto-discovered TradingIsland teleport")
+		assert(AdminConfig.TeleportsById.Island_IslaDeMuerta ~= nil, "Missing auto-discovered IslaDeMuerta teleport")
+
+		-- 4. Unified Catalog covers 100% of Buyables & 3D Models
+		assert(#AdminCatalog.getBuyables("Rods") == #RodsConfig.List, "AdminCatalog Rods count mismatch")
+		assert(#AdminCatalog.getBuyables("Boats") == #BoatsConfig.List, "AdminCatalog Boats count mismatch")
+		assert(#AdminCatalog.getBuyables("Bags") == #BagsConfig.List, "AdminCatalog Bags count mismatch")
+		assert(#AdminCatalog.getBuyables("Items") == #ItemsConfig.List, "AdminCatalog Items count mismatch")
+		assert(#AdminCatalog.getBuyables("Bait") == #BaitConfig.List, "AdminCatalog Bait count mismatch")
+		assert(#AdminCatalog.getBuyables("Potions") == #DailyRewardsConfig.Potions, "AdminCatalog Potions count mismatch")
+		assert(#AdminCatalog.getBuyables("Titles") == #TitlesConfig.List, "AdminCatalog Titles count mismatch")
+
+		assert(#AdminCatalog.getModels("Fish") == #FishConfig.List, "AdminCatalog Fish models count mismatch")
+		assert(#AdminCatalog.getModels("Sharks") == #SharkModelBuilder.listSpecies(), "AdminCatalog Sharks count mismatch")
+		assert(#AdminCatalog.getModels("Rods") == #RodsConfig.List, "AdminCatalog Rod models count mismatch")
+		assert(#AdminCatalog.getModels("Boats") == #BoatsConfig.List, "AdminCatalog Boat models count mismatch")
+		assert(#AdminCatalog.getModels("Stalls") == 10, "AdminCatalog Stall models must cover Lv.1..10")
+		assert(#AdminCatalog.getModels("Items") == #ItemsConfig.List, "AdminCatalog Item models count mismatch")
+		assert(#AdminCatalog.getModels("Props") >= 25, "AdminCatalog Props should cover all plot/harbor/maze props")
+		assert(#AdminCatalog.getModels("HudIcons") == #HudIconBuilder.getAllIds(), "AdminCatalog HudIcons count mismatch")
+
+		-- 5. Representative 3D model builds across every category return valid non-empty Models
+		local samples = {
+			{ cat = "Fish", id = "CelestialWhale", opts = { mutationId = "Rainbow", forPreview = true } },
+			{ cat = "Sharks", id = "TigerShark", opts = { forPreview = true } },
+			{ cat = "Rods", id = "PoseidonRod", opts = { rodLevel = 5, forPreview = true } },
+			{ cat = "Boats", id = "Rowboat", opts = { forPreview = true } },
+			{ cat = "Stalls", id = "10", opts = { forPreview = true } },
+			{ cat = "Items", id = "MessinaTorch", opts = { forPreview = true } },
+			{ cat = "Props", id = "StorageChest_Lv4", opts = { forPreview = true } },
+			{ cat = "Props", id = "Maze_VolcanoVaultChest", opts = { forPreview = true } },
+			{ cat = "HudIcons", id = "TitleCrown", opts = { forPreview = true } },
+		}
+		for _, s in ipairs(samples) do
+			local m, _, _, err = AdminCatalog.buildModel(s.cat :: any, s.id, s.opts)
+			assert(m ~= nil and m:IsA("Model"), "Failed to build AdminCatalog model " .. s.cat .. "/" .. s.id .. ": " .. tostring(err))
+			assert(m:FindFirstChildWhichIsA("BasePart", true) ~= nil, "Built AdminCatalog model has zero BaseParts: " .. s.cat .. "/" .. s.id)
+			m:Destroy()
+		end
+
+		-- 6. Server AdminService payload sanitization & action whitelist (server world-model spawning removed!)
+		assert(AdminService.isValidAction("MaxSandboxPreset") == true)
+		assert(AdminService.isValidAction("GrantBoat") == true)
+		assert(AdminService.isValidAction("SpawnWorldModel") == false, "SpawnWorldModel must be removed")
+		assert(AdminService.isValidAction("ClearWorldModels") == false, "ClearWorldModels must be removed")
+		assert(AdminService.isValidAction("SpawnLiveBoat") == false, "SpawnLiveBoat must be removed (Grant & Equip only)")
+		assert(AdminService.isValidAction("DropTables") == false)
+		local okP, actP, tgtP, argsP = AdminService.sanitizeActionPayload({ action = "SetLevel", targetUserId = 42.9, args = { level = 65 } })
+		assert(okP == true and actP == "SetLevel" and tgtP == 42 and argsP ~= nil and argsP.level == 65)
+		local okBad = AdminService.sanitizeActionPayload({ action = "HackGame" })
+		assert(okBad == false, "Unknown action must be rejected")
+		assert(AdminService.sanitizeFiniteNumber(0 / 0, 1, 65, 10) == 10, "NaN must fall back cleanly")
+		assert(AdminService.sanitizeFiniteNumber(math.huge, 1, 65, 10) == 10, "Inf must fall back cleanly")
+		assert(AdminService.sanitizeFiniteNumber(999, 1, 65, 10) == 65, "Out-of-range number must clamp")
+	end)
+
 	return {
 		passed = passed,
 		failed = failed,

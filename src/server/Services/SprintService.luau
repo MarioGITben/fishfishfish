@@ -43,7 +43,13 @@ function SprintService.applySpeed(player: Player)
 	local inShark = char:GetAttribute("InSharkWater") == true
 	local isSeated = (char:GetAttribute("DrivingBoat") == true) or (hum.SeatPart ~= nil)
 	local wants = wantsSprintByPlayer[player] == true
-	local speed = SprintService.resolveWalkSpeed(wants, inShark, isSeated)
+	local adminOverride = player:GetAttribute("_AdminWalkSpeed")
+	local speed: number
+	if type(adminOverride) == "number" and adminOverride == adminOverride and adminOverride > 0 and not isSeated then
+		speed = math.clamp(adminOverride, 8, 200)
+	else
+		speed = SprintService.resolveWalkSpeed(wants, inShark, isSeated)
+	end
 	hum.WalkSpeed = speed
 	char:SetAttribute("IsSprinting", speed >= SPRINT_SPEED)
 end
@@ -64,6 +70,9 @@ end
 
 function SprintService.Start()
 	local function hookPlayer(player: Player)
+		player:GetAttributeChangedSignal("_AdminWalkSpeed"):Connect(function()
+			SprintService.applySpeed(player)
+		end)
 		player.CharacterAdded:Connect(function(char)
 			wantsSprintByPlayer[player] = false
 			char:GetAttributeChangedSignal("InSharkWater"):Connect(function()

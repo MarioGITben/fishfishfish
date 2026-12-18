@@ -358,6 +358,10 @@ function PcHotbarController.Init()
 			UIState.openMenu("Teleport")
 		elseif kc == Enum.KeyCode.L then
 			UIState.openMenu("Leaderboard")
+		elseif kc == Enum.KeyCode.F2 then
+			if Players.LocalPlayer and Players.LocalPlayer:GetAttribute("_IsAdmin") == true then
+				UIState.openMenu("Admin")
+			end
 		elseif kc == Enum.KeyCode.N then
 			WeatherAndAudioController.skipTrack()
 		elseif kc == Enum.KeyCode.H and not UIState.get().hudDimmed then

@@ -1965,6 +1965,52 @@ function DataService.addXp(player: Player, amount: number): boolean
 	return leveledUp
 end
 
+-- Admin-safe direct level setter (clamps 1..MaxLevel, clears partial XP, fires LevelUp if raised).
+function DataService.setLevelDirect(player: Player, targetLevel: number): number?
+	local data = profiles[player]
+	if not data or type(targetLevel) ~= "number" or targetLevel ~= targetLevel then
+		return nil
+	end
+	local clamped = math.clamp(math.floor(targetLevel), 1, Progression.MaxLevel)
+	local prevLevel = data.level
+	data.level = clamped
+	data.xp = 0
+	if clamped > prevLevel then
+		Net.get("LevelUp"):FireClient(player, {
+			level = clamped,
+			coins = 0,
+			pearls = 0,
+			unlocks = Progression.getUnlocksAtLevel(clamped),
+		})
+	end
+	fullSyncByPlayer[player] = true
+	DataService.syncClient(player)
+	DataService.saveNow(player)
+	return clamped
+end
+
+-- Admin-safe full profile reset back to a fresh default Lv.1 PlayerData profile.
+function DataService.resetProfile(player: Player): PlayerData?
+	if not profiles[player] then
+		return nil
+	end
+	local fresh = DataService.createDefaultData()
+	profiles[player] = fresh
+	extraCounterPassByPlayer[player] = false
+	doubleCashPassByPlayer[player] = false
+	doubleXpPassByPlayer[player] = false
+	lastSyncSigsByPlayer[player] = nil
+	fullSyncByPlayer[player] = true
+	DataService.syncClient(player)
+	DataService.saveNow(player)
+	return fresh
+end
+
+function DataService.forceFullSync(player: Player)
+	fullSyncByPlayer[player] = true
+	DataService.syncClient(player)
+end
+
 local function handlePlayerAdded(player: Player)
 	local data, ok = loadWithLock(player.UserId)
 	if not player.Parent then

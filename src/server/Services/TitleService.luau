@@ -25,7 +25,7 @@ local TITLE_OFFSET_Y = 2.75
 local TITLE_TAG = "HarborTitleBillboard"
 local SPARKLE_TEX = "rbxasset://textures/particles/sparkles_main.dds"
 
-local function resolveActiveTitle(data: DataService.PlayerData): TitlesConfig.TitleDef?
+local function resolveActiveTitle(data: DataService.PlayerData, player: Player?): TitlesConfig.TitleDef?
 	local id = data.equippedTitle
 	if type(id) == "string" and id ~= "" then
 		local migrated = TitlesConfig.LegacyMigrations[id]
@@ -33,7 +33,8 @@ local function resolveActiveTitle(data: DataService.PlayerData): TitlesConfig.Ti
 			id = migrated
 			data.equippedTitle = migrated
 		end
-		if TitlesConfig.ById[id] and TitlesConfig.isUnlocked(id, data) then
+		local adminForced = if player then player:GetAttribute("_AdminForcedTitle") == id else false
+		if TitlesConfig.ById[id] and (TitlesConfig.isUnlocked(id, data) or adminForced) then
 			return TitlesConfig.ById[id]
 		end
 	end
@@ -286,7 +287,7 @@ function TitleService.applyOverheadTitle(player: Player, data: DataService.Playe
 	if not liveData then
 		return
 	end
-	local def = resolveActiveTitle(liveData)
+	local def = resolveActiveTitle(liveData, player)
 	player:SetAttribute("EquippedTitle", if def then def.id else "")
 
 	local character = player.Character

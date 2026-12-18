@@ -6,7 +6,7 @@
 
 local Players = game:GetService("Players")
 
-export type MenuId = "Bag" | "Index" | "Quests" | "Shop" | "BaitShop" | "Aquarium" | "Chest" | "Settings" | "Daily" | "AutoRods" | "Leaderboard" | "Teleport" | "CatchFilter" | "MazePuzzle" | "Shipwright"
+export type MenuId = "Bag" | "Index" | "Quests" | "Shop" | "BaitShop" | "Aquarium" | "Chest" | "Settings" | "Daily" | "AutoRods" | "Leaderboard" | "Teleport" | "CatchFilter" | "MazePuzzle" | "Shipwright" | "Admin"
 
 export type Snapshot = {
 	activeMenu: MenuId?,

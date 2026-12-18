@@ -170,11 +170,15 @@ local fishActionRow: Frame
 local weightFilterBtn: TextButton
 local sortCycleBtn: TextButton
 local catchFilterToggleBtn: TextButton
+local fishGridFrame: Frame
 local fishGridScroll: ScrollingFrame
 local listScroll: ScrollingFrame
 local recalcFishGrid: (() -> ())? = nil
+local itemsGridFrame: Frame
 local itemsGridScroll: ScrollingFrame
 local recalcItemsGrid: (() -> ())? = nil
+local fishEmptySlotPool: { Frame } = {}
+local itemsEmptySlotPool: { Frame } = {}
 local itemsFooterBar: Frame
 local itemsFooterLbl: TextLabel
 local itemsQuickSlotBtn: TextButton
@@ -1890,6 +1894,115 @@ local function createCachedItemCard(itemDef: UnifiedItemDisplay): ItemCardEntry
 	return entry
 end
 
+-- Pooled recessed empty RPG inventory slots so grids stay crisp, balanced, and polished
+-- while owned Fish / Items always start cleanly at Slot #1!
+local function createEmptyInventorySlot(parentScroll: ScrollingFrame, slotIdx: number, subText: string): Frame
+	local slot = Instance.new("Frame")
+	slot.Name = "EmptySlot_" .. tostring(slotIdx)
+	slot.Size = UDim2.fromOffset(112, 124)
+	slot.BackgroundColor3 = Color3.fromRGB(16, 26, 44)
+	slot.BackgroundTransparency = 0.24
+	slot.BorderSizePixel = 0
+	slot.LayoutOrder = 10000 + slotIdx
+	slot.ZIndex = 27
+	slot.Parent = parentScroll
+
+	local st = Instance.new("UIStroke")
+	st.Thickness = 1.6
+	st.Color = Color3.fromRGB(48, 70, 98)
+	st.Transparency = 0.28
+	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	st.LineJoinMode = Enum.LineJoinMode.Miter
+	st.Parent = slot
+
+	-- Subtle sunken inner well
+	local well = Instance.new("Frame")
+	well.Name = "InnerWell"
+	well.Size = UDim2.new(1, -12, 1, -12)
+	well.Position = UDim2.fromOffset(6, 6)
+	well.BackgroundColor3 = Color3.fromRGB(11, 18, 32)
+	well.BackgroundTransparency = 0.35
+	well.BorderSizePixel = 0
+	well.ZIndex = 27
+	well.Parent = slot
+
+	local wellStroke = Instance.new("UIStroke")
+	wellStroke.Thickness = 1.0
+	wellStroke.Color = Color3.fromRGB(36, 54, 78)
+	wellStroke.Transparency = 0.45
+	wellStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	wellStroke.LineJoinMode = Enum.LineJoinMode.Miter
+	wellStroke.Parent = well
+
+	-- 4 subtle 3x3 pixel brass corner ticks matching Harbor Wood-and-Brass chrome
+	local cornerPositions = {
+		UDim2.new(0, 3, 0, 3),
+		UDim2.new(1, -6, 0, 3),
+		UDim2.new(0, 3, 1, -6),
+		UDim2.new(1, -6, 1, -6),
+	}
+	for cIdx, cPos in ipairs(cornerPositions) do
+		local dot = Instance.new("Frame")
+		dot.Name = "Corner_" .. tostring(cIdx)
+		dot.Size = UDim2.fromOffset(3, 3)
+		dot.Position = cPos
+		dot.BackgroundColor3 = Palette.HarborModal.BrassDark
+		dot.BackgroundTransparency = 0.48
+		dot.BorderSizePixel = 0
+		dot.ZIndex = 28
+		dot.Parent = slot
+	end
+
+	local plusLbl = ChunkyUI.createLabel({
+		name = "EmptyIcon",
+		text = "·",
+		size = UDim2.new(1, 0, 0, 28),
+		position = UDim2.new(0, 0, 0.5, -20),
+		textColor = Color3.fromRGB(74, 102, 138),
+		textSize = 26,
+		font = Palette.Fonts.Heading,
+		parent = slot,
+		zIndex = 28,
+		stroke = false,
+	})
+	plusLbl.TextTransparency = 0.35
+
+	local emptyTag = ChunkyUI.createLabel({
+		name = "EmptySub",
+		text = subText,
+		size = UDim2.new(1, -10, 0, 16),
+		position = UDim2.new(0, 5, 0.5, 4),
+		textColor = Color3.fromRGB(92, 120, 154),
+		textSize = 9,
+		font = Palette.Fonts.Body,
+		parent = slot,
+		zIndex = 28,
+		stroke = false,
+	})
+	emptyTag.TextTransparency = 0.32
+
+	return slot
+end
+
+local function syncEmptyGridSlots(pool: { Frame }, parentScroll: ScrollingFrame, targetCount: number, subText: string)
+	local count = math.max(0, math.floor(targetCount))
+	while #pool < count do
+		local idx = #pool + 1
+		table.insert(pool, createEmptyInventorySlot(parentScroll, idx, subText))
+	end
+	for i, slot in ipairs(pool) do
+		local show = i <= count
+		slot.Visible = show
+		if show then
+			slot.LayoutOrder = 10000 + i
+			local sub = slot:FindFirstChild("EmptySub")
+			if sub and sub:IsA("TextLabel") then
+				sub.Text = subText
+			end
+		end
+	end
+end
+
 function BagController.refresh(state: any)
 	if not panelHandle or not fishGridScroll or not listScroll then
 		return
@@ -1918,7 +2031,13 @@ function BagController.refresh(state: any)
 		fishActionRow.Visible = isFishTab
 	end
 	fishFooterHolder.Visible = isFishTab
+	if fishGridFrame then
+		fishGridFrame.Visible = isFishTab
+	end
 	fishGridScroll.Visible = isFishTab
+	if itemsGridFrame then
+		itemsGridFrame.Visible = isItemsTab
+	end
 	if itemsGridScroll then
 		itemsGridScroll.Visible = isItemsTab
 	end
@@ -1933,8 +2052,10 @@ function BagController.refresh(state: any)
 	if isGridTab then
 		if isFishTab then
 			local topOffset = 66
-			fishGridScroll.Position = UDim2.new(0, 0, 0, topOffset)
-			fishGridScroll.Size = UDim2.new(1, 0, 1, -(topOffset + 132))
+			if fishGridFrame then
+				fishGridFrame.Position = UDim2.new(0, 0, 0, topOffset)
+				fishGridFrame.Size = UDim2.new(1, 0, 1, -(topOffset + 132))
+			end
 		end
 		if inspectorPanel then
 			inspectorPanel.Visible = false
@@ -2073,8 +2194,7 @@ function BagController.refresh(state: any)
 		end)
 
 		if #allFish == 0 then
-			emptyLbl.Visible = true
-			emptyLbl.Text = "Your Fish Bag is empty!\nFace open water at your pier & cast your rod."
+			emptyLbl.Visible = false
 		elseif #filtered == 0 then
 			emptyLbl.Visible = true
 			emptyLbl.Text = "No fish match this filter.\nTry switching Rarity to 'All' or clearing the search bar."
@@ -2178,6 +2298,11 @@ function BagController.refresh(state: any)
 		if not selectedItem then
 			selectedUid = nil
 		end
+
+		-- Trailing recessed empty Fish slots matching live Bag capacity (capped at 25 for 60-144 FPS perf)
+		local isUnfilteredFish = (activeRarityFilter == "All") and (activeWeightFilter == "All") and (searchQuery == "")
+		local emptyFishSlots = if isUnfilteredFish then math.clamp(cap - renderCount, 0, 25) else 0
+		syncEmptyGridSlots(fishEmptySlotPool, fishGridScroll, emptyFishSlots, "EMPTY SLOT")
 
 		cachedBagTotalValue = totalValue
 		cachedFilteredCount = #filtered
@@ -2612,9 +2737,8 @@ function BagController.refresh(state: any)
 			selectedItemId = nil
 		end
 
-		if #ownedList == 0 then
-			emptyLbl.Visible = true
-			emptyLbl.Text = "Your Items inventory is empty!\nBuy Bait & Luck Potions at Trading Island or Messina Town, or claim Daily Rewards!"
+		if #ownedList == 0 and searchQuery == "" then
+			emptyLbl.Visible = false
 		elseif #filteredItems == 0 then
 			emptyLbl.Visible = true
 			emptyLbl.Text = "No items match your search."
@@ -2691,6 +2815,14 @@ function BagController.refresh(state: any)
 			end
 			applyItemCardVisualState(entry)
 		end
+
+		-- Trailing recessed empty RPG slots on ITEMS tab (always at least 10 balanced slots when unfiltered)
+		local emptyItemSlots = 0
+		if searchQuery == "" then
+			local targetTotalSlots = math.max(10, math.ceil(math.max(1, #filteredItems) / 5) * 5)
+			emptyItemSlots = math.max(0, targetTotalSlots - #filteredItems)
+		end
+		syncEmptyGridSlots(itemsEmptySlotPool, itemsGridScroll, emptyItemSlots, "EMPTY SLOT")
 
 		updateItemsFooter(state)
 		if recalcItemsGrid then
@@ -2994,20 +3126,36 @@ function BagController.mount(menusGui: ScreenGui)
 	catchFilterToggleBtn.LayoutOrder = 3
 	catchFilterToggleBtn.TextTruncate = Enum.TextTruncate.AtEnd
 
-	-- Fish 3D Card Grid Container
+	-- Fish 3D Card Grid Container (outer styled Frame wraps ScrollingFrame so _PixelChrome NEVER enters UIGridLayout!)
+	fishGridFrame = Instance.new("Frame")
+	fishGridFrame.Name = "FishCardGridFrame"
+	fishGridFrame.Size = UDim2.new(1, 0, 1, -152)
+	fishGridFrame.Position = UDim2.new(0, 0, 0, 76)
+	fishGridFrame.BackgroundColor3 = Palette.Colors.DarkInnerBg
+	fishGridFrame.BackgroundTransparency = 0.45
+	fishGridFrame.BorderSizePixel = 0
+	fishGridFrame.ZIndex = 26
+	fishGridFrame.Parent = panelHandle.body
+	ChunkyUI.applyPixelChrome(fishGridFrame, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.Colors.DarkInnerBg,
+		bgTransparency = 0.45,
+		borderColor = Palette.HarborModal.CardBorder,
+		borderTransparency = 0.25,
+	})
+
 	fishGridScroll = Instance.new("ScrollingFrame")
 	fishGridScroll.Name = "FishCardGrid"
 	ChunkyUI.styleScrollFrame(fishGridScroll)
-	fishGridScroll.Size = UDim2.new(1, 0, 1, -152)
-	fishGridScroll.Position = UDim2.new(0, 0, 0, 76)
-	fishGridScroll.BackgroundColor3 = Palette.Colors.DarkInnerBg
-	fishGridScroll.BackgroundTransparency = 0.45
+	fishGridScroll.Size = UDim2.new(1, -4, 1, -4)
+	fishGridScroll.Position = UDim2.fromOffset(2, 2)
+	fishGridScroll.BackgroundTransparency = 1
 	fishGridScroll.BorderSizePixel = 0
 	fishGridScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	fishGridScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-	fishGridScroll.ZIndex = 26
-	fishGridScroll.Parent = panelHandle.body
-	ChunkyUI.addCorner(fishGridScroll, UDim.new(0, 10))
+	fishGridScroll.CanvasSize = UDim2.fromOffset(0, 0)
+	fishGridScroll.ZIndex = 27
+	fishGridScroll.Parent = fishGridFrame
 
 	local gridPad = Instance.new("UIPadding")
 	gridPad.PaddingTop = UDim.new(0, 6)
@@ -3032,21 +3180,38 @@ function BagController.mount(menusGui: ScreenGui)
 		padY = 7,
 	})
 
-	-- Items 3D Card Grid Container (Owned Items Only — Fish-Style Square Slot Grid!)
+	-- Items 3D Card Grid Container (outer styled Frame wraps ScrollingFrame so _PixelChrome NEVER enters UIGridLayout!)
+	itemsGridFrame = Instance.new("Frame")
+	itemsGridFrame.Name = "ItemsCardGridFrame"
+	itemsGridFrame.Size = UDim2.new(1, 0, 1, -110)
+	itemsGridFrame.Position = UDim2.new(0, 0, 0, 0)
+	itemsGridFrame.BackgroundColor3 = Palette.Colors.DarkInnerBg
+	itemsGridFrame.BackgroundTransparency = 0.45
+	itemsGridFrame.BorderSizePixel = 0
+	itemsGridFrame.Visible = false
+	itemsGridFrame.ZIndex = 26
+	itemsGridFrame.Parent = panelHandle.body
+	ChunkyUI.applyPixelChrome(itemsGridFrame, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Palette.Colors.DarkInnerBg,
+		bgTransparency = 0.45,
+		borderColor = Palette.HarborModal.CardBorder,
+		borderTransparency = 0.25,
+	})
+
 	itemsGridScroll = Instance.new("ScrollingFrame")
 	itemsGridScroll.Name = "ItemsCardGrid"
 	ChunkyUI.styleScrollFrame(itemsGridScroll)
-	itemsGridScroll.Size = UDim2.new(1, 0, 1, -110)
-	itemsGridScroll.Position = UDim2.new(0, 0, 0, 0)
-	itemsGridScroll.BackgroundColor3 = Palette.Colors.DarkInnerBg
-	itemsGridScroll.BackgroundTransparency = 0.45
+	itemsGridScroll.Size = UDim2.new(1, -4, 1, -4)
+	itemsGridScroll.Position = UDim2.fromOffset(2, 2)
+	itemsGridScroll.BackgroundTransparency = 1
 	itemsGridScroll.BorderSizePixel = 0
 	itemsGridScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	itemsGridScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	itemsGridScroll.CanvasSize = UDim2.fromOffset(0, 0)
 	itemsGridScroll.Visible = false
-	itemsGridScroll.ZIndex = 26
-	itemsGridScroll.Parent = panelHandle.body
-	ChunkyUI.addCorner(itemsGridScroll, UDim.new(0, 10))
+	itemsGridScroll.ZIndex = 27
+	itemsGridScroll.Parent = itemsGridFrame
 
 	local itemsGridPad = Instance.new("UIPadding")
 	itemsGridPad.PaddingTop = UDim.new(0, 6)
@@ -3879,6 +4044,18 @@ function BagController.mount(menusGui: ScreenGui)
 					end
 				end
 				table.clear(itemCardCache)
+				for _, slot in ipairs(fishEmptySlotPool) do
+					if slot.Parent then
+						slot:Destroy()
+					end
+				end
+				table.clear(fishEmptySlotPool)
+				for _, slot in ipairs(itemsEmptySlotPool) do
+					if slot.Parent then
+						slot:Destroy()
+					end
+				end
+				table.clear(itemsEmptySlotPool)
 				lastBagSignature = ""
 			end
 			wasBagOpen = false

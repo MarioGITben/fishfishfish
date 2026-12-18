@@ -40,6 +40,26 @@ function MarketService.getInDemandFishId(): string
 	return inDemandFishId
 end
 
+function MarketService.setInDemandFish(fishId: string, durationSec: number?): boolean
+	local chosen = FishConfig.ById[fishId]
+	if not chosen then
+		return false
+	end
+	inDemandFishId = chosen.id
+	local dur = math.max(60, math.floor(tonumber(durationSec) or RetentionConfig.MarketDemand.inDemandIntervalSeconds))
+	workspace:SetAttribute("InDemandFishId", inDemandFishId)
+	workspace:SetAttribute("InDemandEndsAt", os.time() + dur)
+	local board = workspace:FindFirstChild("MarketDemandBoard", true)
+	if board then
+		for _, desc in ipairs(board:GetDescendants()) do
+			if desc.Name == "DemandBoardText" and desc:IsA("TextLabel") then
+				desc.Text = string.format("MARKET DEMAND (+50%%)\n%s", string.upper(chosen.displayName))
+			end
+		end
+	end
+	return true
+end
+
 -- Pure testable Market Pressure + In-Demand multiplier:
 -- Mild -5% per repeated sale of the same species (floored at -25%), recovering 1 stack per 60s.
 -- Current rotating In-Demand fish pays +50%!

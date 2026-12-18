@@ -63,6 +63,7 @@ local LeaderboardController = require(script.Parent.LeaderboardController)
 local TeleportController = require(script.Parent.TeleportController)
 local ShipwrightController = require(script.Parent.ShipwrightController)
 local CatchFilterController = require(script.Parent.CatchFilterController)
+local AdminController = require(script.Parent.AdminController)
 local ShopController = require(script.Parent.ShopController)
 local BaitShopController = require(script.Parent.BaitShopController)
 
@@ -4271,6 +4272,53 @@ function HudController.Init()
 	moneyPillScale.Scale = 1
 	moneyPillScale.Parent = moneyPill
 
+	-- Compact Stepped-Pixel ADMIN Pill (strictly visible ONLY when server sets `_IsAdmin == true`!)
+	-- Placed cleanly below TopLeftCurrencyBar + Wind chip so it NEVER overlaps Cash/Pearls/2x/Bait chips!
+	local adminHudBtn = Instance.new("TextButton")
+	adminHudBtn.Name = "AdminHudBtn"
+	adminHudBtn.Size = UDim2.fromOffset(92, 30)
+	adminHudBtn.Position = UDim2.new(0, 12, 0, 134)
+	adminHudBtn.AnchorPoint = Vector2.new(0, 0)
+	adminHudBtn.BackgroundColor3 = Color3.fromRGB(132, 30, 42)
+	adminHudBtn.BorderSizePixel = 0
+	adminHudBtn.AutoButtonColor = false
+	adminHudBtn.Text = ""
+	adminHudBtn.ZIndex = 12
+	adminHudBtn.Visible = Players.LocalPlayer ~= nil and Players.LocalPlayer:GetAttribute("_IsAdmin") == true
+	adminHudBtn.Parent = hudRoot
+	ChunkyUI.applyPixelChrome(adminHudBtn, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Color3.fromRGB(132, 30, 42),
+		borderColor = Palette.HarborModal.BrassGold,
+		topInnerHighlight = true,
+	})
+	ChunkyUI.attachHudIcon3D(adminHudBtn, "TitleCrown", UDim2.fromOffset(20, 20), UDim2.new(0, 6, 0.5, 0), Vector2.new(0, 0.5), 13)
+	ChunkyUI.createLabel({
+		name = "AdminHudLabel",
+		text = "ADMIN",
+		size = UDim2.new(1, -30, 1, 0),
+		position = UDim2.fromOffset(28, 0),
+		textColor = Palette.HarborModal.BrassGold,
+		textSize = 12,
+		font = Palette.Fonts.Title,
+		xAlign = Enum.TextXAlignment.Left,
+		parent = adminHudBtn,
+		zIndex = 13,
+		stroke = true,
+	})
+	adminHudBtn.Activated:Connect(function()
+		if Players.LocalPlayer and Players.LocalPlayer:GetAttribute("_IsAdmin") == true then
+			EffectsController.playSound("TabSwitch")
+			UIState.openMenu("Admin")
+		end
+	end)
+	if Players.LocalPlayer then
+		Players.LocalPlayer:GetAttributeChangedSignal("_IsAdmin"):Connect(function()
+			adminHudBtn.Visible = Players.LocalPlayer:GetAttribute("_IsAdmin") == true
+		end)
+	end
+
 	ChunkyUI.attachHudIcon3D(moneyPill, "CashStack", UDim2.fromOffset(26, 26), UDim2.new(0, 6, 0.5, 0), Vector2.new(0, 0.5), 12)
 
 	moneyLabel = ChunkyUI.createLabel({
@@ -5642,6 +5690,7 @@ function HudController.Init()
 	TeleportController.mount(menusGui)
 	ShipwrightController.mount(menusGui)
 	CatchFilterController.mount(menusGui)
+	AdminController.mount(menusGui)
 	QuestController.mount(hudGui)
 
 	local function updateTopHudMetrics()

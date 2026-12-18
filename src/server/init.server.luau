@@ -43,6 +43,7 @@ local orderedServices = {
 	require(ServicesFolder.TitleService),
 	require(ServicesFolder.MonetizationService),
 	require(ServicesFolder.LeaderboardService),
+	require(ServicesFolder.AdminService),
 }
 
 for _, service in ipairs(orderedServices) do
