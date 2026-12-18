@@ -18,6 +18,7 @@ local LoadingScreenController = require(script.Parent.LoadingScreenController)
 local ChunkyUI = require(script.Parent.Parent.UI.ChunkyUI)
 local SidePanel = require(script.Parent.Parent.UI.SidePanel)
 local UIState = require(script.Parent.Parent.UI.UIState)
+local TutorialCompleteModal = require(script.Parent.Parent.UI.TutorialCompleteModal)
 
 local DailyRewardController = {}
 
@@ -566,7 +567,7 @@ function DailyRewardController.mount(menusGui: ScreenGui)
 	footerTip.TextTruncate = Enum.TextTruncate.AtEnd
 
 	local function isAutoPopupBlocked(): boolean
-		if LoadingScreenController.isVisible() then
+		if LoadingScreenController.isVisible() or TutorialCompleteModal.isVisible() then
 			return true
 		end
 		local lp = Players.LocalPlayer
@@ -631,9 +632,13 @@ function DailyRewardController.mount(menusGui: ScreenGui)
 			and prevQuestStep < QuestConfig.CompletedStepIndex
 			and step >= QuestConfig.CompletedStepIndex
 		prevQuestStep = step
+		-- When finishing the tutorial live, TutorialCompleteModal celebrates & provides the "Open Daily Rewards" CTA!
+		if justFinishedTutorial then
+			autoPoppedThisSession = true
+			return
+		end
 		if DailyRewardsConfig.shouldAutoPopup(step, DailyRewardController.isClaimable(st), autoPoppedThisSession, QuestConfig.CompletedStepIndex) then
-			local delaySec = if justFinishedTutorial then 1.1 else 0.75
-			scheduleAutoPopup(delaySec)
+			scheduleAutoPopup(0.75)
 		end
 	end
 

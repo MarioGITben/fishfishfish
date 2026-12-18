@@ -321,9 +321,9 @@ local function buildProceduralFallback(
 		{ name = "RodSegment_2", seg = 1, z = -3.26, sz = Vector3.new(0.17, 0.17, 0.90), col = Color3.fromRGB(16, 68, 58), mat = Enum.Material.SmoothPlastic },
 		{ name = "RodSegment_3", seg = 2, z = -4.06, sz = Vector3.new(0.16, 0.16, 0.78), col = Color3.fromRGB(18, 84, 72), mat = Enum.Material.SmoothPlastic },
 		{ name = "RodSegment_4", seg = 3, z = -4.78, sz = Vector3.new(0.15, 0.15, 0.68), col = Color3.fromRGB(20, 98, 84), mat = Enum.Material.SmoothPlastic },
-		{ name = "Aqua_Obsidian", seg = 3, z = -5.92, sz = Vector3.new(1.16, 0.28, 1.56), col = Color3.fromRGB(18, 22, 26), mat = Enum.Material.SmoothPlastic },
-		{ name = "Aqua_Gold", seg = 3, z = -5.44, sz = Vector3.new(0.92, 0.30, 0.80), col = Color3.fromRGB(228, 174, 56), mat = Enum.Material.Metal },
-		{ name = "Cut_Crystals", seg = 3, z = -5.66, sz = Vector3.new(0.54, 0.44, 1.02), col = prof.inlayColor, mat = Enum.Material.Neon },
+		{ name = "Aqua_Obsidian", seg = 3, z = -5.92, sz = Vector3.new(0.28, 1.16, 1.56), col = Color3.fromRGB(18, 22, 26), mat = Enum.Material.SmoothPlastic },
+		{ name = "Aqua_Gold", seg = 3, z = -5.44, sz = Vector3.new(0.30, 0.92, 0.80), col = Color3.fromRGB(228, 174, 56), mat = Enum.Material.Metal },
+		{ name = "Cut_Crystals", seg = 3, z = -5.66, sz = Vector3.new(0.44, 0.54, 1.02), col = prof.inlayColor, mat = Enum.Material.Neon },
 	}
 	for _, s in ipairs(specs) do
 		local p = makeCleanPart(s.name, s.sz, s.col, s.mat, anchored)
@@ -538,23 +538,23 @@ local function attachLiveAquaVfx(
 		bokeh.Parent = tipPart
 	end
 
-	-- 3. Lv.3+ Obsidian Crescent Prong Aqua-Energy Arcs (locked directly to RodFlexPivot_3 so arcs flex with head!)
+	-- 3. Lv.3+ Obsidian Crescent Prong Aqua-Energy Arcs (vertical top/bottom prongs locked to RodFlexPivot_3!)
 	local finialHost = segRoots[3] or root
 	local finialPivotZ = segPivotZs[3] or 0
 	if not anchored and not isHolster and prof.prongArcWidth > 0 then
 		local prongZ = -5.88 - finialPivotZ
-		local prongX = 0.54
+		local prongY = 0.54
 		local apexZ = -6.58 - finialPivotZ
 
 		local apexAtt = Instance.new("Attachment")
 		apexAtt.Name = "AquaCrescentApexAtt"
-		apexAtt.Position = Vector3.new(0, 0.02, apexZ)
+		apexAtt.Position = Vector3.new(0, 0, apexZ)
 		apexAtt.Parent = finialHost
 
 		for idx, side in ipairs({ -1, 1 }) do
 			local pAtt = Instance.new("Attachment")
-			pAtt.Name = if side < 0 then "AquaProngLAtt" else "AquaProngRAtt"
-			pAtt.Position = Vector3.new(side * prongX, 0.02, prongZ)
+			pAtt.Name = if side > 0 then "AquaProngTopAtt" else "AquaProngBotAtt"
+			pAtt.Position = Vector3.new(0, side * prongY, prongZ)
 			pAtt.Parent = finialHost
 
 			local arc = Instance.new("Beam")

@@ -11,6 +11,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -24,6 +25,7 @@ local InputMode = require(script.Parent.Parent.UI.InputMode)
 local UIState = require(script.Parent.Parent.UI.UIState)
 local RareSaleGuard = require(script.Parent.Parent.UI.RareSaleGuard)
 local UiArrowTutorial = require(script.Parent.Parent.UI.UiArrowTutorial)
+local TutorialCompleteModal = require(script.Parent.Parent.UI.TutorialCompleteModal)
 local ContextActionController = require(script.Parent.ContextActionController)
 local IndexController = require(script.Parent.IndexController)
 local QuestController = require(script.Parent.QuestController)
@@ -47,6 +49,8 @@ local missionTileBtn: TextButton
 local missionBadge: TextLabel
 local plotTileBtn: TextButton
 local plotTileLabel: TextLabel
+local dailyTileBtn: TextButton
+local dailyTileScale: UIScale
 local dailyBadge: TextLabel
 
 local function updateResponsiveScale()
@@ -103,8 +107,12 @@ local function refreshState(st: any)
 		plotStroke.Color = if st.onCoralBay then Palette.Colors.HeaderGold else Palette.HudGlass.Border
 	end
 
+	local dailiesUnlocked = TutorialCompleteModal.isDailiesUnlocked(stepIdx)
+	if dailyTileBtn then
+		dailyTileBtn.Visible = dailiesUnlocked
+	end
 	if dailyBadge then
-		local ready = DailyRewardController.isClaimable(st)
+		local ready = dailiesUnlocked and DailyRewardController.isClaimable(st)
 		dailyBadge.Visible = ready
 		dailyBadge.Text = "1!"
 		dailyBadge.BackgroundColor3 = Palette.Colors.CloseRed
@@ -240,6 +248,11 @@ function PcHotbarController.Init()
 		end,
 	})
 	dailyBtn.LayoutOrder = 4
+	dailyBtn.Visible = false
+	dailyTileBtn = dailyBtn
+	dailyTileScale = Instance.new("UIScale")
+	dailyTileScale.Scale = 1
+	dailyTileScale.Parent = dailyBtn
 	dailyBadge = dBadge
 	local _3 = _dLbl
 
@@ -351,7 +364,10 @@ function PcHotbarController.Init()
 		elseif kc == Enum.KeyCode.M then
 			UIState.openMenu("Settings")
 		elseif kc == Enum.KeyCode.V then
-			UIState.openMenu("Daily")
+			local curStep = tonumber(State.get().questStep) or 1
+			if TutorialCompleteModal.isDailiesUnlocked(curStep) then
+				UIState.openMenu("Daily")
+			end
 		elseif kc == Enum.KeyCode.R then
 			AutoRodController.openToSpot(1)
 		elseif kc == Enum.KeyCode.T then
@@ -388,6 +404,15 @@ function PcHotbarController.Init()
 	UIState.onChanged(refreshVisibility)
 	Players.LocalPlayer:GetAttributeChangedSignal("_DrivingHudHidden"):Connect(refreshVisibility)
 	State.onChanged(refreshState)
+	TutorialCompleteModal.onDailiesRevealed(function()
+		refreshState(State.get())
+		if dailyTileBtn and dailyTileBtn.Visible and dailyTileScale then
+			dailyTileScale.Scale = 0.65
+			TweenService:Create(dailyTileScale, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+				Scale = 1.0,
+			}):Play()
+		end
+	end)
 
 	refreshVisibility()
 end

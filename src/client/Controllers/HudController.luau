@@ -51,6 +51,7 @@ local ToastQueue = require(script.Parent.Parent.UI.ToastQueue)
 local UiArrowTutorial = require(script.Parent.Parent.UI.UiArrowTutorial)
 local RareSaleGuard = require(script.Parent.Parent.UI.RareSaleGuard)
 local RewardClaimModal = require(script.Parent.Parent.UI.RewardClaimModal)
+local TutorialCompleteModal = require(script.Parent.Parent.UI.TutorialCompleteModal)
 
 local BagController = require(script.Parent.BagController)
 local IndexController = require(script.Parent.IndexController)
@@ -106,6 +107,7 @@ local menuDock: Frame
 local dockIndexBadge: TextLabel
 local dockMissionBadge: TextLabel
 local dockDailyBadge: TextLabel
+local dockDailyTile: TextButton? = nil
 
 local bagBarBtn: TextButton
 local bagFill: Frame
@@ -178,6 +180,7 @@ local sideQuestToggleBtn: TextButton
 local sideQuestClaimBadge: TextLabel
 local sideQuestDivider: Frame
 local sideQuestList: Frame
+local sideDailyHeader: TextLabel? = nil
 local sideQuestRows: { SideQuestRow } = {}
 local sideQuestCollapsed = false
 local sideQuestUserToggled = false
@@ -3916,43 +3919,54 @@ local function updateHud(state: any)
 			table.insert(entries, chosenMain)
 		end
 
-		-- 2. DAILY QUESTS (All 3 always visible underneath the rotating Island Quest!)
-		local cMap = if type(state.missionCompletions) == "table" then state.missionCompletions else {}
-		local maxDaily = QuestConfig.MaxDailyRepeats
-		local dailyLimit = 3
-		for idx = 1, dailyLimit do
-			local m = QuestConfig.RepeatableMissions[idx]
-			if m then
-				local doneToday = math.clamp(math.floor(tonumber(cMap[m.id]) or 0), 0, maxDaily)
-				local dailyFinished = doneToday >= maxDaily
-				local prog = if dailyFinished then m.target else math.min(m.target, tonumber(mMap[m.id]) or 0)
-				local frac = prog / math.max(1, m.target)
-				local ready = (not dailyFinished) and (prog >= m.target)
-				local objRich: string
-				if dailyFinished then
-					objRich = string.format('<font color="#FFD44A"><b>✓ %s</b></font> (%d/%d)', m.title, maxDaily, maxDaily)
-				elseif m.id == "CatchRare" then
-					objRich = string.format('<font color="#42C8FF"><b>Rare+</b></font> (%d/%d) • %d/%d', prog, m.target, doneToday + 1, maxDaily)
-				elseif m.id == "Sell10" then
-					objRich = string.format('<font color="#56E878"><b>Sell</b></font> %d/%d • %d/%d', prog, m.target, doneToday + 1, maxDaily)
-				else
-					objRich = string.format('<font color="#FFE066"><b>Catch</b></font> %d/%d • %d/%d', prog, m.target, doneToday + 1, maxDaily)
+		-- 2. DAILY QUESTS (Strictly revealed ONLY after Tutorial Step 5/5 + Post-Tutorial Celebration Modal!)
+		local curStepIdx = math.floor(tonumber(state.questStep) or 1)
+		TutorialCompleteModal.checkTutorialCompletion(curStepIdx)
+		local dailiesUnlocked = TutorialCompleteModal.isDailiesUnlocked(curStepIdx)
+		if sideDailyHeader then
+			sideDailyHeader.Visible = dailiesUnlocked
+		end
+		if dockDailyTile then
+			dockDailyTile.Visible = dailiesUnlocked
+		end
+		if dailiesUnlocked then
+			local cMap = if type(state.missionCompletions) == "table" then state.missionCompletions else {}
+			local maxDaily = QuestConfig.MaxDailyRepeats
+			local dailyLimit = 3
+			for idx = 1, dailyLimit do
+				local m = QuestConfig.RepeatableMissions[idx]
+				if m then
+					local doneToday = math.clamp(math.floor(tonumber(cMap[m.id]) or 0), 0, maxDaily)
+					local dailyFinished = doneToday >= maxDaily
+					local prog = if dailyFinished then m.target else math.min(m.target, tonumber(mMap[m.id]) or 0)
+					local frac = prog / math.max(1, m.target)
+					local ready = (not dailyFinished) and (prog >= m.target)
+					local objRich: string
+					if dailyFinished then
+						objRich = string.format('<font color="#FFD44A"><b>✓ %s</b></font> (%d/%d)', m.title, maxDaily, maxDaily)
+					elseif m.id == "CatchRare" then
+						objRich = string.format('<font color="#42C8FF"><b>Rare+</b></font> (%d/%d) • %d/%d', prog, m.target, doneToday + 1, maxDaily)
+					elseif m.id == "Sell10" then
+						objRich = string.format('<font color="#56E878"><b>Sell</b></font> %d/%d • %d/%d', prog, m.target, doneToday + 1, maxDaily)
+					else
+						objRich = string.format('<font color="#FFE066"><b>Catch</b></font> %d/%d • %d/%d', prog, m.target, doneToday + 1, maxDaily)
+					end
+					local curLvlMiss = math.max(1, math.floor(tonumber(state.level) or 1))
+					table.insert(entries, {
+						id = "miss_" .. m.id,
+						objRich = objRich,
+						frac = math.clamp(frac, 0, 1),
+						ready = ready,
+						money = QuestConfig.getScaledMissionMoney(m.rewardMoney, curLvlMiss),
+						xp = QuestConfig.getScaledMissionXp(m.rewardXp or 0, curLvlMiss),
+						pearls = m.rewardPearls,
+						rewardRichOverride = if dailyFinished then '<font color="#FFD44A"><b>Daily Done!</b></font>' else nil,
+						barColor = if dailyFinished then Palette.Colors.HeaderGold else nil,
+						actionKind = if ready then "ClaimMission" else "OpenQuests",
+						missionId = m.id,
+						progressKey = string.format("%s:%d:%d", m.id, prog, doneToday),
+					})
 				end
-				local curLvlMiss = math.max(1, math.floor(tonumber(state.level) or 1))
-				table.insert(entries, {
-					id = "miss_" .. m.id,
-					objRich = objRich,
-					frac = math.clamp(frac, 0, 1),
-					ready = ready,
-					money = QuestConfig.getScaledMissionMoney(m.rewardMoney, curLvlMiss),
-					xp = QuestConfig.getScaledMissionXp(m.rewardXp or 0, curLvlMiss),
-					pearls = m.rewardPearls,
-					rewardRichOverride = if dailyFinished then '<font color="#FFD44A"><b>Daily Done!</b></font>' else nil,
-					barColor = if dailyFinished then Palette.Colors.HeaderGold else nil,
-					actionKind = if ready then "ClaimMission" else "OpenQuests",
-					missionId = m.id,
-					progressKey = string.format("%s:%d:%d", m.id, prog, doneToday),
-				})
 			end
 		end
 
@@ -5079,11 +5093,13 @@ function HudController.Init()
 	dockMissionBadge = missBadge
 	UiArrowTutorial.registerTarget("MobileDockMissions", missTile, "Top", "CLAIM!")
 
-	-- Row 2 (Progression & Automation): Daily, Auto, Ranks
-	local _, dBadge = addDockTile("DockDaily", "Daily", "Daily", Palette.Colors.Success, function()
+	-- Row 2 (Progression & Automation): Daily (hidden until Tutorial Complete!), Auto, Ranks
+	local dTile, dBadge = addDockTile("DockDaily", "Daily", "Daily", Palette.Colors.Success, function()
 		UIState.openMenu("Daily")
 	end)
+	dockDailyTile = dTile
 	dockDailyBadge = dBadge
+	dTile.Visible = false
 	addDockTile("DockAutoRods", "Auto", "Auto", Color3.fromRGB(234, 146, 62), function()
 		AutoRodController.openToSpot(1)
 	end)
@@ -5417,7 +5433,7 @@ function HudController.Init()
 	sideMainRot.dotsLabel = dotsLbl
 	sideMainRot.nextBtn = makeCycleBtn("NextQuestBtn", "▶", 0, 1)
 
-	local function makeSectionHdr(name: string, text: string, col: Color3, layOrder: number)
+	local function makeSectionHdr(name: string, text: string, col: Color3, layOrder: number): TextLabel
 		local hdr = Instance.new("TextLabel")
 		hdr.Name = name
 		hdr.Size = UDim2.new(1, 0, 0, 15)
@@ -5431,8 +5447,30 @@ function HudController.Init()
 		hdr.ZIndex = 13
 		hdr.Parent = sideQuestList
 		ChunkyUI.addTextStroke(hdr, 1.2, Color3.fromRGB(8, 12, 22))
+		return hdr
 	end
-	makeSectionHdr("DailyQuestHeader", "DAILY QUESTS", G.QuestDailyCyan, 3)
+	sideDailyHeader = makeSectionHdr("DailyQuestHeader", "DAILY QUESTS", G.QuestDailyCyan, 3)
+	if sideDailyHeader then
+		sideDailyHeader.Visible = false
+	end
+
+	-- Animate Daily Quests popping cleanly onto the HUD the instant the Post-Tutorial Celebration finishes!
+	TutorialCompleteModal.onDailiesRevealed(function()
+		if sideMainRot.refreshFn then
+			sideMainRot.refreshFn(State.get())
+		end
+		for idx = 2, #sideQuestRows do
+			local r = sideQuestRows[idx]
+			if r and r.btn.Visible then
+				r.scale.Scale = 0.78
+				task.delay((idx - 2) * 0.08, function()
+					TweenService:Create(r.scale, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+						Scale = 1.0,
+					}):Play()
+				end)
+			end
+		end
+	end)
 
 	-- Auto-rotate HARBOR QUEST <-> MESSINA QUEST every 7s when expanded & unpaused
 	task.spawn(function()

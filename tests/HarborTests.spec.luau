@@ -4138,13 +4138,41 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 				assert(not forbiddenNames[d.Name], rid .. " leaked stripped static 3D mesh: " .. d.Name)
 			end
 			tool:Destroy()
+
+			-- Verify vertical orientation (blade/crown height Y > width X!)
+			local showcase = RodModelBuilder.buildShowcaseModel(rid, 5, false)
+			local _, sz = showcase:GetBoundingBox()
+			assert(sz.Y > sz.X, string.format("%s must be vertically oriented (Y=%.2f > X=%.2f)", rid, sz.Y, sz.X))
+			showcase:Destroy()
 		end
 	end)
 
-	run("TradingBeggarService & DataService: Pearl Threshold Unlock & Exclusive AquaRod Guard", function()
+	run("TradingBeggarService & DataService: Mystery-First Zero Spoilers, Pearl Unlock & AquaRod Guard", function()
 		local TradingBeggarConfig = require(Shared.Config.TradingBeggar)
 		local TradingBeggarService = require(ServerScriptService.Server.Services.TradingBeggarService)
 		local DataService = require(ServerScriptService.Server.Services.DataService)
+
+		-- Zero reward/shop/rod spoilers in locked dialogue, whispers, story lines, or warmth labels!
+		local spoilerWords = { "aqua", "shop", "rod", "15", "reward" }
+		local function assertNoSpoilers(text: string, ctx: string)
+			local low = string.lower(text)
+			for _, w in ipairs(spoilerWords) do
+				assert(string.find(low, w, 1, true) == nil, string.format("Locked beggar text '%s' leaked spoiler '%s'", ctx, w))
+			end
+		end
+		for i, w in ipairs(TradingBeggarConfig.AmbientWhispers) do
+			assertNoSpoilers(w, "AmbientWhisper_" .. tostring(i))
+		end
+		for i, st in ipairs(TradingBeggarConfig.StoryLines) do
+			assertNoSpoilers(st.title .. " " .. st.body, "StoryLine_" .. tostring(i))
+		end
+		for _, g in ipairs({ 0, 3, 7, 12 }) do
+			local stg = TradingBeggarConfig.getStageDialogue(g, false, false)
+			assertNoSpoilers(stg.title .. " " .. stg.body, "LockedStage_" .. tostring(g))
+			local mood = TradingBeggarConfig.getWarmthMood(g, false)
+			assertNoSpoilers(mood.label, "WarmthMood_" .. tostring(g))
+		end
+		assert(#TradingBeggarConfig.SurpriseRevealPages >= 2, "SurpriseRevealPages must have at least 2 pages")
 
 		-- DataService.reconcile preserves & clamps tradingBeggarPearls / tradingBeggarUnlocked
 		local rec0 = DataService.reconcile({ tradingBeggarPearls = -5, tradingBeggarUnlocked = false })

@@ -338,12 +338,12 @@ local function buildProceduralFallback(root: BasePart, parent: Instance, segRoot
 	shaft.Parent = parent
 	weldToRoot(segRoots[1] or root, shaft, anchored)
 
-	local crown = makeCleanPart("Trident_Gold", Vector3.new(1.42, 0.32, 0.90), Color3.fromRGB(238, 186, 62), Enum.Material.Metal, anchored)
+	local crown = makeCleanPart("Trident_Gold", Vector3.new(0.32, 1.42, 0.90), Color3.fromRGB(238, 186, 62), Enum.Material.Metal, anchored)
 	crown.CFrame = root.CFrame * CFrame.new(0, 0, -5.25)
 	crown.Parent = parent
 	weldToRoot(segRoots[3] or root, crown, anchored)
 
-	local spear = makeCleanPart("Cut_Crystals", Vector3.new(0.38, 0.32, 1.45), Color3.fromRGB(72, 240, 255), Enum.Material.Neon, anchored)
+	local spear = makeCleanPart("Cut_Crystals", Vector3.new(0.32, 0.38, 1.45), Color3.fromRGB(72, 240, 255), Enum.Material.Neon, anchored)
 	spear.CFrame = root.CFrame * CFrame.new(0, 0, -5.95)
 	spear.Parent = parent
 	weldToRoot(segRoots[3] or root, spear, anchored)
@@ -522,20 +522,20 @@ local function attachLivePoseidonVfx(
 	droplets.LightInfluence = 0
 	droplets.Parent = tipPart
 
-	-- 3. Subtle Lv.3+ Turquoise-Gold Prong Sea-Lightning Arcs (mounted to RodFlexPivot_3 so they flex with trident!)
+	-- 3. Subtle Lv.3+ Turquoise-Gold Prong Sea-Lightning Arcs (vertical top/bottom prongs mounted to RodFlexPivot_3!)
 	local finialHost = segRoots[3] or root
 	local finialPivotZ = segPivotZs[3] or 0
 	if not anchored and not isHolster and prof.prongArcWidth > 0 then
 		local prongZ = -5.35 - finialPivotZ
-		local prongX = 0.64
+		local prongY = 0.64
 		local spearZ = -6.55 - finialPivotZ
 		local prongOffsets = {
-			{ name = "ProngL", pos = Vector3.new(-prongX, 0.04, prongZ), sign = 1 },
-			{ name = "ProngR", pos = Vector3.new(prongX, 0.04, prongZ), sign = -1 },
+			{ name = "ProngTop", pos = Vector3.new(0, prongY, prongZ), sign = 1 },
+			{ name = "ProngBot", pos = Vector3.new(0, -prongY, prongZ), sign = -1 },
 		}
 		local spearAtt = Instance.new("Attachment")
 		spearAtt.Name = "ProngApexAtt"
-		spearAtt.Position = Vector3.new(0, 0.04, spearZ)
+		spearAtt.Position = Vector3.new(0, 0, spearZ)
 		spearAtt.Parent = finialHost
 
 		for idx, pInfo in ipairs(prongOffsets) do

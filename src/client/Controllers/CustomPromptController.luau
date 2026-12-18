@@ -44,7 +44,7 @@ local lastKnownInputType: Enum.ProximityPromptInputType = Enum.ProximityPromptIn
 local PROMPT_META: { [string]: { object: string, action: string } } = {
 	OpenShopPrompt = { object = "Harbor Shop", action = "Open Shop" },
 	BaitPotionShopPrompt = { object = "Bait & Elixirs", action = "Open Store" },
-	TradingBeggarPrompt = { object = "Old Tideo", action = "Approach Hermit" },
+	TradingBeggarPrompt = { object = "Old Tideo", action = "Talk" },
 	BagMerchantPrompt = { object = "Harbor Quartermaster", action = "Open Supply" },
 	AquariumPrompt = { object = "Fish Aquarium", action = "Open Tank" },
 	ChestPrompt = { object = "Storage Chest", action = "Open Chest" },
@@ -123,15 +123,9 @@ local function resolveDynamicLabels(prompt: ProximityPrompt): (string, string)
 		obj = "Landing Dock"
 		act = "Return Home"
 	elseif prompt.Name == "TradingBeggarPrompt" then
-		local given = math.max(0, math.floor(tonumber(st.tradingBeggarPearls) or 0))
-		local unlocked = (st.tradingBeggarUnlocked == true) or (given >= 15)
-		if unlocked then
-			obj = "Old Tideo • Secret Shop"
-			act = "Open Secret Shop"
-		else
-			obj = string.format("Old Tideo (%d/15 🐚)", given)
-			act = "Approach Hermit"
-		end
+		-- Zero spoilers before unlock, and always greet via Talk interaction first!
+		obj = "Old Tideo"
+		act = "Talk"
 	end
 
 	return obj, act

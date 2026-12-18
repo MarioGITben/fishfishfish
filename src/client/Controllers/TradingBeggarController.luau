@@ -1,15 +1,19 @@
 --!strict
 
--- Trading Island Hidden Laying-Down Beggar NPC ("Old Tideo") & Pearl-Gated Secret Shop Controller:
+-- Trading Island Hidden Laying-Down Beggar NPC ("Old Tideo") & Mystery-First Talking + Secret Shop Controller:
 -- • Builds the secluded laying-down beggar rig & cozy camp behind Custom House beside Spring Cascade
--- • Renders a live Wooden Alms Bowl that visibly fills with glowing 3D Pearls as you donate
--- • Dynamically updates the world prompt from "Approach Hermit" -> "Open Secret Shop" once unlocked
--- • Presents a polished Wood-and-Brass Offering Modal + Secret Shop with live 360° AquaRod turntable
+-- • Zero spoilers before unlocking: never reveals a reward, rod, shop, or 15-Pearl threshold!
+-- • Always opens a polished RPG Talking Interaction first (typewriter text, old-sailor voice blips,
+--   animated hooded-bearded bust portrait, Story lore, and optional Kindness Pearl sharing tray)
+-- • Plays a dramatic 2-page Surprise Reveal when the hidden threshold is met, then unlocks the
+--   gleaming "Open Secret Shop" interaction button leading to the 360° Water Pedestal AquaRod Shop!
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
@@ -53,29 +57,51 @@ local almsBowlPearls: { BasePart } = {}
 local almsBowlGlow: ParticleEmitter? = nil
 local secretChestGlow: BasePart? = nil
 
--- UI refs
+-- UI state
 local panelHandle: SidePanel.SidePanelHandle
 local mounted = false
-local activeView: "Offer" | "Shop" = "Offer"
+local activeView: "Talk" | "Shop" = "Talk"
+local kindnessTrayOpen = false
+local revealPageIdx: number? = nil -- 1 or 2 during surprise unlock cutscene!
+local storyIdx = 0
+local postChatIdx = 0
 local previewRodLevel = 5
 local lastPreviewKey = ""
 local lastActionAt = 0
 local confirmingBuy = false
 
--- Offering View refs
-local offerContainer: Frame
-local offerPortraitVp: ViewportFrame
-local offerTrustBadge: Frame
-local offerTrustLbl: TextLabel
-local offerStageTitleLbl: TextLabel
-local offerDialogueLbl: TextLabel
-local offerProgressTextLbl: TextLabel
-local offerWalletLbl: TextLabel
-local offerProgressFill: Frame
-local offerOneBtn: TextButton
-local offerAllBtn: TextButton
-local offerOpenShopBtn: TextButton
-local offerBtnRow: Frame
+-- Typewriter & voice blip state
+local typeToken = 0
+local isTyping = false
+local currentFullBody = ""
+local voiceBlipSound: Sound? = nil
+
+-- Talk View refs
+local talkContainer: Frame
+local talkPortraitVp: ViewportFrame
+local talkPortraitScale: UIScale
+local talkRoleLbl: TextLabel
+local talkWarmthBadge: Frame
+local talkWarmthLbl: TextLabel
+local talkStageTitleLbl: TextLabel
+local talkDialogueCard: Frame
+local talkDialogueLbl: TextLabel
+local talkSkipHintLbl: TextLabel
+local kindnessTray: Frame
+local kindnessWalletLbl: TextLabel
+local kindnessSharedLbl: TextLabel
+local kindnessGiveOneBtn: TextButton
+local kindnessGiveFiveBtn: TextButton
+local choiceRowLocked: Frame
+local choiceStoryBtn: TextButton
+local choiceKindnessBtn: TextButton
+local choiceLeaveBtn: TextButton
+local choiceRowReveal: Frame
+local revealNextBtn: TextButton
+local choiceRowUnlocked: Frame
+local choiceOpenShopBtn: TextButton
+local choiceChatBtn: TextButton
+local choiceFarewellBtn: TextButton
 
 -- Secret Shop View refs
 local shopContainer: Frame
@@ -90,7 +116,105 @@ local shopStatCraft: { frame: Frame, labelLbl: TextLabel, valueLbl: TextLabel }
 local shopDescLbl: TextLabel
 local shopBuyBtn: TextButton
 local shopUpgradeBtn: TextButton
-local shopTalkBtn: TextButton
+local shopBackTalkBtn: TextButton
+
+local function playVoiceBlip()
+	if SoundService:GetAttribute("_HarborSfxMuted") == true then
+		return
+	end
+	if not voiceBlipSound then
+		local s = Instance.new("Sound")
+		s.Name = "OldTideoVoiceBlip"
+		s.SoundId = "rbxassetid://6895079853"
+		s.Volume = 0.11
+		local grp = SoundService:FindFirstChild("HarborSfxGroup")
+		if grp and grp:IsA("SoundGroup") then
+			s.SoundGroup = grp
+		end
+		s.Parent = SoundService
+		voiceBlipSound = s
+	end
+	if voiceBlipSound then
+		voiceBlipSound.PlaybackSpeed = 0.78 + (math.random() - 0.5) * 0.06
+		voiceBlipSound:Play()
+	end
+end
+
+local function finishTypewriterImmediately()
+	if not isTyping then
+		return
+	end
+	typeToken += 1
+	isTyping = false
+	if talkDialogueLbl then
+		talkDialogueLbl.Text = currentFullBody
+		talkDialogueLbl.MaxVisibleGraphemes = -1
+	end
+	if talkSkipHintLbl then
+		talkSkipHintLbl.Visible = false
+	end
+	if talkPortraitScale then
+		talkPortraitScale.Scale = 1
+	end
+end
+
+local function showDialogueLine(title: string, body: string, animate: boolean?)
+	currentFullBody = body
+	if talkStageTitleLbl then
+		talkStageTitleLbl.Text = title
+	end
+	if not talkDialogueLbl then
+		return
+	end
+
+	typeToken += 1
+	local myToken = typeToken
+	talkDialogueLbl.Text = body
+
+	if animate == false then
+		isTyping = false
+		talkDialogueLbl.MaxVisibleGraphemes = -1
+		if talkSkipHintLbl then
+			talkSkipHintLbl.Visible = false
+		end
+		return
+	end
+
+	isTyping = true
+	talkDialogueLbl.MaxVisibleGraphemes = 0
+	if talkSkipHintLbl then
+		talkSkipHintLbl.Visible = true
+	end
+
+	task.spawn(function()
+		local len = utf8.len(body) or #body
+		local i = 0
+		while i < len do
+			if typeToken ~= myToken or not UIState.isMenuOpen("TradingBeggar") then
+				return
+			end
+			i += 2
+			talkDialogueLbl.MaxVisibleGraphemes = math.min(len, i)
+			if i % 6 == 0 then
+				playVoiceBlip()
+				if talkPortraitScale then
+					talkPortraitScale.Scale = 1.035
+					TweenService:Create(talkPortraitScale, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						Scale = 1.0,
+					}):Play()
+				end
+			end
+			task.wait(0.022)
+		end
+		if typeToken == myToken then
+			isTyping = false
+			talkDialogueLbl.MaxVisibleGraphemes = -1
+			if talkSkipHintLbl then
+				talkSkipHintLbl.Visible = false
+			end
+		end
+	end)
+end
 
 local function tryAction(fn: () -> ())
 	local now = os.clock()
@@ -166,7 +290,7 @@ local function weldDecor(host: BasePart, part: BasePart, relCF: CFrame)
 	w.Parent = part
 end
 
--- Builds the secluded camp + true laying-down R6 Beggar NPC ("Old Tideo") behind Custom House beside Spring Cascade!
+-- Builds the secluded camp + true laying-down Beggar NPC ("Old Tideo") behind Custom House beside Spring Cascade!
 local function buildHiddenBeggarCamp()
 	if campModel and campModel.Parent then
 		campModel:Destroy()
@@ -199,7 +323,7 @@ local function buildHiddenBeggarCamp()
 	makePropPart(camp, "DriftwoodPillow", Vector3.new(2.1, 0.56, 0.92), baseCF * CFrame.new(0, 0.34, 2.05) * CFrame.Angles(0, math.rad(5), 0), C_WOOD)
 	makePropPart(camp, "PillowCloth", Vector3.new(1.55, 0.18, 0.72), baseCF * CFrame.new(0, 0.64, 2.02) * CFrame.Angles(0, math.rad(5), 0), Color3.fromRGB(62, 86, 94))
 
-	-- 3. Driftwood Crate & Dim Aqua-Glass Bottle Lantern (subtle night-time discovery clue!)
+	-- 3. Driftwood Crate & Dim Aqua-Glass Bottle Lantern
 	local crateCF = baseCF * CFrame.new(-1.85, 0.65, 1.35) * CFrame.Angles(0, math.rad(18), 0)
 	makePropPart(camp, "DriftwoodCrate", Vector3.new(1.55, 1.30, 1.55), crateCF, C_WOOD_DARK)
 	makePropPart(camp, "CrateSlats", Vector3.new(1.62, 0.22, 1.62), crateCF * CFrame.new(0, 0.36, 0), C_WOOD)
@@ -212,21 +336,21 @@ local function buildHiddenBeggarCamp()
 	local pl = Instance.new("PointLight")
 	pl.Name = "BeggarLanternLight"
 	pl.Color = Color3.fromRGB(76, 246, 224)
-	pl.Brightness = 1.45
+	pl.Brightness = 1.25
 	pl.Range = 9
 	pl.Shadows = false
 	pl.Parent = lanternCore
 	lanternLight = pl
 
-	-- 4. Half-Hidden Relic Chest tucked beside the driftwood crate (glows emerald-aqua when Secret Shop unlocks!)
+	-- 4. Half-Hidden Relic Chest tucked beside the driftwood crate (unassuming wood until unlocked!)
 	local chestCF = baseCF * CFrame.new(-1.80, 0.46, -0.45) * CFrame.Angles(0, math.rad(-24), 0)
 	makePropPart(camp, "SecretChestBody", Vector3.new(1.85, 0.92, 1.18), chestCF, Color3.fromRGB(48, 36, 28))
 	makePropPart(camp, "SecretChestBandL", Vector3.new(0.18, 0.98, 1.24), chestCF * CFrame.new(-0.58, 0, 0), C_GOLD, Enum.Material.Metal)
 	makePropPart(camp, "SecretChestBandR", Vector3.new(0.18, 0.98, 1.24), chestCF * CFrame.new(0.58, 0, 0), C_GOLD, Enum.Material.Metal)
-	local chestSeam = makePropPart(camp, "SecretChestGlow", Vector3.new(1.55, 0.12, 1.12), chestCF * CFrame.new(0, 0.44, 0), Color3.fromRGB(36, 56, 62), Enum.Material.SmoothPlastic)
+	local chestSeam = makePropPart(camp, "SecretChestGlow", Vector3.new(1.55, 0.12, 1.12), chestCF * CFrame.new(0, 0.44, 0), Color3.fromRGB(38, 30, 24), Enum.Material.SmoothPlastic)
 	secretChestGlow = chestSeam
 
-	-- 5. Wooden Alms Bowl right beside his reaching right hand — fills visually with 1..15 glowing Pearls!
+	-- 5. Wooden Alms Bowl right beside his reaching right hand — silently fills with glowing 3D Pearls as you share!
 	local bowlCF = baseCF * CFrame.new(1.55, 0.24, -0.35)
 	makePropPart(camp, "AlmsBowlBase", Vector3.new(1.18, 0.18, 1.18), bowlCF * CFrame.new(0, -0.14, 0), C_WOOD_DARK)
 	makePropPart(camp, "AlmsBowlRimN", Vector3.new(1.26, 0.36, 0.14), bowlCF * CFrame.new(0, 0.04, -0.56), C_WOOD)
@@ -251,7 +375,6 @@ local function buildHiddenBeggarCamp()
 	bowlEmitter.Parent = bowlEmitterHost
 	almsBowlGlow = bowlEmitter
 
-	-- 15 pooled 3D Pearl orbs stacked cleanly inside the Alms Bowl!
 	local pearlOffsets = {
 		Vector3.new(0.00, 0.02, 0.00),
 		Vector3.new(0.26, 0.02, 0.10),
@@ -298,7 +421,6 @@ local function buildHiddenBeggarCamp()
 	hrp.Transparency = 1
 	hrp.Anchored = true
 	hrp.CanQuery = true
-	-- Rests low on the woven straw mat; local +Z points toward driftwood pillow, -Z points toward feet & waterfall!
 	hrp.CFrame = baseCF * CFrame.new(0, 0.56, 0.35)
 	rig.PrimaryPart = hrp
 	beggarHrp = hrp
@@ -332,16 +454,10 @@ local function buildHiddenBeggarCamp()
 		return m
 	end
 
-	-- Intuitive identity-aligned joints: +X = Right, +Y = Up, -Z = Forward!
-	-- Reclined torso: +66° around X tilts top of torso BACK (+Z onto pillow), chest faces UP & forward (-Z)!
 	local rj = makeJoint("RootJoint", hrp, torso, CFrame.new(0, 0.10, 0.30) * CFrame.Angles(math.rad(66), 0, 0), CFrame.new())
-	-- Head propped forward (-46° around X) so his hooded bearded face looks comfortably at visitors!
 	local nk = makeJoint("Neck", torso, head, CFrame.new(0, 0.98, 0.02) * CFrame.Angles(math.rad(-46), 0, 0), CFrame.new(0, -0.56, 0))
-	-- Right arm resting relaxed beside torso & reaching slightly out toward the Wooden Alms Bowl (+X / -Z)!
 	local rs = makeJoint("Right Shoulder", torso, rArm, CFrame.new(1.06, 0.56, -0.05) * CFrame.Angles(math.rad(16), math.rad(12), math.rad(28)), CFrame.new(-0.32, 0.68, 0))
-	-- Left arm tucked lazily up beside/behind his head against the driftwood pillow!
 	local ls = makeJoint("Left Shoulder", torso, lArm, CFrame.new(-1.02, 0.68, 0.14) * CFrame.Angles(math.rad(-14), 0, math.rad(-142)), CFrame.new(0.32, 0.68, 0))
-	-- Legs stretched lazily along the straw mat (-Z): slight bend & relaxed splay!
 	local rh = makeJoint("Right Hip", torso, rLeg, CFrame.new(0.48, -0.96, -0.04) * CFrame.Angles(math.rad(18), math.rad(8), math.rad(8)), CFrame.new(0, 0.92, 0))
 	local lh = makeJoint("Left Hip", torso, lLeg, CFrame.new(-0.48, -0.96, -0.04) * CFrame.Angles(math.rad(8), math.rad(-10), math.rad(-10)), CFrame.new(0, 0.92, 0))
 
@@ -352,7 +468,6 @@ local function buildHiddenBeggarCamp()
 	beggarRHip = rh
 	beggarLHip = lh
 
-	-- Weathered Beggar Hermit Accessories: Hooded Cowl, Scruffy Silver Beard, Patchwork Scarf, Aqua-Charm Pendant
 	local beard = makeRigLimb(rig, "HermitBeard", Vector3.new(1.02, 0.56, 0.36), Color3.fromRGB(204, 208, 214))
 	weldDecor(head, beard, CFrame.new(0, -0.34, -0.46))
 
@@ -369,13 +484,11 @@ local function buildHiddenBeggarCamp()
 	charm.Material = Enum.Material.Neon
 	weldDecor(torso, charm, CFrame.new(0.28, 0.40, -0.52) * CFrame.Angles(0, 0, math.rad(20)))
 
-	-- Weathered straw hat tossed casually beside his knee on the straw mat!
 	local hatCF = baseCF * CFrame.new(1.18, 0.22, -1.75) * CFrame.Angles(math.rad(8), math.rad(-25), math.rad(12))
 	makePropPart(camp, "BeggarHatBrim", Vector3.new(1.75, 0.12, 1.75), hatCF, Color3.fromRGB(186, 156, 94))
 	makePropPart(camp, "BeggarHatCrown", Vector3.new(1.06, 0.38, 1.06), hatCF * CFrame.new(0, 0.22, 0), Color3.fromRGB(168, 138, 80))
 	makePropPart(camp, "BeggarHatBand", Vector3.new(1.10, 0.10, 1.10), hatCF * CFrame.new(0, 0.10, 0), Color3.fromRGB(44, 96, 102))
 
-	-- Clean neutral initial transforms (all base laying posture lives cleanly in C0!)
 	rj.Transform = CFrame.new()
 	nk.Transform = CFrame.new()
 	rs.Transform = CFrame.new()
@@ -383,7 +496,7 @@ local function buildHiddenBeggarCamp()
 	rh.Transform = CFrame.new()
 	lh.Transform = CFrame.new()
 
-	-- Short-range stealth Overhead Nameplate (MaxDistance = 20 so he remains genuinely hidden!)
+	-- Short-range stealth Overhead Nameplate (MaxDistance = 20 so he stays genuinely hidden!)
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "BeggarOverhead"
 	bb.Size = UDim2.fromOffset(180, 40)
@@ -409,17 +522,17 @@ local function buildHiddenBeggarCamp()
 	tLbl.Position = UDim2.fromOffset(0, 20)
 	tLbl.BackgroundTransparency = 1
 	tLbl.Text = TradingBeggarConfig.Title
-	tLbl.TextColor3 = Color3.fromRGB(118, 242, 224)
+	tLbl.TextColor3 = Color3.fromRGB(178, 206, 214)
 	tLbl.TextStrokeTransparency = 0.25
 	tLbl.TextScaled = true
 	tLbl.Font = Enum.Font.Gotham
 	tLbl.Parent = bb
 	overheadTitleLbl = tLbl
 
-	-- Quiet close-range Whisper Speech Bubble (only appears when player walks near him!)
+	-- Quiet close-range Whisper Speech Bubble
 	local wbb = Instance.new("BillboardGui")
 	wbb.Name = "BeggarWhisperBubble"
-	wbb.Size = UDim2.fromOffset(210, 52)
+	wbb.Size = UDim2.fromOffset(216, 54)
 	wbb.StudsOffset = Vector3.new(0, 4.3, 0)
 	wbb.MaxDistance = TradingBeggarConfig.AmbientRange + 2
 	wbb.AlwaysOnTop = false
@@ -437,7 +550,7 @@ local function buildHiddenBeggarCamp()
 		steps = 1,
 		pixelSize = 2,
 		bgColor = Color3.fromRGB(20, 28, 36),
-		borderColor = Color3.fromRGB(72, 214, 198),
+		borderColor = Color3.fromRGB(118, 152, 164),
 	})
 
 	local wLbl = Instance.new("TextLabel")
@@ -445,18 +558,18 @@ local function buildHiddenBeggarCamp()
 	wLbl.Position = UDim2.fromOffset(6, 4)
 	wLbl.BackgroundTransparency = 1
 	wLbl.Text = ""
-	wLbl.TextColor3 = Color3.fromRGB(234, 250, 246)
+	wLbl.TextColor3 = Color3.fromRGB(234, 246, 248)
 	wLbl.TextSize = 11
 	wLbl.TextWrapped = true
 	wLbl.Font = Enum.Font.GothamMedium
 	wLbl.Parent = wFrame
 	whisperLbl = wLbl
 
-	-- Single World ProximityPrompt (CustomPromptController automatically styles & updates label!)
+	-- Single World ProximityPrompt — ALWAYS opens Talk interaction first (zero spoilers!)
 	local pr = Instance.new("ProximityPrompt")
 	pr.Name = "TradingBeggarPrompt"
 	pr.ObjectText = TradingBeggarConfig.Name
-	pr.ActionText = "Approach Hermit"
+	pr.ActionText = "Talk"
 	pr.HoldDuration = 0
 	pr.MaxActivationDistance = 13
 	pr.RequiresLineOfSight = false
@@ -465,10 +578,9 @@ local function buildHiddenBeggarCamp()
 	beggarPrompt = pr
 
 	pr.Triggered:Connect(function()
-		local st = State.get()
-		local given = math.max(0, math.floor(tonumber(st.tradingBeggarPearls) or 0))
-		local unlocked = TradingBeggarConfig.isUnlocked(given, st.tradingBeggarUnlocked == true)
-		activeView = if unlocked then "Shop" else "Offer"
+		activeView = "Talk"
+		kindnessTrayOpen = false
+		revealPageIdx = nil
 		confirmingBuy = false
 		TradingBeggarController.open()
 	end)
@@ -487,24 +599,19 @@ local function updateWorldCampVisuals(state: any)
 		end
 	end
 	if almsBowlGlow and almsBowlGlow.Parent then
-		almsBowlGlow.Rate = if unlocked then 9 elseif given > 0 then math.min(5, 1 + math.floor(given / 4)) else 0
+		almsBowlGlow.Rate = if unlocked then 9 elseif given > 0 then math.min(4, 1 + math.floor(given / 5)) else 0
 	end
 	if secretChestGlow and secretChestGlow.Parent then
-		secretChestGlow.Color = if unlocked then Color3.fromRGB(48, 246, 220) else Color3.fromRGB(36, 56, 62)
+		secretChestGlow.Color = if unlocked then Color3.fromRGB(48, 246, 220) else Color3.fromRGB(38, 30, 24)
 		secretChestGlow.Material = if unlocked then Enum.Material.Neon else Enum.Material.SmoothPlastic
 	end
 	if overheadTitleLbl and overheadTitleLbl.Parent then
-		overheadTitleLbl.Text = if unlocked then "Secret Aqua Merchant" else TradingBeggarConfig.Title
-		overheadTitleLbl.TextColor3 = if unlocked then Color3.fromRGB(255, 224, 102) else Color3.fromRGB(118, 242, 224)
+		overheadTitleLbl.Text = if unlocked then TradingBeggarConfig.UnlockedTitle else TradingBeggarConfig.Title
+		overheadTitleLbl.TextColor3 = if unlocked then Color3.fromRGB(255, 224, 102) else Color3.fromRGB(178, 206, 214)
 	end
 	if beggarPrompt and beggarPrompt.Parent then
-		if unlocked then
-			beggarPrompt.ObjectText = "Old Tideo • Secret Shop"
-			beggarPrompt.ActionText = "Open Secret Shop"
-		else
-			beggarPrompt.ObjectText = string.format("Old Tideo (%d/%d 🐚)", given, TradingBeggarConfig.RequiredPearls)
-			beggarPrompt.ActionText = "Approach Hermit"
-		end
+		beggarPrompt.ObjectText = TradingBeggarConfig.Name
+		beggarPrompt.ActionText = "Talk"
 	end
 end
 
@@ -528,10 +635,9 @@ local function refreshShopTurntable()
 end
 
 local function mountPortraitViewport()
-	if not offerPortraitVp then
+	if not talkPortraitVp then
 		return
 	end
-	-- Build a crisp upright RPG character bust portrait (Hooded Hermit + Silver Beard + Patchwork Scarf + Aqua Charm!)
 	local bust = Instance.new("Model")
 	bust.Name = "OldTideoPortraitBust"
 
@@ -568,23 +674,23 @@ local function mountPortraitViewport()
 	face.Texture = "rbxasset://textures/face.png"
 	face.Parent = head
 
-	bp("Beard", Vector3.new(1.04, 0.58, 0.36), CFrame.new(0, 1.24, -0.48), Color3.fromRGB(204, 208, 214))
+	bp("Beard", Vector3.new(0.96, 0.40, 0.32), CFrame.new(0, 1.08, -0.46), Color3.fromRGB(204, 208, 214))
 	bp("HoodTop", Vector3.new(1.52, 0.36, 1.56), CFrame.new(0, 2.24, 0.08), Color3.fromRGB(44, 62, 70))
 	bp("HoodBack", Vector3.new(1.52, 1.32, 0.36), CFrame.new(0, 1.62, 0.68), Color3.fromRGB(44, 62, 70))
 	bp("HoodSideL", Vector3.new(0.24, 1.22, 1.36), CFrame.new(-0.74, 1.62, 0.08), Color3.fromRGB(44, 62, 70))
 	bp("HoodSideR", Vector3.new(0.24, 1.22, 1.36), CFrame.new(0.74, 1.62, 0.08), Color3.fromRGB(44, 62, 70))
 
 	bust.PrimaryPart = torso
-	ChunkyUI.setViewportModel(offerPortraitVp, bust, Vector3.new(0.30, 0.14, -0.94).Unit, 1.22)
-	local cam = offerPortraitVp.CurrentCamera
+	ChunkyUI.setViewportModel(talkPortraitVp, bust, Vector3.new(0.30, 0.14, -0.94).Unit, 1.24)
+	local cam = talkPortraitVp.CurrentCamera
 	if cam then
 		local focus = Vector3.new(0, 1.15, 0)
-		local eye = focus + Vector3.new(1.05, 0.38, -4.35)
+		local eye = focus + Vector3.new(1.10, 0.40, -4.55)
 		cam.CFrame = CFrame.lookAt(eye, focus)
 	end
 end
 
-function TradingBeggarController.refresh(state: any)
+function TradingBeggarController.refresh(state: any, refreshDialogueText: boolean?)
 	updateWorldCampVisuals(state)
 	if not mounted then
 		return
@@ -593,9 +699,7 @@ function TradingBeggarController.refresh(state: any)
 	local money = math.max(0, math.floor(tonumber(state.money) or 0))
 	local pearls = math.max(0, math.floor(tonumber(state.pearls) or 0))
 	local given = math.clamp(math.floor(tonumber(state.tradingBeggarPearls) or 0), 0, TradingBeggarConfig.RequiredPearls)
-	local req = TradingBeggarConfig.RequiredPearls
 	local unlocked = TradingBeggarConfig.isUnlocked(given, state.tradingBeggarUnlocked == true)
-	local remaining = TradingBeggarConfig.getRemainingPearls(given, unlocked)
 	local rodsMap = if type(state.rods) == "table" then state.rods else {}
 	local rodId = TradingBeggarConfig.ExclusiveRodId
 	local ownsRod = rodsMap[rodId] == true
@@ -603,68 +707,94 @@ function TradingBeggarController.refresh(state: any)
 
 	-- Never show Secret Shop view if still locked
 	if not unlocked and activeView == "Shop" then
-		activeView = "Offer"
+		activeView = "Talk"
 	end
 
 	local showShop = (activeView == "Shop") and unlocked
-	offerContainer.Visible = not showShop
+	talkContainer.Visible = not showShop
 	shopContainer.Visible = showShop
 
 	if panelHandle.titleLabel then
-		panelHandle.titleLabel.Text = if showShop then "OLD TIDEO'S SECRET SHOP" else "OLD TIDEO • HIDDEN HERMIT"
+		panelHandle.titleLabel.Text = if showShop then "OLD TIDEO'S SECRET SHOP" else "OLD TIDEO"
 	end
 	if panelHandle.headerBadgeLabel then
-		panelHandle.headerBadgeLabel.Text = if showShop
-			then "Trading Island Exclusive • Unlocked"
-			else string.format("Pearl Trust: %d / %d 🐚", given, req)
+		if showShop then
+			panelHandle.headerBadgeLabel.Text = "Trading Island Exclusive"
+		elseif unlocked then
+			panelHandle.headerBadgeLabel.Text = "Trusted Friend • Shaded Spring"
+		else
+			panelHandle.headerBadgeLabel.Text = "Behind Custom House • Trading Island"
+		end
 	end
 
-	-- 1. Update Offering View
-	local stage = TradingBeggarConfig.getStageDialogue(given, unlocked, ownsRod)
-	offerStageTitleLbl.Text = stage.title
-	offerDialogueLbl.Text = stage.body
-	offerProgressTextLbl.Text = string.format("%d / %d 🐚 Pearls Offered", given, req)
-	offerWalletLbl.Text = string.format("Your Pearls: %d 🐚", pearls)
+	-- 1. Update Talk View
+	local mood = TradingBeggarConfig.getWarmthMood(given, unlocked)
+	talkWarmthLbl.Text = mood.label
+	talkWarmthLbl.TextColor3 = mood.textColor
+	talkWarmthBadge.BackgroundColor3 = mood.bgColor
+	talkRoleLbl.Text = if unlocked then "Old Friend by the Spring" else "Castaway by the Spring"
 
-	local frac = math.clamp(given / math.max(1, req), 0, 1)
-	TweenService:Create(offerProgressFill, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = UDim2.fromScale(frac, 1),
-	}):Play()
+	local inReveal = (revealPageIdx ~= nil)
+	local trayShown = (not inReveal) and (not unlocked) and kindnessTrayOpen
+	talkDialogueCard.Size = if trayShown then UDim2.new(1, 0, 0, 182) else UDim2.new(1, 0, 1, -60)
+	if inReveal then
+		local page = TradingBeggarConfig.SurpriseRevealPages[revealPageIdx :: number]
+		if refreshDialogueText and page then
+			showDialogueLine(page.title, page.body, true)
+		end
+		kindnessTray.Visible = false
+		choiceRowLocked.Visible = false
+		choiceRowUnlocked.Visible = false
+		choiceRowReveal.Visible = true
 
-	if unlocked then
-		offerTrustLbl.Text = "★ TRUST EARNED"
-		offerTrustLbl.TextColor3 = Color3.fromRGB(255, 224, 96)
-		offerTrustBadge.BackgroundColor3 = Color3.fromRGB(22, 86, 74)
-	elseif given > 0 then
-		offerTrustLbl.Text = string.format("WARMING UP (%d%%)", math.floor(frac * 100))
-		offerTrustLbl.TextColor3 = Color3.fromRGB(118, 246, 228)
-		offerTrustBadge.BackgroundColor3 = Color3.fromRGB(24, 62, 82)
+		local isLastReveal = (revealPageIdx :: number) >= #TradingBeggarConfig.SurpriseRevealPages
+		ChunkyUI.setActionButtonVariant(
+			revealNextBtn,
+			if isLastReveal then "Gold" else "Secondary",
+			if isLastReveal then "🌊  OPEN SECRET SHOP" else "NEXT  ▶"
+		)
 	else
-		offerTrustLbl.Text = "WARY STRANGER"
-		offerTrustLbl.TextColor3 = Color3.fromRGB(204, 212, 226)
-		offerTrustBadge.BackgroundColor3 = Color3.fromRGB(48, 54, 68)
-	end
+		choiceRowReveal.Visible = false
+		if unlocked then
+			kindnessTrayOpen = false
+			kindnessTray.Visible = false
+			choiceRowLocked.Visible = false
+			choiceRowUnlocked.Visible = true
+		else
+			kindnessTray.Visible = kindnessTrayOpen
+			choiceRowLocked.Visible = true
+			choiceRowUnlocked.Visible = false
 
-	offerBtnRow.Visible = not unlocked
-	offerOpenShopBtn.Visible = unlocked
+			-- Spoiler-free Kindness Offering Tray: shows ONLY your wallet & Pearls Shared (ZERO /15 cap, ZERO reward hint!)
+			kindnessWalletLbl.Text = string.format("Your Pearls: %d 🐚", pearls)
+			kindnessSharedLbl.Text = string.format("Pearls Shared: %d 🐚", given)
 
-	if not unlocked then
-		local canGiveOne = pearls >= 1
-		local allOffer = math.min(pearls, remaining)
-		offerOneBtn.Active = canGiveOne
-		ChunkyUI.setActionButtonVariant(
-			offerOneBtn,
-			if canGiveOne then "Primary" else "Muted",
-			if canGiveOne then "GIVE 1 PEARL (1 🐚)" else "NEED PEARLS (0 🐚)"
-		)
-		offerAllBtn.Active = allOffer >= 1
-		ChunkyUI.setActionButtonVariant(
-			offerAllBtn,
-			if allOffer >= 1 then "Gold" else "Muted",
-			if allOffer >= remaining then string.format("UNLOCK NOW (%d 🐚)", remaining)
-				elseif allOffer >= 1 then string.format("GIVE ALL (%d 🐚)", allOffer)
-				else string.format("NEED %d MORE 🐚", remaining)
-		)
+			local canGive1 = pearls >= 1
+			local canGive5 = pearls >= 5
+			kindnessGiveOneBtn.Active = canGive1
+			ChunkyUI.setActionButtonVariant(
+				kindnessGiveOneBtn,
+				if canGive1 then "Primary" else "Muted",
+				if canGive1 then "GIVE 1 PEARL (1 🐚)" else "NO PEARLS (0 🐚)"
+			)
+			kindnessGiveFiveBtn.Active = canGive5
+			ChunkyUI.setActionButtonVariant(
+				kindnessGiveFiveBtn,
+				if canGive5 then "Gold" else "Muted",
+				if canGive5 then "GIVE 5 PEARLS (5 🐚)" else "NEED 5 PEARLS"
+			)
+
+			ChunkyUI.setActionButtonVariant(
+				choiceKindnessBtn,
+				if kindnessTrayOpen then "Gold" else "Primary",
+				if kindnessTrayOpen then "HIDE OFFERING" else "🐚 SPARE PEARLS"
+			)
+		end
+
+		if refreshDialogueText then
+			local stage = TradingBeggarConfig.getStageDialogue(given, unlocked, ownsRod)
+			showDialogueLine(stage.title, stage.body, true)
+		end
 	end
 
 	-- 2. Update Secret Shop View
@@ -731,58 +861,73 @@ local function buildModalUi()
 
 	panelHandle = SidePanel.create({
 		menuId = "TradingBeggar",
-		title = "OLD TIDEO • HIDDEN HERMIT",
-		headerBadgeText = "Trading Island Secret",
+		title = "OLD TIDEO",
+		headerBadgeText = "Behind Custom House • Trading Island",
 		theme = "WoodBrass",
 		layout = "Center",
 		parent = gui,
 		maxWidth = 724,
-		maxHeight = 468,
+		maxHeight = 456,
 		headerColor = Color3.fromRGB(22, 82, 86),
 	})
 
 	local body = panelHandle.body
 
 	------------------------------------------------------------------------
-	-- VIEW 1: BEGGAR OFFERING VIEW (Before unlock + revisit lore anytime!)
+	-- VIEW 1: MYSTERY-FIRST RPG TALKING INTERACTION (Always shown first!)
 	------------------------------------------------------------------------
-	offerContainer = Instance.new("Frame")
-	offerContainer.Name = "OfferView"
-	offerContainer.Size = UDim2.fromScale(1, 1)
-	offerContainer.BackgroundTransparency = 1
-	offerContainer.ZIndex = 24
-	offerContainer.Parent = body
+	talkContainer = Instance.new("Frame")
+	talkContainer.Name = "TalkView"
+	talkContainer.Size = UDim2.fromScale(1, 1)
+	talkContainer.BackgroundTransparency = 1
+	talkContainer.ZIndex = 24
+	talkContainer.Parent = body
 
-	-- Left Portrait Card
+	-- Left Bust Portrait Card
 	local leftCard = ChunkyUI.createModalCard({
 		name = "PortraitCard",
 		size = UDim2.new(0, 214, 1, -16),
 		position = UDim2.fromOffset(10, 8),
 		bgColor = M.CardDark,
-		parent = offerContainer,
+		parent = talkContainer,
 		zIndex = 25,
 	}).frame
 
-	offerPortraitVp = Instance.new("ViewportFrame")
-	offerPortraitVp.Name = "BeggarPortraitVp"
-	offerPortraitVp.Size = UDim2.new(1, -16, 1, -88)
-	offerPortraitVp.Position = UDim2.fromOffset(8, 8)
-	offerPortraitVp.BackgroundColor3 = Color3.fromRGB(16, 30, 38)
-	offerPortraitVp.BorderSizePixel = 0
-	offerPortraitVp.ZIndex = 27
-	offerPortraitVp.Parent = leftCard
-	ChunkyUI.applyPixelChrome(offerPortraitVp, {
+	local portraitWrap = Instance.new("Frame")
+	portraitWrap.Name = "PortraitWrap"
+	portraitWrap.Size = UDim2.new(1, -16, 1, -92)
+	portraitWrap.Position = UDim2.fromOffset(8, 8)
+	portraitWrap.BackgroundColor3 = Color3.fromRGB(16, 30, 38)
+	portraitWrap.BorderSizePixel = 0
+	portraitWrap.ClipsDescendants = true
+	portraitWrap.ZIndex = 26
+	portraitWrap.Parent = leftCard
+	ChunkyUI.applyPixelChrome(portraitWrap, {
 		steps = 1,
 		pixelSize = Palette.UI.PixelStep,
 		bgColor = Color3.fromRGB(16, 30, 38),
 		borderColor = Color3.fromRGB(48, 178, 168),
 	})
 
+	talkPortraitVp = Instance.new("ViewportFrame")
+	talkPortraitVp.Name = "BeggarPortraitVp"
+	talkPortraitVp.Size = UDim2.fromScale(1, 1)
+	talkPortraitVp.Position = UDim2.fromScale(0.5, 0.5)
+	talkPortraitVp.AnchorPoint = Vector2.new(0.5, 0.5)
+	talkPortraitVp.BackgroundTransparency = 1
+	talkPortraitVp.BorderSizePixel = 0
+	talkPortraitVp.ZIndex = 27
+	talkPortraitVp.Parent = portraitWrap
+
+	talkPortraitScale = Instance.new("UIScale")
+	talkPortraitScale.Scale = 1
+	talkPortraitScale.Parent = talkPortraitVp
+
 	ChunkyUI.createLabel({
 		name = "NpcNameLbl",
 		text = TradingBeggarConfig.Name,
 		size = UDim2.new(1, -12, 0, 22),
-		position = UDim2.new(0, 6, 1, -74),
+		position = UDim2.new(0, 6, 1, -76),
 		textColor = Color3.fromRGB(255, 244, 212),
 		textSize = 15,
 		font = Palette.Fonts.Heading,
@@ -791,67 +936,72 @@ local function buildModalUi()
 		stroke = true,
 	})
 
-	ChunkyUI.createLabel({
+	talkRoleLbl = ChunkyUI.createLabel({
 		name = "NpcRoleLbl",
-		text = "Hidden by Spring Cascade",
+		text = "Castaway by the Spring",
 		size = UDim2.new(1, -12, 0, 16),
-		position = UDim2.new(0, 6, 1, -52),
-		textColor = Color3.fromRGB(122, 232, 218),
+		position = UDim2.new(0, 6, 1, -54),
+		textColor = Color3.fromRGB(152, 206, 214),
 		textSize = 11,
 		font = Palette.Fonts.Body,
 		parent = leftCard,
 		zIndex = 28,
 	})
 
-	offerTrustBadge = Instance.new("Frame")
-	offerTrustBadge.Name = "TrustBadge"
-	offerTrustBadge.Size = UDim2.new(1, -20, 0, 24)
-	offerTrustBadge.Position = UDim2.new(0, 10, 1, -30)
-	offerTrustBadge.BackgroundColor3 = Color3.fromRGB(48, 54, 68)
-	offerTrustBadge.BorderSizePixel = 0
-	offerTrustBadge.ZIndex = 27
-	offerTrustBadge.Parent = leftCard
-	ChunkyUI.applyPixelChrome(offerTrustBadge, {
+	talkWarmthBadge = Instance.new("Frame")
+	talkWarmthBadge.Name = "WarmthBadge"
+	talkWarmthBadge.Size = UDim2.new(1, -20, 0, 24)
+	talkWarmthBadge.Position = UDim2.new(0, 10, 1, -30)
+	talkWarmthBadge.BackgroundColor3 = Color3.fromRGB(48, 54, 68)
+	talkWarmthBadge.BorderSizePixel = 0
+	talkWarmthBadge.ZIndex = 27
+	talkWarmthBadge.Parent = leftCard
+	ChunkyUI.applyPixelChrome(talkWarmthBadge, {
 		steps = 1,
 		pixelSize = 2,
 		bgColor = Color3.fromRGB(48, 54, 68),
 		borderColor = M.BrassGold,
 	})
-	offerTrustLbl = ChunkyUI.createLabel({
+	talkWarmthLbl = ChunkyUI.createLabel({
 		name = "Label",
 		text = "WARY STRANGER",
 		size = UDim2.fromScale(1, 1),
 		textColor = Color3.fromRGB(224, 232, 244),
-		textSize = 11,
+		textSize = 10,
 		font = Palette.Fonts.Banner,
-		parent = offerTrustBadge,
+		parent = talkWarmthBadge,
 		zIndex = 29,
 		stroke = true,
 	})
 
-	-- Right Column: Dialogue Card + Pearl Progress + Action Buttons
+	-- Right Column: Typewriter Dialogue Box + Optional Spoiler-Free Kindness Tray + Reply Choices
 	local rightCol = Instance.new("Frame")
-	rightCol.Name = "OfferRightCol"
+	rightCol.Name = "TalkRightCol"
 	rightCol.Size = UDim2.new(1, -242, 1, -16)
 	rightCol.Position = UDim2.fromOffset(232, 8)
 	rightCol.BackgroundTransparency = 1
 	rightCol.ZIndex = 25
-	rightCol.Parent = offerContainer
+	rightCol.Parent = talkContainer
 
-	local dlgCard = ChunkyUI.createModalCard({
+	talkDialogueCard = ChunkyUI.createModalCard({
 		name = "DialogueCard",
-		size = UDim2.new(1, 0, 0, 154),
+		size = UDim2.new(1, 0, 1, -60),
 		position = UDim2.fromOffset(0, 0),
 		bgColor = M.CardDark,
+		clickable = true,
 		parent = rightCol,
 		zIndex = 26,
+		onClick = function()
+			finishTypewriterImmediately()
+		end,
 	}).frame
+	local dlgCard = talkDialogueCard
 
-	offerStageTitleLbl = ChunkyUI.createLabel({
+	talkStageTitleLbl = ChunkyUI.createLabel({
 		name = "StageTitle",
 		text = "A Weary Voice in the Shade",
-		size = UDim2.new(1, -20, 0, 24),
-		position = UDim2.fromOffset(10, 10),
+		size = UDim2.new(1, -24, 0, 24),
+		position = UDim2.fromOffset(12, 12),
 		textColor = Color3.fromRGB(255, 224, 112),
 		textSize = 15,
 		font = Palette.Fonts.Heading,
@@ -861,12 +1011,12 @@ local function buildModalUi()
 		stroke = true,
 	})
 
-	offerDialogueLbl = ChunkyUI.createLabel({
+	talkDialogueLbl = ChunkyUI.createLabel({
 		name = "DialogueBody",
 		text = "",
-		size = UDim2.new(1, -20, 1, -46),
-		position = UDim2.fromOffset(10, 38),
-		textColor = Color3.fromRGB(234, 242, 248),
+		size = UDim2.new(1, -24, 1, -64),
+		position = UDim2.fromOffset(12, 42),
+		textColor = Color3.fromRGB(236, 244, 250),
 		textSize = 13,
 		font = Palette.Fonts.Body,
 		xAlign = Enum.TextXAlignment.Left,
@@ -874,99 +1024,69 @@ local function buildModalUi()
 		parent = dlgCard,
 		zIndex = 28,
 	})
-	offerDialogueLbl.TextWrapped = true
+	talkDialogueLbl.TextWrapped = true
 
-	-- Pearl Offering Progress Card
-	local progCard = ChunkyUI.createModalCard({
-		name = "ProgressCard",
-		size = UDim2.new(1, 0, 0, 110),
-		position = UDim2.fromOffset(0, 164),
-		bgColor = M.CardDark,
+	talkSkipHintLbl = ChunkyUI.createLabel({
+		name = "SkipHint",
+		text = "[Click / Space to skip]",
+		size = UDim2.new(1, -24, 0, 16),
+		position = UDim2.new(0, 12, 1, -22),
+		textColor = Color3.fromRGB(132, 162, 178),
+		textSize = 10,
+		font = Palette.Fonts.Body,
+		xAlign = Enum.TextXAlignment.Right,
+		parent = dlgCard,
+		zIndex = 28,
+	})
+	talkSkipHintLbl.Visible = false
+
+	-- Compact Spoiler-Free Kindness Offering Tray (toggled by "Spare Pearls" — ZERO /15 cap & ZERO reward hint!)
+	kindnessTray = ChunkyUI.createModalCard({
+		name = "KindnessTray",
+		size = UDim2.new(1, 0, 0, 96),
+		position = UDim2.fromOffset(0, 192),
+		bgColor = Color3.fromRGB(18, 30, 42),
+		borderColor = Color3.fromRGB(72, 186, 174),
 		parent = rightCol,
 		zIndex = 26,
 	}).frame
+	kindnessTray.Visible = false
 
-	offerProgressTextLbl = ChunkyUI.createLabel({
-		name = "ProgressLbl",
-		text = "0 / 15 🐚 Pearls Offered",
-		size = UDim2.new(0.62, -10, 0, 22),
+	kindnessSharedLbl = ChunkyUI.createLabel({
+		name = "SharedLbl",
+		text = "Pearls Shared: 0 🐚",
+		size = UDim2.new(0.55, -12, 0, 22),
 		position = UDim2.fromOffset(12, 10),
-		textColor = Color3.fromRGB(118, 250, 232),
-		textSize = 13,
+		textColor = Color3.fromRGB(128, 246, 232),
+		textSize = 12,
 		font = Palette.Fonts.Heading,
 		xAlign = Enum.TextXAlignment.Left,
-		parent = progCard,
+		parent = kindnessTray,
 		zIndex = 28,
 		stroke = true,
 	})
 
-	offerWalletLbl = ChunkyUI.createLabel({
+	kindnessWalletLbl = ChunkyUI.createLabel({
 		name = "WalletLbl",
 		text = "Your Pearls: 0 🐚",
-		size = UDim2.new(0.38, -12, 0, 22),
-		position = UDim2.new(0.62, 0, 0, 10),
+		size = UDim2.new(0.45, -12, 0, 22),
+		position = UDim2.new(0.55, 0, 0, 10),
 		textColor = Color3.fromRGB(255, 226, 128),
 		textSize = 12,
 		font = Palette.Fonts.Body,
 		xAlign = Enum.TextXAlignment.Right,
-		parent = progCard,
+		parent = kindnessTray,
 		zIndex = 28,
 	})
 
-	local progTrack = Instance.new("Frame")
-	progTrack.Name = "ProgressTrack"
-	progTrack.Size = UDim2.new(1, -24, 0, 26)
-	progTrack.Position = UDim2.fromOffset(12, 42)
-	progTrack.BackgroundColor3 = Color3.fromRGB(16, 24, 34)
-	progTrack.BorderSizePixel = 0
-	progTrack.ZIndex = 27
-	progTrack.Parent = progCard
-	ChunkyUI.applyPixelChrome(progTrack, {
-		steps = 1,
-		pixelSize = 2,
-		bgColor = Color3.fromRGB(16, 24, 34),
-		borderColor = M.CardBorder,
-	})
-
-	offerProgressFill = Instance.new("Frame")
-	offerProgressFill.Name = "Fill"
-	offerProgressFill.Size = UDim2.fromScale(0, 1)
-	offerProgressFill.BackgroundColor3 = Color3.fromRGB(44, 236, 206)
-	offerProgressFill.BorderSizePixel = 0
-	offerProgressFill.ZIndex = 28
-	offerProgressFill.Parent = progTrack
-	ChunkyUI.addPixelProgressSegments(progTrack, TradingBeggarConfig.RequiredPearls, 30)
-
-	ChunkyUI.createLabel({
-		name = "RewardHint",
-		text = "Unlock Reward: Old Tideo's Secret Shop (Exclusive Aqua Tide Rod)",
-		size = UDim2.new(1, -24, 0, 20),
-		position = UDim2.fromOffset(12, 76),
-		textColor = Color3.fromRGB(178, 202, 214),
-		textSize = 11,
-		font = Palette.Fonts.Body,
-		xAlign = Enum.TextXAlignment.Left,
-		parent = progCard,
-		zIndex = 28,
-	})
-
-	-- Offering Buttons Row (visible while locked)
-	offerBtnRow = Instance.new("Frame")
-	offerBtnRow.Name = "OfferBtnRow"
-	offerBtnRow.Size = UDim2.new(1, 0, 0, 52)
-	offerBtnRow.Position = UDim2.new(0, 0, 1, -56)
-	offerBtnRow.BackgroundTransparency = 1
-	offerBtnRow.ZIndex = 27
-	offerBtnRow.Parent = rightCol
-
-	offerOneBtn = ChunkyUI.createActionButton({
-		name = "OfferOneBtn",
+	kindnessGiveOneBtn = ChunkyUI.createActionButton({
+		name = "GiveOnePearlBtn",
 		text = "GIVE 1 PEARL (1 🐚)",
 		variant = "Primary",
-		size = UDim2.new(0.48, -4, 1, 0),
-		position = UDim2.fromOffset(0, 0),
-		textSize = 13,
-		parent = offerBtnRow,
+		size = UDim2.new(0.48, -14, 0, 44),
+		position = UDim2.fromOffset(12, 42),
+		textSize = 12,
+		parent = kindnessTray,
 		zIndex = 29,
 		onClick = function()
 			tryAction(function()
@@ -975,44 +1095,169 @@ local function buildModalUi()
 		end,
 	})
 
-	offerAllBtn = ChunkyUI.createActionButton({
-		name = "OfferAllBtn",
-		text = "GIVE ALL NEEDED",
+	kindnessGiveFiveBtn = ChunkyUI.createActionButton({
+		name = "GiveFivePearlsBtn",
+		text = "GIVE 5 PEARLS (5 🐚)",
 		variant = "Gold",
-		size = UDim2.new(0.52, -4, 1, 0),
-		position = UDim2.new(0.48, 4, 0, 0),
-		textSize = 13,
-		parent = offerBtnRow,
+		size = UDim2.new(0.52, -14, 0, 44),
+		position = UDim2.new(0.48, 2, 0, 42),
+		textSize = 12,
+		parent = kindnessTray,
 		zIndex = 29,
 		onClick = function()
 			tryAction(function()
-				local st = State.get()
-				local rem = TradingBeggarConfig.getRemainingPearls(st.tradingBeggarPearls or 0, st.tradingBeggarUnlocked == true)
-				if rem > 0 then
-					Net.get("DonateTradingBeggar"):FireServer(rem)
-				end
+				Net.get("DonateTradingBeggar"):FireServer(5)
 			end)
 		end,
 	})
 
-	-- Gleaming Unlocked Shop Interaction Button (shown once Pearl threshold is met!)
-	offerOpenShopBtn = ChunkyUI.createActionButton({
+	-- Choice Row A: Locked Talk Choices (Hear His Story | Spare Pearls | Leave)
+	choiceRowLocked = Instance.new("Frame")
+	choiceRowLocked.Name = "ChoiceRowLocked"
+	choiceRowLocked.Size = UDim2.new(1, 0, 0, 50)
+	choiceRowLocked.Position = UDim2.new(0, 0, 1, -54)
+	choiceRowLocked.BackgroundTransparency = 1
+	choiceRowLocked.ZIndex = 27
+	choiceRowLocked.Parent = rightCol
+
+	choiceStoryBtn = ChunkyUI.createActionButton({
+		name = "HearStoryBtn",
+		text = "💬 HEAR HIS STORY",
+		variant = "Secondary",
+		size = UDim2.new(0.38, -4, 1, 0),
+		position = UDim2.fromOffset(0, 0),
+		textSize = 11,
+		parent = choiceRowLocked,
+		zIndex = 29,
+		onClick = function()
+			storyIdx = (storyIdx % #TradingBeggarConfig.StoryLines) + 1
+			local line = TradingBeggarConfig.StoryLines[storyIdx]
+			showDialogueLine(line.title, line.body, true)
+		end,
+	})
+
+	choiceKindnessBtn = ChunkyUI.createActionButton({
+		name = "SparePearlsBtn",
+		text = "🐚 SPARE PEARLS",
+		variant = "Primary",
+		size = UDim2.new(0.38, -4, 1, 0),
+		position = UDim2.new(0.38, 2, 0, 0),
+		textSize = 11,
+		parent = choiceRowLocked,
+		zIndex = 29,
+		onClick = function()
+			kindnessTrayOpen = not kindnessTrayOpen
+			TradingBeggarController.refresh(State.get(), false)
+		end,
+	})
+
+	choiceLeaveBtn = ChunkyUI.createActionButton({
+		name = "LeaveLockedBtn",
+		text = "👋 LEAVE",
+		variant = "Muted",
+		size = UDim2.new(0.24, -4, 1, 0),
+		position = UDim2.new(0.76, 4, 0, 0),
+		textSize = 11,
+		parent = choiceRowLocked,
+		zIndex = 29,
+		onClick = function()
+			UIState.closeMenu()
+		end,
+	})
+
+	-- Choice Row B: Surprise Reveal Progression (NEXT ▶ -> 🌊 OPEN SECRET SHOP!)
+	choiceRowReveal = Instance.new("Frame")
+	choiceRowReveal.Name = "ChoiceRowReveal"
+	choiceRowReveal.Size = UDim2.new(1, 0, 0, 52)
+	choiceRowReveal.Position = UDim2.new(0, 0, 1, -56)
+	choiceRowReveal.BackgroundTransparency = 1
+	choiceRowReveal.Visible = false
+	choiceRowReveal.ZIndex = 28
+	choiceRowReveal.Parent = rightCol
+
+	revealNextBtn = ChunkyUI.createActionButton({
+		name = "RevealNextBtn",
+		text = "NEXT  ▶",
+		variant = "Secondary",
+		size = UDim2.fromScale(1, 1),
+		textSize = 14,
+		parent = choiceRowReveal,
+		zIndex = 30,
+		onClick = function()
+			if isTyping then
+				finishTypewriterImmediately()
+				return
+			end
+			local curIdx = revealPageIdx or 1
+			if curIdx < #TradingBeggarConfig.SurpriseRevealPages then
+				revealPageIdx = curIdx + 1
+				TradingBeggarController.refresh(State.get(), true)
+			else
+				revealPageIdx = nil
+				activeView = "Shop"
+				confirmingBuy = false
+				EffectsController.playSound("TabSwitch")
+				TradingBeggarController.refresh(State.get(), false)
+			end
+		end,
+	})
+
+	-- Choice Row C: Unlocked Talk Choices (🌊 OPEN SECRET SHOP | 💬 CHAT | 👋 FAREWELL)
+	choiceRowUnlocked = Instance.new("Frame")
+	choiceRowUnlocked.Name = "ChoiceRowUnlocked"
+	choiceRowUnlocked.Size = UDim2.new(1, 0, 0, 52)
+	choiceRowUnlocked.Position = UDim2.new(0, 0, 1, -56)
+	choiceRowUnlocked.BackgroundTransparency = 1
+	choiceRowUnlocked.Visible = false
+	choiceRowUnlocked.ZIndex = 28
+	choiceRowUnlocked.Parent = rightCol
+
+	choiceOpenShopBtn = ChunkyUI.createActionButton({
 		name = "OpenSecretShopBtn",
-		text = "🌊  OPEN SECRET SHOP",
+		text = "🌊 OPEN SECRET SHOP",
 		variant = "Gold",
-		size = UDim2.new(1, 0, 0, 52),
-		position = UDim2.new(0, 0, 1, -56),
-		textSize = 15,
-		parent = rightCol,
+		size = UDim2.new(0.50, -4, 1, 0),
+		position = UDim2.fromOffset(0, 0),
+		textSize = 13,
+		parent = choiceRowUnlocked,
 		zIndex = 30,
 		onClick = function()
 			EffectsController.playSound("TabSwitch")
 			activeView = "Shop"
 			confirmingBuy = false
-			TradingBeggarController.refresh(State.get())
+			TradingBeggarController.refresh(State.get(), false)
 		end,
 	})
-	offerOpenShopBtn.Visible = false
+
+	choiceChatBtn = ChunkyUI.createActionButton({
+		name = "ChatUnlockedBtn",
+		text = "💬 CHAT",
+		variant = "Secondary",
+		size = UDim2.new(0.26, -4, 1, 0),
+		position = UDim2.new(0.50, 2, 0, 0),
+		textSize = 11,
+		parent = choiceRowUnlocked,
+		zIndex = 29,
+		onClick = function()
+			postChatIdx = (postChatIdx % #TradingBeggarConfig.PostUnlockChatLines) + 1
+			local line = TradingBeggarConfig.PostUnlockChatLines[postChatIdx]
+			showDialogueLine(line.title, line.body, true)
+		end,
+	})
+
+	choiceFarewellBtn = ChunkyUI.createActionButton({
+		name = "FarewellUnlockedBtn",
+		text = "👋 FAREWELL",
+		variant = "Muted",
+		size = UDim2.new(0.24, -4, 1, 0),
+		position = UDim2.new(0.76, 4, 0, 0),
+		textSize = 11,
+		parent = choiceRowUnlocked,
+		zIndex = 29,
+		onClick = function()
+			UIState.closeMenu()
+		end,
+	})
 
 	------------------------------------------------------------------------
 	-- VIEW 2: SECRET BEGGAR SHOP VIEW (Unlocked exclusively for AquaRod!)
@@ -1025,7 +1270,6 @@ local function buildModalUi()
 	shopContainer.ZIndex = 24
 	shopContainer.Parent = body
 
-	-- Left Turntable Showcase Stage
 	local stageCard = ChunkyUI.createModalCard({
 		name = "TurntableCard",
 		size = UDim2.new(0, 312, 1, -16),
@@ -1088,7 +1332,6 @@ local function buildModalUi()
 		zIndex = 28,
 	})
 
-	-- Lv.1..Lv.5 Preview Selector Row
 	local lvlRow = Instance.new("Frame")
 	lvlRow.Name = "LevelPreviewRow"
 	lvlRow.Size = UDim2.new(1, -20, 0, 32)
@@ -1116,13 +1359,12 @@ local function buildModalUi()
 			layoutOrder = lvl,
 			onClick = function()
 				previewRodLevel = capturedLvl
-				TradingBeggarController.refresh(State.get())
+				TradingBeggarController.refresh(State.get(), false)
 			end,
 		})
 		shopLevelBtns[lvl] = b
 	end
 
-	-- Right Column: Details, Balance, 2x2 Stats, Buy/Equip CTAs
 	local shopRight = Instance.new("Frame")
 	shopRight.Name = "ShopRightCol"
 	shopRight.Size = UDim2.new(1, -340, 1, -16)
@@ -1154,7 +1396,6 @@ local function buildModalUi()
 		stroke = true,
 	})
 
-	-- Live Balance Bar
 	local balStrip = Instance.new("Frame")
 	balStrip.Name = "BalanceStrip"
 	balStrip.Size = UDim2.new(1, -20, 0, 24)
@@ -1196,7 +1437,6 @@ local function buildModalUi()
 		zIndex = 29,
 	})
 
-	-- 2x2 Stat Grid
 	local statGrid = Instance.new("Frame")
 	statGrid.Name = "StatGrid"
 	statGrid.Size = UDim2.new(1, -20, 0, 96)
@@ -1263,7 +1503,6 @@ local function buildModalUi()
 	})
 	shopDescLbl.TextWrapped = true
 
-	-- Bottom Shop CTAs
 	shopBuyBtn = ChunkyUI.createActionButton({
 		name = "BuyAquaRodBtn",
 		text = "BUY AQUA TIDE ROD • $250,000",
@@ -1287,7 +1526,7 @@ local function buildModalUi()
 				end
 				if not confirmingBuy then
 					confirmingBuy = true
-					TradingBeggarController.refresh(st)
+					TradingBeggarController.refresh(st, false)
 					return
 				end
 				confirmingBuy = false
@@ -1304,9 +1543,9 @@ local function buildModalUi()
 	bottomSubRow.ZIndex = 28
 	bottomSubRow.Parent = shopRight
 
-	shopTalkBtn = ChunkyUI.createActionButton({
-		name = "TalkBeggarBtn",
-		text = "💬 SPEAK TO OLD TIDEO",
+	shopBackTalkBtn = ChunkyUI.createActionButton({
+		name = "BackToTalkBtn",
+		text = "◀ BACK TO TALK",
 		variant = "Muted",
 		size = UDim2.new(0.48, -3, 1, 0),
 		position = UDim2.fromOffset(0, 0),
@@ -1314,9 +1553,9 @@ local function buildModalUi()
 		parent = bottomSubRow,
 		zIndex = 29,
 		onClick = function()
-			activeView = "Offer"
+			activeView = "Talk"
 			confirmingBuy = false
-			TradingBeggarController.refresh(State.get())
+			TradingBeggarController.refresh(State.get(), true)
 		end,
 	})
 
@@ -1346,7 +1585,7 @@ function TradingBeggarController.open()
 	if not UIState.isMenuOpen("TradingBeggar") then
 		UIState.openMenu("TradingBeggar")
 	else
-		TradingBeggarController.refresh(State.get())
+		TradingBeggarController.refresh(State.get(), true)
 	end
 end
 
@@ -1359,15 +1598,29 @@ function TradingBeggarController.Init()
 		panelHandle.setVisible(isOpen)
 		if isOpen then
 			confirmingBuy = false
-			TradingBeggarController.refresh(State.get())
+			TradingBeggarController.refresh(State.get(), true)
+		else
+			finishTypewriterImmediately()
+			kindnessTrayOpen = false
+			revealPageIdx = nil
 		end
 	end)
 
 	State.onChanged(function(state)
-		TradingBeggarController.refresh(state)
+		TradingBeggarController.refresh(state, false)
 	end)
 
-	-- Server feedback for Pearl Offering, Unlock celebration, and AquaRod Purchase!
+	-- Spacebar skips typewriter cleanly when talking to Old Tideo
+	UserInputService.InputBegan:Connect(function(input, gp)
+		if gp or not UIState.isMenuOpen("TradingBeggar") or activeView ~= "Talk" then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Space then
+			finishTypewriterImmediately()
+		end
+	end)
+
+	-- Server feedback for Kindness Pearl offering, Surprise Reveal, and AquaRod Purchase!
 	Net.get("TradingBeggarFeedback").OnClientEvent:Connect(function(payload)
 		if type(payload) ~= "table" then
 			return
@@ -1379,26 +1632,38 @@ function TradingBeggarController.Init()
 				almsBowlGlow:Emit(14)
 			end
 			local givenNow = tonumber(payload.pearlsGiven) or 1
-			local total = tonumber(payload.totalPearls) or 0
-			local req = tonumber(payload.requiredPearls) or TradingBeggarConfig.RequiredPearls
+			local newTotal = tonumber(payload.totalPearls) or 1
 			ToastQueue.push({
-				text = string.format("🐚 Offered %d Pearl%s to Old Tideo (%d/%d)", givenNow, if givenNow == 1 then "" else "s", total, req),
-				color = Color3.fromRGB(76, 246, 224),
+				text = string.format("🐚 Shared %d Pearl%s with Old Tideo", givenNow, if givenNow == 1 then "" else "s"),
+				color = Color3.fromRGB(128, 246, 232),
 				channel = "Center",
-				duration = 2.8,
+				duration = 2.6,
 			})
+			-- Stream heartfelt surprised reaction line inside TalkView (zero reward spoilers!)
+			if UIState.isMenuOpen("TradingBeggar") and activeView == "Talk" then
+				local rx = TradingBeggarConfig.getDonationReaction(newTotal)
+				showDialogueLine(rx.title, rx.body, true)
+			end
 		elseif kind == "Unlocked" then
 			EffectsController.playSound("LevelUp")
 			if almsBowlGlow and almsBowlGlow.Parent then
-				almsBowlGlow:Emit(36)
+				almsBowlGlow:Emit(40)
 			end
 			ToastQueue.push({
-				text = "🌊 Old Tideo's Secret Shop UNLOCKED! The Aqua Tide Rod awaits!",
+				text = "✨ Old Tideo's chest clicks open with an emerald glow...",
 				color = Color3.fromRGB(255, 224, 96),
 				channel = "Center",
-				duration = 4.5,
+				duration = 4.2,
 			})
-			TradingBeggarController.refresh(State.get())
+			-- Trigger dramatic 2-page Surprise Reveal dialogue!
+			activeView = "Talk"
+			kindnessTrayOpen = false
+			revealPageIdx = 1
+			if not UIState.isMenuOpen("TradingBeggar") then
+				UIState.openMenu("TradingBeggar")
+			else
+				TradingBeggarController.refresh(State.get(), true)
+			end
 		elseif kind == "Purchased" then
 			EffectsController.playSound("LevelUp")
 			if almsBowlGlow and almsBowlGlow.Parent then
@@ -1410,11 +1675,11 @@ function TradingBeggarController.Init()
 				channel = "Center",
 				duration = 4.5,
 			})
-			TradingBeggarController.refresh(State.get())
+			TradingBeggarController.refresh(State.get(), false)
 		end
 	end)
 
-	-- Client-side living idle animation (laying-down breathing, lazy head-turn toward nearby player, subtle whispers)
+	-- Client-side living idle animation (laying-down breathing, lazy glance, close-range whispers)
 	local nextWhisperAt = os.clock() + 4
 	local whisperHideAt = 0
 	local whisperIdx = 0
@@ -1437,7 +1702,6 @@ function TradingBeggarController.Init()
 		local pHrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 		local dist = if pHrp then (pHrp.Position - hrp.Position).Magnitude else 999
 
-		-- Auto-close modal if player walks too far away from Old Tideo
 		if UIState.isMenuOpen("TradingBeggar") and dist > (TradingBeggarConfig.InteractionRange + 6) then
 			UIState.closeMenu()
 		end
@@ -1445,7 +1709,10 @@ function TradingBeggarController.Init()
 		if lanternLight and lanternLight.Parent then
 			lanternLight.Enabled = (perfTier < 3) and (dist <= 65)
 			if lanternLight.Enabled then
-				lanternLight.Brightness = 1.35 + math.sin(os.clock() * 3.1) * 0.22
+				local st = State.get()
+				local given = math.clamp(math.floor(tonumber(st.tradingBeggarPearls) or 0), 0, TradingBeggarConfig.RequiredPearls)
+				local warmBoost = 1.0 + (given / math.max(1, TradingBeggarConfig.RequiredPearls)) * 0.45
+				lanternLight.Brightness = (1.15 + math.sin(os.clock() * 3.1) * 0.20) * warmBoost
 			end
 		end
 
@@ -1456,7 +1723,6 @@ function TradingBeggarController.Init()
 		local t = os.clock()
 		local breathe = math.sin(t * 1.45) * 0.035
 
-		-- Subtle lazy glance toward player when close (<= 16 studs)
 		local glanceYaw = 0
 		if pHrp and dist <= 16 then
 			local rel = hrp.CFrame:PointToObjectSpace(pHrp.Position)
@@ -1465,7 +1731,6 @@ function TradingBeggarController.Init()
 			glanceYaw = math.sin(t * 0.65) * 0.14
 		end
 
-		-- Subtle living breathing & beckon deltas layered cleanly on top of his C0 laying-down posture!
 		if beggarRootJoint then
 			beggarRootJoint.Transform = CFrame.Angles(breathe, 0, math.sin(t * 0.8) * 0.015)
 		end
@@ -1473,7 +1738,6 @@ function TradingBeggarController.Init()
 			beggarNeck.Transform = CFrame.Angles(breathe * 0.6, glanceYaw, 0)
 		end
 		if beggarRShoulder then
-			-- Right arm gently beckons toward the wooden alms bowl when a player walks close!
 			local beckon = if dist <= 13 then (math.sin(t * 2.4) * 0.14 + 0.14) else 0
 			beggarRShoulder.Transform = CFrame.Angles(-beckon * 0.6, 0, beckon * 0.5)
 		end
@@ -1487,7 +1751,6 @@ function TradingBeggarController.Init()
 			beggarLHip.Transform = CFrame.Angles(-math.sin(t * 0.9) * 0.02, 0, 0)
 		end
 
-		-- Subtle close-range ambient whisper bubble (never spoils his hidden spot from afar!)
 		if whisperGui and whisperLbl then
 			if dist <= TradingBeggarConfig.AmbientRange and not UIState.isMenuOpen("TradingBeggar") then
 				if t >= nextWhisperAt then
