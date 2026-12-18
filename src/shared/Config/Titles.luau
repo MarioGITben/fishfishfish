@@ -262,7 +262,7 @@ local function isUnlocked(titleId: string, data: any): boolean
 	elseif titleId == "SovereignOfTheTides" then
 		return hasRarityDiscovery(data, "Legendary")
 	elseif titleId == "OceanLegend" then
-		return level >= 12 or rods.GoldenBrickRod == true or rods.PrismaticIndexRod == true
+		return level >= 12 or rods.GoldenBrickRod == true or rods.PrismaticIndexRod == true or rods.PoseidonRod == true
 	elseif titleId == "MythicChampion" then
 		return hasRarityDiscovery(data, "Mythic")
 	elseif titleId == "PrismOfTheFirstSea" then

@@ -51,6 +51,7 @@ local SHORT_ROD_NAMES: { [string]: string } = {
 	CaptainRod = "Harbor",
 	GoldenBrickRod = "Golden",
 	PrismaticIndexRod = "Prism",
+	PoseidonRod = "Poseidon",
 }
 
 local FlexHotbarController = {}
@@ -182,6 +183,9 @@ local function refreshSlots(state: any)
 		if rodInfo.id == "PrismaticIndexRod" then
 			s1.mutSource = "Rainbow"
 			s1.baseBorderColor = nil
+		elseif rodInfo.id == "PoseidonRod" then
+			s1.mutSource = nil
+			s1.baseBorderColor = Color3.fromRGB(58, 232, 255)
 		else
 			s1.mutSource = nil
 			s1.baseBorderColor = nil

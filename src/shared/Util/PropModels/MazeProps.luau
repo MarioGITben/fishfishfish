@@ -5,7 +5,11 @@
 -- and CanCollide/CanQuery/CanTouch/CastShadow = false on all decorative parts.
 
 local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local PropKit = require(script.Parent.PropKit)
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local MazeConfig = require(Shared.Config.MazeConfig)
+local RodModelBuilder = require(Shared.Util.RodModelBuilder)
 
 local MazeProps = {}
 
@@ -274,16 +278,34 @@ function MazeProps.buildFutureRewardPedestal(cf: CFrame, kind: "Volcano" | "Moun
 	local plinth = part(m, "PedestalPlinth", Vector3.new(4.2, 1.2, 4.2), cf * CFrame.new(0, 0.6, 0), stoneCol, Enum.Material.Basalt, 0, true)
 	part(m, "PedestalPillar", Vector3.new(2.8, 2.2, 2.8), cf * CFrame.new(0, 2.3, 0), stoneCol, Enum.Material.Slate, 0, true)
 	part(m, "BrassCap", Vector3.new(3.2, 0.32, 3.2), cf * CFrame.new(0, 3.56, 0), rimCol, Enum.Material.Metal)
-	-- Placeholder floating crystal (replaced automatically once customPedestalModelId is set in MazeConfig)
-	part(m, "PlaceholderRelicCrystal", Vector3.new(1.1, 1.9, 1.1), cf * CFrame.new(0, 5.2, 0) * CFrame.Angles(math.rad(15), math.rad(45), 0), relicCol, Enum.Material.Neon, 0.16)
+
+	local rewards = if kind == "Volcano" then MazeConfig.Volcano.Rewards else MazeConfig.Mountain.Rewards
+	local customId = rewards and rewards.customPedestalModelId
+	local signText = if kind == "Volcano" then "VOLCANO REWARD PEDESTAL\nComing Soon!" else "MOUNTAIN RELIC PEDESTAL\nComing Soon!"
+	local signOffsetY = 6.8
+
+	if customId == "PoseidonRod" then
+		-- Glowing aqua-gold Atlantean seal ring on the brass cap
+		part(m, "AtlanteanSealRing", Vector3.new(2.55, 0.12, 2.55), cf * CFrame.new(0, 3.78, 0), Color3.fromRGB(58, 232, 255), Enum.Material.Neon, 0.25)
+		local rodShowcase = RodModelBuilder.buildShowcaseModel("PoseidonRod", 5, false)
+		rodShowcase.Name = "PedestalPoseidonRod"
+		-- Heroic upward diagonal pose clear of the Atlantean Seal Ring below & signboard above!
+		rodShowcase:PivotTo(cf * CFrame.new(0, 4.75, 0) * CFrame.Angles(math.rad(58), math.rad(28), math.rad(10)))
+		rodShowcase.Parent = m
+		signText = "POSEIDON'S TRIDENT ROD\nMessina Chapter Vault Relic"
+		signOffsetY = 11.6
+	else
+		-- Placeholder floating crystal (replaced automatically once customPedestalModelId is set in MazeConfig)
+		part(m, "PlaceholderRelicCrystal", Vector3.new(1.1, 1.9, 1.1), cf * CFrame.new(0, 5.2, 0) * CFrame.Angles(math.rad(15), math.rad(45), 0), relicCol, Enum.Material.Neon, 0.16)
+	end
 
 	PropKit.createWorldSignboard({
 		name = "PedestalSign",
 		parent = plinth,
-		size = UDim2.fromOffset(180, 44),
-		studsOffset = Vector3.new(0, 6.8, 0),
-		maxDistance = 28,
-		text = if kind == "Volcano" then "VOLCANO REWARD PEDESTAL\nComing Soon!" else "MOUNTAIN RELIC PEDESTAL\nComing Soon!",
+		size = UDim2.fromOffset(252, 50),
+		studsOffset = Vector3.new(0, signOffsetY, 0),
+		maxDistance = 30,
+		text = signText,
 		accentColor = rimCol,
 	})
 

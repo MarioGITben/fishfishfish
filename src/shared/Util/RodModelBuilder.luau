@@ -14,7 +14,24 @@ local RodsConfig = require(Shared.Config.Rods)
 
 local RodModelBuilder = {}
 
--- Snug palm-centered right-hand grip wrapping right behind the reel seat / mid-grip across all 6 rod archetypes
+-- Hybrid auto-discovery for modular per-rod models under src/shared/Util/RodModels/<RodId>.luau
+local CustomRodModules: { [string]: any } = {}
+do
+	local rodModelsFolder = script.Parent and script.Parent:FindFirstChild("RodModels")
+	if rodModelsFolder then
+		for _, child in ipairs(rodModelsFolder:GetChildren()) do
+			if child:IsA("ModuleScript") then
+				local ok, mod = pcall(require, child)
+				if ok and type(mod) == "table" then
+					local id = if type(mod.Id) == "string" and mod.Id ~= "" then mod.Id else child.Name
+					CustomRodModules[id] = mod
+				end
+			end
+		end
+	end
+end
+
+-- Snug palm-centered right-hand grip wrapping right behind the reel seat / mid-grip across all rod archetypes
 RodModelBuilder.ROD_GRIP_POS = Vector3.new(0, -0.02, -0.22)
 
 export type RodTheme = {
@@ -327,10 +344,18 @@ local ENERGY_PALETTES: { [string]: EnergyPalette } = {
 }
 
 function RodModelBuilder.getTheme(rodId: string): RodTheme
+	local custom = CustomRodModules[rodId]
+	if custom and custom.Theme then
+		return custom.Theme
+	end
 	return THEMES[rodId] or THEMES.StarterRod
 end
 
 function RodModelBuilder.getEnergyPalette(rodId: string): EnergyPalette
+	local custom = CustomRodModules[rodId]
+	if custom and custom.EnergyPalette then
+		return custom.EnergyPalette
+	end
 	return ENERGY_PALETTES[rodId] or ENERGY_PALETTES.StarterRod
 end
 
@@ -1388,17 +1413,29 @@ function RodModelBuilder.buildRodTool(rodId: string, rodLevel: number?): Tool
 	tool:SetAttribute("RodLevel", lvl)
 
 	-- Snug palm-centered right-hand grip wrapping right around the grip/reel-seat collar pointing forward & gently upward
+	local customMod = CustomRodModules[info.id]
 	tool.GripPos = RodModelBuilder.ROD_GRIP_POS
-	tool.GripForward = Vector3.new(0, -0.18, -0.984).Unit
-	tool.GripRight = Vector3.new(1, 0, 0)
-	tool.GripUp = Vector3.new(0, 0.984, -0.18).Unit
+	if customMod and type(customMod.GripPitchDeg) == "number" then
+		local rad = math.rad(customMod.GripPitchDeg)
+		tool.GripForward = Vector3.new(0, -math.sin(rad), -math.cos(rad)).Unit
+		tool.GripRight = Vector3.new(1, 0, 0)
+		tool.GripUp = Vector3.new(0, math.cos(rad), -math.sin(rad)).Unit
+	else
+		tool.GripForward = Vector3.new(0, -0.18, -0.984).Unit
+		tool.GripRight = Vector3.new(1, 0, 0)
+		tool.GripUp = Vector3.new(0, 0.984, -0.18).Unit
+	end
 
-	-- Invisible clean Handle core so GripPos is 100% consistent across all 6 rod archetypes!
+	-- Invisible clean Handle core so GripPos is 100% consistent across all rod archetypes!
 	local handle = makeVoxelPart("Handle", Vector3.new(0.42, 0.42, 1.25), theme.gripColorA, Enum.Material.SmoothPlastic, false)
 	handle.Transparency = 1
 	handle.Parent = tool
 
-	assembleRod(handle, tool, info, theme, lvl, false, true)
+	if customMod and type(customMod.assemble) == "function" then
+		customMod.assemble(handle, tool, info, theme, lvl, false, false)
+	else
+		assembleRod(handle, tool, info, theme, lvl, false, true)
+	end
 	return tool
 end
 
@@ -1419,7 +1456,12 @@ function RodModelBuilder.buildShowcaseModel(rodId: string, rodLevel: number?, in
 	core.Parent = model
 	model.PrimaryPart = core
 
-	assembleRod(core, model, info, theme, lvl, true, includeHighlight ~= false)
+	local customMod = CustomRodModules[info.id]
+	if customMod and type(customMod.assemble) == "function" then
+		customMod.assemble(core, model, info, theme, lvl, true, false)
+	else
+		assembleRod(core, model, info, theme, lvl, true, includeHighlight ~= false)
+	end
 	return model
 end
 
@@ -1441,7 +1483,12 @@ function RodModelBuilder.buildBackHolsterModel(rodId: string, rodLevel: number?)
 	model.PrimaryPart = core
 
 	-- Build welded rod body (using anchored=false welds, zero flex Motor6Ds needed on back)
-	assembleRod(core, model, info, theme, lvl, true, false)
+	local customMod = CustomRodModules[info.id]
+	if customMod and type(customMod.assemble) == "function" then
+		customMod.assemble(core, model, info, theme, lvl, true, true)
+	else
+		assembleRod(core, model, info, theme, lvl, true, false)
+	end
 
 	-- Scale gently (0.90x) and weld all parts cleanly to Handle so it is unanchored & massless
 	local scaleFactor = 0.90

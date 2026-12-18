@@ -12,9 +12,13 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local MazeConfig = require(Shared.Config.MazeConfig)
+local QuestConfig = require(Shared.Config.Quest)
+local RodsConfig = require(Shared.Config.Rods)
+local BaitConfig = require(Shared.Config.Bait)
 local MazeGenerator = require(Shared.Util.MazeGenerator)
 
 local DataService = require(script.Parent.DataService)
+local RodToolService = require(script.Parent.RodToolService)
 local MazeBuilder = require(script.Parent.Parent.Util.MazeBuilder)
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 
@@ -777,8 +781,34 @@ local function handleTttMove(player: Player, cellIdx: any)
 end
 
 -- ============================================================================
--- VAULT CLAIMS (FUTURE-PROOF)
+-- VAULT CLAIMS (FUTURE-PROOF + MOUNTAIN POSEIDON ROD ELIGIBILITY)
 -- ============================================================================
+
+-- Pure testable evaluator for claiming the secret Mountain Maze Vault rod (PoseidonRod).
+-- Requires Messina Trading Co. Chapter completion (all 6 contracts) AND not already owning the rod.
+function MazeService.evaluateMountainVaultRodEligibility(data: any): (boolean, string)
+	if type(data) ~= "table" then
+		return false, "InvalidData"
+	end
+	local rSpec = MazeConfig.Mountain.Rewards
+	if rSpec.firstClearRewardKind ~= "Rod" or type(rSpec.firstClearRewardId) ~= "string" then
+		return false, "NoRodConfigured"
+	end
+	local rodId = rSpec.firstClearRewardId
+	if not RodsConfig.ById[rodId] then
+		return false, "UnknownRod"
+	end
+	if type(data.rods) == "table" and data.rods[rodId] == true then
+		return false, "AlreadyOwned"
+	end
+	if rSpec.requireMessinaComplete then
+		local companyIdx = tonumber(data.companyQuestIndex) or 1
+		if companyIdx < QuestConfig.AllCompanyCompleteIndex then
+			return false, "MessinaIncomplete"
+		end
+	end
+	return true, "Eligible"
+end
 
 local function handleClaimVault(player: Player, mazeId: any)
 	if not RateLimiter.allow(player, "MazeClaimVault", 1.0) then return end
@@ -855,30 +885,62 @@ local function handleClaimVault(player: Player, mazeId: any)
 		local rSpec = MazeConfig.Mountain.Rewards
 		local coins = rng:NextInteger(rSpec.coinsMin, rSpec.coinsMax)
 		local pearls = rng:NextInteger(rSpec.pearlsMin, rSpec.pearlsMax)
+		local maxStack = BaitConfig.MaxStack or 999
 		DataService.addMoney(player, coins)
 		DataService.addPearls(player, pearls)
 		if rSpec.potionId and (rSpec.potionCount or 0) > 0 then
 			data.potions = data.potions or {}
-			data.potions[rSpec.potionId] = (data.potions[rSpec.potionId] or 0) + (rSpec.potionCount or 1)
+			data.potions[rSpec.potionId] = math.min(maxStack, (data.potions[rSpec.potionId] or 0) + (rSpec.potionCount or 1))
 		end
 		if rSpec.baitId and (rSpec.baitCount or 0) > 0 then
 			data.bait = data.bait or {}
-			data.bait[rSpec.baitId] = (data.bait[rSpec.baitId] or 0) + (rSpec.baitCount or 1)
+			data.bait[rSpec.baitId] = math.min(maxStack, (data.bait[rSpec.baitId] or 0) + (rSpec.baitCount or 1))
 		end
+
 		data.mazeFirstClearClaimed = data.mazeFirstClearClaimed or {}
-		if not data.mazeFirstClearClaimed.Mountain and rSpec.firstClearRewardKind and rSpec.firstClearRewardId then
+		local rodEligible, rodReason = MazeService.evaluateMountainVaultRodEligibility(data)
+		if rodEligible and rSpec.firstClearRewardId then
+			local rodId = rSpec.firstClearRewardId
+			local rodInfo = RodsConfig.ById[rodId]
 			data.mazeFirstClearClaimed.Mountain = true
-			if rSpec.firstClearRewardKind == "Relic" then
+			data.rods = data.rods or {}
+			data.rods[rodId] = true
+			data.rodLevels = data.rodLevels or {}
+			data.rodLevels[rodId] = math.max(1, tonumber(data.rodLevels[rodId]) or 1)
+			data.equippedRod = rodId
+			RodToolService.giveEquippedRod(player)
+			DataService.syncClient(player)
+			DataService.saveNow(player)
+			local rodName = if rodInfo then rodInfo.displayName else "Poseidon's Trident Rod"
+			Net.get("RewardClaimed"):FireClient(player, {
+				kind = "DailyJackpot",
+				title = string.upper(rodName) .. "!",
+				rewardText = string.format("Claimed %s + $%d + %d Pearls + Bait & Potions!", rodName, coins, pearls),
+				subtitle = "Secret Capo Peloro Vault Mythic Rod equipped & added to Inventory -> RODS!",
+				icon = "🔱",
+			})
+			Net.get("UpgradeFeedback"):FireClient(player, {
+				category = "Rod",
+				itemId = rodId,
+				displayName = string.format("🔱 %s Unlocked! +$%d + %d Pearls!", rodName, coins, pearls),
+			})
+		else
+			if not data.mazeFirstClearClaimed.Mountain and rSpec.firstClearRewardKind == "Relic" and rSpec.firstClearRewardId then
+				data.mazeFirstClearClaimed.Mountain = true
 				data.mazeRelics = data.mazeRelics or {}
 				data.mazeRelics[rSpec.firstClearRewardId] = true
 			end
+			DataService.syncClient(player)
+			DataService.saveNow(player)
+			local msg = if rodReason == "MessinaIncomplete"
+				then string.format("⛰️ Mountain Vault! +$%d + %d Pearls + Bait & Potions! (Finish Messina Trading Co. to claim the Trident!)", coins, pearls)
+				else string.format("⛰️ Mountain Treasure! +$%d + %d Pearls + Bait & Potions!", coins, pearls)
+			Net.get("UpgradeFeedback"):FireClient(player, {
+				category = "Treasure",
+				itemId = "MountainVault",
+				displayName = msg,
+			})
 		end
-		DataService.syncClient(player)
-		Net.get("UpgradeFeedback"):FireClient(player, {
-			category = "Treasure",
-			itemId = "MountainVault",
-			displayName = string.format("⛰️ Mountain Treasure! +$%d + %d Pearls!", coins, pearls),
-		})
 	end
 end
 

@@ -578,6 +578,9 @@ local function buildItemsForTab(state: any, tabId: string): { ShopItemData }
 		local eqAuto = RodsConfig.getAutoFishReelInterval(eqRodId, eqRodLvl)
 
 		for _, rod in ipairs(RodsConfig.List) do
+			if (rod :: any).hiddenInShop == true then
+				continue
+			end
 			local owned = state.rods and state.rods[rod.id] == true
 			local equipped = (eqRodId == rod.id)
 			local rLvl = if owned then math.clamp(math.floor(tonumber(rodLevels[rod.id]) or 1), 1, RodsConfig.MaxUpgradeLevel) else 1

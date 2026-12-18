@@ -14,6 +14,8 @@ export type RodInfo = {
 	length: number,
 	order: number,
 	indexRewardOnly: boolean?,
+	mazeRewardOnly: boolean?,
+	hiddenInShop: boolean?,
 	description: string,
 }
 
@@ -98,6 +100,21 @@ local List: { RodInfo } = {
 		indexRewardOnly = true,
 		description = "Refractive prismatic composite rod earned exclusively from the Fish Index!",
 	},
+	{
+		id = "PoseidonRod",
+		displayName = "Poseidon's Trident Rod",
+		price = 0,
+		luck = 3.40,
+		biteMin = 0.72,
+		biteMax = 1.55,
+		color = Color3.fromRGB(48, 224, 255),
+		accentColor = Color3.fromRGB(244, 198, 68),
+		length = 8.6,
+		order = 7,
+		mazeRewardOnly = true,
+		hiddenInShop = true,
+		description = "Mythic Atlantean sea-god trident hidden deep inside the Capo Peloro Mountain Labyrinth!",
+	},
 }
 
 local ById: { [string]: RodInfo } = {}
@@ -164,7 +181,7 @@ local function getUpgradeCost(rodId: string, currentLevel: number?): { coins: nu
 		return nil
 	end
 	local nextTier = UpgradeTiers[lvl + 1]
-	local baseCost = if rod.indexRewardOnly then 20000 else math.max(85, math.floor(rod.price * 0.35 + 0.5))
+	local baseCost = if rod.mazeRewardOnly then 36000 elseif rod.indexRewardOnly then 20000 else math.max(85, math.floor(rod.price * 0.35 + 0.5))
 	local coins = math.max(50, math.floor((baseCost * nextTier.costMult) / 5 + 0.5) * 5)
 	local pearls = 0
 	if nextTier.pearlCost > 0 then
@@ -217,6 +234,7 @@ local BASE_AUTO_TAP_BY_ORDER: { [number]: number } = {
 	[4] = 0.52, -- Harbor Captain Rod
 	[5] = 0.44, -- Golden Brick Rod
 	[6] = 0.38, -- Prismatic Index Rod
+	[7] = 0.34, -- Poseidon's Trident Rod
 }
 
 local BASE_AUTO_FISH_BY_ORDER: { [number]: number } = {
@@ -226,13 +244,15 @@ local BASE_AUTO_FISH_BY_ORDER: { [number]: number } = {
 	[4] = 0.44, -- Harbor Captain Rod
 	[5] = 0.38, -- Golden Brick Rod
 	[6] = 0.32, -- Prismatic Index Rod
+	[7] = 0.28, -- Poseidon's Trident Rod
 }
 
 local function getAutoFishReelInterval(rodId: string?, rodLevel: number?): number
 	local rod = if type(rodId) == "string" then (ById[rodId] or List[1]) else List[1]
 	local lvl = math.clamp(math.floor(tonumber(rodLevel) or 1), 1, MAX_UPGRADE_LEVEL)
 	local base = BASE_AUTO_FISH_BY_ORDER[rod.order] or 0.62
-	return math.max(0.26, math.floor((base * (1 - (lvl - 1) * 0.06)) * 100 + 0.5) / 100)
+	local floorSec = if rod.order >= 7 then 0.24 else 0.26
+	return math.max(floorSec, math.floor((base * (1 - (lvl - 1) * 0.06)) * 100 + 0.5) / 100)
 end
 
 local function canUseAutoTap(rodId: string?): boolean
@@ -388,7 +408,8 @@ local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number
 	local hasAutoTap = baseAuto ~= nil
 	local autoTapInterval: number? = nil
 	if baseAuto then
-		autoTapInterval = math.max(0.28, math.floor((baseAuto * (1 - (lvl - 1) * 0.055)) * 100 + 0.5) / 100)
+		local tapFloor = if rod.order >= 7 then 0.26 else 0.28
+		autoTapInterval = math.max(tapFloor, math.floor((baseAuto * (1 - (lvl - 1) * 0.055)) * 100 + 0.5) / 100)
 	end
 
 	return {

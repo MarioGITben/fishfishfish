@@ -214,6 +214,10 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 			sendError(player, "IndexExclusive", "Unlock this exclusive rod by discovering 20 Fish Index species!")
 			return false, "Earned exclusively from Fish Index milestones!"
 		end
+		if (rod :: any).mazeRewardOnly then
+			sendError(player, "MazeExclusive", "This mythic rod cannot be bought in the shop!")
+			return false, "Earned exclusively from a secret labyrinth vault!"
+		end
 		if data.rods[rod.id] then
 			sendError(player, "AlreadyOwned", "You already own " .. rod.displayName .. "!")
 			return false, "Already owned"

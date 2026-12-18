@@ -79,8 +79,9 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(FishConfig.ById.CharybdisLeviathan ~= nil and FishConfig.ById.CharybdisLeviathan.rarity == "Mythic")
 		assert(FishConfig.ById.MerchantKoiDragon ~= nil and FishConfig.ById.MerchantKoiDragon.rarity == "Mythic")
 		assert(FishConfig.ById.PalawanButanding ~= nil and FishConfig.ById.PalawanButanding.rarity == "Mythic")
-		assert(#RodsConfig.List == 6, "Expected 6 rods (5 shop + PrismaticIndexRod)")
+		assert(#RodsConfig.List == 7, "Expected 7 rods (5 shop + PrismaticIndexRod + secret PoseidonRod)")
 		assert((RodsConfig.ById.PrismaticIndexRod :: any).indexRewardOnly == true, "PrismaticIndexRod must be indexRewardOnly")
+		assert((RodsConfig.ById.PoseidonRod :: any).mazeRewardOnly == true and (RodsConfig.ById.PoseidonRod :: any).hiddenInShop == true, "PoseidonRod must be mazeRewardOnly and hiddenInShop")
 		assert(#NetsConfig.List == 1 and NetsConfig.MaxScoopLevel == 5 and NetsConfig.ById.HarborTrawlNet.capHours == 4 and NetsConfig.ById.SmallPierNet == nil, "Expected single unified HarborTrawlNet with Lv.1-5 scooping and fixed 4h cap")
 		assert(#BoatsConfig.List == 5, "Expected 5 boats")
 		assert(#BaitConfig.List == 5, "Expected 5 bait packs")
@@ -428,7 +429,11 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 				local tip = tool:FindFirstChild("Tip", true)
 				assert(tip ~= nil and tip:FindFirstChild("RodTip") ~= nil, rod.id .. " missing Tip.RodTip attachment")
 				if lvl == 5 then
-					assert(tip:FindFirstChild("RodMasterySparkles") ~= nil, rod.id .. " Lv.5 missing mastery sparkles")
+					if rod.id == "PoseidonRod" then
+						assert(tip:FindFirstChild("PoseidonAquaDroplets") ~= nil, "PoseidonRod Lv.5 missing PoseidonAquaDroplets")
+					else
+						assert(tip:FindFirstChild("RodMasterySparkles") ~= nil, rod.id .. " Lv.5 missing mastery sparkles")
+					end
 				end
 				if rod.id == "PrismaticIndexRod" then
 					assert(tip:FindFirstChild("PrismaticBlankAura") ~= nil, "PrismaticIndexRod missing PrismaticBlankAura Beam")
@@ -440,6 +445,10 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 					assert(tool:FindFirstChild("PrismStarPointFwd") ~= nil, "PrismaticIndexRod missing 4-point golden starburst tip finial")
 					assert(tool:FindFirstChild("PrismOrbitCrystal_1") ~= nil, "PrismaticIndexRod missing floating orbiting diamond crystals")
 					assert(tool:FindFirstChild("TipEnergyCore") == nil and tool:FindFirstChild("TipEnergyHalo") == nil, "Circle tip balls must be removed")
+				elseif rod.id == "PoseidonRod" then
+					assert(tool:FindFirstChild("Tide_Ribbon", true) == nil and tool:FindFirstChild("Tide_Foam", true) == nil and tool:FindFirstChild("Tide_Droplets", true) == nil, "PoseidonRod must strip static 3D water meshes")
+					assert(tool:FindFirstChild("Hook_Gold", true) == nil and tool:FindFirstChild("Hook_Crystal", true) == nil, "PoseidonRod must strip detached side hook meshes")
+					assert(tool:FindFirstChild("PoseidonLiveSpiralVfx", true) ~= nil, "PoseidonRod missing live VFX Studio spiraling water ribbons")
 				end
 				local parts, studs = 0, 0
 				for _, d in ipairs(tool:GetDescendants()) do
@@ -449,7 +458,11 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 						if d.TopSurface == Enum.SurfaceType.Studs then studs += 1 end
 					end
 				end
-				assert(parts >= 25 and parts <= 120, rod.id .. " unexpected part count: " .. tostring(parts))
+				if rod.id == "PoseidonRod" then
+					assert(parts >= 6 and parts <= 16, "PoseidonRod unexpected part count: " .. tostring(parts))
+				else
+					assert(parts >= 25 and parts <= 120, rod.id .. " unexpected part count: " .. tostring(parts))
+				end
 				assert(studs == 0, rod.id .. " leaked Studs surfaces: " .. tostring(studs))
 				tool:Destroy()
 			end
@@ -1483,9 +1496,14 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			assert(ep ~= nil and ep.core ~= nil and ep.mid ~= nil and ep.outer ~= nil, rod.id .. " missing EnergyPalette")
 			local tool = RodModelBuilder.buildRodTool(rod.id, 5)
 			local tip = tool:FindFirstChild("Tip", true)
-			assert(tip ~= nil and tip:FindFirstChild("RodStarFlare") ~= nil, rod.id .. " Lv.5 missing stylized RodStarFlare")
 			assert(tool:FindFirstChild("TipEnergyCore") == nil and tool:FindFirstChild("TipEnergyHalo") == nil, rod.id .. " Lv.5 must NOT have circle tip balls")
-			assert(tip:FindFirstChild("RodGradientGlowAura") ~= nil, rod.id .. " Lv.5 missing RodGradientGlowAura")
+			if rod.id == "PoseidonRod" then
+				assert(tip ~= nil and tip:FindFirstChild("PoseidonAquaDroplets") ~= nil, "PoseidonRod Lv.5 missing PoseidonAquaDroplets")
+				assert(tool:FindFirstChild("PoseidonLiveSpiralVfx", true) ~= nil, "PoseidonRod Lv.5 missing PoseidonLiveSpiralVfx")
+			else
+				assert(tip ~= nil and tip:FindFirstChild("RodStarFlare") ~= nil, rod.id .. " Lv.5 missing stylized RodStarFlare")
+				assert(tip:FindFirstChild("RodGradientGlowAura") ~= nil, rod.id .. " Lv.5 missing RodGradientGlowAura")
+			end
 			tool:Destroy()
 		end
 
@@ -1540,10 +1558,16 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 				if d.Name == "RodBokehStardust" then bokehFound = true end
 				assert(d.Name ~= "TipEnergyCore" and d.Name ~= "TipEnergyHalo", rod.id .. " must not build circular tip balls")
 			end
-			assert(ribbonCount >= 1, rod.id .. " Lv.3 must have glow-gradient RodEnergyRibbon")
-			assert(bokehFound == true, rod.id .. " Lv.3 must have RodBokehStardust")
-			if rod.id == "TealSpinner" or rod.id == "PrismaticIndexRod" then
-				assert(arcCount >= 2, rod.id .. " must have crackling RodBodyArc gradient wisps")
+			if rod.id == "PoseidonRod" then
+				assert(tool:FindFirstChild("PoseidonLiveSpiralVfx", true) ~= nil, "PoseidonRod Lv.3 missing PoseidonLiveSpiralVfx")
+				assert(tool:FindFirstChild("PoseidonSeafoamWisps", true) ~= nil, "PoseidonRod Lv.3 missing PoseidonSeafoamWisps")
+				assert(tool:FindFirstChild("PoseidonProngArc_1", true) ~= nil and tool:FindFirstChild("PoseidonProngArc_2", true) ~= nil, "PoseidonRod Lv.3 missing PoseidonProngArc beams")
+			else
+				assert(ribbonCount >= 1, rod.id .. " Lv.3 must have glow-gradient RodEnergyRibbon")
+				assert(bokehFound == true, rod.id .. " Lv.3 must have RodBokehStardust")
+				if rod.id == "TealSpinner" or rod.id == "PrismaticIndexRod" then
+					assert(arcCount >= 2, rod.id .. " must have crackling RodBodyArc gradient wisps")
+				end
 			end
 			tool:Destroy()
 		end
@@ -1624,7 +1648,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			local lv1 = RodsConfig.getAutoFishReelInterval(rod.id, 1)
 			local lv5 = RodsConfig.getAutoFishReelInterval(rod.id, 5)
 			assert(lv1 > 0.25 and lv1 <= 0.70, rod.id .. " Lv.1 auto-fish interval out of range: " .. tostring(lv1))
-			assert(lv5 < lv1 and lv5 >= 0.26, rod.id .. " Lv.5 auto-fish must be faster than Lv.1")
+			assert(lv5 < lv1 and lv5 >= 0.24, rod.id .. " Lv.5 auto-fish must be faster than Lv.1")
 			assert(lv1 < prevInterval, rod.id .. " must auto-reel faster than prior tier")
 			prevInterval = lv1
 		end
@@ -3865,6 +3889,87 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			assert(built.prompt.Name == "BaitPotionShopPrompt" and built.prompt:GetAttribute("StoreId") == store.id)
 			built.model:Destroy()
 		end
+	end)
+
+	run("PoseidonRod Secret Tier 7 Stats, Modular Model & Mountain Maze Vault Eligibility", function()
+		local MazeConfig = require(Shared.Config.MazeConfig)
+		local MazeService = require(Services.MazeService)
+		local TitlesConfig = require(Shared.Config.Titles)
+		local MazeProps = require(Shared.Util.PropModels.MazeProps)
+
+		-- 1. Rod stats, hiddenInShop/mazeRewardOnly flags, AutoRod Tier 7, OceanLegend title
+		local pr = RodsConfig.ById.PoseidonRod
+		assert(pr ~= nil and pr.order == 7, "PoseidonRod must be order 7")
+		assert((pr :: any).mazeRewardOnly == true and (pr :: any).hiddenInShop == true, "PoseidonRod must be hidden & maze-exclusive")
+		assert(math.abs(pr.luck - 3.40) < 1e-4, "PoseidonRod base luck must be 3.40")
+		local s5 = RodsConfig.getRodStats("PoseidonRod", 5)
+		assert(math.abs(s5.luck - 4.35) < 1e-4, "PoseidonRod Lv.5 luck must be 4.35")
+		assert(RodsConfig.canUseAutoTap("PoseidonRod") == true, "PoseidonRod must support Auto-Tap")
+		local cLv1 = RodsConfig.getCatchChallenge("Mythic", "PoseidonRod", 1, false)
+		assert(cLv1.autoTapInterval == 0.34, "PoseidonRod Lv.1 Auto-Tap must be 0.34s")
+		assert(RodsConfig.getAutoFishReelInterval("PoseidonRod", 1) == 0.28, "PoseidonRod Lv.1 Auto-Fish must be 0.28s")
+		assert(RodsConfig.getAutoFishReelInterval("PoseidonRod", 5) == 0.24, "PoseidonRod Lv.5 Auto-Fish must be 0.24s")
+		local up2 = RodsConfig.getUpgradeCost("PoseidonRod", 1)
+		assert(up2 ~= nil and up2.coins == 36000 and up2.pearls == 0, "PoseidonRod Lv.2 cost must be $36,000")
+		local autoSpec = HarborConfig.AutoRod.byRodId.PoseidonRod
+		assert(autoSpec ~= nil and autoSpec.tier == 7 and autoSpec.price == 48000 and math.abs(autoSpec.interval - 1.8) < 1e-4)
+		assert(TitlesConfig.isUnlocked("OceanLegend", { level = 1, rods = { PoseidonRod = true } }) == true, "PoseidonRod must unlock OceanLegend")
+
+		-- 2. Fishing-rod hold posture (24 deg upward pitch, rear-handle reach) & Lv.1->Lv.5 balanced VFX evolution
+		local toolLv1 = RodModelBuilder.buildRodTool("PoseidonRod", 1)
+		local toolLv5 = RodModelBuilder.buildRodTool("PoseidonRod", 5)
+		assert(toolLv1.GripForward.Y < -0.35, "PoseidonRod must angle upward like a fishing rod, not a horizontal spear")
+		local h1 = toolLv1:FindFirstChild("Handle") :: BasePart
+		local t1 = toolLv1:FindFirstChild("Tip", true) :: BasePart
+		local tipLocalZ = h1.CFrame:ToObjectSpace(t1.CFrame).Position.Z
+		assert(tipLocalZ < -6.0, "PoseidonRod rear-handle grip must project tip > 6 studs forward: " .. tostring(tipLocalZ))
+		local vfx1 = toolLv1:FindFirstChild("PoseidonLiveSpiralVfx", true)
+		local vfx5 = toolLv5:FindFirstChild("PoseidonLiveSpiralVfx", true)
+		assert(vfx1 ~= nil and vfx1:GetAttribute("StrandCount") == 1, "PoseidonRod Lv.1 must use 1 slim calm water spiral")
+		assert(vfx5 ~= nil and vfx5:GetAttribute("StrandCount") == 2, "PoseidonRod Lv.5 must use 2 sovereign water spirals")
+		assert(toolLv1:FindFirstChild("PoseidonProngArc_1", true) == nil, "PoseidonRod Lv.1 must not show Lv.3+ prong arcs")
+		assert(toolLv5:FindFirstChild("PoseidonProngArc_1", true) ~= nil, "PoseidonRod Lv.5 must show prong arcs")
+		for _, d in ipairs(toolLv5:GetDescendants()) do
+			if d:IsA("Beam") and string.sub(d.Name, 1, 19) == "PoseidonWaterRibbon" then
+				assert(d.Width0 <= 0.40 and d.Width1 <= 0.40, "PoseidonRod Lv.5 water ribbon must stay sleek (<= 0.40 width)")
+			end
+		end
+		toolLv1:Destroy()
+		toolLv5:Destroy()
+
+		-- 2B. Showcase + BackHolster models & Mountain Vault pedestal showcase
+		local show = RodModelBuilder.buildShowcaseModel("PoseidonRod", 5, false)
+		assert(show.PrimaryPart ~= nil and show:FindFirstChild("Tip", true) ~= nil)
+		assert(show:FindFirstChild("Tide_Ribbon", true) == nil and show:FindFirstChild("Hook_Gold", true) == nil)
+		show:Destroy()
+
+		local holster = RodModelBuilder.buildBackHolsterModel("PoseidonRod", 5)
+		assert(holster.PrimaryPart ~= nil and holster:FindFirstChild("PoseidonLiveSpiralVfx", true) ~= nil)
+		holster:Destroy()
+
+		local ped = MazeProps.buildFutureRewardPedestal(CFrame.new(), "Mountain")
+		assert(ped:FindFirstChild("PedestalPoseidonRod") ~= nil, "Mountain Vault pedestal must display PoseidonRod")
+		assert(ped:FindFirstChild("PlaceholderRelicCrystal") == nil, "Mountain Vault pedestal must replace placeholder crystal")
+		ped:Destroy()
+
+		-- 3. Mountain Maze Vault eligibility (3 branches: Messina incomplete, eligible, already owned)
+		assert(MazeConfig.Mountain.Rewards.firstClearRewardKind == "Rod")
+		assert(MazeConfig.Mountain.Rewards.firstClearRewardId == "PoseidonRod")
+		assert(MazeConfig.Mountain.Rewards.requireMessinaComplete == true)
+
+		local dIncomplete = DataService.createDefaultData()
+		dIncomplete.companyQuestIndex = 3
+		local ok1, r1 = MazeService.evaluateMountainVaultRodEligibility(dIncomplete)
+		assert(ok1 == false and r1 == "MessinaIncomplete", "Expected MessinaIncomplete, got " .. tostring(r1))
+
+		local dEligible = DataService.createDefaultData()
+		dEligible.companyQuestIndex = QuestConfig.AllCompanyCompleteIndex
+		local ok2, r2 = MazeService.evaluateMountainVaultRodEligibility(dEligible)
+		assert(ok2 == true and r2 == "Eligible", "Expected Eligible, got " .. tostring(r2))
+
+		dEligible.rods.PoseidonRod = true
+		local ok3, r3 = MazeService.evaluateMountainVaultRodEligibility(dEligible)
+		assert(ok3 == false and r3 == "AlreadyOwned", "Expected AlreadyOwned, got " .. tostring(r3))
 	end)
 
 	return {

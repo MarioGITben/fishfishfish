@@ -136,9 +136,14 @@ function CatchPopupController.show(result: any)
 	local rarity = tostring(result.rarity or "Common")
 	local isHighRarity = RarityConfig.RareOrBetter[rarity] == true
 	local isPrismaticRodCatch = (result.rodId == "PrismaticIndexRod") and isHighRarity
+	local isPoseidonRodCatch = (result.rodId == "PoseidonRod") and isHighRarity
 
 	if prismaticPill then
 		prismaticPill.Visible = isPrismaticRodCatch
+	end
+	local poseidonPill = popupFrame and popupFrame:FindFirstChild("PoseidonRodBadge")
+	if poseidonPill and poseidonPill:IsA("GuiObject") then
+		poseidonPill.Visible = isPoseidonRodCatch
 	end
 
 	if result.isFirstCatch then
@@ -408,6 +413,35 @@ function CatchPopupController.Init()
 		stroke = true,
 	})
 	prismaticPill = pPill
+
+	-- Dedicated Tier 7 Poseidon's Trident Catch prestige ribbon (oceanic cyan + royal gold!)
+	local posPill = Instance.new("Frame")
+	posPill.Name = "PoseidonRodBadge"
+	posPill.Size = UDim2.fromOffset(196, 20)
+	posPill.Position = UDim2.new(0.5, 0, 0, -10)
+	posPill.AnchorPoint = Vector2.new(0.5, 0.5)
+	posPill.BackgroundColor3 = Color3.fromRGB(16, 118, 168)
+	posPill.BorderSizePixel = 0
+	posPill.ZIndex = 19
+	posPill.Visible = false
+	posPill.Parent = popupFrame
+	ChunkyUI.applyPixelChrome(posPill, {
+		steps = 1,
+		pixelSize = Palette.UI.PixelStep,
+		bgColor = Color3.fromRGB(16, 118, 168),
+		borderColor = Color3.fromRGB(244, 198, 68),
+	})
+	ChunkyUI.createLabel({
+		name = "Label",
+		text = "🔱 POSEIDON'S TRIDENT CATCH",
+		size = UDim2.fromScale(1, 1),
+		textColor = Color3.fromRGB(230, 254, 255),
+		textSize = 11,
+		font = Palette.Fonts.Banner,
+		parent = posPill,
+		zIndex = 20,
+		stroke = true,
+	})
 
 	-- Recessed Dark-Navy Stepped-Pixel 3D Fish Preview Frame + Layered Aura VFX!
 	local vpFrame = Instance.new("Frame")

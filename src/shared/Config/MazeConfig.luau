@@ -52,6 +52,7 @@ export type FutureRewardSpec = {
 	baitCount: number?,
 	firstClearRewardKind: ("Rod" | "Relic" | "Title" | "Custom")?,
 	firstClearRewardId: string?,
+	requireMessinaComplete: boolean?,
 	customPedestalModelId: string?,
 }
 
@@ -398,9 +399,10 @@ MazeConfig.Mountain = {
 		potionCount = 2,
 		baitId = "GoldenLure",
 		baitCount = 15,
-		firstClearRewardKind = nil,
-		firstClearRewardId = nil,
-		customPedestalModelId = nil,
+		firstClearRewardKind = "Rod",
+		firstClearRewardId = "PoseidonRod",
+		requireMessinaComplete = true,
+		customPedestalModelId = "PoseidonRod",
 	} :: FutureRewardSpec,
 
 	-- Early Harbor Story (Chapters 1-5) Mini-Quiz Pool
