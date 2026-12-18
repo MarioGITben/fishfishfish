@@ -4,6 +4,7 @@
 -- Physical Harbor Shop (ShopStall): Rods, Bags, Nets, OfflineCap, Zones.
 -- On-Plot Radius Upgrades: AutoRod (RodSpot1..3), BucketUpgrade (BucketPad), CustomerUpgrade (MarketCounter).
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -16,9 +17,11 @@ local HarborConfig = require(Shared.Config.Harbor)
 local FishConfig = require(Shared.Config.Fish)
 local BoatsConfig = require(Shared.Config.Boats)
 local BaitConfig = require(Shared.Config.Bait)
+local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 local QuestConfig = require(Shared.Config.Quest)
 local Progression = require(Shared.Config.Progression)
 local Format = require(Shared.Util.Format)
+local HarborPropBuilder = require(Shared.Util.HarborPropBuilder)
 
 local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -82,6 +85,24 @@ end
 
 function ShopService.isNearOwnQuartermaster(player: Player): boolean
 	return isNearOwnQuartermaster(player)
+end
+
+function ShopService.findNearestBaitShop(player: Player): BaitConfig.BaitStoreSpec?
+	local char = player.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	if not hrp then
+		return nil
+	end
+	local best: BaitConfig.BaitStoreSpec? = nil
+	local bestDist = math.huge
+	for _, store in ipairs(BaitConfig.Stores) do
+		local d = (hrp.Position - store.position).Magnitude
+		if d <= store.interactionRange and d < bestDist then
+			bestDist = d
+			best = store
+		end
+	end
+	return best
 end
 
 local function sendError(player: Player, code: string, message: string)
@@ -689,6 +710,105 @@ function ShopService.buyItem(player: Player, category: any, itemId: any): (boole
 		DataService.saveNow(player)
 		notifyPurchase(player, "Zone", zone.id, zone.displayName)
 		return true, "Unlocked " .. zone.displayName
+	elseif category == "Bait" then
+		if type(itemId) ~= "string" then
+			return false, "Invalid bait"
+		end
+		local bait = BaitConfig.ById[itemId]
+		if not bait then
+			return false, "Unknown bait"
+		end
+		local nearStore = ShopService.findNearestBaitShop(player)
+		if not nearStore then
+			sendError(player, "GoToBaitShop", "Visit the Bait & Elixir Stall on Trading Island or Messina Town to buy Bait!")
+			return false, "Must be at a Bait & Elixir Stall"
+		end
+		if not BaitConfig.isSoldAtStore(bait, nearStore.id) then
+			sendError(player, "NotSoldHere", string.format("%s is exclusively sold at %s!", bait.displayName, bait.restockHint))
+			return false, "Not sold at this island stall"
+		end
+		local lvlOk, lvlMsg = checkLevel(player, data, "Bait", bait.id)
+		if not lvlOk then
+			return false, lvlMsg or "LevelLocked"
+		end
+		if type(data.bait) ~= "table" then
+			data.bait = {}
+		end
+		local curQty = math.max(0, math.floor(tonumber(data.bait[bait.id]) or 0))
+		if curQty >= BaitConfig.MaxStack then
+			sendError(player, "MaxStack", string.format("You already carry the maximum %d× %s!", BaitConfig.MaxStack, bait.displayName))
+			return false, "Max bait stack reached"
+		end
+		if bait.pearlCost > 0 and (data.pearls or 0) < bait.pearlCost then
+			sendError(player, "NotEnoughPearls", string.format("Need %d Pearls to buy %s!", bait.pearlCost, bait.displayName))
+			return false, "Not enough pearls"
+		end
+		if not checkCoins(player, data, bait.packPrice) then
+			return false, "Not enough coins"
+		end
+		if bait.pearlCost > 0 then
+			data.pearls -= bait.pearlCost
+		end
+		local nextQty = math.min(BaitConfig.MaxStack, curQty + bait.packQuantity)
+		data.bait[bait.id] = nextQty
+		local autoEquipped = false
+		if data.equippedBait == nil or data.equippedBait == "" then
+			data.equippedBait = bait.id
+			autoEquipped = true
+		end
+		DataService.syncClient(player)
+		DataService.saveNow(player)
+		local msg = if autoEquipped
+			then string.format("Bought & Equipped %s (×%d)!", bait.displayName, bait.packQuantity)
+			else string.format("Bought %s (×%d) — Total: ×%d", bait.displayName, bait.packQuantity, nextQty)
+		notifyPurchase(player, "Bait", bait.id, msg)
+		return true, msg
+	elseif category == "Potion" then
+		if type(itemId) ~= "string" then
+			return false, "Invalid potion"
+		end
+		local potion = DailyRewardsConfig.PotionById[itemId]
+		if not potion then
+			return false, "Unknown potion"
+		end
+		local nearStore = ShopService.findNearestBaitShop(player)
+		if not nearStore then
+			sendError(player, "GoToBaitShop", "Visit the Bait & Elixir Stall on Trading Island or Messina Town to buy Potions!")
+			return false, "Must be at a Bait & Elixir Stall"
+		end
+		if not DailyRewardsConfig.isSoldAtStore(potion, nearStore.id) then
+			sendError(player, "NotSoldHere", string.format("%s is exclusively brewed at Messina Town (Capo Peloro)!", potion.displayName))
+			return false, "Not sold at this island stall"
+		end
+		local lvlOk, lvlMsg = checkLevel(player, data, "Potion", potion.id)
+		if not lvlOk then
+			return false, lvlMsg or "LevelLocked"
+		end
+		if type(data.potions) ~= "table" then
+			data.potions = {}
+		end
+		local curQty = math.max(0, math.floor(tonumber(data.potions[potion.id]) or 0))
+		if curQty >= DailyRewardsConfig.MaxStack then
+			sendError(player, "MaxStack", string.format("You already carry the maximum %d× %s!", DailyRewardsConfig.MaxStack, potion.displayName))
+			return false, "Max potion stack reached"
+		end
+		if potion.pearlCost > 0 and (data.pearls or 0) < potion.pearlCost then
+			sendError(player, "NotEnoughPearls", string.format("Need %d Pearls to buy %s!", potion.pearlCost, potion.displayName))
+			return false, "Not enough pearls"
+		end
+		if not checkCoins(player, data, potion.shopPrice) then
+			return false, "Not enough coins"
+		end
+		if potion.pearlCost > 0 then
+			data.pearls -= potion.pearlCost
+		end
+		local nextQty = math.min(DailyRewardsConfig.MaxStack, curQty + 1)
+		data.potions[potion.id] = nextQty
+		DataService.syncClient(player)
+		DataService.saveNow(player)
+		local msg = string.format("Bought %s! (Use anytime in Inventory → Items)", potion.displayName)
+		notifyPurchase(player, "Potion", potion.id, msg)
+		return true, msg
 	end
 
 	return false, "Unknown category"
@@ -757,11 +877,14 @@ function ShopService.Init()
 		if baitId == nil or baitId == "" then
 			data.equippedBait = nil
 			DataService.syncClient(player)
+			DataService.saveNow(player)
 			return
 		end
-		if type(baitId) == "string" and BaitConfig.ById[baitId] and (data.bait[baitId] or 0) > 0 then
-			data.equippedBait = baitId
+		local bDef = if type(baitId) == "string" then BaitConfig.ById[baitId] else nil
+		if bDef and type(data.bait) == "table" and (tonumber(data.bait[bDef.id]) or 0) > 0 then
+			data.equippedBait = bDef.id
 			DataService.syncClient(player)
+			DataService.saveNow(player)
 		end
 	end)
 end
@@ -877,7 +1000,7 @@ local function ensureHarborWorldSignboards()
 			accentColor = Color3.fromRGB(118, 76, 36),
 			borderColor = Color3.fromRGB(224, 182, 82),
 			titleText = "HARBOR SHOP",
-			subtitleText = "RODS • BAGS • BOATS • BAIT",
+			subtitleText = "RODS • BAGS • BOATS • NETS",
 			titleColor = Color3.fromRGB(255, 232, 150),
 			maxDistance = 75,
 		})
@@ -911,8 +1034,126 @@ local function ensureHarborWorldSignboards()
 	end
 end
 
+local function resolveParentPath(path: { string }): Instance
+	local cur: Instance = workspace
+	for _, seg in ipairs(path) do
+		local nxt = cur:FindFirstChild(seg)
+		if not nxt then
+			return cur
+		end
+		cur = nxt
+	end
+	return cur
+end
+
+local function spawnBaitShopKeeper(store: BaitConfig.BaitStoreSpec, standCF: CFrame, parent: Instance)
+	local desc = Instance.new("HumanoidDescription")
+	desc.HeadColor = Color3.fromRGB(236, 194, 162)
+	desc.TorsoColor = store.shirtColor
+	desc.LeftArmColor = store.shirtColor
+	desc.RightArmColor = store.shirtColor
+	desc.LeftLegColor = store.pantsColor
+	desc.RightLegColor = store.pantsColor
+
+	local ok, model = pcall(function()
+		return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
+	end)
+	desc:Destroy()
+
+	local rig: Model
+	if ok and model and model:IsA("Model") then
+		rig = model
+	else
+		return
+	end
+	rig.Name = store.npcId
+	rig.ModelStreamingMode = Enum.ModelStreamingMode.Default
+
+	for _, d in ipairs(rig:GetDescendants()) do
+		if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Sound") then
+			d:Destroy()
+		elseif d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanTouch = false
+			d.CanQuery = false
+			d.CastShadow = false
+		end
+	end
+
+	local hrp = rig:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local hum = rig:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+		hum.AutoRotate = false
+	end
+	if hrp then
+		rig.PrimaryPart = hrp
+		local hipH = if hum and hum.HipHeight > 0.2 then hum.HipHeight else 2.0
+		local halfH = hrp.Size.Y * 0.5
+		rig:PivotTo(standCF * CFrame.new(0, hipH + halfH, 0))
+
+		-- Decorative Merchant Apron / Brim Hat so shopkeepers look unmistakable behind their stalls
+		local head = rig:FindFirstChild("Head") :: BasePart?
+		if head then
+			local brim = Instance.new("Part")
+			brim.Name = "KeeperBrim"
+			brim.Size = Vector3.new(1.85, 0.14, 1.85)
+			brim.Color = if store.theme == "Messina" then Color3.fromRGB(118, 38, 34) else Color3.fromRGB(34, 114, 128)
+			brim.Material = Enum.Material.SmoothPlastic
+			brim.TopSurface = Enum.SurfaceType.Smooth
+			brim.BottomSurface = Enum.SurfaceType.Smooth
+			brim.Anchored = true
+			brim.CanCollide = false
+			brim.CanQuery = false
+			brim.CanTouch = false
+			brim.CastShadow = false
+			brim.CFrame = head.CFrame * CFrame.new(0, 0.56, 0)
+			brim.Parent = rig
+
+			local crown = Instance.new("Part")
+			crown.Name = "KeeperCrown"
+			crown.Size = Vector3.new(1.36, 0.44, 1.36)
+			crown.Color = brim.Color
+			crown.Material = Enum.Material.SmoothPlastic
+			crown.TopSurface = Enum.SurfaceType.Smooth
+			crown.BottomSurface = Enum.SurfaceType.Smooth
+			crown.Anchored = true
+			crown.CanCollide = false
+			crown.CanQuery = false
+			crown.CanTouch = false
+			crown.CastShadow = false
+			crown.CFrame = head.CFrame * CFrame.new(0, 0.78, 0)
+			crown.Parent = rig
+		end
+	end
+	rig.Parent = parent
+end
+
+local function ensureIslandBaitPotionStalls()
+	for _, store in ipairs(BaitConfig.Stores) do
+		local container = resolveParentPath(store.parentPath)
+		local existing = container:FindFirstChild(store.id)
+		if existing then
+			existing:Destroy()
+		end
+		local originCF = CFrame.new(store.position) * CFrame.Angles(0, math.rad(store.yawDeg), 0)
+		local built = HarborPropBuilder.buildBaitPotionStall({
+			id = store.id,
+			theme = store.theme,
+			signTitle = store.signTitle,
+			signSubtitle = store.signSubtitle,
+			originCF = originCF,
+			parent = container,
+		})
+		spawnBaitShopKeeper(store, built.npcStandCF, built.model)
+	end
+end
+
 function ShopService.Start()
 	ensureHarborWorldSignboards()
+	task.spawn(ensureIslandBaitPotionStalls)
 end
 
 return ShopService

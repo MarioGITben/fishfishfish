@@ -288,7 +288,8 @@ function CatchRates.getCombinedCatchChance(
 	luck: number,
 	isNight: boolean?,
 	mutationId: string?,
-	sizeTierId: string?
+	sizeTierId: string?,
+	giantChanceMult: number?
 ): number
 	local baseProb = CatchRates.getFishChance(fishId, zoneId, luck, isNight)
 	if baseProb <= 0 then
@@ -313,7 +314,7 @@ function CatchRates.getCombinedCatchChance(
 	if type(sizeTierId) == "string" and sizeTierId ~= "" then
 		local st = SizeTiers.ById[sizeTierId]
 		if st then
-			local stChance = SizeTiers.getChance(st.rarity, luck)
+			local stChance = SizeTiers.getChance(st.rarity, luck, giantChanceMult)
 			if stChance > 0 then
 				prob *= stChance
 			end

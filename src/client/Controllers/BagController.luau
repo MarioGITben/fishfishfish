@@ -20,6 +20,7 @@ local RodsConfig = require(Shared.Config.Rods)
 local BagsConfig = require(Shared.Config.Bags)
 local BoatsConfig = require(Shared.Config.Boats)
 local NetsConfig = require(Shared.Config.Nets)
+local BaitConfig = require(Shared.Config.Bait)
 local HarborConfig = require(Shared.Config.Harbor)
 local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 local TitlesConfig = require(Shared.Config.Titles)
@@ -66,7 +67,9 @@ type FishCardEntry = {
 }
 
 type ItemCardEntry = {
-	itemId: string,
+	itemKey: string,
+	kind: "Item" | "Bait" | "Potion",
+	rawId: string,
 	card: TextButton,
 	stroke: UIStroke,
 	hotbarBadge: TextLabel,
@@ -76,6 +79,19 @@ type ItemCardEntry = {
 	vp: ViewportFrame,
 	accentColor: Color3,
 	isSelected: boolean,
+}
+
+type UnifiedItemDisplay = {
+	key: string,
+	kind: "Item" | "Bait" | "Potion",
+	rawId: string,
+	displayName: string,
+	cardMeta: string,
+	footerTip: string,
+	rarity: string,
+	accentColor: Color3,
+	stackCount: number?,
+	searchText: string,
 }
 
 type HotbarSlotUI = {
@@ -265,14 +281,20 @@ local function flashHotbarHint(msg: string)
 							else "Slot [1] is locked to your Fishing Rod • Equip any Rod above!"
 						hotbarHintLbl.TextColor3 = Palette.Colors.SeafoamRim
 					elseif activeTab == "Items" then
-						if selectedItemId then
+						if selectedItemId and string.sub(selectedItemId, 1, 5) == "item:" then
 							hotbarHintLbl.Text = "Tap Slot [2–5] (or press 2–5) to place item on Hotbar!"
+							hotbarHintLbl.TextColor3 = Palette.Colors.HarborBrass
+						elseif selectedItemId and string.sub(selectedItemId, 1, 5) == "bait:" then
+							hotbarHintLbl.Text = "Tap EQUIP BAIT above (or double-tap card) to attach Bait to your Rod!"
+							hotbarHintLbl.TextColor3 = Palette.Colors.SeafoamRim
+						elseif selectedItemId and string.sub(selectedItemId, 1, 7) == "potion:" then
+							hotbarHintLbl.Text = "Tap DRINK POTION above (or double-tap card) to activate Luck Boost!"
 							hotbarHintLbl.TextColor3 = Palette.Colors.HarborBrass
 						elseif selectedHotbarSlot then
 							hotbarHintLbl.Text = string.format("Slot [%d] selected — tap another Slot [2–5] to swap, or × to clear!", selectedHotbarSlot)
 							hotbarHintLbl.TextColor3 = Palette.Colors.HarborBrass
 						else
-							hotbarHintLbl.Text = "Slot [1] Rod 🔒 • Tap an owned Item then Slot [2–5] to assign!"
+							hotbarHintLbl.Text = "Tap any owned Item, Bait, or Potion above to Equip, Drink, or Slot!"
 							hotbarHintLbl.TextColor3 = Palette.Colors.DarkMutedText
 						end
 					elseif selectedUid then
@@ -359,14 +381,24 @@ local function computeBagSignature(state: any): string
 				table.insert(parts, n.id .. "@" .. tostring(NetsConfig.clampScoopLevel(netLvls[n.id])))
 			end
 		end
-		local pots = if type(state.potions) == "table" then state.potions else {}
-		for _, pDef in ipairs(DailyRewardsConfig.Potions) do
-			table.insert(parts, pDef.id .. ":" .. tostring(tonumber(pots[pDef.id]) or 0))
-		end
 	elseif activeTab == "Items" then
 		local itemsMap = if type(state.items) == "table" then state.items else {}
 		for _, itemDef in ipairs(ItemsConfig.List) do
 			table.insert(parts, itemDef.id .. ":" .. (if itemsMap[itemDef.id] == true then "1" else "0"))
+		end
+		local baitMap = if type(state.bait) == "table" then state.bait else {}
+		table.insert(parts, "EB:" .. tostring(state.equippedBait or ""))
+		for _, bDef in ipairs(BaitConfig.List) do
+			table.insert(parts, "B_" .. bDef.id .. ":" .. tostring(tonumber(baitMap[bDef.id]) or 0))
+		end
+		local pots = if type(state.potions) == "table" then state.potions else {}
+		local boost = state.activeLuckBoost
+		local actPotId = if type(boost) == "table" and (tonumber(boost.expiresAt) or 0) > State.getServerNow()
+			then tostring(boost.potionId or "")
+			else ""
+		table.insert(parts, "AP:" .. actPotId)
+		for _, pDef in ipairs(DailyRewardsConfig.Potions) do
+			table.insert(parts, "P_" .. pDef.id .. ":" .. tostring(tonumber(pots[pDef.id]) or 0))
 		end
 	elseif activeTab == "Titles" then
 		local unlockedBits = {}
@@ -1031,14 +1063,20 @@ local function refreshHotbarTray(state: any)
 			hotbarHintLbl.Text = "Slot [1] Rod • Gear passive effects active on plot & bag!"
 			hotbarHintLbl.TextColor3 = Palette.HarborModal.MutedSlate
 		elseif activeTab == "Items" then
-			if selectedItemId then
+			if selectedItemId and string.sub(selectedItemId, 1, 5) == "item:" then
 				hotbarHintLbl.Text = "Tap Slot [2–5] (or press 2–5) to place item on Hotbar!"
+				hotbarHintLbl.TextColor3 = Palette.Colors.HarborBrass
+			elseif selectedItemId and string.sub(selectedItemId, 1, 5) == "bait:" then
+				hotbarHintLbl.Text = "Tap EQUIP BAIT above (or double-tap card) to attach Bait to your Rod!"
+				hotbarHintLbl.TextColor3 = Palette.Colors.SeafoamRim
+			elseif selectedItemId and string.sub(selectedItemId, 1, 7) == "potion:" then
+				hotbarHintLbl.Text = "Tap DRINK POTION above (or double-tap card) to activate Luck Boost!"
 				hotbarHintLbl.TextColor3 = Palette.Colors.HarborBrass
 			elseif selectedHotbarSlot then
 				hotbarHintLbl.Text = string.format("Slot [%d] selected — tap another Slot [2–5] to swap, or × to clear!", selectedHotbarSlot)
 				hotbarHintLbl.TextColor3 = Palette.Colors.HarborBrass
 			else
-				hotbarHintLbl.Text = "Slot [1] Rod 🔒 • Tap an owned Item then Slot [2–5] to assign!"
+				hotbarHintLbl.Text = "Tap any owned Item, Bait, or Potion above to Equip, Drink, or Slot!"
 				hotbarHintLbl.TextColor3 = Palette.Colors.DarkMutedText
 			end
 		elseif activeTab == "Titles" then
@@ -1126,7 +1164,8 @@ local function refreshHotbarTray(state: any)
 		end
 	end
 	local assigned = if type(state.hotbarSlots) == "table" then state.hotbarSlots else {}
-	local isTargetingFishSlot = (activeTab == "Fish" and selectedUid ~= nil) or (activeTab == "Items" and selectedItemId ~= nil)
+	local isTargetingFishSlot = (activeTab == "Fish" and selectedUid ~= nil)
+		or (activeTab == "Items" and selectedItemId ~= nil and string.sub(selectedItemId, 1, 5) == "item:")
 
 	for idx = 2, 5 do
 		local slot = hotbarSlotsUI[idx]
@@ -1495,38 +1534,141 @@ local function applyItemCardVisualState(entry: ItemCardEntry)
 	end
 end
 
+local function parseUnifiedItemKey(key: string?): (("Item" | "Bait" | "Potion")?, string?)
+	if type(key) ~= "string" then
+		return nil, nil
+	end
+	if string.sub(key, 1, 5) == "item:" then
+		return "Item", string.sub(key, 6)
+	elseif string.sub(key, 1, 5) == "bait:" then
+		return "Bait", string.sub(key, 6)
+	elseif string.sub(key, 1, 7) == "potion:" then
+		return "Potion", string.sub(key, 8)
+	end
+	return nil, nil
+end
+
+local function collectOwnedUnifiedItems(state: any): { UnifiedItemDisplay }
+	local out: { UnifiedItemDisplay } = {}
+	local itemsMap = if type(state) == "table" and type(state.items) == "table" then state.items else {}
+	for _, itemDef in ipairs(ItemsConfig.List) do
+		if itemsMap[itemDef.id] == true then
+			table.insert(out, {
+				key = "item:" .. itemDef.id,
+				kind = "Item",
+				rawId = itemDef.id,
+				displayName = itemDef.displayName,
+				cardMeta = itemDef.cardMeta or itemDef.category,
+				footerTip = itemDef.footerTip or itemDef.description,
+				rarity = itemDef.rarity,
+				accentColor = itemDef.accentColor,
+				stackCount = nil,
+				searchText = itemDef.displayName .. " " .. itemDef.category .. " " .. (itemDef.footerTip or "") .. " " .. itemDef.description,
+			})
+		end
+	end
+
+	local baitMap = if type(state) == "table" and type(state.bait) == "table" then state.bait else {}
+	for _, bDef in ipairs(BaitConfig.List) do
+		local qty = math.max(0, math.floor(tonumber(baitMap[bDef.id]) or 0))
+		if qty > 0 then
+			local fastPct = math.floor((1.0 - bDef.biteSpeedMult) * 100 + 0.5)
+			local rar = if bDef.order >= 5 then "Mythic" elseif bDef.order >= 4 then "Legendary" elseif bDef.order >= 3 then "Epic" elseif bDef.order >= 2 then "Rare" else "Uncommon"
+			table.insert(out, {
+				key = "bait:" .. bDef.id,
+				kind = "Bait",
+				rawId = bDef.id,
+				displayName = bDef.displayName,
+				cardMeta = string.format("+%.2f Luck • +%d%% Bite", bDef.luckBonus, fastPct),
+				footerTip = string.format("+%.2f Luck • +%d%% Bite • %.2g× Mut (×%d left)", bDef.luckBonus, fastPct, bDef.mutationMultiplier, qty),
+				rarity = rar,
+				accentColor = bDef.color,
+				stackCount = qty,
+				searchText = bDef.displayName .. " bait lure " .. bDef.description,
+			})
+		end
+	end
+
+	local potMap = if type(state) == "table" and type(state.potions) == "table" then state.potions else {}
+	for _, pDef in ipairs(DailyRewardsConfig.Potions) do
+		local qty = math.max(0, math.floor(tonumber(potMap[pDef.id]) or 0))
+		if qty > 0 then
+			local mins = math.floor(pDef.durationSeconds / 60)
+			local rar = if pDef.tierOrder >= 4 then "Mythic" elseif pDef.tierOrder >= 3 then "Legendary" elseif pDef.tierOrder >= 2 then "Epic" else "Rare"
+			table.insert(out, {
+				key = "potion:" .. pDef.id,
+				kind = "Potion",
+				rawId = pDef.id,
+				displayName = pDef.displayName,
+				cardMeta = string.format("%s • %dm", pDef.shortLabel, mins),
+				footerTip = string.format("%s for %d min (×%d owned)", pDef.shortLabel, mins, qty),
+				rarity = rar,
+				accentColor = pDef.color,
+				stackCount = qty,
+				searchText = pDef.displayName .. " potion elixir luck " .. pDef.description,
+			})
+		end
+	end
+
+	return out
+end
+
 local function updateItemsFooter(state: any)
 	if not itemsFooterLbl or not itemsQuickSlotBtn then
 		return
 	end
-	local itemsMap = if type(state) == "table" and type(state.items) == "table" then state.items else {}
-	local ownedCount = 0
-	for _, itemDef in ipairs(ItemsConfig.List) do
-		if itemsMap[itemDef.id] == true then
-			ownedCount += 1
+	local ownedAll = collectOwnedUnifiedItems(state)
+	local kind, rawId = parseUnifiedItemKey(selectedItemId)
+	local selEntry: UnifiedItemDisplay? = nil
+	if selectedItemId then
+		for _, e in ipairs(ownedAll) do
+			if e.key == selectedItemId then
+				selEntry = e
+				break
+			end
 		end
 	end
 
-	local selDef = if selectedItemId and itemsMap[selectedItemId] == true then ItemsConfig.ById[selectedItemId] else nil
-	if selDef then
-		local slottedIdx = findHotbarSlotForItem(state, selDef.id)
-		itemsFooterLbl.Text = string.format("🔥 %s — %s", selDef.displayName, selDef.footerTip or selDef.description)
-		itemsFooterLbl.TextColor3 = Palette.Colors.SailCream
-		itemsQuickSlotBtn.Visible = true
-		itemsQuickSlotBtn.Text = if slottedIdx then ("× Unslot [#" .. tostring(slottedIdx) .. "]") else "⚡ Quick Slot"
-		itemsQuickSlotBtn.BackgroundColor3 = if slottedIdx then Palette.HarborModal.BrassGold else Palette.Colors.Success
+	if selEntry and kind and rawId then
+		if kind == "Item" then
+			local slottedIdx = findHotbarSlotForItem(state, rawId)
+			itemsFooterLbl.Text = string.format("🔥 %s — %s", selEntry.displayName, selEntry.footerTip)
+			itemsFooterLbl.TextColor3 = Palette.Colors.SailCream
+			itemsQuickSlotBtn.Visible = true
+			itemsQuickSlotBtn.Text = if slottedIdx then ("× Unslot [#" .. tostring(slottedIdx) .. "]") else "⚡ Quick Slot"
+			itemsQuickSlotBtn.BackgroundColor3 = if slottedIdx then Palette.HarborModal.BrassGold else Palette.Colors.Success
+		elseif kind == "Bait" then
+			local isEq = (state.equippedBait == rawId)
+			itemsFooterLbl.Text = string.format("🪱 %s — %s", selEntry.displayName, selEntry.footerTip)
+			itemsFooterLbl.TextColor3 = Palette.Colors.SailCream
+			itemsQuickSlotBtn.Visible = true
+			itemsQuickSlotBtn.Text = if isEq then "× UNEQUIP BAIT" else "🪱 EQUIP BAIT"
+			itemsQuickSlotBtn.BackgroundColor3 = if isEq then Palette.HarborModal.BrassGold else Palette.Colors.Success
+		elseif kind == "Potion" then
+			local pDef = DailyRewardsConfig.PotionById[rawId]
+			local boost = state.activeLuckBoost
+			local isAct = type(boost) == "table" and (tonumber(boost.expiresAt) or 0) > State.getServerNow() and boost.potionId == rawId
+			itemsFooterLbl.Text = string.format("%s %s — %s", if pDef then pDef.icon else "🧪", selEntry.displayName, selEntry.footerTip)
+			itemsFooterLbl.TextColor3 = Palette.Colors.SailCream
+			itemsQuickSlotBtn.Visible = true
+			itemsQuickSlotBtn.Text = if isAct then "🧪 EXTEND BOOST" else "🧪 DRINK POTION"
+			itemsQuickSlotBtn.BackgroundColor3 = if isAct then Palette.HarborModal.BrassGold else Palette.Colors.Success
+		end
 	else
-		itemsFooterLbl.Text = if ownedCount > 0
-			then string.format("🔥 Owned: %d %s  •  Tap a card, then Slot [2–5] (or double-tap)", ownedCount, if ownedCount == 1 then "Item" else "Items")
-			else "🔥 Owned: 0 Items  •  Unlock special items from quests & exploration!"
+		local eqBaitId = if type(state.equippedBait) == "string" then state.equippedBait else nil
+		local eqDef = if eqBaitId then BaitConfig.ById[eqBaitId] else nil
+		local baitTag = if eqDef then ("  •  Active Bait: " .. eqDef.shortName) else ""
+		itemsFooterLbl.Text = if #ownedAll > 0
+			then string.format("🎒 Owned: %d %s%s  •  Tap any card to Equip or Drink!", #ownedAll, if #ownedAll == 1 then "Item" else "Items", baitTag)
+			else "🎒 No Items, Bait, or Potions yet! Visit Trading Island or Messina Town Stalls."
 		itemsFooterLbl.TextColor3 = Palette.Colors.DarkMutedText
 		itemsQuickSlotBtn.Visible = false
 	end
 end
 
 local function updateItemSelectionInPlace(state: any)
-	for itemId, entry in pairs(itemCardCache) do
-		local nextSel = (selectedItemId ~= nil and itemId == selectedItemId)
+	for itemKey, entry in pairs(itemCardCache) do
+		local nextSel = (selectedItemId ~= nil and itemKey == selectedItemId)
 		if entry.isSelected ~= nextSel then
 			entry.isSelected = nextSel
 			applyItemCardVisualState(entry)
@@ -1536,13 +1678,37 @@ local function updateItemSelectionInPlace(state: any)
 	refreshHotbarTray(state)
 end
 
-local function quickSlotOrClearItem(itemId: string)
-	local stNow = State.get()
-	local itemsMap = if type(stNow.items) == "table" then stNow.items else {}
-	if itemsMap[itemId] ~= true then
+local function quickUseOrSlotUnifiedItem(itemKey: string)
+	local kind, rawId = parseUnifiedItemKey(itemKey)
+	if not kind or not rawId then
 		return
 	end
-	local slottedIdx = findHotbarSlotForItem(stNow, itemId)
+	local stNow = State.get()
+	if kind == "Bait" then
+		local qty = if type(stNow.bait) == "table" then (tonumber(stNow.bait[rawId]) or 0) else 0
+		if qty <= 0 then
+			return
+		end
+		EffectsController.playSound("TabSwitch")
+		local isEq = (stNow.equippedBait == rawId)
+		Net.get("EquipBait"):FireServer(if isEq then nil else rawId)
+		return
+	elseif kind == "Potion" then
+		local qty = if type(stNow.potions) == "table" then (tonumber(stNow.potions[rawId]) or 0) else 0
+		if qty <= 0 then
+			return
+		end
+		EffectsController.playSound("TabSwitch")
+		Net.get("UsePotion"):FireServer(rawId)
+		return
+	end
+
+	-- Equippable Tool Item (MessinaTorch) -> Hotbar Slots 2..5
+	local itemsMap = if type(stNow.items) == "table" then stNow.items else {}
+	if itemsMap[rawId] ~= true then
+		return
+	end
+	local slottedIdx = findHotbarSlotForItem(stNow, rawId)
 	if slottedIdx then
 		EffectsController.playSound("TabSwitch")
 		selectedItemId = nil
@@ -1561,19 +1727,19 @@ local function quickSlotOrClearItem(itemId: string)
 	if freeSlot then
 		EffectsController.playSound("TabSwitch")
 		selectedItemId = nil
-		Net.get("SetHotbarSlot"):FireServer("Assign", freeSlot, ItemsConfig.toHotbarToken(itemId))
+		Net.get("SetHotbarSlot"):FireServer("Assign", freeSlot, ItemsConfig.toHotbarToken(rawId))
 		updateItemSelectionInPlace(stNow)
 	else
-		selectedItemId = itemId
+		selectedItemId = itemKey
 		selectedHotbarSlot = nil
 		updateItemSelectionInPlace(stNow)
 		flashHotbarHint("Hotbar full! Tap any Slot [2–5] below to replace it.")
 	end
 end
 
-local function createCachedItemCard(itemDef: ItemsConfig.ItemInfo): ItemCardEntry
+local function createCachedItemCard(itemDef: UnifiedItemDisplay): ItemCardEntry
 	local card = Instance.new("TextButton")
-	card.Name = "ItemCard_" .. itemDef.id
+	card.Name = "ItemCard_" .. itemDef.kind .. "_" .. itemDef.rawId
 	card.Size = UDim2.fromOffset(112, 124)
 	card.BackgroundColor3 = Palette.Colors.DarkInnerBg
 	card.BorderSizePixel = 0
@@ -1594,7 +1760,7 @@ local function createCachedItemCard(itemDef: ItemsConfig.ItemInfo): ItemCardEntr
 	local hotbarBadge = ChunkyUI.createLabel({
 		name = "HotbarBadge",
 		text = "HB #2",
-		size = UDim2.fromOffset(42, 16),
+		size = UDim2.fromOffset(56, 17),
 		position = UDim2.new(0, 5, 0, 5),
 		textColor = Palette.Colors.DarkPanelBg,
 		textSize = 8,
@@ -1610,18 +1776,18 @@ local function createCachedItemCard(itemDef: ItemsConfig.ItemInfo): ItemCardEntr
 
 	local stackBadge = ChunkyUI.createLabel({
 		name = "StackBadge",
-		text = "x1",
-		size = UDim2.fromOffset(30, 16),
+		text = "×1",
+		size = UDim2.fromOffset(38, 17),
 		position = UDim2.new(1, -5, 0, 5),
 		anchorPoint = Vector2.new(1, 0),
 		textColor = Palette.Colors.SailCream,
-		textSize = 9,
+		textSize = 10,
 		font = Palette.Fonts.Heading,
 		parent = card,
 		zIndex = 31,
 		stroke = true,
 	})
-	stackBadge.BackgroundTransparency = 0.15
+	stackBadge.BackgroundTransparency = 0.12
 	stackBadge.BackgroundColor3 = Palette.Colors.DarkPanelBg
 	ChunkyUI.addStroke(stackBadge, 1.4, Palette.Colors.OutlineDark)
 	stackBadge.Visible = false
@@ -1634,7 +1800,7 @@ local function createCachedItemCard(itemDef: ItemsConfig.ItemInfo): ItemCardEntr
 	vp.BackgroundTransparency = 1
 	vp.ZIndex = 29
 	vp.Parent = card
-	local model, viewDir, zoomMult = ShopPreviewBuilder.build({ kind = "Item", id = itemDef.id })
+	local model, viewDir, zoomMult = ShopPreviewBuilder.build({ kind = itemDef.kind, id = itemDef.rawId })
 	ChunkyUI.setViewportModel(vp, model, viewDir, (zoomMult or 1.1) * 1.05)
 
 	local scrim = Instance.new("Frame")
@@ -1663,7 +1829,7 @@ local function createCachedItemCard(itemDef: ItemsConfig.ItemInfo): ItemCardEntr
 
 	local metaLbl = ChunkyUI.createLabel({
 		name = "ItemMeta",
-		text = itemDef.cardMeta or itemDef.category,
+		text = itemDef.cardMeta,
 		size = UDim2.new(1, -6, 0, 17),
 		position = UDim2.new(0, 3, 0, 21),
 		textColor = itemDef.accentColor,
@@ -1675,7 +1841,9 @@ local function createCachedItemCard(itemDef: ItemsConfig.ItemInfo): ItemCardEntr
 	metaLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
 	local entry: ItemCardEntry = {
-		itemId = itemDef.id,
+		itemKey = itemDef.key,
+		kind = itemDef.kind,
+		rawId = itemDef.rawId,
 		card = card,
 		stroke = cardStroke,
 		hotbarBadge = hotbarBadge,
@@ -1703,18 +1871,18 @@ local function createCachedItemCard(itemDef: ItemsConfig.ItemInfo): ItemCardEntr
 
 	card.Activated:Connect(function()
 		local now = os.clock()
-		local isDouble = (lastItemClickId == itemDef.id and (now - lastItemClickAt) <= 0.35)
+		local isDouble = (lastItemClickId == itemDef.key and (now - lastItemClickAt) <= 0.35)
 		if isDouble then
 			lastItemClickId = nil
 			lastItemClickAt = 0
-			quickSlotOrClearItem(itemDef.id)
+			quickUseOrSlotUnifiedItem(itemDef.key)
 			return
 		end
-		lastItemClickId = itemDef.id
+		lastItemClickId = itemDef.key
 		lastItemClickAt = now
 		EffectsController.playSound("TabSwitch")
 		selectedHotbarSlot = nil
-		selectedItemId = if selectedItemId == itemDef.id then nil else itemDef.id
+		selectedItemId = if selectedItemId == itemDef.key then nil else itemDef.key
 		updateItemSelectionInPlace(State.get())
 	end)
 
@@ -2425,62 +2593,28 @@ function BagController.refresh(state: any)
 			)
 		end
 
-		local potions = if type(state.potions) == "table" then state.potions else {}
-		for _, pDef in ipairs(DailyRewardsConfig.Potions) do
-			if matchesSearch(pDef.displayName .. " potion luck") then
-				local cnt = math.max(0, math.floor(tonumber(potions[pDef.id]) or 0))
-				order += 1
-				makeActionRow(
-					order,
-					string.format("%s (x%d)", pDef.displayName, cnt),
-					pDef.description,
-					if cnt > 0 then "DRINK" else "NONE",
-					if cnt > 0 then pDef.color else disabledCol,
-					if cnt > 0 then pDef.color else nil,
-					if cnt > 0 then function()
-						Net.get("UsePotion"):FireServer(pDef.id)
-					end else nil,
-					{ kind = "Potion", id = pDef.id },
-					pDef.color,
-					{
-						badgeText = if cnt > 0 then ("OWNED x" .. tostring(cnt)) else "EMPTY",
-						categoryText = "LUCK CONSUMABLE",
-						statTiles = {
-							{ label = "🧪 Quantity", value = "x" .. tostring(cnt), color = Color3.fromRGB(168, 226, 255) },
-							{ label = "🍀 Effect", value = pDef.description, color = Color3.fromRGB(116, 236, 168) },
-							{ label = "📦 Source", value = "Daily Rewards", color = Color3.new(1, 1, 1) },
-							{ label = "⚡ Action", value = if cnt > 0 then "Ready" else "None Left", color = Color3.fromRGB(246, 214, 128) },
-						},
-						ctaText = if cnt > 0 then "DRINK POTION" else "NONE IN BAG",
-						ctaColor = if cnt > 0 then Palette.Colors.Success else disabledCol,
-					}
-				)
-			end
-		end
 		if order == 0 then
 			emptyLbl.Visible = true
 			emptyLbl.Text = "No matching gear found."
 		end
 	elseif activeTab == "Items" then
-		local itemsMap = if type(state.items) == "table" then state.items else {}
-		local ownedList: { ItemsConfig.ItemInfo } = {}
-		local filteredItems: { ItemsConfig.ItemInfo } = {}
-		for _, itemDef in ipairs(ItemsConfig.List) do
-			if itemsMap[itemDef.id] == true then
-				table.insert(ownedList, itemDef)
-				if matchesSearch(itemDef.displayName .. " " .. itemDef.category .. " " .. (itemDef.footerTip or "") .. " " .. itemDef.description) then
-					table.insert(filteredItems, itemDef)
-				end
+		local ownedList = collectOwnedUnifiedItems(state)
+		local filteredItems: { UnifiedItemDisplay } = {}
+		local ownedKeyMap: { [string]: boolean } = {}
+		for _, itemDef in ipairs(ownedList) do
+			ownedKeyMap[itemDef.key] = true
+			if matchesSearch(itemDef.searchText) then
+				table.insert(filteredItems, itemDef)
 			end
 		end
 
-		if selectedItemId and itemsMap[selectedItemId] ~= true then
+		if selectedItemId and ownedKeyMap[selectedItemId] ~= true then
 			selectedItemId = nil
 		end
 
 		if #ownedList == 0 then
 			emptyLbl.Visible = true
-			emptyLbl.Text = "Your Items inventory is empty!\nComplete island quests & exploration milestones to earn special items."
+			emptyLbl.Text = "Your Items inventory is empty!\nBuy Bait & Luck Potions at Trading Island or Messina Town, or claim Daily Rewards!"
 		elseif #filteredItems == 0 then
 			emptyLbl.Visible = true
 			emptyLbl.Text = "No items match your search."
@@ -2488,38 +2622,72 @@ function BagController.refresh(state: any)
 			emptyLbl.Visible = false
 		end
 
-		local keepIds: { [string]: boolean } = {}
+		local keepKeys: { [string]: boolean } = {}
 		for _, itemDef in ipairs(filteredItems) do
-			keepIds[itemDef.id] = true
+			keepKeys[itemDef.key] = true
 		end
-		for cachedId, cachedEntry in pairs(itemCardCache) do
-			if not keepIds[cachedId] then
+		for cachedKey, cachedEntry in pairs(itemCardCache) do
+			if not keepKeys[cachedKey] then
 				if cachedEntry.card and cachedEntry.card.Parent then
 					cachedEntry.card:Destroy()
 				end
-				itemCardCache[cachedId] = nil
+				itemCardCache[cachedKey] = nil
 			end
 		end
 
+		local boost = state.activeLuckBoost
+		local activePotionId = if type(boost) == "table" and (tonumber(boost.expiresAt) or 0) > State.getServerNow()
+			then tostring(boost.potionId or "")
+			else nil
+
 		for i, itemDef in ipairs(filteredItems) do
-			local entry = itemCardCache[itemDef.id]
+			local entry = itemCardCache[itemDef.key]
 			if not entry or not entry.card.Parent then
 				if entry and entry.card and entry.card.Parent then
 					entry.card:Destroy()
 				end
 				entry = createCachedItemCard(itemDef)
-				itemCardCache[itemDef.id] = entry
+				itemCardCache[itemDef.key] = entry
 			end
 			entry.card.Visible = true
 			entry.card.LayoutOrder = i
-			entry.isSelected = (selectedItemId ~= nil and itemDef.id == selectedItemId)
+			entry.isSelected = (selectedItemId ~= nil and itemDef.key == selectedItemId)
 
-			local hbSlot = findHotbarSlotForItem(state, itemDef.id)
-			if hbSlot then
-				entry.hotbarBadge.Visible = true
-				entry.hotbarBadge.Text = "HB #" .. tostring(hbSlot)
+			if itemDef.stackCount and itemDef.stackCount > 0 then
+				entry.stackBadge.Visible = true
+				entry.stackBadge.Text = "×" .. tostring(itemDef.stackCount)
 			else
-				entry.hotbarBadge.Visible = false
+				entry.stackBadge.Visible = false
+			end
+
+			if itemDef.kind == "Item" then
+				local hbSlot = findHotbarSlotForItem(state, itemDef.rawId)
+				if hbSlot then
+					entry.hotbarBadge.Visible = true
+					entry.hotbarBadge.Text = "HB #" .. tostring(hbSlot)
+					entry.hotbarBadge.BackgroundColor3 = Palette.Colors.HarborBrass
+					entry.hotbarBadge.TextColor3 = Palette.Colors.DarkPanelBg
+				else
+					entry.hotbarBadge.Visible = false
+				end
+			elseif itemDef.kind == "Bait" then
+				if state.equippedBait == itemDef.rawId then
+					entry.hotbarBadge.Visible = true
+					entry.hotbarBadge.Text = "EQUIPPED"
+					entry.hotbarBadge.BackgroundColor3 = Palette.Colors.Success
+					entry.hotbarBadge.TextColor3 = Palette.Colors.SailCream
+				else
+					entry.hotbarBadge.Visible = false
+				end
+			elseif itemDef.kind == "Potion" then
+				if activePotionId == itemDef.rawId then
+					entry.hotbarBadge.Visible = true
+					entry.hotbarBadge.Text = "ACTIVE"
+					entry.hotbarBadge.BackgroundColor3 = Color3.fromRGB(46, 198, 232)
+					entry.hotbarBadge.TextColor3 = Palette.Colors.DarkPanelBg
+				else
+					entry.hotbarBadge.Visible = false
+				end
 			end
 			applyItemCardVisualState(entry)
 		end
@@ -2666,10 +2834,10 @@ function BagController.mount(menusGui: ScreenGui)
 
 		local tabDefs: { { id: InvTab, label: string, icon3D: string } } = {
 			{ id = "Fish", label = "FISH", icon3D = "FishTab" },
+			{ id = "Items", label = "ITEMS", icon3D = "ItemsTab" },
 			{ id = "Rods", label = "RODS", icon3D = "RodTab" },
 			{ id = "Boats", label = "BOATS", icon3D = "BoatTab" },
 			{ id = "Gear", label = "GEAR", icon3D = "GearToolbox" },
-			{ id = "Items", label = "ITEMS", icon3D = "ItemsTab" },
 			{ id = "Titles", label = "TITLES", icon3D = "TitleCrown" },
 		}
 		for i, t in ipairs(tabDefs) do
@@ -2905,8 +3073,8 @@ function BagController.mount(menusGui: ScreenGui)
 
 	itemsFooterBar = Instance.new("Frame")
 	itemsFooterBar.Name = "ItemsFooterBar"
-	itemsFooterBar.Size = UDim2.new(1, 0, 0, 28)
-	itemsFooterBar.Position = UDim2.new(0, 0, 1, -104)
+	itemsFooterBar.Size = UDim2.new(1, 0, 0, 36)
+	itemsFooterBar.Position = UDim2.new(0, 0, 1, -108)
 	itemsFooterBar.BackgroundTransparency = 1
 	itemsFooterBar.Visible = false
 	itemsFooterBar.ZIndex = 27
@@ -2915,7 +3083,7 @@ function BagController.mount(menusGui: ScreenGui)
 	itemsFooterLbl = ChunkyUI.createLabel({
 		name = "ItemsFooterLbl",
 		text = "",
-		size = UDim2.new(1, -124, 1, 0),
+		size = UDim2.new(1, -152, 1, 0),
 		position = UDim2.new(0, 4, 0, 0),
 		textColor = Palette.Colors.DarkMutedText,
 		textSize = 12,
@@ -2929,17 +3097,17 @@ function BagController.mount(menusGui: ScreenGui)
 	itemsQuickSlotBtn = ChunkyUI.createGlossyButton({
 		name = "ItemsQuickSlotBtn",
 		text = "⚡ Quick Slot",
-		size = UDim2.fromOffset(116, 26),
+		size = UDim2.fromOffset(142, 34),
 		position = UDim2.new(1, 0, 0.5, 0),
 		anchorPoint = Vector2.new(1, 0.5),
 		color = Palette.Colors.Success,
 		textSize = 11,
-		cornerRadius = UDim.new(0, 7),
+		cornerRadius = UDim.new(0, 0),
 		parent = itemsFooterBar,
 		zIndex = 28,
 		onClick = function()
 			if selectedItemId then
-				quickSlotOrClearItem(selectedItemId)
+				quickUseOrSlotUnifiedItem(selectedItemId)
 			end
 		end,
 	})
@@ -3399,9 +3567,9 @@ function BagController.mount(menusGui: ScreenGui)
 				return
 			end
 
-			if activeTab == "Items" and selectedItemId then
+			if activeTab == "Items" and selectedItemId and string.sub(selectedItemId, 1, 5) == "item:" then
 				EffectsController.playSound("TabSwitch")
-				local token = ItemsConfig.toHotbarToken(selectedItemId)
+				local token = ItemsConfig.toHotbarToken(string.sub(selectedItemId, 6))
 				selectedItemId = nil
 				selectedHotbarSlot = nil
 				Net.get("SetHotbarSlot"):FireServer("Assign", slotIdx, token)
@@ -3649,9 +3817,9 @@ function BagController.mount(menusGui: ScreenGui)
 					flashHotbarHint("Slot [1] is permanently locked to your Fishing Rod!")
 					return
 				end
-				if activeTab == "Items" and selectedItemId then
+				if activeTab == "Items" and selectedItemId and string.sub(selectedItemId, 1, 5) == "item:" then
 					EffectsController.playSound("TabSwitch")
-					local token = ItemsConfig.toHotbarToken(selectedItemId)
+					local token = ItemsConfig.toHotbarToken(string.sub(selectedItemId, 6))
 					selectedItemId = nil
 					selectedHotbarSlot = nil
 					Net.get("SetHotbarSlot"):FireServer("Assign", idx, token)

@@ -4736,11 +4736,11 @@ function EffectsController.Init()
 			local sfxOverride: string? = if cat == "Market"
 				then "Stock"
 				elseif cat == "Teleport" then "TeleportWhoosh"
-				elseif cat == "Rod" or cat == "Bag" or cat == "Boat" or cat == "Net" or cat == "AutoCollectPass" or cat == "DoubleCashPass" or cat == "OfflineCap" or cat == "GamePass" or cat == "VipBuyer" then "ShopBuy"
+				elseif cat == "Rod" or cat == "Bag" or cat == "Boat" or cat == "Net" or cat == "Bait" or cat == "AutoCollectPass" or cat == "DoubleCashPass" or cat == "OfflineCap" or cat == "GamePass" or cat == "VipBuyer" then "ShopBuy"
 				elseif cat == "Bucket" or cat == "Aquarium" then "AquariumSplash"
 				elseif cat == "Offline" then "OfflineClaim"
 				elseif cat == "Daily" or cat == "DailyReward" then "DailyClaim"
-				elseif cat == "Potion" then (if payload.itemId == "MegaLuckPotion" then "MegaPotionDrink" else "PotionDrink")
+				elseif cat == "Potion" then (if string.sub(tostring(payload.displayName), 1, 6) == "Bought" then "ShopBuy" elseif payload.itemId == "LuckPotion" then "PotionDrink" else "MegaPotionDrink")
 				elseif cat == "Index" or cat == "Mission" or cat == "Quest" or cat == "Treasure" or cat == "Title" then "MilestoneClaim"
 				else nil
 			EffectsController.onUpgrade(payload.displayName, sfxOverride, payload.silent == true)
@@ -4757,10 +4757,13 @@ function EffectsController.Init()
 			end
 			ToastQueue.push({
 				text = tostring(payload.displayName),
-				color = if cat == "Bucket" or cat == "Teleport" then Palette.Colors.Water else Palette.Colors.Success,
-				duration = 2.4,
-				channel = "Center",
-				priority = "High",
+				color = if cat == "BaitEmpty"
+					then Palette.HarborModal.BrassGold
+					elseif cat == "Bucket" or cat == "Teleport" then Palette.Colors.Water
+					else Palette.Colors.Success,
+				duration = if cat == "BaitEmpty" then 3.2 else 2.4,
+				channel = if cat == "BaitEmpty" then "Side" else "Center",
+				priority = if cat == "BaitEmpty" then "Normal" else "High",
 			})
 		end
 	end)

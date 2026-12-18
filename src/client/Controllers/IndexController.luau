@@ -14,6 +14,7 @@ local FishConfig = require(Shared.Config.Fish)
 local RarityConfig = require(Shared.Config.Rarity)
 local SizeTiers = require(Shared.Config.SizeTiers)
 local RodsConfig = require(Shared.Config.Rods)
+local BaitConfig = require(Shared.Config.Bait)
 local RetentionConfig = require(Shared.Config.Retention)
 local TitlesConfig = require(Shared.Config.Titles)
 local Palette = require(Shared.Config.Palette)
@@ -258,7 +259,11 @@ local function computePlayerEffectiveLuck(state: any): (number, number)
 	local potBonus = if type(boost) == "table" and (tonumber(boost.expiresAt) or 0) > State.getServerNow()
 		then math.max(0, tonumber(boost.bonus) or 0)
 		else 0
-	return rodLuck + potBonus, potBonus
+	local eqBaitId = if type(state.equippedBait) == "string" then state.equippedBait else nil
+	local baitMap = if type(state.bait) == "table" then state.bait else {}
+	local bDef = if eqBaitId and (tonumber(baitMap[eqBaitId]) or 0) > 0 then BaitConfig.ById[eqBaitId] else nil
+	local baitBonus = if bDef then bDef.luckBonus else 0
+	return rodLuck + potBonus + baitBonus, potBonus + baitBonus
 end
 
 local function evaluateClientMilestone(state: any, ms: any): (number, number, boolean, boolean)

@@ -43,6 +43,7 @@ local lastKnownInputType: Enum.ProximityPromptInputType = Enum.ProximityPromptIn
 
 local PROMPT_META: { [string]: { object: string, action: string } } = {
 	OpenShopPrompt = { object = "Harbor Shop", action = "Open Shop" },
+	BaitPotionShopPrompt = { object = "Bait & Elixirs", action = "Open Store" },
 	BagMerchantPrompt = { object = "Harbor Quartermaster", action = "Open Supply" },
 	AquariumPrompt = { object = "Fish Aquarium", action = "Open Tank" },
 	ChestPrompt = { object = "Storage Chest", action = "Open Chest" },
@@ -127,6 +128,7 @@ end
 
 local WIDE_RANGE_PROMPTS = {
 	OpenShopPrompt = 18,
+	BaitPotionShopPrompt = 16,
 	BagMerchantPrompt = 15,
 	AquariumPrompt = 16,
 	ChestPrompt = 15,

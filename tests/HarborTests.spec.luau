@@ -83,7 +83,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert((RodsConfig.ById.PrismaticIndexRod :: any).indexRewardOnly == true, "PrismaticIndexRod must be indexRewardOnly")
 		assert(#NetsConfig.List == 1 and NetsConfig.MaxScoopLevel == 5 and NetsConfig.ById.HarborTrawlNet.capHours == 4 and NetsConfig.ById.SmallPierNet == nil, "Expected single unified HarborTrawlNet with Lv.1-5 scooping and fixed 4h cap")
 		assert(#BoatsConfig.List == 5, "Expected 5 boats")
-		assert(#BaitConfig.List == 3, "Expected 3 bait packs")
+		assert(#BaitConfig.List == 5, "Expected 5 bait packs")
 		assert(#RetentionConfig.IndexMilestones == 10, "Expected 10 index milestones")
 		assert(BoatsConfig.ById.Rowboat.price == 10000 and BoatsConfig.ById.Rowboat.pearlCost == 2 and BoatsConfig.ById.Rowboat.boost == nil)
 		assert(BoatsConfig.ById.Motorboat.price == 65000 and BoatsConfig.ById.Motorboat.pearlCost == 6 and BoatsConfig.ById.Motorboat.boost ~= nil)
@@ -3760,6 +3760,111 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 
 		-- Already popped once this session (alreadyPopped == true): do NOT pop up again
 		assert(DailyRewardsConfig.shouldAutoPopup(6, true, true, QuestConfig.CompletedStepIndex) == false, "Session guard must prevent duplicate auto-popup")
+	end)
+
+	test("Island Bait & Luck Potion Stores: catalogs, exclusivity, v13 reconcile, potion stacking, 3D stall & previews", function()
+		local DailyRewardsConfig = require(Shared.Config.DailyRewards)
+		local DailyRewardService = require(ServerScriptService.Server.Services.DailyRewardService)
+		local HudIconBuilder = require(Shared.Util.HudIconBuilder)
+		local ShopPreviewBuilder = require(Shared.Util.ShopPreviewBuilder)
+		local HarborPropBuilder = require(Shared.Util.HarborPropBuilder)
+		local CollectionService = game:GetService("CollectionService")
+
+		-- 1. Bait (5 tiers) & Potion (4 tiers) catalogs + per-island stock rules
+		assert(#BaitConfig.List == 5, "Expected 5 bait tiers")
+		assert(#BaitConfig.Stores == 2, "Expected 2 island bait stores (Trading Island & Messina Town)")
+		assert(BaitConfig.StoreById.TradingBaitShop ~= nil and BaitConfig.StoreById.MessinaBaitShop ~= nil)
+		assert(#DailyRewardsConfig.Potions == 4, "Expected 4 luck potion/elixir tiers")
+
+		assert(BaitConfig.isSoldAtStore(BaitConfig.ById.SpicedSquid, "TradingBaitShop") == true, "SpicedSquid must be sold at Trading Island")
+		assert(BaitConfig.isSoldAtStore(BaitConfig.ById.SpicedSquid, "MessinaBaitShop") == false, "SpicedSquid must be Trading Island exclusive")
+		assert(BaitConfig.isSoldAtStore(BaitConfig.ById.LeviathanChum, "MessinaBaitShop") == true, "LeviathanChum must be sold at Messina Town")
+		assert(BaitConfig.isSoldAtStore(BaitConfig.ById.LeviathanChum, "TradingBaitShop") == false, "LeviathanChum must be Messina Town exclusive")
+		assert(DailyRewardsConfig.isSoldAtStore(DailyRewardsConfig.PotionById.AbyssalMythicElixir, "MessinaBaitShop") == true, "AbyssalMythicElixir must be sold at Messina Town")
+		assert(DailyRewardsConfig.isSoldAtStore(DailyRewardsConfig.PotionById.AbyssalMythicElixir, "TradingBaitShop") == false, "AbyssalMythicElixir must be Messina Town exclusive")
+
+		-- 2. Progression level gates for Bait & Potions
+		assert(Progression.getRequiredLevel("Bait", "PierWorms") == 1)
+		assert(Progression.getRequiredLevel("Bait", "SpicedSquid") == 16)
+		assert(Progression.getRequiredLevel("Bait", "LeviathanChum") == 32)
+		assert(Progression.getRequiredLevel("Potion", "MegaLuckPotion") == 12)
+		assert(Progression.getRequiredLevel("Potion", "AbyssalMythicElixir") == 32)
+
+		-- 3. DataService v13 reconcile preserves & clamps bait, equippedBait, and all 4 potions
+		local rec = DataService.reconcile({
+			schemaVersion = 12,
+			bait = { GlowingShrimp = 25, LeviathanChum = 99999, UnknownBait = 5 },
+			equippedBait = "GlowingShrimp",
+			potions = { LuckPotion = 3, SovereignLuckElixir = 2, AbyssalMythicElixir = 500 },
+		})
+		assert(rec.schemaVersion == 13, "Expected schema v13, got " .. tostring(rec.schemaVersion))
+		assert(rec.bait.GlowingShrimp == 25 and rec.bait.LeviathanChum == BaitConfig.MaxStack and rec.bait.UnknownBait == nil, "Bait reconcile failed")
+		assert(rec.equippedBait == "GlowingShrimp", "Valid equippedBait must be preserved")
+		assert(rec.potions.LuckPotion == 3 and rec.potions.SovereignLuckElixir == 2 and rec.potions.AbyssalMythicElixir == DailyRewardsConfig.MaxStack, "Potion reconcile failed")
+		assert(DataService.getActiveBait(rec) == BaitConfig.ById.GlowingShrimp)
+
+		local recEmpty = DataService.reconcile({ schemaVersion = 13, bait = {}, equippedBait = "GlowingShrimp" })
+		assert(recEmpty.equippedBait == nil, "Empty bait must clear equippedBait")
+
+		-- 4. Potion stacking anti-exploit guard & 60m duration cap
+		local nowSec = 1_800_000_000
+		local okA, boostA = DailyRewardService.resolvePotionActivation(nil, DailyRewardsConfig.PotionById.AbyssalMythicElixir, nowSec)
+		assert(okA and boostA ~= nil and boostA.bonus == 2.20 and boostA.mutationMultiplier == 1.30 and boostA.giantChanceMult == 1.25)
+		local okWeak, _, weakMsg = DailyRewardService.resolvePotionActivation(boostA, DailyRewardsConfig.PotionById.LuckPotion, nowSec + 10)
+		assert(okWeak == false and type(weakMsg) == "string", "Weaker potion must be blocked while stronger elixir is active")
+		local okSame, boostExt = DailyRewardService.resolvePotionActivation(boostA, DailyRewardsConfig.PotionById.AbyssalMythicElixir, nowSec + 10)
+		assert(okSame and boostExt ~= nil and boostExt.expiresAt == nowSec + 1800, "Same-tier potion must extend cleanly")
+		local cappedCur = { potionId = "AbyssalMythicElixir", label = "+220% Luck", bonus = 2.20, expiresAt = nowSec + 3500 }
+		local okCap, boostCap = DailyRewardService.resolvePotionActivation(cappedCur, DailyRewardsConfig.PotionById.AbyssalMythicElixir, nowSec)
+		assert(okCap and boostCap ~= nil and boostCap.expiresAt == nowSec + DailyRewardsConfig.MaxActiveDurationSeconds, "Active potion duration must cap at 60m")
+
+		-- 5. SizeTiers giantChanceMult scaling
+		local baseG = SizeTiers.getChance("Epic", 3.0, 1.0)
+		local boostedG = SizeTiers.getChance("Epic", 3.0, 1.4)
+		assert(boostedG > baseG * 1.39 and boostedG < baseG * 1.41, "giantChanceMult must scale Giant roll chance cleanly")
+
+		-- 6. Modular 3D HUD Icons & ShopPreviewBuilder previews
+		for _, iconId in ipairs({ "BaitLureIcon", "SovereignElixirFlask", "AbyssalElixirFlask" }) do
+			local m = HudIconBuilder.build(iconId)
+			assert(m:IsA("Model"), "Failed to build HUD icon " .. iconId)
+			m:Destroy()
+		end
+		for _, b in ipairs(BaitConfig.List) do
+			local pm = ShopPreviewBuilder.build({ kind = "Bait", id = b.id })
+			assert(pm:IsA("Model") and #pm:GetDescendants() >= 5, "Bait preview failed: " .. b.id)
+			pm:Destroy()
+		end
+		for _, p in ipairs(DailyRewardsConfig.Potions) do
+			local pm = ShopPreviewBuilder.build({ kind = "Potion", id = p.id })
+			assert(pm:IsA("Model") and #pm:GetDescendants() >= 5, "Potion preview failed: " .. p.id)
+			pm:Destroy()
+		end
+
+		-- 7. Modular 3D BaitPotionStall invariants (budget, 0 Studs, NightLantern tags, prompt)
+		for _, store in ipairs(BaitConfig.Stores) do
+			local built = HarborPropBuilder.buildBaitPotionStall({
+				id = store.id,
+				theme = store.theme,
+				signTitle = store.signTitle,
+				signSubtitle = store.signSubtitle,
+				originCF = CFrame.new(store.position) * CFrame.Angles(0, math.rad(store.yawDeg), 0),
+			})
+			local partCount = 0
+			local nightCount = 0
+			for _, d in ipairs(built.model:GetDescendants()) do
+				if d:IsA("BasePart") then
+					partCount += 1
+					assert(d.TopSurface ~= Enum.SurfaceType.Studs, "BaitPotionStall must have 0 Studs surfaces: " .. d.Name)
+					if CollectionService:HasTag(d, "NightLantern") then
+						nightCount += 1
+					end
+				end
+			end
+			assert(partCount > 20 and partCount < 180, string.format("BaitPotionStall part budget violated (%d)", partCount))
+			assert(nightCount >= 2, "BaitPotionStall must have NightLantern tagged lamps")
+			assert(built.prompt.Name == "BaitPotionShopPrompt" and built.prompt:GetAttribute("StoreId") == store.id)
+			built.model:Destroy()
+		end
 	end)
 
 	return {

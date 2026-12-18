@@ -9,6 +9,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 
 local BagsConfig = require(Shared.Config.Bags)
 local BoatsConfig = require(Shared.Config.Boats)
+local BaitConfig = require(Shared.Config.Bait)
+local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 local RodModelBuilder = require(Shared.Util.RodModelBuilder)
 local BoatBuilder = require(Shared.Util.BoatBuilder)
 local ItemModelBuilder = require(Shared.Util.ItemModelBuilder)
@@ -240,28 +242,73 @@ end
 -- Bucket, StorageChest & Aquarium preview models are delegated to PropModels/!
 
 local function buildPotionModel(potionId: string): Model
-	local isMega = (potionId == "MegaLuckPotion")
+	local pDef = DailyRewardsConfig.PotionById[potionId]
+	local tier = if pDef then pDef.tierOrder else (if potionId == "MegaLuckPotion" then 2 else 1)
 	local m = Instance.new("Model")
 	m.Name = "PreviewPotion_" .. potionId
-	local liqCol = if isMega then Color3.fromRGB(218, 86, 255) else Color3.fromRGB(64, 236, 134)
-	local glowCol = if isMega then Color3.fromRGB(98, 242, 255) else Color3.fromRGB(168, 255, 198)
+	local liqCol = if pDef then pDef.color elseif tier >= 2 then Color3.fromRGB(218, 86, 255) else Color3.fromRGB(64, 236, 134)
+	local glowCol = if tier >= 4
+		then Color3.fromRGB(96, 244, 255)
+		elseif tier == 3 then Color3.fromRGB(246, 224, 128)
+		elseif tier == 2 then Color3.fromRGB(255, 232, 134)
+		else Color3.fromRGB(168, 255, 198)
 	local gold = Color3.fromRGB(246, 198, 62)
 
-	-- Faceted potion flask + glowing liquid core + gold collar + cork stopper
+	-- Faceted potion flask + glowing liquid core + gold collar + cork/crown stopper
 	part(m, "FlaskBody", Vector3.new(1.85, 1.65, 1.85), CFrame.new(0, -0.45, 0), Color3.fromRGB(224, 244, 255), Enum.Material.SmoothPlastic, 0.52)
 	part(m, "LiquidCore", Vector3.new(1.48, 1.24, 1.48), CFrame.new(0, -0.54, 0), liqCol, Enum.Material.Neon)
 	part(m, "FlaskNeck", Vector3.new(0.78, 0.68, 0.78), CFrame.new(0, 0.68, 0), Color3.fromRGB(224, 244, 255), Enum.Material.SmoothPlastic, 0.45)
 	part(m, "GoldCollar", Vector3.new(0.96, 0.22, 0.96), CFrame.new(0, 0.46, 0), gold, Enum.Material.Metal)
-	part(m, "Cork", Vector3.new(0.64, 0.48, 0.64), CFrame.new(0, 1.16, 0), Color3.fromRGB(178, 126, 72))
+	part(m, "Cork", Vector3.new(0.64, 0.48, 0.64), CFrame.new(0, 1.16, 0), if tier >= 3 then gold else Color3.fromRGB(178, 126, 72), if tier >= 3 then Enum.Material.Metal else Enum.Material.SmoothPlastic)
 	part(m, "StarAccent", Vector3.new(0.46, 0.46, 0.24), CFrame.new(0, -0.42, -0.94) * CFrame.Angles(0, 0, math.rad(45)), glowCol, Enum.Material.Neon)
-	if isMega then
+	if tier >= 2 then
 		part(m, "MegaRing", Vector3.new(2.25, 0.16, 2.25), CFrame.new(0, -0.42, 0) * CFrame.Angles(math.rad(18), 0, math.rad(-14)), gold, Enum.Material.Metal)
+	end
+	if tier >= 3 then
+		part(m, "ElixirFoot", Vector3.new(2.05, 0.22, 2.05), CFrame.new(0, -1.32, 0), gold, Enum.Material.Metal)
+	end
+	if tier >= 4 then
+		part(m, "MythicHalo", Vector3.new(2.45, 0.14, 2.45), CFrame.new(0, 0.12, 0) * CFrame.Angles(math.rad(-22), 0, math.rad(16)), glowCol, Enum.Material.Neon)
+		part(m, "CrownGem", Vector3.new(0.42, 0.42, 0.42), CFrame.new(0, 1.56, 0) * CFrame.Angles(math.rad(45), math.rad(45), 0), glowCol, Enum.Material.Neon)
+	end
+	return m
+end
+
+local function buildBaitModel(baitId: string): Model
+	local bDef = BaitConfig.ById[baitId] or BaitConfig.List[1]
+	local tier = bDef.order or 1
+	local m = Instance.new("Model")
+	m.Name = "PreviewBait_" .. baitId
+	local wood = Color3.fromRGB(134, 86, 48)
+	local dark = Color3.fromRGB(78, 48, 28)
+	local gold = Color3.fromRGB(242, 196, 68)
+	local primary = bDef.color
+	local accent = bDef.accentColor or gold
+
+	-- Chunky wooden tackle/bait tub + glowing bait/lure centerpiece
+	part(m, "TubBase", Vector3.new(2.2, 1.2, 1.8), CFrame.new(0, -0.58, 0), wood)
+	part(m, "TubRim", Vector3.new(2.38, 0.24, 1.98), CFrame.new(0, 0.08, 0), dark)
+	part(m, "BrassBand", Vector3.new(2.28, 0.18, 1.88), CFrame.new(0, -0.56, 0), gold, Enum.Material.Metal)
+	part(m, "IceBed", Vector3.new(1.94, 0.22, 1.54), CFrame.new(0, 0.12, 0), Color3.fromRGB(190, 238, 250))
+
+	-- Signature bait/lure sculptures rising from the tub
+	local baitMat = if tier >= 2 then Enum.Material.Neon else Enum.Material.SmoothPlastic
+	part(m, "BaitBodyA", Vector3.new(0.95, 0.44, 0.48), CFrame.new(-0.28, 0.46, 0.06) * CFrame.Angles(0, math.rad(22), math.rad(12)), primary, baitMat)
+	part(m, "BaitTailA", Vector3.new(0.42, 0.32, 0.36), CFrame.new(0.28, 0.56, -0.08) * CFrame.Angles(0, math.rad(-18), math.rad(22)), accent, baitMat)
+	part(m, "BaitBodyB", Vector3.new(0.76, 0.36, 0.40), CFrame.new(0.32, 0.38, 0.32) * CFrame.Angles(0, math.rad(-28), math.rad(-10)), primary, baitMat)
+	if tier >= 3 then
+		-- Brass fishing hook & shimmer ring for high-tier lures
+		part(m, "HookShank", Vector3.new(0.16, 0.92, 0.16), CFrame.new(0, 0.94, 0), gold, Enum.Material.Metal)
+		part(m, "HookCurve", Vector3.new(0.56, 0.16, 0.16), CFrame.new(0.22, 1.32, 0), gold, Enum.Material.Metal)
+	end
+	if tier >= 5 then
+		part(m, "ApexRing", Vector3.new(2.55, 0.14, 2.15), CFrame.new(0, 0.55, 0) * CFrame.Angles(math.rad(14), 0, math.rad(-12)), accent, Enum.Material.Neon)
 	end
 	return m
 end
 
 export type PreviewSpec = {
-	kind: "Rod" | "Bag" | "Boat" | "Net" | "OfflineCap" | "VIP" | "AutoCollect" | "DoubleCash" | "DoubleXp" | "Stall" | "Bucket" | "Chest" | "Aquarium" | "Potion" | "Title" | "Item" | "Station" | "Podium" | "FishTank" | "QuestDiorama" | "AutoRodRig" | "AutoRodDiorama",
+	kind: "Rod" | "Bag" | "Boat" | "Net" | "OfflineCap" | "VIP" | "AutoCollect" | "DoubleCash" | "DoubleXp" | "Stall" | "Bucket" | "Chest" | "Aquarium" | "Potion" | "Bait" | "Title" | "Item" | "Station" | "Podium" | "FishTank" | "QuestDiorama" | "AutoRodRig" | "AutoRodDiorama",
 	id: string,
 	level: number?,
 	silhouette: boolean?,
@@ -306,6 +353,8 @@ function ShopPreviewBuilder.build(spec: PreviewSpec): (Model, Vector3, number)
 		return ChampionsPodiumModel.build(spec.id)
 	elseif spec.kind == "Potion" then
 		return getOrBuildCached("Potion::" .. spec.id, function() return buildPotionModel(spec.id) end), Vector3.new(0.58, 0.36, -0.74).Unit, 1.20
+	elseif spec.kind == "Bait" then
+		return getOrBuildCached("Bait::" .. spec.id, function() return buildBaitModel(spec.id) end), Vector3.new(0.62, 0.42, -0.70).Unit, 1.18
 	elseif spec.kind == "Title" then
 		return TitleCrestModel.buildPreview(spec.id), Vector3.new(0.46, 0.32, -0.84).Unit, 1.22
 	elseif spec.kind == "Item" then

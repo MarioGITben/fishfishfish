@@ -3458,11 +3458,14 @@ function ChunkyUI.createToggleSwitch(props: {
 end
 
 -- Interactive Drag-to-Rotate + PerfTier-aware gentle turntable spin on any 3D Showcase ViewportFrame!
-function ChunkyUI.bindViewportDragSpin(vp: ViewportFrame, center: Vector3, dist: number, baseDir: Vector3)
+function ChunkyUI.bindViewportDragSpin(vp: ViewportFrame, center: Vector3?, dist: number?, baseDir: Vector3?)
 	-- Clean previous spin connection if re-bound on same ViewportFrame
 	local prevAttr = vp:GetAttribute("_SpinToken")
 	local myToken = (if type(prevAttr) == "number" then prevAttr else 0) + 1
 	vp:SetAttribute("_SpinToken", myToken)
+	if typeof(center) ~= "Vector3" or type(dist) ~= "number" or typeof(baseDir) ~= "Vector3" then
+		return
+	end
 
 	local yaw = 0
 	local dragging = false

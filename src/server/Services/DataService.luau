@@ -78,6 +78,8 @@ export type ActiveLuckBoost = {
 	potionId: string,
 	label: string,
 	bonus: number,
+	mutationMultiplier: number?,
+	giantChanceMult: number?,
 	expiresAt: number,
 }
 
@@ -172,7 +174,7 @@ export type PlayerData = {
 local STORE_NAME = "RunAFishingHarbor_v1"
 local OnboardingHints = require(Shared.Config.OnboardingHints)
 
-local CURRENT_SCHEMA_VERSION = 12
+local CURRENT_SCHEMA_VERSION = 13
 local SESSION_LOCK_TIMEOUT = 180
 local AUTOSAVE_INTERVAL = 60
 local MIN_SAVE_INTERVAL = 6.2 -- Respects Roblox's 6s per-key DataStore write cooldown
@@ -236,6 +238,8 @@ function DataService.createDefaultData(): PlayerData
 		potions = {
 			LuckPotion = 0,
 			MegaLuckPotion = 0,
+			SovereignLuckElixir = 0,
+			AbyssalMythicElixir = 0,
 		},
 		activeLuckBoost = nil,
 		catchFilter = CatchFilter.createDefault(),
@@ -599,8 +603,9 @@ function DataService.reconcile(saved: any): PlayerData
 	merged.lastDailyClaim = math.max(0, math.floor(tonumber(merged.lastDailyClaim) or 0))
 	local cleanPotions: { [string]: number } = {}
 	local rawPotions = if type(merged.potions) == "table" then merged.potions else {}
+	local maxPotionStack = DailyRewardsConfig.MaxStack or 99
 	for _, pDef in ipairs(DailyRewardsConfig.Potions) do
-		cleanPotions[pDef.id] = math.max(0, math.floor(tonumber(rawPotions[pDef.id]) or 0))
+		cleanPotions[pDef.id] = math.clamp(math.floor(tonumber(rawPotions[pDef.id]) or 0), 0, maxPotionStack)
 	end
 	merged.potions = cleanPotions
 	if type(merged.activeLuckBoost) == "table" then
@@ -608,6 +613,20 @@ function DataService.reconcile(saved: any): PlayerData
 		local bon = tonumber(merged.activeLuckBoost.bonus) or 0
 		if exp <= os.time() or bon <= 0 then
 			merged.activeLuckBoost = nil
+		else
+			local pDef = if type(merged.activeLuckBoost.potionId) == "string"
+				then DailyRewardsConfig.PotionById[merged.activeLuckBoost.potionId]
+				else nil
+			merged.activeLuckBoost.mutationMultiplier = math.max(
+				1.0,
+				tonumber(merged.activeLuckBoost.mutationMultiplier)
+					or (if pDef then pDef.mutationMultiplier else 1.0)
+			)
+			merged.activeLuckBoost.giantChanceMult = math.max(
+				1.0,
+				tonumber(merged.activeLuckBoost.giantChanceMult)
+					or (if pDef then pDef.giantChanceMult else 1.0)
+			)
 		end
 	else
 		merged.activeLuckBoost = nil
@@ -716,8 +735,22 @@ function DataService.reconcile(saved: any): PlayerData
 	merged.items = cleanItems
 	merged.lastVipCall = math.max(0, math.floor(tonumber(merged.lastVipCall) or 0))
 	merged.pearls = math.max(0, math.floor(tonumber(merged.pearls) or 0))
-	-- Legacy consumable Bait replaced by permanent Per-Rod Upgrades (clear equippedBait cleanly)
-	merged.equippedBait = nil
+	-- Sanitize Consumable Bait inventory & active equippedBait (Schema v13 Island Bait & Elixir Stalls!)
+	local cleanBait: { [string]: number } = {}
+	local rawBait = if type(merged.bait) == "table" then merged.bait else {}
+	local maxBaitStack = BaitConfig.MaxStack or 999
+	for _, bDef in ipairs(BaitConfig.List) do
+		local qty = math.clamp(math.floor(tonumber(rawBait[bDef.id]) or 0), 0, maxBaitStack)
+		if qty > 0 then
+			cleanBait[bDef.id] = qty
+		end
+	end
+	merged.bait = cleanBait
+	if type(merged.equippedBait) == "string" and BaitConfig.ById[merged.equippedBait] and (cleanBait[merged.equippedBait] or 0) > 0 then
+		merged.equippedBait = merged.equippedBait
+	else
+		merged.equippedBait = nil
+	end
 	local rawRodLevels = if type(merged.rodLevels) == "table" then merged.rodLevels else {}
 	local cleanRodLevels: { [string]: number } = {}
 	for rodId, owned in pairs(merged.rods) do
@@ -1245,6 +1278,40 @@ function DataService.getActiveLuckBonus(data: PlayerData, now: number?): number
 		return 0
 	end
 	return math.max(0, tonumber(boost.bonus) or 0)
+end
+
+function DataService.getActivePotionModifiers(data: PlayerData, now: number?): (number, number, number)
+	local boost = data.activeLuckBoost
+	if type(boost) ~= "table" then
+		return 0, 1.0, 1.0
+	end
+	local t = now or os.time()
+	if (tonumber(boost.expiresAt) or 0) <= t then
+		data.activeLuckBoost = nil
+		return 0, 1.0, 1.0
+	end
+	local pDef = if type(boost.potionId) == "string" then DailyRewardsConfig.PotionById[boost.potionId] else nil
+	local luck = math.max(0, tonumber(boost.bonus) or 0)
+	local mutMult = math.max(1.0, tonumber(boost.mutationMultiplier) or (if pDef then pDef.mutationMultiplier else 1.0))
+	local giantMult = math.max(1.0, tonumber(boost.giantChanceMult) or (if pDef then pDef.giantChanceMult else 1.0))
+	return luck, mutMult, giantMult
+end
+
+function DataService.getActiveBait(data: PlayerData): BaitConfig.BaitInfo?
+	if type(data.equippedBait) ~= "string" or data.equippedBait == "" then
+		return nil
+	end
+	local bDef = BaitConfig.ById[data.equippedBait]
+	if not bDef then
+		data.equippedBait = nil
+		return nil
+	end
+	local qty = if type(data.bait) == "table" then (tonumber(data.bait[bDef.id]) or 0) else 0
+	if qty <= 0 then
+		data.equippedBait = nil
+		return nil
+	end
+	return bDef
 end
 
 function DataService.getAutoRodSpotInfo(data: PlayerData, spotIndex: number): any

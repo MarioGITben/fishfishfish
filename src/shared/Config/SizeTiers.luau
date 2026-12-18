@@ -85,13 +85,14 @@ local SizeTiers = {
 	WeightTolerance = 0.05, -- weight must exceed species max by more than this to count as a giant
 }
 
-function SizeTiers.getChance(rarity: string, luck: number): number
+function SizeTiers.getChance(rarity: string, luck: number, chanceMult: number?): number
 	local tier = Tiers[rarity]
 	if not tier then
 		return 0
 	end
 	local l = math.max(1, luck)
-	return math.clamp(tier.chance * (1 + (l - 1) * SizeTiers.LuckSlope), 0, 1)
+	local mult = math.max(0.1, tonumber(chanceMult) or 1.0)
+	return math.clamp(tier.chance * (1 + (l - 1) * SizeTiers.LuckSlope) * mult, 0, 1)
 end
 
 -- Weight for a giant of this species: max * m, m skewed toward the low end of the tier (top end is much rarer).
@@ -108,7 +109,7 @@ end
 
 -- Full giant roll for a catch of `fishInfo`. Returns (weight, tier) on a hit, or (nil, nil).
 -- `force` guarantees a hit (test hook). Does not touch `rng` for non-Epic+ species.
-function SizeTiers.tryRoll(fishInfo: FishConfig.FishInfo, luck: number, rng: Random, force: boolean?): (number?, SizeTier?)
+function SizeTiers.tryRoll(fishInfo: FishConfig.FishInfo, luck: number, rng: Random, force: boolean?, chanceMult: number?): (number?, SizeTier?)
 	if not SizeTiers.Enabled and not force then
 		return nil, nil
 	end
@@ -116,7 +117,7 @@ function SizeTiers.tryRoll(fishInfo: FishConfig.FishInfo, luck: number, rng: Ran
 	if not tier then
 		return nil, nil
 	end
-	if force or rng:NextNumber() < SizeTiers.getChance(fishInfo.rarity, luck) then
+	if force or rng:NextNumber() < SizeTiers.getChance(fishInfo.rarity, luck, chanceMult) then
 		local weight, t = SizeTiers.rollWeight(fishInfo, rng)
 		return weight, t
 	end

@@ -27,6 +27,7 @@ export type RollOptions = {
 	legendaryBoost: number?, -- Optional extra multiplier applied to Legendary weight (e.g. Deep-Sea Hotspots!)
 	maxTierIndex: number?, -- Optional rarity tierIndex cap (3 = Epic max for AutoRod / offline idle so Legendary+ are Manual Rod only!)
 	allowGiants: boolean?, -- Epic+ Giant size roll (Rod catches only; AutoRod/Net/Bucket leave this off)
+	giantChanceMultiplier: number?, -- Optional Bait/Elixir multiplier on Giant size roll
 	forceGiant: boolean?, -- Test hook: guarantees a giant on Epic+ catches
 }
 
@@ -319,7 +320,7 @@ function RollService.rollCatch(zoneId: string, luck: number, rng: Random, option
 	local giantWeight: number? = nil
 	local giantTier: SizeTiers.SizeTier? = nil
 	if (opts.allowGiants or opts.forceGiant) and not opts.commonOnly and not opts.guaranteedFirstCatch then
-		giantWeight, giantTier = SizeTiers.tryRoll(fish, luck, rng, opts.forceGiant)
+		giantWeight, giantTier = SizeTiers.tryRoll(fish, luck, rng, opts.forceGiant, opts.giantChanceMultiplier)
 	end
 	if giantWeight and giantTier then
 		weight = giantWeight

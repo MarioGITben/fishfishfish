@@ -26,8 +26,6 @@ local statusBannerFrame: Frame
 local statusIconSlot: Frame
 local statusBannerLbl: TextLabel
 local gridHolder: Frame
-local potionsHolder: Frame
-local activeBoostLbl: TextLabel
 
 local autoPoppedThisSession = false
 local autoPopupScheduled = false
@@ -91,22 +89,16 @@ local function clearModalViewports()
 	if gridHolder then
 		clearContainerChildren(gridHolder)
 	end
-	if potionsHolder then
-		clearContainerChildren(potionsHolder)
-	end
 	lastSignature = ""
 end
 
-local function buildSignature(state: any, canClaim: boolean, nextDay: number, boostActive: boolean): string
+local function buildSignature(state: any, canClaim: boolean, nextDay: number): string
 	local streak = math.clamp(math.floor(tonumber(state.dailyStreak) or 0), 0, #DailyRewardsConfig.Days)
 	local lastClaim = math.max(0, math.floor(tonumber(state.lastDailyClaim) or 0))
-	local potions = if type(state.potions) == "table" then state.potions else {}
-	local p1 = math.max(0, math.floor(tonumber(potions.LuckPotion) or 0))
-	local p2 = math.max(0, math.floor(tonumber(potions.MegaLuckPotion) or 0))
-	return string.format("%d|%d|%s|%d|%d|%d|%s", streak, lastClaim, tostring(canClaim), nextDay, p1, p2, tostring(boostActive))
+	return string.format("%d|%d|%s|%d", streak, lastClaim, tostring(canClaim), nextDay)
 end
 
-local function updateCountdownText(state: any): (boolean, boolean)
+local function updateCountdownText(state: any): boolean
 	local canClaim, nextDay, remaining = evaluateClientDaily(state)
 	local streak = math.clamp(math.floor(tonumber(state.dailyStreak) or 0), 0, #DailyRewardsConfig.Days)
 
@@ -128,20 +120,7 @@ local function updateCountdownText(state: any): (boolean, boolean)
 		end
 	end
 
-	local activeBoost = state.activeLuckBoost
-	local boostRem = if type(activeBoost) == "table" then math.max(0, math.floor((tonumber(activeBoost.expiresAt) or 0) - os.time())) else 0
-	local boostActive = boostRem > 0
-	if activeBoostLbl then
-		if boostActive then
-			local pct = math.floor(((tonumber(activeBoost.bonus) or 0) * 100) + 0.5)
-			activeBoostLbl.Text = string.format("+%d%% Luck • %s", pct, formatShortTimer(boostRem))
-			activeBoostLbl.Visible = true
-		else
-			activeBoostLbl.Visible = false
-		end
-	end
-
-	return canClaim, boostActive
+	return canClaim
 end
 
 local function createStaticStatusPill(parent: Instance, text: string, bgColor: Color3, borderColor: Color3, textColor: Color3, size: UDim2, pos: UDim2, anchor: Vector2?, textSize: number?, z: number)
@@ -188,25 +167,21 @@ local function tryFireAction(fn: () -> ())
 end
 
 local function rebuild(state: any)
-	if not gridHolder or not potionsHolder or not statusIconSlot then
+	if not gridHolder or not statusIconSlot then
 		return
 	end
 
 	local canClaim, nextDay = evaluateClientDaily(state)
-	local activeBoost = state.activeLuckBoost
-	local boostActive = type(activeBoost) == "table" and (tonumber(activeBoost.expiresAt) or 0) > os.time()
-	local sig = buildSignature(state, canClaim, nextDay, boostActive)
+	local sig = buildSignature(state, canClaim, nextDay)
 	if sig == lastSignature then
 		updateCountdownText(state)
 		return
 	end
 	lastSignature = sig
 	lastKnownCanClaim = canClaim
-	lastKnownBoostActive = boostActive
 
 	clearContainerChildren(statusIconSlot)
 	clearContainerChildren(gridHolder)
-	clearContainerChildren(potionsHolder)
 
 	local M = Palette.HarborModal
 	local streak = math.clamp(math.floor(tonumber(state.dailyStreak) or 0), 0, #DailyRewardsConfig.Days)
@@ -498,107 +473,6 @@ local function rebuild(state: any)
 			end
 		end
 	end
-
-	-- Bottom "MY LUCK POTIONS" quick-drink shelf (2 side-by-side Wood-and-Brass cards)
-	local potions = if type(state.potions) == "table" then state.potions else {}
-	for idx, pDef in ipairs(DailyRewardsConfig.Potions) do
-		local owned = math.max(0, math.floor(tonumber(potions[pDef.id]) or 0))
-		local pCard = Instance.new("Frame")
-		pCard.Name = "Potion_" .. pDef.id
-		pCard.Size = UDim2.new(0.492, 0, 1, 0)
-		pCard.Position = UDim2.new((idx - 1) * 0.508, 0, 0, 0)
-		pCard.BackgroundColor3 = M.CardDark
-		pCard.BorderSizePixel = 0
-		pCard.ZIndex = 27
-		pCard.Parent = potionsHolder
-		ChunkyUI.applyPixelChrome(pCard, {
-			steps = 1,
-			pixelSize = Palette.UI.PixelStep,
-			bgColor = M.CardDark,
-			borderColor = if owned > 0 then M.BrassGold else M.BrassDark,
-			topInnerHighlight = true,
-		})
-		ChunkyUI.addMiniBrassCorners(pCard, 30, if owned > 0 then M.BrassGold else M.BrassDark)
-
-		local _, iconCam, restCF, hoverCF = ChunkyUI.attachHudIcon3D(
-			pCard,
-			pDef.icon3D,
-			UDim2.fromOffset(52, 52),
-			UDim2.new(0, 8, 0.5, 0),
-			Vector2.new(0, 0.5),
-			28
-		)
-
-		local pNameLbl = ChunkyUI.createLabel({
-			name = "PName",
-			text = string.format("%s (x%d)", pDef.displayName, owned),
-			size = UDim2.new(1, -156, 0, 22),
-			position = UDim2.fromOffset(64, 14),
-			textColor = if owned > 0 then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(196, 210, 228),
-			textSize = 14,
-			font = Palette.Fonts.Body,
-			xAlign = Enum.TextXAlignment.Left,
-			parent = pCard,
-			zIndex = 29,
-			stroke = true,
-		})
-		pNameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-
-		local subColor = if pDef.id == "MegaLuckPotion" then Color3.fromRGB(246, 206, 108) else Color3.fromRGB(88, 232, 168)
-		ChunkyUI.createLabel({
-			name = "PSub",
-			text = string.format("%s • %dm%s", pDef.shortLabel, math.floor(pDef.durationSeconds / 60), if boostActive then " (+)" else ""),
-			size = UDim2.new(1, -156, 0, 18),
-			position = UDim2.fromOffset(64, 38),
-			textColor = subColor,
-			textSize = 12,
-			font = Palette.Fonts.Body,
-			xAlign = Enum.TextXAlignment.Left,
-			parent = pCard,
-			zIndex = 29,
-			stroke = true,
-		})
-
-		if owned > 0 then
-			local drinkBtn = ChunkyUI.createActionButton({
-				name = "DrinkBtn",
-				text = "DRINK",
-				variant = if pDef.id == "MegaLuckPotion" then "Gold" else "Primary",
-				size = UDim2.fromOffset(82, 34),
-				position = UDim2.new(1, -10, 0.5, 0),
-				anchorPoint = Vector2.new(1, 0.5),
-				textSize = 12,
-				parent = pCard,
-				zIndex = 30,
-				onClick = function()
-					tryFireAction(function()
-						Net.get("UsePotion"):FireServer(pDef.id)
-					end)
-				end,
-			})
-			if iconCam and restCF and hoverCF then
-				drinkBtn.MouseEnter:Connect(function()
-					TweenService:Create(iconCam, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { CFrame = hoverCF }):Play()
-				end)
-				drinkBtn.MouseLeave:Connect(function()
-					TweenService:Create(iconCam, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CFrame = restCF }):Play()
-				end)
-			end
-		else
-			createStaticStatusPill(
-				pCard,
-				"NONE",
-				Color3.fromRGB(54, 64, 82),
-				M.CardBorder,
-				M.MutedSlate,
-				UDim2.fromOffset(82, 34),
-				UDim2.new(1, -10, 0.5, 0),
-				Vector2.new(1, 0.5),
-				12,
-				29
-			)
-		end
-	end
 end
 
 function DailyRewardController.mount(menusGui: ScreenGui)
@@ -606,13 +480,13 @@ function DailyRewardController.mount(menusGui: ScreenGui)
 
 	panelHandle = SidePanel.create({
 		menuId = "Daily",
-		title = "DAILY REWARDS & POTIONS",
+		title = "DAILY REWARDS",
 		headerColor = Palette.Colors.HeaderGreen,
 		parent = menusGui,
 		layout = "Center",
 		theme = "WoodBrass",
 		maxWidth = 716,
-		maxHeight = 560,
+		maxHeight = 468,
 		icon3D = "DailyGiftBox",
 		headerBadgeText = "Harbor Pier • Daily Check-In",
 	})
@@ -675,76 +549,21 @@ function DailyRewardController.mount(menusGui: ScreenGui)
 	gridHolder.ZIndex = 26
 	gridHolder.Parent = bodyWrap
 
-	-- 3. Bottom Potions Section Header + Live Boost Pill
-	local potionHeaderRow = Instance.new("Frame")
-	potionHeaderRow.Name = "PotionHeaderRow"
-	potionHeaderRow.Size = UDim2.new(1, 0, 0, 24)
-	potionHeaderRow.Position = UDim2.fromOffset(0, 364)
-	potionHeaderRow.BackgroundTransparency = 1
-	potionHeaderRow.ZIndex = 27
-	potionHeaderRow.Parent = bodyWrap
-
-	ChunkyUI.attachHudIcon3D(
-		potionHeaderRow,
-		"LuckPotionFlask",
-		UDim2.fromOffset(20, 20),
-		UDim2.new(0, 2, 0.5, 0),
-		Vector2.new(0, 0.5),
-		28
-	)
-
-	ChunkyUI.createLabel({
-		name = "PotionHeader",
-		text = "MY LUCK POTIONS",
-		size = UDim2.fromOffset(146, 22),
-		position = UDim2.fromOffset(26, 1),
-		textColor = Color3.fromRGB(120, 226, 255),
-		textSize = 13,
-		font = Palette.Fonts.Heading,
-		xAlign = Enum.TextXAlignment.Left,
-		parent = potionHeaderRow,
-		zIndex = 28,
-		stroke = true,
-	})
-
-	ChunkyUI.createLabel({
-		name = "PotionSub",
-		text = "(Drink anytime for timed Fishing Luck!)",
-		size = UDim2.new(1, -310, 0, 22),
-		position = UDim2.fromOffset(172, 1),
-		textColor = M.MutedSlate,
-		textSize = 11,
-		font = Palette.Fonts.Body,
-		xAlign = Enum.TextXAlignment.Left,
-		parent = potionHeaderRow,
-		zIndex = 28,
-		stroke = true,
-	})
-
-	activeBoostLbl = ChunkyUI.createLabel({
-		name = "ActiveBoostTimer",
-		text = "",
-		size = UDim2.fromOffset(140, 22),
-		position = UDim2.new(1, -2, 0, 1),
-		anchorPoint = Vector2.new(1, 0),
-		textColor = Color3.fromRGB(102, 248, 168),
+	-- 3. Compact Footer Tip (Potions live cleanly in Inventory -> Items!)
+	local footerTip = ChunkyUI.createLabel({
+		name = "ItemsPotionHint",
+		text = "🧪 Tip: Drink claimed Luck Potions anytime from Inventory → Items (2nd tab)!",
+		size = UDim2.new(1, 0, 0, 22),
+		position = UDim2.fromOffset(0, 360),
+		textColor = Color3.fromRGB(162, 224, 248),
 		textSize = 12,
-		font = Palette.Fonts.Heading,
-		xAlign = Enum.TextXAlignment.Right,
-		parent = potionHeaderRow,
+		font = Palette.Fonts.Body,
+		xAlign = Enum.TextXAlignment.Center,
+		parent = bodyWrap,
 		zIndex = 28,
 		stroke = true,
 	})
-	activeBoostLbl.Visible = false
-
-	-- 4. Potions Shelf (2 side-by-side cards)
-	potionsHolder = Instance.new("Frame")
-	potionsHolder.Name = "PotionsShelf"
-	potionsHolder.Size = UDim2.new(1, 0, 0, 72)
-	potionsHolder.Position = UDim2.fromOffset(0, 392)
-	potionsHolder.BackgroundTransparency = 1
-	potionsHolder.ZIndex = 26
-	potionsHolder.Parent = bodyWrap
+	footerTip.TextTruncate = Enum.TextTruncate.AtEnd
 
 	local function isAutoPopupBlocked(): boolean
 		if LoadingScreenController.isVisible() then
@@ -834,14 +653,14 @@ function DailyRewardController.mount(menusGui: ScreenGui)
 		evaluateAutoPopup(st)
 	end)
 
-	-- Lightweight 1Hz countdown update (never destroys/recreates ViewportFrames unless claimable/boost state flips!)
+	-- Lightweight 1Hz countdown update (never destroys/recreates ViewportFrames unless claimable state flips!)
 	task.spawn(function()
 		while true do
 			task.wait(1)
 			if UIState.isMenuOpen("Daily") then
 				local st = State.get()
-				local canClaim, boostActive = updateCountdownText(st)
-				if canClaim ~= lastKnownCanClaim or boostActive ~= lastKnownBoostActive then
+				local canClaim = updateCountdownText(st)
+				if canClaim ~= lastKnownCanClaim then
 					rebuild(st)
 				end
 			end

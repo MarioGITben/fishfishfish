@@ -79,6 +79,8 @@ Progression.Gates = {
 	RodUpgradeLevel = { [2] = 5, [3] = 12, [4] = 20, [5] = 30 }, -- by TARGET upgrade level
 	Zone = { MythicZone = 25 },
 	Automation = { AutoStock = 8, AutoCollectCash = 12 },
+	Bait = { PierWorms = 1, GlowingShrimp = 10, SpicedSquid = 16, GoldenLure = 24, LeviathanChum = 32 },
+	Potion = { LuckPotion = 1, MegaLuckPotion = 12, SovereignLuckElixir = 22, AbyssalMythicElixir = 32 },
 } :: { [string]: { [any]: number } }
 
 -- Waiting-time knobs
@@ -147,6 +149,10 @@ function Progression.getRequiredLevel(category: string, key: any): number
 		v = g.Zone[key]
 	elseif category == "Automation" then
 		v = g.Automation[key]
+	elseif category == "Bait" then
+		v = if g.Bait then g.Bait[key] else nil
+	elseif category == "Potion" then
+		v = if g.Potion then g.Potion[key] else nil
 	end
 	return math.max(1, v or 1)
 end
@@ -238,6 +244,20 @@ function Progression.getUnlocksAtLevel(level: number): { string }
 		end
 		if g.Automation.AutoCollectCash == level then
 			table.insert(out, "💰 Auto-Collect Passes (Quartermaster)")
+		end
+	end
+	if g.Bait then
+		for id, lv in pairs(g.Bait) do
+			if lv == level and level > 1 then
+				table.insert(out, prettify(id) .. " Bait")
+			end
+		end
+	end
+	if g.Potion then
+		for id, lv in pairs(g.Potion) do
+			if lv == level and level > 1 then
+				table.insert(out, prettify(id))
+			end
 		end
 	end
 	table.sort(out)

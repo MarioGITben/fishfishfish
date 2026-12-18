@@ -22,6 +22,7 @@ local PropKit = require(PropModels:WaitForChild("PropKit"))
 local StorageChestModel = require(PropModels:WaitForChild("StorageChest"))
 local HarborBucketModel = require(PropModels:WaitForChild("HarborBucket"))
 local AquariumTankModel = require(PropModels:WaitForChild("AquariumTank"))
+local BaitPotionStallModel = require(PropModels:WaitForChild("BaitPotionStall"))
 
 local HarborPropBuilder = {}
 
@@ -1581,6 +1582,10 @@ function HarborPropBuilder.buildGhostCourierBoat(spawnCF: CFrame): {
 		mistEmitter = mist,
 		parts = partsList,
 	}
+end
+
+function HarborPropBuilder.buildBaitPotionStall(spec: BaitPotionStallModel.BaitStallSpec): BaitPotionStallModel.BuiltBaitStall
+	return BaitPotionStallModel.build(spec)
 end
 
 return HarborPropBuilder

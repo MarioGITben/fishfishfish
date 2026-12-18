@@ -284,12 +284,16 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 
 	local rodLevel = DataService.getRodLevel(data, data.equippedRod)
 	local rodStats = RodsConfig.getRodStats(data.equippedRod, rodLevel)
+	local castBait = DataService.getActiveBait(data)
+	local baitBiteMult = if castBait then math.clamp(castBait.biteSpeedMult, 0.5, 1.0) else 1.0
 	local isFirstCatch = (data.stats.totalCatches == 0)
 
 	local gen = nextGeneration(player)
 	local token = HttpService:GenerateGUID(false)
 	local weatherSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
-	local biteDelay = if isFirstCatch then 1.5 else rng:NextNumber(rodStats.biteMin, rodStats.biteMax) * weatherSpec.biteSpeedMult
+	local effBiteMin = math.max(Progression.Wait.BiteDelayFloorMin, rodStats.biteMin * baitBiteMult)
+	local effBiteMax = math.max(Progression.Wait.BiteDelayFloorMax, rodStats.biteMax * baitBiteMult)
+	local biteDelay = if isFirstCatch then 1.5 else rng:NextNumber(effBiteMin, effBiteMax) * weatherSpec.biteSpeedMult
 	local biteWindow = if isFirstCatch then BITE_WINDOW_FIRST_CATCH else BITE_WINDOW_NORMAL
 
 	local state: CastState = {
@@ -354,9 +358,18 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 			local liveLvl = DataService.getRodLevel(liveData, liveData.equippedRod)
 			local liveStats = RodsConfig.getRodStats(liveData.equippedRod, liveLvl)
 			local weatherSpec = WeatherConfig.getSpec(tostring(workspace:GetAttribute("WeatherId") or "Clear"))
-			local effectiveLuck = liveStats.luck + DataService.getActiveLuckBonus(liveData) + weatherSpec.luckBonus
-			local mutMult = liveStats.mutationMultiplier
-			local extraPearlChance = liveStats.pearlChanceBonus
+			local potLuck, potMutMult, potGiantMult = DataService.getActivePotionModifiers(liveData)
+			local activeBait = DataService.getActiveBait(liveData)
+			local baitLuck = if activeBait then activeBait.luckBonus else 0
+			local baitMutMult = if activeBait then math.max(1.0, activeBait.mutationMultiplier) else 1.0
+			local baitPearlBonus = if activeBait then math.max(0, activeBait.pearlChanceBonus) else 0
+			local baitHoldBonus = if activeBait then math.max(0, activeBait.holdChanceBonus) else 0
+			local baitGiantMult = if activeBait then math.max(1.0, activeBait.giantChanceMult) else 1.0
+
+			local effectiveLuck = liveStats.luck + potLuck + baitLuck + weatherSpec.luckBonus
+			local mutMult = math.min(BaitConfig.MaxMutationMultiplier or 4.5, liveStats.mutationMultiplier * potMutMult * baitMutMult)
+			local extraPearlChance = liveStats.pearlChanceBonus + baitPearlBonus
+			local giantChanceMult = potGiantMult * baitGiantMult
 			local valueMult = 1.0
 			local legendaryBoost = 1.0
 
@@ -392,6 +405,7 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				rareBoost = rareBoost,
 				legendaryBoost = legendaryBoost,
 				allowGiants = true, -- Epic+ Giant size roll applies to Rod catches only
+				giantChanceMultiplier = giantChanceMult,
 			})
 			if valueMult > 1.0 then
 				roll.value = math.max(1, math.floor(roll.value * valueMult + 0.5))
@@ -431,8 +445,30 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 				end
 			end
 
+			-- Fair Bait Consumption: consume 1 Bait strictly after the fish bites & passes the Catch Filter!
+			if activeBait and not current.isFirstCatch then
+				local remQty = math.max(0, math.floor(tonumber(liveData.bait and liveData.bait[activeBait.id]) or 0) - 1)
+				if type(liveData.bait) ~= "table" then
+					liveData.bait = {}
+				end
+				if remQty > 0 then
+					liveData.bait[activeBait.id] = remQty
+				else
+					liveData.bait[activeBait.id] = nil
+					liveData.equippedBait = nil
+					Net.get("UpgradeFeedback"):FireClient(player, {
+						category = "BaitEmpty",
+						itemId = activeBait.id,
+						displayName = string.format("Out of %s! Restock at %s.", activeBait.displayName, activeBait.restockHint),
+						silent = true,
+					})
+				end
+				DataService.syncClient(player)
+			end
+
 			local giantTier = if roll.sizeTier then SizeTiers.ById[roll.sizeTier] else nil
 			local challenge = RodsConfig.getCatchChallenge(roll.rarity, liveData.equippedRod, liveLvl, current.isFirstCatch, giantTier)
+			local effectiveHold = math.clamp(challenge.holdChance + baitHoldBonus, 0.15, 0.98)
 			local effectiveAutoInterval = RodsConfig.getAutoFishReelInterval(liveData.equippedRod, liveLvl)
 			current.phase = "Biting"
 			local biteNow = os.clock()
@@ -447,7 +483,7 @@ function FishingService.handleCast(player: Player, aimedPos: any?)
 			current.lastProgressTick = biteNow
 			current.manualStreak = 0
 			current.lastManualTapAt = 0
-			current.holdChance = challenge.holdChance
+			current.holdChance = effectiveHold
 			current.thrashPeriod = challenge.thrashPeriod
 			current.thrashDuration = challenge.thrashDuration
 			current.thrashMult = challenge.thrashMult

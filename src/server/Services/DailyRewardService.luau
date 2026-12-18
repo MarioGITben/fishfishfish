@@ -118,6 +118,43 @@ function DailyRewardService.claimDaily(player: Player): (boolean, string)
 	return true, "Claimed Day " .. tostring(nextDay)
 end
 
+-- Pure testable helper: resolves potion stacking with anti-exploit weaker-tier guard & 60m duration cap
+function DailyRewardService.resolvePotionActivation(
+	curBoost: DataService.ActiveLuckBoost?,
+	pDef: DailyRewardsConfig.PotionDef,
+	now: number
+): (boolean, DataService.ActiveLuckBoost?, string?)
+	local maxDur = DailyRewardsConfig.MaxActiveDurationSeconds or 3600
+	local maxExpires = now + maxDur
+	local newExpires = math.min(maxExpires, now + pDef.durationSeconds)
+	local newBonus = pDef.luckBonus
+	local newLabel = pDef.shortLabel
+	local newPotionId = pDef.id
+	local newMutMult = math.max(1.0, pDef.mutationMultiplier or 1.0)
+	local newGiantMult = math.max(1.0, pDef.giantChanceMult or 1.0)
+
+	if type(curBoost) == "table" and (tonumber(curBoost.expiresAt) or 0) > now then
+		local curBonus = tonumber(curBoost.bonus) or 0
+		if curBonus > (pDef.luckBonus + 0.001) then
+			return false, nil, string.format(
+				"A stronger %s boost is already active! Wait for it to expire before drinking %s.",
+				tostring(curBoost.label or "Luck"),
+				pDef.displayName
+			)
+		end
+		newExpires = math.min(maxExpires, math.floor(tonumber(curBoost.expiresAt) or now) + pDef.durationSeconds)
+	end
+
+	return true, {
+		potionId = newPotionId,
+		label = newLabel,
+		bonus = newBonus,
+		mutationMultiplier = newMutMult,
+		giantChanceMult = newGiantMult,
+		expiresAt = newExpires,
+	}, nil
+end
+
 function DailyRewardService.usePotion(player: Player, potionId: any): (boolean, string)
 	if type(potionId) ~= "string" then
 		return false, "Invalid potion"
@@ -135,35 +172,23 @@ function DailyRewardService.usePotion(player: Player, potionId: any): (boolean, 
 	if owned <= 0 then
 		Net.get("ActionError"):FireClient(player, {
 			code = "NoPotion",
-			message = "You don't have any " .. pDef.displayName .. "s! Claim Daily Rewards to earn more.",
+			message = "You don't have any " .. pDef.displayName .. "s! Buy more at Trading Island or Messina Town, or claim Daily Rewards.",
 		})
 		return false, "No potion owned"
 	end
 
-	data.potions[pDef.id] = owned - 1
 	local now = os.time()
-	local curBoost = data.activeLuckBoost
-	local newExpires = now + pDef.durationSeconds
-	local newBonus = pDef.luckBonus
-	local newLabel = pDef.shortLabel
-	local newPotionId = pDef.id
-
-	-- Extend remaining duration cleanly if a boost is already active (keeping the stronger bonus!)
-	if type(curBoost) == "table" and (tonumber(curBoost.expiresAt) or 0) > now then
-		newExpires = curBoost.expiresAt + pDef.durationSeconds
-		if (tonumber(curBoost.bonus) or 0) > newBonus then
-			newBonus = curBoost.bonus
-			newLabel = curBoost.label
-			newPotionId = curBoost.potionId
-		end
+	local ok, nextBoost, blockMsg = DailyRewardService.resolvePotionActivation(data.activeLuckBoost, pDef, now)
+	if not ok or not nextBoost then
+		Net.get("ActionError"):FireClient(player, {
+			code = "StrongerPotionActive",
+			message = blockMsg or "A stronger Luck Elixir is already active!",
+		})
+		return false, blockMsg or "Stronger potion active"
 	end
 
-	data.activeLuckBoost = {
-		potionId = newPotionId,
-		label = newLabel,
-		bonus = newBonus,
-		expiresAt = newExpires,
-	}
+	data.potions[pDef.id] = owned - 1
+	data.activeLuckBoost = nextBoost
 
 	DataService.syncClient(player)
 	DataService.saveNow(player)
@@ -171,7 +196,7 @@ function DailyRewardService.usePotion(player: Player, potionId: any): (boolean, 
 	Net.get("UpgradeFeedback"):FireClient(player, {
 		category = "Potion",
 		itemId = pDef.id,
-		displayName = string.format("%s %s active! (%s)", pDef.icon, pDef.displayName, newLabel),
+		displayName = string.format("%s %s active! (%s)", pDef.icon, pDef.displayName, nextBoost.label),
 	})
 	return true, "Activated " .. pDef.id
 end

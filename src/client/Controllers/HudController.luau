@@ -27,6 +27,7 @@ local BagsConfig = require(Shared.Config.Bags)
 local NetsConfig = require(Shared.Config.Nets)
 local BoatsConfig = require(Shared.Config.Boats)
 local BaitConfig = require(Shared.Config.Bait)
+local DailyRewardsConfig = require(Shared.Config.DailyRewards)
 local MonetizationConfig = require(Shared.Config.Monetization)
 local HarborConfig = require(Shared.Config.Harbor)
 local FishConfig = require(Shared.Config.Fish)
@@ -63,6 +64,7 @@ local TeleportController = require(script.Parent.TeleportController)
 local ShipwrightController = require(script.Parent.ShipwrightController)
 local CatchFilterController = require(script.Parent.CatchFilterController)
 local ShopController = require(script.Parent.ShopController)
+local BaitShopController = require(script.Parent.BaitShopController)
 
 local HudController = {}
 
@@ -93,6 +95,8 @@ local pearlsPill: Frame
 local pearlsLabel: TextLabel
 local potionPill: Frame
 local potionLabel: TextLabel
+local baitPill: Frame
+local baitLabel: TextLabel
 local weatherChipBtn: TextButton
 local tideChipBtn: TextButton
 local menuBtn: TextButton
@@ -4151,6 +4155,11 @@ local function wirePrompt(prompt: ProximityPrompt)
 		prompt.Triggered:Connect(function()
 			HudController.openShop(nil, false)
 		end)
+	elseif prompt.Name == "BaitPotionShopPrompt" then
+		prompt.Triggered:Connect(function()
+			local storeId = prompt:GetAttribute("StoreId")
+			BaitShopController.open(if type(storeId) == "string" then storeId else nil, "Bait")
+		end)
 	elseif prompt.Name == "BagMerchantPrompt" then
 		prompt.Triggered:Connect(function()
 			HudController.openShop("Bags", true)
@@ -4658,10 +4667,52 @@ function HudController.Init()
 	})
 	offlineCapChipBtn.LayoutOrder = 1
 
+	-- Live Active Bait HUD Pill (shown only while a Bait is equipped; click opens Inventory -> Items!)
+	baitPill = ChunkyUI.createGlassPill({
+		name = "BaitPill",
+		size = UDim2.fromOffset(132, 34),
+		position = UDim2.new(0, 0, 0, 0),
+		bgColor = G.CashBg,
+		bgTransparency = 0.14,
+		borderColor = Palette.HarborModal.BrassGold,
+		borderThickness = 1.6,
+		cornerRadius = G.RadiusPill,
+		parent = topRightBar,
+		zIndex = 10,
+	})
+	baitPill.LayoutOrder = -1
+	baitPill.Visible = false
+
+	baitLabel = ChunkyUI.createLabel({
+		name = "BaitText",
+		text = "🪱 Bait ×0",
+		size = UDim2.new(1, -10, 1, 0),
+		position = UDim2.new(0, 5, 0, 0),
+		textColor = Color3.fromRGB(255, 228, 146),
+		textSize = 12,
+		font = Palette.Fonts.Body,
+		parent = baitPill,
+		zIndex = 12,
+		stroke = true,
+	})
+	baitLabel.TextTruncate = Enum.TextTruncate.AtEnd
+
+	local baitClick = Instance.new("TextButton")
+	baitClick.Name = "BaitClick"
+	baitClick.Size = UDim2.fromScale(1, 1)
+	baitClick.BackgroundTransparency = 1
+	baitClick.Text = ""
+	baitClick.ZIndex = 13
+	baitClick.Parent = baitPill
+	baitClick.Activated:Connect(function()
+		EffectsController.playSound("UiClick")
+		BagController.openToTab("Items")
+	end)
+
 	-- Live Active Luck Potion Countdown Pill (auto-shown left of OfflineCapChip while a Luck Potion is active!)
 	potionPill = ChunkyUI.createGlassPill({
 		name = "PotionPill",
-		size = UDim2.fromOffset(122, 34),
+		size = UDim2.fromOffset(132, 34),
 		position = UDim2.new(0, 0, 0, 0),
 		bgColor = G.CashBg,
 		bgTransparency = 0.14,
@@ -4686,6 +4737,19 @@ function HudController.Init()
 		zIndex = 12,
 		stroke = true,
 	})
+	potionLabel.TextTruncate = Enum.TextTruncate.AtEnd
+
+	local potionClick = Instance.new("TextButton")
+	potionClick.Name = "PotionClick"
+	potionClick.Size = UDim2.fromScale(1, 1)
+	potionClick.BackgroundTransparency = 1
+	potionClick.Text = ""
+	potionClick.ZIndex = 13
+	potionClick.Parent = potionPill
+	potionClick.Activated:Connect(function()
+		EffectsController.playSound("UiClick")
+		BagController.openToTab("Items")
+	end)
 
 	-- MOBILE LEFT-EDGE POP-OUT MENU TAB (Stepped-Pixel Wood-and-Brass Chrome + 3-bar custom pixel hamburger)
 	menuBtn = Instance.new("TextButton")
@@ -5566,6 +5630,7 @@ function HudController.Init()
 	menusGui.Parent = playerGui
 
 	ShopController.mount(menusGui)
+	BaitShopController.mount(menusGui)
 	buildMissionsPanel()
 	buildSettingsSidePanel()
 	buildOfflineOverlay()
@@ -6080,13 +6145,30 @@ function HudController.Init()
 					mergeKey = "AutoCollectExpired",
 				})
 			end
+			local st = State.get()
+			if baitPill and baitLabel then
+				local eqId = if type(st.equippedBait) == "string" then st.equippedBait else nil
+				local bDef = if eqId then BaitConfig.ById[eqId] else nil
+				local bQty = if bDef and type(st.bait) == "table" then math.max(0, math.floor(tonumber(st.bait[bDef.id]) or 0)) else 0
+				if bDef and bQty > 0 then
+					baitPill.Visible = true
+					baitLabel.Text = string.format("🪱 %s ×%d", bDef.shortName, bQty)
+					baitLabel.TextColor3 = bDef.accentColor or Color3.fromRGB(255, 228, 146)
+				else
+					baitPill.Visible = false
+				end
+			end
 			if potionPill and potionLabel then
-				local st = State.get()
 				local boost = st.activeLuckBoost
 				local rem = if type(boost) == "table" then math.floor((tonumber(boost.expiresAt) or 0) - nowSec) else 0
 				if rem > 0 then
 					potionPill.Visible = true
-					potionLabel.Text = string.format("🧪 %s %d:%02d", tostring(boost.label or "+Luck"), math.floor(rem / 60), rem % 60)
+					local pDef = if type(boost.potionId) == "string" then DailyRewardsConfig.PotionById[boost.potionId] else nil
+					local pIcon = if pDef then pDef.icon else "🧪"
+					potionLabel.Text = string.format("%s %s %d:%02d", pIcon, tostring(boost.label or "+Luck"), math.floor(rem / 60), rem % 60)
+					if pDef then
+						potionLabel.TextColor3 = pDef.color
+					end
 				else
 					potionPill.Visible = false
 				end
