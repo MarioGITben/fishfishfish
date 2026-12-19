@@ -598,9 +598,205 @@ local function playCannibalEvent(payload: any)
 	end)
 end
 
+local VAULT_FX_TEX = {
+	SwirlVortexRing = "rbxassetid://12386390257",
+	BubbleRing = "rbxassetid://86803327592449",
+	DiamondSparkle = "rbxasset://textures/particles/sparkles_main.dds",
+}
+
+local chestLidOpenGen: { [Model]: number } = {}
+
+local function playVaultChestCelebration(chestModel: Model?, fallbackPos: Vector3?, mazeId: string)
+	local isVolc = (mazeId == "Volcano")
+	local glowCol = if isVolc then Color3.fromRGB(255, 132, 38) else Color3.fromRGB(72, 242, 255)
+	local goldCol = Color3.fromRGB(255, 218, 76)
+	local perf = getPerfTier()
+
+	EffectsController.playSound("CashRegister")
+	local pos = if chestModel and chestModel.PrimaryPart then chestModel.PrimaryPart.Position else fallbackPos
+	if pos then
+		local host = Instance.new("Part")
+		host.Name = "VaultClaimFountainVfx"
+		host.Anchored = true
+		host.CanCollide = false
+		host.CanQuery = false
+		host.CanTouch = false
+		host.CastShadow = false
+		host.Transparency = 1
+		host.Size = Vector3.new(0.4, 0.4, 0.4)
+		host.CFrame = CFrame.new(pos + Vector3.new(0, 1.35, 0))
+		host.Parent = workspace
+
+		local ring = Instance.new("ParticleEmitter")
+		ring.Texture = VAULT_FX_TEX.SwirlVortexRing
+		ring.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
+		ring.EmissionDirection = Enum.NormalId.Top
+		ring.Color = ColorSequence.new(Color3.fromRGB(255, 255, 240), glowCol)
+		ring.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.5), NumberSequenceKeypoint.new(1, 7.2) })
+		ring.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.12), NumberSequenceKeypoint.new(1, 1) })
+		ring.Lifetime = NumberRange.new(0.55, 0.65)
+		ring.Speed = NumberRange.new(1.5, 2.2)
+		ring.RotSpeed = NumberRange.new(180, 240)
+		ring.LightEmission = 1
+		ring.Rate = 0
+		ring.Parent = host
+		ring:Emit(if perf >= 3 then 1 else 2)
+
+		local fountain = Instance.new("ParticleEmitter")
+		fountain.Texture = VAULT_FX_TEX.DiamondSparkle
+		fountain.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+			ColorSequenceKeypoint.new(0.45, goldCol),
+			ColorSequenceKeypoint.new(1, glowCol),
+		})
+		fountain.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.25),
+			NumberSequenceKeypoint.new(0.35, 0.58),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		fountain.Lifetime = NumberRange.new(0.7, 1.3)
+		fountain.Speed = NumberRange.new(9, 18)
+		fountain.Drag = 2.6
+		fountain.Acceleration = Vector3.new(0, -14, 0)
+		fountain.RotSpeed = NumberRange.new(-180, 180)
+		fountain.SpreadAngle = Vector2.new(42, 42)
+		fountain.EmissionDirection = Enum.NormalId.Top
+		fountain.LightEmission = 1
+		fountain.Rate = 0
+		fountain.Parent = host
+		fountain:Emit(if perf >= 3 then 10 elseif perf == 2 then 22 else 38)
+
+		task.delay(1.8, function()
+			if host.Parent then host:Destroy() end
+		end)
+	end
+
+	-- Smoothly swing the hinged ChestLidModel open +65 deg (revealing treasure pile), hold 5.5s, then gently close!
+	local lidModel = if chestModel then chestModel:FindFirstChild("ChestLidModel") else nil
+	if lidModel and lidModel:IsA("Model") then
+		local closedAttr = lidModel:GetAttribute("ClosedPivotCF")
+		if typeof(closedAttr) == "CFrame" then
+			local closedCF = closedAttr :: CFrame
+			local nextGen = (chestLidOpenGen[lidModel] or 0) + 1
+			chestLidOpenGen[lidModel] = nextGen
+			task.spawn(function()
+				local openDur = 0.42
+				local t0 = os.clock()
+				while lidModel.Parent and chestLidOpenGen[lidModel] == nextGen do
+					local a = math.clamp((os.clock() - t0) / openDur, 0, 1)
+					-- Overshoot spring bounce easing
+					local ease = 1 - ((1 - a) ^ 3) + math.sin(a * math.pi) * 0.12 * (1 - a)
+					lidModel:PivotTo(closedCF * CFrame.Angles(math.rad(65 * ease), 0, 0))
+					if a >= 1 then break end
+					RunService.Heartbeat:Wait()
+				end
+				task.wait(5.5)
+				if not lidModel.Parent or chestLidOpenGen[lidModel] ~= nextGen then return end
+				local closeDur = 0.50
+				local t1 = os.clock()
+				while lidModel.Parent and chestLidOpenGen[lidModel] == nextGen do
+					local a = math.clamp((os.clock() - t1) / closeDur, 0, 1)
+					local ease = 1 - (1 - a) * (1 - a)
+					lidModel:PivotTo(closedCF * CFrame.Angles(math.rad(65 * (1 - ease)), 0, 0))
+					if a >= 1 then break end
+					RunService.Heartbeat:Wait()
+				end
+				if lidModel.Parent and chestLidOpenGen[lidModel] == nextGen then
+					lidModel:PivotTo(closedCF)
+				end
+			end)
+		end
+	end
+end
+
+local function playPortalReturnArrival(mazeId: string, toPos: Vector3?)
+	local isVolc = (mazeId == "Volcano")
+	EffectsController.playSound("TeleportWhoosh")
+	ToastQueue.push({
+		text = if isVolc
+			then "🔥 The Volcano Return Portal warps you back to Stromboli's framed entrance!"
+			else "✨ The Atlantean Return Portal returns you to Capo Peloro's entrance!",
+		color = if isVolc then Palette.Colors.HarborBrass else Palette.Colors.HeaderSky,
+		duration = 3.5,
+		channel = "Center",
+	})
+
+	local pos = toPos
+	if not pos and localPlayer and localPlayer.Character then
+		local hrp = localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if hrp then pos = hrp.Position end
+	end
+	if not pos then return end
+
+	local perf = getPerfTier()
+	local runeCol = if isVolc then Color3.fromRGB(255, 132, 38) else Color3.fromRGB(72, 242, 255)
+	local host = Instance.new("Part")
+	host.Name = "PortalArrivalRingVfx"
+	host.Anchored = true
+	host.CanCollide = false
+	host.CanQuery = false
+	host.CanTouch = false
+	host.CastShadow = false
+	host.Transparency = 1
+	host.Size = Vector3.new(0.4, 0.4, 0.4)
+	host.CFrame = CFrame.new(pos)
+	host.Parent = workspace
+
+	local ring = Instance.new("ParticleEmitter")
+	ring.Texture = VAULT_FX_TEX.SwirlVortexRing
+	ring.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
+	ring.EmissionDirection = Enum.NormalId.Top
+	ring.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), runeCol)
+	ring.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.0), NumberSequenceKeypoint.new(1, 8.6) })
+	ring.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.10), NumberSequenceKeypoint.new(1, 1) })
+	ring.Lifetime = NumberRange.new(0.50, 0.60)
+	ring.Speed = NumberRange.new(0.4, 0.8)
+	ring.RotSpeed = NumberRange.new(200, 260)
+	ring.LightEmission = 1
+	ring.Rate = 0
+	ring.Parent = host
+	ring:Emit(if perf >= 3 then 1 else 2)
+
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Texture = VAULT_FX_TEX.DiamondSparkle
+	sparks.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), runeCol)
+	sparks.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 0) })
+	sparks.Lifetime = NumberRange.new(0.45, 0.85)
+	sparks.Speed = NumberRange.new(5, 12)
+	sparks.Drag = 3.2
+	sparks.SpreadAngle = Vector2.new(180, 180)
+	sparks.LightEmission = 1
+	sparks.Rate = 0
+	sparks.Parent = host
+	sparks:Emit(if perf >= 3 then 6 elseif perf == 2 then 14 else 24)
+
+	task.delay(1.2, function()
+		if host.Parent then host:Destroy() end
+	end)
+end
+
 local function playNpcMazeEvent(payload: any)
 	if type(payload) ~= "table" then return end
-	if payload.kind == "PatrolAggro" then
+	if payload.kind == "VaultChestOpen" then
+		local mId = tostring(payload.mazeId or "Mountain")
+		local cm = if typeof(payload.chestModel) == "Instance" and payload.chestModel:IsA("Model") then payload.chestModel else nil
+		if not cm then
+			-- StreamingEnabled fallback: resolve VaultChest deterministically by mazeId!
+			local messina = workspace:FindFirstChild("MessinaStraitsZone")
+			local targetName = if mId == "Volcano" then "VolcanoVaultChest" else "MountainVaultChest"
+			local found = if messina then messina:FindFirstChild(targetName, true) else nil
+			if found and found:IsA("Model") then
+				cm = found
+			end
+		end
+		local pos = if typeof(payload.pos) == "Vector3" then payload.pos else nil
+		playVaultChestCelebration(cm, pos, mId)
+		return
+	elseif payload.kind == "PortalReturnConfirmed" then
+		local toPos = if typeof(payload.toPos) == "Vector3" then payload.toPos else nil
+		playPortalReturnArrival(tostring(payload.mazeId or "Mountain"), toPos)
+		return
+	elseif payload.kind == "PatrolAggro" then
 		EffectsController.playSound("Chomp")
 		ToastQueue.push({ text = "⚠️ Castaway spotted you — RUN!", color = Palette.Colors.DangerAlert, duration = 1.6, channel = "Center" })
 		return
@@ -1568,7 +1764,162 @@ function MazeController.Init()
 		task.delay(0.35, applyPerPlayerDoors)
 	end)
 
-	-- Cavern atmosphere detection + MazeLight culling + Client Trap Motion + Frost Physics
+	-- Zero-allocation event-tracked sets for MazeLight culling & Vault Sanctuary animations (StreamingEnabled-safe)!
+	local mazeLightSet: { [PointLight]: string } = {}
+	local mazeAmbientEmitterSet: { [ParticleEmitter]: { mazeId: string, baseRate: number, tier: number } } = {}
+	local vaultPedestalSet: { [Model]: { mazeId: string, targetName: string, relic: Model?, baseCF: CFrame?, spinAnchor: Vector3?, halo: ParticleEmitter?, motes: ParticleEmitter?, conn: RBXScriptConnection? } } = {}
+	local vaultPortalSet: { [Model]: { mazeId: string, core: BasePart?, emitters: { { em: ParticleEmitter, baseRate: number, tier: number } }, seenEm: { [ParticleEmitter]: boolean }, conn: RBXScriptConnection? } } = {}
+	local vaultChestSet: { [Model]: { mazeId: string, shimmer: ParticleEmitter?, conn: RBXScriptConnection? } } = {}
+
+	local function trackMazeLight(inst: Instance)
+		if inst:IsA("PointLight") then
+			mazeLightSet[inst] = tostring(inst:GetAttribute("MazeId") or "")
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("MazeLight")) do trackMazeLight(inst) end
+	CollectionService:GetInstanceAddedSignal("MazeLight"):Connect(trackMazeLight)
+	CollectionService:GetInstanceRemovedSignal("MazeLight"):Connect(function(inst)
+		if inst:IsA("PointLight") then mazeLightSet[inst] = nil end
+	end)
+
+	local function trackAmbientEmitter(inst: Instance)
+		if inst:IsA("ParticleEmitter") then
+			mazeAmbientEmitterSet[inst] = {
+				mazeId = tostring(inst:GetAttribute("MazeId") or ""),
+				baseRate = tonumber(inst:GetAttribute("BaseRate")) or inst.Rate,
+				tier = tonumber(inst:GetAttribute("VfxTier")) or 2,
+			}
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("MazeAmbientEmitter")) do trackAmbientEmitter(inst) end
+	CollectionService:GetInstanceAddedSignal("MazeAmbientEmitter"):Connect(trackAmbientEmitter)
+	CollectionService:GetInstanceRemovedSignal("MazeAmbientEmitter"):Connect(function(inst)
+		if inst:IsA("ParticleEmitter") then mazeAmbientEmitterSet[inst] = nil end
+	end)
+
+	local function bindPedestalDescendant(info: any, d: Instance)
+		if d.Name == info.targetName and d:IsA("Model") then
+			info.relic = d
+			local baseCF = d:GetAttribute("BasePivotCF")
+			local spinAnchor = d:GetAttribute("SpinAnchorPos")
+			if typeof(baseCF) == "CFrame" then info.baseCF = baseCF end
+			if typeof(spinAnchor) == "Vector3" then
+				info.spinAnchor = spinAnchor
+			elseif typeof(baseCF) == "CFrame" then
+				info.spinAnchor = (baseCF :: CFrame).Position
+			end
+		elseif d.Name == "PedestalAuraHalo" and d:IsA("ParticleEmitter") then
+			info.halo = d
+		elseif d.Name == "PedestalMotes" and d:IsA("ParticleEmitter") then
+			info.motes = d
+		end
+	end
+
+	local function trackVaultPedestal(inst: Instance)
+		if inst:IsA("Model") then
+			local prev = vaultPedestalSet[inst]
+			if prev and prev.conn then prev.conn:Disconnect() end
+			local info = {
+				mazeId = tostring(inst:GetAttribute("MazeId") or ""),
+				targetName = tostring(inst:GetAttribute("RelicTargetName") or "RelicFloatGroup"),
+				relic = nil :: Model?,
+				baseCF = nil :: CFrame?,
+				spinAnchor = nil :: Vector3?,
+				halo = nil :: ParticleEmitter?,
+				motes = nil :: ParticleEmitter?,
+				conn = nil :: RBXScriptConnection?,
+			}
+			for _, d in ipairs(inst:GetDescendants()) do
+				bindPedestalDescendant(info, d)
+			end
+			info.conn = inst.DescendantAdded:Connect(function(d)
+				bindPedestalDescendant(info, d)
+			end)
+			vaultPedestalSet[inst] = info
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("MazeVaultPedestal")) do trackVaultPedestal(inst) end
+	CollectionService:GetInstanceAddedSignal("MazeVaultPedestal"):Connect(trackVaultPedestal)
+	CollectionService:GetInstanceRemovedSignal("MazeVaultPedestal"):Connect(function(inst)
+		if inst:IsA("Model") then
+			local prev = vaultPedestalSet[inst]
+			if prev and prev.conn then prev.conn:Disconnect() end
+			vaultPedestalSet[inst] = nil
+		end
+	end)
+
+	local function bindPortalDescendant(info: any, d: Instance)
+		if d.Name == "PortalVortexCore" and d:IsA("BasePart") then
+			info.core = d
+		elseif d:IsA("ParticleEmitter") and not info.seenEm[d] then
+			info.seenEm[d] = true
+			table.insert(info.emitters, {
+				em = d,
+				baseRate = tonumber(d:GetAttribute("BaseRate")) or d.Rate,
+				tier = tonumber(d:GetAttribute("VfxTier")) or 2,
+			})
+		end
+	end
+
+	local function trackVaultPortal(inst: Instance)
+		if inst:IsA("Model") then
+			local prev = vaultPortalSet[inst]
+			if prev and prev.conn then prev.conn:Disconnect() end
+			local info = {
+				mazeId = tostring(inst:GetAttribute("MazeId") or ""),
+				core = nil :: BasePart?,
+				emitters = {} :: { { em: ParticleEmitter, baseRate: number, tier: number } },
+				seenEm = {} :: { [ParticleEmitter]: boolean },
+				conn = nil :: RBXScriptConnection?,
+			}
+			for _, d in ipairs(inst:GetDescendants()) do
+				bindPortalDescendant(info, d)
+			end
+			info.conn = inst.DescendantAdded:Connect(function(d)
+				bindPortalDescendant(info, d)
+			end)
+			vaultPortalSet[inst] = info
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("MazeVaultPortal")) do trackVaultPortal(inst) end
+	CollectionService:GetInstanceAddedSignal("MazeVaultPortal"):Connect(trackVaultPortal)
+	CollectionService:GetInstanceRemovedSignal("MazeVaultPortal"):Connect(function(inst)
+		if inst:IsA("Model") then
+			local prev = vaultPortalSet[inst]
+			if prev and prev.conn then prev.conn:Disconnect() end
+			vaultPortalSet[inst] = nil
+		end
+	end)
+
+	local function trackVaultChest(inst: Instance)
+		if inst:IsA("Model") then
+			local prev = vaultChestSet[inst]
+			if prev and prev.conn then prev.conn:Disconnect() end
+			local sh = inst:FindFirstChild("VaultChestShimmer", true)
+			local info = {
+				mazeId = tostring(inst:GetAttribute("MazeId") or ""),
+				shimmer = if sh and sh:IsA("ParticleEmitter") then sh else nil,
+				conn = nil :: RBXScriptConnection?,
+			}
+			info.conn = inst.DescendantAdded:Connect(function(d)
+				if d.Name == "VaultChestShimmer" and d:IsA("ParticleEmitter") then
+					info.shimmer = d
+				end
+			end)
+			vaultChestSet[inst] = info
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("MazeVaultChest")) do trackVaultChest(inst) end
+	CollectionService:GetInstanceAddedSignal("MazeVaultChest"):Connect(trackVaultChest)
+	CollectionService:GetInstanceRemovedSignal("MazeVaultChest"):Connect(function(inst)
+		if inst:IsA("Model") then
+			local prev = vaultChestSet[inst]
+			if prev and prev.conn then prev.conn:Disconnect() end
+			vaultChestSet[inst] = nil
+		end
+	end)
+
+	-- Cavern atmosphere detection + Zero-Alloc MazeLight culling + Client Trap & Vault Motion + Frost Physics
 	local accum = 0
 	RunService.Heartbeat:Connect(function(dt)
 		accum += dt
@@ -1625,29 +1976,116 @@ function MazeController.Init()
 			lastMazeZone = zone
 		end
 
-		-- Cull MazeLights strictly to active maze & PerfTier distance (zero work when outside mazes!)
+		-- Zero-allocation MazeLight culling strictly to active maze & PerfTier distance (zero work when outside mazes!)
 		local tier = getPerfTier()
 		local lightMaxDist = if tier == 0 then 75 elseif tier == 1 then 60 else 42
 		local trapMaxDist = if tier == 0 then 120 elseif tier == 1 then 85 else 55
 		local lpChar = if localPlayer then localPlayer.Character else nil
 		local lpHrp = if lpChar then lpChar:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		local t = workspace:GetServerTimeNow()
+		local playerPos = if lpHrp then lpHrp.Position else nil
+
 		if zone ~= "" or not lightsDisabledForOutside then
 			lightsDisabledForOutside = (zone == "")
-			for _, inst in ipairs(CollectionService:GetTagged("MazeLight")) do
-				if inst:IsA("PointLight") then
-					if zone == "" or inst:GetAttribute("MazeId") ~= zone or not lpHrp then
-						inst.Enabled = false
-					else
-						local par = inst.Parent
-						local pos = if par and par:IsA("BasePart") then par.Position else nil
-						inst.Enabled = pos ~= nil and (pos - lpHrp.Position).Magnitude <= lightMaxDist
+			for pl, mId in pairs(mazeLightSet) do
+				if not pl.Parent then
+					mazeLightSet[pl] = nil
+				elseif zone == "" or mId ~= zone or not playerPos then
+					pl.Enabled = false
+				else
+					local par = pl.Parent
+					local pos = if par and par:IsA("BasePart") then par.Position else nil
+					pl.Enabled = pos ~= nil and (pos - playerPos).Magnitude <= lightMaxDist
+				end
+			end
+
+			-- Scale Vault Portal, Pedestal & Chest ambient emitters strictly to active maze & PerfTier (OFF outside mazes!)
+			local emScale = if tier >= 3 then 0.0 elseif tier == 2 then 0.55 elseif tier == 1 then 0.85 else 1.0
+			for pModel, info in pairs(vaultPortalSet) do
+				if not pModel.Parent then
+					vaultPortalSet[pModel] = nil
+				else
+					local inZone = (zone ~= "" and info.mazeId == zone and playerPos ~= nil)
+					local nearPortal = inZone and info.core ~= nil and (info.core.Position - (playerPos :: Vector3)).Magnitude <= trapMaxDist
+					if info.core and info.core.Parent then
+						info.core.Transparency = if nearPortal then (0.48 + math.sin(t * 2.6) * 0.08) else 0.56
+					end
+					for _, rec in ipairs(info.emitters) do
+						if rec.em.Parent then
+							if not nearPortal then
+								rec.em.Enabled = false
+							elseif tier >= 3 then
+								-- Potato Low keeps single primary 3D vortex ring (VfxTier=1) at gentle rate!
+								rec.em.Enabled = (rec.tier <= 1)
+								rec.em.Rate = if rec.tier <= 1 then math.max(1.2, rec.baseRate * 0.55) else 0
+							else
+								rec.em.Enabled = true
+								rec.em.Rate = rec.baseRate * emScale
+							end
+						end
+					end
+				end
+			end
+
+			for pedModel, info in pairs(vaultPedestalSet) do
+				if not pedModel.Parent then
+					vaultPedestalSet[pedModel] = nil
+				else
+					local inZone = (zone ~= "" and info.mazeId == zone and playerPos ~= nil)
+					local anchorPos = if pedModel.PrimaryPart then pedModel.PrimaryPart.Position else nil
+					local nearPed = inZone and anchorPos ~= nil and (anchorPos - (playerPos :: Vector3)).Magnitude <= trapMaxDist
+					if info.halo and info.halo.Parent then
+						info.halo.Enabled = nearPed and tier <= 2
+						if nearPed and tier <= 2 then
+							info.halo.Rate = (tonumber(info.halo:GetAttribute("BaseRate")) or 2.0) * emScale
+						end
+					end
+					if info.motes and info.motes.Parent then
+						info.motes.Enabled = nearPed and tier <= 2
+						if nearPed and tier <= 2 then
+							info.motes.Rate = (tonumber(info.motes:GetAttribute("BaseRate")) or 7) * emScale
+						end
+					end
+					-- Smooth ceremonial levitation (+-0.32 st) & true center-axis 360-deg turntable rotation (PerfTier <= 2)!
+					if nearPed and tier <= 2 and info.relic and info.relic.Parent and info.baseCF then
+						local bobY = math.sin(t * 2.1) * 0.32
+						local spinY = (t * 0.52) % (math.pi * 2)
+						local anchor = info.spinAnchor or info.baseCF.Position
+						local offset = info.baseCF.Position - anchor
+						local baseRot = info.baseCF - info.baseCF.Position
+						info.relic:PivotTo(CFrame.new(anchor + Vector3.new(0, bobY, 0)) * CFrame.Angles(0, spinY, 0) * CFrame.new(offset) * baseRot)
+					end
+				end
+			end
+
+			for chModel, info in pairs(vaultChestSet) do
+				if not chModel.Parent then
+					vaultChestSet[chModel] = nil
+				elseif info.shimmer and info.shimmer.Parent then
+					local inZone = (zone ~= "" and info.mazeId == zone and playerPos ~= nil)
+					local anchorPos = if chModel.PrimaryPart then chModel.PrimaryPart.Position else nil
+					local nearCh = inZone and anchorPos ~= nil and (anchorPos - (playerPos :: Vector3)).Magnitude <= trapMaxDist
+					info.shimmer.Enabled = nearCh and tier <= 2
+					if nearCh and tier <= 2 then
+						info.shimmer.Rate = (tonumber(info.shimmer:GetAttribute("BaseRate")) or 6) * emScale
+					end
+				end
+			end
+
+			for em, info in pairs(mazeAmbientEmitterSet) do
+				if not em.Parent then
+					mazeAmbientEmitterSet[em] = nil
+				else
+					local par = em.Parent
+					local pos = if par and par:IsA("BasePart") then par.Position else nil
+					local active = (zone ~= "" and info.mazeId == zone and playerPos ~= nil and pos ~= nil and (pos - playerPos).Magnitude <= trapMaxDist and tier <= info.tier)
+					em.Enabled = active
+					if active then
+						em.Rate = info.baseRate * emScale
 					end
 				end
 			end
 		end
-
-		local t = workspace:GetServerTimeNow()
-		local playerPos = if lpHrp then lpHrp.Position else nil
 		if zone == "Volcano" then
 			local vLab = cachedVLab
 			if not vLab or not vLab.Parent then

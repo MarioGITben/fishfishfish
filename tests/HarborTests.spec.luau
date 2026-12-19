@@ -3395,6 +3395,36 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			local vOk, vErr = MazeGenerator.verifyLayout(vLay)
 			assert(vOk == true, "Volcano layout verify failed: " .. tostring(vErr))
 			assert(vLay.shortestPathLen >= 56, "Volcano shortestPathLen too short: " .. tostring(vLay.shortestPathLen))
+			assert(string.sub(vLay.grid[4], 2, 2) == "V", "Volcano vault sanctuary must expand into (2,4) for zero wall clipping")
+		end
+
+		-- 7b. Redesigned Vault Chest (hinged lid + treasure pile), Return Portal Archways (<=11.2 st) & Ceiling-Safe Pedestal (<12.5 st)
+		for _, kind in ipairs({ "Volcano", "Mountain" } :: { "Volcano" | "Mountain" }) do
+			local ch = MazeProps.buildMazeVaultChest(CFrame.new(), kind, nil)
+			assert(ch:FindFirstChild("ChestLidModel") ~= nil, kind .. " VaultChest must have hinged ChestLidModel")
+			assert(ch:FindFirstChild("TreasureGoldMound") ~= nil, kind .. " VaultChest must contain interior treasure hoard")
+			assert(ch:FindFirstChild("UpperRimFront") ~= nil and ch:FindFirstChild("UpperRim") == nil, kind .. " VaultChest must use hollow 4-bar upper rim so the open lid reveals the hoard")
+			for _, d in ipairs(ch:GetDescendants()) do
+				if d:IsA("BasePart") then assert(d.TopSurface == Enum.SurfaceType.Smooth, kind .. " VaultChest must be 0-Stud") end
+				if d:IsA("PointLight") then assert(d.Shadows == false, kind .. " VaultChest PointLight must have Shadows=false") end
+			end
+			ch:Destroy()
+
+			local pt = MazeProps.buildMazeReturnPortal(CFrame.new(), kind, nil)
+			local ptCF, ptSz = pt:GetBoundingBox()
+			local ptTop = ptCF.Position.Y + ptSz.Y * 0.5
+			assert(ptTop <= 11.2, string.format("%s ReturnPortal top (%.2f) must clear 13.8 st ceiling", kind, ptTop))
+			assert(pt:FindFirstChild("PortalVortexOuter", true) ~= nil, kind .. " ReturnPortal missing 3D PortalVortexOuter")
+			pt:Destroy()
+
+			local ped = MazeProps.buildFutureRewardPedestal(CFrame.new(), kind, nil)
+			local pedCF, pedSz = ped:GetBoundingBox()
+			local pedTop = pedCF.Position.Y + pedSz.Y * 0.5
+			assert(pedTop < 12.2, string.format("%s RewardPedestal top (%.2f) must clear 13.8 st ceiling even on 0.9 st dais", kind, pedTop))
+			if kind == "Mountain" then
+				assert(ped:FindFirstChild("MountainPedestalPrompt", true) ~= nil, "Mountain Pedestal must provide interactive MountainPedestalPrompt")
+			end
+			ped:Destroy()
 		end
 
 		-- 8. Entrance death respawn CFrames & shared MazeConfig.detectMazeAtPos

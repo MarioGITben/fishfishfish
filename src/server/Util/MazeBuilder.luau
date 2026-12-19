@@ -55,9 +55,19 @@ export type BuiltCollapseTile = {
 	returnPos: Vector3?,
 }
 
+export type BuiltVaultMeta = {
+	chestPos: Vector3,
+	pedestalPos: Vector3,
+	portalPos: Vector3,
+	chestModel: Model?,
+	pedestalPrompt: ProximityPrompt?,
+}
+
 export type BuiltMazeData = {
 	volcanoFolder: Folder?,
 	mountainFolder: Folder?,
+	volcanoVault: BuiltVaultMeta?,
+	mountainVault: BuiltVaultMeta?,
 	doorsByGateId: { [string]: BuiltDoor },
 	finaleDoors: { Left: Part?, Right: Part?, LeftLavaTiles: { BasePart }, RightLavaTiles: { BasePart } },
 	cannibals: { BuiltCannibal },
@@ -602,9 +612,39 @@ function MazeBuilder.buildVolcano(out: BuiltMazeData): Folder?
 		table.insert(out.cannibalPatrols, { id = pat.id, name = pat.name, model = npcModel, waypoints = wpPositions, prompt = prompt })
 	end
 
-	-- Outer NW Vault Room (cols 2..3, rows 2..3)
-	local vaultPos = MazeConfig.cellToWorld(vCfg.origin, vCfg.cellSize, 2.5, 2.5, 0)
-	local vChest = MazeProps.buildMazeVaultChest(CFrame.new(vaultPos + Vector3.new(-3.2, 0, -3.2)) * CFrame.Angles(0, math.rad(-135), 0), "Volcano", vFolder)
+	-- Outer NW Grand Volcano Vault Sanctuary (col 2, rows 2..4 -> 14 x 42 st; 0 wall/door clipping!)
+	local vNorth = MazeConfig.cellToWorld(vCfg.origin, vCfg.cellSize, 2, 2, 0)
+	local vMid = MazeConfig.cellToWorld(vCfg.origin, vCfg.cellSize, 2, 3, 0)
+	local vSouth = MazeConfig.cellToWorld(vCfg.origin, vCfg.cellSize, 2, 4, 0)
+	local vFloorY = vCfg.origin.Y
+	local vCeilH = vCfg.wallHeight - 0.20
+
+	local vDaisPos = Vector3.new(vNorth.X, vFloorY, vNorth.Z - 2.5)
+	local vChestPos = Vector3.new(vNorth.X, vFloorY + 0.90, vNorth.Z - 2.8)
+	local vPedPos = Vector3.new(vMid.X - 2.4, vFloorY, vMid.Z)
+	local vPortalPos = Vector3.new(vSouth.X, vFloorY, vSouth.Z + 2.8)
+
+	MazeProps.buildVaultSanctuaryDecor({
+		daisCF = CFrame.new(vDaisPos),
+		daisSize = Vector2.new(11.6, 8.2),
+		runners = {
+			{ cf = CFrame.new(vMid.X + 2.0, vFloorY, (vNorth.Z + vSouth.Z) * 0.5 + 1.2), size = Vector2.new(4.2, 25.8) },
+			{ cf = CFrame.new(vMid.X + 4.4, vFloorY, vMid.Z), size = Vector2.new(5.2, 4.2) },
+		},
+		braziers = {
+			Vector3.new(vNorth.X - 4.6, vFloorY, vNorth.Z + 3.4),
+			Vector3.new(vNorth.X + 4.6, vFloorY, vNorth.Z + 3.4),
+		},
+		pilasters = {
+			{ cf = CFrame.new(vCfg.origin.X + 14.42, vFloorY, vNorth.Z + 6.5) * CFrame.Angles(0, math.rad(90), 0), height = vCeilH },
+			{ cf = CFrame.new(vCfg.origin.X + 14.42, vFloorY, vSouth.Z - 6.0) * CFrame.Angles(0, math.rad(90), 0), height = vCeilH },
+			{ cf = CFrame.new(vCfg.origin.X + 27.58, vFloorY, vNorth.Z + 6.5) * CFrame.Angles(0, math.rad(-90), 0), height = vCeilH },
+			{ cf = CFrame.new(vCfg.origin.X + 27.58, vFloorY, vSouth.Z - 6.0) * CFrame.Angles(0, math.rad(-90), 0), height = vCeilH },
+		},
+	}, "Volcano", vFolder)
+
+	-- Volcano Grand Vault Chest centered on North Dais facing South (+Z) toward arriving players
+	local vChest = MazeProps.buildMazeVaultChest(CFrame.new(vChestPos) * CFrame.Angles(0, math.rad(180), 0), "Volcano", vFolder)
 	local vPrompt = Instance.new("ProximityPrompt")
 	vPrompt.Name = "VolcanoVaultPrompt"
 	vPrompt.ObjectText = "Volcano Grand Vault"
@@ -615,8 +655,18 @@ function MazeBuilder.buildVolcano(out: BuiltMazeData): Folder?
 	vPrompt.Style = Enum.ProximityPromptStyle.Custom
 	vPrompt.Parent = vChest.PrimaryPart
 
-	MazeProps.buildFutureRewardPedestal(CFrame.new(vaultPos + Vector3.new(3.8, 0, -3.2)), "Volcano", vFolder)
-	MazeProps.buildMazeReturnWaystone(CFrame.new(vaultPos + Vector3.new(3.8, 0, 3.8)), "Volcano", vFolder)
+	-- Volcanic Relic Pedestal on West-Center Altar facing East (+X) toward Gate 5 entry
+	local vPed = MazeProps.buildFutureRewardPedestal(CFrame.new(vPedPos) * CFrame.Angles(0, math.rad(-90), 0), "Volcano", vFolder)
+	-- Grand Obsidian-Magma Return Portal Archway framing the South Alcove facing North (-Z)
+	MazeProps.buildMazeReturnPortal(CFrame.new(vPortalPos), "Volcano", vFolder)
+
+	out.volcanoVault = {
+		chestPos = vChestPos,
+		pedestalPos = vPedPos,
+		portalPos = vPortalPos,
+		chestModel = vChest,
+		pedestalPrompt = vPed:FindFirstChildWhichIsA("ProximityPrompt", true),
+	}
 	return vFolder
 end
 
@@ -769,9 +819,46 @@ function MazeBuilder.buildMountain(out: BuiltMazeData): Folder?
 	mPrompt.Parent = mNpcModel:FindFirstChild("Torso") :: BasePart
 	out.mountaineer = { model = mNpcModel, prompt = mPrompt, spawnCF = mSpawnCF }
 
-	-- Outer NE Corner Treasure Room (cols 12..14, rows 2..3)
-	local mVaultPos = MazeConfig.cellToWorld(mCfg.origin, mCfg.cellSize, 13.0, 2.5, 0)
-	local mChest = MazeProps.buildMazeVaultChest(CFrame.new(mVaultPos + Vector3.new(4.2, 0, -3.5)) * CFrame.Angles(0, math.rad(135), 0), "Mountain", mFolder)
+	-- Outer NE Grand Mountain Royal Sanctuary (cols 12..14, rows 2..3 -> 54 x 36 st!)
+	local mFloorY = mCfg.origin.Y
+	local mCeilH = mCfg.wallHeight - 0.20
+	local mHeroEast = MazeConfig.cellToWorld(mCfg.origin, mCfg.cellSize, 14, 2, 0)
+	local mSouthEast = MazeConfig.cellToWorld(mCfg.origin, mCfg.cellSize, 14, 3, 0)
+	local mSouthWest = MazeConfig.cellToWorld(mCfg.origin, mCfg.cellSize, 12, 3, 0)
+
+	local mDaisPos = Vector3.new(mHeroEast.X - 0.5, mFloorY, (mHeroEast.Z + mSouthEast.Z) * 0.5)
+	local mPedPos = Vector3.new(mHeroEast.X - 0.5, mFloorY + 0.90, mHeroEast.Z + 0.5) -- Directly down Gate 3 sightline!
+	local mChestPos = Vector3.new(mSouthEast.X - 0.5, mFloorY + 0.90, mSouthEast.Z - 1.5)
+	local mPortalPos = Vector3.new(mSouthWest.X + 5.0, mFloorY, mSouthWest.Z + 4.4)
+
+	MazeProps.buildVaultSanctuaryDecor({
+		daisCF = CFrame.new(mDaisPos),
+		daisSize = Vector2.new(15.0, 29.0),
+		runners = {
+			{ cf = CFrame.new(mCfg.origin.X + 216.5, mFloorY, mHeroEast.Z), size = Vector2.new(35.0, 5.4) },
+			{ cf = CFrame.new(mPortalPos.X, mFloorY, mSouthWest.Z - 4.8), size = Vector2.new(4.4, 20.5) },
+		},
+		braziers = {
+			Vector3.new(mDaisPos.X - 9.2, mFloorY, mDaisPos.Z - 13.2),
+			Vector3.new(mDaisPos.X - 9.2, mFloorY, mDaisPos.Z + 13.2),
+		},
+		pilasters = {
+			{ cf = CFrame.new(mCfg.origin.X + 212.0, mFloorY, mCfg.origin.Z + 18.42) * CFrame.Angles(0, math.rad(180), 0), height = mCeilH },
+			{ cf = CFrame.new(mCfg.origin.X + 230.0, mFloorY, mCfg.origin.Z + 18.42) * CFrame.Angles(0, math.rad(180), 0), height = mCeilH },
+			{ cf = CFrame.new(mCfg.origin.X + 228.0, mFloorY, mCfg.origin.Z + 53.58), height = mCeilH },
+			{ cf = CFrame.new(mCfg.origin.X + 198.42, mFloorY, mSouthWest.Z) * CFrame.Angles(0, math.rad(90), 0), height = mCeilH },
+		},
+		chandeliers = {
+			Vector3.new(mCfg.origin.X + 216.0, mFloorY + mCeilH, mHeroEast.Z),
+			Vector3.new(mCfg.origin.X + 226.0, mFloorY + mCeilH, mSouthWest.Z - 3.5),
+		},
+	}, "Mountain", mFolder)
+
+	-- Centerpiece Ceiling-Safe Levitating Poseidon's Trident Rod Pedestal facing West toward Gate 3 entry!
+	local mPed = MazeProps.buildFutureRewardPedestal(CFrame.new(mPedPos) * CFrame.Angles(0, math.rad(90), 0), "Mountain", mFolder)
+
+	-- Grand Atlantean Treasure Chest on South-East Dais facing Northwest toward the hall center!
+	local mChest = MazeProps.buildMazeVaultChest(CFrame.new(mChestPos) * CFrame.Angles(0, math.rad(68), 0), "Mountain", mFolder)
 	local mVaultPrompt = Instance.new("ProximityPrompt")
 	mVaultPrompt.Name = "MountainVaultPrompt"
 	mVaultPrompt.ObjectText = "Mountain Treasure Vault"
@@ -782,8 +869,16 @@ function MazeBuilder.buildMountain(out: BuiltMazeData): Folder?
 	mVaultPrompt.Style = Enum.ProximityPromptStyle.Custom
 	mVaultPrompt.Parent = mChest.PrimaryPart
 
-	MazeProps.buildFutureRewardPedestal(CFrame.new(mVaultPos + Vector3.new(-4.0, 0, -3.5)), "Mountain", mFolder)
-	MazeProps.buildMazeReturnWaystone(CFrame.new(mVaultPos + Vector3.new(-4.0, 0, 3.5)), "Mountain", mFolder)
+	-- Grand Atlantean Return Portal Archway framing South-West Alcove facing North (-Z)!
+	MazeProps.buildMazeReturnPortal(CFrame.new(mPortalPos), "Mountain", mFolder)
+
+	out.mountainVault = {
+		chestPos = mChestPos,
+		pedestalPos = mPedPos,
+		portalPos = mPortalPos,
+		chestModel = mChest,
+		pedestalPrompt = mPed:FindFirstChildWhichIsA("ProximityPrompt", true),
+	}
 	return mFolder
 end
 
@@ -791,6 +886,8 @@ function MazeBuilder.buildAll(): BuiltMazeData
 	local out: BuiltMazeData = {
 		volcanoFolder = nil,
 		mountainFolder = nil,
+		volcanoVault = nil,
+		mountainVault = nil,
 		doorsByGateId = {},
 		finaleDoors = { Left = nil, Right = nil, LeftLavaTiles = {}, RightLavaTiles = {} },
 		cannibals = {},

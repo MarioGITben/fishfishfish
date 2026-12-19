@@ -794,21 +794,10 @@ function MessinaTownNpcController.Init()
 			return
 		end
 		if prompt.Name == "WaystoneReturnPrompt" then
+			-- Arrival toast, TeleportWhoosh & arrival vortex VFX fire strictly on server-confirmed PortalReturnConfirmed!
 			Net.get("MazeWaystoneReturn"):FireServer("Mountain")
-			ToastQueue.push({
-				text = "✨ The Ancient Waystone returns you to the mountain entrance!",
-				color = Palette.Colors.HeaderSky,
-				duration = 3.5,
-				channel = "Center",
-			})
 		elseif prompt.Name == "VolcanoWaystoneReturnPrompt" then
 			Net.get("MazeWaystoneReturn"):FireServer("Volcano")
-			ToastQueue.push({
-				text = "🔥 The Volcano Waystone returns you to Stromboli's framed basalt portal!",
-				color = Palette.Colors.HarborBrass,
-				duration = 3.5,
-				channel = "Center",
-			})
 		end
 	end)
 

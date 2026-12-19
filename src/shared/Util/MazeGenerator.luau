@@ -508,7 +508,7 @@ local function tryBuildVolcano(seed: number): GeneratedLayout?
 	g[2][5] = "."; g[3][5] = "#"; g[4][5] = "."
 	g[2][4] = "."; g[3][4] = "."; g[4][4] = "."
 	g[2][3] = "#"; g[3][3] = "Q"; g[4][3] = "#"
-	g[2][2] = "V"; g[3][2] = "V"; g[4][2] = "#"
+	g[2][2] = "V"; g[3][2] = "V"; g[4][2] = "V"
 
 	local gridStr = gridToStrings(g)
 	local ent: CellPos = { col = 9, row = 17 }
@@ -537,7 +537,7 @@ local function tryBuildVolcano(seed: number): GeneratedLayout?
 	for _, gd in ipairs(gateDefs) do
 		reserved[key(gd.cell.col, gd.cell.row)] = true
 	end
-	for r = 2, 3 do
+	for r = 2, 4 do
 		reserved[key(2, r)] = true
 	end
 

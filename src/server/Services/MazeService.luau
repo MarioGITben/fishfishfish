@@ -810,12 +810,15 @@ function MazeService.evaluateMountainVaultRodEligibility(data: any): (boolean, s
 	return true, "Eligible"
 end
 
-local function handleClaimVault(player: Player, mazeId: any)
+local function handleClaimVault(player: Player, mazeId: any, fromPedestal: boolean?)
 	if not RateLimiter.allow(player, "MazeClaimVault", 1.0) then return end
 	if mazeId ~= "Volcano" and mazeId ~= "Mountain" then return end
 	local cfg = if mazeId == "Volcano" then MazeConfig.Volcano else MazeConfig.Mountain
-	local vaultPos = MazeConfig.cellToWorld(cfg.origin, cfg.cellSize, cfg.vaultCell.col, cfg.vaultCell.row, 0)
-	if not validatePlayerMazeAction(player, mazeId, vaultPos, 26) then
+	local vMeta = if builtData then (if mazeId == "Volcano" then builtData.volcanoVault else builtData.mountainVault) else nil
+	local targetPos = if vMeta
+		then (if fromPedestal then vMeta.pedestalPos else vMeta.chestPos)
+		else MazeConfig.cellToWorld(cfg.origin, cfg.cellSize, cfg.vaultCell.col, cfg.vaultCell.row, 0)
+	if not validatePlayerMazeAction(player, mazeId, targetPos, 24) then
 		return
 	end
 	local data = DataService.get(player)
@@ -862,6 +865,15 @@ local function handleClaimVault(player: Player, mazeId: any)
 			data.storyQuestProgress.Story_AncientVault = 1
 		end
 		DataService.syncClient(player)
+		DataService.saveNow(player)
+		if vMeta then
+			Net.fireNear("MazeNpcEvent", vMeta.chestPos, 95, {
+				kind = "VaultChestOpen",
+				mazeId = "Volcano",
+				chestModel = vMeta.chestModel,
+				pos = vMeta.chestPos,
+			}, player)
+		end
 		Net.get("UpgradeFeedback"):FireClient(player, {
 			category = "Treasure",
 			itemId = "VolcanoVault",
@@ -876,13 +888,63 @@ local function handleClaimVault(player: Player, mazeId: any)
 		end
 		local now = os.time()
 		local rem = (MazeConfig.Mountain.VaultCooldownSec or 900) - (now - (data.lastMountainMazeClaim or 0))
+		local rSpec = MazeConfig.Mountain.Rewards
+		local rodEligible, rodReason = MazeService.evaluateMountainVaultRodEligibility(data)
+
+		-- Interactive Poseidon's Trident Pedestal: let newly-eligible players claim the Trident even while chest cooldown ticks,
+		-- and give clear Messina Contract progress when still sealed!
+		if fromPedestal then
+			if rodReason == "MessinaIncomplete" then
+				local totalContracts = math.max(1, (QuestConfig.AllCompanyCompleteIndex or 7) - 1)
+				local doneContracts = math.clamp((tonumber(data.companyQuestIndex) or 1) - 1, 0, totalContracts)
+				Net.get("ActionError"):FireClient(player, {
+					code = "TridentLocked",
+					message = string.format("🔱 Sealed Relic! Complete Messina Trading Co. Contracts (%d/%d) to claim Poseidon's Trident!", doneContracts, totalContracts),
+				})
+				return
+			elseif rodEligible and rem > 0 and rSpec.firstClearRewardId then
+				-- Standalone Trident unlock while chest cooldown is active!
+				local rodId = rSpec.firstClearRewardId
+				local rodInfo = RodsConfig.ById[rodId]
+				data.mazeFirstClearClaimed = data.mazeFirstClearClaimed or {}
+				data.mazeFirstClearClaimed.Mountain = true
+				data.rods = data.rods or {}
+				data.rods[rodId] = true
+				data.rodLevels = data.rodLevels or {}
+				data.rodLevels[rodId] = math.max(1, tonumber(data.rodLevels[rodId]) or 1)
+				data.equippedRod = rodId
+				RodToolService.giveEquippedRod(player)
+				DataService.syncClient(player)
+				DataService.saveNow(player)
+				local rodName = if rodInfo then rodInfo.displayName else "Poseidon's Trident Rod"
+				Net.get("RewardClaimed"):FireClient(player, {
+					kind = "DailyJackpot",
+					title = string.upper(rodName) .. "!",
+					rewardText = string.format("Claimed %s from the Mountain Relic Pedestal!", rodName),
+					subtitle = "Secret Capo Peloro Vault Mythic Rod equipped & added to Inventory -> RODS!",
+					icon = "🔱",
+				})
+				Net.get("UpgradeFeedback"):FireClient(player, {
+					category = "Rod",
+					itemId = rodId,
+					displayName = string.format("🔱 %s Unlocked!", rodName),
+				})
+				return
+			elseif rodReason == "AlreadyOwned" and rem > 0 then
+				Net.get("ActionError"):FireClient(player, {
+					code = "MazeCooldown",
+					message = string.format("🔱 You already wield Poseidon's Trident! Vault Chest recharges in %d min.", math.ceil(rem / 60)),
+				})
+				return
+			end
+		end
+
 		if rem > 0 then
 			Net.get("ActionError"):FireClient(player, { code = "MazeCooldown", message = string.format("Mountain Vault recharges in %d min!", math.ceil(rem / 60)) })
 			return
 		end
 		data.lastMountainMazeClaim = now
 		data.mountainMazeClears = (data.mountainMazeClears or 0) + 1
-		local rSpec = MazeConfig.Mountain.Rewards
 		local coins = rng:NextInteger(rSpec.coinsMin, rSpec.coinsMax)
 		local pearls = rng:NextInteger(rSpec.pearlsMin, rSpec.pearlsMax)
 		local maxStack = BaitConfig.MaxStack or 999
@@ -898,7 +960,14 @@ local function handleClaimVault(player: Player, mazeId: any)
 		end
 
 		data.mazeFirstClearClaimed = data.mazeFirstClearClaimed or {}
-		local rodEligible, rodReason = MazeService.evaluateMountainVaultRodEligibility(data)
+		if vMeta then
+			Net.fireNear("MazeNpcEvent", vMeta.chestPos, 95, {
+				kind = "VaultChestOpen",
+				mazeId = "Mountain",
+				chestModel = vMeta.chestModel,
+				pos = vMeta.chestPos,
+			}, player)
+		end
 		if rodEligible and rSpec.firstClearRewardId then
 			local rodId = rSpec.firstClearRewardId
 			local rodInfo = RodsConfig.ById[rodId]
@@ -1006,17 +1075,23 @@ function MazeService.Init()
 		if not RateLimiter.allow(player, "MazeWaystoneReturn", 1.5) then return end
 		if mazeId ~= "Volcano" and mazeId ~= "Mountain" then return end
 		local cfg = if mazeId == "Volcano" then MazeConfig.Volcano else MazeConfig.Mountain
-		local vaultPos = MazeConfig.cellToWorld(cfg.origin, cfg.cellSize, cfg.vaultCell.col, cfg.vaultCell.row, 0)
-		local hrp = validatePlayerMazeAction(player, mazeId, vaultPos, 28)
+		local vMeta = if builtData then (if mazeId == "Volcano" then builtData.volcanoVault else builtData.mountainVault) else nil
+		local portalPos = if vMeta
+			then vMeta.portalPos
+			else MazeConfig.cellToWorld(cfg.origin, cfg.cellSize, cfg.vaultCell.col, cfg.vaultCell.row, 0)
+		local hrp = validatePlayerMazeAction(player, mazeId, portalPos, 24)
 		local char = player.Character
 		if not char or not hrp then return end
 		local s = getSession(player)
 		clearActivePuzzles(s)
-		if mazeId == "Volcano" then
-			char:PivotTo(MazeConfig.Volcano.entranceReturnCF)
-		else
-			char:PivotTo(MazeConfig.Mountain.entranceReturnCF)
-		end
+		local returnCF = if mazeId == "Volcano" then MazeConfig.Volcano.entranceReturnCF else MazeConfig.Mountain.entranceReturnCF
+		char:PivotTo(returnCF)
+		Net.get("MazeNpcEvent"):FireClient(player, {
+			kind = "PortalReturnConfirmed",
+			mazeId = mazeId,
+			fromPos = portalPos,
+			toPos = returnCF.Position,
+		})
 		syncSessionToClient(player)
 	end)
 
@@ -1338,7 +1413,11 @@ function MazeService.Start()
 	if bd.mountainFolder then
 		local mp = bd.mountainFolder:FindFirstChild("MountainVaultPrompt", true)
 		if mp and mp:IsA("ProximityPrompt") then
-			mp.Triggered:Connect(function(player) handleClaimVault(player, "Mountain") end)
+			mp.Triggered:Connect(function(player) handleClaimVault(player, "Mountain", false) end)
+		end
+		local pedP = bd.mountainFolder:FindFirstChild("MountainPedestalPrompt", true)
+		if pedP and pedP:IsA("ProximityPrompt") then
+			pedP.Triggered:Connect(function(player) handleClaimVault(player, "Mountain", true) end)
 		end
 	end
 	for _, ic in ipairs(bd.iceCollapseTiles) do
