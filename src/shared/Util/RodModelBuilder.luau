@@ -1108,9 +1108,14 @@ local function assembleRod(
 			b:SetAttribute("RibbonAmp", amp)
 			b:SetAttribute("BaseWidth0", w0)
 			b:SetAttribute("BaseWidth1", w1)
+			b:SetAttribute("BaseSegments", 20)
+			b:SetAttribute("VfxTier", if phaseOff == 0 then 1 else 2)
+			b:SetAttribute("RodId", rodInfo.id)
 			b:SetAttribute("IsPrismatic", isPrismatic)
+			b.Segments = 20
 			b.Parent = tipPart
 			CollectionService:AddTag(b, "RodEnergyRibbon")
+			CollectionService:AddTag(b, "RodVfxManaged")
 			return b
 		end
 
@@ -1310,7 +1315,11 @@ local function assembleRod(
 		softHalo.SpreadAngle = Vector2.new(180, 180)
 		softHalo.LightEmission = 1
 		softHalo.LightInfluence = 0
+		softHalo:SetAttribute("VfxTier", 3)
+		softHalo:SetAttribute("BaseRate", softHalo.Rate)
+		softHalo:SetAttribute("RodId", rodInfo.id)
 		softHalo.Parent = tipPart
+		CollectionService:AddTag(softHalo, "RodVfxManaged")
 
 		-- Layer 2: Smooth Silky Radial Bokeh Motes (zero square pixel particles!)
 		local sparkles = Instance.new("ParticleEmitter")
@@ -1342,7 +1351,11 @@ local function assembleRod(
 		sparkles.SpreadAngle = Vector2.new(180, 180)
 		sparkles.LightEmission = 1
 		sparkles.LightInfluence = 0
+		sparkles:SetAttribute("VfxTier", 2)
+		sparkles:SetAttribute("BaseRate", sparkles.Rate)
+		sparkles:SetAttribute("RodId", rodInfo.id)
 		sparkles.Parent = tipPart
+		CollectionService:AddTag(sparkles, "RodVfxManaged")
 	end
 
 	-- E. Subtle Crackling Gradient Wisp Tendrils along high-tier rods (TealSpinner = Electric Blue Wisp like Ref #1, Prismatic = Rainbow Storm Wisp!)
@@ -1388,9 +1401,13 @@ local function assembleRod(
 			bolt.LightInfluence = 0
 			bolt.FaceCamera = true
 			bolt:SetAttribute("ArcAmp", pair.amp)
+			bolt:SetAttribute("BaseSegments", 14)
+			bolt:SetAttribute("VfxTier", 2)
+			bolt:SetAttribute("RodId", rodInfo.id)
 			bolt:SetAttribute("IsPrismatic", isPrismatic)
 			bolt.Parent = pair.p0
 			CollectionService:AddTag(bolt, "RodBodyArc")
+			CollectionService:AddTag(bolt, "RodVfxManaged")
 		end
 	end
 
@@ -1490,8 +1507,8 @@ function RodModelBuilder.buildBackHolsterModel(rodId: string, rodLevel: number?)
 		assembleRod(core, model, info, theme, lvl, true, false)
 	end
 
-	-- Scale gently (0.90x) and weld all parts cleanly to Handle so it is unanchored & massless
-	local scaleFactor = 0.90
+	-- Scale gently (per-rod HolsterScale override for grand mythic rods, else 0.90x) and weld cleanly to Handle
+	local scaleFactor = if customMod and type(customMod.HolsterScale) == "number" then customMod.HolsterScale else 0.90
 	local origin = core.CFrame
 	for _, desc in ipairs(model:GetDescendants()) do
 		if desc:IsA("BasePart") then
@@ -1510,6 +1527,8 @@ function RodModelBuilder.buildBackHolsterModel(rodId: string, rodLevel: number?)
 				w.Part1 = desc
 				w.Parent = desc
 			end
+		elseif desc:IsA("Attachment") then
+			desc.Position *= scaleFactor
 		elseif desc:IsA("BillboardGui") and desc.Name == "RodStarFlare" then
 			local baseSz = tonumber(desc:GetAttribute("BaseSize")) or 2.0
 			local holsterSz = baseSz * 0.58

@@ -1228,7 +1228,7 @@ local function resetRodFlex(char: Model?)
 		return
 	end
 	local idCF = CFrame.new()
-	for _, jName in ipairs({ "RodFlex_1", "RodFlex_2", "RodFlex_3", "ReelCrankJoint" }) do
+	for _, jName in ipairs({ "RodFlex_1", "RodFlex_2", "RodFlex_3", "RodFlex_4", "ReelCrankJoint" }) do
 		local j = tool:FindFirstChild(jName, true)
 		if j and j:IsA("Motor6D") then
 			j.Transform = idCF
@@ -1244,35 +1244,49 @@ local function updateRodFlex(rig: FishingRigState, now: number)
 	local f1 = tool:FindFirstChild("RodFlex_1", true)
 	local f2 = tool:FindFirstChild("RodFlex_2", true)
 	local f3 = tool:FindFirstChild("RodFlex_3", true)
+	local f4 = tool:FindFirstChild("RodFlex_4", true)
 	local crank = tool:FindFirstChild("ReelCrankJoint", true)
 
 	local totalPitchDeg = 0
 	local totalYawDeg = 0
 	local elapsed = now - rig.phaseStart
+	local rid = rig.rodId or tostring(tool:GetAttribute("RodId") or "")
+	local isAquaRod = (rid == "AquaRod")
+	local isPoseidonRod = (rid == "PoseidonRod")
 
 	if rig.phase == "Cast" then
 		local style = rig.castStyle or "Classic"
-		local isHeavy = (style == "Power" or style == "Prismatic" or rig.rodId == "CoralStriker")
-		local loadAmp = if isHeavy then 24 else 18
+		local isHeavy = (style == "Power" or style == "Prismatic" or rid == "CoralStriker")
+		local loadAmp = if isPoseidonRod then 26 elseif isAquaRod then 22 elseif isHeavy then 24 else 18
+		local whipAmp = if isPoseidonRod then 27 elseif isAquaRod then 25 else 24
+		local ringFreq = if isAquaRod then 25 elseif isPoseidonRod then 19 else 21
 		if elapsed < 0.22 then
 			local f = elapsed / 0.22
 			totalPitchDeg = loadAmp * math.sin(f * math.pi * 0.5)
 		elseif elapsed < 0.34 then
 			local f = (elapsed - 0.22) / 0.12
-			totalPitchDeg = loadAmp - (loadAmp + 24) * math.sin(f * math.pi * 0.5)
+			totalPitchDeg = loadAmp - (loadAmp + whipAmp) * math.sin(f * math.pi * 0.5)
 		else
 			local tRing = elapsed - 0.34
-			totalPitchDeg = -24 * math.exp(-6.5 * tRing) * math.cos(21 * tRing)
+			totalPitchDeg = -whipAmp * math.exp(-6.2 * tRing) * math.cos(ringFreq * tRing)
 		end
 	elseif rig.phase == "Escape" then
 		local tEsc = elapsed
-		totalPitchDeg = 28 * math.exp(-5.2 * tEsc) * math.cos(26 * tEsc)
+		totalPitchDeg = (if isPoseidonRod then 32 else 28) * math.exp(-5.2 * tEsc) * math.cos((if isAquaRod then 29 else 26) * tEsc)
 	elseif rig.phase == "DrawRod" then
 		local f = math.clamp(elapsed / 0.38, 0, 1)
-		totalPitchDeg = -10 * math.sin(f * math.pi)
+		totalPitchDeg = (if isAquaRod then -13 else -10) * math.sin(f * math.pi)
 	elseif rig.phase == "Hold" then
-		totalPitchDeg = -3.0 + math.sin(now * 2.6) * 2.2
-		totalYawDeg = math.cos(now * 1.7) * 1.4
+		if isAquaRod then
+			totalPitchDeg = -3.6 + math.sin(now * 3.0) * 2.5
+			totalYawDeg = math.cos(now * 2.0) * 1.7
+		elseif isPoseidonRod then
+			totalPitchDeg = -3.8 + math.sin(now * 2.3) * 2.1
+			totalYawDeg = math.cos(now * 1.5) * 1.3
+		else
+			totalPitchDeg = -3.0 + math.sin(now * 2.6) * 2.2
+			totalYawDeg = math.cos(now * 1.7) * 1.4
+		end
 	elseif rig.phase == "Biting" then
 		local rar = rig.biteRarity or bobberBiteRarity
 		local baseBend = if rar == "Mythic" then 54
@@ -1281,6 +1295,11 @@ local function updateRodFlex(rig: FishingRigState, now: number)
 			elseif rar == "Rare" then 36
 			elseif rar == "Uncommon" then 30
 			else 26
+		if isPoseidonRod then
+			baseBend += 5
+		elseif isAquaRod then
+			baseBend += 3
+		end
 		local thrashExtra = if (rig.character == localPlayer.Character and bobberIsThrashing) then (10 + math.sin(now * 34) * 5.5) else 0
 		local hooksetKick = if (rig.character == localPlayer.Character and (now - hooksetStartedAt) < 0.20) then 10 else 0
 		totalPitchDeg = -(baseBend + bobberPullFrac * 10 + rig.yankImpulse * 8 + thrashExtra + hooksetKick)
@@ -1300,12 +1319,24 @@ local function updateRodFlex(rig: FishingRigState, now: number)
 		end
 	end
 
-	local weights = { 0.20, 0.35, 0.45 }
-	local joints = { f1, f2, f3 }
-	for idx, j in ipairs(joints) do
-		if j and j:IsA("Motor6D") then
-			local w = weights[idx]
-			j.Transform = CFrame.Angles(math.rad(totalPitchDeg * w), math.rad(totalYawDeg * w), 0)
+	-- 4-joint progressive parabolic whip curve for new articulated PoseidonRod & AquaRod, 3-joint fallback for standard rods
+	if f4 and f4:IsA("Motor6D") then
+		local weights4 = { 0.10, 0.20, 0.31, 0.39 }
+		local joints4 = { f1, f2, f3, f4 }
+		for idx, j in ipairs(joints4) do
+			if j and j:IsA("Motor6D") then
+				local w = weights4[idx]
+				j.Transform = CFrame.Angles(math.rad(totalPitchDeg * w), math.rad(totalYawDeg * w), 0)
+			end
+		end
+	else
+		local weights = { 0.20, 0.35, 0.45 }
+		local joints = { f1, f2, f3 }
+		for idx, j in ipairs(joints) do
+			if j and j:IsA("Motor6D") then
+				local w = weights[idx]
+				j.Transform = CFrame.Angles(math.rad(totalPitchDeg * w), math.rad(totalYawDeg * w), 0)
+			end
 		end
 	end
 	if crank and crank:IsA("Motor6D") then
@@ -3493,7 +3524,7 @@ local POSEIDON_VFX_TEX = {
 }
 
 local function getPoseidonPerfTier(): number
-	return math.clamp(tonumber(workspace:GetAttribute("PerfTier")) or 0, 0, 3)
+	return PerfConfig.getTier(localPlayer)
 end
 
 local function clonePoseidonVfxMesh(meshName: string): MeshPart?
@@ -4073,13 +4104,247 @@ local function spawnPoseidonWaterspoutCatch(char: Model?, splashPos: Vector3, ra
 	end
 end
 
+-- Bespoke Deep-Spring Bioluminescent Catch Bloom for AquaRod (Rare+, strictly PerfTier-scaled!)
+local function spawnAquaTideCatchBloom(char: Model?, splashPos: Vector3, rarity: string, isLocal: boolean)
+	local perf = getPoseidonPerfTier()
+	local isMythic = (rarity == "Mythic")
+	local isLegend = (rarity == "Legendary")
+	local isEpic = (rarity == "Epic")
+
+	-- A. Expanding Emerald-Pearl Deep-Spring Shockwave Rings on water surface
+	local ringEnd = if isMythic then 17 elseif isLegend then 13.5 elseif isEpic then 10.5 else 8.2
+	spawnShockwaveRing(splashPos + Vector3.new(0, 0.16, 0), Color3.fromRGB(44, 254, 220), 1.4, ringEnd, 0.54)
+	if perf <= 2 then
+		task.delay(0.08, function()
+			spawnShockwaveRing(splashPos + Vector3.new(0, 0.24, 0), Color3.fromRGB(236, 255, 252), 1.0, ringEnd * 0.78, 0.48)
+		end)
+	end
+
+	-- B. Bioluminescent Lotus Vortex + Shimmering Pearl-Bubble & Diamond Sparkle Fountain
+	local host = Instance.new("Part")
+	host.Name = "AquaCatchBloomHost"
+	host.Anchored = true
+	host.CanCollide = false
+	host.CanQuery = false
+	host.CanTouch = false
+	host.CastShadow = false
+	host.Transparency = 1
+	host.Size = Vector3.new(0.5, 0.5, 0.5)
+	host.CFrame = CFrame.new(splashPos + Vector3.new(0, 0.6, 0))
+	host.Parent = effectsFolder
+
+	local lotusEm = Instance.new("ParticleEmitter")
+	lotusEm.Texture = POSEIDON_VFX_TEX.SwirlVortexRing
+	lotusEm.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
+	lotusEm.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(244, 255, 254)),
+		ColorSequenceKeypoint.new(0.45, Color3.fromRGB(44, 254, 220)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(16, 134, 128)),
+	})
+	lotusEm.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.8), NumberSequenceKeypoint.new(1, ringEnd * 0.92) })
+	lotusEm.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.12), NumberSequenceKeypoint.new(0.65, 0.45), NumberSequenceKeypoint.new(1, 1) })
+	lotusEm.Lifetime = NumberRange.new(0.65, 0.78)
+	lotusEm.Speed = NumberRange.new(0.05, 0.08)
+	lotusEm.EmissionDirection = Enum.NormalId.Top
+	lotusEm.RotSpeed = NumberRange.new(150, 210)
+	lotusEm.LightEmission = 1
+	lotusEm.LightInfluence = 0
+	lotusEm.Rate = 0
+	lotusEm.Parent = host
+	lotusEm:Emit(if perf >= 3 then 1 elseif perf == 2 then 2 else 3)
+
+	local pearlEm = Instance.new("ParticleEmitter")
+	pearlEm.Texture = POSEIDON_VFX_TEX.BubbleRing
+	pearlEm.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(248, 255, 254)),
+		ColorSequenceKeypoint.new(0.50, Color3.fromRGB(48, 254, 220)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(252, 230, 128)),
+	})
+	pearlEm.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.20), NumberSequenceKeypoint.new(0.35, 0.56), NumberSequenceKeypoint.new(1, 0) })
+	pearlEm.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.10), NumberSequenceKeypoint.new(0.75, 0.52), NumberSequenceKeypoint.new(1, 1) })
+	pearlEm.Lifetime = NumberRange.new(0.65, 1.15)
+	pearlEm.Speed = NumberRange.new(10, 22)
+	pearlEm.Drag = 3.2
+	pearlEm.Acceleration = Vector3.new(0, -10, 0)
+	pearlEm.SpreadAngle = Vector2.new(58, 58)
+	pearlEm.EmissionDirection = Enum.NormalId.Top
+	pearlEm.LightEmission = 1
+	pearlEm.LightInfluence = 0
+	pearlEm.Rate = 0
+	pearlEm.Parent = host
+	pearlEm:Emit(if perf >= 3 then 5 elseif perf == 2 then 12 else (if isMythic then 28 elseif isLegend then 22 else 16))
+
+	if perf <= 2 then
+		local starEm = Instance.new("ParticleEmitter")
+		starEm.Texture = "rbxassetid://106443875576213"
+		starEm.Color = ColorSequence.new(Color3.fromRGB(252, 255, 254), Color3.fromRGB(48, 254, 222))
+		starEm.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(0.30, 0.72), NumberSequenceKeypoint.new(1, 0) })
+		starEm.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.08), NumberSequenceKeypoint.new(0.76, 0.45), NumberSequenceKeypoint.new(1, 1) })
+		starEm.Lifetime = NumberRange.new(0.55, 1.05)
+		starEm.Speed = NumberRange.new(7, 17)
+		starEm.Drag = 3.0
+		starEm.RotSpeed = NumberRange.new(-180, 180)
+		starEm.SpreadAngle = Vector2.new(70, 70)
+		starEm.EmissionDirection = Enum.NormalId.Top
+		starEm.LightEmission = 1
+		starEm.LightInfluence = 0
+		starEm.Rate = 0
+		starEm.Parent = host
+		starEm:Emit(if perf == 2 then 8 else (if isMythic then 20 else 14))
+	end
+
+	task.delay(1.35, function()
+		if host.Parent then host:Destroy() end
+	end)
+
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	if isLocal and hrp and (isEpic or isLegend or isMythic) then
+		EffectsController.spawnFloatingText(
+			hrp.Position + Vector3.new(0, 5.0, 0),
+			string.format("🌊 AQUA TIDE %s! 🌊", string.upper(rarity)),
+			Color3.fromRGB(48, 254, 220)
+		)
+	end
+end
+
+-- Dedicated Deep-Spring Bioluminescent Cast Vortex & Liquid Wave Release for AquaRod!
+local function spawnAquaSpringGroundAura(char: Model?)
+	if not char then return end
+	local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not hrp then return end
+	local perf = getPoseidonPerfTier()
+	local basePos = hrp.Position - Vector3.new(0, 2.7, 0)
+
+	local host = Instance.new("Part")
+	host.Name = "AquaSpringGroundHost"
+	host.Anchored = true
+	host.CanCollide = false
+	host.CanQuery = false
+	host.CanTouch = false
+	host.CastShadow = false
+	host.Transparency = 1
+	host.Size = Vector3.new(0.4, 0.4, 0.4)
+	host.CFrame = CFrame.new(basePos)
+	host.Parent = effectsFolder
+
+	local ringEm = Instance.new("ParticleEmitter")
+	ringEm.Texture = POSEIDON_VFX_TEX.SwirlVortexRing
+	ringEm.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
+	ringEm.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(224, 255, 248)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(44, 248, 218)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(16, 134, 118)),
+	})
+	ringEm.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.4), NumberSequenceKeypoint.new(1, 9.6) })
+	ringEm.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.14), NumberSequenceKeypoint.new(0.7, 0.46), NumberSequenceKeypoint.new(1, 1) })
+	ringEm.Lifetime = NumberRange.new(0.58, 0.66)
+	ringEm.Speed = NumberRange.new(0.05, 0.08)
+	ringEm.EmissionDirection = Enum.NormalId.Top
+	ringEm.RotSpeed = NumberRange.new(-190, -140)
+	ringEm.LightEmission = 1
+	ringEm.LightInfluence = 0
+	ringEm.Rate = 0
+	ringEm.Parent = host
+	ringEm:Emit(if perf >= 3 then 1 else 2)
+
+	local dewEm = Instance.new("ParticleEmitter")
+	dewEm.Texture = POSEIDON_VFX_TEX.BubbleRing
+	dewEm.Color = ColorSequence.new(Color3.fromRGB(236, 255, 252), Color3.fromRGB(48, 246, 216))
+	dewEm.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.16), NumberSequenceKeypoint.new(0.4, 0.34), NumberSequenceKeypoint.new(1, 0) })
+	dewEm.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1) })
+	dewEm.Lifetime = NumberRange.new(0.45, 0.78)
+	dewEm.Speed = NumberRange.new(4, 10)
+	dewEm.Drag = 3.2
+	dewEm.SpreadAngle = Vector2.new(75, 75)
+	dewEm.EmissionDirection = Enum.NormalId.Top
+	dewEm.LightEmission = 1
+	dewEm.LightInfluence = 0
+	dewEm.Rate = 0
+	dewEm.Parent = host
+	dewEm:Emit(if perf >= 3 then 5 elseif perf == 2 then 10 else 16)
+
+	spawnShockwaveRing(basePos + Vector3.new(0, 0.08, 0), Color3.fromRGB(48, 248, 218), 1.6, 9.8, 0.48)
+	task.delay(0.95, function()
+		if host.Parent then host:Destroy() end
+	end)
+end
+
+local function spawnAquaSpringCastRelease(tipPos: Vector3, castDir: Vector3)
+	local perf = getPoseidonPerfTier()
+	local dir = if castDir.Magnitude > 0.05 then castDir.Unit else Vector3.new(0, 0, -1)
+	local ringCF = CFrame.lookAt(tipPos, tipPos + dir) * CFrame.Angles(math.rad(90), 0, 0)
+
+	-- Twin liquid-emerald & moon-pearl tide rings pulsing forward off the obsidian crescent!
+	spawnHollowEnergyRing(ringCF, Color3.fromRGB(46, 250, 218), Color3.fromRGB(14, 108, 106), 0.75, 6.2, 0.32, 0.38, dir * 2.6)
+	task.delay(0.06, function()
+		spawnHollowEnergyRing(ringCF + dir * 0.75, Color3.fromRGB(224, 255, 248), Color3.fromRGB(36, 214, 178), 0.55, 4.9, 0.24, 0.40, dir * 3.6)
+	end)
+
+	local host = Instance.new("Part")
+	host.Name = "AquaCastBurstHost"
+	host.Anchored = true
+	host.CanCollide = false
+	host.CanQuery = false
+	host.CanTouch = false
+	host.CastShadow = false
+	host.Transparency = 1
+	host.Size = Vector3.new(0.4, 0.4, 0.4)
+	host.CFrame = CFrame.lookAt(tipPos, tipPos + dir)
+	host.Parent = effectsFolder
+
+	local bubbleEm = Instance.new("ParticleEmitter")
+	bubbleEm.Texture = POSEIDON_VFX_TEX.BubbleRing
+	bubbleEm.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(240, 255, 252)),
+		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(48, 248, 218)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(248, 214, 96)),
+	})
+	bubbleEm.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.14), NumberSequenceKeypoint.new(0.35, 0.34), NumberSequenceKeypoint.new(1, 0) })
+	bubbleEm.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.12), NumberSequenceKeypoint.new(0.75, 0.55), NumberSequenceKeypoint.new(1, 1) })
+	bubbleEm.Lifetime = NumberRange.new(0.38, 0.68)
+	bubbleEm.Speed = NumberRange.new(7, 16)
+	bubbleEm.Drag = 3.6
+	bubbleEm.SpreadAngle = Vector2.new(44, 44)
+	bubbleEm.EmissionDirection = Enum.NormalId.Front
+	bubbleEm.LightEmission = 1
+	bubbleEm.LightInfluence = 0
+	bubbleEm.Rate = 0
+	bubbleEm.Parent = host
+	bubbleEm:Emit(if perf >= 3 then 5 elseif perf == 2 then 10 else 18)
+
+	local mistEm = Instance.new("ParticleEmitter")
+	mistEm.Texture = POSEIDON_VFX_TEX.SeafoamPuff
+	mistEm.Color = ColorSequence.new(Color3.fromRGB(186, 255, 244), Color3.fromRGB(32, 214, 182))
+	mistEm.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(0.5, 1.45), NumberSequenceKeypoint.new(1, 0.2) })
+	mistEm.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(0.7, 0.72), NumberSequenceKeypoint.new(1, 1) })
+	mistEm.Lifetime = NumberRange.new(0.35, 0.60)
+	mistEm.Speed = NumberRange.new(4, 10)
+	mistEm.Drag = 4.0
+	mistEm.RotSpeed = NumberRange.new(-160, 160)
+	mistEm.SpreadAngle = Vector2.new(48, 48)
+	mistEm.EmissionDirection = Enum.NormalId.Front
+	mistEm.LightEmission = 0.85
+	mistEm.LightInfluence = 0
+	mistEm.Rate = 0
+	mistEm.Parent = host
+	mistEm:Emit(if perf >= 3 then 3 elseif perf == 2 then 6 else 10)
+
+	task.delay(0.85, function()
+		if host.Parent then host:Destroy() end
+	end)
+end
+
 -- Ground Cast-Aura Ring under angler's feet for GoldenBrickRod, PrismaticIndexRod, AquaRod & PoseidonRod!
 local function spawnCastGroundAura(char: Model?, rodId: string)
 	if rodId == "PoseidonRod" then
 		spawnPoseidonGroundMaelstrom(char)
 		return
 	end
-	if rodId ~= "GoldenBrickRod" and rodId ~= "PrismaticIndexRod" and rodId ~= "AquaRod" then
+	if rodId == "AquaRod" then
+		spawnAquaSpringGroundAura(char)
+		return
+	end
+	if rodId ~= "GoldenBrickRod" and rodId ~= "PrismaticIndexRod" then
 		return
 	end
 	if not char then
@@ -4106,6 +4371,10 @@ end
 local function spawnCastReleaseBurst(tipPos: Vector3, castDir: Vector3, rodId: string)
 	if rodId == "PoseidonRod" then
 		spawnPoseidonLanceCast(tipPos, castDir)
+		return
+	end
+	if rodId == "AquaRod" then
+		spawnAquaSpringCastRelease(tipPos, castDir)
 		return
 	end
 	local ep = RodModelBuilder.getEnergyPalette(rodId)
@@ -4905,6 +5174,7 @@ function EffectsController.onCatch(result: any)
 	local catchRodId = if type(result.rodId) == "string" and result.rodId ~= "" then result.rodId else activeCastRodId
 	local isPrismaticCatch = (catchRodId == "PrismaticIndexRod")
 	local isPoseidonCatch = (catchRodId == "PoseidonRod")
+	local isAquaCatch = (catchRodId == "AquaRod")
 	if result.source == "Rod" then
 		clearBobber()
 		clearRodBiteCharge(localPlayer.Character)
@@ -4932,6 +5202,8 @@ function EffectsController.onCatch(result: any)
 			end
 			if isPoseidonCatch and RarityConfig.RareOrBetter[rarity] then
 				spawnPoseidonWaterspoutCatch(char, splashPos, rarity, true)
+			elseif isAquaCatch and RarityConfig.RareOrBetter[rarity] then
+				spawnAquaTideCatchBloom(char, splashPos, rarity, true)
 			elseif isPrismaticCatch and RarityConfig.RareOrBetter[rarity] then
 				spawnPrismaticCatchFlourish(char, splashPos, rarity, true)
 			end
@@ -5825,6 +6097,8 @@ function EffectsController.Init()
 			end
 			if remoteCatchRod == "PoseidonRod" and RarityConfig.RareOrBetter[rar] then
 				spawnPoseidonWaterspoutCatch(char, splash, rar, false)
+			elseif remoteCatchRod == "AquaRod" and RarityConfig.RareOrBetter[rar] then
+				spawnAquaTideCatchBloom(char, splash, rar, false)
 			elseif remoteCatchRod == "PrismaticIndexRod" and RarityConfig.RareOrBetter[rar] then
 				spawnPrismaticCatchFlourish(char, splash, rar, false)
 			end
@@ -6487,9 +6761,10 @@ function EffectsController.Init()
 		if inst:IsA("Frame") then titleBadgeSet[inst] = nil end
 	end)
 
-	-- Track PoseidonRod live spiraling water ribbons & Lv.3+ prong arcs (zero GetTagged scans per frame!)
+	-- Track PoseidonRod & AquaRod live spiraling water ribbons, prong/crescent arcs & collar overdrive sparks!
 	local poseidonSpiralSet: { [BasePart]: { { att: Attachment, baseAngle: number, radius: number, zPos: number, strand: number } } } = {}
-	local poseidonProngArcSet: { [Beam]: { baseSign: number, rodLevel: number } } = {}
+	local poseidonProngArcSet: { [Beam]: { baseSign: number, rodLevel: number, isAqua: boolean, baseWidth0: number, baseWidth1: number } } = {}
+	local rodCollarSparkSet: { [ParticleEmitter]: { baseRate: number, rodId: string } } = {}
 	local function trackPoseidonSpiral(inst: Instance)
 		if inst:IsA("BasePart") then
 			local function scan()
@@ -6527,6 +6802,9 @@ function EffectsController.Init()
 			poseidonProngArcSet[inst] = {
 				baseSign = tonumber(inst:GetAttribute("BaseSign")) or 1,
 				rodLevel = tonumber(inst:GetAttribute("RodLevel")) or 3,
+				isAqua = (tostring(inst:GetAttribute("ArcStyle") or "") == "AquaCrescent"),
+				baseWidth0 = inst.Width0,
+				baseWidth1 = inst.Width1,
 			}
 		end
 	end
@@ -6534,6 +6812,173 @@ function EffectsController.Init()
 	CollectionService:GetInstanceAddedSignal("PoseidonProngArc"):Connect(trackPoseidonProngArc)
 	CollectionService:GetInstanceRemovedSignal("PoseidonProngArc"):Connect(function(inst)
 		if inst:IsA("Beam") then poseidonProngArcSet[inst] = nil end
+	end)
+
+	local function trackRodCollarSpark(inst: Instance)
+		if inst:IsA("ParticleEmitter") then
+			rodCollarSparkSet[inst] = {
+				baseRate = tonumber(inst:GetAttribute("BaseRate")) or inst.Rate,
+				rodId = tostring(inst:GetAttribute("RodId") or "PoseidonRod"),
+			}
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("RodCollarSpark")) do trackRodCollarSpark(inst) end
+	CollectionService:GetInstanceAddedSignal("RodCollarSpark"):Connect(trackRodCollarSpark)
+	CollectionService:GetInstanceRemovedSignal("RodCollarSpark"):Connect(function(inst)
+		if inst:IsA("ParticleEmitter") then rodCollarSparkSet[inst] = nil end
+	end)
+
+	-- 4-Tier Potato-Device Rod VFX Budgeter (event-tracked Beams, Emitters & Dynamic Rod PointLights — zero tree scans!)
+	local managedRodBeams: { [Beam]: { tier: number, baseSegs: number, host: BasePart? } } = {}
+	local managedRodEmitters: { [ParticleEmitter]: { tier: number, baseRate: number, host: BasePart?, isHalo: boolean } } = {}
+	local rodDynamicLightSet: { [PointLight]: { tier: number, rodId: string, baseRange: number, baseBright: number, baseCol: Color3, biteCol: Color3, host: BasePart?, phase: number } } = {}
+
+	local function resolveVfxHostPart(inst: Instance): BasePart?
+		local p: Instance? = inst.Parent
+		while p and p ~= workspace do
+			if p:IsA("BasePart") then
+				return p
+			end
+			p = p.Parent
+		end
+		return nil
+	end
+
+	local function trackManagedRodVfx(inst: Instance)
+		local tier = math.clamp(math.floor(tonumber(inst:GetAttribute("VfxTier")) or 2), 1, 3)
+		if inst:IsA("Beam") then
+			managedRodBeams[inst] = {
+				tier = tier,
+				baseSegs = math.clamp(math.floor(tonumber(inst:GetAttribute("BaseSegments")) or inst.Segments), 4, 24),
+				host = resolveVfxHostPart(inst),
+			}
+		elseif inst:IsA("ParticleEmitter") then
+			local n = inst.Name
+			local isHalo = (n == "AquaRadialTideHalo" or n == "AquaInnerPearlHalo" or n == "PoseidonCrownVortexRing")
+			managedRodEmitters[inst] = {
+				tier = tier,
+				baseRate = tonumber(inst:GetAttribute("BaseRate")) or inst.Rate,
+				host = resolveVfxHostPart(inst),
+				isHalo = isHalo,
+			}
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("RodVfxManaged")) do trackManagedRodVfx(inst) end
+	CollectionService:GetInstanceAddedSignal("RodVfxManaged"):Connect(trackManagedRodVfx)
+	CollectionService:GetInstanceRemovedSignal("RodVfxManaged"):Connect(function(inst)
+		if inst:IsA("Beam") then managedRodBeams[inst] = nil
+		elseif inst:IsA("ParticleEmitter") then managedRodEmitters[inst] = nil end
+	end)
+
+	local function trackRodDynamicLight(inst: Instance)
+		if inst:IsA("PointLight") then
+			rodDynamicLightSet[inst] = {
+				tier = math.clamp(math.floor(tonumber(inst:GetAttribute("VfxTier")) or 1), 1, 3),
+				rodId = tostring(inst:GetAttribute("RodId") or "PoseidonRod"),
+				baseRange = tonumber(inst:GetAttribute("BaseRange")) or inst.Range,
+				baseBright = tonumber(inst:GetAttribute("BaseBrightness")) or inst.Brightness,
+				baseCol = (inst:GetAttribute("BaseColor") :: Color3?) or inst.Color,
+				biteCol = (inst:GetAttribute("BiteColor") :: Color3?) or inst.Color,
+				host = resolveVfxHostPart(inst),
+				phase = math.random() * math.pi * 2,
+			}
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("RodDynamicLight")) do trackRodDynamicLight(inst) end
+	CollectionService:GetInstanceAddedSignal("RodDynamicLight"):Connect(trackRodDynamicLight)
+	CollectionService:GetInstanceRemovedSignal("RodDynamicLight"):Connect(function(inst)
+		if inst:IsA("PointLight") then rodDynamicLightSet[inst] = nil end
+	end)
+
+	local lastBudgetPassAt = 0
+	local function applyRodVfxPerfBudget()
+		local perfTier = PerfConfig.getTier(localPlayer)
+		local cam = workspace.CurrentCamera
+		local camPos = if cam then cam.CFrame.Position else nil
+		local localChar = localPlayer.Character
+		local isFP = Lighting:GetAttribute("_FirstPersonView") == true
+		local otherCullDist = if perfTier >= 3 then 28 elseif perfTier == 2 then 45 elseif perfTier == 1 then 85 else 110
+		local localMaxTier = if perfTier >= 3 then 1 elseif perfTier == 2 then 2 else 3
+		local otherMaxTier = if perfTier >= 2 then 1 else 2
+		local localSegCap = if perfTier >= 3 then 4 elseif perfTier == 2 then 6 elseif perfTier == 1 then 8 else 14
+		local otherSegCap = if perfTier >= 2 then 4 else 6
+		local localRateScale = if perfTier >= 3 then 0.25 elseif perfTier == 2 then 0.55 elseif perfTier == 1 then 0.85 else 1.0
+		local otherRateScale = if perfTier >= 3 then 0.0 elseif perfTier == 2 then 0.35 else 0.65
+
+		for beam, info in pairs(managedRodBeams) do
+			if not beam.Parent then
+				managedRodBeams[beam] = nil
+			elseif beam:IsDescendantOf(workspace) then
+				local host = info.host
+				if not host or not host.Parent then
+					host = resolveVfxHostPart(beam)
+					info.host = host
+				end
+				local isLocal = localChar ~= nil and beam:IsDescendantOf(localChar)
+				local holsterAnc = beam:FindFirstAncestor("BackHolsteredRod")
+				local isHolster = holsterAnc ~= nil
+				local isHiddenHolster = isHolster and holsterAnc:GetAttribute("ShouldShow") == false
+				local inRange = isLocal or (host ~= nil and (not camPos or (camPos - host.Position).Magnitude <= otherCullDist))
+				local allowed = (not isHiddenHolster) and inRange and (info.tier <= (if isLocal and not isHolster then localMaxTier else otherMaxTier))
+				if isHolster and perfTier >= 3 then
+					allowed = false
+				end
+				if beam.Enabled ~= allowed then
+					beam.Enabled = allowed
+				end
+				if allowed then
+					local targetSegs = math.min(info.baseSegs, if isLocal then localSegCap else otherSegCap)
+					if beam.Segments ~= targetSegs then
+						beam.Segments = targetSegs
+					end
+				end
+			end
+		end
+
+		for em, info in pairs(managedRodEmitters) do
+			if not em.Parent then
+				managedRodEmitters[em] = nil
+			elseif em:IsDescendantOf(workspace) then
+				local host = info.host
+				if not host or not host.Parent then
+					host = resolveVfxHostPart(em)
+					info.host = host
+				end
+				local isLocal = localChar ~= nil and em:IsDescendantOf(localChar)
+				local holsterAnc = em:FindFirstAncestor("BackHolsteredRod")
+				local isHolster = holsterAnc ~= nil
+				local isHiddenHolster = isHolster and holsterAnc:GetAttribute("ShouldShow") == false
+				local inRange = isLocal or (host ~= nil and (not camPos or (camPos - host.Position).Magnitude <= otherCullDist))
+				local rateScale = if isLocal and not isHolster then localRateScale else otherRateScale
+				local allowed = (not isHiddenHolster)
+					and inRange
+					and rateScale > 0
+					and (info.tier <= (if isLocal and not isHolster then localMaxTier else otherMaxTier))
+					and not (isLocal and isFP and info.isHalo)
+				if isHolster and perfTier >= 2 then
+					allowed = false
+				end
+				if em.Enabled ~= allowed then
+					em.Enabled = allowed
+				end
+				if allowed then
+					local newRate = math.max(1, math.floor(info.baseRate * rateScale + 0.5))
+					-- Preserve RodCollarSpark bite overdrive when actively biting!
+					if not (isLocal and bobberIsBiting and rodCollarSparkSet[em] ~= nil) and em.Rate ~= newRate then
+						em.Rate = newRate
+					end
+				end
+			end
+		end
+	end
+
+	localPlayer:GetAttributeChangedSignal("PerfTier"):Connect(function()
+		lastBudgetPassAt = 0
+		applyRodVfxPerfBudget()
+	end)
+	localPlayer:GetAttributeChangedSignal("PerfMode"):Connect(function()
+		lastBudgetPassAt = 0
+		applyRodVfxPerfBudget()
 	end)
 
 	-- Proud Two-Hand Showcase Arm Pose whenever holding a Flex Fish Tool (leaves legs 100% free for walking!)
@@ -6658,7 +7103,13 @@ function EffectsController.Init()
 			end
 		end
 
-		-- 1B-2. Live Helical Corkscrew Water-Ribbon Spiral & Prong Sea-Lightning Arcs on PoseidonRod!
+		-- 1B-0. Periodic 4-tier potato-device Rod VFX distance/tier budget pass (~3 Hz, negligible CPU!)
+		if (tNow - lastBudgetPassAt) >= 0.35 then
+			lastBudgetPassAt = tNow
+			applyRodVfxPerfBudget()
+		end
+
+		-- 1B-2. Distinct Live Stick-Rod VFX: PoseidonRod (Storm Corkscrew + Lightning Overdrive) vs AquaRod (Laminar Fluid Wave + Harmonic Crescent)!
 		if perfTier <= 2 then
 			for handlePart, nodes in pairs(poseidonSpiralSet) do
 				if not handlePart.Parent then
@@ -6668,14 +7119,30 @@ function EffectsController.Init()
 					local d = if camPos and not isLocalRod then (camPos - handlePart.Position).Magnitude else 0
 					if isLocalRod or (d <= maxFxDist and (d <= 60 or halfRatePass)) then
 						local pLvl = math.clamp(tonumber(handlePart:GetAttribute("PoseidonRodLevel")) or 1, 1, 5)
-						local baseSpin = 1.55 + (pLvl - 1) * 0.175
-						local spinSpeed = if isLocalRod and bobberIsBiting then (baseSpin * 1.75 + localTension * 2.0) else baseSpin
-						local radPulse = 1.0 + math.sin(tNow * 2.8) * 0.05
-						for _, node in ipairs(nodes) do
-							if node.att.Parent then
-								local ang = node.baseAngle + tNow * spinSpeed * (if node.strand == 1 then 1 else -0.80)
-								local r = node.radius * radPulse
-								node.att.Position = Vector3.new(math.cos(ang) * r, math.sin(ang) * r, node.zPos)
+						local isAquaSpiral = (tostring(handlePart:GetAttribute("SpiralRodId") or "") == "AquaRod")
+						if isAquaSpiral then
+							-- AquaRod: silky phase-locked laminar fluid ribbons gliding smoothly with harmonic breathing!
+							local baseSpin = 1.25 + (pLvl - 1) * 0.14
+							local spinSpeed = if isLocalRod and bobberIsBiting then (baseSpin * 2.0 + localTension * 1.8) else baseSpin
+							for _, node in ipairs(nodes) do
+								if node.att.Parent then
+									local waveBreath = 1.0 + math.sin(tNow * 3.4 - node.zPos * 1.4 + node.strand * math.pi) * 0.10
+									local ang = node.baseAngle + tNow * spinSpeed * (if node.strand == 1 then 1 else 0.92)
+									local r = node.radius * waveBreath
+									node.att.Position = Vector3.new(math.cos(ang) * r, math.sin(ang) * r, node.zPos)
+								end
+							end
+						else
+							-- PoseidonRod: counter-rotating Atlantean storm current + tight golden lightning helix!
+							local baseSpin = 1.65 + (pLvl - 1) * 0.20
+							local spinSpeed = if isLocalRod and bobberIsBiting then (baseSpin * 1.95 + localTension * 2.4) else baseSpin
+							local radPulse = 1.0 + math.sin(tNow * (if isLocalRod and bobberIsBiting then 8.5 else 3.2)) * 0.06
+							for _, node in ipairs(nodes) do
+								if node.att.Parent then
+									local ang = node.baseAngle + tNow * spinSpeed * (if node.strand == 1 then 1 else -1.18)
+									local r = node.radius * radPulse
+									node.att.Position = Vector3.new(math.cos(ang) * r, math.sin(ang) * r, node.zPos)
+								end
 							end
 						end
 					end
@@ -6685,9 +7152,36 @@ function EffectsController.Init()
 				if not arcBeam.Parent then
 					poseidonProngArcSet[arcBeam] = nil
 				elseif arcBeam:IsDescendantOf(workspace) then
-					local jitter = math.sin(tNow * 24 + info.baseSign * 3.1) * 0.16 + math.cos(tNow * 37) * 0.09
-					arcBeam.CurveSize0 = (0.28 + jitter) * info.baseSign
-					arcBeam.CurveSize1 = -(0.22 - jitter * 0.8) * info.baseSign
+					local isLocalRod = localChar ~= nil and arcBeam:IsDescendantOf(localChar)
+					local biteBoost = if isLocalRod and bobberIsBiting then (1 + localTension * 0.75) else 1
+					if info.isAqua then
+						-- AquaRod: silky harmonic crescent moon-tide breathing!
+						local breath = math.sin(tNow * (3.8 * biteBoost) + info.baseSign * 1.5) * 0.11
+						arcBeam.CurveSize0 = (0.30 + breath) * info.baseSign
+						arcBeam.CurveSize1 = -(0.22 - breath * 0.6) * info.baseSign
+						arcBeam.Width0 = info.baseWidth0 * (1 + (biteBoost - 1) * 0.45)
+						arcBeam.Width1 = info.baseWidth1 * (1 + (biteBoost - 1) * 0.45)
+					else
+						-- PoseidonRod: crackling high-voltage Atlantean sea-lightning!
+						local freq = 24 * biteBoost
+						local jitter = math.sin(tNow * freq + info.baseSign * 3.1) * (0.18 * biteBoost) + math.cos(tNow * 41) * 0.10
+						arcBeam.CurveSize0 = (0.30 + jitter) * info.baseSign
+						arcBeam.CurveSize1 = -(0.24 - jitter * 0.8) * info.baseSign
+						arcBeam.Width0 = info.baseWidth0 * (1 + (biteBoost - 1) * 0.55)
+						arcBeam.Width1 = info.baseWidth1 * (1 + (biteBoost - 1) * 0.55)
+					end
+				end
+			end
+			for sparkEm, info in pairs(rodCollarSparkSet) do
+				if not sparkEm.Parent then
+					rodCollarSparkSet[sparkEm] = nil
+				elseif sparkEm:IsDescendantOf(workspace) then
+					local isLocalRod = localChar ~= nil and sparkEm:IsDescendantOf(localChar)
+					if isLocalRod and bobberIsBiting then
+						sparkEm.Rate = math.min(24, info.baseRate * (2.2 + localTension * 1.5))
+					else
+						sparkEm.Rate = info.baseRate
+					end
 				end
 			end
 		end
@@ -6774,7 +7268,9 @@ function EffectsController.Init()
 			end
 		end
 
-		-- 2B. Rotating Stylized 4-Point Star Flares & Breathing Tip Plasma Cores!
+		-- 2B. Rotating Stylized 4-Point/6-Point Star Flares & Breathing Tip Plasma Cores!
+		local isFPNow = Lighting:GetAttribute("_FirstPersonView") == true
+		local otherFlareCullDist = if perfTier >= 3 then 28 elseif perfTier == 2 then 48 else maxFxDist
 		for flare, info in pairs(rodFlareSet) do
 			if not flare.Parent then
 				rodFlareSet[flare] = nil
@@ -6782,28 +7278,80 @@ function EffectsController.Init()
 				local pPart = info.pPart
 				if pPart and pPart.Parent then
 					local holsterAncestor = flare:FindFirstAncestor("BackHolsteredRod")
-					local isHiddenHolster = (holsterAncestor ~= nil and holsterAncestor:GetAttribute("ShouldShow") == false)
-						or (pPart.Transparency >= 0.99 and pPart.Name ~= "Handle")
-					if isHiddenHolster then
+					local isLocalRod = localChar ~= nil and flare:IsDescendantOf(localChar)
+					local d = if camPos and not isLocalRod then (camPos - pPart.Position).Magnitude else 0
+					-- Allow invisible Tip anchors on custom modular rods (PoseidonRod/AquaRod) while still hiding stowed holsters & First-Person lens glare!
+					local isHidden = (holsterAncestor ~= nil and holsterAncestor:GetAttribute("ShouldShow") == false)
+						or (isLocalRod and isFPNow)
+						or (not isLocalRod and d > otherFlareCullDist)
+						or (pPart.Transparency >= 0.99 and pPart.Name ~= "Handle" and pPart.Name ~= "Tip")
+					if isHidden then
 						if flare.Enabled then
 							flare.Enabled = false
 						end
 						continue
 					end
-					if holsterAncestor ~= nil and not flare.Enabled then
+					if not flare.Enabled then
 						flare.Enabled = true
 					end
-					local isLocalRod = localChar ~= nil and flare:IsDescendantOf(localChar)
-					local d = if camPos and not isLocalRod then (camPos - pPart.Position).Magnitude else 0
-					if isLocalRod or (d <= maxFxDist and (d <= 60 or halfRatePass)) then
-						local surge = if isLocalRod and bobberIsBiting then (1.18 + bobberPullFrac * 0.42) else 1.0
+					if isLocalRod or (d <= 60 or halfRatePass) then
+						local surge = if isLocalRod and bobberIsBiting then (1.22 + bobberPullFrac * 0.45) else 1.0
 						local pulse = (0.90 + 0.14 * math.sin(tNow * 4.2 + info.phase)) * surge
 						local sz = info.baseSize * pulse
 						flare.Size = UDim2.fromScale(sz, sz)
 						if info.starRoot and info.starRoot.Parent then
-							info.starRoot.Rotation = (tNow * (if isLocalRod and bobberIsBiting then 78 else 28) + info.phase * 40) % 360
+							info.starRoot.Rotation = (tNow * (if isLocalRod and bobberIsBiting then 86 else 30) + info.phase * 40) % 360
 						end
 					end
+				end
+			end
+		end
+
+		-- 2B-2. Day/Night & Bite-Reactive Dynamic Rod Lighting (Shadows=false, strictly 4-tier potato budgeted!)
+		local rodInMaze = tostring(Lighting:GetAttribute("_ActiveMaze") or "") ~= ""
+		local rodIsNight = workspace:GetAttribute("IsNightTide") == true
+		local rodEnvBrightMult = if rodInMaze then 1.24 elseif rodIsNight then 1.18 else 0.58
+		local rodLightRangeScale = if perfTier >= 3 then 0.65 elseif perfTier == 2 then 0.85 else 1.0
+		local otherRodLightDist = if perfTier >= 3 then 0 elseif perfTier == 2 then 25 else 55
+		for light, info in pairs(rodDynamicLightSet) do
+			if not light.Parent then
+				rodDynamicLightSet[light] = nil
+			elseif light:IsDescendantOf(workspace) then
+				local host = info.host
+				if not host or not host.Parent then
+					host = resolveVfxHostPart(light)
+					info.host = host
+				end
+				local isLocal = localChar ~= nil and light:IsDescendantOf(localChar)
+				local isHolster = light:FindFirstAncestor("BackHolsteredRod") ~= nil
+				local d = if camPos and not isLocal and host then (camPos - host.Position).Magnitude else 0
+				local allow = false
+				if not isHolster then
+					if isLocal then
+						allow = (info.tier == 1) or (perfTier <= 1)
+					elseif info.tier == 1 and otherRodLightDist > 0 and d <= otherRodLightDist then
+						allow = true
+					end
+				end
+				if light.Enabled ~= allow then
+					light.Enabled = allow
+				end
+				if allow and (isLocal or d <= 40 or halfRatePass) then
+					local biteFrac = if isLocal and bobberIsBiting then math.clamp(0.45 + bobberPullFrac * 0.55, 0, 1) else 0
+					local maxRange = if perfTier >= 3 then 12 else 26
+					local tgtRange = math.min(maxRange, info.baseRange * rodLightRangeScale * (1 + biteFrac * 0.22))
+					local pulse: number
+					if info.rodId == "PoseidonRod" then
+						-- PoseidonRod: subtle storm pulse at idle, rapid electric crackle during bites!
+						local crackle = if biteFrac > 0 then (math.sin(tNow * 28 + info.phase) * 0.16 + math.cos(tNow * 43) * 0.08) else (math.sin(tNow * 4.2 + info.phase) * 0.08)
+						pulse = 1 + crackle + biteFrac * 0.42
+					else
+						-- AquaRod: silky deep-spring bioluminescent harmonic breathing!
+						pulse = 1 + math.sin(tNow * 2.8 + info.phase) * 0.11 + biteFrac * 0.34
+					end
+					light.Range = tgtRange
+					light.Brightness = info.baseBright * rodEnvBrightMult * pulse
+					light.Color = info.baseCol:Lerp(info.biteCol, if biteFrac > 0 then math.clamp(biteFrac * 0.85, 0, 1) else (0.12 * (0.5 + 0.5 * math.sin(tNow * 2.4 + info.phase))))
 				end
 			end
 		end

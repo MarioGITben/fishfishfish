@@ -410,15 +410,18 @@ local function getCatchChallenge(rarity: string, rodId: string, rodLevel: number
 	-- Stronger Rod Tier (1..6) & Upgrade Level (1..5) boost forward tapPower, calm pullback, AND significantly raise Hold Chance!
 	local tapPower = math.floor((1.0 + (rod.order - 1) * 0.15 + (lvl - 1) * 0.16) * 100 + 0.5) / 100
 	local effectiveTaps = math.max(1, math.ceil(baseTaps / tapPower))
-	local rodCalmFactor = math.clamp(1.0 - (rod.order - 1) * 0.055 - (lvl - 1) * 0.045, 0.56, 1.0)
+	local rodCalmFactor = math.clamp(1.0 - (rod.order - 1) * 0.055 - (lvl - 1) * 0.045, 0.46, 1.0)
 	local pullBackPerSec = math.max(0.06, math.floor((basePull * rodCalmFactor) * 1000 + 0.5) / 1000)
 	local startProgress = 0.22
 	-- Normalized forward progress gain per tap (filling from 0.22 -> 1.00 requires active fast tapping!)
 	local tapGainPct = math.clamp(math.floor(((0.80 * tapPower) / math.max(1, baseTaps)) * 1000 + 0.5) / 1000, 0.042, 0.34)
 
-	-- Real Catch Hold Chance (line-snap risk if under-geared; upgraded rods + manual Hot Streak reward skilled players!)
+	-- Real Catch Hold Chance: Lv.5 MAX mastery guarantees 100% Hold (zero RNG line snaps once reel bar fills!),
+	-- while Lv.1-4 scale naturally up to 100% with Rod Tier, Upgrade Level & Manual Hot Streak!
 	local rodHoldBonus = (rod.order - 1) * 0.07 + (lvl - 1) * 0.045
-	local holdChance = math.clamp(math.floor((baseHold + rodHoldBonus - giantPenalty) * 1000 + 0.5) / 1000, 0.15, 0.96)
+	local holdChance = if lvl >= MAX_UPGRADE_LEVEL
+		then 1.0
+		else math.clamp(math.floor((baseHold + rodHoldBonus - giantPenalty) * 1000 + 0.5) / 1000, 0.15, 1.0)
 	local holdChancePct = math.floor(holdChance * 100 + 0.5)
 
 	-- High-Tier Auto-Tap cadence (CaptainRod, GoldenBrickRod, PrismaticIndexRod only):

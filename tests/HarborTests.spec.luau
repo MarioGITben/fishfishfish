@@ -491,7 +491,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 		assert(cCommon.tapsRequired == 4 and cCommon.holdChancePct < 100, "Common must be 4 taps with real hold chance")
 		assert(cRareStarter.tapsRequired == 9 and cMythicStarter.tapsRequired == 28, "Higher rarities must require significantly more taps")
 		assert(cMythicMax.effectiveTaps < cMythicStarter.effectiveTaps, "Upgraded Prismatic Rod must need fewer taps than Starter")
-		assert(cMythicStarter.holdChancePct < 40 and cMythicMax.holdChancePct > cMythicStarter.holdChancePct and cMythicMax.holdChancePct < 100, "Mythic hold chance must be challenging & rise strongly with rod tier/level")
+		assert(cMythicStarter.holdChancePct < 40 and cMythicMax.holdChancePct == 100, "Mythic hold chance must be challenging on Starter and guaranteed 100% on Lv.5 MAX")
 		assert(cMythicMax.pullBackPerSec < cMythicStarter.pullBackPerSec, "Better rod must calm fish Tug-of-War pullback")
 		assert(cMythicStarter.thrashMult >= 2.0 and cRareStarter.thrashMult > 1.3, "Rare+ fish must have Thrash Surges")
 		assert(cMythicStarter.canAutoTap == false and cMythicStarter.autoTapInterval == nil, "Starter Rod must NOT unlock Auto-Tap")
@@ -1302,7 +1302,7 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 				assert(lv5.tapPower > lv1.tapPower + 0.5, rod.id .. " Lv.5 tapPower must rise strongly")
 				assert(lv5.effectiveTaps < lv1.effectiveTaps, rod.id .. " " .. rar .. " Lv.5 must require strictly fewer taps than Lv.1")
 				assert(lv5.pullBackPerSec < lv1.pullBackPerSec, rod.id .. " Lv.5 must calm pullback")
-				assert(lv5.holdChancePct > lv1.holdChancePct, rod.id .. " Lv.5 must strictly raise Hold % on " .. rar)
+				assert(lv5.holdChancePct == 100 and lv5.holdChancePct >= lv1.holdChancePct, rod.id .. " Lv.5 MAX must guarantee 100% Hold on " .. rar)
 			end
 		end
 
@@ -4137,14 +4137,39 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 			for _, d in ipairs(tool:GetDescendants()) do
 				assert(not forbiddenNames[d.Name], rid .. " leaked stripped static 3D mesh: " .. d.Name)
 			end
+			-- Verify 4-joint articulated RodFlex_1..4 Motor6D chain, RodVfxManaged VfxTier tags & zero-shadow RodDynamicLight!
+			for jIdx = 1, 4 do
+				local j = tool:FindFirstChild("RodFlex_" .. tostring(jIdx), true)
+				assert(j ~= nil and j:IsA("Motor6D"), rid .. " must wire 4-joint RodFlex_" .. tostring(jIdx) .. " Motor6D")
+			end
+			local hasTier1, hasTier2, hasDynLight = false, false, false
+			for _, desc in ipairs(tool:GetDescendants()) do
+				local vt = desc:GetAttribute("VfxTier")
+				if vt == 1 then hasTier1 = true end
+				if vt == 2 then hasTier2 = true end
+				if desc:IsA("PointLight") then
+					assert(desc.Shadows == false, rid .. " dynamic PointLight must keep Shadows=false for potato perf")
+					hasDynLight = true
+				end
+			end
+			assert(hasTier1 and hasTier2, rid .. " must tag both VfxTier=1 (potato core) and VfxTier=2 (flagship) layers")
+			assert(hasDynLight, rid .. " must include dynamic Day/Night/Bite PointLight")
 			tool:Destroy()
 
-			-- Verify vertical orientation (blade/crown height Y > width X!)
+			-- Verify vertical orientation (blade/crown height Y > width X!) and endgame sizing dominance!
 			local showcase = RodModelBuilder.buildShowcaseModel(rid, 5, false)
 			local _, sz = showcase:GetBoundingBox()
 			assert(sz.Y > sz.X, string.format("%s must be vertically oriented (Y=%.2f > X=%.2f)", rid, sz.Y, sz.X))
+			assert(sz.Z >= 12.4, string.format("%s must not be shorter than PrismaticIndexRod (Z=%.2f)", rid, sz.Z))
 			showcase:Destroy()
 		end
+		local posShow = RodModelBuilder.buildShowcaseModel("PoseidonRod", 5, false)
+		local aqShow = RodModelBuilder.buildShowcaseModel("AquaRod", 5, false)
+		local _, posSz = posShow:GetBoundingBox()
+		local _, aqSz = aqShow:GetBoundingBox()
+		assert(posSz.Z > aqSz.Z, string.format("PoseidonRod (%.2f) must be longer than AquaRod (%.2f)", posSz.Z, aqSz.Z))
+		posShow:Destroy()
+		aqShow:Destroy()
 	end)
 
 	run("TradingBeggarService & DataService: Mystery-First Zero Spoilers, Pearl Unlock & AquaRod Guard", function()

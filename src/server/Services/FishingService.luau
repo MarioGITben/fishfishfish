@@ -643,13 +643,18 @@ function FishingService.handleReel(player: Player, token: any, isAutoArg: any?)
 		return
 	end
 
-	-- Server-authoritative Catch Hold Chance Roll (line-snap risk on tough fish; boosted by Rod Tier/Level + Manual Hot Streak!)
+	-- Server-authoritative Catch Hold Chance Roll (Lv.5 MAX rods guarantee 100% Hold — zero RNG line snaps!)
 	local roll = current.hookedRoll
 	local splashPos = current.waterPoint
 	local isFirstCatch = current.isFirstCatch
 	local extraPearlChance = current.extraPearlChance
 	local streakBonus = if not isAuto then RodsConfig.getStreakHoldBonus(current.manualStreak) else 0
-	local effectiveHold = if isFirstCatch then 1.0 else math.clamp((current.holdChance or 0.92) + streakBonus, 0.15, 0.98)
+	local liveProfile = DataService.get(player)
+	local liveRodLevel = if liveProfile then DataService.getRodLevel(liveProfile, liveProfile.equippedRod) else 1
+	local isMaxedRod = (liveRodLevel >= RodsConfig.MaxUpgradeLevel)
+	local effectiveHold = if (isFirstCatch or isMaxedRod)
+		then 1.0
+		else math.clamp((current.holdChance or 0.92) + streakBonus, 0.15, 1.0)
 	local wp = current.waterPoint
 	clearState(player, true)
 

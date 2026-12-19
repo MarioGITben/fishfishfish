@@ -35,6 +35,7 @@ All client-side visual fidelity and throttling is unified around a single replic
 | Boat Motion & Wake LOD (`near`/`far`) | `140` / `280` st (`100%` FX) | `110` / `210` st (`70%` FX) | `80` / `150` st (`40%` FX) | `55` / `100` st (`20%` FX) | `BoatMotionController` |
 | Shark Lazy Streaming & Cull Radius (`27` orbits) | `340` st (`Parent=nil` far) | `280` st (`Parent=nil` far) | `210` st (wakes/glows OFF) | `150` st (wakes/glows OFF) | `BoatAndSharkController` |
 | Catch / Burst VFX Max Distance | `110` st | `85` st | `55` st | `32` st | `EffectsController` |
+| Rod VFX & Dynamic Light Budget (`RodVfxManaged` / `RodDynamicLight`) | `VfxTier 1–3`, `Seg 14`, `100%` Rate, Local+55st Lights | `VfxTier 1–3`, `Seg 8`, `85%` Rate, Local+55st Lights | `VfxTier 1–2`, `Seg 6`, `55%` Rate, Local+25st Lights | `VfxTier 1` ONLY (`Seg 4`, `25%` Rate, Others OFF `>28` st, 1 Local Light `≤12` st, 0 Neighbor Lights) | `EffectsController` |
 | Ocean Wave Crests Pool (`oceanWaveCount`) | `42` | `24` | `12` | `0` | `DioramaMotionController` |
 | Aquarium Glass (`own`/`neighbor`) & Swimmers | `Glass`/`Glass` (`14`/`10`) | `Glass`/`Smooth` (`14`/`6`) | `Smooth`/`Smooth` (`10`/`3`) | `Smooth`/`Smooth` (`6`/`0`) | `PlotController` |
 | Max Dynamic Lights Budget | `28` | `16` | `8` | `4` | `DioramaMotionController` |

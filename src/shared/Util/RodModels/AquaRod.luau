@@ -1,11 +1,14 @@
 --!strict
 
--- Aqua Tide Rod (Modular 3D Articulated PBR Rod + 5-Level Evolving Bioluminescent Aqua VFX)
--- Clones ReplicatedStorage.Assets.RodModels.AquaRod (normalized solid obsidian/gold/crystal PBR meshes),
--- mounts its 4 articulated blank segments onto RodFlex_1..3 Motor6Ds so the rod bends smoothly during
--- Cast, Hold, Biting, and Escape animations, strips all static 3D tide/hook meshes, and wraps the
--- flexing shaft in silky emerald-aqua water currents, soft bokeh droplets, crescent prong arcs (Lv.3+),
--- and a dynamic cast wave trail!
+-- Aqua Tide Rod (Modular 3D 4-Joint Articulated Slim12 PBR Rod + Bold Deep-Spring Bioluminescent Assassin VFX & Dynamic Lighting)
+-- Clones ReplicatedStorage.Assets.RodModels.AquaRod (~12.64 st vertical obsidian crescent, 4 gold-collared blank segments
+-- wired to RodFlex_1..4 Motor6Ds), and wraps it in 3 VfxTier-budgeted, 100% distinct liquid-bioluminescent layers:
+--   • VfxTier 1 (Essential Core): Silky Bioluminescent Core Ribbon (Texture=""), 4-Point Emerald-Pearl Crescent Star Flare,
+--     smooth vertical Obsidian Crescent Veil (Lv.3+), & Day/Night/Bite-reactive Bioluminescent Head PointLight (Shadows=false)
+--   • VfxTier 2 (Rich Mid): Twin Phase-Locked Laminar Liquid-Silk Ribbons, Inner Moon-Crescent Bridge (Lv.4+),
+--     Spinning Emerald Radial Tidal Halo (Lv.3+), Rising Stick Pearl-Dew (RodCollarSpark), & Deep-Spring Diamond Sparkles
+--   • VfxTier 3 (Flagship Ultra): Counter-Spinning Moon-Pearl Inner Halo Ring (Lv.4+), Moon-Pearl Grip Accent PointLight (Lv.4+),
+--     & Feathered Waterfall Mist / Bioluminescent Radial Bokeh
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,15 +17,16 @@ local AquaRod = {}
 
 AquaRod.Id = "AquaRod"
 AquaRod.GripPitchDeg = 22
+AquaRod.HolsterScale = 0.70
 
--- Verified smooth VFX Studio & feathered bokeh textures (zero blocky pixel sprites!)
 AquaRod.VFX_TEXTURES = {
-	WaterRibbonBeam = "rbxassetid://12402893521",   -- Wavy dual-strand flowing water ribbon
+	WaterRibbonBeam = "rbxassetid://12402893521",   -- Silky dual-strand flowing water ribbon
 	EnergyCoreBeam = "rbxassetid://74970414136395", -- Luminous aquatic energy arc
-	SeafoamPuff = "rbxassetid://131917326401050",   -- Stylized billowing seafoam mist
-	BubbleRing = "rbxassetid://86803327592449",     -- Crisp translucent aqua droplet ring
-	SoftBokeh = "rbxasset://textures/particles/smoke_main.dds", -- Feathered radial glow bokeh
-	SwirlVortexRing = "rbxassetid://12386390257",   -- Glowing radial tidal ripple ring
+	SeafoamPuff = "rbxassetid://131917326401050",   -- Stylized billowing waterfall mist
+	BubbleRing = "rbxassetid://86803327592449",     -- Crisp translucent aqua pearl bubble
+	DiamondSparkle = "rbxassetid://106443875576213", -- Crisp 4-point bioluminescent diamond sparkle
+	SoftBokeh = "rbxasset://textures/particles/smoke_main.dds", -- Feathered bioluminescent radial bokeh
+	SwirlVortexRing = "rbxassetid://12386390257",   -- Dual-layer radial tidal ripple halo
 }
 
 AquaRod.Theme = {
@@ -56,16 +60,16 @@ AquaRod.Theme = {
 	baseSparkles = 16,
 	trailColorA = Color3.fromRGB(46, 246, 218),
 	trailColorB = Color3.fromRGB(186, 255, 246),
-	tipLightRange = 0,
+	tipLightRange = 16,
 	outlineColor = Color3.fromRGB(8, 20, 24),
 }
 
 AquaRod.EnergyPalette = {
-	core = Color3.fromRGB(236, 255, 252),
-	mid = Color3.fromRGB(44, 244, 216),
-	midB = Color3.fromRGB(36, 208, 152),
-	outer = Color3.fromRGB(10, 92, 108),
-	accent = Color3.fromRGB(246, 208, 92),
+	core = Color3.fromRGB(240, 255, 252),
+	mid = Color3.fromRGB(44, 250, 218),
+	midB = Color3.fromRGB(36, 216, 162),
+	outer = Color3.fromRGB(10, 96, 108),
+	accent = Color3.fromRGB(246, 218, 112),
 }
 
 local STRIP_MESH_NAMES: { [string]: boolean } = {
@@ -77,156 +81,229 @@ local STRIP_MESH_NAMES: { [string]: boolean } = {
 	Hook_Obsidian = true,
 }
 
+local DEFAULT_PIVOT_ZS = { -1.63, -3.50, -5.20, -6.64 }
+local DEFAULT_TIP_LOCAL_Z = -10.62
+
 type LevelVfxProfile = {
 	strands: number,
+	coreWidth: number,
 	wMin: number,
 	wMax: number,
 	midTransp: number,
 	texSpeed: number,
 	mistRate: number,
+	dewRate: number,
+	sparkleRate: number,
 	dropRate: number,
 	particleScale: number,
-	prongArcWidth: number,
+	crescentArcWidth: number,
+	lightRange: number,
+	lightBright: number,
+	coreColor: ColorSequence,
 	strand1Color: ColorSequence,
 	strand2Color: ColorSequence,
 	dropletColor: ColorSequence,
 	inlayColor: Color3,
 }
 
--- 5-tier balanced bioluminescent emerald-aqua progression (sleek & luminous, never blocks the obsidian-gold rod!)
+-- 5-tier Bold Deep-Spring Bioluminescent progression (emerald-teal -> moon-pearl fluid neon!)
 local LEVEL_PROFILES: { [number]: LevelVfxProfile } = {
 	[1] = {
 		strands = 1,
-		wMin = 0.14,
-		wMax = 0.21,
-		midTransp = 0.36,
-		texSpeed = 1.65,
+		coreWidth = 0.13,
+		wMin = 0.22,
+		wMax = 0.34,
+		midTransp = 0.26,
+		texSpeed = 1.85,
 		mistRate = 4,
+		dewRate = 3,
+		sparkleRate = 4,
 		dropRate = 5,
-		particleScale = 0.80,
-		prongArcWidth = 0,
+		particleScale = 0.90,
+		crescentArcWidth = 0,
+		lightRange = 13,
+		lightBright = 1.50,
+		coreColor = ColorSequence.new(Color3.fromRGB(36, 224, 192), Color3.fromRGB(232, 255, 250)),
 		strand1Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(12, 118, 118)),
-			ColorSequenceKeypoint.new(0.52, Color3.fromRGB(48, 236, 208)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(196, 255, 246)),
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(10, 124, 118)),
+			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(44, 246, 212)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(220, 255, 248)),
 		}),
-		strand2Color = ColorSequence.new(Color3.fromRGB(34, 208, 178), Color3.fromRGB(196, 255, 246)),
-		dropletColor = ColorSequence.new(Color3.fromRGB(204, 255, 248), Color3.fromRGB(46, 228, 204)),
-		inlayColor = Color3.fromRGB(44, 232, 206),
+		strand2Color = ColorSequence.new(Color3.fromRGB(28, 214, 174), Color3.fromRGB(220, 255, 248)),
+		dropletColor = ColorSequence.new(Color3.fromRGB(224, 255, 250), Color3.fromRGB(42, 238, 206)),
+		inlayColor = Color3.fromRGB(54, 244, 214),
 	},
 	[2] = {
 		strands = 2,
-		wMin = 0.16,
-		wMax = 0.24,
-		midTransp = 0.30,
-		texSpeed = 1.95,
+		coreWidth = 0.15,
+		wMin = 0.25,
+		wMax = 0.38,
+		midTransp = 0.20,
+		texSpeed = 2.15,
 		mistRate = 6,
+		dewRate = 4,
+		sparkleRate = 6,
 		dropRate = 7,
-		particleScale = 0.88,
-		prongArcWidth = 0,
+		particleScale = 1.00,
+		crescentArcWidth = 0,
+		lightRange = 14.75,
+		lightBright = 1.74,
+		coreColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(32, 214, 182)),
+			ColorSequenceKeypoint.new(0.55, Color3.fromRGB(238, 255, 252)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(78, 252, 224)),
+		}),
 		strand1Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(14, 134, 128)),
-			ColorSequenceKeypoint.new(0.48, Color3.fromRGB(52, 246, 218)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(220, 255, 250)),
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(12, 138, 128)),
+			ColorSequenceKeypoint.new(0.46, Color3.fromRGB(48, 252, 218)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(236, 255, 252)),
 		}),
 		strand2Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(24, 184, 146)),
-			ColorSequenceKeypoint.new(0.55, Color3.fromRGB(92, 252, 228)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(218, 255, 248)),
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(22, 198, 152)),
+			ColorSequenceKeypoint.new(0.54, Color3.fromRGB(142, 255, 238)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(242, 255, 252)),
 		}),
-		dropletColor = ColorSequence.new(Color3.fromRGB(224, 255, 250), Color3.fromRGB(48, 242, 212)),
-		inlayColor = Color3.fromRGB(54, 242, 216),
+		dropletColor = ColorSequence.new(Color3.fromRGB(234, 255, 252), Color3.fromRGB(46, 248, 216)),
+		inlayColor = Color3.fromRGB(72, 250, 222),
 	},
 	[3] = {
 		strands = 2,
-		wMin = 0.18,
-		wMax = 0.27,
-		midTransp = 0.26,
-		texSpeed = 2.20,
-		mistRate = 8,
+		coreWidth = 0.17,
+		wMin = 0.28,
+		wMax = 0.44,
+		midTransp = 0.14,
+		texSpeed = 2.45,
+		mistRate = 7,
+		dewRate = 5,
+		sparkleRate = 8,
 		dropRate = 9,
-		particleScale = 0.96,
-		prongArcWidth = 0.085,
+		particleScale = 1.08,
+		crescentArcWidth = 0.19,
+		lightRange = 16.5,
+		lightBright = 1.98,
+		coreColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(36, 232, 202)),
+			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(246, 255, 254)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(92, 255, 228)),
+		}),
 		strand1Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(16, 142, 136)),
-			ColorSequenceKeypoint.new(0.45, Color3.fromRGB(54, 248, 222)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(234, 255, 252)),
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(14, 148, 136)),
+			ColorSequenceKeypoint.new(0.44, Color3.fromRGB(48, 254, 220)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(244, 255, 254)),
 		}),
 		strand2Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(34, 206, 158)),
-			ColorSequenceKeypoint.new(0.55, Color3.fromRGB(162, 255, 242)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(250, 218, 114)),
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(28, 222, 162)),
+			ColorSequenceKeypoint.new(0.54, Color3.fromRGB(192, 255, 246)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(250, 255, 254)),
 		}),
 		dropletColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(234, 255, 252)),
-			ColorSequenceKeypoint.new(0.60, Color3.fromRGB(54, 246, 218)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(248, 216, 108)),
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(244, 255, 254)),
+			ColorSequenceKeypoint.new(0.60, Color3.fromRGB(52, 252, 220)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(192, 255, 240)),
 		}),
-		inlayColor = Color3.fromRGB(74, 248, 224),
+		inlayColor = Color3.fromRGB(98, 254, 230),
 	},
 	[4] = {
 		strands = 2,
-		wMin = 0.20,
-		wMax = 0.30,
-		midTransp = 0.22,
-		texSpeed = 2.45,
+		coreWidth = 0.19,
+		wMin = 0.32,
+		wMax = 0.50,
+		midTransp = 0.10,
+		texSpeed = 2.80,
 		mistRate = 9,
+		dewRate = 6,
+		sparkleRate = 10,
 		dropRate = 11,
-		particleScale = 1.04,
-		prongArcWidth = 0.105,
+		particleScale = 1.18,
+		crescentArcWidth = 0.23,
+		lightRange = 18.25,
+		lightBright = 2.22,
+		coreColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(42, 244, 214)),
+			ColorSequenceKeypoint.new(0.44, Color3.fromRGB(250, 255, 254)),
+			ColorSequenceKeypoint.new(0.78, Color3.fromRGB(152, 255, 238)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(252, 234, 148)),
+		}),
 		strand1Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(16, 128, 148)),
-			ColorSequenceKeypoint.new(0.42, Color3.fromRGB(48, 250, 224)),
-			ColorSequenceKeypoint.new(0.80, Color3.fromRGB(248, 214, 96)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(238, 255, 252)),
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(14, 138, 146)),
+			ColorSequenceKeypoint.new(0.40, Color3.fromRGB(46, 254, 222)),
+			ColorSequenceKeypoint.new(0.78, Color3.fromRGB(238, 255, 252)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(250, 230, 140)),
 		}),
 		strand2Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(52, 248, 218)),
-			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(240, 255, 252)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(246, 202, 72)),
-		}),
-		dropletColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(240, 255, 252)),
-			ColorSequenceKeypoint.new(0.52, Color3.fromRGB(52, 248, 220)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(248, 212, 82)),
-		}),
-		inlayColor = Color3.fromRGB(108, 252, 232),
-	},
-	[5] = {
-		strands = 2,
-		wMin = 0.22,
-		wMax = 0.33,
-		midTransp = 0.18,
-		texSpeed = 2.75,
-		mistRate = 11,
-		dropRate = 12,
-		particleScale = 1.12,
-		prongArcWidth = 0.125,
-		strand1Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(16, 118, 152)),
-			ColorSequenceKeypoint.new(0.35, Color3.fromRGB(46, 252, 224)),
-			ColorSequenceKeypoint.new(0.68, Color3.fromRGB(244, 255, 252)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 214, 72)),
-		}),
-		strand2Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 216, 78)),
-			ColorSequenceKeypoint.new(0.35, Color3.fromRGB(198, 255, 246)),
-			ColorSequenceKeypoint.new(0.70, Color3.fromRGB(42, 244, 206)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(16, 134, 128)),
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(42, 250, 208)),
+			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(246, 255, 254)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(54, 238, 210)),
 		}),
 		dropletColor = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, Color3.fromRGB(248, 255, 254)),
-			ColorSequenceKeypoint.new(0.45, Color3.fromRGB(54, 252, 222)),
-			ColorSequenceKeypoint.new(0.80, Color3.fromRGB(255, 216, 78)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(32, 186, 168)),
+			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(48, 254, 220)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(248, 228, 134)),
 		}),
-		inlayColor = Color3.fromRGB(154, 255, 242),
+		inlayColor = Color3.fromRGB(132, 255, 238),
+	},
+	[5] = {
+		strands = 2,
+		coreWidth = 0.21,
+		wMin = 0.36,
+		wMax = 0.56,
+		midTransp = 0.06,
+		texSpeed = 3.15,
+		mistRate = 10,
+		dewRate = 8,
+		sparkleRate = 12,
+		dropRate = 13,
+		particleScale = 1.28,
+		crescentArcWidth = 0.26,
+		lightRange = 20,
+		lightBright = 2.48,
+		coreColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(44, 250, 218)),
+			ColorSequenceKeypoint.new(0.36, Color3.fromRGB(255, 255, 255)),
+			ColorSequenceKeypoint.new(0.70, Color3.fromRGB(142, 255, 236)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 234, 136)),
+		}),
+		strand1Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(14, 130, 152)),
+			ColorSequenceKeypoint.new(0.34, Color3.fromRGB(44, 255, 222)),
+			ColorSequenceKeypoint.new(0.70, Color3.fromRGB(248, 255, 254)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 230, 128)),
+		}),
+		strand2Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(242, 255, 254)),
+			ColorSequenceKeypoint.new(0.38, Color3.fromRGB(54, 255, 216)),
+			ColorSequenceKeypoint.new(0.74, Color3.fromRGB(28, 214, 176)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(252, 228, 122)),
+		}),
+		dropletColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(252, 255, 254)),
+			ColorSequenceKeypoint.new(0.44, Color3.fromRGB(48, 255, 222)),
+			ColorSequenceKeypoint.new(0.78, Color3.fromRGB(192, 255, 242)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(252, 228, 118)),
+		}),
+		inlayColor = Color3.fromRGB(174, 255, 246),
 	},
 }
 
 local function getLevelProfile(rodLevel: number): LevelVfxProfile
 	local lvl = math.clamp(math.floor(rodLevel), 1, 5)
 	return LEVEL_PROFILES[lvl] or LEVEL_PROFILES[1]
+end
+
+local function tagManagedBeam(b: Beam, tier: number, segs: number, w0: number, w1: number)
+	b:SetAttribute("VfxTier", tier)
+	b:SetAttribute("BaseSegments", segs)
+	b:SetAttribute("BaseWidth0", w0)
+	b:SetAttribute("BaseWidth1", w1)
+	b:SetAttribute("RodId", "AquaRod")
+	CollectionService:AddTag(b, "RodVfxManaged")
+end
+
+local function tagManagedEmitter(em: ParticleEmitter, tier: number, rate: number)
+	em:SetAttribute("VfxTier", tier)
+	em:SetAttribute("BaseRate", rate)
+	em:SetAttribute("RodId", "AquaRod")
+	CollectionService:AddTag(em, "RodVfxManaged")
 end
 
 local function makeCleanPart(
@@ -265,7 +342,6 @@ local function weldParts(a: BasePart, b: BasePart, anchored: boolean)
 	end
 end
 
--- Creates articulated Motor6D flex pivots (RodFlex_1..3) matching EffectsController.updateRodFlex!
 local function createFlexChain(
 	root: BasePart,
 	parent: Instance,
@@ -274,9 +350,10 @@ local function createFlexChain(
 ): ({ [number]: BasePart }, { [number]: number })
 	local segRoots: { [number]: BasePart } = { [0] = root }
 	local segPivotZs: { [number]: number } = { [0] = 0 }
+	local jointCount = #pivotZs
 
 	if anchored then
-		for idx = 1, 3 do
+		for idx = 1, jointCount do
 			segRoots[idx] = root
 			segPivotZs[idx] = 0
 		end
@@ -284,7 +361,7 @@ local function createFlexChain(
 	end
 
 	local prevPart: BasePart = root
-	for idx = 1, 3 do
+	for idx = 1, jointCount do
 		local pz = pivotZs[idx]
 		local pivot = makeCleanPart("RodFlexPivot_" .. tostring(idx), Vector3.new(0.10, 0.10, 0.10), AquaRod.Theme.ferruleColor, Enum.Material.SmoothPlastic, false)
 		pivot.Transparency = 1
@@ -307,7 +384,15 @@ local function createFlexChain(
 	return segRoots, segPivotZs
 end
 
--- Procedural obsidian-aqua fallback for headless unit tests when ReplicatedStorage.Assets isn't mounted
+local function resolveSegmentForZ(zPos: number, pivotZs: { number }): number
+	for idx = #pivotZs, 1, -1 do
+		if zPos <= pivotZs[idx] then
+			return idx
+		end
+	end
+	return 0
+end
+
 local function buildProceduralFallback(
 	root: BasePart,
 	parent: Instance,
@@ -315,15 +400,16 @@ local function buildProceduralFallback(
 	anchored: boolean,
 	prof: LevelVfxProfile
 )
+	local topSeg = #segRoots
 	local specs = {
-		{ name = "Handle", seg = 0, z = -0.55, sz = Vector3.new(0.38, 0.30, 2.30), col = Color3.fromRGB(16, 22, 28), mat = Enum.Material.SmoothPlastic },
-		{ name = "RodSegment_1", seg = 0, z = -2.25, sz = Vector3.new(0.18, 0.18, 1.05), col = Color3.fromRGB(14, 52, 46), mat = Enum.Material.SmoothPlastic },
-		{ name = "RodSegment_2", seg = 1, z = -3.26, sz = Vector3.new(0.17, 0.17, 0.90), col = Color3.fromRGB(16, 68, 58), mat = Enum.Material.SmoothPlastic },
-		{ name = "RodSegment_3", seg = 2, z = -4.06, sz = Vector3.new(0.16, 0.16, 0.78), col = Color3.fromRGB(18, 84, 72), mat = Enum.Material.SmoothPlastic },
-		{ name = "RodSegment_4", seg = 3, z = -4.78, sz = Vector3.new(0.15, 0.15, 0.68), col = Color3.fromRGB(20, 98, 84), mat = Enum.Material.SmoothPlastic },
-		{ name = "Aqua_Obsidian", seg = 3, z = -5.92, sz = Vector3.new(0.28, 1.16, 1.56), col = Color3.fromRGB(18, 22, 26), mat = Enum.Material.SmoothPlastic },
-		{ name = "Aqua_Gold", seg = 3, z = -5.44, sz = Vector3.new(0.30, 0.92, 0.80), col = Color3.fromRGB(228, 174, 56), mat = Enum.Material.Metal },
-		{ name = "Cut_Crystals", seg = 3, z = -5.66, sz = Vector3.new(0.44, 0.54, 1.02), col = prof.inlayColor, mat = Enum.Material.Neon },
+		{ name = "Handle", seg = 0, z = -0.35, sz = Vector3.new(0.42, 0.42, 3.05), col = Color3.fromRGB(16, 22, 28), mat = Enum.Material.SmoothPlastic },
+		{ name = "RodSegment_1", seg = 1, z = -2.22, sz = Vector3.new(0.38, 0.38, 1.72), col = Color3.fromRGB(14, 52, 46), mat = Enum.Material.SmoothPlastic },
+		{ name = "RodSegment_2", seg = 2, z = -3.76, sz = Vector3.new(0.35, 0.35, 1.52), col = Color3.fromRGB(16, 68, 58), mat = Enum.Material.SmoothPlastic },
+		{ name = "RodSegment_3", seg = 3, z = -5.12, sz = Vector3.new(0.32, 0.32, 1.31), col = Color3.fromRGB(18, 84, 72), mat = Enum.Material.SmoothPlastic },
+		{ name = "RodSegment_4", seg = topSeg, z = -6.28, sz = Vector3.new(0.31, 0.31, 1.15), col = Color3.fromRGB(20, 98, 84), mat = Enum.Material.SmoothPlastic },
+		{ name = "Aqua_Obsidian", seg = topSeg, z = -9.32, sz = Vector3.new(0.44, 1.94, 2.56), col = Color3.fromRGB(18, 22, 26), mat = Enum.Material.SmoothPlastic },
+		{ name = "Aqua_Gold", seg = topSeg, z = -8.50, sz = Vector3.new(0.52, 1.52, 1.34), col = Color3.fromRGB(228, 174, 56), mat = Enum.Material.Metal },
+		{ name = "Cut_Crystals", seg = topSeg, z = -8.75, sz = Vector3.new(0.81, 0.96, 1.63), col = prof.inlayColor, mat = Enum.Material.Neon },
 	}
 	for _, s in ipairs(specs) do
 		local p = makeCleanPart(s.name, s.sz, s.col, s.mat, anchored)
@@ -331,18 +417,6 @@ local function buildProceduralFallback(
 		p.Parent = parent
 		weldParts(segRoots[s.seg] or root, p, anchored)
 	end
-end
-
--- Picks which flex segment owns a given local Z so helical water ribbons curve smoothly WITH the bending rod!
-local function resolveSegmentForZ(zPos: number, pivotZs: { number }): number
-	if zPos <= pivotZs[3] then
-		return 3
-	elseif zPos <= pivotZs[2] then
-		return 2
-	elseif zPos <= pivotZs[1] then
-		return 1
-	end
-	return 0
 end
 
 local function attachLiveAquaVfx(
@@ -358,9 +432,11 @@ local function attachLiveAquaVfx(
 )
 	local tex = AquaRod.VFX_TEXTURES
 	local prof = getLevelProfile(rodLevel)
-	local ribbonIntensity = if isHolster then 0.62 elseif anchored then 0.85 else 1.0
+	local topSeg = #pivotZs
+	local finialHost = segRoots[topSeg] or root
+	local finialPivotZ = segPivotZs[topSeg] or 0
+	local ribbonIntensity = if isHolster then 0.54 elseif anchored then 0.85 else 1.0
 
-	-- 1. Live Flexing Helical Aqua Current Ribbons (parented per flex segment so ribbons bend with the rod!)
 	local spiralContainer = Instance.new("Folder")
 	spiralContainer.Name = "AquaLiveSpiralVfx"
 	spiralContainer:SetAttribute("RodLevel", rodLevel)
@@ -369,9 +445,55 @@ local function attachLiveAquaVfx(
 	spiralContainer:SetAttribute("IsHolster", isHolster)
 	spiralContainer.Parent = root
 
-	local numNodes = 7
-	local zStart = -1.05
-	local zEnd = -5.45
+	-- 1. VfxTier 1 BOLD Bioluminescent Liquid-Neon Core Ribbon (Texture="", vivid daylight contrast + potato-safe core!)
+	local coreStartAtt = Instance.new("Attachment")
+	coreStartAtt.Name = "AquaCoreStartAtt"
+	coreStartAtt.Position = Vector3.new(0, 0, -1.45)
+	coreStartAtt.Parent = root
+
+	local coreEndAtt = Instance.new("Attachment")
+	coreEndAtt.Name = "AquaCoreEndAtt"
+	coreEndAtt.Position = Vector3.new(0, 0, -8.75 - finialPivotZ)
+	coreEndAtt.Parent = finialHost
+
+	local coreBeam = Instance.new("Beam")
+	coreBeam.Name = "AquaCoreLiquidSpine"
+	coreBeam.Attachment0 = coreStartAtt
+	coreBeam.Attachment1 = coreEndAtt
+	coreBeam.Texture = ""
+	coreBeam.Color = prof.coreColor
+	coreBeam.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1.0),
+		NumberSequenceKeypoint.new(0.12, if isHolster then 0.34 else 0.08),
+		NumberSequenceKeypoint.new(0.54, if isHolster then 0.24 else 0.02),
+		NumberSequenceKeypoint.new(0.90, if isHolster then 0.38 else 0.12),
+		NumberSequenceKeypoint.new(1, 1.0),
+	})
+	local cw0 = prof.coreWidth * 1.12 * ribbonIntensity
+	local cw1 = prof.coreWidth * 0.78 * ribbonIntensity
+	coreBeam.Width0 = cw0
+	coreBeam.Width1 = cw1
+	coreBeam.Segments = 14
+	coreBeam.CurveSize0 = 0.64
+	coreBeam.CurveSize1 = -0.64
+	coreBeam.LightEmission = 1
+	coreBeam.LightInfluence = 0
+	coreBeam.FaceCamera = true
+	coreBeam:SetAttribute("RibbonPhase", 1.55)
+	coreBeam:SetAttribute("RibbonAmp", 0.64)
+	coreBeam:SetAttribute("BaseWidth0", cw0)
+	coreBeam:SetAttribute("BaseWidth1", cw1)
+	coreBeam:SetAttribute("IsPrismatic", false)
+	coreBeam.Parent = spiralContainer
+	tagManagedBeam(coreBeam, 1, 14, cw0, cw1)
+	if not anchored then
+		CollectionService:AddTag(coreBeam, "RodEnergyRibbon")
+	end
+
+	-- 2. VfxTier 2 Twin Phase-Locked Laminar Liquid-Silk Ribbons gliding smoothly forward along RodSegment_1..4!
+	local numNodes = 9
+	local zStart = -1.45
+	local zEnd = math.max(tipLocalZ + 2.45, -8.15)
 	local baseRadius = 0.44
 	local taggedParts: { [BasePart]: boolean } = {}
 
@@ -381,9 +503,8 @@ local function attachLiveAquaVfx(
 		for i = 0, numNodes - 1 do
 			local alpha = i / (numNodes - 1)
 			local zPos = zStart + (zEnd - zStart) * alpha
-			-- Sleek taper near fore-grip, graceful tidal flare toward obsidian crescent collar
-			local radius = baseRadius * (0.74 + 0.42 * math.sin(alpha * math.pi * 0.86))
-			local angle = phaseOffset + alpha * (math.pi * 3.2)
+			local radius = baseRadius * (0.72 + 0.40 * math.sin(alpha * math.pi * 0.86))
+			local angle = phaseOffset + alpha * (math.pi * 2.8)
 
 			local segIdx = if anchored then 0 else resolveSegmentForZ(zPos, pivotZs)
 			local hostPart = segRoots[segIdx] or root
@@ -408,27 +529,27 @@ local function attachLiveAquaVfx(
 			local w1 = (prof.wMin + (prof.wMax - prof.wMin) * math.sin(segAlpha1 * math.pi)) * ribbonIntensity
 
 			local beam = Instance.new("Beam")
-			beam.Name = string.format("AquaWaterRibbon_%d_%d", strand, i)
+			beam.Name = string.format("AquaLiquidSilk_%d_%d", strand, i)
 			beam.Attachment0 = nodes[i]
 			beam.Attachment1 = nodes[i + 1]
 			beam.Texture = tex.WaterRibbonBeam
 			beam.TextureMode = Enum.TextureMode.Wrap
-			beam.TextureLength = 2.0
-			beam.TextureSpeed = if strand == 1 then prof.texSpeed else (prof.texSpeed * 0.86)
+			beam.TextureLength = 2.2
+			beam.TextureSpeed = if strand == 1 then prof.texSpeed else (prof.texSpeed * 0.90)
 			beam.LightEmission = 1
 			beam.LightInfluence = 0
 			beam.FaceCamera = true
 			beam.Segments = 10
-			beam.CurveSize0 = 0.22
-			beam.CurveSize1 = -0.22
+			beam.CurveSize0 = 0.26
+			beam.CurveSize1 = -0.26
 			beam.Width0 = w0
 			beam.Width1 = w1
 			beam.Color = if strand == 1 then prof.strand1Color else prof.strand2Color
-			local edgeFade0 = if i == 1 then 0.92 else math.min(0.88, prof.midTransp + 0.08)
-			local edgeFade1 = if i == (#nodes - 1) then 0.88 else math.min(0.88, prof.midTransp + 0.08)
+			local edgeFade0 = if i == 1 then 0.92 else math.min(0.84, prof.midTransp + 0.08)
+			local edgeFade1 = if i == (#nodes - 1) then 0.86 else math.min(0.84, prof.midTransp + 0.08)
 			local midTransp = prof.midTransp
 			if isHolster then
-				midTransp = math.min(0.56, midTransp + 0.20)
+				midTransp = math.min(0.56, midTransp + 0.22)
 			end
 			beam.Transparency = NumberSequence.new({
 				NumberSequenceKeypoint.new(0, edgeFade0),
@@ -436,10 +557,10 @@ local function attachLiveAquaVfx(
 				NumberSequenceKeypoint.new(1, edgeFade1),
 			})
 			beam.Parent = spiralContainer
+			tagManagedBeam(beam, 2, 10, w0, w1)
 		end
 	end
 
-	-- Tag every flex host part for live client-side corkscrew water animation (PerfTier-scaled!)
 	if not anchored then
 		for hostPart in pairs(taggedParts) do
 			hostPart:SetAttribute("PoseidonRodLevel", rodLevel)
@@ -448,87 +569,163 @@ local function attachLiveAquaVfx(
 		end
 	end
 
-	-- 2. Feathered Aqua Mist & Bioluminescent Droplet Motes along mid-shaft & crescent head
-	local midHost = segRoots[2] or root
+	-- 3. VfxTier 2 Rising Bioluminescent Stick Pearl-Dew (Segments 2 & 3) + Deep-Spring Diamond Sparkles
+	local pScale = prof.particleScale
+	if not isHolster then
+		for _, segIdx in ipairs({ 2, 3 }) do
+			local dewHost = segRoots[segIdx] or root
+			local dewAtt = Instance.new("Attachment")
+			dewAtt.Name = "AquaStickDewAtt_" .. tostring(segIdx)
+			dewAtt.Position = Vector3.new(0, 0, -0.45)
+			dewAtt.Parent = dewHost
+
+			local dew = Instance.new("ParticleEmitter")
+			dew.Name = "AquaStickPearlDew"
+			dew.Texture = tex.BubbleRing
+			dew.Color = prof.dropletColor
+			dew.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.05 * pScale),
+				NumberSequenceKeypoint.new(0.32, 0.17 * pScale),
+				NumberSequenceKeypoint.new(0.78, 0.10 * pScale),
+				NumberSequenceKeypoint.new(1, 0),
+			})
+			dew.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.40),
+				NumberSequenceKeypoint.new(0.24, 0.08),
+				NumberSequenceKeypoint.new(0.76, 0.50),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			dew.Lifetime = NumberRange.new(0.55, 1.02)
+			local rate = if anchored then math.max(2, math.floor(prof.dewRate * 0.5)) else prof.dewRate
+			dew.Rate = rate
+			dew.Speed = NumberRange.new(0.40, 1.15)
+			dew.Drag = 2.8
+			dew.Acceleration = Vector3.new(0, 1.9, 0)
+			dew.SpreadAngle = Vector2.new(180, 180)
+			dew.LightEmission = 1
+			dew.LightInfluence = 0
+			dew.Parent = dewAtt
+			tagManagedEmitter(dew, 2, rate)
+			if not anchored then
+				CollectionService:AddTag(dew, "RodCollarSpark")
+			end
+		end
+
+		local starEm = Instance.new("ParticleEmitter")
+		starEm.Name = "AquaDiamondSparkles"
+		starEm.Texture = tex.DiamondSparkle
+		starEm.Color = prof.dropletColor
+		starEm.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.04 * pScale),
+			NumberSequenceKeypoint.new(0.32, 0.32 * pScale),
+			NumberSequenceKeypoint.new(0.76, 0.16 * pScale),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		starEm.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.24),
+			NumberSequenceKeypoint.new(0.26, 0.0),
+			NumberSequenceKeypoint.new(0.78, 0.40),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		starEm.Lifetime = NumberRange.new(0.48, 0.88)
+		local sRate = if anchored then math.max(3, math.floor(prof.sparkleRate * 0.5)) else prof.sparkleRate
+		starEm.Rate = sRate
+		starEm.Speed = NumberRange.new(0.7, 2.0)
+		starEm.Drag = 3.1
+		starEm.RotSpeed = NumberRange.new(-110, 110)
+		starEm.Rotation = NumberRange.new(0, 360)
+		starEm.Acceleration = Vector3.new(0, 1.6, 0)
+		starEm.SpreadAngle = Vector2.new(180, 180)
+		starEm.LightEmission = 1
+		starEm.LightInfluence = 0
+		starEm.Parent = tipPart
+		tagManagedEmitter(starEm, 2, sRate)
+	end
+
+	-- 4. VfxTier 3 Flagship Waterfall Mist, Crystal Droplets & Bioluminescent Radial Bokeh
+	local midHost = segRoots[3] or segRoots[2] or root
 	local shaftAnchor = Instance.new("Attachment")
 	shaftAnchor.Name = "AquaShaftVfxAnchor"
-	shaftAnchor.Position = Vector3.new(0, 0, -0.35)
+	shaftAnchor.Position = Vector3.new(0, 0, -0.50)
 	shaftAnchor.Parent = midHost
 
-	local pScale = prof.particleScale
 	local mist = Instance.new("ParticleEmitter")
 	mist.Name = "AquaMistWisps"
 	mist.Texture = tex.SeafoamPuff
 	mist.Color = prof.strand1Color
 	mist.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.06 * pScale),
-		NumberSequenceKeypoint.new(0.32, 0.22 * pScale),
-		NumberSequenceKeypoint.new(0.80, 0.14 * pScale),
+		NumberSequenceKeypoint.new(0, 0.08 * pScale),
+		NumberSequenceKeypoint.new(0.34, 0.28 * pScale),
+		NumberSequenceKeypoint.new(0.80, 0.16 * pScale),
 		NumberSequenceKeypoint.new(1, 0),
 	})
 	mist.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.88),
-		NumberSequenceKeypoint.new(0.28, 0.46),
+		NumberSequenceKeypoint.new(0, 0.86),
+		NumberSequenceKeypoint.new(0.28, 0.44),
 		NumberSequenceKeypoint.new(0.76, 0.76),
 		NumberSequenceKeypoint.new(1, 1),
 	})
-	mist.Lifetime = NumberRange.new(0.50, 0.95)
-	mist.Rate = if isHolster then 2 elseif anchored then math.max(3, math.floor(prof.mistRate * 0.55)) else prof.mistRate
+	mist.Lifetime = NumberRange.new(0.55, 0.98)
+	local mistRate = if isHolster then 2 elseif anchored then math.max(3, math.floor(prof.mistRate * 0.5)) else prof.mistRate
+	mist.Rate = mistRate
 	mist.Speed = NumberRange.new(0.45, 1.35)
 	mist.Drag = 3.4
-	mist.RotSpeed = NumberRange.new(-90, 90)
+	mist.RotSpeed = NumberRange.new(-80, 80)
 	mist.Rotation = NumberRange.new(0, 360)
-	mist.Acceleration = Vector3.new(0, 1.3, 0)
+	mist.Acceleration = Vector3.new(0, 1.4, 0)
 	mist.SpreadAngle = Vector2.new(180, 180)
 	mist.LightEmission = 0.88
 	mist.LightInfluence = 0
 	mist.Parent = shaftAnchor
+	tagManagedEmitter(mist, 3, mistRate)
 
 	local droplets = Instance.new("ParticleEmitter")
 	droplets.Name = "AquaCrystalDroplets"
 	droplets.Texture = tex.BubbleRing
 	droplets.Color = prof.dropletColor
 	droplets.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.05 * pScale),
-		NumberSequenceKeypoint.new(0.28, 0.16 * pScale),
-		NumberSequenceKeypoint.new(0.76, 0.10 * pScale),
+		NumberSequenceKeypoint.new(0, 0.06 * pScale),
+		NumberSequenceKeypoint.new(0.28, 0.20 * pScale),
+		NumberSequenceKeypoint.new(0.76, 0.12 * pScale),
 		NumberSequenceKeypoint.new(1, 0),
 	})
 	droplets.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.46),
-		NumberSequenceKeypoint.new(0.22, 0.10),
-		NumberSequenceKeypoint.new(0.76, 0.50),
+		NumberSequenceKeypoint.new(0, 0.40),
+		NumberSequenceKeypoint.new(0.22, 0.08),
+		NumberSequenceKeypoint.new(0.76, 0.48),
 		NumberSequenceKeypoint.new(1, 1),
 	})
-	droplets.Lifetime = NumberRange.new(0.48, 0.92)
-	droplets.Rate = if isHolster then 3 elseif anchored then math.max(3, math.floor(prof.dropRate * 0.55)) else prof.dropRate
-	droplets.Speed = NumberRange.new(0.65, 1.85)
-	droplets.Drag = 3.2
-	droplets.Acceleration = Vector3.new(0, 1.9, 0)
+	droplets.Lifetime = NumberRange.new(0.50, 0.94)
+	local dropRate = if isHolster then 2 elseif anchored then math.max(3, math.floor(prof.dropRate * 0.5)) else prof.dropRate
+	droplets.Rate = dropRate
+	droplets.Speed = NumberRange.new(0.65, 1.90)
+	droplets.Drag = 3.1
+	droplets.Acceleration = Vector3.new(0, 2.0, 0)
 	droplets.SpreadAngle = Vector2.new(180, 180)
 	droplets.LightEmission = 1
 	droplets.LightInfluence = 0
 	droplets.Parent = tipPart
+	tagManagedEmitter(droplets, 3, dropRate)
 
-	-- Soft feathered bioluminescent radial bokeh shimmer at Lv.4+ (clean halo, zero chunky balls)
-	if rodLevel >= 4 and not isHolster then
+	if rodLevel >= 3 and not isHolster then
 		local bokeh = Instance.new("ParticleEmitter")
 		bokeh.Name = "AquaBiolumBokeh"
 		bokeh.Texture = tex.SoftBokeh
 		bokeh.Color = prof.dropletColor
 		bokeh.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.08 * pScale),
-			NumberSequenceKeypoint.new(0.30, 0.28 * pScale),
+			NumberSequenceKeypoint.new(0, 0.10 * pScale),
+			NumberSequenceKeypoint.new(0.32, 0.36 * pScale),
 			NumberSequenceKeypoint.new(1, 0),
 		})
 		bokeh.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.58),
-			NumberSequenceKeypoint.new(0.26, 0.18),
-			NumberSequenceKeypoint.new(0.74, 0.58),
+			NumberSequenceKeypoint.new(0, 0.60),
+			NumberSequenceKeypoint.new(0.28, 0.20),
+			NumberSequenceKeypoint.new(0.74, 0.60),
 			NumberSequenceKeypoint.new(1, 1),
 		})
-		bokeh.Lifetime = NumberRange.new(0.55, 0.95)
-		bokeh.Rate = if anchored then 4 else (if rodLevel >= 5 then 10 else 7)
+		bokeh.Lifetime = NumberRange.new(0.55, 0.96)
+		local bRate = if anchored then 3 else (if rodLevel >= 5 then 9 elseif rodLevel == 4 then 6 else 4)
+		bokeh.Rate = bRate
 		bokeh.Speed = NumberRange.new(0.35, 1.15)
 		bokeh.Drag = 2.8
 		bokeh.Acceleration = Vector3.new(0, 1.5, 0)
@@ -536,77 +733,150 @@ local function attachLiveAquaVfx(
 		bokeh.LightEmission = 1
 		bokeh.LightInfluence = 0
 		bokeh.Parent = tipPart
+		tagManagedEmitter(bokeh, 3, bRate)
 	end
 
-	-- 3. Lv.3+ Obsidian Crescent Prong Aqua-Energy Arcs (vertical top/bottom prongs locked to RodFlexPivot_3!)
-	local finialHost = segRoots[3] or root
-	local finialPivotZ = segPivotZs[3] or 0
-	if not anchored and not isHolster and prof.prongArcWidth > 0 then
-		local prongZ = -5.88 - finialPivotZ
-		local prongY = 0.54
-		local apexZ = -6.58 - finialPivotZ
+	-- 5. Dual Counter-Spinning Bioluminescent Radial Tidal Halo (Outer Emerald VfxTier 2 @ Lv.3+, Inner Moon-Pearl VfxTier 3 @ Lv.4+)
+	if rodLevel >= 3 and not isHolster then
+		local haloAtt = Instance.new("Attachment")
+		haloAtt.Name = "AquaTideHaloAtt"
+		haloAtt.Position = Vector3.new(0, 0, -8.75 - finialPivotZ)
+		haloAtt.Parent = finialHost
+
+		local halo = Instance.new("ParticleEmitter")
+		halo.Name = "AquaRadialTideHalo"
+		halo.Texture = tex.SwirlVortexRing
+		halo.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(232, 255, 252)),
+			ColorSequenceKeypoint.new(0.52, Color3.fromRGB(44, 254, 220)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(16, 138, 132)),
+		})
+		halo.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.78),
+			NumberSequenceKeypoint.new(0.45, if rodLevel >= 5 then 2.15 elseif rodLevel == 4 then 1.80 else 1.45),
+			NumberSequenceKeypoint.new(1, if rodLevel >= 5 then 2.68 elseif rodLevel == 4 then 2.25 else 1.82),
+		})
+		halo.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.82),
+			NumberSequenceKeypoint.new(0.28, if rodLevel >= 5 then 0.34 elseif rodLevel == 4 then 0.44 else 0.54),
+			NumberSequenceKeypoint.new(0.76, 0.76),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		halo.Lifetime = NumberRange.new(1.10, 1.30)
+		local hRate = if anchored then 1.2 else (if rodLevel >= 5 then 2.4 elseif rodLevel == 4 then 1.8 else 1.3)
+		halo.Rate = hRate
+		halo.Speed = NumberRange.new(0.02, 0.05)
+		halo.RotSpeed = NumberRange.new(95, 130)
+		halo.Rotation = NumberRange.new(0, 360)
+		halo.LockedToPart = true
+		halo.LightEmission = 1
+		halo.LightInfluence = 0
+		halo.Parent = haloAtt
+		tagManagedEmitter(halo, 2, hRate)
+
+		if rodLevel >= 4 then
+			local innerHalo = Instance.new("ParticleEmitter")
+			innerHalo.Name = "AquaInnerPearlHalo"
+			innerHalo.Texture = tex.SwirlVortexRing
+			innerHalo.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+				ColorSequenceKeypoint.new(0.55, Color3.fromRGB(186, 255, 244)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(252, 232, 138)),
+			})
+			innerHalo.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.45),
+				NumberSequenceKeypoint.new(0.50, if rodLevel >= 5 then 1.40 else 1.15),
+				NumberSequenceKeypoint.new(1, if rodLevel >= 5 then 1.75 else 1.45),
+			})
+			innerHalo.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.84),
+				NumberSequenceKeypoint.new(0.30, 0.42),
+				NumberSequenceKeypoint.new(0.78, 0.80),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			innerHalo.Lifetime = NumberRange.new(0.95, 1.15)
+			local ihRate = if anchored then 1.0 else (if rodLevel >= 5 then 2.0 else 1.4)
+			innerHalo.Rate = ihRate
+			innerHalo.Speed = NumberRange.new(0.02, 0.05)
+			innerHalo.RotSpeed = NumberRange.new(-145, -105)
+			innerHalo.Rotation = NumberRange.new(0, 360)
+			innerHalo.LockedToPart = true
+			innerHalo.LightEmission = 1
+			innerHalo.LightInfluence = 0
+			innerHalo.Parent = haloAtt
+			tagManagedEmitter(innerHalo, 3, ihRate)
+		end
+	end
+
+	-- 6. Lv.3+ Smooth Harmonic Obsidian Crescent Moon-Tide Veil (Top/Bot -> Apex [VfxTier 1], Inner Moon-Crescent Bridge [VfxTier 2, Lv.4+])
+	if not anchored and not isHolster and prof.crescentArcWidth > 0 then
+		local prongZ = -9.75 - finialPivotZ
+		local prongY = 0.86
+		local apexZ = (tipLocalZ + 0.28) - finialPivotZ
 
 		local apexAtt = Instance.new("Attachment")
 		apexAtt.Name = "AquaCrescentApexAtt"
 		apexAtt.Position = Vector3.new(0, 0, apexZ)
 		apexAtt.Parent = finialHost
 
-		for idx, side in ipairs({ -1, 1 }) do
-			local pAtt = Instance.new("Attachment")
-			pAtt.Name = if side > 0 then "AquaProngTopAtt" else "AquaProngBotAtt"
-			pAtt.Position = Vector3.new(0, side * prongY, prongZ)
-			pAtt.Parent = finialHost
+		local topAtt = Instance.new("Attachment")
+		topAtt.Name = "AquaProngTopAtt"
+		topAtt.Position = Vector3.new(0, prongY, prongZ)
+		topAtt.Parent = finialHost
 
+		local botAtt = Instance.new("Attachment")
+		botAtt.Name = "AquaProngBotAtt"
+		botAtt.Position = Vector3.new(0, -prongY, prongZ)
+		botAtt.Parent = finialHost
+
+		local function makeCrescentArc(name: string, a0: Attachment, a1: Attachment, w0: number, w1: number, sign: number, tier: number)
 			local arc = Instance.new("Beam")
-			arc.Name = "AquaProngArc_" .. tostring(idx)
-			arc.Attachment0 = pAtt
-			arc.Attachment1 = apexAtt
-			arc.Texture = tex.EnergyCoreBeam
+			arc.Name = name
+			arc.Attachment0 = a0
+			arc.Attachment1 = a1
+			arc.Texture = tex.WaterRibbonBeam
 			arc.TextureMode = Enum.TextureMode.Stretch
-			arc.TextureSpeed = 3.2 + (rodLevel - 3) * 0.45
-			arc.Color = if rodLevel >= 5
-				then ColorSequence.new({
-					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 214, 72)),
-					ColorSequenceKeypoint.new(0.45, Color3.fromRGB(238, 255, 252)),
-					ColorSequenceKeypoint.new(0.76, Color3.fromRGB(48, 250, 222)),
-					ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 222, 104)),
-				})
-				else ColorSequence.new({
-					ColorSequenceKeypoint.new(0, Color3.fromRGB(46, 246, 216)),
-					ColorSequenceKeypoint.new(0.55, Color3.fromRGB(232, 255, 252)),
-					ColorSequenceKeypoint.new(1, Color3.fromRGB(246, 212, 92)),
-				})
+			arc.TextureSpeed = 2.6 + (rodLevel - 3) * 0.40
+			arc.Color = prof.strand1Color
 			arc.Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 0.88),
-				NumberSequenceKeypoint.new(0.28, 0.20),
-				NumberSequenceKeypoint.new(0.55, 0.08),
-				NumberSequenceKeypoint.new(0.82, 0.24),
-				NumberSequenceKeypoint.new(1, 0.88),
+				NumberSequenceKeypoint.new(0, 0.86),
+				NumberSequenceKeypoint.new(0.24, 0.14),
+				NumberSequenceKeypoint.new(0.55, 0.04),
+				NumberSequenceKeypoint.new(0.82, 0.18),
+				NumberSequenceKeypoint.new(1, 0.86),
 			})
-			arc.Width0 = prof.prongArcWidth
-			arc.Width1 = prof.prongArcWidth * 0.70
-			arc.Segments = 10
-			arc.CurveSize0 = 0.22 * (-side)
-			arc.CurveSize1 = -0.16 * (-side)
+			arc.Width0 = w0
+			arc.Width1 = w1
+			arc.Segments = 12
+			arc.CurveSize0 = 0.34 * sign
+			arc.CurveSize1 = -0.24 * sign
 			arc.LightEmission = 1
 			arc.LightInfluence = 0
 			arc.FaceCamera = true
-			arc:SetAttribute("BaseSign", -side)
+			arc:SetAttribute("BaseSign", sign)
 			arc:SetAttribute("RodLevel", rodLevel)
+			arc:SetAttribute("ArcStyle", "AquaCrescent")
 			arc.Parent = spiralContainer
+			tagManagedBeam(arc, tier, 12, w0, w1)
 			CollectionService:AddTag(arc, "PoseidonProngArc")
+		end
+
+		makeCrescentArc("AquaCrescentArc_1", topAtt, apexAtt, prof.crescentArcWidth, prof.crescentArcWidth * 0.72, -1, 1)
+		makeCrescentArc("AquaCrescentArc_2", botAtt, apexAtt, prof.crescentArcWidth, prof.crescentArcWidth * 0.72, 1, 1)
+		if rodLevel >= 4 then
+			makeCrescentArc("AquaCrescentBridgeArc", topAtt, botAtt, prof.crescentArcWidth * 0.80, prof.crescentArcWidth * 0.80, 1, 2)
 		end
 	end
 
-	-- 4. Feathered 4-Point Aqua Star Glint at Lv.3+ tip (zero circle blobs!)
-	if rodLevel >= 3 and not isHolster then
-		local flareStuds = 1.45 + (rodLevel - 3) * 0.24
+	-- 7. VfxTier 1 Blazing 4-Point Bioluminescent Emerald-Pearl Crescent Star Flare (starts at Lv.2! Fixed visible on Tip!)
+	if rodLevel >= 2 and not isHolster then
+		local flareStuds = 2.00 + (rodLevel - 2) * 0.42
 		local flareGui = Instance.new("BillboardGui")
 		flareGui.Name = "RodStarFlare"
 		flareGui.Adornee = tipPart
 		flareGui.Size = UDim2.fromScale(flareStuds, flareStuds)
 		flareGui.LightInfluence = 0
-		flareGui.MaxDistance = 85
+		flareGui.MaxDistance = 100
 		flareGui.AlwaysOnTop = false
 		flareGui.Parent = tipPart
 		flareGui:SetAttribute("BaseSize", flareStuds)
@@ -640,30 +910,67 @@ local function attachLiveAquaVfx(
 			g.Rotation = gradRot
 			g.Transparency = NumberSequence.new({
 				NumberSequenceKeypoint.new(0, 1),
-				NumberSequenceKeypoint.new(0.24, 0.45),
+				NumberSequenceKeypoint.new(0.22, 0.36),
 				NumberSequenceKeypoint.new(0.5, 0),
-				NumberSequenceKeypoint.new(0.76, 0.45),
+				NumberSequenceKeypoint.new(0.78, 0.36),
 				NumberSequenceKeypoint.new(1, 1),
 			})
 			g.Parent = bar
 		end
 
-		makeSpike("AuraH", 0.92, 0.10, 0, Color3.fromRGB(48, 246, 220), 0.24, 1, 0)
-		makeSpike("AuraV", 0.10, 0.92, 0, Color3.fromRGB(246, 212, 92), 0.26, 1, 90)
-		if rodLevel >= 4 then
-			makeSpike("DiagA", 0.54, 0.06, 45, Color3.fromRGB(168, 255, 244), 0.34, 2, 0)
-			makeSpike("DiagB", 0.54, 0.06, -45, Color3.fromRGB(48, 246, 220), 0.34, 2, 0)
+		makeSpike("AuraH", 0.94, 0.11, 0, Color3.fromRGB(44, 254, 220), 0.16, 1, 0)
+		makeSpike("AuraV", 0.11, 0.94, 0, Color3.fromRGB(232, 255, 250), 0.18, 1, 90)
+		if rodLevel >= 3 then
+			makeSpike("DiagA", 0.60, 0.064, 45, Color3.fromRGB(168, 255, 244), 0.24, 2, 0)
+			makeSpike("DiagB", 0.60, 0.064, -45, Color3.fromRGB(44, 252, 218), 0.24, 2, 0)
 		end
-		makeSpike("CoreH", 0.74, 0.042, 0, Color3.fromRGB(244, 255, 254), 0.0, 3, 0)
-		makeSpike("CoreV", 0.042, 0.74, 0, Color3.fromRGB(244, 255, 254), 0.0, 3, 90)
+		makeSpike("CoreH", 0.78, 0.046, 0, Color3.fromRGB(250, 255, 254), 0.0, 3, 0)
+		makeSpike("CoreV", 0.046, 0.78, 0, Color3.fromRGB(250, 255, 254), 0.0, 3, 90)
 		CollectionService:AddTag(flareGui, "RodStarFlare")
 	end
 
-	-- 5. Cast Whip Swing Trail (locked to flexing upper finial so cast arcs feel super fluid!)
+	-- 8. Dynamic Day/Night & Bite-Reactive Bioluminescent Lighting (Shadows = false, 4-tier potato budgeted!)
+	if not isHolster then
+		local headLight = Instance.new("PointLight")
+		headLight.Name = "AquaCrescentLight"
+		headLight.Color = Color3.fromRGB(46, 248, 216)
+		headLight.Range = prof.lightRange
+		headLight.Brightness = if anchored then (prof.lightBright * 0.72) else prof.lightBright
+		headLight.Shadows = false
+		headLight:SetAttribute("VfxTier", 1)
+		headLight:SetAttribute("RodId", "AquaRod")
+		headLight:SetAttribute("BaseRange", prof.lightRange)
+		headLight:SetAttribute("BaseBrightness", headLight.Brightness)
+		headLight:SetAttribute("BaseColor", Color3.fromRGB(46, 248, 216))
+		headLight:SetAttribute("BiteColor", Color3.fromRGB(186, 255, 244))
+		headLight.Parent = tipPart
+		if not anchored then
+			CollectionService:AddTag(headLight, "RodDynamicLight")
+		end
+
+		if rodLevel >= 4 and not anchored then
+			local gripLight = Instance.new("PointLight")
+			gripLight.Name = "AquaGripPearlLight"
+			gripLight.Color = Color3.fromRGB(148, 255, 240)
+			gripLight.Range = 9
+			gripLight.Brightness = 1.18
+			gripLight.Shadows = false
+			gripLight:SetAttribute("VfxTier", 3)
+			gripLight:SetAttribute("RodId", "AquaRod")
+			gripLight:SetAttribute("BaseRange", 9)
+			gripLight:SetAttribute("BaseBrightness", 1.18)
+			gripLight:SetAttribute("BaseColor", Color3.fromRGB(148, 255, 240))
+			gripLight:SetAttribute("BiteColor", Color3.fromRGB(252, 232, 138))
+			gripLight.Parent = segRoots[1] or root
+			CollectionService:AddTag(gripLight, "RodDynamicLight")
+		end
+	end
+
+	-- 9. Silky Liquid-Wave Cast Whip Trail (locked to RodFlexPivot_4!)
 	if not anchored and not isHolster then
 		local trailA = Instance.new("Attachment")
 		trailA.Name = "AquaTrailA"
-		trailA.Position = Vector3.new(0, 0, -4.65 - finialPivotZ)
+		trailA.Position = Vector3.new(0, 0, -7.20 - finialPivotZ)
 		trailA.Parent = finialHost
 
 		local trailB = Instance.new("Attachment")
@@ -679,20 +986,19 @@ local function attachLiveAquaVfx(
 		trail.TextureMode = Enum.TextureMode.Stretch
 		trail.Color = prof.strand1Color
 		trail.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, math.clamp(0.40 - (rodLevel - 1) * 0.05, 0.20, 0.40)),
-			NumberSequenceKeypoint.new(0.55, 0.68),
+			NumberSequenceKeypoint.new(0, math.clamp(0.26 - (rodLevel - 1) * 0.04, 0.12, 0.26)),
+			NumberSequenceKeypoint.new(0.55, 0.58),
 			NumberSequenceKeypoint.new(1, 1),
 		})
-		trail.Lifetime = 0.26
-		trail.MinLength = 0.14
+		trail.Lifetime = 0.32
+		trail.MinLength = 0.12
 		trail.LightEmission = 1
 		trail.LightInfluence = 0
-		trail.Enabled = false -- Flashed during cast whip release by EffectsController.flashRodThrowTrail!
+		trail.Enabled = false
 		trail.Parent = finialHost
 	end
 end
 
--- Main assembly entry point called by RodModelBuilder for Tool, ShowcaseModel, and BackHolsterModel!
 function AquaRod.assemble(
 	root: BasePart,
 	parent: Instance,
@@ -707,23 +1013,28 @@ function AquaRod.assemble(
 	local rodModels = assets and assets:FindFirstChild("RodModels")
 	local template = rodModels and rodModels:FindFirstChild("AquaRod")
 
-	local pivotZs = { -2.84, -3.70, -4.43 }
-	local tipLocalZ = -6.73
+	local pivotZs = table.clone(DEFAULT_PIVOT_ZS)
+	local tipLocalZ = DEFAULT_TIP_LOCAL_Z
 
 	if template and template:IsA("Model") then
-		local f1 = tonumber(template:GetAttribute("FlexPivotZ_1"))
-		local f2 = tonumber(template:GetAttribute("FlexPivotZ_2"))
-		local f3 = tonumber(template:GetAttribute("FlexPivotZ_3"))
-		local tz = tonumber(template:GetAttribute("TipLocalZ"))
-		if f1 and f2 and f3 then
-			pivotZs = { f1, f2, f3 }
+		local parsed: { number } = {}
+		for i = 1, 4 do
+			local f = tonumber(template:GetAttribute("FlexPivotZ_" .. tostring(i)))
+			if f then
+				table.insert(parsed, f)
+			end
 		end
+		if #parsed >= 3 then
+			pivotZs = parsed
+		end
+		local tz = tonumber(template:GetAttribute("TipLocalZ"))
 		if tz then
 			tipLocalZ = tz
 		end
 	end
 
 	local segRoots, segPivotZs = createFlexChain(root, parent, pivotZs, anchored)
+	local topSeg = #pivotZs
 
 	if template and template:IsA("Model") then
 		local srcRoot = template:FindFirstChild("RootPart") :: BasePart?
@@ -754,7 +1065,7 @@ function AquaRod.assemble(
 					meshClone.Color = prof.inlayColor
 				end
 
-				local segIdx = math.clamp(math.floor(tonumber(desc:GetAttribute("FlexSegment")) or 0), 0, 3)
+				local segIdx = math.clamp(math.floor(tonumber(desc:GetAttribute("FlexSegment")) or 0), 0, topSeg)
 				meshClone.Parent = parent
 				weldParts(segRoots[segIdx] or root, meshClone, anchored)
 			end
@@ -763,12 +1074,11 @@ function AquaRod.assemble(
 		buildProceduralFallback(root, parent, segRoots, anchored, prof)
 	end
 
-	-- Invisible Tip anchor mounted to RodFlexPivot_3 so fishing line & VFX move seamlessly with the bending rod tip!
 	local tipPart = makeCleanPart("Tip", Vector3.new(0.18, 0.18, 0.18), prof.inlayColor, Enum.Material.Neon, anchored)
 	tipPart.Transparency = 1
 	tipPart.CFrame = root.CFrame * CFrame.new(0, 0.02, tipLocalZ)
 	tipPart.Parent = parent
-	weldParts(segRoots[3] or root, tipPart, anchored)
+	weldParts(segRoots[topSeg] or root, tipPart, anchored)
 
 	local tipAtt = Instance.new("Attachment")
 	tipAtt.Name = "RodTip"

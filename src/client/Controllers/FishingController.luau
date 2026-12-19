@@ -441,8 +441,8 @@ local function refreshBiteHeaderText()
 	-- Mystery Fishing Bite: never reveal fish tier/rarity or giant size in text (visual bait VFX & animation only!)
 	local lvlTag = if biteRodLevelShown >= RodsConfig.MaxUpgradeLevel then "★MAX" else string.format("Lv.%d", biteRodLevelShown)
 	local bonusPct = math.floor(RodsConfig.getStreakHoldBonus(biteManualStreak) * 100 + 0.5)
-	local shownHold = math.min(98, biteHoldPct + bonusPct)
-	if biteHoldPct >= 100 then
+	local shownHold = math.min(100, biteHoldPct + bonusPct)
+	if biteHoldPct >= 100 or biteRodLevelShown >= RodsConfig.MaxUpgradeLevel then
 		shownHold = 100
 	end
 	local holdHex = if shownHold >= 80 then "#52E67C" elseif shownHold >= 55 then "#FFD24C" else "#FF5E5E"
