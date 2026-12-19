@@ -4176,7 +4176,7 @@ local function spawnAquaTideCatchBloom(char: Model?, splashPos: Vector3, rarity:
 
 	if perf <= 2 then
 		local starEm = Instance.new("ParticleEmitter")
-		starEm.Texture = "rbxassetid://106443875576213"
+		starEm.Texture = "rbxasset://textures/particles/sparkles_main.dds"
 		starEm.Color = ColorSequence.new(Color3.fromRGB(252, 255, 254), Color3.fromRGB(48, 254, 222))
 		starEm.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(0.30, 0.72), NumberSequenceKeypoint.new(1, 0) })
 		starEm.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.08), NumberSequenceKeypoint.new(0.76, 0.45), NumberSequenceKeypoint.new(1, 1) })

@@ -24,7 +24,7 @@ AquaRod.VFX_TEXTURES = {
 	EnergyCoreBeam = "rbxassetid://74970414136395", -- Luminous aquatic energy arc
 	SeafoamPuff = "rbxassetid://131917326401050",   -- Stylized billowing waterfall mist
 	BubbleRing = "rbxassetid://86803327592449",     -- Crisp translucent aqua pearl bubble
-	DiamondSparkle = "rbxassetid://106443875576213", -- Crisp 4-point bioluminescent diamond sparkle
+	DiamondSparkle = "rbxasset://textures/particles/sparkles_main.dds", -- Crisp built-in 4-point bioluminescent diamond sparkle
 	SoftBokeh = "rbxasset://textures/particles/smoke_main.dds", -- Feathered bioluminescent radial bokeh
 	SwirlVortexRing = "rbxassetid://12386390257",   -- Dual-layer radial tidal ripple halo
 }
