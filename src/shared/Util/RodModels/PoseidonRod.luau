@@ -1,14 +1,15 @@
 --!strict
 
--- Poseidon's Trident Rod (Modular 3D 4-Joint Articulated Slim12 PBR Rod + Bold Atlantean Storm Sovereign VFX & Dynamic Lighting)
--- Clones ReplicatedStorage.Assets.RodModels.PoseidonRod (~13.21 st vertical trident, 4 gold-collared blank segments
--- wired to RodFlex_1..4 Motor6Ds), and wraps it in 3 VfxTier-budgeted, high-contrast Atlantean Storm layers:
---   • VfxTier 1 (Essential Core): Luminous core aurora spine (Texture=""), 6-Point Royal Gold-Cyan Spearhead Star Flare,
---     vertical Trident Prong Storm Arcs (Lv.3+), & Day/Night/Bite-reactive Trident Crown PointLight (Shadows=false)
---   • VfxTier 2 (Rich Mid): Bold Ocean Current + Golden Lightning Counter-Helix, Cross-Crown Prong Plasma Bridge (Lv.4+),
---     Gold Collar Electric Sparks (RodCollarSpark), & Royal Diamond Star Sparkles
---   • VfxTier 3 (Flagship Ultra): Trident Neck Storm Vortex Pulse (Lv.4+), Warm Gold Shaft Accent PointLight (Lv.4+),
---     & Billowing Seafoam Wisps / Droplets
+-- Poseidon's Trident Rod (4-Joint Articulated Slim12 PBR Rod + Reference-Matched Double-Portal Maelstrom & Torrent VFX)
+-- Built specifically to match Reference Artwork #2 (zero generic standard-rod straight ribbons):
+--   1. Wide Braided Double-Helix Stick Ribbons: Deep Ocean Cerulean-Cyan (VfxTier 1) + Radiant Atlantean Gold & White (VfxTier 2)
+--      + floating translucent Bubbles (BubbleRing) & twinkling Gold/White 4-Point Stars along RodSegment_1..4
+--   2. ICONIC DOUBLE STAGGERED 3D PERPENDICULAR WATER MAELSTROM PORTALS (VelocityPerpendicular along -Z, flexing with RodFlex_4!):
+--      • Rear Neck Portal (z = -6.70, glowing Cyan-White SwirlVortexRing)
+--      • Giant Crown Maelstrom Portal (z = -8.45, massive 5.2-stud swirling Ocean-Foam SwirlWhirlpool + counter-ring + bubbles!)
+--   3. 3 Fierce 3D Jagged Icy-White & Cyan Sea-Lightning Bolts snapping from Upper Prong, Lower Prong & Center Crystal -> Spearhead Core
+--   4. Blazing White-Cyan Spearhead Starburst + Surging Dual-Stream Ocean Water Torrent Plume extending forward off the tip (Lv.4-5)
+--   5. Shadowless Day/Night/Bite-reactive Cyan->Gold PointLights (RodDynamicLight) + 4-Tier Potato Budgeting
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -20,17 +21,17 @@ PoseidonRod.GripPitchDeg = 24
 PoseidonRod.HolsterScale = 0.68
 
 PoseidonRod.VFX_TEXTURES = {
-	WaterRibbonBeam = "rbxassetid://12402893521",   -- Wavy flowing ocean current ribbon
-	EnergyCoreBeam = "rbxassetid://74970414136395", -- Crisp electric gold-cyan lightning filament
-	WaterSlash = "rbxassetid://13189665112",        -- Curved tidal storm slash
-	SeafoamPuff = "rbxassetid://131917326401050",   -- Stylized billowing seafoam mist
-	BubbleRing = "rbxassetid://86803327592449",     -- Crisp aqua droplet ring
-	WaterDroplet = "rbxassetid://79998832137235",   -- Electric storm spark flecks
-	DiamondSparkle = "rbxasset://textures/particles/sparkles_main.dds", -- Crisp built-in 4-point diamond star sparkle
-	SwirlVortexRing = "rbxassetid://12386390257",   -- Glowing radial vortex ring
-	SwirlSeafoamCloud = "rbxassetid://12402864591", -- Swirling abyssal storm cloud
-	SwirlWhirlpool = "rbxassetid://14186707980",    -- Stylized whirlpool spiral
-	SwirlMaelstrom = "rbxassetid://243432382",      -- Dark-core abyssal maelstrom
+	WaterRibbonBeam = "rbxassetid://12402893521",    -- VFX Studio wavy flowing ocean ribbon
+	EnergyCoreBeam = "rbxassetid://74970414136395",  -- VFX Studio razor-sharp sea-lightning core
+	WaterSlash = "rbxassetid://13189665112",         -- VFX Studio curved wave slash curl
+	SeafoamPuff = "rbxassetid://131917326401050",    -- VFX Studio billowing ocean foam mist
+	BubbleRing = "rbxassetid://86803327592449",      -- VFX Studio crisp translucent water bubbles
+	WaterDroplet = "rbxassetid://79998832137235",    -- VFX Studio fine ocean spray droplets
+	DiamondSparkle = "rbxasset://textures/particles/sparkles_main.dds", -- Built-in crisp 4-point gold/white stars
+	SwirlVortexRing = "rbxassetid://12386390257",    -- VFX Studio glowing radial portal ring
+	SwirlSeafoamCloud = "rbxassetid://12402864591",  -- VFX Studio swirling ocean seafoam rim
+	SwirlWhirlpool = "rbxassetid://14186707980",     -- VFX Studio dramatic whirlpool portal ring
+	SwirlMaelstrom = "rbxassetid://243432382",       -- VFX Studio dark-core abyssal maelstrom
 }
 
 PoseidonRod.Theme = {
@@ -89,208 +90,192 @@ local DEFAULT_TIP_LOCAL_Z = -11.26
 
 type LevelVfxProfile = {
 	strands: number,
-	coreWidth: number,
 	wMin: number,
 	wMax: number,
-	lightningWidth: number,
+	goldWidth: number,
 	midTransp: number,
 	texSpeed: number,
-	foamRate: number,
-	sparkRate: number,
-	sparkleRate: number,
-	dropRate: number,
-	particleScale: number,
-	prongArcWidth: number,
+	rearPortalSize: number,
+	crownPortalSize: number,
+	boltWidth: number,
+	bubbleRate: number,
+	starRate: number,
+	sprayRate: number,
 	lightRange: number,
 	lightBright: number,
-	coreColor: ColorSequence,
-	strand1Color: ColorSequence,
+	oceanColor: ColorSequence,
+	goldColor: ColorSequence,
 	lightningColor: ColorSequence,
-	dropletColor: ColorSequence,
+	starColor: ColorSequence,
 	inlayColor: Color3,
 }
 
--- 5-tier Bold Atlantean Storm Sovereign progression (Lv.1 -> Lv.5 MAX)
 local LEVEL_PROFILES: { [number]: LevelVfxProfile } = {
 	[1] = {
 		strands = 1,
-		coreWidth = 0.14,
-		wMin = 0.24,
-		wMax = 0.36,
-		lightningWidth = 0,
-		midTransp = 0.26,
-		texSpeed = 2.0,
-		foamRate = 4,
-		sparkRate = 0,
-		sparkleRate = 4,
-		dropRate = 5,
-		particleScale = 0.92,
-		prongArcWidth = 0,
+		wMin = 0.36,
+		wMax = 0.56,
+		goldWidth = 0,
+		midTransp = 0.18,
+		texSpeed = 2.2,
+		rearPortalSize = 0,
+		crownPortalSize = 0,
+		boltWidth = 0,
+		bubbleRate = 5,
+		starRate = 4,
+		sprayRate = 0,
 		lightRange = 14,
-		lightBright = 1.6,
-		coreColor = ColorSequence.new(Color3.fromRGB(48, 224, 255), Color3.fromRGB(236, 255, 255)),
-		strand1Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(20, 102, 224)),
-			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(62, 236, 255)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(226, 255, 255)),
+		lightBright = 1.60,
+		oceanColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(20, 128, 232)),
+			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(56, 232, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(224, 255, 255)),
 		}),
-		lightningColor = ColorSequence.new(Color3.fromRGB(255, 214, 72), Color3.fromRGB(255, 252, 224)),
-		dropletColor = ColorSequence.new(Color3.fromRGB(214, 252, 255), Color3.fromRGB(64, 224, 255)),
+		goldColor = ColorSequence.new(Color3.fromRGB(255, 214, 72), Color3.fromRGB(255, 252, 224)),
+		lightningColor = ColorSequence.new(Color3.fromRGB(92, 246, 255), Color3.fromRGB(255, 255, 255)),
+		starColor = ColorSequence.new(Color3.fromRGB(255, 244, 186), Color3.fromRGB(255, 214, 72)),
 		inlayColor = Color3.fromRGB(64, 228, 255),
 	},
 	[2] = {
 		strands = 2,
-		coreWidth = 0.16,
-		wMin = 0.26,
-		wMax = 0.42,
-		lightningWidth = 0.19,
-		midTransp = 0.20,
-		texSpeed = 2.35,
-		foamRate = 6,
-		sparkRate = 4,
-		sparkleRate = 6,
-		dropRate = 7,
-		particleScale = 1.02,
-		prongArcWidth = 0,
+		wMin = 0.42,
+		wMax = 0.64,
+		goldWidth = 0.44,
+		midTransp = 0.14,
+		texSpeed = 2.55,
+		rearPortalSize = 0,
+		crownPortalSize = 2.65,
+		boltWidth = 0,
+		bubbleRate = 7,
+		starRate = 6,
+		sprayRate = 0,
 		lightRange = 16,
 		lightBright = 1.85,
-		coreColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(36, 178, 255)),
-			ColorSequenceKeypoint.new(0.55, Color3.fromRGB(238, 255, 255)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 222, 92)),
-		}),
-		strand1Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(22, 118, 240)),
-			ColorSequenceKeypoint.new(0.46, Color3.fromRGB(66, 244, 255)),
+		oceanColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(20, 144, 244)),
+			ColorSequenceKeypoint.new(0.45, Color3.fromRGB(62, 240, 255)),
 			ColorSequenceKeypoint.new(1, Color3.fromRGB(238, 255, 255)),
 		}),
-		lightningColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 206, 56)),
-			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(255, 254, 232)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(82, 246, 255)),
+		goldColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 212, 68)),
+			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(255, 252, 224)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 226, 118)),
 		}),
-		dropletColor = ColorSequence.new(Color3.fromRGB(230, 255, 255), Color3.fromRGB(72, 240, 255)),
+		lightningColor = ColorSequence.new(Color3.fromRGB(108, 248, 255), Color3.fromRGB(255, 255, 255)),
+		starColor = ColorSequence.new(Color3.fromRGB(255, 252, 220), Color3.fromRGB(255, 216, 76)),
 		inlayColor = Color3.fromRGB(82, 238, 255),
 	},
 	[3] = {
 		strands = 2,
-		coreWidth = 0.18,
-		wMin = 0.30,
-		wMax = 0.48,
-		lightningWidth = 0.24,
-		midTransp = 0.14,
-		texSpeed = 2.65,
-		foamRate = 7,
-		sparkRate = 6,
-		sparkleRate = 8,
-		dropRate = 9,
-		particleScale = 1.12,
-		prongArcWidth = 0.20,
+		wMin = 0.48,
+		wMax = 0.72,
+		goldWidth = 0.52,
+		midTransp = 0.10,
+		texSpeed = 2.90,
+		rearPortalSize = 1.95,
+		crownPortalSize = 3.05,
+		boltWidth = 0.16,
+		bubbleRate = 10,
+		starRate = 9,
+		sprayRate = 6,
 		lightRange = 18,
-		lightBright = 2.1,
-		coreColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(48, 198, 255)),
-			ColorSequenceKeypoint.new(0.48, Color3.fromRGB(246, 255, 255)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 214, 68)),
+		lightBright = 2.10,
+		oceanColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(24, 152, 252)),
+			ColorSequenceKeypoint.new(0.44, Color3.fromRGB(68, 244, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(246, 255, 255)),
 		}),
-		strand1Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(28, 118, 248)),
-			ColorSequenceKeypoint.new(0.44, Color3.fromRGB(68, 246, 255)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(244, 255, 255)),
+		goldColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 214, 64)),
+			ColorSequenceKeypoint.new(0.48, Color3.fromRGB(255, 254, 234)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 224, 108)),
 		}),
 		lightningColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 212, 58)),
-			ColorSequenceKeypoint.new(0.45, Color3.fromRGB(255, 255, 244)),
-			ColorSequenceKeypoint.new(0.80, Color3.fromRGB(72, 246, 255)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 224, 104)),
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(78, 244, 255)),
+			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(255, 255, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(152, 252, 255)),
 		}),
-		dropletColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(244, 255, 255)),
-			ColorSequenceKeypoint.new(0.55, Color3.fromRGB(74, 244, 255)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 218, 84)),
+		starColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 240)),
+			ColorSequenceKeypoint.new(0.55, Color3.fromRGB(255, 220, 84)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(168, 252, 255)),
 		}),
 		inlayColor = Color3.fromRGB(112, 246, 255),
 	},
 	[4] = {
 		strands = 2,
-		coreWidth = 0.20,
-		wMin = 0.34,
-		wMax = 0.54,
-		lightningWidth = 0.29,
-		midTransp = 0.10,
-		texSpeed = 3.00,
-		foamRate = 9,
-		sparkRate = 8,
-		sparkleRate = 10,
-		dropRate = 11,
-		particleScale = 1.22,
-		prongArcWidth = 0.24,
+		wMin = 0.54,
+		wMax = 0.80,
+		goldWidth = 0.60,
+		midTransp = 0.06,
+		texSpeed = 3.25,
+		rearPortalSize = 2.25,
+		crownPortalSize = 3.35,
+		boltWidth = 0.18,
+		bubbleRate = 13,
+		starRate = 12,
+		sprayRate = 12,
 		lightRange = 20,
 		lightBright = 2.35,
-		coreColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(56, 228, 255)),
-			ColorSequenceKeypoint.new(0.42, Color3.fromRGB(250, 255, 255)),
-			ColorSequenceKeypoint.new(0.76, Color3.fromRGB(255, 216, 68)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(142, 250, 255)),
+		oceanColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(24, 160, 255)),
+			ColorSequenceKeypoint.new(0.40, Color3.fromRGB(72, 248, 255)),
+			ColorSequenceKeypoint.new(0.78, Color3.fromRGB(248, 255, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(128, 244, 255)),
 		}),
-		strand1Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(36, 86, 240)),
-			ColorSequenceKeypoint.new(0.42, Color3.fromRGB(58, 246, 255)),
-			ColorSequenceKeypoint.new(0.80, Color3.fromRGB(255, 216, 72)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(246, 255, 255)),
+		goldColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 214, 58)),
+			ColorSequenceKeypoint.new(0.44, Color3.fromRGB(255, 255, 240)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 222, 92)),
 		}),
 		lightningColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 210, 52)),
-			ColorSequenceKeypoint.new(0.38, Color3.fromRGB(255, 255, 248)),
-			ColorSequenceKeypoint.new(0.72, Color3.fromRGB(64, 246, 255)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 214, 62)),
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(82, 246, 255)),
+			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(255, 255, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(168, 254, 255)),
 		}),
-		dropletColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(248, 255, 255)),
-			ColorSequenceKeypoint.new(0.45, Color3.fromRGB(68, 246, 255)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 214, 66)),
+		starColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 244)),
+			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(255, 218, 72)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(186, 254, 255)),
 		}),
 		inlayColor = Color3.fromRGB(146, 250, 255),
 	},
 	[5] = {
 		strands = 2,
-		coreWidth = 0.23,
-		wMin = 0.38,
-		wMax = 0.60,
-		lightningWidth = 0.34,
-		midTransp = 0.06,
-		texSpeed = 3.35,
-		foamRate = 10,
-		sparkRate = 10,
-		sparkleRate = 12,
-		dropRate = 13,
-		particleScale = 1.32,
-		prongArcWidth = 0.28,
+		wMin = 0.60,
+		wMax = 0.90,
+		goldWidth = 0.68,
+		midTransp = 0.03,
+		texSpeed = 3.60,
+		rearPortalSize = 2.50,
+		crownPortalSize = 3.65,
+		boltWidth = 0.21,
+		bubbleRate = 16,
+		starRate = 14,
+		sprayRate = 18,
 		lightRange = 22,
 		lightBright = 2.65,
-		coreColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(56, 238, 255)),
-			ColorSequenceKeypoint.new(0.34, Color3.fromRGB(255, 255, 255)),
-			ColorSequenceKeypoint.new(0.68, Color3.fromRGB(255, 216, 62)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(244, 255, 255)),
+		oceanColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(22, 168, 255)),
+			ColorSequenceKeypoint.new(0.36, Color3.fromRGB(78, 250, 255)),
+			ColorSequenceKeypoint.new(0.72, Color3.fromRGB(252, 255, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(118, 244, 255)),
 		}),
-		strand1Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(44, 72, 244)),
-			ColorSequenceKeypoint.new(0.34, Color3.fromRGB(56, 246, 255)),
-			ColorSequenceKeypoint.new(0.68, Color3.fromRGB(250, 255, 255)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 214, 58)),
+		goldColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 216, 56)),
+			ColorSequenceKeypoint.new(0.42, Color3.fromRGB(255, 255, 244)),
+			ColorSequenceKeypoint.new(0.80, Color3.fromRGB(255, 224, 96)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 246, 198)),
 		}),
 		lightningColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 214, 54)),
-			ColorSequenceKeypoint.new(0.32, Color3.fromRGB(255, 255, 252)),
-			ColorSequenceKeypoint.new(0.64, Color3.fromRGB(64, 248, 255)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 220, 68)),
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(88, 248, 255)),
+			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(255, 255, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(178, 255, 255)),
 		}),
-		dropletColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(252, 255, 255)),
-			ColorSequenceKeypoint.new(0.40, Color3.fromRGB(68, 248, 255)),
-			ColorSequenceKeypoint.new(0.75, Color3.fromRGB(255, 216, 62)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(82, 126, 255)),
+		starColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 248)),
+			ColorSequenceKeypoint.new(0.48, Color3.fromRGB(255, 218, 66)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(196, 254, 255)),
 		}),
 		inlayColor = Color3.fromRGB(196, 254, 255),
 	},
@@ -317,13 +302,7 @@ local function tagManagedEmitter(em: ParticleEmitter, tier: number, rate: number
 	CollectionService:AddTag(em, "RodVfxManaged")
 end
 
-local function makeCleanPart(
-	name: string,
-	size: Vector3,
-	color: Color3,
-	material: Enum.Material,
-	anchored: boolean
-): Part
+local function makeCleanPart(name: string, size: Vector3, color: Color3, material: Enum.Material, anchored: boolean): Part
 	local p = Instance.new("Part")
 	p.Name = name
 	p.Size = size
@@ -353,16 +332,10 @@ local function weldToRoot(root: BasePart, part: BasePart, anchored: boolean)
 	end
 end
 
-local function createFlexChain(
-	root: BasePart,
-	parent: Instance,
-	pivotZs: { number },
-	anchored: boolean
-): ({ [number]: BasePart }, { [number]: number })
+local function createFlexChain(root: BasePart, parent: Instance, pivotZs: { number }, anchored: boolean): ({ [number]: BasePart }, { [number]: number })
 	local segRoots: { [number]: BasePart } = { [0] = root }
 	local segPivotZs: { [number]: number } = { [0] = 0 }
 	local jointCount = #pivotZs
-
 	if anchored then
 		for idx = 1, jointCount do
 			segRoots[idx] = root
@@ -370,7 +343,6 @@ local function createFlexChain(
 		end
 		return segRoots, segPivotZs
 	end
-
 	local prevPart: BasePart = root
 	for idx = 1, jointCount do
 		local pz = pivotZs[idx]
@@ -391,7 +363,6 @@ local function createFlexChain(
 		segPivotZs[idx] = pz
 		prevPart = pivot
 	end
-
 	return segRoots, segPivotZs
 end
 
@@ -402,6 +373,63 @@ local function resolveSegmentForZ(zPos: number, pivotZs: { number }): number
 		end
 	end
 	return 0
+end
+
+local function buildJaggedBolt(
+	container: Instance,
+	host: BasePart,
+	namePrefix: string,
+	pA: Vector3,
+	pB: Vector3,
+	arcOut: Vector3,
+	boltWidth: number,
+	col: ColorSequence,
+	texId: string,
+	tier: number
+)
+	local pts = {
+		pA,
+		pA:Lerp(pB, 0.35) + arcOut * 0.90,
+		pA:Lerp(pB, 0.70) + arcOut * 0.65,
+		pB,
+	}
+	local atts: { Attachment } = {}
+	for i, pt in ipairs(pts) do
+		local att = Instance.new("Attachment")
+		att.Name = namePrefix .. "_Pt" .. tostring(i)
+		att.Position = pt
+		att.Parent = host
+		if i == 2 or i == 3 then
+			att:SetAttribute("BasePos", pt)
+			att:SetAttribute("JitterAmp", 0.28)
+			att:SetAttribute("BoltSeed", i * 2.1 + pA.Y * 2.7)
+			CollectionService:AddTag(att, "RodJaggedLightning")
+		end
+		table.insert(atts, att)
+	end
+	for i = 1, #atts - 1 do
+		local b = Instance.new("Beam")
+		b.Name = namePrefix .. "_Seg" .. tostring(i)
+		b.Attachment0 = atts[i]
+		b.Attachment1 = atts[i + 1]
+		b.Texture = texId
+		b.TextureMode = Enum.TextureMode.Stretch
+		b.TextureSpeed = 4.5
+		b.Color = col
+		b.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.12),
+			NumberSequenceKeypoint.new(0.5, 0.0),
+			NumberSequenceKeypoint.new(1, 0.12),
+		})
+		b.Width0 = boltWidth
+		b.Width1 = boltWidth * 0.88
+		b.Segments = 1
+		b.LightEmission = 1
+		b.LightInfluence = 0
+		b.FaceCamera = true
+		b.Parent = container
+		tagManagedBeam(b, tier, 1, boltWidth, boltWidth * 0.88)
+	end
 end
 
 local function buildProceduralFallback(root: BasePart, parent: Instance, segRoots: { [number]: BasePart }, anchored: boolean, prof: LevelVfxProfile)
@@ -427,7 +455,7 @@ local function buildProceduralFallback(root: BasePart, parent: Instance, segRoot
 	weldToRoot(segRoots[2] or root, inlays, anchored)
 end
 
-local function attachLivePoseidonVfx(
+local function attachReferencePoseidonVfx(
 	root: BasePart,
 	segRoots: { [number]: BasePart },
 	segPivotZs: { [number]: number },
@@ -443,78 +471,64 @@ local function attachLivePoseidonVfx(
 	local topSeg = #pivotZs
 	local finialHost = segRoots[topSeg] or root
 	local finialPivotZ = segPivotZs[topSeg] or 0
-	local ribbonIntensity = if isHolster then 0.56 elseif anchored then 0.85 else 1.0
+	local ribbonIntensity = if isHolster then 0.52 elseif anchored then 0.85 else 1.0
 
-	local spiralContainer = Instance.new("Folder")
-	spiralContainer.Name = "PoseidonLiveSpiralVfx"
-	spiralContainer:SetAttribute("RodLevel", rodLevel)
-	spiralContainer:SetAttribute("StrandCount", prof.strands)
-	spiralContainer:SetAttribute("IsAnchored", anchored)
-	spiralContainer:SetAttribute("IsHolster", isHolster)
-	spiralContainer.Parent = root
+	local vfxFolder = Instance.new("Folder")
+	vfxFolder.Name = "PoseidonLiveSpiralVfx"
+	vfxFolder:SetAttribute("RodLevel", rodLevel)
+	vfxFolder:SetAttribute("StrandCount", prof.strands)
+	vfxFolder:SetAttribute("IsAnchored", anchored)
+	vfxFolder:SetAttribute("IsHolster", isHolster)
+	vfxFolder.Parent = root
 
-	-- 1. VfxTier 1 BOLD Luminous Core Aurora Spine (Texture="", crisp daylight contrast + potato-safe core!)
-	local coreStartAtt = Instance.new("Attachment")
-	coreStartAtt.Name = "PoseidonCoreStartAtt"
-	coreStartAtt.Position = Vector3.new(0, 0, -1.35)
-	coreStartAtt.Parent = root
-
-	local coreEndAtt = Instance.new("Attachment")
-	coreEndAtt.Name = "PoseidonCoreEndAtt"
-	coreEndAtt.Position = Vector3.new(0, 0, -8.35 - finialPivotZ)
-	coreEndAtt.Parent = finialHost
-
-	local coreBeam = Instance.new("Beam")
-	coreBeam.Name = "PoseidonCoreAurora"
-	coreBeam.Attachment0 = coreStartAtt
-	coreBeam.Attachment1 = coreEndAtt
-	coreBeam.Texture = ""
-	coreBeam.Color = prof.coreColor
-	coreBeam.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 1.0),
-		NumberSequenceKeypoint.new(0.12, if isHolster then 0.34 else 0.08),
-		NumberSequenceKeypoint.new(0.55, if isHolster then 0.24 else 0.02),
-		NumberSequenceKeypoint.new(0.90, if isHolster then 0.38 else 0.12),
-		NumberSequenceKeypoint.new(1, 1.0),
-	})
-	local cw0 = prof.coreWidth * 1.15 * ribbonIntensity
-	local cw1 = prof.coreWidth * 0.82 * ribbonIntensity
-	coreBeam.Width0 = cw0
-	coreBeam.Width1 = cw1
-	coreBeam.Segments = 14
-	coreBeam.CurveSize0 = 0.72
-	coreBeam.CurveSize1 = -0.72
-	coreBeam.LightEmission = 1
-	coreBeam.LightInfluence = 0
-	coreBeam.FaceCamera = true
-	coreBeam:SetAttribute("RibbonPhase", 0.35)
-	coreBeam:SetAttribute("RibbonAmp", 0.72)
-	coreBeam:SetAttribute("BaseWidth0", cw0)
-	coreBeam:SetAttribute("BaseWidth1", cw1)
-	coreBeam:SetAttribute("IsPrismatic", false)
-	coreBeam.Parent = spiralContainer
-	tagManagedBeam(coreBeam, 1, 14, cw0, cw1)
-	if not anchored then
-		CollectionService:AddTag(coreBeam, "RodEnergyRibbon")
+	-- Exact analytic 3D helix tangent CFrame (Attachment.Axis == RightVector -> zero-kink silky Beam coils!)
+	local function computeHelixNodeCFrame(angle: number, radius: number, localZ: number, dThetaPerZ: number, drPerZ: number): CFrame
+		local cosA = math.cos(angle)
+		local sinA = math.sin(angle)
+		local pos = Vector3.new(cosA * radius, sinA * radius, localZ)
+		local tx = -radius * dThetaPerZ * sinA + drPerZ * cosA
+		local ty = radius * dThetaPerZ * cosA + drPerZ * sinA
+		local tangent = Vector3.new(tx, ty, -1.0).Unit
+		local radial = Vector3.new(cosA, sinA, 0)
+		local up = tangent:Cross(radial)
+		if up.Magnitude < 1e-4 then
+			up = Vector3.new(0, 1, 0)
+		else
+			up = up.Unit
+		end
+		local zCol = tangent:Cross(up).Unit
+		return CFrame.fromMatrix(pos, tangent, up, zCol)
 	end
 
-	-- 2. VfxTier 2 Bold Counter-Spiraling Storm Current (Strand 1) + Golden Lightning Helix (Strand 2, Lv.2+)
-	local numNodes = 9
-	local zStart = -1.35
-	local zEnd = math.max(tipLocalZ + 3.45, -7.80)
+	-- 1. WIDE BRAIDED DOUBLE-HELIX OCEAN-CYAN [T1] + WHITE-HOT CORE FILAMENT [T2] + RADIANT ATLANTEAN GOLD [T2] RIBBONS (Ref #2!)
+	local numNodes = 13
+	local zStart = -1.05
+	local zEnd = -7.00 -- Funnels cleanly into PoseidonRearPortalAtt (z = -6.95)!
+	local totalZSpan = math.abs(zEnd - zStart)
+	local dzStep = totalZSpan / (numNodes - 1)
 	local taggedParts: { [BasePart]: boolean } = {}
 
 	for strand = 1, prof.strands do
-		local isLightning = (strand == 2)
+		local isGoldStrand = (strand == 2)
 		local phaseOffset = (strand - 1) * math.pi
-		local baseRadius = if isLightning then 0.40 else 0.52
-		local turns = if isLightning then 4.5 else 3.3
+		local baseRadius = if isGoldStrand then 0.64 else 0.72
+		local turns = if isGoldStrand then 4.2 else 3.8
+		local dThetaPerZ = (math.pi * turns) / totalZSpan
+		local dThetaStep = (math.pi * turns) / (numNodes - 1)
 		local nodes: { Attachment } = {}
+		local radii: { number } = {}
 
 		for i = 0, numNodes - 1 do
 			local alpha = i / (numNodes - 1)
 			local zPos = zStart + (zEnd - zStart) * alpha
-			local radius = baseRadius * (0.76 + 0.36 * math.sin(alpha * math.pi * 0.88))
+			-- Graceful mid-shaft swell + trumpet Flare-Into-Portal funnel on final 2 nodes (alpha > 0.78)!
+			local bodySwell = 0.62 + 0.42 * math.sin(alpha * math.pi * 0.88)
+			local funnelFlare = if alpha > 0.78 then (0.26 * (((alpha - 0.78) / 0.22) ^ 1.5)) else 0
+			local radius = baseRadius * (bodySwell + funnelFlare)
+			-- Approximate radial slope dr/ds for crisp portal-flare tangent!
+			local drBody = baseRadius * (0.42 * math.pi * 0.88 * math.cos(alpha * math.pi * 0.88)) / totalZSpan
+			local drFlare = if alpha > 0.78 then (baseRadius * 0.26 * 1.5 * (((alpha - 0.78) / 0.22) ^ 0.5) / (0.22 * totalZSpan)) else 0
+			local drPerZ = drBody + drFlare
 			local angle = phaseOffset + alpha * (math.pi * turns)
 
 			local segIdx = if anchored then 0 else resolveSegmentForZ(zPos, pivotZs)
@@ -523,59 +537,113 @@ local function attachLivePoseidonVfx(
 
 			local att = Instance.new("Attachment")
 			att.Name = string.format("SpiralNode_%d_%d", strand, i + 1)
-			att.Position = Vector3.new(math.cos(angle) * radius, math.sin(angle) * radius, localZ)
+			att.CFrame = computeHelixNodeCFrame(angle, radius, localZ, dThetaPerZ, drPerZ)
 			att:SetAttribute("BaseAngle", angle)
 			att:SetAttribute("Radius", radius)
 			att:SetAttribute("ZPos", localZ)
+			att:SetAttribute("DThetaPerZ", dThetaPerZ)
+			att:SetAttribute("DrPerZ", drPerZ)
 			att:SetAttribute("Strand", strand)
 			att.Parent = hostPart
 			taggedParts[hostPart] = true
 			table.insert(nodes, att)
+			table.insert(radii, radius)
 		end
 
+		local strandTier = if strand == 1 then 1 else 2
 		for i = 1, #nodes - 1 do
 			local segAlpha0 = (i - 1) / (#nodes - 1)
 			local segAlpha1 = i / (#nodes - 1)
 			local w0: number
 			local w1: number
-			if isLightning then
-				w0 = prof.lightningWidth * (0.74 + 0.36 * math.sin(segAlpha0 * math.pi)) * ribbonIntensity
-				w1 = prof.lightningWidth * (0.74 + 0.36 * math.sin(segAlpha1 * math.pi)) * ribbonIntensity
+			if isGoldStrand then
+				w0 = prof.goldWidth * (0.72 + 0.36 * math.sin(segAlpha0 * math.pi * 0.92)) * ribbonIntensity
+				w1 = prof.goldWidth * (0.72 + 0.36 * math.sin(segAlpha1 * math.pi * 0.92)) * ribbonIntensity
 			else
-				w0 = (prof.wMin + (prof.wMax - prof.wMin) * math.sin(segAlpha0 * math.pi)) * ribbonIntensity
-				w1 = (prof.wMin + (prof.wMax - prof.wMin) * math.sin(segAlpha1 * math.pi)) * ribbonIntensity
+				w0 = (prof.wMin + (prof.wMax - prof.wMin) * math.sin(segAlpha0 * math.pi * 0.92)) * ribbonIntensity
+				w1 = (prof.wMin + (prof.wMax - prof.wMin) * math.sin(segAlpha1 * math.pi * 0.92)) * ribbonIntensity
+			end
+
+			-- Exact cubic-Bezier helix control length along oriented Attachment.Axis!
+			local avgR = (radii[i] + radii[i + 1]) * 0.5
+			local lCirc = (4 / 3) * avgR * math.tan(dThetaStep * 0.25)
+			local ctrlLen = math.sqrt(lCirc * lCirc + (dzStep / 3) * (dzStep / 3))
+
+			local midTransp = prof.midTransp
+			if isHolster then
+				midTransp = math.min(0.56, midTransp + 0.24)
+			end
+			-- Seamless continuous transparency on interior spans (ZERO node-pinching seams!); taper ONLY at ends!
+			local transpSeq: NumberSequence
+			if i == 1 then
+				transpSeq = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.95),
+					NumberSequenceKeypoint.new(0.45, midTransp),
+					NumberSequenceKeypoint.new(1, midTransp),
+				})
+			elseif i == (#nodes - 1) then
+				transpSeq = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, midTransp),
+					NumberSequenceKeypoint.new(0.55, midTransp),
+					NumberSequenceKeypoint.new(1, 0.94),
+				})
+			else
+				transpSeq = NumberSequence.new(midTransp)
 			end
 
 			local beam = Instance.new("Beam")
-			beam.Name = string.format(if isLightning then "PoseidonGoldLightning_%d" else "PoseidonStormRibbon_%d", i)
+			beam.Name = string.format(if isGoldStrand then "PoseidonGoldRibbon_%d" else "PoseidonOceanRibbon_%d", i)
 			beam.Attachment0 = nodes[i]
 			beam.Attachment1 = nodes[i + 1]
-			beam.Texture = if isLightning then tex.EnergyCoreBeam else tex.WaterRibbonBeam
+			beam.Texture = tex.WaterRibbonBeam
 			beam.TextureMode = Enum.TextureMode.Wrap
-			beam.TextureLength = if isLightning then 1.55 else 2.15
-			beam.TextureSpeed = if isLightning then (prof.texSpeed * 1.50) else prof.texSpeed
+			beam.TextureLength = 2.6
+			beam.TextureSpeed = if isGoldStrand then (prof.texSpeed * 1.12) else prof.texSpeed
 			beam.LightEmission = 1
 			beam.LightInfluence = 0
 			beam.FaceCamera = true
 			beam.Segments = 10
-			beam.CurveSize0 = if isLightning then 0.22 else 0.30
-			beam.CurveSize1 = if isLightning then -0.22 else -0.30
+			beam.CurveSize0 = ctrlLen
+			beam.CurveSize1 = -ctrlLen
 			beam.Width0 = w0
 			beam.Width1 = w1
-			beam.Color = if isLightning then prof.lightningColor else prof.strand1Color
-			local edgeFade0 = if i == 1 then 0.90 else math.min(0.84, prof.midTransp + 0.08)
-			local edgeFade1 = if i == (#nodes - 1) then 0.86 else math.min(0.84, prof.midTransp + 0.08)
-			local midTransp = if isLightning then math.max(0.04, prof.midTransp - 0.04) else prof.midTransp
-			if isHolster then
-				midTransp = math.min(0.56, midTransp + 0.22)
+			beam.Color = if isGoldStrand then prof.goldColor else prof.oceanColor
+			beam.Transparency = transpSeq
+			beam.Parent = vfxFolder
+			tagManagedBeam(beam, strandTier, 10, w0, w1)
+
+			-- Glowing White-Hot Inner Sea-Current Core Filament riding Strand 1's exact attachments (VfxTier 2, 0 extra attachments!)
+			if not isGoldStrand and not isHolster then
+				local cw0 = w0 * 0.36
+				local cw1 = w1 * 0.36
+				local core = Instance.new("Beam")
+				core.Name = string.format("PoseidonCoreFilament_%d", i)
+				core.Attachment0 = nodes[i]
+				core.Attachment1 = nodes[i + 1]
+				core.Texture = tex.EnergyCoreBeam
+				core.TextureMode = Enum.TextureMode.Wrap
+				core.TextureLength = 2.2
+				core.TextureSpeed = prof.texSpeed * 1.35
+				core.LightEmission = 1
+				core.LightInfluence = 0
+				core.FaceCamera = true
+				core.Segments = 8
+				core.CurveSize0 = ctrlLen
+				core.CurveSize1 = -ctrlLen
+				core.Width0 = cw0
+				core.Width1 = cw1
+				core.Color = ColorSequence.new({
+					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+					ColorSequenceKeypoint.new(0.5, Color3.fromRGB(168, 254, 255)),
+					ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255)),
+				})
+				core.Transparency = if i == 1
+					then NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.14), NumberSequenceKeypoint.new(1, 0.14) })
+					elseif i == (#nodes - 1) then NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.14), NumberSequenceKeypoint.new(0.5, 0.14), NumberSequenceKeypoint.new(1, 1) })
+					else NumberSequence.new(0.14)
+				core.Parent = vfxFolder
+				tagManagedBeam(core, 2, 8, cw0, cw1)
 			end
-			beam.Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, edgeFade0),
-				NumberSequenceKeypoint.new(0.5, midTransp),
-				NumberSequenceKeypoint.new(1, edgeFade1),
-			})
-			beam.Parent = spiralContainer
-			tagManagedBeam(beam, 2, 10, w0, w1)
 		end
 	end
 
@@ -587,247 +655,258 @@ local function attachLivePoseidonVfx(
 		end
 	end
 
-	-- 3. VfxTier 2 Gold Collar Electric Sparks (Segments 2 & 3) + Crisp Royal Diamond Star Sparkles
-	local pScale = prof.particleScale
-	if prof.sparkRate > 0 and not isHolster then
-		for _, segIdx in ipairs({ 2, 3 }) do
-			local collarHost = segRoots[segIdx] or root
-			local collarAtt = Instance.new("Attachment")
-			collarAtt.Name = "PoseidonCollarSparkAtt_" .. tostring(segIdx)
-			collarAtt.Position = Vector3.new(0, 0, -0.18)
-			collarAtt.Parent = collarHost
+	-- Floating Translucent Ocean Bubbles + Twinkling Gold & White 4-Point Stars along the braided stick (Ref #2!)
+	if not isHolster then
+		for _, segIdx in ipairs({ 1, 2, 3 }) do
+			local host = segRoots[segIdx] or root
+			local stickAtt = Instance.new("Attachment")
+			stickAtt.Name = "PoseidonStickSparkAtt_" .. tostring(segIdx)
+			stickAtt.Position = Vector3.new(0, 0, -0.50)
+			stickAtt.Parent = host
 
-			local sparks = Instance.new("ParticleEmitter")
-			sparks.Name = "PoseidonCollarSparks"
-			sparks.Texture = tex.WaterDroplet
-			sparks.Color = prof.lightningColor
-			sparks.Size = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 0.06 * pScale),
-				NumberSequenceKeypoint.new(0.24, 0.20 * pScale),
+			local bub = Instance.new("ParticleEmitter")
+			bub.Name = "PoseidonStickBubbles"
+			bub.Texture = tex.BubbleRing
+			bub.Color = ColorSequence.new(Color3.fromRGB(238, 255, 255), Color3.fromRGB(78, 238, 255))
+			bub.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.06),
+				NumberSequenceKeypoint.new(0.30, 0.24),
+				NumberSequenceKeypoint.new(0.80, 0.16),
 				NumberSequenceKeypoint.new(1, 0),
 			})
-			sparks.Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 0.12),
-				NumberSequenceKeypoint.new(0.65, 0.42),
+			bub.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.35),
+				NumberSequenceKeypoint.new(0.25, 0.08),
+				NumberSequenceKeypoint.new(0.76, 0.45),
 				NumberSequenceKeypoint.new(1, 1),
 			})
-			sparks.Lifetime = NumberRange.new(0.24, 0.48)
-			local rate = if anchored then math.max(2, math.floor(prof.sparkRate * 0.5)) else prof.sparkRate
-			sparks.Rate = rate
-			sparks.Speed = NumberRange.new(1.6, 3.6)
-			sparks.Drag = 4.0
-			sparks.RotSpeed = NumberRange.new(-280, 280)
-			sparks.Rotation = NumberRange.new(0, 360)
-			sparks.SpreadAngle = Vector2.new(180, 180)
-			sparks.LightEmission = 1
-			sparks.LightInfluence = 0
-			sparks.Parent = collarAtt
-			tagManagedEmitter(sparks, 2, rate)
-			if not anchored then
-				CollectionService:AddTag(sparks, "RodCollarSpark")
+			bub.Lifetime = NumberRange.new(0.60, 1.15)
+			local bRate = if anchored then math.max(2, math.floor(prof.bubbleRate * 0.28)) else math.max(2, math.floor(prof.bubbleRate * 0.42))
+			bub.Rate = bRate
+			bub.Speed = NumberRange.new(0.45, 1.35)
+			bub.Drag = 2.8
+			bub.Acceleration = Vector3.new(0, 1.6, 0)
+			bub.SpreadAngle = Vector2.new(180, 180)
+			bub.LightEmission = 1
+			bub.LightInfluence = 0
+			bub.Parent = stickAtt
+			tagManagedEmitter(bub, 2, bRate)
+
+			if segIdx >= 2 then
+				local stars = Instance.new("ParticleEmitter")
+				stars.Name = "PoseidonGoldStars"
+				stars.Texture = tex.DiamondSparkle
+				stars.Color = prof.starColor
+				stars.Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.05),
+					NumberSequenceKeypoint.new(0.32, 0.30),
+					NumberSequenceKeypoint.new(0.75, 0.16),
+					NumberSequenceKeypoint.new(1, 0),
+				})
+				stars.Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.20),
+					NumberSequenceKeypoint.new(0.25, 0.0),
+					NumberSequenceKeypoint.new(0.78, 0.42),
+					NumberSequenceKeypoint.new(1, 1),
+				})
+				stars.Lifetime = NumberRange.new(0.48, 0.90)
+				local sRate = if anchored then math.max(2, math.floor(prof.starRate * 0.35)) else math.max(3, math.floor(prof.starRate * 0.55))
+				stars.Rate = sRate
+				stars.Speed = NumberRange.new(0.6, 1.8)
+				stars.Drag = 3.2
+				stars.RotSpeed = NumberRange.new(-150, 150)
+				stars.Rotation = NumberRange.new(0, 360)
+				stars.SpreadAngle = Vector2.new(180, 180)
+				stars.LightEmission = 1
+				stars.LightInfluence = 0
+				stars.Parent = stickAtt
+				tagManagedEmitter(stars, 2, sRate)
+				if not anchored then
+					CollectionService:AddTag(stars, "RodCollarSpark")
+				end
 			end
 		end
 	end
 
-	-- Crisp Royal Gold-Cyan Diamond Star Sparkles around Spearhead (VfxTier 2)
-	if not isHolster then
-		local starEm = Instance.new("ParticleEmitter")
-		starEm.Name = "PoseidonDiamondSparkles"
-		starEm.Texture = tex.DiamondSparkle
-		starEm.Color = prof.dropletColor
-		starEm.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.04 * pScale),
-			NumberSequenceKeypoint.new(0.30, 0.34 * pScale),
-			NumberSequenceKeypoint.new(0.75, 0.18 * pScale),
-			NumberSequenceKeypoint.new(1, 0),
+	-- 2. ICONIC DOUBLE STAGGERED 3D PERPENDICULAR WATER MAELSTROM PORTALS (Ref #2 — Tightly Proportioned!)
+	if prof.crownPortalSize > 0 and not isHolster then
+		local portalScale = if anchored then 0.62 else 1.0
+		-- A. Rear Collar Portal Ring (z = -6.95, VfxTier 2, Lv.3+)
+		if prof.rearPortalSize > 0 then
+			local rearAtt = Instance.new("Attachment")
+			rearAtt.Name = "PoseidonRearPortalAtt"
+			rearAtt.Position = Vector3.new(0, 0, -6.95 - finialPivotZ)
+			rearAtt.Parent = finialHost
+
+			local rearRing = Instance.new("ParticleEmitter")
+			rearRing.Name = "PoseidonRearPortalRing"
+			rearRing.Texture = tex.SwirlVortexRing
+			rearRing.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
+			rearRing.EmissionDirection = Enum.NormalId.Front
+			rearRing.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(246, 255, 255)),
+				ColorSequenceKeypoint.new(0.45, Color3.fromRGB(68, 244, 255)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(28, 162, 244)),
+			})
+			local szR = prof.rearPortalSize * portalScale
+			rearRing.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, szR * 0.88),
+				NumberSequenceKeypoint.new(0.5, szR),
+				NumberSequenceKeypoint.new(1, szR * 1.08),
+			})
+			rearRing.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.76),
+				NumberSequenceKeypoint.new(0.24, 0.16),
+				NumberSequenceKeypoint.new(0.76, 0.30),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			rearRing.Lifetime = NumberRange.new(0.90, 1.00)
+			local rrRate = if anchored then 1.6 else 2.6
+			rearRing.Rate = rrRate
+			rearRing.Speed = NumberRange.new(0.01, 0.01)
+			rearRing.RotSpeed = NumberRange.new(-195, -160)
+			rearRing.Rotation = NumberRange.new(0, 360)
+			rearRing.LockedToPart = true
+			rearRing.LightEmission = 1
+			rearRing.LightInfluence = 0
+			rearRing.Parent = rearAtt
+			tagManagedEmitter(rearRing, 2, rrRate)
+		end
+
+		-- B. Trident Crown Maelstrom Portal (z = -8.48 — tightly hugs the 2.51-stud vertical golden trident!)
+		local crownAtt = Instance.new("Attachment")
+		crownAtt.Name = "PoseidonCrownPortalAtt"
+		crownAtt.Position = Vector3.new(0, 0, -8.48 - finialPivotZ)
+		crownAtt.Parent = finialHost
+
+		local szC = prof.crownPortalSize * portalScale
+		-- Ring 1 (VfxTier 1 — keeps signature giant 3D maelstrom portal even on Medium & Potato Low!)
+		local mainPortal = Instance.new("ParticleEmitter")
+		mainPortal.Name = "PoseidonCrownMaelstrom"
+		mainPortal.Texture = tex.SwirlWhirlpool
+		mainPortal.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
+		mainPortal.EmissionDirection = Enum.NormalId.Front
+		mainPortal.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(246, 255, 255)),
+			ColorSequenceKeypoint.new(0.42, Color3.fromRGB(64, 242, 255)),
+			ColorSequenceKeypoint.new(0.78, Color3.fromRGB(28, 172, 248)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(168, 250, 255)),
 		})
-		starEm.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.25),
-			NumberSequenceKeypoint.new(0.25, 0.0),
-			NumberSequenceKeypoint.new(0.78, 0.40),
+		mainPortal.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, szC * 0.88),
+			NumberSequenceKeypoint.new(0.5, szC),
+			NumberSequenceKeypoint.new(1, szC * 1.08),
+		})
+		mainPortal.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.72),
+			NumberSequenceKeypoint.new(0.22, 0.12),
+			NumberSequenceKeypoint.new(0.75, 0.24),
 			NumberSequenceKeypoint.new(1, 1),
 		})
-		starEm.Lifetime = NumberRange.new(0.45, 0.85)
-		local sRate = if anchored then math.max(3, math.floor(prof.sparkleRate * 0.5)) else prof.sparkleRate
-		starEm.Rate = sRate
-		starEm.Speed = NumberRange.new(0.9, 2.5)
-		starEm.Drag = 3.2
-		starEm.RotSpeed = NumberRange.new(-140, 140)
-		starEm.Rotation = NumberRange.new(0, 360)
-		starEm.Acceleration = Vector3.new(0, 1.8, 0)
-		starEm.SpreadAngle = Vector2.new(180, 180)
-		starEm.LightEmission = 1
-		starEm.LightInfluence = 0
-		starEm.Parent = tipPart
-		tagManagedEmitter(starEm, 2, sRate)
-	end
+		mainPortal.Lifetime = NumberRange.new(0.95, 1.05)
+		local mpRate = if anchored then 1.8 else 2.8
+		mainPortal.Rate = mpRate
+		mainPortal.Speed = NumberRange.new(0.01, 0.01)
+		mainPortal.RotSpeed = NumberRange.new(130, 155)
+		mainPortal.Rotation = NumberRange.new(0, 360)
+		mainPortal.LockedToPart = true
+		mainPortal.LightEmission = 1
+		mainPortal.LightInfluence = 0
+		mainPortal.Parent = crownAtt
+		tagManagedEmitter(mainPortal, 1, mpRate)
 
-	-- 4. VfxTier 3 Flagship Seafoam Wisps, Bubble Droplets & Trident Neck Storm Vortex Pulse (Lv.4-5)
-	local midHost = segRoots[3] or segRoots[2] or root
-	local shaftAnchor = Instance.new("Attachment")
-	shaftAnchor.Name = "PoseidonShaftVfxAnchor"
-	shaftAnchor.Position = Vector3.new(0, 0, -0.45)
-	shaftAnchor.Parent = midHost
-
-	local foam = Instance.new("ParticleEmitter")
-	foam.Name = "PoseidonSeafoamWisps"
-	foam.Texture = tex.SeafoamPuff
-	foam.Color = prof.strand1Color
-	foam.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.09 * pScale),
-		NumberSequenceKeypoint.new(0.32, 0.30 * pScale),
-		NumberSequenceKeypoint.new(0.80, 0.18 * pScale),
-		NumberSequenceKeypoint.new(1, 0),
-	})
-	foam.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.86),
-		NumberSequenceKeypoint.new(0.28, 0.44),
-		NumberSequenceKeypoint.new(0.76, 0.76),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	foam.Lifetime = NumberRange.new(0.50, 0.92)
-	local foamRate = if isHolster then 2 elseif anchored then math.max(3, math.floor(prof.foamRate * 0.5)) else prof.foamRate
-	foam.Rate = foamRate
-	foam.Speed = NumberRange.new(0.6, 1.7)
-	foam.Drag = 3.4
-	foam.RotSpeed = NumberRange.new(-110, 110)
-	foam.Rotation = NumberRange.new(0, 360)
-	foam.Acceleration = Vector3.new(0, 1.5, 0)
-	foam.SpreadAngle = Vector2.new(180, 180)
-	foam.LightEmission = 0.88
-	foam.LightInfluence = 0
-	foam.Parent = shaftAnchor
-	tagManagedEmitter(foam, 3, foamRate)
-
-	local droplets = Instance.new("ParticleEmitter")
-	droplets.Name = "PoseidonAquaDroplets"
-	droplets.Texture = tex.BubbleRing
-	droplets.Color = prof.dropletColor
-	droplets.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.06 * pScale),
-		NumberSequenceKeypoint.new(0.28, 0.22 * pScale),
-		NumberSequenceKeypoint.new(0.76, 0.12 * pScale),
-		NumberSequenceKeypoint.new(1, 0),
-	})
-	droplets.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.40),
-		NumberSequenceKeypoint.new(0.22, 0.08),
-		NumberSequenceKeypoint.new(0.76, 0.48),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	droplets.Lifetime = NumberRange.new(0.48, 0.90)
-	local dropRate = if isHolster then 2 elseif anchored then math.max(3, math.floor(prof.dropRate * 0.5)) else prof.dropRate
-	droplets.Rate = dropRate
-	droplets.Speed = NumberRange.new(0.8, 2.2)
-	droplets.Drag = 3.2
-	droplets.Acceleration = Vector3.new(0, 2.1, 0)
-	droplets.SpreadAngle = Vector2.new(180, 180)
-	droplets.LightEmission = 1
-	droplets.LightInfluence = 0
-	droplets.Parent = tipPart
-	tagManagedEmitter(droplets, 3, dropRate)
-
-	if rodLevel >= 4 and not isHolster then
-		local neckAtt = Instance.new("Attachment")
-		neckAtt.Name = "PoseidonNeckVortexAtt"
-		neckAtt.Position = Vector3.new(0, 0, -7.85 - finialPivotZ)
-		neckAtt.Parent = finialHost
-
-		local vortex = Instance.new("ParticleEmitter")
-		vortex.Name = "PoseidonCrownVortexRing"
-		vortex.Texture = tex.SwirlVortexRing
-		vortex.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 224, 96)),
-			ColorSequenceKeypoint.new(0.55, Color3.fromRGB(56, 244, 255)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(24, 118, 240)),
+		-- Ring 2 (VfxTier 2 — counter-spinning glowing concentric cyan vortex ring!)
+		local subPortal = Instance.new("ParticleEmitter")
+		subPortal.Name = "PoseidonCrownVortexSub"
+		subPortal.Texture = tex.SwirlVortexRing
+		subPortal.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
+		subPortal.EmissionDirection = Enum.NormalId.Front
+		subPortal.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(82, 246, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 224, 118)),
 		})
-		vortex.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.85),
-			NumberSequenceKeypoint.new(0.45, if rodLevel >= 5 then 2.35 else 1.85),
-			NumberSequenceKeypoint.new(1, if rodLevel >= 5 then 2.95 else 2.30),
+		subPortal.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, szC * 0.70),
+			NumberSequenceKeypoint.new(0.5, szC * 0.82),
+			NumberSequenceKeypoint.new(1, szC * 0.90),
 		})
-		vortex.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.84),
-			NumberSequenceKeypoint.new(0.28, if rodLevel >= 5 then 0.36 else 0.48),
-			NumberSequenceKeypoint.new(0.76, 0.78),
+		subPortal.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.78),
+			NumberSequenceKeypoint.new(0.25, 0.18),
+			NumberSequenceKeypoint.new(0.76, 0.34),
 			NumberSequenceKeypoint.new(1, 1),
 		})
-		vortex.Lifetime = NumberRange.new(0.95, 1.15)
-		local vRate = if anchored then 1.2 else (if rodLevel >= 5 then 2.4 else 1.6)
-		vortex.Rate = vRate
-		vortex.Speed = NumberRange.new(0.02, 0.05)
-		vortex.RotSpeed = NumberRange.new(-155, -110)
-		vortex.Rotation = NumberRange.new(0, 360)
-		vortex.LockedToPart = true
-		vortex.LightEmission = 1
-		vortex.LightInfluence = 0
-		vortex.Parent = neckAtt
-		tagManagedEmitter(vortex, 3, vRate)
+		subPortal.Lifetime = NumberRange.new(0.85, 0.95)
+		local spRate = if anchored then 1.5 else 2.5
+		subPortal.Rate = spRate
+		subPortal.Speed = NumberRange.new(0.01, 0.01)
+		subPortal.RotSpeed = NumberRange.new(-215, -180)
+		subPortal.Rotation = NumberRange.new(0, 360)
+		subPortal.LockedToPart = true
+		subPortal.LightEmission = 1
+		subPortal.LightInfluence = 0
+		subPortal.Parent = crownAtt
+		tagManagedEmitter(subPortal, 2, spRate)
+
+		-- Ring 3 (VfxTier 3 — orbiting ocean foam cloud rim + crown water bubbles!)
+		if rodLevel >= 4 then
+			local foamRim = Instance.new("ParticleEmitter")
+			foamRim.Name = "PoseidonCrownFoamRim"
+			foamRim.Texture = tex.SwirlSeafoamCloud
+			foamRim.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
+			foamRim.EmissionDirection = Enum.NormalId.Front
+			foamRim.Color = ColorSequence.new(Color3.fromRGB(232, 255, 255), Color3.fromRGB(48, 224, 255))
+			foamRim.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, szC * 0.90),
+				NumberSequenceKeypoint.new(1, szC * 1.02),
+			})
+			foamRim.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.86),
+				NumberSequenceKeypoint.new(0.35, 0.50),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			foamRim.Lifetime = NumberRange.new(1.0, 1.15)
+			local frRate = if anchored then 1.0 else 1.8
+			foamRim.Rate = frRate
+			foamRim.Speed = NumberRange.new(0.01, 0.01)
+			foamRim.RotSpeed = NumberRange.new(80, 105)
+			foamRim.Rotation = NumberRange.new(0, 360)
+			foamRim.LockedToPart = true
+			foamRim.LightEmission = 1
+			foamRim.LightInfluence = 0
+			foamRim.Parent = crownAtt
+			tagManagedEmitter(foamRim, 3, frRate)
+		end
 	end
 
-	-- 5. Lv.3+ Complete 3-Arc Sovereign Storm Crown (Top -> Apex, Bot -> Apex [VfxTier 1], Top <-> Bot Cross-Bridge [VfxTier 2, Lv.4+])
-	if not anchored and not isHolster and prof.prongArcWidth > 0 then
+	-- 3. 3 FIERCE 3D JAGGED SEA-LIGHTNING BOLTS FROM TRIDENT PRONGS -> SPEARHEAD CORE (Ref #2, Lv.3+)
+	if not anchored and not isHolster and prof.boltWidth > 0 then
 		local prongZ = -8.87 - finialPivotZ
 		local prongY = 1.08
-		local spearZ = (tipLocalZ + 0.38) - finialPivotZ
+		local spearZ = (tipLocalZ + 0.12) - finialPivotZ
 
-		local spearAtt = Instance.new("Attachment")
-		spearAtt.Name = "ProngApexAtt"
-		spearAtt.Position = Vector3.new(0, 0, spearZ)
-		spearAtt.Parent = finialHost
+		-- Upper Gold Prong -> Spearhead Core (VfxTier 1)
+		buildJaggedBolt(vfxFolder, finialHost, "PoseidonBoltTop",
+			Vector3.new(0, prongY, prongZ), Vector3.new(0, 0.08, spearZ), Vector3.new(0.16, 0.34, 0),
+			prof.boltWidth, prof.lightningColor, tex.EnergyCoreBeam, 1)
 
-		local topAtt = Instance.new("Attachment")
-		topAtt.Name = "ProngTopAtt"
-		topAtt.Position = Vector3.new(0, prongY, prongZ)
-		topAtt.Parent = finialHost
+		-- Lower Gold Prong -> Spearhead Core (VfxTier 1)
+		buildJaggedBolt(vfxFolder, finialHost, "PoseidonBoltBot",
+			Vector3.new(0, -prongY, prongZ), Vector3.new(0, -0.08, spearZ), Vector3.new(-0.16, -0.34, 0),
+			prof.boltWidth, prof.lightningColor, tex.EnergyCoreBeam, 1)
 
-		local botAtt = Instance.new("Attachment")
-		botAtt.Name = "ProngBotAtt"
-		botAtt.Position = Vector3.new(0, -prongY, prongZ)
-		botAtt.Parent = finialHost
-
-		local function makeLightningArc(name: string, a0: Attachment, a1: Attachment, w0: number, w1: number, sign: number, tier: number)
-			local arc = Instance.new("Beam")
-			arc.Name = name
-			arc.Attachment0 = a0
-			arc.Attachment1 = a1
-			arc.Texture = tex.EnergyCoreBeam
-			arc.TextureMode = Enum.TextureMode.Stretch
-			arc.TextureSpeed = 4.0 + (rodLevel - 3) * 0.55
-			arc.Color = prof.lightningColor
-			arc.Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 0.85),
-				NumberSequenceKeypoint.new(0.22, 0.10),
-				NumberSequenceKeypoint.new(0.52, 0.02),
-				NumberSequenceKeypoint.new(0.82, 0.16),
-				NumberSequenceKeypoint.new(1, 0.85),
-			})
-			arc.Width0 = w0
-			arc.Width1 = w1
-			arc.Segments = 10
-			arc.CurveSize0 = 0.34 * sign
-			arc.CurveSize1 = -0.24 * sign
-			arc.LightEmission = 1
-			arc.LightInfluence = 0
-			arc.FaceCamera = true
-			arc:SetAttribute("BaseSign", sign)
-			arc:SetAttribute("RodLevel", rodLevel)
-			arc:SetAttribute("ArcStyle", "PoseidonStorm")
-			arc.Parent = spiralContainer
-			tagManagedBeam(arc, tier, 10, w0, w1)
-			CollectionService:AddTag(arc, "PoseidonProngArc")
-		end
-
-		makeLightningArc("PoseidonProngArc_1", topAtt, spearAtt, prof.prongArcWidth, prof.prongArcWidth * 0.72, 1, 1)
-		makeLightningArc("PoseidonProngArc_2", botAtt, spearAtt, prof.prongArcWidth, prof.prongArcWidth * 0.72, -1, 1)
+		-- Central Crystal Crown -> Spearhead Core (VfxTier 2, Lv.4+)
 		if rodLevel >= 4 then
-			makeLightningArc("PoseidonCrownBridgeArc", topAtt, botAtt, prof.prongArcWidth * 0.85, prof.prongArcWidth * 0.85, 1, 2)
+			buildJaggedBolt(vfxFolder, finialHost, "PoseidonBoltMid",
+				Vector3.new(0, 0, -8.52 - finialPivotZ), Vector3.new(0, 0, spearZ), Vector3.new(0.32, 0.14, 0),
+				prof.boltWidth * 0.85, prof.lightningColor, tex.EnergyCoreBeam, 2)
 		end
 	end
 
-	-- 6. VfxTier 1 Blazing 6-Point Royal Gold-Cyan Spearhead Star Flare (starts at Lv.2! Fixed visible on Tip!)
+	-- 4. BLAZING WHITE-CYAN SPEARHEAD STARBURST + SURGING DUAL-STREAM OCEAN WATER TORRENT PLUME (Ref #2!)
 	if rodLevel >= 2 and not isHolster then
-		local flareStuds = 2.15 + (rodLevel - 2) * 0.50
+		local flareStuds = 2.65 + (rodLevel - 2) * 0.48
 		local flareGui = Instance.new("BillboardGui")
 		flareGui.Name = "RodStarFlare"
 		flareGui.Adornee = tipPart
@@ -867,30 +946,142 @@ local function attachLivePoseidonVfx(
 			g.Rotation = gradRot
 			g.Transparency = NumberSequence.new({
 				NumberSequenceKeypoint.new(0, 1),
-				NumberSequenceKeypoint.new(0.22, 0.34),
+				NumberSequenceKeypoint.new(0.20, 0.28),
 				NumberSequenceKeypoint.new(0.5, 0),
-				NumberSequenceKeypoint.new(0.78, 0.34),
+				NumberSequenceKeypoint.new(0.80, 0.28),
 				NumberSequenceKeypoint.new(1, 1),
 			})
 			g.Parent = bar
 		end
 
-		makeSpike("AuraH", 0.96, 0.11, 0, Color3.fromRGB(56, 244, 255), 0.14, 1, 0)
-		makeSpike("AuraV", 0.11, 0.96, 0, Color3.fromRGB(255, 214, 62), 0.14, 1, 90)
-		if rodLevel >= 3 then
-			makeSpike("DiagA", 0.64, 0.068, 45, Color3.fromRGB(255, 224, 92), 0.22, 2, 0)
-			makeSpike("DiagB", 0.64, 0.068, -45, Color3.fromRGB(72, 246, 255), 0.22, 2, 0)
-		end
-		if rodLevel >= 5 then
-			makeSpike("TriA", 0.52, 0.048, 22, Color3.fromRGB(255, 232, 132), 0.34, 2, 0)
-			makeSpike("TriB", 0.52, 0.048, -22, Color3.fromRGB(142, 252, 255), 0.34, 2, 0)
-		end
-		makeSpike("CoreH", 0.82, 0.048, 0, Color3.fromRGB(252, 255, 255), 0.0, 3, 0)
-		makeSpike("CoreV", 0.048, 0.82, 0, Color3.fromRGB(252, 255, 255), 0.0, 3, 90)
+		makeSpike("AuraH", 0.96, 0.13, 0, Color3.fromRGB(64, 244, 255), 0.10, 1, 0)
+		makeSpike("AuraV", 0.13, 0.96, 0, Color3.fromRGB(224, 254, 255), 0.10, 1, 90)
+		makeSpike("DiagA", 0.68, 0.08, 45, Color3.fromRGB(142, 252, 255), 0.18, 2, 0)
+		makeSpike("DiagB", 0.68, 0.08, -45, Color3.fromRGB(64, 244, 255), 0.18, 2, 0)
+		makeSpike("CoreH", 0.84, 0.056, 0, Color3.fromRGB(255, 255, 255), 0.0, 3, 0)
+		makeSpike("CoreV", 0.056, 0.84, 0, Color3.fromRGB(255, 255, 255), 0.0, 3, 90)
 		CollectionService:AddTag(flareGui, "RodStarFlare")
 	end
 
-	-- 7. Dynamic Day/Night & Bite-Reactive Rod Lighting (Shadows = false, zero shadow-map lag, 4-tier potato budgeted!)
+	-- Surging Dual-Stream Ocean Water Torrent pouring forward off the Spearhead Tip (Ref #2 — always live at Lv.4-5!)
+	if rodLevel >= 4 and not isHolster then
+		local tStart = Instance.new("Attachment")
+		tStart.Name = "PoseidonTorrentStartAtt"
+		tStart.Position = Vector3.new(0, 0, tipLocalZ - finialPivotZ)
+		tStart.Parent = finialHost
+
+		local tEndA = Instance.new("Attachment")
+		tEndA.Name = "PoseidonTorrentEndA"
+		tEndA.Position = Vector3.new(0.28, 0.34, (tipLocalZ - 3.30) - finialPivotZ)
+		tEndA.Parent = finialHost
+
+		local tEndB = Instance.new("Attachment")
+		tEndB.Name = "PoseidonTorrentEndB"
+		tEndB.Position = Vector3.new(-0.28, -0.34, (tipLocalZ - 3.05) - finialPivotZ)
+		tEndB.Parent = finialHost
+
+		local torrentSpecs = {
+			{ name = "PoseidonTipTorrent_1", a1 = tEndA, w0 = 0.68, w1 = 1.35, c0 = 0.85, c1 = -0.95, spd = 3.8, phase = 0.0 },
+			{ name = "PoseidonTipTorrent_2", a1 = tEndB, w0 = 0.56, w1 = 1.15, c0 = -0.80, c1 = 0.90, spd = 3.3, phase = math.pi },
+		}
+		for _, ts in ipairs(torrentSpecs) do
+			local tb = Instance.new("Beam")
+			tb.Name = ts.name
+			tb.Attachment0 = tStart
+			tb.Attachment1 = ts.a1
+			tb.Texture = tex.WaterRibbonBeam
+			tb.TextureMode = Enum.TextureMode.Wrap
+			tb.TextureLength = 2.4
+			tb.TextureSpeed = ts.spd
+			tb.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+				ColorSequenceKeypoint.new(0.35, Color3.fromRGB(78, 248, 255)),
+				ColorSequenceKeypoint.new(0.75, Color3.fromRGB(28, 198, 255)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(168, 252, 255)),
+			})
+			tb.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.08),
+				NumberSequenceKeypoint.new(0.55, 0.22),
+				NumberSequenceKeypoint.new(1, 1.0),
+			})
+			local sc = if rodLevel >= 5 then 1.0 else 0.78
+			tb.Width0 = ts.w0 * sc
+			tb.Width1 = ts.w1 * sc
+			tb.Segments = 10
+			tb.CurveSize0 = ts.c0
+			tb.CurveSize1 = ts.c1
+			tb.LightEmission = 1
+			tb.LightInfluence = 0
+			tb.FaceCamera = true
+			tb:SetAttribute("PlumeStyle", "PoseidonTorrent")
+			tb:SetAttribute("PlumePhase", ts.phase)
+			tb:SetAttribute("BaseWidth0", ts.w0 * sc)
+			tb:SetAttribute("BaseWidth1", ts.w1 * sc)
+			tb.Parent = vfxFolder
+			tagManagedBeam(tb, 2, 10, ts.w0 * sc, ts.w1 * sc)
+			if not anchored then
+				CollectionService:AddTag(tb, "RodTipPlume")
+			end
+		end
+
+		-- Fine ocean spray droplets & wave slash curls bursting forward off the spearhead torrent (Ref #2!)
+		local sprayEm = Instance.new("ParticleEmitter")
+		sprayEm.Name = "PoseidonTorrentSpray"
+		sprayEm.Texture = tex.WaterDroplet
+		sprayEm.EmissionDirection = Enum.NormalId.Front
+		sprayEm.Color = ColorSequence.new(Color3.fromRGB(252, 255, 255), Color3.fromRGB(64, 244, 255))
+		sprayEm.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.16),
+			NumberSequenceKeypoint.new(0.40, 0.30),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		sprayEm.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.10),
+			NumberSequenceKeypoint.new(0.72, 0.40),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		sprayEm.Lifetime = NumberRange.new(0.28, 0.54)
+		local spRate = if anchored then 6 else prof.sprayRate
+		sprayEm.Rate = spRate
+		sprayEm.Speed = NumberRange.new(7, 15)
+		sprayEm.Drag = 3.8
+		sprayEm.Acceleration = Vector3.new(0, -3.5, 0)
+		sprayEm.SpreadAngle = Vector2.new(30, 30)
+		sprayEm.LightEmission = 1
+		sprayEm.LightInfluence = 0
+		sprayEm.Parent = tipPart
+		tagManagedEmitter(sprayEm, 3, spRate)
+
+		local slashEm = Instance.new("ParticleEmitter")
+		slashEm.Name = "PoseidonTorrentCurls"
+		slashEm.Texture = tex.WaterSlash
+		slashEm.EmissionDirection = Enum.NormalId.Front
+		slashEm.Color = ColorSequence.new(Color3.fromRGB(238, 255, 255), Color3.fromRGB(48, 232, 255))
+		slashEm.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.45),
+			NumberSequenceKeypoint.new(0.55, 1.35),
+			NumberSequenceKeypoint.new(1, 0.25),
+		})
+		slashEm.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.35),
+			NumberSequenceKeypoint.new(0.65, 0.65),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		slashEm.Lifetime = NumberRange.new(0.28, 0.50)
+		local slRate = if anchored then 3 else 7
+		slashEm.Rate = slRate
+		slashEm.Speed = NumberRange.new(6, 12)
+		slashEm.Drag = 4.0
+		slashEm.RotSpeed = NumberRange.new(-220, 220)
+		slashEm.Rotation = NumberRange.new(0, 360)
+		slashEm.SpreadAngle = Vector2.new(26, 26)
+		slashEm.LightEmission = 1
+		slashEm.LightInfluence = 0
+		slashEm.Parent = tipPart
+		tagManagedEmitter(slashEm, 3, slRate)
+	end
+
+	-- 5. Shadowless Day/Night/Bite-Reactive Dynamic Lighting (RodDynamicLight)
 	if not isHolster then
 		local headLight = Instance.new("PointLight")
 		headLight.Name = "PoseidonCrownLight"
@@ -927,7 +1118,7 @@ local function attachLivePoseidonVfx(
 		end
 	end
 
-	-- 8. Broad Cyan-Gold Storm-Slash Cast Whip Trail (locked to RodFlexPivot_4!)
+	-- 6. Broad Ocean-Storm Cast Whip Trail (locked to RodFlexPivot_4!)
 	if not anchored and not isHolster then
 		local trailA = Instance.new("Attachment")
 		trailA.Name = "PoseidonTrailA"
@@ -945,10 +1136,10 @@ local function attachLivePoseidonVfx(
 		trail.Attachment1 = trailB
 		trail.Texture = tex.WaterRibbonBeam
 		trail.TextureMode = Enum.TextureMode.Stretch
-		trail.Color = prof.strand1Color
+		trail.Color = prof.oceanColor
 		trail.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, math.clamp(0.26 - (rodLevel - 1) * 0.04, 0.10, 0.26)),
-			NumberSequenceKeypoint.new(0.55, 0.58),
+			NumberSequenceKeypoint.new(0, math.clamp(0.24 - (rodLevel - 1) * 0.04, 0.10, 0.24)),
+			NumberSequenceKeypoint.new(0.55, 0.56),
 			NumberSequenceKeypoint.new(1, 1),
 		})
 		trail.Lifetime = 0.34
@@ -1044,7 +1235,7 @@ function PoseidonRod.assemble(
 	tipAtt.Position = Vector3.new(0, 0, -0.08)
 	tipAtt.Parent = tipPart
 
-	attachLivePoseidonVfx(root, segRoots, segPivotZs, pivotZs, tipPart, tipLocalZ, rodLevel, anchored, isHolster == true)
+	attachReferencePoseidonVfx(root, segRoots, segPivotZs, pivotZs, tipPart, tipLocalZ, rodLevel, anchored, isHolster == true)
 	return tipPart
 end
 

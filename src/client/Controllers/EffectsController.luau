@@ -193,6 +193,13 @@ local activeBiteGui: BillboardGui? = nil
 local activeBobberConn: RBXScriptConnection? = nil
 local activePoseidonWhirlpool: Part? = nil
 local activePoseidonStormWrap: MeshPart? = nil
+local activeAquaTideRing: Part? = nil
+local activeBobberLight: PointLight? = nil
+local activeLineBaseW0: number = 0.12
+local activeLineBaseW1: number = 0.095
+local activeLineBaseTexSpeed: number = 3.0
+local reelTapSurge: number = 0
+local lastReelTapSparkAt: number = 0
 local bobberLandPos: Vector3 = Vector3.zero
 local bobberPullFrac = 0
 local bobberIsBiting = false
@@ -202,6 +209,40 @@ local bobberBiteRarity = "Common"
 local bobberLastRipple = 0
 local bobberLastLineSpray = 0
 local hooksetStartedAt = 0
+
+-- Verified zero-warning VFX Studio plugin textures shared across Rod Models, Hook Caster, Cast Lines & Water Vortexes!
+local POSEIDON_VFX_TEX = {
+	WaterRibbonBeam = "rbxassetid://12402893521",
+	EnergyCoreBeam = "rbxassetid://74970414136395",
+	WaterSlash = "rbxassetid://13189665112",
+	SeafoamPuff = "rbxassetid://131917326401050",
+	BubbleRing = "rbxassetid://86803327592449",
+	WaterDroplet = "rbxassetid://79998832137235",
+	SwirlVortexRing = "rbxassetid://12386390257",
+	SwirlSeafoamCloud = "rbxassetid://12402864591",
+	SwirlWhirlpool = "rbxassetid://14186707980",
+	SwirlMaelstrom = "rbxassetid://243432382",
+	DiamondSparkle = "rbxasset://textures/particles/sparkles_main.dds",
+}
+
+local function getPoseidonPerfTier(): number
+	return PerfConfig.getTier(localPlayer)
+end
+
+local function setBobberFlightVfxEnabled(bobberRoot: Part?, enabled: boolean)
+	if not bobberRoot or not bobberRoot.Parent then
+		return
+	end
+	for _, child in ipairs(bobberRoot:GetChildren()) do
+		if child:IsA("Trail") then
+			child.Enabled = enabled
+		elseif child:IsA("ParticleEmitter") then
+			if child.Name == "BaitCometSparks" or child.Name == "BaitCometSparksSub" or child.Name == "HookFlightSlipstream" then
+				child.Enabled = enabled
+			end
+		end
+	end
+end
 
 -- Full-Body 15-Joint Procedural R15/R6 Fishing Rig Animator (supports BOTH Motor6D AND modern R15 AnimationConstraint joints!):
 type RigJoint = Motor6D | AnimationConstraint
@@ -2048,17 +2089,42 @@ local function ensureRigAnimLoop()
 							local bobAtt = rf.bobberRoot.Parent and rf.bobberRoot.Parent:FindFirstChild("LineAttach", true)
 							if bobAtt and bobAtt:IsA("Attachment") then
 								local rId = rf.rodId or "StarterRod"
+								local isRPos = (rId == "PoseidonRod")
+								local isRAqua = (rId == "AquaRod")
 								local isRPrism = (rId == "PrismaticIndexRod")
 								local isRGold = (rId == "GoldenBrickRod")
 								local b = Instance.new("Beam")
 								b.Name = "RemoteFishingLine"
 								b.Attachment0 = tipAtt
 								b.Attachment1 = bobAtt
-								b.Color = ColorSequence.new(RodModelBuilder.getEnergyPalette(rId).core, RodModelBuilder.getEnergyPalette(rId).mid)
-								b.Width0 = if isRPrism then 0.14 elseif isRGold then 0.12 else 0.10
-								b.Width1 = if isRPrism then 0.11 elseif isRGold then 0.095 else 0.08
-								b.LightEmission = if isRPrism or isRGold then 1.0 else 0.65
-								b.LightInfluence = if isRPrism or isRGold then 0 else 0.2
+								if isRPos then
+									b.Color = ColorSequence.new({
+										ColorSequenceKeypoint.new(0, Color3.fromRGB(22, 132, 232)),
+										ColorSequenceKeypoint.new(0.45, Color3.fromRGB(64, 242, 255)),
+										ColorSequenceKeypoint.new(0.85, Color3.fromRGB(248, 210, 84)),
+										ColorSequenceKeypoint.new(1, Color3.fromRGB(182, 252, 255)),
+									})
+									b.Texture = POSEIDON_VFX_TEX.WaterRibbonBeam
+									b.TextureMode = Enum.TextureMode.Wrap
+									b.TextureLength = 3.2
+									b.TextureSpeed = 3.2
+								elseif isRAqua then
+									b.Color = ColorSequence.new({
+										ColorSequenceKeypoint.new(0, Color3.fromRGB(32, 224, 255)),
+										ColorSequenceKeypoint.new(0.50, Color3.fromRGB(142, 255, 184)),
+										ColorSequenceKeypoint.new(1, Color3.fromRGB(236, 255, 255)),
+									})
+									b.Texture = POSEIDON_VFX_TEX.EnergyCoreBeam
+									b.TextureMode = Enum.TextureMode.Wrap
+									b.TextureLength = 2.8
+									b.TextureSpeed = 3.4
+								else
+									b.Color = ColorSequence.new(RodModelBuilder.getEnergyPalette(rId).core, RodModelBuilder.getEnergyPalette(rId).mid)
+								end
+								b.Width0 = if isRPos then 0.18 elseif isRAqua then 0.16 elseif isRPrism then 0.14 elseif isRGold then 0.12 else 0.10
+								b.Width1 = if isRPos then 0.14 elseif isRAqua then 0.13 elseif isRPrism then 0.11 elseif isRGold then 0.095 else 0.08
+								b.LightEmission = if isRPos or isRAqua or isRPrism or isRGold then 1.0 else 0.65
+								b.LightInfluence = if isRPos or isRAqua or isRPrism or isRGold then 0 else 0.2
 								b.FaceCamera = true
 								b.CurveSize0 = -0.35
 								b.CurveSize1 = 0.35
@@ -2081,8 +2147,7 @@ local function ensureRigAnimLoop()
 							if tipAtt then
 								rf.castStartPos = tipAtt.WorldPosition
 							end
-							if rf.cometTrail then rf.cometTrail.Enabled = true end
-							if rf.cometSparks then rf.cometSparks.Enabled = true end
+							setBobberFlightVfxEnabled(rf.bobberRoot, true)
 						end
 						local f = math.clamp((castElapsed - windupDur) / flightDur, 0, 1)
 						local dist = (rf.landPos - rf.castStartPos).Magnitude
@@ -2104,8 +2169,7 @@ local function ensureRigAnimLoop()
 					else
 						if not rf.landed then
 							rf.landed = true
-							if rf.cometTrail then rf.cometTrail.Enabled = false end
-							if rf.cometSparks then rf.cometSparks.Enabled = false end
+							setBobberFlightVfxEnabled(rf.bobberRoot, false)
 						end
 						local hrp = rf.character:FindFirstChild("HumanoidRootPart") :: BasePart?
 						local basePos = rf.landPos
@@ -2141,7 +2205,7 @@ end
 local function resolveCastStyle(rodId: string?): "Classic" | "Power" | "Prismatic"
 	if rodId == "PrismaticIndexRod" then
 		return "Prismatic"
-	elseif rodId == "CaptainRod" or rodId == "GoldenBrickRod" then
+	elseif rodId == "CaptainRod" or rodId == "GoldenBrickRod" or rodId == "AquaRod" or rodId == "PoseidonRod" then
 		return "Power"
 	end
 	return "Classic"
@@ -2235,11 +2299,17 @@ local function clearBobber()
 		activePoseidonStormWrap:Destroy()
 		activePoseidonStormWrap = nil
 	end
+	if activeAquaTideRing then
+		activeAquaTideRing:Destroy()
+		activeAquaTideRing = nil
+	end
+	activeBobberLight = nil
 	activeBobberRoot = nil
 	bobberIsBiting = false
 	bobberIsThrashing = false
 	bobberIsTelegraph = false
 	bobberPullFrac = 0
+	reelTapSurge = 0
 end
 
 -- Bold, clearly visible MagicaVoxel Float Bobber + Per-Rod 3D MagicaVoxel Bait Lure + Flight Comet Trail!
@@ -2333,6 +2403,13 @@ local function buildMagicaVoxelBobber(startCF: CFrame, rodId: string?): (Model, 
 		part("BaitPoseidonProngR", Vector3.new(0.13, 0.40, 0.13), Color3.fromRGB(244, 198, 68), Enum.Material.Metal, CFrame.new(0.30, -2.14, -0.16) * CFrame.Angles(0, 0, math.rad(-12)))
 		part("BaitPoseidonSpear", Vector3.new(0.20, 0.56, 0.18), Color3.fromRGB(72, 244, 255), Enum.Material.Neon, CFrame.new(0, -2.24, -0.16))
 		part("BaitPoseidonGem", Vector3.new(0.24, 0.24, 0.24), Color3.fromRGB(196, 252, 255), Enum.Material.Neon, CFrame.new(0, -1.96, -0.16) * CFrame.Angles(0, math.rad(45), math.rad(45)))
+	elseif isAqua then
+		-- Bespoke Mini Sculpted Obsidian-Crescent & Electric-Cyan Aqua Tide Lure!
+		part("BaitAquaCore", Vector3.new(0.26, 0.56, 0.24), Color3.fromRGB(48, 250, 255), Enum.Material.Neon, CFrame.new(0, -1.92, -0.16) * CFrame.Angles(0, math.rad(45), 0))
+		part("BaitAquaCollar", Vector3.new(0.56, 0.15, 0.20), Color3.fromRGB(162, 255, 142), Enum.Material.Neon, CFrame.new(0, -1.68, -0.16))
+		part("BaitAquaCrescentL", Vector3.new(0.14, 0.50, 0.20), Color3.fromRGB(18, 24, 30), Enum.Material.SmoothPlastic, CFrame.new(-0.26, -1.96, -0.16) * CFrame.Angles(0, 0, math.rad(22)))
+		part("BaitAquaCrescentR", Vector3.new(0.14, 0.50, 0.20), Color3.fromRGB(18, 24, 30), Enum.Material.SmoothPlastic, CFrame.new(0.26, -1.96, -0.16) * CFrame.Angles(0, 0, math.rad(-22)))
+		part("BaitAquaGem", Vector3.new(0.22, 0.22, 0.22), Color3.fromRGB(232, 255, 255), Enum.Material.Neon, CFrame.new(0, -1.92, -0.16) * CFrame.Angles(0, math.rad(45), math.rad(45)))
 	elseif isPrismatic then
 		-- Glowing faceted Prismatic Star Crystal Lure!
 		local core = part("BaitPrismCore", Vector3.new(0.44, 0.62, 0.44), Color3.fromRGB(112, 240, 255), Enum.Material.Neon, CFrame.new(0, -1.78, -0.16) * CFrame.Angles(0, math.rad(45), math.rad(14)))
@@ -2361,50 +2438,209 @@ local function buildMagicaVoxelBobber(startCF: CFrame, rodId: string?): (Model, 
 		part("BaitWormB", Vector3.new(0.24, 0.24, 0.40), Color3.fromRGB(232, 108, 126), Enum.Material.SmoothPlastic, CFrame.new(0.10, -1.86, -0.26) * CFrame.Angles(math.rad(25), math.rad(-22), 0))
 	end
 
-	-- Bold In-Flight Bait Comet Trail & Sparkle Emitter (turned ON at Whip Release, OFF on Water Impact!)
+	-- Bold VFX-Studio-Textured In-Flight Hook-Caster Comet Trail, Volumetric Cross-Ribbon, Slipstream Vortex & Dynamic Light!
+	local perf = getPoseidonPerfTier()
+	local isEndgame = isPoseidon or isAqua
+	local trailHalf = if isEndgame then 0.62 elseif isPrismatic then 0.50 else 0.40
 	local c0 = Instance.new("Attachment")
-	c0.Position = Vector3.new(0, 0.42, 0)
+	c0.Name = "TrailTop"
+	c0.Position = Vector3.new(0, trailHalf, 0)
 	c0.Parent = root
 	local c1 = Instance.new("Attachment")
-	c1.Position = Vector3.new(0, -0.42, 0)
+	c1.Name = "TrailBot"
+	c1.Position = Vector3.new(0, -trailHalf, 0)
 	c1.Parent = root
-	local cometTrail = Instance.new("Trail")
-	cometTrail.Name = "BaitCometTrail"
-	cometTrail.Attachment0 = c0
-	cometTrail.Attachment1 = c1
-	if isPrismatic then
-		cometTrail.Color = ColorSequence.new({
+
+	local trailColor: ColorSequence
+	if isPoseidon then
+		trailColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+			ColorSequenceKeypoint.new(0.32, Color3.fromRGB(68, 244, 255)),
+			ColorSequenceKeypoint.new(0.72, Color3.fromRGB(255, 214, 72)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(24, 148, 244)),
+		})
+	elseif isAqua then
+		trailColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+			ColorSequenceKeypoint.new(0.35, Color3.fromRGB(54, 252, 255)),
+			ColorSequenceKeypoint.new(0.74, Color3.fromRGB(148, 255, 184)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 188, 232)),
+		})
+	elseif isPrismatic then
+		trailColor = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, Color3.fromRGB(96, 240, 255)),
 			ColorSequenceKeypoint.new(0.35, Color3.fromRGB(216, 132, 255)),
 			ColorSequenceKeypoint.new(0.70, Color3.fromRGB(128, 252, 214)),
 			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 224, 88)),
 		})
 	else
-		cometTrail.Color = ColorSequence.new(theme.trailColorA or Color3.fromRGB(255, 255, 255), theme.trailColorB or theme.glowColor)
+		trailColor = ColorSequence.new(theme.trailColorA or Color3.fromRGB(255, 255, 255), theme.trailColorB or theme.glowColor)
 	end
+
+	local cometTrail = Instance.new("Trail")
+	cometTrail.Name = "BaitCometTrail"
+	cometTrail.Attachment0 = c0
+	cometTrail.Attachment1 = c1
+	cometTrail.Texture = if isAqua or isPrismatic then POSEIDON_VFX_TEX.EnergyCoreBeam else POSEIDON_VFX_TEX.WaterRibbonBeam
+	cometTrail.TextureMode = Enum.TextureMode.Wrap
+	cometTrail.TextureLength = if isEndgame then 2.8 else 2.2
+	cometTrail.Color = trailColor
 	cometTrail.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.08),
+		NumberSequenceKeypoint.new(0, 0.04),
+		NumberSequenceKeypoint.new(0.65, 0.36),
 		NumberSequenceKeypoint.new(1, 1.0),
 	})
-	cometTrail.Lifetime = if isPrismatic then 0.42 else 0.28
-	cometTrail.LightEmission = 0.95
+	cometTrail.WidthScale = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1.0),
+		NumberSequenceKeypoint.new(0.65, 0.65),
+		NumberSequenceKeypoint.new(1, 0.08),
+	})
+	cometTrail.Lifetime = if isEndgame then 0.44 elseif isPrismatic then 0.40 else 0.28
+	cometTrail.LightEmission = 1.0
+	cometTrail.LightInfluence = 0
 	cometTrail.Enabled = false
 	cometTrail.Parent = root
 
+	-- Second perpendicular cross-plane trail on AquaRod & PoseidonRod (PerfTier <= 2) for 3D volumetric comet from every camera angle!
+	if isEndgame and perf <= 2 then
+		local cx0 = Instance.new("Attachment")
+		cx0.Name = "TrailLeft"
+		cx0.Position = Vector3.new(-trailHalf * 0.90, 0, 0)
+		cx0.Parent = root
+		local cx1 = Instance.new("Attachment")
+		cx1.Name = "TrailRight"
+		cx1.Position = Vector3.new(trailHalf * 0.90, 0, 0)
+		cx1.Parent = root
+		local crossTrail = Instance.new("Trail")
+		crossTrail.Name = "BaitCometTrailCross"
+		crossTrail.Attachment0 = cx0
+		crossTrail.Attachment1 = cx1
+		crossTrail.Texture = if isPoseidon then POSEIDON_VFX_TEX.EnergyCoreBeam else POSEIDON_VFX_TEX.WaterRibbonBeam
+		crossTrail.TextureMode = Enum.TextureMode.Wrap
+		crossTrail.TextureLength = 2.4
+		crossTrail.Color = trailColor
+		crossTrail.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.12),
+			NumberSequenceKeypoint.new(0.68, 0.48),
+			NumberSequenceKeypoint.new(1, 1.0),
+		})
+		crossTrail.WidthScale = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.85),
+			NumberSequenceKeypoint.new(1, 0.05),
+		})
+		crossTrail.Lifetime = 0.36
+		crossTrail.LightEmission = 1.0
+		crossTrail.LightInfluence = 0
+		crossTrail.Enabled = false
+		crossTrail.Parent = root
+	end
+
+	-- VFX-Studio-Textured In-Flight Spark / Water-Slash Wake!
+	local rateScale = if perf >= 3 then 0.32 elseif perf == 2 then 0.65 else 1.0
 	local cometSparks = Instance.new("ParticleEmitter")
 	cometSparks.Name = "BaitCometSparks"
-	cometSparks.Color = cometTrail.Color
+	cometSparks.Texture = if isPoseidon
+		then POSEIDON_VFX_TEX.WaterSlash
+		elseif isAqua or isPrismatic then POSEIDON_VFX_TEX.DiamondSparkle
+		else POSEIDON_VFX_TEX.WaterDroplet
+	cometSparks.Color = trailColor
 	cometSparks.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, if isPrismatic then 0.36 else 0.24),
+		NumberSequenceKeypoint.new(0, if isPoseidon then 0.72 elseif isAqua then 0.42 elseif isPrismatic then 0.38 else 0.26),
+		NumberSequenceKeypoint.new(0.55, if isPoseidon then 0.46 else 0.22),
 		NumberSequenceKeypoint.new(1, 0),
 	})
-	cometSparks.Lifetime = NumberRange.new(0.28, 0.55)
-	cometSparks.Speed = NumberRange.new(1.5, 4.0)
+	cometSparks.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.06),
+		NumberSequenceKeypoint.new(0.75, 0.48),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	cometSparks.Lifetime = NumberRange.new(0.28, 0.54)
+	cometSparks.Speed = NumberRange.new(1.8, 5.2)
+	cometSparks.Drag = 3.0
+	cometSparks.RotSpeed = NumberRange.new(-240, 240)
+	cometSparks.Rotation = NumberRange.new(0, 360)
 	cometSparks.SpreadAngle = Vector2.new(180, 180)
-	cometSparks.LightEmission = 0.95
-	cometSparks.Rate = if isPrismatic then 38 elseif isGold then 24 else 14
+	cometSparks.LightEmission = 1.0
+	cometSparks.LightInfluence = 0
+	cometSparks.Rate = math.max(5, math.floor((if isEndgame then 36 elseif isPrismatic then 34 elseif isGold then 22 else 14) * rateScale))
 	cometSparks.Enabled = false
 	cometSparks.Parent = root
+
+	-- Secondary High/Ultra wake (BubbleRing on PoseidonRod, stretched VelocityParallel energy droplets on AquaRod!)
+	if isEndgame and perf <= 1 then
+		local subSparks = Instance.new("ParticleEmitter")
+		subSparks.Name = "BaitCometSparksSub"
+		subSparks.Texture = if isPoseidon then POSEIDON_VFX_TEX.BubbleRing else POSEIDON_VFX_TEX.WaterDroplet
+		if isAqua then
+			subSparks.Orientation = Enum.ParticleOrientation.VelocityParallel
+			subSparks.Squash = NumberSequence.new(1.1)
+		end
+		subSparks.Color = if isPoseidon
+			then ColorSequence.new(Color3.fromRGB(238, 255, 255), Color3.fromRGB(68, 242, 255))
+			else ColorSequence.new(Color3.fromRGB(246, 255, 255), Color3.fromRGB(54, 252, 255))
+		subSparks.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.24),
+			NumberSequenceKeypoint.new(0.5, 0.18),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		subSparks.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.12),
+			NumberSequenceKeypoint.new(0.75, 0.50),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		subSparks.Lifetime = NumberRange.new(0.24, 0.46)
+		subSparks.Speed = NumberRange.new(3.0, 7.5)
+		subSparks.Drag = 3.5
+		subSparks.SpreadAngle = Vector2.new(120, 120)
+		subSparks.LightEmission = 1.0
+		subSparks.LightInfluence = 0
+		subSparks.Rate = 24
+		subSparks.Enabled = false
+		subSparks.Parent = root
+	end
+
+	-- 3D Perpendicular Slipstream Vortex Ring pulsing around the speeding hook lure during parabolic flight (PerfTier <= 2)!
+	if isEndgame and perf <= 2 then
+		local slip = Instance.new("ParticleEmitter")
+		slip.Name = "HookFlightSlipstream"
+		slip.Texture = POSEIDON_VFX_TEX.SwirlVortexRing
+		slip.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
+		slip.EmissionDirection = Enum.NormalId.Back
+		slip.Color = if isPoseidon
+			then ColorSequence.new(Color3.fromRGB(255, 232, 128), Color3.fromRGB(56, 242, 255))
+			else ColorSequence.new(Color3.fromRGB(224, 255, 252), Color3.fromRGB(48, 252, 224))
+		slip.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.85),
+			NumberSequenceKeypoint.new(0.5, 1.85),
+			NumberSequenceKeypoint.new(1, 2.35),
+		})
+		slip.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.20),
+			NumberSequenceKeypoint.new(0.65, 0.45),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		slip.Lifetime = NumberRange.new(0.20, 0.26)
+		slip.Speed = NumberRange.new(0.05, 0.08)
+		slip.RotSpeed = NumberRange.new(260, 320)
+		slip.Rotation = NumberRange.new(0, 360)
+		slip.LockedToPart = true
+		slip.LightEmission = 1.0
+		slip.LightInfluence = 0
+		slip.Rate = if perf == 2 then 8 else 14
+		slip.Enabled = false
+		slip.Parent = root
+	end
+
+	-- Shadowless dynamic Hook-Caster PointLight on AquaRod & PoseidonRod (lights up the pier & night ocean as the hook arcs and floats!)
+	if isEndgame and perf <= 2 then
+		local bobLight = Instance.new("PointLight")
+		bobLight.Name = "BobberVfxLight"
+		bobLight.Color = if isPoseidon then Color3.fromRGB(72, 238, 255) else Color3.fromRGB(54, 252, 232)
+		bobLight.Range = if perf == 2 then 11 else 15
+		bobLight.Brightness = if perf == 2 then 1.55 else 2.10
+		bobLight.Shadows = false
+		bobLight.Parent = root
+	end
 
 	local att = Instance.new("Attachment")
 	att.Name = "LineAttach"
@@ -3485,6 +3721,14 @@ local function getRodLineColorSequence(rodId: string): ColorSequence
 			ColorSequenceKeypoint.new(0.82, Color3.fromRGB(248, 210, 84)),
 			ColorSequenceKeypoint.new(1, Color3.fromRGB(182, 252, 255)),
 		})
+	elseif rodId == "AquaRod" then
+		-- Electric Cyan -> Bioluminescent Mint-Lime -> Crisp White-Cyan!
+		return ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(28, 214, 255)),
+			ColorSequenceKeypoint.new(0.45, Color3.fromRGB(68, 254, 255)),
+			ColorSequenceKeypoint.new(0.80, Color3.fromRGB(152, 255, 182)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(242, 255, 255)),
+		})
 	elseif rodId == "PrismaticIndexRod" then
 		-- Blueprint rainbow-gradient cast line: Gold -> Coral -> Magenta -> Cyan!
 		return ColorSequence.new({
@@ -3506,26 +3750,10 @@ local function getRodLineColorSequence(rodId: string): ColorSequence
 end
 
 -- ============================================================================
--- POSEIDON'S TRIDENT ROD — 100% ORIGINAL "WRATH OF POSEIDON" VFX SUITE
+-- POSEIDON'S TRIDENT ROD & AQUA TIDE ROD — BESPOKE VFX STUDIO HOOK-CASTER SUITE
 -- Powered by sculpted 3D meshes pre-baked from VFX Studio (ReplicatedStorage.Assets.VfxMeshes.Poseidon)
--- and curated VFX Studio Water / Swirl / Beam textures. Shares ZERO effects with PrismaticIndexRod!
+-- and hoisted verified VFX Studio textures (`POSEIDON_VFX_TEX`). Shares ZERO effects with PrismaticIndexRod!
 -- ============================================================================
-
-local POSEIDON_VFX_TEX = {
-	WaterRibbonBeam = "rbxassetid://12402893521",
-	EnergyCoreBeam = "rbxassetid://74970414136395",
-	WaterSlash = "rbxassetid://13189665112",
-	SeafoamPuff = "rbxassetid://131917326401050",
-	BubbleRing = "rbxassetid://86803327592449",
-	SwirlVortexRing = "rbxassetid://12386390257",
-	SwirlSeafoamCloud = "rbxassetid://12402864591",
-	SwirlWhirlpool = "rbxassetid://14186707980",
-	SwirlMaelstrom = "rbxassetid://243432382",
-}
-
-local function getPoseidonPerfTier(): number
-	return PerfConfig.getTier(localPlayer)
-end
 
 local function clonePoseidonVfxMesh(meshName: string): MeshPart?
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
@@ -3699,6 +3927,37 @@ local function spawnPoseidonLanceCast(tipPos: Vector3, castDir: Vector3)
 	host.CFrame = baseCF
 	host.Parent = effectsFolder
 
+	-- 3D Perpendicular Maelstrom Launch Portal bursting off the spearhead tip along castDir!
+	local portalEm = Instance.new("ParticleEmitter")
+	portalEm.Texture = POSEIDON_VFX_TEX.SwirlWhirlpool
+	portalEm.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
+	portalEm.EmissionDirection = Enum.NormalId.Front
+	portalEm.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(0.45, Color3.fromRGB(68, 244, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 214, 72)),
+	})
+	portalEm.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1.1),
+		NumberSequenceKeypoint.new(0.55, 3.8),
+		NumberSequenceKeypoint.new(1, 5.2),
+	})
+	portalEm.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.08),
+		NumberSequenceKeypoint.new(0.68, 0.45),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	portalEm.Lifetime = NumberRange.new(0.30, 0.36)
+	portalEm.Speed = NumberRange.new(5.5, 7.5)
+	portalEm.Drag = 4.5
+	portalEm.RotSpeed = NumberRange.new(260, 320)
+	portalEm.Rotation = NumberRange.new(0, 360)
+	portalEm.LightEmission = 1
+	portalEm.LightInfluence = 0
+	portalEm.Rate = 0
+	portalEm.Parent = host
+	portalEm:Emit(if perf >= 3 then 1 else 2)
+
 	local slashEm = Instance.new("ParticleEmitter")
 	slashEm.Texture = POSEIDON_VFX_TEX.WaterSlash
 	slashEm.Color = ColorSequence.new({
@@ -3844,6 +4103,49 @@ local function spawnPoseidonSplashCrown(splashPos: Vector3)
 	swirlBurst.Parent = host
 	swirlBurst:Emit(1)
 
+	-- Radial golden-cyan WaterSlash impact eruption + brief shadowless water flash!
+	if perf <= 2 then
+		local slashImpact = Instance.new("ParticleEmitter")
+		slashImpact.Texture = POSEIDON_VFX_TEX.WaterSlash
+		slashImpact.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+			ColorSequenceKeypoint.new(0.45, Color3.fromRGB(68, 244, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 214, 72)),
+		})
+		slashImpact.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.75),
+			NumberSequenceKeypoint.new(0.45, 1.95),
+			NumberSequenceKeypoint.new(1, 0.25),
+		})
+		slashImpact.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.08),
+			NumberSequenceKeypoint.new(0.70, 0.50),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		slashImpact.Lifetime = NumberRange.new(0.32, 0.52)
+		slashImpact.Speed = NumberRange.new(7, 15)
+		slashImpact.Drag = 4.2
+		slashImpact.RotSpeed = NumberRange.new(-260, 260)
+		slashImpact.Rotation = NumberRange.new(0, 360)
+		slashImpact.SpreadAngle = Vector2.new(68, 68)
+		slashImpact.EmissionDirection = Enum.NormalId.Top
+		slashImpact.LightEmission = 1
+		slashImpact.LightInfluence = 0
+		slashImpact.Rate = 0
+		slashImpact.Parent = host
+		slashImpact:Emit(if perf == 2 then 6 else 12)
+
+		local flashLight = Instance.new("PointLight")
+		flashLight.Color = Color3.fromRGB(72, 244, 255)
+		flashLight.Range = 20
+		flashLight.Brightness = 3.2
+		flashLight.Shadows = false
+		flashLight.Parent = host
+		TweenService:Create(flashLight, TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Brightness = 0,
+		}):Play()
+	end
+
 	task.delay(1.1, function()
 		if host.Parent then host:Destroy() end
 	end)
@@ -3855,6 +4157,7 @@ local function attachPoseidonBobberWhirlpool(waterPos: Vector3)
 		activePoseidonWhirlpool:Destroy()
 		activePoseidonWhirlpool = nil
 	end
+	local perf = getPoseidonPerfTier()
 	local disc = Instance.new("Part")
 	disc.Name = "PoseidonBobberWhirlpool"
 	disc.Size = Vector3.new(6.8, 0.06, 6.8)
@@ -3894,6 +4197,37 @@ local function attachPoseidonBobberWhirlpool(waterPos: Vector3)
 	dCore.Color3 = Color3.fromRGB(16, 86, 178)
 	dCore.Transparency = 0.36
 	dCore.Parent = inner
+
+	-- Subtle rising golden-cyan bubbles & 4-point stars from the whirlpool (High/Ultra; surges during bites!)
+	if perf <= 1 then
+		local mist = Instance.new("ParticleEmitter")
+		mist.Name = "PoseidonWhirlpoolMist"
+		mist.Texture = POSEIDON_VFX_TEX.BubbleRing
+		mist.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(246, 255, 255)),
+			ColorSequenceKeypoint.new(0.55, Color3.fromRGB(72, 244, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 220, 88)),
+		})
+		mist.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.14),
+			NumberSequenceKeypoint.new(0.45, 0.30),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		mist.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.22),
+			NumberSequenceKeypoint.new(0.75, 0.55),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		mist.Lifetime = NumberRange.new(0.55, 1.05)
+		mist.Speed = NumberRange.new(1.8, 4.2)
+		mist.Drag = 2.4
+		mist.SpreadAngle = Vector2.new(40, 40)
+		mist.EmissionDirection = Enum.NormalId.Top
+		mist.LightEmission = 1
+		mist.LightInfluence = 0
+		mist.Rate = 8
+		mist.Parent = disc
+	end
 
 	activePoseidonWhirlpool = disc
 end
@@ -4329,7 +4663,485 @@ local function spawnAquaSpringCastRelease(tipPos: Vector3, castDir: Vector3)
 	mistEm.Parent = host
 	mistEm:Emit(if perf >= 3 then 3 elseif perf == 2 then 6 else 10)
 
+	-- 3D Perpendicular Vortex Cast Portal + Crescent WaterSlash + Stretched Energy Needles shooting forward off AquaRod!
+	local portalEm = Instance.new("ParticleEmitter")
+	portalEm.Texture = POSEIDON_VFX_TEX.SwirlVortexRing
+	portalEm.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
+	portalEm.EmissionDirection = Enum.NormalId.Front
+	portalEm.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(246, 255, 255)),
+		ColorSequenceKeypoint.new(0.45, Color3.fromRGB(54, 252, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(148, 255, 182)),
+	})
+	portalEm.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1.0),
+		NumberSequenceKeypoint.new(0.55, 3.6),
+		NumberSequenceKeypoint.new(1, 4.9),
+	})
+	portalEm.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.08),
+		NumberSequenceKeypoint.new(0.68, 0.44),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	portalEm.Lifetime = NumberRange.new(0.28, 0.34)
+	portalEm.Speed = NumberRange.new(5.5, 7.5)
+	portalEm.Drag = 4.4
+	portalEm.RotSpeed = NumberRange.new(-280, -220)
+	portalEm.Rotation = NumberRange.new(0, 360)
+	portalEm.LightEmission = 1
+	portalEm.LightInfluence = 0
+	portalEm.Rate = 0
+	portalEm.Parent = host
+	portalEm:Emit(if perf >= 3 then 1 else 2)
+
+	if perf <= 2 then
+		local slashEm = Instance.new("ParticleEmitter")
+		slashEm.Texture = POSEIDON_VFX_TEX.WaterSlash
+		slashEm.Color = ColorSequence.new(Color3.fromRGB(236, 255, 255), Color3.fromRGB(54, 252, 224))
+		slashEm.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.50), NumberSequenceKeypoint.new(0.5, 1.35), NumberSequenceKeypoint.new(1, 0.2) })
+		slashEm.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.08), NumberSequenceKeypoint.new(0.7, 0.50), NumberSequenceKeypoint.new(1, 1) })
+		slashEm.Lifetime = NumberRange.new(0.28, 0.46)
+		slashEm.Speed = NumberRange.new(10, 18)
+		slashEm.Drag = 4.2
+		slashEm.RotSpeed = NumberRange.new(-300, 300)
+		slashEm.Rotation = NumberRange.new(0, 360)
+		slashEm.SpreadAngle = Vector2.new(34, 34)
+		slashEm.EmissionDirection = Enum.NormalId.Front
+		slashEm.LightEmission = 1
+		slashEm.LightInfluence = 0
+		slashEm.Rate = 0
+		slashEm.Parent = host
+		slashEm:Emit(if perf == 2 then 6 else 12)
+
+		local needleEm = Instance.new("ParticleEmitter")
+		needleEm.Texture = POSEIDON_VFX_TEX.WaterDroplet
+		needleEm.Orientation = Enum.ParticleOrientation.VelocityParallel
+		needleEm.Squash = NumberSequence.new(1.35)
+		needleEm.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(142, 255, 198))
+		needleEm.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.24), NumberSequenceKeypoint.new(1, 0) })
+		needleEm.Lifetime = NumberRange.new(0.22, 0.40)
+		needleEm.Speed = NumberRange.new(12, 22)
+		needleEm.Drag = 4.5
+		needleEm.SpreadAngle = Vector2.new(28, 28)
+		needleEm.EmissionDirection = Enum.NormalId.Front
+		needleEm.LightEmission = 1
+		needleEm.LightInfluence = 0
+		needleEm.Rate = 0
+		needleEm.Parent = host
+		needleEm:Emit(if perf == 2 then 6 else 14)
+	end
+
 	task.delay(0.85, function()
+		if host.Parent then host:Destroy() end
+	end)
+end
+
+-- Stage 1 Hook-Caster Wind-Up Charge Halo directly on the swinging 3D hook beneath the drawn-back rod tip!
+local function emitHookWindupCharge(bobberRoot: Part?, rodId: string)
+	if not bobberRoot or not bobberRoot.Parent then
+		return
+	end
+	local perf = getPoseidonPerfTier()
+	if perf >= 3 then
+		return
+	end
+	local isPos = (rodId == "PoseidonRod")
+	local isAqua = (rodId == "AquaRod")
+	local isPrism = (rodId == "PrismaticIndexRod")
+	if not (isPos or isAqua or isPrism) then
+		return
+	end
+
+	local ring = Instance.new("ParticleEmitter")
+	ring.Name = "HookWindupChargeRing"
+	ring.Texture = POSEIDON_VFX_TEX.SwirlVortexRing
+	ring.Color = if isPos
+		then ColorSequence.new(Color3.fromRGB(255, 226, 108), Color3.fromRGB(64, 244, 255))
+		elseif isAqua then ColorSequence.new(Color3.fromRGB(168, 255, 196), Color3.fromRGB(48, 252, 255))
+		else ColorSequence.new(Color3.fromRGB(255, 132, 248), Color3.fromRGB(92, 242, 255))
+	ring.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 2.35),
+		NumberSequenceKeypoint.new(0.65, 1.05),
+		NumberSequenceKeypoint.new(1, 0.25),
+	})
+	ring.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.65),
+		NumberSequenceKeypoint.new(0.35, 0.12),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	ring.Lifetime = NumberRange.new(0.20, 0.24)
+	ring.Speed = NumberRange.new(0, 0)
+	ring.RotSpeed = NumberRange.new(320, 380)
+	ring.Rotation = NumberRange.new(0, 360)
+	ring.LockedToPart = true
+	ring.LightEmission = 1
+	ring.LightInfluence = 0
+	ring.Rate = 0
+	ring.Parent = bobberRoot
+	ring:Emit(2)
+
+	local spk = Instance.new("ParticleEmitter")
+	spk.Name = "HookWindupChargeSparks"
+	spk.Texture = POSEIDON_VFX_TEX.DiamondSparkle
+	spk.Color = ring.Color
+	spk.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.34), NumberSequenceKeypoint.new(1, 0) })
+	spk.Lifetime = NumberRange.new(0.20, 0.30)
+	spk.Speed = NumberRange.new(1.5, 4.5)
+	spk.SpreadAngle = Vector2.new(180, 180)
+	spk.LockedToPart = true
+	spk.LightEmission = 1
+	spk.LightInfluence = 0
+	spk.Rate = 0
+	spk.Parent = bobberRoot
+	spk:Emit(if perf == 2 then 4 else 8)
+
+	task.delay(0.45, function()
+		if ring.Parent then ring:Destroy() end
+		if spk.Parent then spk:Destroy() end
+	end)
+end
+
+-- Stage 4 AquaRod Bespoke Splashdown Eruption (Sculpted VFX Studio WaveCrownMesh + Electric-Cyan/Mint Vortex + Slash Petals!)
+local function spawnAquaSplashBloom(splashPos: Vector3)
+	local perf = getPoseidonPerfTier()
+
+	if perf <= 2 then
+		local crown = clonePoseidonVfxMesh("WaveCrownMesh")
+		if crown then
+			crown.Name = "AquaSplashWaveCrown"
+			crown.Color = Color3.fromRGB(54, 252, 232)
+			crown.Transparency = 0.14
+			crown.Size = Vector3.new(2.0, 0.9, 2.0)
+			crown.CFrame = CFrame.new(splashPos + Vector3.new(0, 0.28, 0))
+			local startT = os.clock()
+			local dur = 0.58
+			local conn: RBXScriptConnection
+			conn = RunService.RenderStepped:Connect(function()
+				if not crown.Parent then
+					conn:Disconnect()
+					return
+				end
+				local a = math.clamp((os.clock() - startT) / dur, 0, 1)
+				local ease = 1 - (1 - a) ^ 3
+				local horiz = 2.0 + ease * 6.2
+				local vert = 0.9 + math.sin(a * math.pi) * 2.5
+				crown.Size = Vector3.new(horiz, vert, horiz)
+				crown.CFrame = CFrame.new(splashPos + Vector3.new(0, 0.22 + math.sin(a * math.pi) * 1.0, 0))
+					* CFrame.Angles(0, -ease * math.rad(175), 0)
+				crown.Transparency = 0.14 + a * 0.86
+				if a >= 1 then
+					conn:Disconnect()
+					crown:Destroy()
+				end
+			end)
+		end
+	end
+
+	local host = Instance.new("Part")
+	host.Name = "AquaSplashHost"
+	host.Anchored = true
+	host.CanCollide = false
+	host.CanQuery = false
+	host.CanTouch = false
+	host.CastShadow = false
+	host.Transparency = 1
+	host.Size = Vector3.new(0.4, 0.4, 0.4)
+	host.CFrame = CFrame.new(splashPos + Vector3.new(0, 0.30, 0))
+	host.Parent = effectsFolder
+
+	local vortexRing = Instance.new("ParticleEmitter")
+	vortexRing.Texture = POSEIDON_VFX_TEX.SwirlVortexRing
+	vortexRing.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
+	vortexRing.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(244, 255, 255)),
+		ColorSequenceKeypoint.new(0.45, Color3.fromRGB(54, 252, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(148, 255, 182)),
+	})
+	vortexRing.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.4), NumberSequenceKeypoint.new(1, 7.6) })
+	vortexRing.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.12), NumberSequenceKeypoint.new(1, 1) })
+	vortexRing.Lifetime = NumberRange.new(0.48, 0.56)
+	vortexRing.Speed = NumberRange.new(0.05, 0.08)
+	vortexRing.EmissionDirection = Enum.NormalId.Top
+	vortexRing.RotSpeed = NumberRange.new(-240, -180)
+	vortexRing.LightEmission = 1
+	vortexRing.LightInfluence = 0
+	vortexRing.Rate = 0
+	vortexRing.Parent = host
+	vortexRing:Emit(1)
+
+	local foam = Instance.new("ParticleEmitter")
+	foam.Texture = POSEIDON_VFX_TEX.SeafoamPuff
+	foam.Color = ColorSequence.new(Color3.fromRGB(236, 255, 252), Color3.fromRGB(48, 248, 224))
+	foam.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(0.45, 2.0), NumberSequenceKeypoint.new(1, 0.35) })
+	foam.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.22), NumberSequenceKeypoint.new(0.7, 0.62), NumberSequenceKeypoint.new(1, 1) })
+	foam.Lifetime = NumberRange.new(0.50, 0.85)
+	foam.Speed = NumberRange.new(5, 13)
+	foam.Drag = 3.6
+	foam.Acceleration = Vector3.new(0, -11, 0)
+	foam.SpreadAngle = Vector2.new(62, 62)
+	foam.EmissionDirection = Enum.NormalId.Top
+	foam.LightEmission = 0.9
+	foam.Rate = 0
+	foam.Parent = host
+	foam:Emit(if perf >= 3 then 5 elseif perf == 2 then 10 else 18)
+
+	local bubbles = Instance.new("ParticleEmitter")
+	bubbles.Texture = POSEIDON_VFX_TEX.BubbleRing
+	bubbles.Color = ColorSequence.new(Color3.fromRGB(246, 255, 255), Color3.fromRGB(142, 255, 198))
+	bubbles.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.18), NumberSequenceKeypoint.new(0.4, 0.36), NumberSequenceKeypoint.new(1, 0) })
+	bubbles.Lifetime = NumberRange.new(0.45, 0.80)
+	bubbles.Speed = NumberRange.new(6, 14)
+	bubbles.Drag = 3.2
+	bubbles.SpreadAngle = Vector2.new(55, 55)
+	bubbles.EmissionDirection = Enum.NormalId.Top
+	bubbles.LightEmission = 1
+	bubbles.Rate = 0
+	bubbles.Parent = host
+	bubbles:Emit(if perf >= 3 then 4 elseif perf == 2 then 10 else 16)
+
+	if perf <= 2 then
+		local slash = Instance.new("ParticleEmitter")
+		slash.Texture = POSEIDON_VFX_TEX.WaterSlash
+		slash.Color = ColorSequence.new(Color3.fromRGB(248, 255, 255), Color3.fromRGB(54, 252, 242))
+		slash.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.65), NumberSequenceKeypoint.new(0.45, 1.75), NumberSequenceKeypoint.new(1, 0.20) })
+		slash.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.08), NumberSequenceKeypoint.new(0.7, 0.50), NumberSequenceKeypoint.new(1, 1) })
+		slash.Lifetime = NumberRange.new(0.30, 0.48)
+		slash.Speed = NumberRange.new(6, 14)
+		slash.Drag = 4.2
+		slash.RotSpeed = NumberRange.new(-260, 260)
+		slash.Rotation = NumberRange.new(0, 360)
+		slash.SpreadAngle = Vector2.new(65, 65)
+		slash.EmissionDirection = Enum.NormalId.Top
+		slash.LightEmission = 1
+		slash.Rate = 0
+		slash.Parent = host
+		slash:Emit(if perf == 2 then 6 else 12)
+
+		local flashLight = Instance.new("PointLight")
+		flashLight.Color = Color3.fromRGB(54, 252, 232)
+		flashLight.Range = 18
+		flashLight.Brightness = 3.0
+		flashLight.Shadows = false
+		flashLight.Parent = host
+		TweenService:Create(flashLight, TweenInfo.new(0.40, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Brightness = 0,
+		}):Play()
+	end
+
+	task.delay(1.05, function()
+		if host.Parent then host:Destroy() end
+	end)
+end
+
+-- Live Spinning Bioluminescent Tide Vortex beneath AquaRod's floating bobber!
+local function attachAquaBobberTideRing(waterPos: Vector3)
+	if activeAquaTideRing then
+		activeAquaTideRing:Destroy()
+		activeAquaTideRing = nil
+	end
+	local perf = getPoseidonPerfTier()
+	local disc = Instance.new("Part")
+	disc.Name = "AquaBobberTideRing"
+	disc.Size = Vector3.new(6.0, 0.06, 6.0)
+	disc.Transparency = 1
+	disc.Anchored = true
+	disc.CanCollide = false
+	disc.CanQuery = false
+	disc.CanTouch = false
+	disc.CastShadow = false
+	disc.CFrame = CFrame.new(waterPos + Vector3.new(0, 0.08, 0))
+	disc.Parent = effectsFolder
+
+	local dOuter = Instance.new("Decal")
+	dOuter.Name = "AquaRingOuter"
+	dOuter.Face = Enum.NormalId.Top
+	dOuter.Texture = POSEIDON_VFX_TEX.SwirlVortexRing
+	dOuter.Color3 = Color3.fromRGB(56, 252, 242)
+	dOuter.Transparency = 0.22
+	dOuter.Parent = disc
+
+	local inner = Instance.new("Part")
+	inner.Name = "AquaRingCore"
+	inner.Size = Vector3.new(3.8, 0.05, 3.8)
+	inner.Transparency = 1
+	inner.Anchored = true
+	inner.CanCollide = false
+	inner.CanQuery = false
+	inner.CanTouch = false
+	inner.CastShadow = false
+	inner.CFrame = CFrame.new(waterPos + Vector3.new(0, 0.06, 0))
+	inner.Parent = disc
+
+	local dCore = Instance.new("Decal")
+	dCore.Name = "AquaCoreDecal"
+	dCore.Face = Enum.NormalId.Top
+	dCore.Texture = POSEIDON_VFX_TEX.SwirlWhirlpool
+	dCore.Color3 = Color3.fromRGB(142, 255, 194)
+	dCore.Transparency = 0.34
+	dCore.Parent = inner
+
+	if perf <= 1 then
+		local mist = Instance.new("ParticleEmitter")
+		mist.Name = "AquaTideRingMist"
+		mist.Texture = POSEIDON_VFX_TEX.DiamondSparkle
+		mist.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(246, 255, 255)),
+			ColorSequenceKeypoint.new(0.55, Color3.fromRGB(56, 252, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(152, 255, 184)),
+		})
+		mist.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.14),
+			NumberSequenceKeypoint.new(0.45, 0.32),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		mist.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.18),
+			NumberSequenceKeypoint.new(0.75, 0.55),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		mist.Lifetime = NumberRange.new(0.50, 0.95)
+		mist.Speed = NumberRange.new(1.6, 3.8)
+		mist.Drag = 2.6
+		mist.RotSpeed = NumberRange.new(-150, 150)
+		mist.SpreadAngle = Vector2.new(42, 42)
+		mist.EmissionDirection = Enum.NormalId.Top
+		mist.LightEmission = 1
+		mist.LightInfluence = 0
+		mist.Rate = 8
+		mist.Parent = disc
+	end
+
+	activeAquaTideRing = disc
+end
+
+-- Rod-Signature Bite Hookset Snap VFX right on the water bobber the instant a fish strikes!
+local function spawnRodBiteHooksetSnap(splashPos: Vector3, rodId: string, isHigh: boolean, giantBite: boolean)
+	local isPos = (rodId == "PoseidonRod")
+	local isAqua = (rodId == "AquaRod")
+	if not (isPos or isAqua) then
+		return
+	end
+	local perf = getPoseidonPerfTier()
+	local host = Instance.new("Part")
+	host.Name = if isPos then "PoseidonBiteSnapHost" else "AquaBiteSnapHost"
+	host.Anchored = true
+	host.CanCollide = false
+	host.CanQuery = false
+	host.CanTouch = false
+	host.CastShadow = false
+	host.Transparency = 1
+	host.Size = Vector3.new(0.4, 0.4, 0.4)
+	host.CFrame = CFrame.new(splashPos + Vector3.new(0, 0.25, 0))
+	host.Parent = effectsFolder
+
+	if isPos then
+		-- PoseidonRod: Vertical 3-segment jagged golden-cyan sea-lightning snap + radial WaterSlash eruption!
+		if perf <= 2 then
+			local boltH = if giantBite then 10.5 elseif isHigh then 8.0 else 6.2
+			local pts = {
+				Vector3.new(0, 0, 0),
+				Vector3.new(0.85, boltH * 0.34, -0.55),
+				Vector3.new(-0.75, boltH * 0.68, 0.45),
+				Vector3.new(0.15, boltH, 0),
+			}
+			local atts: { Attachment } = {}
+			for i, pt in ipairs(pts) do
+				local a = Instance.new("Attachment")
+				a.Position = pt
+				a.Parent = host
+				table.insert(atts, a)
+			end
+			for i = 1, #atts - 1 do
+				local b = Instance.new("Beam")
+				b.Attachment0 = atts[i]
+				b.Attachment1 = atts[i + 1]
+				b.Texture = POSEIDON_VFX_TEX.EnergyCoreBeam
+				b.TextureMode = Enum.TextureMode.Stretch
+				b.Color = ColorSequence.new({
+					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+					ColorSequenceKeypoint.new(0.5, Color3.fromRGB(78, 248, 255)),
+					ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 218, 72)),
+				})
+				b.Width0 = if giantBite then 0.56 else 0.42
+				b.Width1 = if giantBite then 0.44 else 0.32
+				b.Segments = 1
+				b.LightEmission = 1
+				b.LightInfluence = 0
+				b.FaceCamera = true
+				b.Parent = host
+			end
+		end
+
+		local slash = Instance.new("ParticleEmitter")
+		slash.Texture = POSEIDON_VFX_TEX.WaterSlash
+		slash.Color = ColorSequence.new(Color3.fromRGB(255, 224, 88), Color3.fromRGB(64, 244, 255))
+		slash.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.8), NumberSequenceKeypoint.new(0.5, 2.2), NumberSequenceKeypoint.new(1, 0.2) })
+		slash.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.05), NumberSequenceKeypoint.new(0.7, 0.45), NumberSequenceKeypoint.new(1, 1) })
+		slash.Lifetime = NumberRange.new(0.26, 0.42)
+		slash.Speed = NumberRange.new(8, 16)
+		slash.Drag = 4.2
+		slash.RotSpeed = NumberRange.new(-300, 300)
+		slash.Rotation = NumberRange.new(0, 360)
+		slash.SpreadAngle = Vector2.new(65, 65)
+		slash.EmissionDirection = Enum.NormalId.Top
+		slash.LightEmission = 1
+		slash.Rate = 0
+		slash.Parent = host
+		slash:Emit(if perf >= 3 then 3 elseif perf == 2 then 7 else 12)
+	else
+		-- AquaRod: Ascending electric-cyan & mint-lime spiral tide ring + DiamondSparkle pop!
+		if perf <= 2 then
+			local tideRing = Instance.new("ParticleEmitter")
+			tideRing.Texture = POSEIDON_VFX_TEX.SwirlVortexRing
+			tideRing.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
+			tideRing.EmissionDirection = Enum.NormalId.Top
+			tideRing.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(250, 255, 255)),
+				ColorSequenceKeypoint.new(0.45, Color3.fromRGB(54, 252, 255)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(152, 255, 184)),
+			})
+			tideRing.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1.5),
+				NumberSequenceKeypoint.new(0.55, if giantBite then 5.2 else 3.8),
+				NumberSequenceKeypoint.new(1, if giantBite then 6.4 else 4.6),
+			})
+			tideRing.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.08), NumberSequenceKeypoint.new(0.7, 0.48), NumberSequenceKeypoint.new(1, 1) })
+			tideRing.Lifetime = NumberRange.new(0.36, 0.44)
+			tideRing.Speed = NumberRange.new(6.0, 8.5)
+			tideRing.Drag = 2.2
+			tideRing.RotSpeed = NumberRange.new(-280, -210)
+			tideRing.Rotation = NumberRange.new(0, 360)
+			tideRing.LightEmission = 1
+			tideRing.LightInfluence = 0
+			tideRing.Rate = 0
+			tideRing.Parent = host
+			tideRing:Emit(if perf == 2 then 2 else 3)
+		end
+
+		local stars = Instance.new("ParticleEmitter")
+		stars.Texture = POSEIDON_VFX_TEX.DiamondSparkle
+		stars.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(148, 255, 198))
+		stars.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(0.45, 0.65), NumberSequenceKeypoint.new(1, 0) })
+		stars.Lifetime = NumberRange.new(0.34, 0.58)
+		stars.Speed = NumberRange.new(7, 15)
+		stars.Drag = 3.6
+		stars.RotSpeed = NumberRange.new(-200, 200)
+		stars.SpreadAngle = Vector2.new(55, 55)
+		stars.EmissionDirection = Enum.NormalId.Top
+		stars.LightEmission = 1
+		stars.Rate = 0
+		stars.Parent = host
+		stars:Emit(if perf >= 3 then 4 elseif perf == 2 then 8 else 14)
+	end
+
+	task.delay(0.32, function()
+		if host.Parent then
+			for _, c in ipairs(host:GetChildren()) do
+				if c:IsA("Beam") then c.Enabled = false end
+			end
+		end
+	end)
+	task.delay(0.75, function()
 		if host.Parent then host:Destroy() end
 	end)
 end
@@ -4420,7 +5232,7 @@ local function spawnCastReleaseBurst(tipPos: Vector3, castDir: Vector3, rodId: s
 		if flashOrb.Parent then flashOrb:Destroy() end
 	end)
 
-	-- Directional stretched plasma spark burst!
+	-- Directional stretched VFX-Studio water/plasma spark burst (upgraded for all standard & mid-tier rods!)
 	local host = Instance.new("Part")
 	host.Anchored = true
 	host.CanCollide = false
@@ -4429,6 +5241,8 @@ local function spawnCastReleaseBurst(tipPos: Vector3, castDir: Vector3, rodId: s
 	host.CFrame = CFrame.lookAt(tipPos, tipPos + dir)
 	host.Parent = effectsFolder
 	local em = Instance.new("ParticleEmitter")
+	em.Texture = POSEIDON_VFX_TEX.WaterDroplet
+	em.Orientation = Enum.ParticleOrientation.VelocityParallel
 	em.Color = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, ep.core),
 		ColorSequenceKeypoint.new(0.35, ep.mid),
@@ -4436,10 +5250,10 @@ local function spawnCastReleaseBurst(tipPos: Vector3, castDir: Vector3, rodId: s
 		ColorSequenceKeypoint.new(1, ep.outer),
 	})
 	em.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, if isPrism then 0.36 else 0.26),
+		NumberSequenceKeypoint.new(0, if isPrism then 0.38 else 0.28),
 		NumberSequenceKeypoint.new(1, 0),
 	})
-	em.Squash = NumberSequence.new(0.55)
+	em.Squash = NumberSequence.new(1.15)
 	em.Lifetime = NumberRange.new(0.28, 0.56)
 	em.Speed = NumberRange.new(8, 18)
 	em.Drag = 4.5
@@ -4448,16 +5262,22 @@ local function spawnCastReleaseBurst(tipPos: Vector3, castDir: Vector3, rodId: s
 	em.LightEmission = 1
 	em.Rate = 0
 	em.Parent = host
-	em:Emit(if isPrism then 24 elseif isGold then 18 else 12)
+	local stdPerf = getPoseidonPerfTier()
+	local stdCount = if isPrism then 24 elseif isGold then 18 else 12
+	em:Emit(if stdPerf >= 3 then math.max(4, math.floor(stdCount * 0.35)) elseif stdPerf == 2 then math.floor(stdCount * 0.65) else stdCount)
 	task.delay(0.7, function()
 		if host.Parent then host:Destroy() end
 	end)
 end
 
--- Rod-Tiered Splashdown Bloom (Poseidon 3D Wave Crown / Prismatic 3-Ring Ripple Bloom / Gold Shimmer / Standard Foam)!
+-- Rod-Tiered Splashdown Bloom (Poseidon 3D Wave Crown / Aqua 3D Wave Crown / Prismatic 3-Ring Ripple Bloom / Gold Shimmer / Standard Foam)!
 local function spawnCastSplashdownFx(splashPos: Vector3, rodId: string)
 	if rodId == "PoseidonRod" then
 		spawnPoseidonSplashCrown(splashPos)
+		return
+	end
+	if rodId == "AquaRod" then
+		spawnAquaSplashBloom(splashPos)
 		return
 	end
 	local isPrism = (rodId == "PrismaticIndexRod")
@@ -4658,9 +5478,10 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, ro
 	activeCastRodLevel = math.clamp(math.floor(resolvedLvl), 1, 5)
 
 	local isPoseidon = (activeCastRodId == "PoseidonRod")
+	local isAqua = (activeCastRodId == "AquaRod")
 	local isPrism = (activeCastRodId == "PrismaticIndexRod")
 	local isGold = (activeCastRodId == "GoldenBrickRod")
-	local isPower = (activeCastRodId == "CaptainRod" or isGold or isPoseidon)
+	local isPower = (activeCastRodId == "CaptainRod" or isGold or isPoseidon or isAqua)
 
 	playSound("CastWindup")
 	smoothFaceCastTarget(localPlayer.Character, splashPos)
@@ -4684,12 +5505,18 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, ro
 	local rig, root, bobberAtt, cometTrail, cometSparks = buildMagicaVoxelBobber(CFrame.new(startPos), activeCastRodId)
 	activeBobber = rig
 	activeBobberRoot = root
+	local bobLightInst = root:FindFirstChild("BobberVfxLight")
+	activeBobberLight = if bobLightInst and bobLightInst:IsA("PointLight") then bobLightInst else nil
 	bobberLandPos = splashPos
 	bobberPullFrac = 0
 	bobberIsBiting = false
 	bobberBiteRarity = "Common"
 	bobberLastRipple = 0
+	reelTapSurge = 0
 	local throwTrailFired = (realTipAtt ~= nil)
+
+	-- Stage 1 Wind-Up Charge Halo directly on the swinging 3D hook beneath the drawn-back rod tip!
+	emitHookWindupCharge(root, activeCastRodId)
 
 	local function attachFishingLine(tipA: Attachment?)
 		if not tipA then
@@ -4706,16 +5533,29 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, ro
 		line.Attachment0 = tipA
 		line.Attachment1 = bobberAtt
 		line.Color = getRodLineColorSequence(activeCastRodId)
+		local baseTexSpeed = 0
 		if isPoseidon then
 			line.Texture = POSEIDON_VFX_TEX.WaterRibbonBeam
 			line.TextureMode = Enum.TextureMode.Wrap
 			line.TextureLength = 3.2
-			line.TextureSpeed = 3.4
+			baseTexSpeed = 3.4
+			line.TextureSpeed = baseTexSpeed
+		elseif isAqua then
+			line.Texture = POSEIDON_VFX_TEX.EnergyCoreBeam
+			line.TextureMode = Enum.TextureMode.Wrap
+			line.TextureLength = 2.8
+			baseTexSpeed = 3.6
+			line.TextureSpeed = baseTexSpeed
 		end
-		line.Width0 = if isPoseidon then 0.20 elseif isPrism then 0.16 elseif isGold then 0.14 else 0.12
-		line.Width1 = if isPoseidon then 0.16 elseif isPrism then 0.13 elseif isGold then 0.11 else 0.095
-		line.LightEmission = if isPoseidon or isPrism or isGold then 1.0 else 0.72
-		line.LightInfluence = if isPoseidon or isPrism or isGold then 0 else 0.18
+		local lw0 = if isPoseidon then 0.20 elseif isAqua then 0.18 elseif isPrism then 0.16 elseif isGold then 0.14 else 0.12
+		local lw1 = if isPoseidon then 0.16 elseif isAqua then 0.14 elseif isPrism then 0.13 elseif isGold then 0.11 else 0.095
+		activeLineBaseW0 = lw0
+		activeLineBaseW1 = lw1
+		activeLineBaseTexSpeed = baseTexSpeed
+		line.Width0 = lw0
+		line.Width1 = lw1
+		line.LightEmission = if isPoseidon or isAqua or isPrism or isGold then 1.0 else 0.72
+		line.LightInfluence = if isPoseidon or isAqua or isPrism or isGold then 0 else 0.18
 		line.FaceCamera = true
 		line.CurveSize0 = -0.35
 		line.CurveSize1 = 0.35
@@ -4733,6 +5573,7 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, ro
 	local launchPos = startPos
 	local landTime = 0
 	local lastPrismIdleRing = 0
+	local lastRenderClock = castStart
 
 	activeBobberConn = RunService.RenderStepped:Connect(function()
 		if not activeBobber or not activeBobber.Parent or not activeBobberRoot then
@@ -4750,7 +5591,28 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, ro
 			end
 		end
 		local now = os.clock()
+		local frameDt = math.clamp(now - lastRenderClock, 0, 0.1)
+		lastRenderClock = now
 		local elapsed = now - castStart
+
+		-- Smooth decaying Reel-Tap Line Surge (spikes TextureSpeed, line width & BobberVfxLight brightness on every tap!)
+		if reelTapSurge > 0.001 then
+			reelTapSurge = math.max(0, reelTapSurge - frameDt * 4.5)
+		end
+		if activeLine and activeLine.Parent then
+			local biteMult = if bobberIsBiting then 1.85 else 1.0
+			if activeLineBaseTexSpeed > 0 then
+				activeLine.TextureSpeed = activeLineBaseTexSpeed * biteMult + reelTapSurge * 7.5
+			end
+			local widthMult = 1.0 + reelTapSurge * 0.28 + (if bobberIsThrashing then 0.15 else 0)
+			activeLine.Width0 = activeLineBaseW0 * widthMult
+			activeLine.Width1 = activeLineBaseW1 * widthMult
+		end
+		if activeBobberLight and activeBobberLight.Parent then
+			local baseB = if getPoseidonPerfTier() == 2 then 1.55 else 2.10
+			local biteGlow = if bobberIsBiting then (0.45 + math.sin(now * 16) * 0.25) else (math.sin(now * 3.4) * 0.18)
+			activeBobberLight.Brightness = baseB + biteGlow + reelTapSurge * 1.15
+		end
 
 		-- Stage 1: Wind-up — oversized 3D bait visibly swings directly beneath the drawn-back RodTip!
 		if elapsed < windupDur then
@@ -4775,6 +5637,7 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, ro
 			end
 			local launchDir = (splashPos + Vector3.new(0, 2.5, 0)) - launchPos
 			spawnCastReleaseBurst(launchPos, launchDir, activeCastRodId)
+			setBobberFlightVfxEnabled(activeBobberRoot, true)
 			if cometTrail then
 				cometTrail.Enabled = true
 			end
@@ -4812,6 +5675,7 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, ro
 			landed = true
 			landTime = now
 			lastPrismIdleRing = now
+			setBobberFlightVfxEnabled(activeBobberRoot, false)
 			if cometTrail then
 				cometTrail.Enabled = false
 			end
@@ -4821,6 +5685,8 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, ro
 			spawnCastSplashdownFx(splashPos, activeCastRodId)
 			if isPoseidon then
 				attachPoseidonBobberWhirlpool(splashPos)
+			elseif isAqua then
+				attachAquaBobberTideRing(splashPos)
 			end
 		end
 
@@ -4844,6 +5710,10 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, ro
 			if core then
 				core.CFrame = CFrame.new(targetWater + Vector3.new(0, 0.07, 0)) * CFrame.Angles(0, -now * (spinRate * 1.45), 0)
 			end
+			local pMist = activePoseidonWhirlpool:FindFirstChild("PoseidonWhirlpoolMist")
+			if pMist and pMist:IsA("ParticleEmitter") then
+				pMist.Rate = if bobberIsBiting then 20 else 8
+			end
 			if bobberIsBiting and getPoseidonPerfTier() <= 2 then
 				if not activePoseidonStormWrap or not activePoseidonStormWrap.Parent then
 					local sw = clonePoseidonVfxMesh("StormWrapMesh")
@@ -4862,6 +5732,19 @@ function EffectsController.onCastAccepted(splashPos: Vector3, rodId: string?, ro
 			elseif activePoseidonStormWrap then
 				activePoseidonStormWrap:Destroy()
 				activePoseidonStormWrap = nil
+			end
+		elseif isAqua and activeAquaTideRing and activeAquaTideRing.Parent then
+			local spinRate = if bobberIsBiting then 4.2 else 1.45
+			local aScale = if bobberIsBiting then (6.8 + math.sin(now * 10) * 0.55) else 6.0
+			activeAquaTideRing.Size = Vector3.new(aScale, 0.06, aScale)
+			activeAquaTideRing.CFrame = CFrame.new(targetWater + Vector3.new(0, 0.09, 0)) * CFrame.Angles(0, -now * spinRate, 0)
+			local aCore = activeAquaTideRing:FindFirstChild("AquaRingCore") :: Part?
+			if aCore then
+				aCore.CFrame = CFrame.new(targetWater + Vector3.new(0, 0.07, 0)) * CFrame.Angles(0, now * (spinRate * 1.5), 0)
+			end
+			local aMist = activeAquaTideRing:FindFirstChild("AquaTideRingMist")
+			if aMist and aMist:IsA("ParticleEmitter") then
+				aMist.Rate = if bobberIsBiting then 20 else 8
 			end
 		end
 
@@ -4955,6 +5838,9 @@ function EffectsController.onBite(splashPos: Vector3, rarity: string?, isGiant: 
 	shakeCamera(if giantBite then 0.85 elseif isHigh then 0.62 else 0.40, if giantBite then 0.42 else 0.28)
 	spawnSplash(splashPos, if giantBite then 2.6 elseif isHigh then 1.75 else 1.35)
 
+	-- Rod-Signature Bite Hookset Snap (Poseidon golden-cyan lightning snap / Aqua ascending spiral tide!)
+	spawnRodBiteHooksetSnap(splashPos, activeCastRodId, isHigh, giantBite)
+
 	-- Rarity-colored water telegraph ring & tinted taut line for Rare/Epic/Legendary/Mythic bites (plus Giant double-ring!)
 	if isHigh or giantBite then
 		local ringCol = if giantBite then Color3.fromRGB(255, 214, 72) else tier.color
@@ -4967,8 +5853,10 @@ function EffectsController.onBite(splashPos: Vector3, rarity: string?, isGiant: 
 		end
 		if activeLine then
 			activeLine.Color = ColorSequence.new(ringCol, Color3.fromRGB(255, 255, 255))
-			activeLine.Width0 = if giantBite then 0.16 else 0.12
-			activeLine.Width1 = if giantBite then 0.13 else 0.10
+			activeLineBaseW0 = math.max(activeLineBaseW0, if giantBite then 0.22 else 0.16)
+			activeLineBaseW1 = math.max(activeLineBaseW1, if giantBite then 0.18 else 0.13)
+			activeLine.Width0 = activeLineBaseW0
+			activeLine.Width1 = activeLineBaseW1
 		end
 	end
 
@@ -4997,6 +5885,7 @@ end
 -- Called on every tap during a multi-tap struggle: yanks rod arm, pulls bobber closer & plays escalating ratchet click!
 function EffectsController.onReelTap(progressFrac: number, splashPos: Vector3?, rarity: string?, isAuto: boolean?)
 	bobberPullFrac = math.clamp(progressFrac, 0, 1)
+	reelTapSurge = math.max(reelTapSurge, if isAuto then 0.58 else 1.0)
 	if localRigState then
 		localRigState.yankImpulse = if isAuto then 0.52 else 1.0
 	end
@@ -5015,11 +5904,50 @@ function EffectsController.onReelTap(progressFrac: number, splashPos: Vector3?, 
 		local col = if isAuto
 			then Color3.fromRGB(116, 224, 255)
 			elseif tier and RarityConfig.RareOrBetter[rarity or ""] then tier.color
+			elseif activeCastRodId == "AquaRod" then Color3.fromRGB(54, 252, 232)
+			elseif activeCastRodId == "PoseidonRod" then Color3.fromRGB(72, 242, 255)
 			else Color3.fromRGB(204, 244, 255)
 		spawnBurstParticles(pos + Vector3.new(0, 0.3, 0), ColorSequence.new(col, Color3.fromRGB(255, 255, 255)), if isAuto then 5 else 10, if isAuto then 0.22 else 0.28)
 		local tipAtt = getRodTipAttachment()
 		if tipAtt then
 			spawnLineTensionSpark(tipAtt.WorldPosition, pos + Vector3.new(0, 0.2, 0), col)
+		end
+
+		-- Tactile Reel-Tap VFX-Studio WaterDroplet spray off the bobber (PerfTier <= 2, rate-capped >= 0.09s for Auto-Fish safety!)
+		local nowTap = os.clock()
+		local perf = getPoseidonPerfTier()
+		if perf <= 2 and (nowTap - lastReelTapSparkAt) >= 0.09 then
+			lastReelTapSparkAt = nowTap
+			local sprayHost = Instance.new("Part")
+			sprayHost.Name = "ReelTapSprayHost"
+			sprayHost.Anchored = true
+			sprayHost.CanCollide = false
+			sprayHost.CanQuery = false
+			sprayHost.CanTouch = false
+			sprayHost.CastShadow = false
+			sprayHost.Transparency = 1
+			sprayHost.Size = Vector3.new(0.2, 0.2, 0.2)
+			sprayHost.CFrame = CFrame.new(pos + Vector3.new(0, 0.25, 0))
+			sprayHost.Parent = effectsFolder
+			local drop = Instance.new("ParticleEmitter")
+			drop.Texture = POSEIDON_VFX_TEX.WaterDroplet
+			drop.Orientation = Enum.ParticleOrientation.VelocityParallel
+			drop.Squash = NumberSequence.new(0.95)
+			drop.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), col)
+			drop.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.22), NumberSequenceKeypoint.new(1, 0) })
+			drop.Lifetime = NumberRange.new(0.18, 0.34)
+			drop.Speed = NumberRange.new(6, 13)
+			drop.Drag = 3.4
+			drop.Acceleration = Vector3.new(0, -14, 0)
+			drop.SpreadAngle = Vector2.new(58, 58)
+			drop.EmissionDirection = Enum.NormalId.Top
+			drop.LightEmission = 1
+			drop.Rate = 0
+			drop.Parent = sprayHost
+			drop:Emit(if isAuto then 2 elseif perf == 2 then 3 else 4)
+			task.delay(0.45, function()
+				if sprayHost.Parent then sprayHost:Destroy() end
+			end)
 		end
 	end
 end
@@ -6762,7 +7690,7 @@ function EffectsController.Init()
 	end)
 
 	-- Track PoseidonRod & AquaRod live spiraling water ribbons, prong/crescent arcs & collar overdrive sparks!
-	local poseidonSpiralSet: { [BasePart]: { { att: Attachment, baseAngle: number, radius: number, zPos: number, strand: number } } } = {}
+	local poseidonSpiralSet: { [BasePart]: { { att: Attachment, baseAngle: number, radius: number, zPos: number, dThetaPerZ: number, drPerZ: number, strand: number } } } = {}
 	local poseidonProngArcSet: { [Beam]: { baseSign: number, rodLevel: number, isAqua: boolean, baseWidth0: number, baseWidth1: number } } = {}
 	local rodCollarSparkSet: { [ParticleEmitter]: { baseRate: number, rodId: string } } = {}
 	local function trackPoseidonSpiral(inst: Instance)
@@ -6777,6 +7705,8 @@ function EffectsController.Init()
 							baseAngle = tonumber(child:GetAttribute("BaseAngle")) or 0,
 							radius = tonumber(child:GetAttribute("Radius")) or 0.5,
 							zPos = tonumber(child:GetAttribute("ZPos")) or 0,
+							dThetaPerZ = tonumber(child:GetAttribute("DThetaPerZ")) or 1.8,
+							drPerZ = tonumber(child:GetAttribute("DrPerZ")) or 0,
 							strand = tonumber(child:GetAttribute("Strand")) or 1,
 						})
 					end
@@ -6828,10 +7758,12 @@ function EffectsController.Init()
 		if inst:IsA("ParticleEmitter") then rodCollarSparkSet[inst] = nil end
 	end)
 
-	-- 4-Tier Potato-Device Rod VFX Budgeter (event-tracked Beams, Emitters & Dynamic Rod PointLights — zero tree scans!)
+	-- 4-Tier Potato-Device Rod VFX Budgeter (event-tracked Beams, Emitters, Jagged Lightning, Tip Plumes & Dynamic Rod Lights!)
 	local managedRodBeams: { [Beam]: { tier: number, baseSegs: number, host: BasePart? } } = {}
 	local managedRodEmitters: { [ParticleEmitter]: { tier: number, baseRate: number, host: BasePart?, isHalo: boolean } } = {}
 	local rodDynamicLightSet: { [PointLight]: { tier: number, rodId: string, baseRange: number, baseBright: number, baseCol: Color3, biteCol: Color3, host: BasePart?, phase: number } } = {}
+	local jaggedLightningSet: { [Attachment]: { basePos: Vector3, amp: number, seed: number, host: BasePart? } } = {}
+	local rodTipPlumeSet: { [Beam]: { style: string, phase: number, w0: number, w1: number, host: BasePart? } } = {}
 
 	local function resolveVfxHostPart(inst: Instance): BasePart?
 		local p: Instance? = inst.Parent
@@ -6849,12 +7781,17 @@ function EffectsController.Init()
 		if inst:IsA("Beam") then
 			managedRodBeams[inst] = {
 				tier = tier,
-				baseSegs = math.clamp(math.floor(tonumber(inst:GetAttribute("BaseSegments")) or inst.Segments), 4, 24),
+				baseSegs = math.clamp(math.floor(tonumber(inst:GetAttribute("BaseSegments")) or inst.Segments), 1, 24),
 				host = resolveVfxHostPart(inst),
 			}
 		elseif inst:IsA("ParticleEmitter") then
 			local n = inst.Name
-			local isHalo = (n == "AquaRadialTideHalo" or n == "AquaInnerPearlHalo" or n == "PoseidonCrownVortexRing")
+			local isHalo = (
+				string.find(n, "Portal", 1, true) ~= nil
+				or string.find(n, "Halo", 1, true) ~= nil
+				or string.find(n, "Maelstrom", 1, true) ~= nil
+				or string.find(n, "Vortex", 1, true) ~= nil
+			)
 			managedRodEmitters[inst] = {
 				tier = tier,
 				baseRate = tonumber(inst:GetAttribute("BaseRate")) or inst.Rate,
@@ -6868,6 +7805,39 @@ function EffectsController.Init()
 	CollectionService:GetInstanceRemovedSignal("RodVfxManaged"):Connect(function(inst)
 		if inst:IsA("Beam") then managedRodBeams[inst] = nil
 		elseif inst:IsA("ParticleEmitter") then managedRodEmitters[inst] = nil end
+	end)
+
+	local function trackJaggedLightning(inst: Instance)
+		if inst:IsA("Attachment") then
+			jaggedLightningSet[inst] = {
+				basePos = (inst:GetAttribute("BasePos") :: Vector3?) or inst.Position,
+				amp = tonumber(inst:GetAttribute("JitterAmp")) or 0.24,
+				seed = tonumber(inst:GetAttribute("BoltSeed")) or 1.0,
+				host = resolveVfxHostPart(inst),
+			}
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("RodJaggedLightning")) do trackJaggedLightning(inst) end
+	CollectionService:GetInstanceAddedSignal("RodJaggedLightning"):Connect(trackJaggedLightning)
+	CollectionService:GetInstanceRemovedSignal("RodJaggedLightning"):Connect(function(inst)
+		if inst:IsA("Attachment") then jaggedLightningSet[inst] = nil end
+	end)
+
+	local function trackRodTipPlume(inst: Instance)
+		if inst:IsA("Beam") then
+			rodTipPlumeSet[inst] = {
+				style = tostring(inst:GetAttribute("PlumeStyle") or "PoseidonTorrent"),
+				phase = tonumber(inst:GetAttribute("PlumePhase")) or 0,
+				w0 = tonumber(inst:GetAttribute("BaseWidth0")) or inst.Width0,
+				w1 = tonumber(inst:GetAttribute("BaseWidth1")) or inst.Width1,
+				host = resolveVfxHostPart(inst),
+			}
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("RodTipPlume")) do trackRodTipPlume(inst) end
+	CollectionService:GetInstanceAddedSignal("RodTipPlume"):Connect(trackRodTipPlume)
+	CollectionService:GetInstanceRemovedSignal("RodTipPlume"):Connect(function(inst)
+		if inst:IsA("Beam") then rodTipPlumeSet[inst] = nil end
 	end)
 
 	local function trackRodDynamicLight(inst: Instance)
@@ -7109,7 +8079,7 @@ function EffectsController.Init()
 			applyRodVfxPerfBudget()
 		end
 
-		-- 1B-2. Distinct Live Stick-Rod VFX: PoseidonRod (Storm Corkscrew + Lightning Overdrive) vs AquaRod (Laminar Fluid Wave + Harmonic Crescent)!
+		-- 1B-2. Distinct Live Stick-Rod VFX with Exact Analytic 3D Helix Tangent Rotation (Zero-Kink Smooth Coils!)
 		if perfTier <= 2 then
 			for handlePart, nodes in pairs(poseidonSpiralSet) do
 				if not handlePart.Parent then
@@ -7121,27 +8091,43 @@ function EffectsController.Init()
 						local pLvl = math.clamp(tonumber(handlePart:GetAttribute("PoseidonRodLevel")) or 1, 1, 5)
 						local isAquaSpiral = (tostring(handlePart:GetAttribute("SpiralRodId") or "") == "AquaRod")
 						if isAquaSpiral then
-							-- AquaRod: silky phase-locked laminar fluid ribbons gliding smoothly with harmonic breathing!
-							local baseSpin = 1.25 + (pLvl - 1) * 0.14
+							-- AquaRod: silky phase-locked laminar 3D helix ribbons with analytic tangent alignment!
+							local baseSpin = 1.45 + (pLvl - 1) * 0.16
 							local spinSpeed = if isLocalRod and bobberIsBiting then (baseSpin * 2.0 + localTension * 1.8) else baseSpin
 							for _, node in ipairs(nodes) do
 								if node.att.Parent then
-									local waveBreath = 1.0 + math.sin(tNow * 3.4 - node.zPos * 1.4 + node.strand * math.pi) * 0.10
-									local ang = node.baseAngle + tNow * spinSpeed * (if node.strand == 1 then 1 else 0.92)
+									local waveBreath = 1.0 + math.sin(tNow * 3.4 - node.zPos * 1.2 + node.strand * math.pi) * 0.08
+									local ang = node.baseAngle + tNow * spinSpeed * (if node.strand == 1 then 1 else 0.94)
 									local r = node.radius * waveBreath
-									node.att.Position = Vector3.new(math.cos(ang) * r, math.sin(ang) * r, node.zPos)
+									local cosA = math.cos(ang)
+									local sinA = math.sin(ang)
+									local pos = Vector3.new(cosA * r, sinA * r, node.zPos)
+									local tx = -r * node.dThetaPerZ * sinA + node.drPerZ * cosA
+									local ty = r * node.dThetaPerZ * cosA + node.drPerZ * sinA
+									local tangent = Vector3.new(tx, ty, -1.0).Unit
+									local up = tangent:Cross(Vector3.new(cosA, sinA, 0))
+									up = if up.Magnitude < 1e-4 then Vector3.new(0, 1, 0) else up.Unit
+									node.att.CFrame = CFrame.fromMatrix(pos, tangent, up, tangent:Cross(up).Unit)
 								end
 							end
 						else
-							-- PoseidonRod: counter-rotating Atlantean storm current + tight golden lightning helix!
-							local baseSpin = 1.65 + (pLvl - 1) * 0.20
+							-- PoseidonRod: counter-rotating Atlantean storm current + radiant gold 3D helix with analytic tangent alignment!
+							local baseSpin = 1.75 + (pLvl - 1) * 0.20
 							local spinSpeed = if isLocalRod and bobberIsBiting then (baseSpin * 1.95 + localTension * 2.4) else baseSpin
-							local radPulse = 1.0 + math.sin(tNow * (if isLocalRod and bobberIsBiting then 8.5 else 3.2)) * 0.06
+							local radPulse = 1.0 + math.sin(tNow * (if isLocalRod and bobberIsBiting then 8.5 else 3.2)) * 0.05
 							for _, node in ipairs(nodes) do
 								if node.att.Parent then
-									local ang = node.baseAngle + tNow * spinSpeed * (if node.strand == 1 then 1 else -1.18)
+									local ang = node.baseAngle + tNow * spinSpeed * (if node.strand == 1 then 1 else -1.12)
 									local r = node.radius * radPulse
-									node.att.Position = Vector3.new(math.cos(ang) * r, math.sin(ang) * r, node.zPos)
+									local cosA = math.cos(ang)
+									local sinA = math.sin(ang)
+									local pos = Vector3.new(cosA * r, sinA * r, node.zPos)
+									local tx = -r * node.dThetaPerZ * sinA + node.drPerZ * cosA
+									local ty = r * node.dThetaPerZ * cosA + node.drPerZ * sinA
+									local tangent = Vector3.new(tx, ty, -1.0).Unit
+									local up = tangent:Cross(Vector3.new(cosA, sinA, 0))
+									up = if up.Magnitude < 1e-4 then Vector3.new(0, 1, 0) else up.Unit
+									node.att.CFrame = CFrame.fromMatrix(pos, tangent, up, tangent:Cross(up).Unit)
 								end
 							end
 						end
@@ -7181,6 +8167,52 @@ function EffectsController.Init()
 						sparkEm.Rate = math.min(24, info.baseRate * (2.2 + localTension * 1.5))
 					else
 						sparkEm.Rate = info.baseRate
+					end
+				end
+			end
+			-- 3D Jagged Head Lightning Bolts (~20 Hz snappy electric vertex jitter!)
+			local boltTick = math.floor(tNow * 20)
+			for att, info in pairs(jaggedLightningSet) do
+				if not att.Parent then
+					jaggedLightningSet[att] = nil
+				elseif att:IsDescendantOf(workspace) then
+					local isLocalRod = localChar ~= nil and att:IsDescendantOf(localChar)
+					local host = info.host
+					local d = if camPos and not isLocalRod and host then (camPos - host.Position).Magnitude else 0
+					if isLocalRod or (d <= maxFxDist and (d <= 55 or halfRatePass)) then
+						local surge = if isLocalRod and bobberIsBiting then (1.35 + localTension * 0.55) else 1.0
+						local s = boltTick * 1.37 + info.seed
+						local jx = math.sin(s * 7.3) * info.amp * surge
+						local jy = math.cos(s * 11.1 + 1.4) * info.amp * 0.85 * surge
+						local jz = math.sin(s * 5.9 + 2.6) * info.amp * 0.40 * surge
+						att.Position = info.basePos + Vector3.new(jx, jy, jz)
+					end
+				end
+			end
+			-- Forward Tip Plumes (Poseidon surging dual ocean torrent & Aqua cyan energy jet — 1.6x wider during bites!)
+			for plume, info in pairs(rodTipPlumeSet) do
+				if not plume.Parent then
+					rodTipPlumeSet[plume] = nil
+				elseif plume:IsDescendantOf(workspace) and plume.Enabled then
+					local isLocalRod = localChar ~= nil and plume:IsDescendantOf(localChar)
+					local host = info.host
+					local d = if camPos and not isLocalRod and host then (camPos - host.Position).Magnitude else 0
+					if isLocalRod or (d <= maxFxDist and (d <= 55 or halfRatePass)) then
+						local biteBoost = if isLocalRod and bobberIsBiting then (1.0 + 0.60 * math.clamp(0.4 + localTension, 0, 1)) else 1.0
+						if info.style == "AquaJet" then
+							local pulse = 1.0 + math.sin(tNow * 9.5) * 0.14
+							plume.Width0 = info.w0 * pulse * biteBoost
+							plume.Width1 = info.w1 * pulse * biteBoost
+							plume.CurveSize0 = math.sin(tNow * 6.2) * 0.24 * biteBoost
+							plume.CurveSize1 = -math.cos(tNow * 5.4) * 0.28 * biteBoost
+						else
+							local w0 = math.sin(tNow * 4.2 + info.phase) * 1.05 * biteBoost
+							local w1 = math.cos(tNow * 3.6 + info.phase) * 1.25 * biteBoost
+							plume.CurveSize0 = w0
+							plume.CurveSize1 = -w1
+							plume.Width0 = info.w0 * biteBoost
+							plume.Width1 = info.w1 * biteBoost
+						end
 					end
 				end
 			end

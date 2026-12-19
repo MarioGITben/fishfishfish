@@ -3,6 +3,7 @@
 -- Automated verification suite for Run a Fishing Harbor (run inside Studio via MCP).
 -- Covers: Core MVP + Harbor Plots/AutoRod/Bucket/NPC Market + Coral Bay Expansion + Wave 1 Retention & Sinks.
 
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
@@ -4143,6 +4144,8 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 				assert(j ~= nil and j:IsA("Motor6D"), rid .. " must wire 4-joint RodFlex_" .. tostring(jIdx) .. " Motor6D")
 			end
 			local hasTier1, hasTier2, hasDynLight = false, false, false
+			local portal3DCount, jaggedAttCount, tipPlumeCount = 0, 0, 0
+			local tangentSpiralNodes, coreFilamentCount = 0, 0
 			for _, desc in ipairs(tool:GetDescendants()) do
 				local vt = desc:GetAttribute("VfxTier")
 				if vt == 1 then hasTier1 = true end
@@ -4150,10 +4153,38 @@ local function runTests(): { passed: number, failed: number, log: { string } }
 				if desc:IsA("PointLight") then
 					assert(desc.Shadows == false, rid .. " dynamic PointLight must keep Shadows=false for potato perf")
 					hasDynLight = true
+				elseif desc:IsA("ParticleEmitter") and desc.Orientation == Enum.ParticleOrientation.VelocityPerpendicular then
+					portal3DCount += 1
+				elseif desc:IsA("Attachment") and CollectionService:HasTag(desc, "RodJaggedLightning") then
+					jaggedAttCount += 1
+				elseif desc:IsA("Attachment") and string.sub(desc.Name, 1, 11) == "SpiralNode_" then
+					local dTh = tonumber(desc:GetAttribute("DThetaPerZ")) or 0
+					assert(dTh > 0.5, rid .. " SpiralNode must carry analytic DThetaPerZ attribute")
+					assert(desc.CFrame.RightVector.Z < -0.1, rid .. " SpiralNode RightVector must align with 3D helix tangent, not flat +X")
+					tangentSpiralNodes += 1
+				elseif desc:IsA("Beam") and CollectionService:HasTag(desc, "RodTipPlume") then
+					tipPlumeCount += 1
+				elseif desc:IsA("Beam") and string.find(desc.Name, "CoreFilament", 1, true) then
+					coreFilamentCount += 1
 				end
+				assert(desc.Name ~= "RodEnergyRibbon", rid .. " must NOT contain generic straight RodEnergyRibbon")
 			end
 			assert(hasTier1 and hasTier2, rid .. " must tag both VfxTier=1 (potato core) and VfxTier=2 (flagship) layers")
 			assert(hasDynLight, rid .. " must include dynamic Day/Night/Bite PointLight")
+			assert(portal3DCount >= 3, rid .. " must include 3D VelocityPerpendicular collar/crown portal rings")
+			assert(jaggedAttCount >= 6, rid .. " must include 3D RodJaggedLightning branch vertices")
+			assert(tipPlumeCount >= 1, rid .. " Lv.5 must include live RodTipPlume forward energy/water torrent")
+			assert(tangentSpiralNodes >= 24, rid .. " Lv.5 must orient >=24 3D tangent SpiralNodes (13 nodes x 2 strands)")
+			assert(coreFilamentCount >= 10, rid .. " Lv.5 must include glowing EnergyCoreBeam inner spiral core filaments")
+			if rid == "PoseidonRod" then
+				local crownEm = tool:FindFirstChild("PoseidonCrownMaelstrom", true) :: ParticleEmitter?
+				local rearEm = tool:FindFirstChild("PoseidonRearPortalRing", true) :: ParticleEmitter?
+				assert(crownEm and crownEm.Size.Keypoints[2].Value <= 3.95, "PoseidonRod Lv.5 crown portal must stay tightly proportioned <= 3.95 st")
+				assert(rearEm and rearEm.Size.Keypoints[2].Value <= 2.75, "PoseidonRod Lv.5 rear portal must stay tightly proportioned <= 2.75 st")
+			elseif rid == "AquaRod" then
+				local aqEm = tool:FindFirstChild("AquaPortalOuterRing", true) :: ParticleEmitter?
+				assert(aqEm and math.abs(aqEm.Size.Keypoints[2].Value - 4.50) < 0.05, "AquaRod Lv.5 collar portal must stay bold at 4.50 st")
+			end
 			tool:Destroy()
 
 			-- Verify vertical orientation (blade/crown height Y > width X!) and endgame sizing dominance!
